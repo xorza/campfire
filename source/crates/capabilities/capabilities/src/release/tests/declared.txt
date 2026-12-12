@@ -26,7 +26,7 @@ part Player PlayerPerks
 part BodyUnit Experience
 part BodyUnit Points
 part BodyUnit TurretAim
-part BodyUnit Life
+part UnitEntity Life
 part BodyUnit PulseTimes
 part BodyUnit ResponseLimits
 part BodyUnit RecentAttackers

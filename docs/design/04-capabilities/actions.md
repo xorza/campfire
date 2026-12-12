@@ -67,7 +67,7 @@
 | `projectile` | `projectiles` | What a projectile unit meets |
 | `area` | `areas` | The units inside an area unit |
 
-- **Projectiles and areas are units.** They have stable ids, positions, tags, script state and vision, as a missile is a unit in StarCraft II's data editor, and no life, so no attack reaches one.
+- **Projectiles and areas are units.** They have stable ids, positions, tags, script state and vision, as a missile is a unit in StarCraft II's data editor, and the life of their type, if it gives one, which an attack whose targeting names them reaches (projectiles-that-can-be-shot.md, A projectile type may have life).
 - **A homing projectile always catches its target.** The load requires it to fly faster than `max_move_speed`; a target that dies, becomes no target or teleports disjoints it.
 - **A line projectile hits in path order.** It hits each unit its filter selects whose body comes within half its width of its path, by the path's nearest point to each, then stable id.
 - **A falling projectile is a closed form.** With `gravity`, its point at each tick is computed from its distance flown in one step and rounded once, so no tick's rounding carries into the next, as a stepwise integration's would; on a planar map it rises and lands where its line ends, so its hits stay the ground plane's; on a spatial map it falls from its aim and sweeps each tick's chord, as Unreal's projectile movement does. Planned.

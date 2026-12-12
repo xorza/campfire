@@ -28,7 +28,9 @@ pub(crate) struct ObjectKinds(u64);
 /// all passes over and a command center, which the selection's keys take by, with the dozer
 /// (09-zero-hour.md, The import tags what the keys select); and a salvager, a weapon salvager
 /// and an armor salvager, which a salvage crate's drop and its cases test (09-zero-hour.md, A
-/// science a crate tests is a tag); and shrubbery, which a projectile may collide with.
+/// science a crate tests is a tag); shrubbery, which a projectile may collide with; and a small
+/// and a ballistic missile, which a weapon may shoot down (projectiles-that-can-be-shot.md, What a
+/// weapon may target is its targeting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -79,6 +81,8 @@ pub(crate) enum ObjectKind {
     WeaponSalvager,
     ArmorSalvager,
     Shrubbery,
+    SmallMissile,
+    BallisticMissile,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and

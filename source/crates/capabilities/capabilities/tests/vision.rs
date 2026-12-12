@@ -38,7 +38,7 @@ fn vision_match_of_teams(teams: usize) -> Match {
 }
 
 /// A match of `teams` teams whose map has the brush of `brush`'s areas, in order, with the
-/// tests' seers.
+/// tests' seers and a husk, a type of no life.
 fn vision_match_with_brush(teams: usize, brush: &[Polygon]) -> Match {
     let declared = [Capability::Stats, Capability::Combat, Capability::Vision];
     let mut game = Match::builder(&declared).build();
@@ -46,6 +46,7 @@ fn vision_match_with_brush(teams: usize, brush: &[Polygon]) -> Match {
     let grid = Grid::new(Num::int(1), bounds).unwrap();
     Vision::load_grid(&mut game, grid, brush, teams);
     Vision::load_seers(&mut game);
+    Units::load_type(&mut game, TypeScope::Mode, "husk", &UnitTypeCore::default());
     game
 }
 
@@ -60,9 +61,9 @@ fn each_team_sees_the_cells_its_living_units_reveal() {
     // A dead unit reveals nothing, however far it sees.
     let dead = Vision::spawn_seer(&mut game, 5, 5, Team::new(2), Some(20));
     game.insert_parts(dead, Dead);
-    // An enemy with no life pool, a projectile of team 1, is no target: no query finds it.
-    let blind = Units::type_named(&game, "blind").unwrap();
-    let shell = Deliveries::spawn_of(&mut game, near, blind, (1, 0, 0), ());
+    // An enemy of a type of no life, a projectile of team 1, is no target: no query finds it.
+    let husk = Units::type_named(&game, "husk").unwrap();
+    let shell = Deliveries::spawn_of(&mut game, near, husk, (1, 0, 0), ());
     let team = |index| TeamSet::of(Team::new(index));
 
     // Before the first Vision stage each unit is seen by its vision group: here its team alone.

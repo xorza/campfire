@@ -210,6 +210,13 @@ pub enum ZeroHourError {
         #[source]
         error: TypeError,
     },
+    /// A weapon's projectile object gives no unit type.
+    #[error("projectile {object}")]
+    ProjectileType {
+        object: String,
+        #[source]
+        error: TypeError,
+    },
     /// Two maps' directories give one map name.
     #[error("{first} and {second} give one map name")]
     MapNameClash {

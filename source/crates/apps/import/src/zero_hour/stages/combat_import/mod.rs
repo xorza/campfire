@@ -330,7 +330,7 @@ impl CombatImport {
             }
         }
         import.armors = armors;
-        import.name_projectiles(fired, names)?;
+        import.name_projectiles(fired, names, rules)?;
         Ok(import)
     }
 
@@ -443,8 +443,8 @@ impl CombatImport {
         }
     }
 
-    /// Names the projectile type of each of `fired`, by its action, in `names`, and delivers it
-    /// from its action: an object's own name when every action that fires it fires it alike, else
+    /// Names the projectile type of each of `fired`, by its action, in `names`, of the life its
+    /// object gives in `rules`, and delivers it from its action: an object's own name when every action that fires it fires it alike, else
     /// the object's name and a number for each way it is fired, from 1 in the order of the
     /// actions' names, which takes the object's look (09-zero-hour.md, The import converts shells,
     /// splash, scatter, pitch, turrets and slow weapons).
@@ -452,6 +452,7 @@ impl CombatImport {
         &mut self,
         fired: BTreeMap<DeclaredName, FiredProjectile<'r>>,
         names: &mut ProjectileNames<'r>,
+        rules: &ZeroHourRules,
     ) -> Result<(), ZeroHourError> {
         // The ways each object is fired, each with the actions that fire it so.
         let mut by_object = BTreeMap::<&str, Vec<(FiredProjectile<'_>, Vec<DeclaredName>)>>::new();
@@ -471,7 +472,13 @@ impl CombatImport {
                     fx: _,
                 } = fired;
                 let own = TypeName::of(object)?;
-                let imported = ImportedType::Projectile(projectile);
+                let imported =
+                    ImportedType::projectile(projectile, object, rules).map_err(|error| {
+                        ZeroHourError::ProjectileType {
+                            object: object.name.clone(),
+                            error,
+                        }
+                    })?;
                 let unit_type = if one {
                     names.projectile(own, object, imported)?
                 } else {

@@ -60,9 +60,10 @@ use crate::zero_hour::types::set_choice::SetChoice;
 /// its mover). Every other object has none of these. What every type shares, a death that despawns
 /// and a turret's tolerance and slot kind, is Zero Hour's rules data, `[defaults]`, which lies
 /// under each type's own (03-game-scripting.md, Defaults under each unit type). A fired
-/// projectile's type is a projectile alone (09-zero-hour.md, The import converts shells, splash,
-/// scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile converts to a steered
-/// projectile).
+/// projectile's type is a projectile, with its life alone of a unit's (09-zero-hour.md, The import
+/// converts shells, splash, scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile
+/// converts to a steered projectile; projectiles-that-can-be-shot.md, A projectile type may have
+/// life).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ImportedType {
     Unit(Box<ImportedUnit>),
@@ -70,8 +71,13 @@ pub(crate) enum ImportedType {
     /// tags alone, as it has no life, body, walk, turret or scan of its own, its health theirs
     /// (09-zero-hour.md, The import converts a mob).
     Leader(ImportedLeader),
-    /// A fired projectile's type, which holds its flight alone: no life, no body and no tag.
-    Projectile(ProjectileData),
+    /// A fired projectile's type: its flight, and, of an object of a living body, the life, the
+    /// armor and the tags of its unit, as `unit`, which an attack that names its tags shoots down
+    /// (projectiles-that-can-be-shot.md, A projectile type may have life).
+    Projectile {
+        flight: ProjectileData,
+        unit: Option<Box<ImportedUnit>>,
+    },
 }
 
 /// A leader's type: the tags of its kinds.
@@ -81,7 +87,7 @@ pub(crate) struct ImportedLeader {
 }
 
 /// A unit's type, each part of it the install gives.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ImportedUnit {
     /// Its most life, of a type that lives, which its `stats` hold too.
     life: Option<Num>,
@@ -147,6 +153,37 @@ struct ImportedTurret {
 const MAX_WALKER: f32 = 25.0;
 
 impl ImportedType {
+    /// The type of the projectile `object`, of `flight`, with the life, the death, the armor and
+    /// the tags of its unit when its body lives, and nothing else of a unit's: its flight moves it
+    /// (projectiles-that-can-be-shot.md, A projectile type may have life).
+    pub(crate) fn projectile(
+        flight: ProjectileData,
+        object: &IniObject,
+        rules: &ZeroHourRules,
+    ) -> Result<Self, TypeError> {
+        let unit = match Self::plain(object, rules)? {
+            Self::Unit(unit) => unit.life.map(|life| {
+                let ImportedUnit {
+                    pools,
+                    tags,
+                    combat,
+                    ..
+                } = *unit;
+                let life_stat = (rules.names.life_stat.clone(), StatValue::flat(life));
+                Box::new(ImportedUnit {
+                    life: Some(life),
+                    pools,
+                    tags,
+                    stats: StatsData::from([life_stat]),
+                    combat,
+                    ..ImportedUnit::default()
+                })
+            }),
+            Self::Leader(_) | Self::Projectile { .. } => None,
+        };
+        Ok(Self::Projectile { flight, unit })
+    }
+
     /// The unit type of `object`, its locomotors found in `rules`, its names those `rules`
     /// give; an error for a locomotor no file defines, as the game refuses one, a number past what
     /// the engine holds, or a body or a turret a unit type's load refuses, as the engine's types
@@ -169,7 +206,7 @@ impl ImportedType {
         let first = variations.next().expect("a parent's variations are some");
         let mut varied = match Self::plain(first, rules)? {
             Self::Unit(unit) => unit,
-            other @ (Self::Leader(_) | Self::Projectile(_)) => return Ok(other),
+            other @ (Self::Leader(_) | Self::Projectile { .. }) => return Ok(other),
         };
         let Some(collision) = varied.collision.take() else {
             return Ok(Self::Unit(varied));
@@ -630,11 +667,13 @@ impl ImportedType {
         (places.len() < all.len()).then_some(places)
     }
 
-    /// Its parts, of a unit's type; none for a leader's or a projectile's.
-    const fn unit(&self) -> Option<&ImportedUnit> {
+    /// Its parts, of a unit's type or a projectile's of life; none for a leader's or another
+    /// projectile's.
+    fn unit(&self) -> Option<&ImportedUnit> {
         match self {
             Self::Unit(unit) => Some(unit),
-            Self::Leader(_) | Self::Projectile(_) => None,
+            Self::Projectile { unit, .. } => unit.as_deref(),
+            Self::Leader(_) => None,
         }
     }
 
@@ -669,9 +708,12 @@ impl ImportedType {
                 }
                 return;
             }
-            Self::Projectile(projectile) => {
-                writer.section(projectile);
-                return;
+            Self::Projectile { flight, unit } => {
+                writer.section(flight);
+                match unit {
+                    Some(unit) => unit,
+                    None => return,
+                }
             }
         };
         if let Some(pools) = &unit.pools {
@@ -784,7 +826,7 @@ impl ImportedType {
 
     /// Whether it is a fired projectile's type, which holds its flight alone.
     pub(crate) const fn is_projectile(&self) -> bool {
-        matches!(self, Self::Projectile(_))
+        matches!(self, Self::Projectile { .. })
     }
 
     /// Its armor, of a type that lives.
@@ -874,7 +916,7 @@ pub(crate) mod reach_in {
         pub(crate) fn into_unit(self) -> ImportedUnit {
             match self {
                 Self::Unit(unit) => *unit,
-                Self::Leader(_) | Self::Projectile(_) => panic!("a unit's type"),
+                Self::Leader(_) | Self::Projectile { .. } => panic!("a unit's type"),
             }
         }
 

@@ -1237,19 +1237,24 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
                 )
             })
             .collect();
-        let shells: Vec<(String, ImportedType)> = names
+        let shells: Vec<(String, ProjectileData, Option<Num>)> = names
             .types()
             .filter(|typed| typed.name.as_str().starts_with("tankshell"))
-            .map(|typed| (typed.name.as_str().to_owned(), typed.imported.clone()))
+            .map(|typed| {
+                let ImportedType::Projectile { flight, .. } = &typed.imported else {
+                    panic!("a shell's type is a projectile's");
+                };
+                let name = typed.name.as_str().to_owned();
+                (name, flight.clone(), typed.imported.life())
+            })
             .collect();
         Ok::<_, ZeroHourError>((deliveries, shells, combat.projectile_looks))
     };
     let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    // Each type of the shell lives by its active body's 100.
     let shell = |name: &str, speed| {
-        (
-            name.to_owned(),
-            ImportedType::Projectile(shell_projectile(speed)),
-        )
+        let life = Some(Num::int(100));
+        (name.to_owned(), shell_projectile(speed), life)
     };
     // Two weapons of one speed fire one type, of the object's name, which keeps its look.
     let (deliveries, shells, looks) = import("Howitzer", [(400, ""), (400, "")], "").unwrap();

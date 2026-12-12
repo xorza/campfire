@@ -20,15 +20,15 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in eight batches:
-  - [ ] **Batch 1: projectiles of life.** Combat's life, armor and death of a projectile, the projectiles' end of a dead one with no hit; the import of the missiles' bodies, armors and kind tags, and of each weapon's anti-missile targeting. First, as every later batch shoots at a projectile.
-  - [ ] **Batch 2: point defense.** Combat's `defenses`, timed as the pulses are; the import of `PointDefenseLaserUpdate`.
-  - [ ] **Batch 3: beams.** The client files' and the client's beam of a weapon's look; the import of a weapon's `LaserName`, which the defenses, the designator and the assists draw.
-  - [ ] **Batch 4: a missile's flight.** The projectiles' ignition and fall of a steer; the import of `IgnitionDelay`, and of the fall of every missile not of `DetonateOnNoFuel`; the losses *A missile's flight* and *A projectile's life and its sound* rewritten.
-  - [ ] **Batch 5: designation.** Combat's `target_modifiers`; the import of the `STATUS` designator and of `TARGET_FAERIE_FIRE`.
-  - [ ] **Batch 6: assists.** Combat's `assist` and `assists`; the import of `RequestAssistRange` and `AssistedTargetingUpdate`, which keeps the 29 assisted weapons it drops as `Locked`.
-  - [ ] **Batch 7: decoys.** Combat's `decoys` and the projectiles' turn to a decoy; the import of `CountermeasuresBehavior` and its flare.
-  - [ ] **Batch 8: the end.** The Zero Hour check plays an Avenger and a Paladin against a Tank Hunter's missiles; the slice's decisions fold.
+- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in eight batches left:
+  - [ ] **Batch 2: missiles as targets.** The unit grid of every unit of life, so a scan, a splash and an attack reach a projectile; the import of each weapon's anti-missile targeting, so a Patriot fires at a Scud's missile.
+  - [ ] **Batch 3: point defense.** Combat's `defenses`, timed as the pulses are; the import of `PointDefenseLaserUpdate`.
+  - [ ] **Batch 4: beams.** The client files' and the client's beam of a weapon's look; the import of a weapon's `LaserName`, which the defenses, the designator and the assists draw.
+  - [ ] **Batch 5: a missile's flight.** The projectiles' ignition and fall of a steer; the import of `IgnitionDelay`, and of the fall of every missile not of `DetonateOnNoFuel`; the losses *A missile's flight* and *A projectile's defense and its sound* rewritten.
+  - [ ] **Batch 6: designation.** Combat's `target_modifiers`; the import of the `STATUS` designator and of `TARGET_FAERIE_FIRE`.
+  - [ ] **Batch 7: assists.** Combat's `assist` and `assists`; the import of `RequestAssistRange` and `AssistedTargetingUpdate`, which keeps the 29 assisted weapons it drops as `Locked`.
+  - [ ] **Batch 8: decoys.** Combat's `decoys` and the projectiles' turn to a decoy; the import of `CountermeasuresBehavior` and its flare.
+  - [ ] **Batch 9: the end.** The Zero Hour check plays an Avenger and a Paladin against a Tank Hunter's missiles; the slice's decisions fold.
 - [ ] **R10. Capture, hack and sabotage**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R11. Demolitions and mines**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R12. Pilots, prone and deploy**, as [the roadmap](ROADMAP.md) ends it.

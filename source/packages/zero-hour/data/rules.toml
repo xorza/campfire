@@ -138,6 +138,12 @@ life = "life"
 # meets.
 [tags.shrubbery]
 
+# A small and a ballistic missile, of `KindOf = SMALL_MISSILE` and `BALLISTIC_MISSILE`, which a
+# weapon that shoots missiles down names.
+[tags.small_missile]
+
+[tags.ballistic_missile]
+
 # A unit a poison hurts, of a `PoisonedBehavior`, which a hit of `POISON` poisons.
 [tags.poisonable]
 

@@ -374,7 +374,7 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         UNITS,
         Edit::Replace(
             "[units.tower_bolt]\n",
-            "[units.tower_bolt]\npools = [\"health\"]\n",
+            "[units.tower_bolt]\ncollision = { radius = \"0.5\" }\n",
         ),
         MODE,
         |problem| {

@@ -14,6 +14,7 @@ fn unit(unit: ImportedUnit) -> ImportedType {
 use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::looks::object_flight::samples::shell_projectile;
 
 /// The objects of each kind the import's rule of bodies tells apart.
 const BODIES: &str = "Object Tank
@@ -560,6 +561,26 @@ Object Display
     ActualMoney = No
   End
 End
+Object Patriot
+  KindOf = PROJECTILE SMALL_MISSILE
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+  ArmorSet
+    Conditions = None
+    Armor = ProjectileArmor
+  End
+  Behavior = SlowDeathBehavior ModuleTag_02
+    DestructionDelay = 100
+  End
+  Behavior = AutoDepositUpdate ModuleTag_03
+    DepositTiming = 1000
+    DepositAmount = 200
+  End
+End
+Object Shell
+  KindOf = PROJECTILE BALLISTIC_MISSILE
+End
 ";
 
 #[test]
@@ -799,6 +820,36 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     let shown_gunner = of("Gunner").acquire(&TypeAdditions::default());
     assert_eq!(shown_gunner, scan(266, Some(vec![hostiles]), None));
     assert_eq!(scans("Fixed"), None);
+    // A missile of a living body flies with its life of 100, the tag of its kind, its armor and
+    // its death, kept 100 ms, 3 frames, and nothing else of a unit's, as its deposit; one of no
+    // body flies alone.
+    let flight = shell_projectile(400);
+    let projectile = |name: &str| {
+        ImportedType::projectile(
+            flight.clone(),
+            ini.named(name).unwrap(),
+            &ZeroHourRules::default(),
+        )
+    };
+    let mut patriot = lives(100, Some("projectilearmor"), vec!["small_missile"]).into_unit();
+    patriot.combat = Some(CombatPatch {
+        armor: Some(declared("projectilearmor")),
+        on_death: Some(OnDeath::Keep {
+            ms: NonZeroU32::new(100).unwrap(),
+        }),
+        ..CombatPatch::default()
+    });
+    let living = ImportedType::Projectile {
+        flight: flight.clone(),
+        unit: Some(Box::new(patriot)),
+    };
+    assert_eq!(projectile("Patriot"), Ok(living));
+    let alone = ImportedType::Projectile {
+        flight: flight.clone(),
+        unit: None,
+    };
+    assert_eq!(projectile("Shell"), Ok(alone));
+    assert_eq!(projectile("Shell").unwrap().life(), None);
 }
 
 #[test]

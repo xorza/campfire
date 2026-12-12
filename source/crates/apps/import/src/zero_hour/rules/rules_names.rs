@@ -86,6 +86,10 @@ pub(crate) struct RulesNames {
     pub(crate) armor_salvager: DeclaredName,
     /// The tag of shrubbery, of `KindOf = SHRUBBERY`.
     pub(crate) shrubbery: DeclaredName,
+    /// The tags of a small and of a ballistic missile, of `KindOf = SMALL_MISSILE` and
+    /// `BALLISTIC_MISSILE`, which a weapon that shoots missiles down names.
+    pub(crate) small_missile: DeclaredName,
+    pub(crate) ballistic_missile: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
     pub(crate) poisonable: DeclaredName,
     /// The tag of a unit aflame, and of one burned, which flame sets aflame no more, of a
@@ -190,7 +194,7 @@ pub(crate) struct RulesNames {
 impl RulesNames {
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 17] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 19] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -209,6 +213,8 @@ impl RulesNames {
             (ObjectKind::WeaponSalvager, &self.weapon_salvager),
             (ObjectKind::ArmorSalvager, &self.armor_salvager),
             (ObjectKind::Shrubbery, &self.shrubbery),
+            (ObjectKind::SmallMissile, &self.small_missile),
+            (ObjectKind::BallisticMissile, &self.ballistic_missile),
         ]
     }
 }
@@ -308,6 +314,8 @@ impl Default for RulesNames {
             weapon_salvager: name("weapon_salvager"),
             armor_salvager: name("armor_salvager"),
             shrubbery: shrubbery.clone(),
+            small_missile: name("small_missile"),
+            ballistic_missile: name("ballistic_missile"),
             poisonable: name("poisonable"),
             aflame: name("aflame"),
             burned: name("burned"),

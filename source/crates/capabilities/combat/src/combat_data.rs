@@ -77,7 +77,7 @@ impl DataSection for CombatData {
 }
 
 impl Section for CombatData {
-    const TABLE: SectionTable = SectionTable::UnitType;
+    const TABLE: SectionTable = SectionTable::AnyType;
     const KEY: &'static str = "combat";
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 }

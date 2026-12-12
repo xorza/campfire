@@ -861,7 +861,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     );
     assert_eq!(
         life("americavehicledozer"),
-        (lives, Some(Num::int(250)), Some(&combat(None)))
+        (lives.clone(), Some(Num::int(250)), Some(&combat(None)))
     );
     assert_eq!(life("fortresswall"), (None, None, None));
     let tags = |name: &str| {
@@ -884,9 +884,9 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     );
     // The crusader's turret turns 180° a second, starts an attack within the original's 0.035
     // radians of its aim, 2.00535… degrees, 33,644,228 · 2⁻²⁴, and carries its `PRIMARY` cannon
-    // alone, at place 0, not its `SECONDARY` rifle; its shell, of no life or
-    // body, flies at its cannon's 400 m/s, 2 m wide, on its curve of 50% and 90%, 10 m up,
-    // detonating on what is no player's own structure and on walls, for 10 s.
+    // alone, at place 0, not its `SECONDARY` rifle; its shell, of no body or tag, lives by its
+    // active body's 100 and flies at its cannon's 400 m/s, 2 m wide, on its curve of 50% and 90%,
+    // 10 m up, detonating on what is no player's own structure and on walls, for 10 s.
     assert_eq!(
         unit("americatankcrusader").section::<TurretData>(),
         TurretData::new(
@@ -897,7 +897,10 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         .and_then(|turret| turret.carrying(vec![0]))
         .as_ref()
     );
-    assert_eq!(life("tankshell"), (None, None, None));
+    assert_eq!(
+        life("tankshell"),
+        (lives, Some(Num::int(100)), Some(&combat(None)))
+    );
     assert_eq!(tags("tankshell"), None);
     assert_eq!(
         unit("tankshell").section::<ProjectileData>(),
