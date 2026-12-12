@@ -133,8 +133,8 @@ impl MineSpec {
     }
 
     /// The life a mine of `max` life holds with `left` of its mines: their share of the whole,
-    /// rounded up, so the mines it holds by `held_falling` and `held_rising` are `left`; at least
-    /// its least life.
+    /// rounded up, so `held_rising` gives `left` back and `held_falling` no fewer, and a spend
+    /// sets off no mine of its own; at least its least life.
     pub(crate) fn life_of(&self, left: u16, max: Num) -> Num {
         let share = max
             .checked_mul_div_int(

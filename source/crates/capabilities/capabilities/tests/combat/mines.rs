@@ -112,6 +112,16 @@ fn a_mine_goes_off_at_each_toucher_once_until_it_moves_and_spends_its_life() {
     }
     assert_eq!(healths(&game, [mine, toucher]), [1, 60]);
     assert_eq!(game.part::<Mines>(mine).left(), 0);
+
+    // A spent mine still forgets the toucher that left it: healed to 100, it holds its 4 mines
+    // again, ⌊4 · 100 / 100⌋, and the toucher, back on the point where it set off the last, sets
+    // one off afresh, 50, the mine at ⌈3 · 100 / 4⌉ = 75.
+    Combat::heal_unit(&mut game, mine, Num::int(99));
+    game.run_until(12);
+    assert_eq!(game.part::<Mines>(mine).left(), 4);
+    game.run_until(13);
+    assert_eq!(healths(&game, [mine, toucher]), [75, 50]);
+    assert_eq!(game.part::<Mines>(mine).left(), 3);
 }
 
 #[test]

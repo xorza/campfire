@@ -91,7 +91,8 @@ impl Mines {
     }
 
     /// Sets off, after the units moved, each mine at each unit that touches it, while it holds a
-    /// mine and its tags meet its attack's `when`: of the units whose bodies touch its body, on its
+    /// mine and its tags meet its attack's `when`, and forgets each unit that no longer touches
+    /// it, whether it holds a mine or not: of the units whose bodies touch its body, on its
     /// layer, of no mine, that may be a target and that its touchers select by how its team
     /// regards theirs and their tags, by stable id, each that sets it off for the first time or
     /// stands more than its `moved` from where it last set it off, as
@@ -125,19 +126,14 @@ impl Mines {
         for (&id, (position, body, tags), (&unit_type, &team, owner), (stats, life), mut mines) in
             &mut mines
         {
-            if mines.left == 0 {
-                continue;
-            }
             let spec = specs
                 .get(unit_type)
                 .expect("a unit of mines is of a type of a mine");
             let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
-            let attack = actions
+            let armed = actions
                 .get(spec.action)
-                .expect("a mine's attack is in the book");
-            if !attack.usable_by(holder) {
-                continue;
-            }
+                .expect("a mine's attack is in the book")
+                .usable_by(holder);
             let place = position.get();
             let shape = Body::shape_of(body);
             let from = Placed::new(place, shape);
@@ -180,7 +176,7 @@ impl Mines {
             };
             let mut rolls = rng.open(TOUCH_STREAM, id);
             let mut life = life.copied();
-            for touch in &*touching {
+            for touch in touching.iter().filter(|_| armed) {
                 if mines.left == 0 {
                     break;
                 }
@@ -263,22 +259,26 @@ impl Mines {
                 let lost = mines.left - falling;
                 mines.left = falling;
                 let place = position.get();
+                let shot = OwnShot {
+                    source: id,
+                    unit_type,
+                    place,
+                    allegiance: Allegiance {
+                        team,
+                        owner: owner.map(|&owner| owner.player_slot()),
+                    },
+                    action: spec.action,
+                    weapon: weapons
+                        .get(spec.action)
+                        .expect("a mine's attack has a weapon"),
+                    stats: stats.map_or(&[][..], UnitStats::values),
+                    roll: Num::ZERO,
+                };
                 let mut rolls = rng.open(FALL_STREAM, id);
                 for _ in 0..lost {
                     let shot = OwnShot {
-                        source: id,
-                        unit_type,
-                        place,
-                        allegiance: Allegiance {
-                            team,
-                            owner: owner.map(|&owner| owner.player_slot()),
-                        },
-                        action: spec.action,
-                        weapon: weapons
-                            .get(spec.action)
-                            .expect("a mine's attack has a weapon"),
-                        stats: stats.map_or(&[][..], UnitStats::values),
                         roll: rolls.fraction(),
+                        ..shot
                     };
                     if let Some(splash) = shot.splash(place) {
                         held.hold(now, HeldStrike::Splash(splash));
