@@ -56,6 +56,9 @@ pub(crate) enum Play {
     Line,
     /// America's Crusader drives over GLA's Rebels and crushes them.
     Crush,
+    /// GLA's Toxin Tractor poisons and kills America's Ranger, and its Scud's toxin warhead leaves
+    /// a field that kills another.
+    Toxin,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

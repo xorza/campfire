@@ -362,7 +362,7 @@ impl DamagePass {
     /// The source is recorded as the target's attacker; when the damage took the target to zero,
     /// the source is its killer if it still exists, and the others that damaged it within the
     /// assist window assisted. A target the damage took life of and left living holds the mode's
-    /// struck modifier anew, and its type's responses hear the damage (streams-fire-and-poison.md,
+    /// struck modifier anew, and its type's responses hear the damage (04-capabilities/combat.md,
     /// A type answers the damage it takes); of a stealth, the strike is recorded
     /// (04-capabilities/vision.md, A break comes by a contract). A living source heals by its
     /// `leech` stat, `attack` for an attack's damage and `other` for the rest, times the life

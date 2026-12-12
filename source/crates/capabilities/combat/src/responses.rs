@@ -12,7 +12,7 @@ use crate::error::ResponseError;
 use crate::response_data::ResponseData;
 
 /// The responses of a unit type, in the order its `combat.responses` names them
-/// (streams-fire-and-poison.md, A type answers the damage it takes).
+/// (04-capabilities/combat.md, A type answers the damage it takes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Responses(Box<[Response]>);
 

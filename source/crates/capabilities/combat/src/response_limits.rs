@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::responses::Responses;
 
 /// What is left of each response's limit of its unit's type, in its type's order, and when a
-/// damage of its kinds last reached the unit (streams-fire-and-poison.md, A type answers the
+/// damage of its kinds last reached the unit (04-capabilities/combat.md, A type answers the
 /// damage it takes). It comes with its unit's spawn, each limit whole. State of the server alone,
 /// as damage is.
 #[derive(Component, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

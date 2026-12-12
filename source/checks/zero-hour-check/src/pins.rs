@@ -691,6 +691,25 @@ pub(crate) struct CrushSteps {
     pub(crate) crushed: [bool; 2],
 }
 
+/// The toxin play's steps (09-zero-hour.md, A poison is its hit's modifier;
+/// 04-capabilities/combat.md, A weapon's end may run a list; 04-capabilities/combat.md, A type
+/// may fire at its place): the Tractor's strike of the first Ranger; the fields the Scud's warhead
+/// left; the second Ranger's life in the tick its field came; and the field's strike of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ToxinSteps {
+    pub(crate) stream: PoisonStrike,
+    pub(crate) fields: usize,
+    pub(crate) life: Option<i64>,
+    pub(crate) field: PoisonStrike,
+}
+
+/// A strike of poison at a Ranger: whether it held the poison's modifier, and whether it died.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PoisonStrike {
+    pub(crate) poisoned: bool,
+    pub(crate) killed: bool,
+}
+
 /// The stealth play's steps (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A
 /// `StealthDetectorUpdate` detects): whether Kell hid from the Ranger beside him; whether the
 /// Ranger struck him while he hid; whether America saw him once its drone stood near, as he still
@@ -849,12 +868,11 @@ pub(crate) struct SkirmishTicks {
 /// target, how many lose the preference of a kind of no tag, how many unit
 /// types answer an ally's call, how many fire pulses at their place and how many of those
 /// pulses fire on while their object attacks, and how many flame sets aflame and how many burn
-/// by no number the engine holds (streams-fire-and-poison.md, A type may fire at its place;
-/// streams-fire-and-poison.md, A type answers the damage it takes; 09-zero-hour.md, The import converts what the choice and the
-/// answer read; 09-zero-hour.md,
-/// Life is the original's; 09-zero-hour.md, A weapon converts when it hits one
-/// target at once; 09-zero-hour.md, The import converts shells, splash, scatter, pitch, turrets and
-/// slow weapons).
+/// by no number the engine holds (04-capabilities/combat.md, A type may fire at its place;
+/// 04-capabilities/combat.md, A type answers the damage it takes; 09-zero-hour.md, The import
+/// converts what the choice and the answer read; 09-zero-hour.md, Life is the original's;
+/// 09-zero-hour.md, A weapon converts when it hits one target at once; 09-zero-hour.md, The import
+/// converts shells, splash, scatter, pitch, turrets and slow weapons).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{weapons} weapons, dropped {:?}, {armors} armors, {kinds} damage kinds, {unliving} unliving, {wounded} wounded, {second_lives} of a second life, {preferring} preferring, {unpreferred} unpreferred, {retaliating} retaliating, {pulsing} pulsing, {exclusive} exclusive, {flammable} flammable, {unflammable} unflammable",
@@ -1262,6 +1280,24 @@ impl CrushSteps {
     /// The play's measures: each Rebel crushed.
     pub(crate) const fn expected() -> Self {
         Self { crushed: [true; 2] }
+    }
+}
+
+impl ToxinSteps {
+    /// The play's measures: each Ranger poisoned and killed, and one field, in whose tick the
+    /// second Ranger, 70 from the warhead past its splash's outer ring of 60, took only the
+    /// field's first pulse, 2 of its 180.
+    pub(crate) const fn expected() -> Self {
+        let struck = PoisonStrike {
+            poisoned: true,
+            killed: true,
+        };
+        Self {
+            stream: struck,
+            fields: 1,
+            life: Some(178),
+            field: struck,
+        }
     }
 }
 

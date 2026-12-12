@@ -424,7 +424,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     let int = |value: i64| Num::int(value);
     let decimal = |value: i64| Ranked::One(Number::Value(Scalar::Decimal(Num::int(value))));
     // The poisoner's missile leaves a field where it ends, on the neutral team, living from
-    // 1,000 ms, 30 frames, to 2,000 ms, 60 frames (streams-fire-and-poison.md, A weapon's end may
+    // 1,000 ms, 30 frames, to 2,000 ms, 60 frames (04-capabilities/combat.md, A weapon's end may
     // run a list); a list of no projectile runs never, so leaves nothing.
     let field = WeaponSpawn {
         unit_type: DeclaredName::new("poisonfield").unwrap(),

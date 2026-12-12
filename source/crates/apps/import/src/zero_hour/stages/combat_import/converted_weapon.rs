@@ -540,7 +540,7 @@ impl<'a> ConvertedWeapon<'a> {
     /// The filter of `affects`, a splash's, by the tags of `names`, each player a team of its own:
     /// of `ALLIES`, `ENEMIES` and `NEUTRALS` all, enemies and neutrals, or one alone, and of no
     /// air target when it spares the airborne, `NOT_AIRBORNE`, as `dealDamageInternal` skips an
-    /// `isAirborneTarget` (streams-fire-and-poison.md, A splash may spare by its tags); none for
+    /// `isAirborneTarget` (04-capabilities/combat.md, A splash may spare by its tags); none for
     /// another set. `NOT_SIMILAR` of a projectile's changes nothing: a projectile is its blast's
     /// source, so it spares only allied projectiles of its type, which take no damage
     /// (09-zero-hour.md, `NOT_SIMILAR` of a projectile's blast converts to nothing).

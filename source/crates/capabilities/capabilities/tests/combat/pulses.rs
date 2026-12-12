@@ -1,4 +1,4 @@
-//! A type's pulses (streams-fire-and-poison.md, A type may fire at its place).
+//! A type's pulses (04-capabilities/combat.md, A type may fire at its place).
 
 use campfire_units::Unfinished;
 
@@ -90,7 +90,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     assert_eq!(Stats::health(&game, field), 100);
 
     // A splash spares a unit of a tag its filter refuses: of `all:!sheltered`, a sheltered enemy
-    // 2 m off keeps its 100 as the plain one takes 10 a shot (streams-fire-and-poison.md, A splash
+    // 2 m off keeps its 100 as the plain one takes 10 a shot (04-capabilities/combat.md, A splash
     // may spare by its tags).
     let mut game = fight_match();
     let sheltered = Units::tagged_type(&mut game, &["sheltered"], &[]);

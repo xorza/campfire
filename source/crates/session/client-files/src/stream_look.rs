@@ -5,7 +5,7 @@ use campfire_values::PackagePath;
 use serde::{Deserialize, Serialize};
 
 /// A projectile type's stream: the strip the client draws through the living projectiles of one
-/// source and one action fired at one aim, in the order fired (streams-fire-and-poison.md, A
+/// source and one action fired at one aim, in the order fired (02-engine-core.md, A
 /// stream is a look of its shots). Its texture, its width in metres, the times the texture repeats
 /// between two shots, the share of the texture it scrolls along the strip a second, and the most
 /// of the newest shots it passes through, all of them with none.

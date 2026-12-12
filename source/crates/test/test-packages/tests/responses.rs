@@ -1,6 +1,6 @@
 //! A type's responses in the 3v3: a wolf that the magic it takes past a limit blesses, which
 //! loads, and each flaw of a response, which fails the load with its own problem
-//! (streams-fire-and-poison.md, A type answers the damage it takes).
+//! (04-capabilities/combat.md, A type answers the damage it takes).
 use campfire_combat::ResponseError;
 use campfire_package::{LoadProblem, Place};
 use campfire_test_packages::Edit;

@@ -10,7 +10,7 @@ use crate::modifier_book::ModifierBook;
 use crate::modifiers_data::ModifiersData;
 
 /// The action of the `interval` kind a modifier's source runs at its carrier each interval,
-/// package data and not state (streams-fire-and-poison.md, A modifier's interval may cast an
+/// package data and not state (04-capabilities/stats.md, A modifier's interval may cast an
 /// action).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IntervalAction(pub ActionId);

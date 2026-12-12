@@ -12,8 +12,8 @@ use crate::zero_hour::types::import_team::ImportTeam;
 
 /// The objects a weapon's projectile leaves where it detonates, its `ProjectileDetonationOCL`'s,
 /// each a spawn of its attack's end on the neutral team, as Zero Hour creates them where its
-/// projectile detonates (`Weapon::privateFireWeapon`; streams-fire-and-poison.md, A weapon's end
-/// may run a list; streams-fire-and-poison.md, A field is no player's).
+/// projectile detonates (`Weapon::privateFireWeapon`; 04-capabilities/combat.md, A weapon's end
+/// may run a list; 09-zero-hour.md, A field is no player's).
 #[derive(Debug)]
 pub(crate) struct WeaponEnd;
 

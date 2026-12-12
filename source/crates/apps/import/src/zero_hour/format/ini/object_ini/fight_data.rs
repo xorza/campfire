@@ -75,7 +75,7 @@ pub(crate) struct IniShell {
 /// `DistanceToTargetBeforeDiving` and its `DistanceToTargetForLock`, 75 by default; whether it
 /// flies at its weapon's `WeaponSpeed`, `UseWeaponSpeed`; and the riders it kills in a garrison it
 /// strikes. Its `DetonateOnNoFuel` is not read, as the end of its fuel ends its flight either way
-/// (streams-fire-and-poison.md, A detonation as the fuel ends is the steer's end).
+/// (09-zero-hour.md, A detonation as the fuel ends is the steer's end).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniMissile {
     pub(crate) follow: bool,

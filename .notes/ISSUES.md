@@ -7,6 +7,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Research
 
+- **Combat.** An ambulance's `CleanupHazardUpdate` does not import, so it clears no toxin or radiation field.
 - **Combat.** An object of a `HighlanderBody` or an `ImmortalBody` imports with no life, so Zero Hour's trees take no damage and flame never sets them aflame, and their `FireSpreadUpdate` and `FireWeaponCollide` do not import.
 - **Combat.** The Dragon Tank's fire wall, a `FIRE_WEAPON` button of its secondary weapon, whose detonations create a `FireWallSegment` of a `LIKE_EXISTING` disposition, an `ImmortalBody`, a `DeletionUpdate` and a `WanderAIUpdate`, does not import.
 - **Client.** A received unit's drawing takes as its velocity the step to its new spot over one tick, however many ticks the receipt spans: a spectator of a local match run fast by the game tools, as `sim_run` to a tick, draws moving vehicles at hundreds of metres a second, and their chassis kicks stand a Crusader on its end or roll a dozer on its side, tilted still after they stop.

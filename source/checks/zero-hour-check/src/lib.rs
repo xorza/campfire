@@ -63,6 +63,7 @@ mod skirmish_play;
 mod start_drive;
 mod stealth_play;
 mod supply_play;
+mod toxin_play;
 mod transport_play;
 
 /// Runs the check as its command line says, and gives the process's exit status.

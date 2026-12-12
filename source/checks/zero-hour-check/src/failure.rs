@@ -15,7 +15,7 @@ use crate::pins::{
     MissileTicks, OrdersSteps, PanelCounts, PowerSteps, ProducedCounts, ProductionSteps,
     RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, SetsSteps,
     SoundCounts, StealthCounts, StealthSteps, SuppliedCounts, SupplySteps, TerrainDrawn,
-    TransportSteps, UpgradeSteps, UpgradedCounts,
+    ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -100,6 +100,9 @@ pub(crate) enum CheckFailure {
     /// The science play's queue, points or ticks differ from the pinned.
     #[display("it played sciences as {_0}")]
     Science(Box<Differs<ScienceSteps>>),
+    /// The imported mode lacks a modifier a play looks for.
+    #[display("the mode has no modifier {_0}")]
+    NoModifier(&'static str),
     /// A unit type of the imported mode lacks an action a play orders.
     #[display("the unit type {unit} has no action {action}")]
     NoAction {
@@ -248,6 +251,9 @@ pub(crate) enum CheckFailure {
     /// The crush play's crushes differ from the expected.
     #[display("it played the crush as {_0}")]
     CrushPlay(Box<Differs<CrushSteps>>),
+    /// The toxin play's poisons, field or kills differ from the expected.
+    #[display("it played the toxin as {_0}")]
+    ToxinPlay(Box<Differs<ToxinSteps>>),
     /// The stealth play's hiding, detection or strikes differ from the expected.
     #[display("it played the stealth as {_0}")]
     StealthPlay(Box<Differs<StealthSteps>>),

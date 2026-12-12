@@ -11,7 +11,7 @@ use campfire_values::ActionId;
 use crate::view::effects::effect_plays::StreamPlay;
 use crate::view::effects::particle_quads::GroupQuads;
 
-/// The streams the match's projectiles draw (streams-fire-and-poison.md, A stream is a look of its
+/// The streams the match's projectiles draw (02-engine-core.md, A stream is a look of its
 /// shots): each the shots of one source and one action, in the order fired, a hole between two of
 /// different aims, as `ProjectileStreamUpdate` keeps them, and the quads of each of their
 /// textures' groups.

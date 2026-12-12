@@ -41,7 +41,7 @@ fn stung() -> Place {
 
 const FLAWS: [Flaw; 6] = [
     // A modifier's interval action is an action of its package of the `interval` kind, and the
-    // modifier has an interval (streams-fire-and-poison.md, A modifier's interval may cast an
+    // modifier has an interval (04-capabilities/stats.md, A modifier's interval may cast an
     // action).
     Flaw::of(
         MODE_DATA,

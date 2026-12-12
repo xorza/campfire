@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// A response of a unit type's `combat.responses`: the damage kinds it answers, the life their
 /// damage takes from its `limit` before it applies its modifiers, the limit whole again once
-/// `window_ms` passed with no such damage (streams-fire-and-poison.md, A type answers the damage
+/// `window_ms` passed with no such damage (04-capabilities/combat.md, A type answers the damage
 /// it takes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

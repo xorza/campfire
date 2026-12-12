@@ -71,11 +71,11 @@ pub enum ImportLoss {
     /// full.
     Wounded(String),
     /// An object's `FireWeaponUpdate` of an `ExclusiveWeaponDelay`, by the object's name, whose
-    /// pulse fires on while its object attacks (streams-fire-and-poison.md, A type may fire at
+    /// pulse fires on while its object attacks (04-capabilities/combat.md, A type may fire at
     /// its place).
     Exclusive(String),
     /// An object's `FlammableUpdate` of a limit or a time of no number the engine holds, by the
-    /// object's name, which flame sets aflame no more (streams-fire-and-poison.md, A type answers
+    /// object's name, which flame sets aflame no more (04-capabilities/combat.md, A type answers
     /// the damage it takes).
     Unflammable(String),
     /// A weapon whose `PreferredAgainst` names a kind of no tag, by its name, which prefers no

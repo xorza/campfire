@@ -18,8 +18,8 @@ use crate::zero_hour::types::damage_effect::DamageEffect;
 /// How an object of a `FlammableUpdate` burns, its times in milliseconds of whole frames: the
 /// `FLAME` and `PARTICLE_BEAM` that ignite it, and the time with none after which that limit is
 /// whole again; how long it burns, the damage it takes as it burns, and when it is burned, which it
-/// stays (streams-fire-and-poison.md, A type answers the damage it takes;
-/// streams-fire-and-poison.md, Aflame is a modifier, burned a tag).
+/// stays (04-capabilities/combat.md, A type answers the damage it takes;
+/// 09-zero-hour.md, Aflame is a modifier, burned a tag).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ObjectFire {
     limit: Num,

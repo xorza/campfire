@@ -68,7 +68,7 @@ pub(crate) struct RulesNames {
     pub(crate) huge_vehicle: DeclaredName,
     pub(crate) no_garrison: DeclaredName,
     /// The tag of a garrison a missile's garrison kill clears
-    /// (streams-fire-and-poison.md, A hit may clear a container).
+    /// (04-capabilities/interaction.md, A hit may clear a container).
     pub(crate) clearable: DeclaredName,
     /// The tags of a dozer, a harvester, a hero, a unit select all passes over and a command
     /// center, of the objects' `KindOf`, which the selection's keys take by

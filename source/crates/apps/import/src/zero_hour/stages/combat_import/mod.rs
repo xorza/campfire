@@ -167,7 +167,7 @@ impl CombatImport {
                 }
                 _ => {}
             }
-            // A living type's burning (streams-fire-and-poison.md, A type answers the damage it
+            // A living type's burning (04-capabilities/combat.md, A type answers the damage it
             // takes).
             if let Some(flammable) = object.flammable().filter(|_| typed.life().is_some()) {
                 match ObjectFire::of(flammable) {
@@ -183,7 +183,7 @@ impl CombatImport {
                     Err(FireError) => losses.drop(ImportLoss::Unflammable(object.name.clone())),
                 }
             }
-            // A type's pulses, in its modules' order (streams-fire-and-poison.md, A type may fire at
+            // A type's pulses, in its modules' order (04-capabilities/combat.md, A type may fire at
             // its place). A module of no weapon fires nothing.
             for module in object.fire_weapons() {
                 let Some(weapon) = module.weapon.as_deref() else {
@@ -403,7 +403,7 @@ impl CombatImport {
     /// The pulse of `module`, a `FireWeaponUpdate` of an object of `rules` whose type `lives`:
     /// its weapon's attack, converted once for every holder, with its delay; why the import drops
     /// the weapon, when its holder has no life, it does not convert, or it would strike no unit at
-    /// its holder's place (streams-fire-and-poison.md, A type may fire at its place).
+    /// its holder's place (04-capabilities/combat.md, A type may fire at its place).
     fn pulse<'r>(
         &mut self,
         module: &IniFireWeapon,

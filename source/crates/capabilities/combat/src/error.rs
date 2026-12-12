@@ -80,7 +80,7 @@ pub enum DeathError {
     Aims,
 }
 
-/// Why a unit type's pulses break a rule of combat (streams-fire-and-poison.md, A type may fire at
+/// Why a unit type's pulses break a rule of combat (04-capabilities/combat.md, A type may fire at
 /// its place).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PulseError {
@@ -101,7 +101,7 @@ pub enum PulseError {
     Time(#[from] TimeTooLarge),
 }
 
-/// Why a unit type's responses break a rule of combat (streams-fire-and-poison.md, A type
+/// Why a unit type's responses break a rule of combat (04-capabilities/combat.md, A type
 /// answers the damage it takes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ResponseError {

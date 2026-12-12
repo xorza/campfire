@@ -86,10 +86,10 @@ pub(crate) struct TypeAdditions {
     /// `pickup` of a crate (09-zero-hour.md, A crate template is a death action; 09-zero-hour.md, A
     /// crate object is a pickup).
     pub(crate) deaths: Vec<DeclaredName>,
-    /// The attacks its unit fires at its own place, its `combat.pulses` (streams-fire-and-poison.md,
+    /// The attacks its unit fires at its own place, its `combat.pulses` (04-capabilities/combat.md,
     /// A type may fire at its place).
     pub(crate) pulses: Vec<PulseData>,
-    /// How its unit answers the damage it takes, its `combat.responses` (streams-fire-and-poison.md,
+    /// How its unit answers the damage it takes, its `combat.responses` (04-capabilities/combat.md,
     /// A type answers the damage it takes).
     pub(crate) responses: Vec<ResponseData>,
     pub(crate) pickup: Option<PickupData>,

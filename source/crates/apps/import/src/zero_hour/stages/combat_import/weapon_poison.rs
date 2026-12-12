@@ -15,7 +15,7 @@ use crate::zero_hour::types::damage_effect::DamageEffect;
 /// The poison a weapon's hit of `POISON` leaves on a unit a poison hurts, of the amount the
 /// weapon deals and the game's profile: its modifier, `poisoned_<amount>`, held for the profile's
 /// duration, whose interval runs its action, `poison_<amount>`, the amount of `POISON` again from
-/// the poisoner (streams-fire-and-poison.md, A poison is its hit's modifier).
+/// the poisoner (09-zero-hour.md, A poison is its hit's modifier).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WeaponPoison {
     amount: Num,

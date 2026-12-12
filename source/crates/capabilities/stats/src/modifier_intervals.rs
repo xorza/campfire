@@ -116,7 +116,7 @@ impl ModifierIntervals {
     /// Runs, of each instance `count_intervals` collected, in its order, its modifier's interval
     /// action, from its source at its rank at its carrier, then its `on_interval`. A source the
     /// match no longer holds, or of no team, runs no action, as it has no allegiance to act for
-    /// (streams-fire-and-poison.md, A modifier's interval may cast an action).
+    /// (04-capabilities/stats.md, A modifier's interval may cast an action).
     pub(crate) fn run_intervals(world: &mut World) {
         let due = world.resource_mut::<Due<IntervalDue>>().take();
         if let Some(hooks) = ModifierEvents::of(world).filter(|_| !due.is_empty()) {

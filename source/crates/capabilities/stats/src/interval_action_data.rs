@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `interval`, which a modifier's source runs at its carrier each
 /// interval: it has no field of its own. It runs from no slot, at once, so it takes a script,
-/// params and the `on_resolve` list alone (streams-fire-and-poison.md, A modifier's interval may
+/// params and the `on_resolve` list alone (04-capabilities/stats.md, A modifier's interval may
 /// cast an action).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

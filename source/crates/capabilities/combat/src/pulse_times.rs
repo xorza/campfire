@@ -29,7 +29,7 @@ use crate::weapon::Weapon;
 const PULSE_STREAM: RngStream = RngStream::new("combat.pulse");
 
 /// When each pulse of its unit's type fires next, in its type's order, and the shots it fired
-/// since its clip was last full (streams-fire-and-poison.md, A type may fire at its place). It
+/// since its clip was last full (04-capabilities/combat.md, A type may fire at its place). It
 /// comes with its unit's spawn, its first shots its delays after; its insert hook pushes its unit
 /// into the index of the pulses due, a restore's too. State of the server alone.
 #[derive(Component, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

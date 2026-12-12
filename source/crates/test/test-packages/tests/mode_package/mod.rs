@@ -502,7 +502,7 @@ fn a_weapon_takes_params_and_an_on_hit_list_and_an_on_end_list_only_of_a_project
     let weapon = &packages.content().actions()["melee_creep_attack"];
     assert_eq!((weapon.on_hit.len(), weapon.keys.params.len()), (1, 1));
     // Its `on_end` runs where its projectile ends, so a melee attack's ends nowhere
-    // (streams-fire-and-poison.md, A weapon's end may run a list).
+    // (04-capabilities/combat.md, A weapon's end may run a list).
     let on_end = biting("on_end");
     let edit = Edit::Replace(MELEE_END, &on_end);
     let error = load(&edited(&base, [(MODE_DATA, edit)])).unwrap_err();

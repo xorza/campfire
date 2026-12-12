@@ -26,7 +26,7 @@ pub(crate) struct ImportedWeapon {
     pub(crate) spawns: Vec<WeaponSpawn>,
 }
 
-/// A unit a weapon's end spawns, `spawn` of its `on_end` (streams-fire-and-poison.md, A weapon's
+/// A unit a weapon's end spawns, `spawn` of its `on_end` (04-capabilities/combat.md, A weapon's
 /// end may run a list): of the type `unit_type`, on the team `team`, and despawning after a life
 /// drawn from the least to the most of `life_ms`, when it has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +45,7 @@ pub(crate) struct PoisonHit {
 }
 
 /// The riders a weapon's hit kills in a unit of `garrison`'s tags: up to `count` that `riders`
-/// selects, as Zero Hour's `GarrisonHitKillCount` kills them (streams-fire-and-poison.md, A hit
+/// selects, as Zero Hour's `GarrisonHitKillCount` kills them (04-capabilities/interaction.md, A hit
 /// may clear a container).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GarrisonClear {

@@ -88,6 +88,7 @@
 - **An area triggers once and holds while it lasts.** It reaches the living units its filter selects once after its delay, and holds its modifiers on the units inside while it lasts, as a Dota thinker carries an aura.
 - **Every delivery records its hit.** How it reached a unit, its projectile or area, the aimed unit, where, how far and from which way, reaches `on_hit`, `on_end` and the damage it deals.
 - **One record for every delivery.** A projectile's hit or end, an area's and a dash's end each join the tick's one queue of deliveries, with what the delivery carries: an action's, whose hooks and lists run as the deliveries end, or an attack's shot, whose damage combat queues as the hits land, so a new delivery reports in one shape. Refused: an attack's hits in a scratch of their own beside the queue, which split one report in two by its payload.
+- **An end reaches its point.** The `on_end` of a delivery or of an attack's projectile reaches the point it ended at, where an effect that takes a point, as a spawn, applies, as an `on_resolve` aimed at a point does. Refused: an end of no place, whose spawn could stand only at its source; the attacker's place, which is `FireOCL`'s and not the detonation's.
 
 ## Effects
 

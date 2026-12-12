@@ -1,4 +1,4 @@
-//! A type's responses (streams-fire-and-poison.md, A type answers the damage it takes).
+//! A type's responses (04-capabilities/combat.md, A type answers the damage it takes).
 
 use super::*;
 

@@ -667,7 +667,7 @@ impl Containers {
     /// Lets out up to `count` of the riders of the container of `entity` that `riders` selects by
     /// their tags, in the order they entered, each at once and its life taken whole, so it dies as
     /// it comes out, as Zero Hour's `GarrisonHitKillCount` kills a garrison's riders
-    /// (streams-fire-and-poison.md, A hit may clear a container).
+    /// (04-capabilities/interaction.md, A hit may clear a container).
     pub(crate) fn clear(world: &mut World, entity: Entity, count: u32, riders: Filter) {
         let mut cleared = 0;
         while cleared < count {

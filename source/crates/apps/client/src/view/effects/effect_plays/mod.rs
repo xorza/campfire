@@ -75,7 +75,7 @@ pub(crate) struct TreadPlay {
     pub(crate) track: Option<TrackPlay>,
 }
 
-/// A projectile's stream (streams-fire-and-poison.md, A stream is a look of its shots): its
+/// A projectile's stream (02-engine-core.md, A stream is a look of its shots): its
 /// texture's group, its width in metres, the times its texture repeats between two shots, the
 /// share of its texture it scrolls a second, and the most of the newest shots it passes through,
 /// all with none.

@@ -1,5 +1,5 @@
 //! A type's pulses in the 3v3: a wolf that burns about it, which loads, and each flaw of a pulse,
-//! which fails the load with its own problem (streams-fire-and-poison.md, A type may fire at
+//! which fails the load with its own problem (04-capabilities/combat.md, A type may fire at
 //! its place).
 use campfire_combat::PulseError;
 use campfire_package::{LoadProblem, Place};

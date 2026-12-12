@@ -13,7 +13,7 @@ pub(crate) enum InteractionEffect {
     /// takes it (04-capabilities/interaction.md, An entry is an action of the container's).
     Enter { container: StableId },
     /// Up to `count` of the riders of `container` that `riders` selects die as they come out
-    /// (streams-fire-and-poison.md, A hit may clear a container).
+    /// (04-capabilities/interaction.md, A hit may clear a container).
     Clear {
         container: StableId,
         count: u32,

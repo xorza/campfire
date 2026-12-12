@@ -6,7 +6,7 @@ use crate::zero_hour::rules::game_time;
 
 /// How a poisoned unit takes its poison, as most of the objects of a `PoisonedBehavior` give it:
 /// how often it hurts and how long it lasts, in milliseconds of whole frames
-/// (streams-fire-and-poison.md, A poison is its hit's modifier).
+/// (09-zero-hour.md, A poison is its hit's modifier).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PoisonProfile {
     pub(crate) interval_ms: u64,

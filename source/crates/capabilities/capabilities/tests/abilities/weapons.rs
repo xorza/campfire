@@ -356,8 +356,8 @@ fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
 /// A ranged weapon's `on_end` spawns a fighter where its bolt ends, of the attacker's allegiance:
 /// the bolt, launched as the windup of no ticks ends in tick 0, flies 1 m a tick from tick 1 and
 /// ends on its target 4 m out in tick 4, at the target's place, so the fighter spawns there then
-/// and not before (streams-fire-and-poison.md, A weapon's end may run a list;
-/// streams-fire-and-poison.md, An end reaches its point).
+/// and not before (04-capabilities/combat.md, A weapon's end may run a list;
+/// 04-capabilities/actions.md, An end reaches its point).
 #[test]
 fn a_weapons_end_spawns_where_its_projectile_ends() {
     let (mut game, fighter) = weapon_match();

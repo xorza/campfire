@@ -53,7 +53,7 @@ use crate::pins::{
     HelicopterSteps, LineSteps, LookCounts, MapCounts, OrdersSteps, PanelCounts, ProducedCounts,
     ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps,
     SkirmishTicks, SoundCounts, StealthCounts, StealthSteps, SuppliedCounts, SupplySteps,
-    TerrainCounts, TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
+    TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
@@ -66,6 +66,7 @@ use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::start_drive::StartDrive;
 use crate::stealth_play::StealthPlay;
 use crate::supply_play::SupplyPlay;
+use crate::toxin_play::ToxinPlay;
 use crate::transport_play::TransportPlay;
 
 /// The checks of an import, a group at a time, each failure it finds kept: the import's report,
@@ -1214,6 +1215,20 @@ impl ImportCheck<'_> {
             info!(
                 crushed = ?crush.crushed,
                 "player 1's Crusader drove over player 2's Rebels, crushing each"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Toxin, rate)?
+            && let Some(toxin) = ToxinPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(toxin, ToxinSteps::expected()).map(CheckFailure::ToxinPlay));
+            info!(
+                stream = ?toxin.stream,
+                fields = toxin.fields,
+                life = ?toxin.life,
+                field = ?toxin.field,
+                "player 2's Toxin Tractor sprayed player 1's Ranger, and its Scud's toxin warhead \
+                 left a field beside another"
             );
         }
         if let Some((played, tools)) = self.played(Play::Base, rate)?

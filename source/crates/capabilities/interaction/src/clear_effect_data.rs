@@ -17,7 +17,7 @@ use crate::interaction_effect::InteractionEffect;
 /// `clear = { count, riders }`: kills up to `count` of the riders of the unit it applies to that
 /// the filter of tags `riders` selects, every rider with none, in the order they entered, each
 /// let out and its life taken whole, so it dies as it comes out with no killer
-/// (streams-fire-and-poison.md, A hit may clear a container). It gives scripts no call, as
+/// (04-capabilities/interaction.md, A hit may clear a container). It gives scripts no call, as
 /// its filter is data.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

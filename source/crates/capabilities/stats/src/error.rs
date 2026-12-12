@@ -60,7 +60,7 @@ pub enum ModifierDataError {
     EngineTag(DeclaredName),
 }
 
-/// Why a modifier's interval action breaks a rule of stats (streams-fire-and-poison.md, A
+/// Why a modifier's interval action breaks a rule of stats (04-capabilities/stats.md, A
 /// modifier's interval may cast an action).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum IntervalActionError {

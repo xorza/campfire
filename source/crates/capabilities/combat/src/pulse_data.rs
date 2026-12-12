@@ -2,7 +2,7 @@ use campfire_common::DeclaredName;
 use serde::{Deserialize, Serialize};
 
 /// A pulse of a unit type's `combat.pulses`: the attack its unit fires at its own place whenever
-/// the weapon is ready, from `delay_ms` after its spawn on (streams-fire-and-poison.md, A type may
+/// the weapon is ready, from `delay_ms` after its spawn on (04-capabilities/combat.md, A type may
 /// fire at its place).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

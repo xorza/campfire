@@ -50,11 +50,11 @@ impl DeliveryHooks {
     /// `()` once gone, its target, `()` for an end, and its hit, from its caster's player's budget,
     /// or the think budget, for the delivery unit's allegiance, its caster's as it launched, or a
     /// dash's caster's. The action's list for the hook queues first, to the unit a hit reached or
-    /// at the point an end reached (streams-fire-and-poison.md, An end reaches its point); a hook
+    /// at the point an end reached (04-capabilities/actions.md, An end reaches its point); a hook
     /// its action's script does not define does not run, and its list applies alone. A launch's
     /// area runs its launch's list alone, and no hook. An attack's shot runs its weapon's `on_end`
     /// alone, from its attacker, as it fired, as the damage pass runs its `on_hit` with its
-    /// damage (streams-fire-and-poison.md, A weapon's end may run a list). A failed call changes
+    /// damage (04-capabilities/combat.md, A weapon's end may run a list). A failed call changes
     /// nothing, its list included, and is recorded.
     fn run_hooks(world: &mut World, due: &[Delivered]) {
         if due.is_empty() {

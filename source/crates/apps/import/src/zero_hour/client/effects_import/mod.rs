@@ -326,7 +326,7 @@ impl EffectsImport {
     /// loop of it counted, and, of a shot of no projectile, its hit's list; and, in `units`, what
     /// the type of its projectile plays, its hit's list where it ends, its exhaust as it flies,
     /// each of those the file holds, and the stream its `ProjectileStreamName`'s object draws
-    /// (streams-fire-and-poison.md, A stream is a look of its shots). None for an action that
+    /// (02-engine-core.md, A stream is a look of its shots). None for an action that
     /// plays nothing.
     pub(crate) fn action_looks<'d, C, T, R, W>(
         &mut self,

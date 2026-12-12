@@ -14,7 +14,7 @@ use crate::pulse_data::PulseData;
 use crate::weapon::Weapon;
 
 /// The attacks a unit type's unit fires at its own place whenever each is ready, in the order its
-/// `combat.pulses` names them (streams-fire-and-poison.md, A type may fire at its place).
+/// `combat.pulses` names them (04-capabilities/combat.md, A type may fire at its place).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulses(Box<[Pulse]>);
 

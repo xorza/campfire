@@ -281,7 +281,7 @@ impl ActionAt<'_, '_> {
     ) -> Result<(), BookError> {
         // An `on_resolve` aimed at a point reaches no unit, nor does an end, which reaches the
         // point its delivery ended at, and a spawn there takes the point
-        // (streams-fire-and-poison.md, An end reaches its point).
+        // (04-capabilities/actions.md, An end reaches its point).
         let aims_point = match list {
             ListHook::OnResolve => matches!(
                 action.keys.targeting,
