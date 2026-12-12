@@ -109,6 +109,20 @@ targeting = "point"
 range = "30.0"
 on_resolve = [{ spawn = { unit_type = "ward", duration_ms = 2000 } }]
 
+# A creep that a tower kills drops a coin where it died.
+[actions.drop_coin]
+kind = "death"
+script = "scripts/drop_coin.rhai"
+targeting = "enemies:tower"
+on_resolve = [{ spawn = { unit_type = "coin", team = "camps", duration_ms = 2000, duration_ms_max = 3000 }, to = "source" }]
+
+# A structure that falls, whoever felled it, leaves a coin where it stood; a creep never does.
+[actions.drop_rubble]
+kind = "death"
+targeting = "none"
+when = "all:structure"
+on_resolve = [{ spawn = { unit_type = "coin", team = "camps", duration_ms = 2000, duration_ms_max = 3000 }, to = "source" }]
+
 # A barracks trains a guard for 100 gold in 1.5 s.
 [actions.train_guard]
 name = "action-train-guard"

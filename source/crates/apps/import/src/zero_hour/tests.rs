@@ -809,6 +809,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         on_death: OnDeath::Despawn,
         armor: armor.map(declared),
         armors: Vec::new(),
+        deaths: Vec::new(),
     };
     let lives = Some(all_declared(&["life"]));
     // The ranger's slow death keeps it 1001 ms, ⌈1001 · 0.03⌉ = 31 of the game's frames, 1033 ms.

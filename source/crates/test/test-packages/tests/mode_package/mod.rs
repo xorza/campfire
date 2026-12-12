@@ -55,6 +55,7 @@ const STILLNESS: &str = "moba/heroes/rime/scripts/stillness.rhai";
 const SNOW_OWL: &str = "moba/heroes/rime/scripts/snow_owl.rhai";
 const CREEP_AI: &str = "engine/ai/scripts/creep_ai.rhai";
 const MODE: &str = "moba-3v3";
+const SPELLS: &str = "moba/spells/data/loadout.toml";
 /// A package whose manifest does not read has no name, so its directory names it.
 const MODE_DIR: &str = "moba/modes/3v3";
 const MODE_DATA: &str = "moba/modes/3v3/data/mode.toml";

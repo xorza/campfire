@@ -1,9 +1,10 @@
+# A creep that a tower kills drops a coin.
 [units.creep]
 tags = ["creep"]
 params = { aggro_range = "6.0", avatars_first = 0, help_range = "5.0", help_window_ms = 2000, xp = 30 }
 pools = ["health"]
 stats = { health = { base = 200 }, attack_damage = { base = 20 }, attack_speed = { base = "1.25" }, move_speed = { base = "3.5" } }
-combat = {}
+combat = { deaths = ["drop_coin", "drop_rubble"] }
 slots = { weapon = ["creep_attack"] }
 orders = { ai = { package = "test-ai", path = "scripts/creep_ai.rhai" }, think_ms = 250 }
 vision = { sight_range = "7.0" }
@@ -46,12 +47,13 @@ collision = { radius = "0.8" }
 
 # A neutral boulder near the middle: a static body until it falls, a box of 2.4 by 1.2 m that the
 # map turns.
+# A boulder that falls leaves a coin where it stood.
 [units.boulder]
 tags = ["structure", "boulder"]
 params = { xp = 50 }
 pools = ["health"]
 stats = { health = { base = 400 } }
-combat = {}
+combat = { deaths = ["drop_rubble"] }
 vision = { sight_range = "3.0" }
 collision = { box = ["2.4", "1.2"] }
 
@@ -59,6 +61,10 @@ collision = { box = ["2.4", "1.2"] }
 [units.ward]
 tags = ["ward", "stealthed"]
 vision = { sight_range = "4.0" }
+
+# A coin a death drops, of the camps, which lies 2 to 3 s.
+[units.coin]
+tags = ["coin"]
 
 [units.tower_bolt]
 projectile = { speed = "12", homing = true }

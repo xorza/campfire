@@ -32,8 +32,8 @@ pub trait ListedEffect: DynEq + Any + Debug + Send + Sync {
     /// The numbers it gives, for the checks of its action's params.
     fn numbers(&self) -> Vec<&Number>;
 
-    /// Its number that counts milliseconds, which the load holds whole.
-    fn duration(&self) -> Option<&Number>;
+    /// Its numbers that count milliseconds, which the load holds whole.
+    fn durations(&self) -> Vec<&Number>;
 
     /// The modifier of its package it applies, if it applies one.
     fn modifier(&self) -> Option<&DeclaredName>;

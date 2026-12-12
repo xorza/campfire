@@ -32,6 +32,9 @@ pub enum EffectRule {
     /// placement's checks.
     #[error("spawns a unit type with a box body, which only a placement places")]
     SpawnBox,
+    /// A spawn's most life with no least, from which its draw starts.
+    #[error("a spawn's `duration_ms_max` with no `duration_ms`")]
+    SpawnMaxAlone,
     /// A purge of a tag only the engine gives.
     #[error("purges {0}, a tag only the engine gives")]
     EngineTag(DeclaredName),

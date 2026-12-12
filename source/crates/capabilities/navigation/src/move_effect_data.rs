@@ -186,10 +186,10 @@ impl ListedEffect for MoveEffectData {
         }
     }
 
-    fn duration(&self) -> Option<&Number> {
+    fn durations(&self) -> Vec<&Number> {
         match self {
-            Self::Dash { .. } => None,
-            Self::KnockBack { ms, .. } => Some(ms),
+            Self::Dash { .. } => Vec::new(),
+            Self::KnockBack { ms, .. } => vec![ms],
         }
     }
 

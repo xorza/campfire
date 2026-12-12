@@ -98,8 +98,8 @@ impl ListedEffect for ModifierEffectData {
         self.duration_ms.iter().collect()
     }
 
-    fn duration(&self) -> Option<&Number> {
-        self.duration_ms.as_ref()
+    fn durations(&self) -> Vec<&Number> {
+        self.duration_ms.iter().collect()
     }
 
     fn modifier(&self) -> Option<&DeclaredName> {

@@ -13,7 +13,7 @@ use campfire_projectiles::{ProjectileDeliveryError, ProjectileError};
 use campfire_sim::Capability;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{StatId, UnitTypeError};
-use campfire_values::{ActionId, ModifierId, Named, Tag, TrackId, UnitType};
+use campfire_values::{ActionId, ModifierId, Named, Tag, Team, TrackId, UnitType};
 
 use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
@@ -693,6 +693,35 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
                 },
             )
         },
+    ),
+    // A spawn's drawn life runs from its least, `duration_ms` (crates.md, A spawn's life may be
+    // drawn).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", duration_ms_max = 3000 } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnMaxAlone,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", team = "greens" } }]"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: Team::NAMES, name, .. } if name == "greens"),
     ),
     // A move is a dash's `to` and `speed`, or a knock back's `from`, `distance` and whole `ms`;
     // its other unit, as its own, is one its list reaches.

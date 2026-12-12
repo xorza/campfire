@@ -31,7 +31,8 @@ tick 300
 #29 creep team 0 at -3.26415896, 0, 2.2349748 pool0=200
 #30 creep team 1 at 0.9393814, 0, -0.577973 pool0=200
 #31 creep team 1 at 0.8357985, 0, -1.27026683 pool0=200
-#44 ward team 0 slot 0 at 12, 0, 9
+#45 coin team 2 at 1, 0, -2
+#46 ward team 0 slot 0 at 12, 0, 9
 slot 0: 225
 slot 1: 300
 

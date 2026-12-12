@@ -16,17 +16,21 @@ pub enum ActionKind {
     Build,
     Gather,
     Enter,
+    /// An action its unit's type runs as the unit dies, which sits in no slot.
+    Death,
 }
 
 impl ActionKind {
     /// The block that keeps a unit from starting an action of the kind; a slot of a unit's use
-    /// group starts as a use whatever its kind (`UseGroup::group`).
+    /// group starts as a use whatever its kind (`UseGroup::group`). A death runs from no slot, so
+    /// nothing starts one.
     pub const fn block(self) -> Block {
         match self {
             Self::Cast => Block::Cast,
             Self::Attack => Block::Attack,
             Self::Use | Self::Build | Self::Gather | Self::Enter => Block::Use,
             Self::Train | Self::Research => Block::Produce,
+            Self::Death => panic!("a death action sits in no slot"),
         }
     }
 }

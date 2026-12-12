@@ -1,9 +1,12 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use campfire_actions::{ActionBook, ActionKind, ActionsData, LoadedAction, RangeBonus, Targeting};
+use campfire_actions::{
+    ActionBook, ActionData, ActionKind, ActionsData, LoadedAction, RangeBonus, Targeting,
+    TypeSlotsData,
+};
 use campfire_declarations::{
-    BookCx, BookError, BookPlace, ById, ByIdBuilder, NamesListError, Section,
+    BookCx, BookError, BookPlace, ById, ByIdBuilder, NamesListError, Section, SourceKind,
 };
 use campfire_names::UnknownName;
 use campfire_stats::{LifePool, ModifierBook, StatBook, TypePoolsData, UnitStartError};
@@ -13,13 +16,61 @@ use campfire_values::{ActionId, DamageKind, Names, NamesError, PackageIndex, Uni
 use crate::Combat;
 use crate::attack_data::AttackData;
 use crate::combat_data::CombatData;
-use crate::error::CombatDataError;
+use crate::error::{CombatDataError, DeathError};
 use crate::mode_combat_data::ModeCombatData;
 use crate::on_death::OnDeath;
 use crate::weapon::Weapon;
 use crate::weapon_names::WeaponNames;
 
 impl Combat {
+    /// The rule of the death actions: each name of a type's `combat.deaths` is an action of its
+    /// package of the kind `death`; no unit type's slots and no loadout name one, as it runs from
+    /// no slot; and each aims at its killer or at nothing. A name the package does not have is
+    /// the books' problem.
+    pub(crate) fn deaths_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
+        let kind = |package, id| {
+            let actions = cx.package(package).content.get::<ActionsData>();
+            let action = actions.and_then(|actions| actions.0.get(id));
+            action.map(ActionData::kind)
+        };
+        for unit in cx.types() {
+            let at = || BookPlace::UnitType(unit.place());
+            let deaths = unit.data.section::<CombatData>().into_iter();
+            for id in deaths.flat_map(|combat| &combat.deaths) {
+                if kind(unit.package, id).is_some_and(|kind| kind != ActionKind::Death) {
+                    let problem = DeathError::NotDeath(id.clone());
+                    return Err(BookError::rule(unit.package, at(), problem));
+                }
+            }
+            let slots = unit.data.section::<TypeSlotsData>().into_iter();
+            for id in slots.flat_map(|slots| slots.0.values()).flatten() {
+                if kind(unit.package, id) == Some(ActionKind::Death) {
+                    let problem = DeathError::Named(id.clone());
+                    return Err(BookError::rule(unit.package, at(), problem));
+                }
+            }
+        }
+        for (package, source) in cx.packages() {
+            let actions = source.content.get::<ActionsData>().into_iter();
+            let deaths = actions
+                .flat_map(|actions| &actions.0)
+                .filter(|(_, action)| action.kind() == ActionKind::Death);
+            for (id, action) in deaths {
+                let at = BookPlace::Entry {
+                    table: ActionsData::KEY,
+                    name: id.clone(),
+                };
+                if matches!(source.kind, SourceKind::Loadout) {
+                    return Err(BookError::rule(package, at, DeathError::Named(id.clone())));
+                }
+                if !matches!(action.keys.targeting, Targeting::None | Targeting::Unit(_)) {
+                    return Err(BookError::rule(package, at, DeathError::Aims));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The rule of every package's attacks: each aims at a unit.
     pub(crate) fn attacks_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         for (package, source) in cx.packages() {

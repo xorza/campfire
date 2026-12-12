@@ -149,7 +149,7 @@ impl EffectListBuilder {
     }
 
     /// Whether the numbers of `does`, an effect of the action `data`'s list `hook`, hold their
-    /// rules: its duration whole milliseconds, then each number a sim number at least 0.
+    /// rules: its durations whole milliseconds, then each number a sim number at least 0.
     fn holds(
         data: &ActionData,
         hook: ListHook,
@@ -157,8 +157,9 @@ impl EffectListBuilder {
     ) -> Result<(), EffectError> {
         let broken = |rule| EffectError::Rule { list: hook, rule };
         if does
-            .duration()
-            .is_some_and(|duration| !data.whole_ms(duration))
+            .durations()
+            .into_iter()
+            .any(|duration| !data.whole_ms(duration))
         {
             return Err(broken(EffectRule::Duration));
         }

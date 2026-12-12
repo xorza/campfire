@@ -338,6 +338,7 @@ impl ImportedType {
             on_death,
             armor,
             armors,
+            deaths: None,
         });
         // A turret that turns no weapon, or does not turn, aims nothing the engine's turret aims.
         let turret = fight

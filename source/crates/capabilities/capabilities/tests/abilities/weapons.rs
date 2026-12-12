@@ -314,7 +314,9 @@ fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
     let (mut game, fighter) = weapon_match();
     let spawn: Arc<dyn ListedEffect> = Arc::new(SpawnEffectData {
         unit_type: DeclaredName::new("fighter").unwrap(),
+        team: None,
         duration_ms: None,
+        duration_ms_max: None,
     });
     let blast = launch("blast", vec![effect(spawn, EffectTo::Reached)], Vec::new());
     let cannon = ActionData {

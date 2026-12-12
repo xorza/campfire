@@ -15,8 +15,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R4. Crates and salvage**, as [its proposal](../docs/design/crates.md) ends it, in four batches:
-  - [ ] **Batch 1: deaths that act.** Combat, the kind `death`, a type's `combat.deaths` and their run after the tick's deaths; actions, `spawn.team` and `spawn.duration_ms_max`. It builds the shared mechanism *Objects a list creates*, which R8, R11, R12, R20 and R27 take, so it goes first.
+- [ ] **R4. Crates and salvage**, as [its proposal](../docs/design/crates.md) ends it, in three batches:
   - [ ] **Batch 2: pickups and their effects.** Interaction, the kind `pickup`, a type's `pickup` and its pass after collision; actions, the effect `first`; mode, the effect `resource`, which takes the `add_resource` call; progression, `xp.levels` and its call `add_levels`. It builds the shared mechanism *Units that touch* for R7 and R11, which give their own sections over its test.
   - [ ] **Batch 3: the import of crates.** The install reads `Crate.ini`, its templates and its objects; the import's crate types and pickups, the death actions of `CreateCrateDie`, the salvager, trainable and science tags, the level modifiers' set tags and the crate level modifiers, with the dropped templates and crates counted.
   - [ ] **Batch 4: the end.** The Zero Hour check plays a salvage; the slice's decisions fold.
@@ -59,7 +58,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 What several slices need and the engine lacks, found by reading the slices' *Takes* against the code on 11 December 2026. The first slice that needs one designs it for every slice listed, which its proposal names; the entry goes when it is built.
 
-- **Objects a list creates.** No object of gameplay comes of a death, a detonation, a power or an upgrade (09-zero-hour.md, Wrecks; 09-zero-hour.md, A supply drop zone's crates are lost). R4's crates, R8's fields and fires, R11's mines, R12's ejected pilots, R16's to R18's powers, R20's holes, R27's deaths.
+- **Objects a list creates.** A death's actions list what it leaves (crates.md, A death runs its type's death actions), and no object of gameplay comes of a detonation, a power or an upgrade (09-zero-hour.md, Wrecks; 09-zero-hour.md, A supply drop zone's crates are lost). R8's fields and fires, R11's mines, R12's ejected pilots, R16's to R18's powers, R20's holes, R27's deaths.
 - **Units that touch.** Nothing happens as one unit runs over another but collision's parting. R4's crates picked up, R7's crush and squish, R11's mines.
 - **Conditions as tags.** Of the original's object statuses and weapon set conditions only a few are tags: garrisoned, veteran, crate-upgraded, prone, stealthed, detected, hijacked and each kind of disabled are not. R3, R5, R10, R12, R15, R18.
 - **Abilities of phases.** A unit's power that walks to its target, prepares, acts and packs, `SpecialAbilityUpdate`, has no counterpart. R10's captures and hacks, R11's charges, R18's powers.

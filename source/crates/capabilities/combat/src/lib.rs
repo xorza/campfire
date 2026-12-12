@@ -56,6 +56,8 @@ mod damage_effect_data;
 mod damage_handle;
 mod damage_kind_book;
 mod damage_pass;
+mod death_action_data;
+mod death_actions;
 mod decay;
 mod dying;
 mod error;
@@ -108,9 +110,11 @@ pub use crate::damage::{Damage, DamageCause};
 pub use crate::damage_effect_data::DamageEffectData;
 pub use crate::damage_handle::DamageHandle;
 pub use crate::damage_pass::{CalcDamage, CalcHeal, DamagePass};
+pub use crate::death_action_data::DeathActionData;
+pub use crate::death_actions::DeathActions;
 pub use crate::decay::Decay;
 pub use crate::dying::Dying;
-pub use crate::error::{CombatDataError, CombatRefusal};
+pub use crate::error::{CombatDataError, CombatRefusal, DeathError};
 pub use crate::heal::{Heal, HealCause};
 pub use crate::heal_effect_data::HealEffectData;
 pub use crate::heal_handle::HealHandle;
@@ -180,6 +184,9 @@ pub enum CombatSystems {
     /// Once the dead died, each unit in its second life holds its type's modifier, before stats
     /// hold the tick's.
     SecondLives,
+    /// Then the tick's dead run their types' death actions, whose effects the tick applies after
+    /// them, as it does a cast's.
+    DeathActions,
     /// The dead whose type despawns go, after the Mode stage saw them, and those whose type kept
     /// them go as their time ends.
     Despawn,
@@ -204,6 +211,8 @@ impl ModuleSystems for CombatSystems {
             Self::Die => (SetPlace::stage(SimSystems::Resolve).after(StatsSystems::GrantAtResolve))
                 .before(StatsSystems::ClearDead),
             Self::SecondLives => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
+                .before(StatsSystems::ClearDead),
+            Self::DeathActions => (SetPlace::stage(SimSystems::Resolve).after(Self::SecondLives))
                 .before(StatsSystems::ClearDead),
             Self::Despawn => SetPlace::stage(SimSystems::Vision).after(UnitsSystems::Leave),
         }
@@ -276,6 +285,9 @@ impl Module for Combat {
         d.extend::<ModifierAppliers>(ModeCombatData::applied_ways);
         d.rule(Self::rule);
         d.rule(Self::attacks_rule);
+        d.listed::<DeathActionData>();
+        d.book::<ById<UnitType, DeathActions>>(DeathActions::book);
+        d.rule(Self::deaths_rule);
         d.listed::<DamageEffectData>();
         d.listed::<HealEffectData>();
         d.require::<Respawn, Dead>();
@@ -306,7 +318,8 @@ impl Module for Combat {
     /// Adds combat to a match: in Inputs, dead units whose respawn is due come back; in Act, each
     /// attacker chooses its weapon, and attacks in range start once ready; in DamageHit, windups
     /// that end strike, or fire when ranged and the match has projectiles; in Resolve, the tick's
-    /// damage is dealt, then units at zero life die, each with its killer and assisters; in Vision,
+    /// damage is dealt, then units at zero life die, each with its killer and assisters, and run
+    /// their types' death actions; in Vision,
     /// the dead whose type despawns go, after the Mode stage saw them. A streak weapon's shot
     /// counts in its unit's streak, whose stage's modifier its unit holds, the stage ending in
     /// Inputs past its coast. A unit's hits, damage, death and despawn, its attackers, its toggles'
@@ -315,7 +328,8 @@ impl Module for Combat {
     /// no toggle and counts no streak; it predicts a respawn that is due. The server gives each
     /// shot of a weapon of barrels its launch once it struck. The turrets' aim, the slow weapons'
     /// hits, the pay of toggles that cost an attack, the barrels and the streaks install only in a
-    /// match whose books have them (02-engine-core.md, Books before the install).
+    /// match whose books have them, and so do the death actions (02-engine-core.md, Books before
+    /// the install).
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         let turrets = cx
             .book::<ById<UnitType, Turret>>()
@@ -331,6 +345,9 @@ impl Module for Combat {
             .is_some_and(|weapons| weapons.values().any(|weapon| weapon.streak.is_some()));
         let actions = cx.book::<ActionBook>();
         let toggles = actions.is_some_and(|book| book.iter().any(Action::toggles_per_attack));
+        let deaths = cx
+            .book::<ById<UnitType, DeathActions>>()
+            .is_some_and(|deaths| !deaths.is_empty());
         if turrets {
             cx.add(
                 CombatSystems::Attack,
@@ -346,6 +363,9 @@ impl Module for Combat {
         );
         cx.server(CombatSystems::Damage, DamagePass::run);
         cx.server(CombatSystems::Die, Dying::die);
+        if deaths {
+            cx.server(CombatSystems::DeathActions, DeathActions::run);
+        }
         cx.add(CombatSystems::SecondLives, InSecondLife::hold);
         cx.add(CombatSystems::Pay, Volley::collect);
         cx.by_role(

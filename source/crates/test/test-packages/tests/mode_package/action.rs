@@ -1,6 +1,6 @@
 //! Each flaw a package can have fails the load of the MOBA packages with its own problem.
 use campfire_actions::{ActionField, ActionProblem, PipelineField};
-use campfire_combat::CombatDataError;
+use campfire_combat::{CombatDataError, DeathError};
 use campfire_common::DeclaredName;
 use campfire_mode::{ModeDataError, ModeError};
 use campfire_names::Filter;
@@ -20,8 +20,11 @@ use crate::moba;
 /// A flaw, the package it is in, and the problem it fails the load with.
 use crate::mode_package::{
     CHAIN_FIRE, CREEP_AI, HUSK, HUSK_MANIFEST, LASH_OUT, MANIFEST, MAP, MODE, MODE_DATA,
-    MODE_SCRIPT, RIME, UNITS, read_fails, stat_loop,
+    MODE_SCRIPT, RIME, SPELLS, UNITS, read_fails, stat_loop,
 };
+
+/// A death action that aims at nothing.
+const DROP: &str = "\n[actions.drop]\nkind = \"death\"\ntargeting = \"none\"\n";
 
 /// Flaws of a weapon, a place on the map, an AI, the visibility, the names the release plans,
 /// a cooldown cut, a hold, a stat change and the loops of stats.
@@ -101,6 +104,57 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // A type's death actions are actions of its package of the kind `death`, which aim at the
+    // killer or at nothing, and which no slot and no loadout names (crates.md, A death action
+    // tests its unit and its killer).
+    Flaw::of(
+        UNITS,
+        Edit::Set("units.melee_creep.combat", r#"{ deaths = ["drop"] }"#),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: ActionId::NAMES, at: Place::UnitType(unit), name } if unit == "melee_creep" && name == "drop"),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Set(
+            "units.melee_creep.combat",
+            r#"{ deaths = ["tower_attack"] }"#,
+        ),
+        MODE,
+        |problem| {
+            let name = DeclaredName::new("tower_attack").unwrap();
+            rule_at(
+                problem,
+                &unit_type("melee_creep"),
+                &DeathError::NotDeath(name),
+            )
+        },
+    ),
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Append(DROP),
+        also: &[(
+            UNITS,
+            Edit::Set(
+                "units.melee_creep.slots",
+                r#"{ weapon = ["melee_creep_attack", "drop"] }"#,
+            ),
+        )],
+        package: MODE,
+        refused: |problem| {
+            let name = DeclaredName::new("drop").unwrap();
+            rule_at(problem, &unit_type("melee_creep"), &DeathError::Named(name))
+        },
+    },
+    Flaw::of(
+        MODE_DATA,
+        Edit::Append("\n[actions.drop]\nkind = \"death\"\ntargeting = \"point\"\n"),
+        MODE,
+        |problem| rule_at(problem, &entry("actions", "drop"), &DeathError::Aims),
+    ),
+    Flaw::of(SPELLS, Edit::Append(DROP), "player-spells", |problem| {
+        let name = DeclaredName::new("drop").unwrap();
+        rule_at(problem, &entry("actions", "drop"), &DeathError::Named(name))
+    }),
     // A rate bonus speeds a period of the weapon's own, and a streak's stages are some, their
     // shots strictly growing, each a modifier of its package
     // (04-capabilities/combat.md, A weapon's own period may speed up by a stat;

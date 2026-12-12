@@ -9,12 +9,14 @@ use crate::on_death::OnDeath;
 
 /// A unit type's `combat` section: it holds the life pool, stays when it dies or despawns, and
 /// takes damage through the mode's armor it names, or through the first of `armors` whose test
-/// its tags pass, whole with none. Its weapons are actions in its slots.
+/// its tags pass, whole with none; its unit runs the actions of the kind `death` that `deaths`
+/// names as it dies. Its weapons are actions in its slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CombatData {
     pub on_death: OnDeath,
     pub armor: Option<DeclaredName>,
     pub armors: Vec<TaggedArmorData>,
+    pub deaths: Vec<DeclaredName>,
 }
 
 /// An armor of the mode's a unit takes damage through while its tags pass `when`
@@ -36,6 +38,8 @@ pub struct CombatPatch {
     pub armor: Option<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub armors: Option<Vec<TaggedArmorData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deaths: Option<Vec<DeclaredName>>,
 }
 
 impl Patched for CombatData {
@@ -46,6 +50,7 @@ impl Patched for CombatData {
             on_death: patch.on_death.unwrap_or_default(),
             armor: patch.armor,
             armors: patch.armors.unwrap_or_default(),
+            deaths: patch.deaths.unwrap_or_default(),
         })
     }
 }

@@ -1,13 +1,14 @@
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use campfire_common::DeclaredName;
+use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookError, Listed};
 use campfire_math::Num;
-use campfire_script::{ApiBuilder, CallError, Frame, View};
+use campfire_script::{ApiBuilder, CallError, Frame, ScriptCall, View};
 use campfire_script::{ApiVersion, Status};
-use campfire_sim::Capability;
+use campfire_sim::{Capability, MatchRate};
 use campfire_units::{CollisionData, SpawnAt};
-use campfire_values::{Named, Number, TypeScope, UnitType};
+use campfire_values::{Allegiance, Named, Number, Team, TypeScope, UnitType};
 use serde::Deserialize;
 
 use crate::action_target::ActionTarget;
@@ -21,21 +22,54 @@ use crate::listed_effect::listed_spec::EffectTo;
 use crate::listed_effect::listed_spec::{ListedAt, ListedSpec};
 use crate::listed_effect::{ListedEffect, ListedEffects};
 
-/// `spawn = { unit_type, duration_ms }`: a unit of the type `unit_type` of the action's package,
-/// of no box body, where the effect applies, or at the point the list reached, despawning
-/// `duration_ms` after it spawns when that is given.
+/// `spawn = { unit_type, team, duration_ms, duration_ms_max }`: a unit of the type `unit_type` of
+/// the action's package, of no box body, where the effect applies, or at the point the list
+/// reached, on the mode's team `team` with no player when that is given, and despawning
+/// `duration_ms` after it spawns when that is given, or a draw from it to `duration_ms_max`
+/// (crates.md, A spawn may name its team; crates.md, A spawn's life may be drawn).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
     pub unit_type: DeclaredName,
+    pub team: Option<DeclaredName>,
     pub duration_ms: Option<Number>,
+    pub duration_ms_max: Option<Number>,
 }
 
-/// A listed spawn, its type resolved.
+/// A listed spawn, its type and team resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SpawnEffectSpec {
     unit_type: UnitType,
-    duration_ms: Option<Amount>,
+    team: Option<Team>,
+    life: Option<SpawnLife>,
+}
+
+/// A spawn's life: its least, and the most a draw reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SpawnLife {
+    least: Amount,
+    most: Option<Amount>,
+}
+
+impl SpawnLife {
+    /// The life of a spawn in `frame` at `rate`: its least, or a draw of whole ticks from it to
+    /// its most, of the acting unit's sequence; a most below the least draws the least.
+    fn ticks(self, frame: &mut Frame, rate: MatchRate) -> Ticks {
+        let least = self.least.duration(frame, rate);
+        let Some(most) = self.most else {
+            return least;
+        };
+        let most = most.duration(frame, rate).max(least);
+        let span = usize::try_from(most.get() - least.get() + 1)
+            .ok()
+            .and_then(NonZeroUsize::new)
+            .expect("a u32 of milliseconds spans a usize of ticks, at least one");
+        let drawn = frame
+            .extension_mut::<ScriptCall>()
+            .expect("every match with lists draws")
+            .pick(span);
+        Ticks::new(least.get() + u64::try_from(drawn).expect("a usize fits a u64"))
+    }
 }
 
 impl Listed for SpawnEffectData {
@@ -58,11 +92,14 @@ impl ListedEffect for SpawnEffectData {
     }
 
     fn numbers(&self) -> Vec<&Number> {
-        self.duration_ms.iter().collect()
+        self.durations()
     }
 
-    fn duration(&self) -> Option<&Number> {
-        self.duration_ms.as_ref()
+    fn durations(&self) -> Vec<&Number> {
+        self.duration_ms
+            .iter()
+            .chain(&self.duration_ms_max)
+            .collect()
     }
 
     fn modifier(&self) -> Option<&DeclaredName> {
@@ -86,6 +123,9 @@ impl ListedEffect for SpawnEffectData {
         if collision.is_some_and(|collision| collision.shape.is_box()) {
             return Err(cx.fail(EffectRule::SpawnBox));
         }
+        if self.duration_ms.is_none() && self.duration_ms_max.is_some() {
+            return Err(cx.fail(EffectRule::SpawnMaxAlone));
+        }
         Ok(())
     }
 
@@ -95,16 +135,27 @@ impl ListedEffect for SpawnEffectData {
                 TypeScope::of_package(cx.names().package()),
                 self.unit_type.as_str(),
             ))?,
-            duration_ms: cx.amount_if(self.duration_ms.as_ref())?,
+            team: self
+                .team
+                .as_ref()
+                .map(|team| cx.names().named::<Team>(team.as_str()))
+                .transpose()?,
+            life: match &self.duration_ms {
+                Some(least) => Some(SpawnLife {
+                    least: cx.amount(least)?,
+                    most: cx.amount_if(self.duration_ms_max.as_ref())?,
+                }),
+                None => None,
+            },
         }))
     }
 }
 
 impl ListedSpec for SpawnEffectSpec {
     /// Queues the unit where the acting unit stands, for a spawn to the source, or at the point
-    /// or the unit the list reached, of the caster's allegiance as its action began, which a
-    /// delivery's list keeps once its caster is gone. A spawn to the source of a caster gone spawns
-    /// nothing, as it has no place, as the area of a land does.
+    /// or the unit the list reached, on its team with no player, or of the caster's allegiance as
+    /// its action began, which a delivery's list keeps once its caster is gone. A spawn to the
+    /// source of a caster gone spawns nothing, as it has no place, as the area of a land does.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let allegiance = frame
             .allegiance()
@@ -129,12 +180,14 @@ impl ListedSpec for SpawnEffectSpec {
         let spawn = SpawnAt {
             id: frame.take_id(),
             unit_type: self.unit_type,
-            side: allegiance,
+            side: self
+                .team
+                .map_or(allegiance, |team| Allegiance { team, owner: None }),
             position,
             angle: Num::ZERO,
             variation: None,
         };
-        let life = self.duration_ms.map(|ms| ms.duration(frame, view.rate()));
+        let life = self.life.map(|life| life.ticks(frame, view.rate()));
         frame.queue(ActionsEffect { at: spawn, life });
         Ok(())
     }

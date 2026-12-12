@@ -127,8 +127,8 @@ impl ListedEffect for PlannedEffectData {
         Vec::new()
     }
 
-    fn duration(&self) -> Option<&Number> {
-        None
+    fn durations(&self) -> Vec<&Number> {
+        Vec::new()
     }
 
     fn modifier(&self) -> Option<&DeclaredName> {

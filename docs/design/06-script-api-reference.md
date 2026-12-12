@@ -528,6 +528,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `attack` | combat | since 1.0 |
+| `death` | combat | since 1.0 |
 | `cast` | abilities | since 1.0 |
 | `train` | production | since 1.0 |
 | `research` | production | since 1.0 |
@@ -563,6 +564,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `on_death` | combat | since 1.0 |
 | `armor` | combat | since 1.0 |
 | `armors` | combat | since 1.0 |
+| `deaths` | combat | since 1.0 |
 
 ### A unit type's `turret`
 

@@ -1,4 +1,4 @@
-use campfire_common::EnumAll;
+use campfire_common::{DeclaredName, EnumAll};
 use campfire_script::CapabilityRefusal;
 use campfire_sim::Capability;
 use campfire_values::TimeTooLarge;
@@ -65,6 +65,22 @@ pub enum CombatDataError {
     /// A streak of no stage, of more than 256, or of stages whose shots do not strictly grow.
     #[error("a streak has 1 to 256 stages, their shots strictly growing")]
     Stages,
+}
+
+/// Why a unit type's death actions break a rule of combat (crates.md, A death action tests its
+/// unit and its killer).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum DeathError {
+    /// A name in `combat.deaths` of an action of another kind.
+    #[error("`combat.deaths` names {0}, an action not of the kind `death`")]
+    NotDeath(DeclaredName),
+    /// A slot or a loadout that names a death action, which runs from no slot.
+    #[error("names {0}, a death action, which runs from no slot")]
+    Named(DeclaredName),
+    /// A death action that aims at a point or a direction, where its targeting selects its
+    /// killer or nothing.
+    #[error("a death action aims at its killer or at nothing")]
+    Aims,
 }
 
 /// Why the combat capability refused a script call: a script gave it a value it does not take.

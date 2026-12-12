@@ -8,7 +8,7 @@ use bevy_ecs::world::{EntityRef, World};
 use campfire_actions::{ActionProgress, AttackAim};
 use campfire_areas::Area;
 use campfire_capabilities::{MatchKind, MatchSetup, Release};
-use campfire_common::SegmentSeed;
+use campfire_common::{SegmentSeed, Tick};
 use campfire_declarations::{CapabilitySet, MatchFacts, Role};
 use campfire_harness::{ArchetypeWatch, FixedMatch, Golden, MatchRecord, MatchUnits, ProvingMatch};
 use campfire_math::{Distance, Num, Vec3};
@@ -23,8 +23,8 @@ use campfire_sim::internals::{SimWorldInternals, StageClock};
 use campfire_sim::{EntityIndex, MatchRate, Position, SimWorld, StableId};
 use campfire_stats::{Level, Modifiers};
 use campfire_test_packages::TestMode;
-use campfire_units::{Body, Dead, Lifespan, MoveStep, Owner, SeenBy};
-use campfire_values::{Team, TeamSet};
+use campfire_units::{Body, Dead, Deaths, Lifespan, MoveStep, Owner, SeenBy, Units};
+use campfire_values::{Team, TeamSet, UnitType};
 
 mod sweep;
 
@@ -58,6 +58,24 @@ struct Seen {
     /// After each tick around the lancer's two attacks on the sage, whether the lancer's attack
     /// target was the sage, and whether north saw her.
     sage_attacked: Vec<(u64, bool, bool)>,
+    /// The creeps that died; and those a tower killed, and the boulder's fall: the tick each died
+    /// in, and its place.
+    creep_deaths: usize,
+    drops: Vec<(u64, Vec3)>,
+    /// The coins, in the order they first stood after a tick: each its id, that tick, its place,
+    /// its team, the tick its life ends, and the last tick it stood after.
+    coins: Vec<Coin>,
+}
+
+/// A coin a creep's death dropped, as the match showed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Coin {
+    id: StableId,
+    first: u64,
+    place: Vec3,
+    team: Team,
+    ends: Tick,
+    last: u64,
 }
 
 /// The removed-component messages of a world after a tick: those it holds, and those it was
@@ -130,8 +148,13 @@ fn look(fixed: &FixedMatch, tick: u64, seen: &mut Seen) {
     if seen.states.last().is_none_or(|(_, last)| last != state) {
         seen.states.push((tick, state.to_vec()));
     }
+    look_at_coins(world, tick, seen);
+    let coin = Units::type_named(world, "coin").unwrap();
     for (_, entity) in world.resource::<EntityIndex>().iter() {
         let unit = world.entity(entity);
+        if unit.get::<UnitType>() == Some(&coin) {
+            continue;
+        }
         seen.projectiles += usize::from(unit.contains::<Projectile>());
         seen.areas += usize::from(unit.contains::<Area>());
         let hero = unit.contains::<Experience>();
@@ -173,6 +196,49 @@ fn look(fixed: &FixedMatch, tick: u64, seen: &mut Seen) {
     }
 }
 
+/// The creeps a tower killed in `tick` and the boulder's fall, by the tick's deaths, and the coins
+/// that stood after it.
+fn look_at_coins(world: &World, tick: u64, seen: &mut Seen) {
+    let creep = Units::type_named(world, "creep").unwrap();
+    let tower = Units::type_named(world, "tower").unwrap();
+    let boulder = Units::type_named(world, "boulder").unwrap();
+    let deaths = world.resource::<Deaths>();
+    if deaths.tick() == Tick::new(tick) {
+        for death in deaths {
+            let unit = world.entity_ref_of(death.fallen.id).unwrap();
+            let by_tower = death
+                .killer
+                .and_then(|killer| world.entity_ref_of(killer))
+                .is_some_and(|killer| killer.get::<UnitType>() == Some(&tower));
+            let is_creep = unit.get::<UnitType>() == Some(&creep);
+            seen.creep_deaths += usize::from(is_creep);
+            if by_tower && is_creep || unit.get::<UnitType>() == Some(&boulder) {
+                seen.drops
+                    .push((tick, unit.get::<Position>().unwrap().get()));
+            }
+        }
+    }
+    let coin = Units::type_named(world, "coin").unwrap();
+    for (id, entity) in world.resource::<EntityIndex>().iter() {
+        let unit = world.entity(entity);
+        if unit.get::<UnitType>() != Some(&coin) {
+            continue;
+        }
+        let lifespan = unit.get::<Lifespan>().unwrap();
+        match seen.coins.iter_mut().find(|coin| coin.id == id) {
+            Some(coin) => coin.last = tick,
+            None => seen.coins.push(Coin {
+                id,
+                first: tick,
+                place: unit.get::<Position>().unwrap().get(),
+                team: *unit.get::<Team>().unwrap(),
+                ends: lifespan.ends(),
+                last: tick,
+            }),
+        }
+    }
+}
+
 /// What the boulder, a box of 2.4 by 1.2 m turned 30°, saw of the units round it after `tick`.
 fn look_at_boulder(fixed: &FixedMatch, tick: u64, seen: &mut Seen) {
     let world = fixed.game();
@@ -182,9 +248,10 @@ fn look_at_boulder(fixed: &FixedMatch, tick: u64, seen: &mut Seen) {
             .iter()
             .map(|(id, entity)| (id, world.entity(entity)))
     };
-    let Some((boulder, stone)) = units()
-        .find(|(_, unit)| unit.get::<Team>() == Some(&Team::new(2)) && !unit.contains::<Dead>())
-    else {
+    let boulder_type = Units::type_named(world, "boulder").unwrap();
+    let Some((boulder, stone)) = units().find(|(_, unit)| {
+        unit.get::<UnitType>() == Some(&boulder_type) && !unit.contains::<Dead>()
+    }) else {
         return;
     };
     let (at, body) = (
@@ -285,8 +352,35 @@ mod scripted_match {
         // As tick sums: of the projectiles in flight, the areas laid and the heroes modified.
         assert_eq!(
             [seen.projectiles, seen.areas, seen.modified_heroes],
-            [236, 76, 654]
+            [251, 76, 654]
         );
+        // Deaths that act: each creep a tower killed, 3 of the 10 creeps that died, dropped a coin
+        // of the camps where it died, in the tick it died, and the creeps creeps killed dropped
+        // none; the boulder the lancer felled in tick 282 dropped one too, by an action that aims
+        // at nothing, which no creep passes the `when` of. Each coin lay a life drawn from 2000 to
+        // 3000 ms, 40 to 60 ticks at 20 a second, and went as the tick before its end ended, as
+        // the ward does; the coin of tick 564 stood past the match's last tick, 599.
+        let dropped: Vec<(u64, Vec3)> = seen
+            .coins
+            .iter()
+            .map(|coin| (coin.first, coin.place))
+            .collect();
+        assert_eq!(dropped, seen.drops);
+        let ticks: Vec<u64> = dropped.iter().map(|&(tick, _)| tick).collect();
+        assert_eq!(ticks, [178, 282, 491, 564]);
+        assert_eq!(seen.creep_deaths, 10);
+        for coin in &seen.coins {
+            assert_eq!(coin.team, Team::new(2));
+            let life = coin.ends.get() - coin.first;
+            assert!((40..=60).contains(&life), "{coin:?}");
+            assert_eq!(coin.last, (coin.ends.get() - 2).min(599), "{coin:?}");
+        }
+        let lives: Vec<u64> = seen
+            .coins
+            .iter()
+            .map(|coin| coin.ends.get() - coin.first)
+            .collect();
+        assert_eq!(lives, [44, 56, 58, 58]);
         // Progression: each hero gained levels from the kills near it, each to 2.
         let levels: Vec<u32> = world
             .resource::<EntityIndex>()
@@ -299,10 +393,11 @@ mod scripted_match {
             .collect();
         assert_eq!(levels, [2, 2]);
         // Navigation: the boulder, a static body, fell.
+        let boulder_type = Units::type_named(world, "boulder").unwrap();
         let boulder = world
             .resource::<EntityIndex>()
             .iter()
-            .find(|(_, entity)| world.entity(*entity).get::<Team>() == Some(&Team::new(2)));
+            .find(|(_, entity)| world.entity(*entity).get::<UnitType>() == Some(&boulder_type));
         assert!(
             boulder.is_none_or(|(_, entity)| world.entity(entity).contains::<Dead>()),
             "the boulder stands"

@@ -111,6 +111,7 @@ book combat DamageKindBook
 book combat CombatBook
 book combat ById<ActionId, Weapon>
 book combat ById<ActionId, RangeBonus>
+book combat ById<UnitType, DeathActions>
 book combat ById<UnitType, Life>
 book combat ById<UnitType, OnDeath>
 book combat ArmorBook
