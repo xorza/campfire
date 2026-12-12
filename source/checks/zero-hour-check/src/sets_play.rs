@@ -22,8 +22,8 @@ const CRAWLER: &str = "chinavehicletroopcrawler";
 const FLASH_BANG: &str = "research_upgrade_americarangerflashbanggrenade";
 const TO_FLASH_BANG: &str = "switch_secondary_americainfantryranger";
 const TO_RIFLE: &str = "switch_primary_americainfantryranger";
-const RIFLE_WEAPON: &str = "weapon_rangeradvancedcombatrifle_if_nls_nlt";
-const FLASH_BANG_WEAPON: &str = "weapon_rangerflashbanggrenadeweapon_if_u_ls";
+const RIFLE_WEAPON: &str = "weapon_rangeradvancedcombatrifle_if_nls_nlt_clear";
+const FLASH_BANG_WEAPON: &str = "weapon_rangerflashbanggrenadeweapon_if_u_ls_clear";
 
 /// The tags the play reads: the flash bang's upgrade's and its switch's lock.
 const UPGRADED: &str = "weapon_upgrade";

@@ -12,7 +12,7 @@ use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::object_ini::set_condition::SetConditions;
-use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
+use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, WeaponIni};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::looks::portable_structure;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -169,7 +169,7 @@ impl CombatImport {
                     losses.drop(Dropped::of(&object.name, UpgradeDropCause::Set));
                     continue;
                 };
-                sources.push((SetWeapon::of(sets, &choice), None));
+                sources.push((SetWeapon::of(sets, &choice), None, object));
             }
             for module in object.upgrades() {
                 let Some(structure) = portable_structure::structure(rules, module) else {
@@ -202,15 +202,15 @@ impl CombatImport {
                 for look in &mut additions.type_mut(type_name).carried {
                     look.arm(&carried.by, first_slot);
                 }
-                sources.push((gated, Some(carried)));
+                sources.push((gated, Some(carried), structure));
             }
             let gated = sources
                 .iter()
                 .enumerate()
-                .flat_map(|(at, (gated, carried))| {
-                    gated
-                        .iter()
-                        .map(move |gated| (WeaponSlot::ALL.len() * at, gated, carried.as_ref()))
+                .flat_map(|(at, (gated, carried, holder))| {
+                    gated.iter().map(move |gated| {
+                        (WeaponSlot::ALL.len() * at, gated, carried.as_ref(), *holder)
+                    })
                 });
             for (
                 offset,
@@ -222,6 +222,7 @@ impl CombatImport {
                     test,
                 },
                 carried,
+                holder,
             ) in gated
             {
                 // A switched type's own weapon fires by its slot's lock, whatever chooses it
@@ -237,10 +238,17 @@ impl CombatImport {
                     Some(carried) => WeaponForm::Carried(carried),
                     None => WeaponForm::Own { test, lock },
                 };
+                let ini = rules.weapons.get(weapon);
+                // The need of a clear line of the object that fires it, the carrier or its
+                // structure, holds for each weapon that tests the line (sight-lines.md,
+                // `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line).
                 let key = WeaponKey::new(weapon, form, preferred);
-                let converted = rules
-                    .weapons
-                    .get(weapon)
+                let key = if holder.needs_clear_line() && ini.is_some_and(IniWeapon::tests_line) {
+                    key.cleared()
+                } else {
+                    key
+                };
+                let converted = ini
                     .ok_or(WeaponDropCause::NoWeapon)
                     .and_then(|ini| ConvertedWeapon::of(&key, ini, rules))
                     .and_then(|converted| {

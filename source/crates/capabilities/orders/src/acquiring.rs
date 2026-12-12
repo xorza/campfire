@@ -7,7 +7,6 @@ use campfire_actions::{
     ProgressIndexes, RangeBonus, RangeFit, Stretch, Targets, TurretMount,
 };
 use campfire_declarations::ById;
-use campfire_geometry::Placed;
 use campfire_math::Num;
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_stats::UnitStats;
@@ -123,7 +122,7 @@ impl Acquiring {
             if !moves && !acquire.requires.selects_tags(holder) {
                 continue;
             }
-            let from = Placed::new(position.get(), Body::shape_of(body));
+            let from = Body::volume(body, position.get(), targets.map());
             let stretch = Stretch {
                 bonuses: bonuses.as_deref(),
                 stats: stats.map_or(&[][..], UnitStats::values),
@@ -133,7 +132,9 @@ impl Acquiring {
             };
             let metric = targets.metric();
             let mut nearest: Option<Candidate> = None;
-            let bound = reach.checked_add(from.shape.bound()).unwrap_or(Num::MAX);
+            let bound = reach
+                .checked_add(from.base().shape.bound())
+                .unwrap_or(Num::MAX);
             near.current().visit_near(position.get(), bound, |entry| {
                 let other = entry.id;
                 if other == id {
@@ -156,12 +157,14 @@ impl Acquiring {
                     return ControlFlow::Continue(());
                 }
                 let mut weapons = slots.weapons_in(&actions, holder, Some((relation, unit.tags)));
-                let to = Placed::new(unit.position, unit.shape);
+                let Some(to) = targets.volume_of(other) else {
+                    return ControlFlow::Continue(());
+                };
                 let reached = weapons.any(|slot| {
                     let values = stretch
                         .values_in(slots, &actions, slot)
                         .expect("a weapon's slot is learned");
-                    targets.reach(from, values.range, values.min_range, to) == RangeFit::Within
+                    targets.reach(from, &values, to) == RangeFit::Within
                 });
                 if reached {
                     nearest = Some(candidate);

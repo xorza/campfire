@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "07870b9462f60f6111ec0f2974d0c800b95793707183ed0ceb8cebf217d06276"
+game = "febd1bb95c0c0be9b12fb0e67fca9a58234d322edff69ce95c19c651b0b3652d"
 rules = "7f21c0ef4768b1a4ea5fc69085dfd7d788d4858d0b595e618cf8d11749ae37a9"
 
 [map]
@@ -110,7 +110,7 @@ dropped = [2, 0, 0, 0, 0, 0, 0]
 systems = 561
 lists = 398
 textures = 46
-fires = 97
+fires = 99
 hits = 0
 trails = 9
 ends = 51
@@ -129,7 +129,7 @@ dropped = [1, 19, 2, 0, 0, 4, 62, 2, 5, 0]
 [sounds]
 sounds = 467
 lists = 278
-fires = 124
+fires = 126
 voiced = 489
 files = 1609
 tracks = 33
@@ -137,7 +137,7 @@ playlists = 13
 dropped = [2, 7, 0, 0, 32, 0, 7, 11, 170, 0]
 
 [fought]
-weapons = 135
+weapons = 137
 dropped = [0, 0, 15, 0, 0, 1, 2, 17, 8, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 1, 4, 0, 2, 1, 34, 0]
 armors = 53
 kinds = 38
@@ -260,25 +260,25 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 20171
-standing = [0, 9]
-ranks = [3, 5]
-perks = [4, 8]
-think_ops = 23842
-stalls = 1408
+ended = 18971
+standing = [13, 0]
+ranks = [5, 4]
+perks = [8, 5]
+think_ops = 21641
+stalls = 208
 
 [base.result]
-Won = 1
+Won = 0
 
 [[base.drops]]
 unread = 0
-untaken = 15
+untaken = 18
 
 [base.drops.unsent]
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 4
+no_target = 3
 no_place = 0
 no_stack = 0
 
@@ -312,7 +312,7 @@ no_sale = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 15
+perk_refused = 18
 
 [[base.drops]]
 unread = 0
@@ -322,7 +322,7 @@ untaken = 31
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 11
+no_target = 13
 no_place = 0
 no_stack = 0
 
@@ -359,7 +359,7 @@ no_perk = 0
 perk_refused = 31
 
 [base.sight]
-seen = [5251, 8644]
+seen = [6874, 5384]
 explored = [0, 0]
 words = 91
 

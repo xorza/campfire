@@ -17,8 +17,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R6. Line of sight and reveals**, as [its proposal](../docs/design/sight-lines.md) ends it, in four batches:
-  - [ ] **Batch 1: a clear line.** The ground's line walk in `units`, `clear_line` of an action in `actions`' reach, and its import from `ATTACK_NEEDS_LINE_OF_SIGHT`. It comes first, as the check's play reads it.
+- [ ] **R6. Line of sight and reveals**, as [its proposal](../docs/design/sight-lines.md) ends it, in three batches left:
   - [ ] **Batch 2: sight by cells and a shown type.** Vision's grid `looks` and a type's `shown`, and their import.
   - [ ] **Batch 3: scans.** An area's `sight` in `areas` and `vision`, and the import of the pings' powers.
   - [ ] **Batch 4: the end.** The Zero Hour check plays a Crusader's line over a ridge; the slice's decisions fold.

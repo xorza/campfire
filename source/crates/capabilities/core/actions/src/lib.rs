@@ -386,6 +386,7 @@ pub mod internals {
                     ranks: vec![RankValues {
                         range: action.range,
                         min_range: action.min_range,
+                        clear_line: action.clear_line,
                         cooldown: Ticks::ZERO,
                         cost: action.cost,
                         windup: action.windup,
@@ -421,6 +422,7 @@ pub mod internals {
                     ranks: vec![RankValues {
                         range: ActionRange::meters(Num::ZERO),
                         min_range: None,
+                        clear_line: None,
                         cooldown: Ticks::ZERO,
                         cost: PoolCost::default(),
                         windup: Ticks::ZERO,
@@ -453,7 +455,8 @@ pub mod internals {
         }
     }
 
-    /// An action tests add: its kind, its aim, its range and its windup at its one rank, its cost
+    /// An action tests add: its kind, its aim, its range, its minimum, its clear line and its
+    /// windup at its one rank, its cost
     /// in pools and in a player resource, and its delivery.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct TestAction {
@@ -461,6 +464,7 @@ pub mod internals {
         pub aim: Aim,
         pub range: ActionRange,
         pub min_range: Option<Distance>,
+        pub clear_line: Option<Distance>,
         pub windup: Ticks,
         pub cost: PoolCost,
         pub resource_cost: Option<ResourceAmount>,
@@ -476,6 +480,7 @@ pub mod internals {
                 aim,
                 range,
                 min_range: None,
+                clear_line: None,
                 windup,
                 cost: PoolCost::default(),
                 resource_cost: None,

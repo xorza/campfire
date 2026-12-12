@@ -10,13 +10,14 @@ use crate::zero_hour::types::set_choice::SetTest;
 use crate::zero_hour::types::weapon_switch::SlotLock;
 
 /// All that decides a weapon's action but the weapon's own numbers (09-zero-hour.md, A weapon
-/// action's id holds all that decides it): the weapon's name, the form its holder holds it in, and
-/// the kinds its holder's slot prefers it against, so two holders of one weapon share an action
-/// only when they hold it alike.
+/// action's id holds all that decides it): the weapon's name, the form its holder holds it in,
+/// whether its holder needs a clear line for it, and the kinds its holder's slot prefers it
+/// against, so two holders of one weapon share an action only when they hold it alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct WeaponKey<'a> {
     weapon: &'a str,
     form: WeaponForm<'a>,
+    clear: bool,
     /// The kinds of the slot's `PreferredAgainst` that have a tag, at least one.
     prefers: Option<PreferredKinds>,
 }
@@ -41,8 +42,8 @@ pub(super) struct CarriedWeapons {
 }
 
 impl<'a> WeaponKey<'a> {
-    /// The key of `weapon` held as `form` in a slot whose `PreferredAgainst` is `preferred`: it
-    /// prefers no target for no line, for a line of no kind, as `KINDOFMASK_ANY_SET` gates the
+    /// The key of `weapon` held as `form` in a slot whose `PreferredAgainst` is `preferred`, with
+    /// no need of a clear line: it prefers no target for no line, for a line of no kind, as `KINDOFMASK_ANY_SET` gates the
     /// preference (`WeaponSet::chooseBestWeaponForTarget`), and for a kind of no tag, as
     /// `BALLISTIC_MISSILE`, which no unit of the engine's is, so no target is of all its kinds.
     pub(super) fn new(
@@ -63,6 +64,7 @@ impl<'a> WeaponKey<'a> {
         Self {
             weapon,
             form,
+            clear: false,
             prefers: preferred.filter(tagged),
         }
     }
@@ -77,8 +79,9 @@ impl<'a> WeaponKey<'a> {
 
     /// The action's name: `base`; then for a weapon of its own sets that tests anything, `if` and
     /// the codes of its set test and of its lock, as `if_u_ls`, or a carried one's structure's
-    /// name; then `_vs_` and a letter for each kind it prefers, of `i`, `v`, `s` and `a`, in that
-    /// order. A long name past the bytes a name holds.
+    /// name; then `_clear` for one that needs a clear line; then `_vs_` and a letter for each kind
+    /// it prefers, of `i`, `v`, `s` and `a`, in that order. A long name past the bytes a name
+    /// holds.
     pub(super) fn id(&self) -> Result<DeclaredName, WeaponDropCause> {
         let form = match self.form {
             WeaponForm::Own { test, lock } => {
@@ -104,12 +107,27 @@ impl<'a> WeaponKey<'a> {
             versus
         });
         let mut id = self.base()?;
-        for suffix in form.iter().chain(&versus) {
+        let clear = self.clear.then(|| "clear".to_owned());
+        for suffix in form.iter().chain(&clear).chain(&versus) {
             id = ImportName::of(id.as_str().as_bytes())
                 .suffixed(suffix)
                 .map_err(|_| WeaponDropCause::LongName)?;
         }
         Ok(id)
+    }
+
+    /// The same key, its holder needing a clear line for it.
+    #[must_use]
+    pub(super) const fn cleared(self) -> Self {
+        Self {
+            clear: true,
+            ..self
+        }
+    }
+
+    /// Whether its holder needs a clear line for it.
+    pub(super) const fn needs_clear_line(&self) -> bool {
+        self.clear
     }
 
     /// The test of its holder's tags the action takes: its set test's of `names`' tags of the set

@@ -5,6 +5,7 @@ use campfire_math::{Num, Rounding, Vec3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::GroundError;
+use crate::map::ground::cell_line::CellLine;
 use crate::map::height_grid::HeightGrid;
 
 /// The diagonal every cell of a map's ground splits on, between its corners 0 to 3 at the
@@ -229,37 +230,62 @@ impl Ground {
     }
 
     /// Calls `visit` with each cell of Bresenham's walk from the cell `start` to `end`, both
-    /// included, as the original's: the axis of the larger delta steps each time, the other when
-    /// the numerator, from half the denominator, passes it. Only the cells whose index on the
-    /// larger delta's axis lies in `0..counts` are visited, each reached in closed form, so a
-    /// walk costs the cells it crosses and not the length of its line.
+    /// included, as `CellLine` walks it, only those whose index on the larger delta's axis lies
+    /// in `0..counts`.
     fn walk(start: [i64; 2], end: [i64; 2], counts: [i64; 2], mut visit: impl FnMut([i64; 2])) {
-        let delta = [0, 1].map(|axis| i128::from(end[axis]).abs_diff(i128::from(start[axis])));
-        let step = [0, 1].map(|axis| if end[axis] >= start[axis] { 1 } else { -1 });
-        let major = usize::from(delta[0] < delta[1]);
-        let minor = 1 - major;
-        let [denominator, add] = [delta[major], delta[minor]]
-            .map(|value| i128::try_from(value).expect("a walk's delta within the world's bound"));
-        // The steps that keep the major index in `0..counts`, `step` either way.
-        let origin = i128::from(start[major]);
-        let [low, high] = [-origin, i128::from(counts[major]) - 1 - origin];
-        let [low, high] = if step[major] > 0 {
-            [low, high]
-        } else {
-            [-high, -low]
-        };
-        for taken in low.max(0)..=high.min(denominator) {
-            // After `taken` steps, the numerator passed the denominator once per minor step.
-            let minor_steps = (denominator / 2 + taken * add)
-                .checked_div(denominator)
-                .unwrap_or(0);
-            let mut at = [0; 2];
-            for (axis, steps) in [(major, taken), (minor, minor_steps)] {
-                let moved = i128::from(start[axis]) + i128::from(step[axis]) * steps;
-                at[axis] = i64::try_from(moved).expect("a walk's cell between its ends");
-            }
-            visit(at);
+        let line = CellLine::new(start, end);
+        for taken in line.within(counts) {
+            visit(line.at(taken));
         }
+    }
+
+    /// Whether the line in space from `from` to `to` clears the ground: no cell of the height
+    /// grid that Bresenham's walk crosses from `from`'s cell toward `to`'s, the last not among
+    /// them, has its highest corner more than `slack` above the line's height there, which climbs
+    /// from `from`'s by an equal share each step, as Zero Hour's
+    /// `BaseHeightMapRenderObjClass::isClearLineOfSight` walks it with the heights in the world's
+    /// scale (sight-lines.md, The line is the ground's). The walk ends at the first
+    /// cell off the grid, and a flat ground clears every line.
+    pub fn clear_line(&self, from: Vec3, to: Vec3, slack: Num) -> bool {
+        let Some(Heights { grid, .. }) = &self.0 else {
+            return true;
+        };
+        let cells = [grid.columns(), grid.rows()].map(|count| i64::from(count) - 1);
+        let [start, end] = [from, to].map(|point| {
+            let at = [point.x, point.z];
+            [0, 1].map(|axis| Self::cell_of(grid, axis, at[axis]))
+        });
+        let line = CellLine::new(start, end);
+        let steps = line.steps();
+        let [low, high] = [from.y, to.y].map(|y| i128::from(y.to_bits()));
+        let [step, slack] = [grid.step(), slack].map(|value| i128::from(value.to_bits()));
+        for taken in 0..steps {
+            let at = line.at(taken);
+            if (0..2).any(|axis| !(0..cells[axis]).contains(&at[axis])) {
+                break;
+            }
+            let [column, row] = at.map(|index| u32::try_from(index).expect("a cell on the grid"));
+            let corners = [(0, 0), (1, 0), (0, 1), (1, 1)];
+            let highest = corners
+                .into_iter()
+                .map(|(across, along)| grid.sample(column + across, row + along))
+                .max()
+                .expect("a cell has four corners");
+            // The line's height here is `low + (high − low) · taken / steps`, compared exactly.
+            let above = i128::from(highest) * step - slack - low;
+            if above * steps > (high - low) * taken {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The index on `axis` of the grid's cell that holds `value`, from the samples `index` to
+    /// `index + 1`, a point on a cell's edge in the cell it starts.
+    fn cell_of(grid: &HeightGrid, axis: usize, value: Num) -> i64 {
+        let offset = i128::from(value.to_bits()) - i128::from(grid.origin()[axis].to_bits());
+        let index = Rounding::Floor.divide(offset, i128::from(grid.cell().to_bits()));
+        i64::try_from(index).expect("a cell's index within the world's bound")
     }
 
     /// The indices of the samples on `axis` whose coordinates lie in `square`, both ends
@@ -327,6 +353,8 @@ impl CoarseCells {
         Some(self.highest[row as usize * self.counts[0] as usize + column as usize])
     }
 }
+
+mod cell_line;
 
 #[cfg(test)]
 mod tests;

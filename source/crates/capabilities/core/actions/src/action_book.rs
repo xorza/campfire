@@ -276,6 +276,7 @@ mod tests {
             ranks: vec![RankValues {
                 range: ActionRange::meters(Num::ZERO),
                 min_range: None,
+                clear_line: None,
                 cooldown: Ticks::ZERO,
                 cost: PoolCost::default(),
                 windup: Ticks::ZERO,

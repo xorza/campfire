@@ -226,6 +226,14 @@ impl IniWeapon {
     /// "effectively instant".
     pub(crate) const INSTANT: f32 = 999_999.0;
 
+    /// Whether a holder that needs a line of sight tests the terrain's line for it: it may strike
+    /// the ground, as no line is tested to a target well above the terrain, and it is no contact
+    /// weapon, which reaches less than a pathfinding cell of 10 with its range stretched by 5 %,
+    /// as `WeaponTemplate::isContactWeapon` tests it (`AIAttackApproachTargetState`).
+    pub(crate) fn tests_line(&self) -> bool {
+        self.anti_ground && self.range * 1.05 >= 10.0
+    }
+
     /// Takes the line of `word`, a field the import reads or another.
     fn field(&mut self, word: &str, at: &IniLine<'_>) -> Result<(), IniError> {
         let named = || Ok::<_, IniError>(at.named()?.map(str::to_owned));

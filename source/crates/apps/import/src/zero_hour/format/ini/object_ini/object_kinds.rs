@@ -17,7 +17,9 @@ pub(crate) struct ObjectKinds(u64);
 /// as one that turns, not one that steps (04-capabilities/navigation.md, A unit moves by its kind
 /// of motion); an aircraft, which a weapon may prefer (04-capabilities/combat.md, An attack may
 /// prefer its targets); an immobile object, a drone and one that cannot retaliate, which answer no
-/// ally's call (09-zero-hour.md, The import converts what the choice and the answer read); a hulk;
+/// ally's call (09-zero-hour.md, The import converts what the choice and the answer read), and an
+/// object whose attack needs a line of sight, which the immobile do not test (sight-lines.md,
+/// `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line); a hulk;
 /// an object a capture puts on the radar; the kinds a container's masks name, and a garrison that
 /// holds riders until it dies (04-capabilities/interaction.md, A container says who rides); an
 /// object its player's shortage of power disables (09-zero-hour.md, A disabled unit is the rules
@@ -39,6 +41,7 @@ pub(crate) enum ObjectKind {
     Vehicle,
     Aircraft,
     Immobile,
+    AttackNeedsLineOfSight,
     Drone,
     CannotRetaliate,
     Hulk,

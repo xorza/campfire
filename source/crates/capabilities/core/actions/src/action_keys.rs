@@ -37,6 +37,10 @@ pub struct ActionKeys {
     /// keep a minimum range).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_range: Option<Ranked<Number>>,
+    /// The meters the ground may rise above the line from its unit to its target, past which the
+    /// target lies out of its reach (sight-lines.md, An attack may need a clear line).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clear_line: Option<Ranked<Number>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cooldown_ms: Option<Ranked<Number>>,
     /// In each pool of the caster it names, and each resource of the caster's player.
@@ -103,6 +107,7 @@ impl ActionKeys {
             when: None,
             range: None,
             min_range: None,
+            clear_line: None,
             cooldown_ms: None,
             cost: BTreeMap::new(),
             windup_ms: None,

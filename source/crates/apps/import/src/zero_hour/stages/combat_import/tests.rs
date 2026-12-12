@@ -727,6 +727,85 @@ Object Sniper
 End
 ";
 
+/// Holders of one rifle, one knife and one flak gun: of a line of sight, an immobile one of it,
+/// and one of none.
+const SIGHTED: &str = "Object Crusader
+  KindOf = VEHICLE ATTACK_NEEDS_LINE_OF_SIGHT
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Rifle
+    Weapon = SECONDARY Knife
+    Weapon = TERTIARY Flak
+  End
+End
+Object Patriot
+  KindOf = IMMOBILE ATTACK_NEEDS_LINE_OF_SIGHT
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Rifle
+  End
+End
+Object Lobber
+  KindOf = VEHICLE
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Rifle
+  End
+End
+";
+
+/// A weapon of a holder of `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line of 0.5 m, an action
+/// of its own, but a contact weapon's, whose 9.5 reaches 9.975 stretched by 5 %, under 10, and
+/// one that strikes no ground's; an immobile holder's and one of no line of sight need none
+/// (sight-lines.md, `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line).
+#[test]
+fn a_holder_of_a_line_of_sight_needs_a_clear_line_for_each_weapon_that_strikes_the_ground_afar() {
+    let mut rules = ZeroHourRules {
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[SIGHTED]))
+    };
+    let weapons = "Weapon Rifle\n  PrimaryDamage = 5\n  AttackRange = 100\n  DelayBetweenShots = 100\nEnd\n\
+        Weapon Knife\n  PrimaryDamage = 5\n  AttackRange = 9.5\n  DelayBetweenShots = 100\nEnd\n\
+        Weapon Flak\n  PrimaryDamage = 5\n  AttackRange = 100\n  DelayBetweenShots = 100\n  \
+        AntiGround = No\n  AntiAirborneVehicle = Yes\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Crusader", "Patriot", "Lobber"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let lines: Vec<(&str, Option<Ranked<Number>>)> = import
+        .actions
+        .iter()
+        .map(|(id, weapon)| (id.as_str(), weapon.keys.clear_line.clone()))
+        .collect();
+    let half = Ranked::One(Number::Value(Scalar::Decimal(Num::ONE / 2)));
+    assert_eq!(
+        lines,
+        [
+            ("weapon_flak", None),
+            ("weapon_knife", None),
+            ("weapon_rifle", None),
+            ("weapon_rifle_clear", Some(half)),
+        ]
+    );
+    let held = |unit: &str| {
+        let held = &stores
+            .additions
+            .get(&TypeName::named(unit))
+            .unwrap()
+            .weapons;
+        held.iter().map(DeclaredName::as_str).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        held("crusader"),
+        ["weapon_rifle_clear", "weapon_knife", "weapon_flak"]
+    );
+    assert_eq!([held("patriot"), held("lobber")], [["weapon_rifle"]; 2]);
+}
+
 #[test]
 fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_drops_unswitched() {
     let mut rules = ZeroHourRules {

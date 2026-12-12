@@ -294,6 +294,9 @@ impl<'a> ConvertedWeapon<'a> {
                 keys: ActionKeys {
                     range: Some(Ranked::One(range)),
                     min_range,
+                    clear_line: key
+                        .needs_clear_line()
+                        .then(|| Ranked::One(Number::Value(Scalar::Decimal(Self::line_slack())))),
                     when: key.when(&rules.names),
                     ..ActionKeys::new(Targeting::Unit(targets))
                 },
@@ -320,6 +323,11 @@ impl<'a> ConvertedWeapon<'a> {
             modifiers: stages.map_or_else(Vec::new, |stages| stages.modifiers),
             bonus,
         })
+    }
+
+    /// The meters the ground may rise above a weapon's line, `isClearLineOfSight`'s `LOS_FUDGE`.
+    fn line_slack() -> Num {
+        Num::ONE / 2
     }
 
     /// The least aim of a weapon, `AIAttackAimAtTargetState`'s 0.035 radians, in degrees.

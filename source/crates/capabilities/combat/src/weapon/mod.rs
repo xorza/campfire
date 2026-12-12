@@ -568,7 +568,8 @@ pub(crate) mod internals {
         }
     }
 
-    /// A weapon tests arm units with: what it aims at, its range, its windup, the type of the
+    /// A weapon tests arm units with: what it aims at, its range, its minimum, the ground it lets
+    /// rise above its line, its windup, the type of the
     /// homing projectile it fires, if it fires one, where its rate and its damage come from, the
     /// stat that speeds its own period, the kind of its damage, the filter of the targets it
     /// prefers, its clip, its cost in pools and in a player resource, and its splash, its
@@ -579,6 +580,7 @@ pub(crate) mod internals {
         pub aim: Filter,
         pub range: ActionRange,
         pub min_range: Option<Distance>,
+        pub clear_line: Option<Distance>,
         pub windup: Ticks,
         pub projectile: Option<UnitType>,
         pub rate: Rate,
@@ -606,6 +608,7 @@ pub(crate) mod internals {
                 aim,
                 range,
                 min_range: None,
+                clear_line: None,
                 windup,
                 projectile: None,
                 rate: Rate::Stat(StatId::new(0)),
@@ -633,6 +636,7 @@ pub(crate) mod internals {
         pub fn add_weapon(world: &mut World, weapon: TestWeapon) -> ActionId {
             let action = TestAction {
                 min_range: weapon.min_range,
+                clear_line: weapon.clear_line,
                 cost: weapon.cost,
                 resource_cost: weapon.resource_cost,
                 ..TestAction::new(

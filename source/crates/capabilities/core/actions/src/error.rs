@@ -125,6 +125,7 @@ impl From<ActionField> for ActionProblem {
 pub enum ActionField {
     Range,
     MinRange,
+    ClearLine,
     Cooldown,
     Cost,
     Windup,

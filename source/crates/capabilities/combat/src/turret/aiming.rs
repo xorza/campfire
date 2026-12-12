@@ -6,9 +6,8 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_actions::{ActionProgress, ActionSlots, AttackTargets, Targets};
 use campfire_common::Tick;
 use campfire_declarations::ById;
-use campfire_math::{Num, Vec3};
 use campfire_sim::{DueIndex, DueUnit, Position, StableId};
-use campfire_units::{Body, Dead, Facing, MapBook};
+use campfire_units::{Body, Dead, Facing};
 use campfire_values::{Team, UnitType};
 
 use crate::turret::Turret;
@@ -95,7 +94,7 @@ impl Aiming {
                 })
                 .and_then(|target| {
                     let map = targets.map();
-                    let top = Self::top(body, position.get(), map);
+                    let top = Body::volume(body, position.get(), map).top();
                     TurretAim::toward(turret, facing, top, map.point(target.position))
                 });
             let turned = match toward {
@@ -109,12 +108,5 @@ impl Aiming {
                 turning.push(Tick::ZERO, id, entity);
             }
         }
-    }
-
-    /// The top of a unit with `body` at `position`, on the map of `map`: the position's point in
-    /// space raised by its height, which its turret pitches from.
-    pub(crate) fn top(body: Option<&Body>, position: Vec3, map: &MapBook) -> Vec3 {
-        let height = body.map_or(Num::ZERO, |body| body.height());
-        map.point(position) + Vec3::new(Num::ZERO, height, Num::ZERO)
     }
 }

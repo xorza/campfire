@@ -16,9 +16,9 @@ use crate::pins::{SalvageSteps, TechnicalWeapon};
 
 /// GLA's unit the play orders, its weapons, and the crate its kills drop.
 const TECHNICAL: &str = "glavehicletechnical";
-const MACHINE_GUN: &str = "weapon_technicalmachinegunweapon_if_nc1_nc2";
-const CANNON: &str = "weapon_technicalcannonweapon_if_c1";
-const ROCKETS: &str = "weapon_technicalrpgweapon_if_c2";
+const MACHINE_GUN: &str = "weapon_technicalmachinegunweapon_if_nc1_nc2_clear";
+const CANNON: &str = "weapon_technicalcannonweapon_if_c1_clear";
+const ROCKETS: &str = "weapon_technicalrpgweapon_if_c2_clear";
 const SALVAGE_CRATE: &str = "salvagecrate";
 
 /// America's unarmed vehicle the Technical kills.

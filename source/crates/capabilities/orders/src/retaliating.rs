@@ -4,8 +4,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::Without;
 use bevy_ecs::system::{Local, Query, Res};
 use campfire_actions::{
-    ActionBook, ActionProgress, ActionRange, ActionSlots, AttackTarget, ProgressIndexes, RangeFit,
-    Targets,
+    ActionBook, ActionProgress, ActionSlots, AttackTarget, ProgressIndexes, Targets,
 };
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
@@ -73,8 +72,8 @@ impl Retaliating {
             let from = Placed::new(position.get(), Body::shape_of(body));
             let to = Placed::new(aggressor.position, aggressor.shape);
             let relation = targets.relation(team, aggressor.team);
-            let reached = targets.reach(from, ActionRange::meters(rule.distance.get()), None, to);
-            if !rule.aggressors.selects(relation, aggressor.tags) || reached != RangeFit::Within {
+            let reached = metric.reaches(from, rule.distance, to);
+            if !rule.aggressors.selects(relation, aggressor.tags) || !reached {
                 continue;
             }
             called.clear();

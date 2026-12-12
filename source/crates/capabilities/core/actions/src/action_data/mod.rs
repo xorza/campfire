@@ -90,10 +90,11 @@ impl ActionData {
     }
 
     /// Each of the pipeline's fields it gives that is a number at each rank, which may read a
-    /// param: its minimum range, cooldown, windup, channel, charges and charge.
+    /// param: its minimum range, clear line, cooldown, windup, channel, charges and charge.
     fn ranked_numbers(&self) -> impl Iterator<Item = &Ranked<Number>> {
         [
             self.keys.min_range.as_ref(),
+            self.keys.clear_line.as_ref(),
             self.keys.cooldown_ms.as_ref(),
             self.keys.windup_ms.as_ref(),
             self.keys
@@ -272,13 +273,18 @@ impl ActionData {
                 }
             }
         }
-        let min_range = self.keys.min_range.as_ref().map(|ranked| {
-            let meters = self.value_at(rank, ranked).and_then(Scalar::to_num);
-            meters.and_then(Distance::new).ok_or(ActionField::MinRange)
-        });
+        let meters = |field, ranked: Option<&Ranked<Number>>| {
+            ranked
+                .map(|ranked| {
+                    let meters = self.value_at(rank, ranked).and_then(Scalar::to_num);
+                    meters.and_then(Distance::new).ok_or(field)
+                })
+                .transpose()
+        };
         Ok(RankValues {
             range,
-            min_range: min_range.transpose()?,
+            min_range: meters(ActionField::MinRange, self.keys.min_range.as_ref())?,
+            clear_line: meters(ActionField::ClearLine, self.keys.clear_line.as_ref())?,
             cooldown: ticks(ActionField::Cooldown, self.keys.cooldown_ms.as_ref())?,
             cost: PoolCost::new(cost),
             windup: ticks(ActionField::Windup, self.keys.windup_ms.as_ref())?,
@@ -584,6 +590,7 @@ impl ActionData {
             PipelineField::Script => keys.script.is_some(),
             PipelineField::Range => keys.range.is_some(),
             PipelineField::MinRange => keys.min_range.is_some(),
+            PipelineField::ClearLine => keys.clear_line.is_some(),
             PipelineField::CooldownMs => keys.cooldown_ms.is_some(),
             PipelineField::Cost => !keys.cost.is_empty(),
             PipelineField::WindupMs => keys.windup_ms.is_some(),

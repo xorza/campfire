@@ -10,7 +10,6 @@ use campfire_actions::{
     Stretch, Targets,
 };
 use campfire_declarations::ById;
-use campfire_geometry::Placed;
 use campfire_players::{PlayerResources, PlayerRows};
 use campfire_sim::{DueUnit, Position, SimTick, StableId};
 use campfire_stats::{PoolBook, UnitPoolsReadOnly, UnitStats};
@@ -22,7 +21,6 @@ use campfire_values::{ActionId, Block, Motion, Team, UnitTags, UnitType};
 use crate::attack_data::PreAttackEach;
 use crate::clip_shots::ClipShots;
 use crate::turret::Turret;
-use crate::turret::aiming::Aiming;
 use crate::turret::turret_aim::TurretAim;
 use crate::weapon::Weapon;
 
@@ -146,12 +144,10 @@ impl Starts {
                         let values = stretch
                             .values_of(held_slot, &book)
                             .expect("a held weapon's values");
-                        targets.reach(
-                            Placed::new(position.get(), Body::shape_of(body)),
-                            values.range,
-                            values.min_range,
-                            unit.placed(),
-                        )
+                        let from = Body::volume(body, position.get(), targets.map());
+                        targets
+                            .aimed_volume(unit)
+                            .map_or(RangeFit::Far, |to| targets.reach(from, &values, to))
                     });
                     let turret = turrets
                         .get(unit_type)
@@ -175,7 +171,7 @@ impl Starts {
                         (turret, facing.as_deref(), turret_aim)
                     {
                         let map = targets.map();
-                        let top = Aiming::top(body, position.get(), map);
+                        let top = Body::volume(body, position.get(), map).top();
                         let toward =
                             TurretAim::toward(turret, facing, top, map.point(unit.position));
                         if !toward.is_some_and(|toward| aim.within(toward, turret.tolerance)) {

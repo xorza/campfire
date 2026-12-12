@@ -77,6 +77,15 @@ impl MapBook {
             MapSpace::Spatial => None,
         }
     }
+
+    /// Whether the line in space from `from` to `to` clears the ground by `slack`, as
+    /// `Ground::clear_line` tests it; always on a spatial map, which has no ground.
+    pub fn clear_line(&self, from: Vec3, to: Vec3, slack: Num) -> bool {
+        match &self.space {
+            MapSpace::Planar(ground) => ground.clear_line(from, to, slack),
+            MapSpace::Spatial => true,
+        }
+    }
 }
 
 impl MapBook {

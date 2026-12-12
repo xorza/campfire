@@ -23,15 +23,6 @@ pub struct CheckedAction<'a> {
     pub values: RankValues,
 }
 
-/// What a checked action aims at: a living unit's body or a point, a unit that lives no more, or
-/// nothing, as an action of no target or one along a direction.
-#[derive(Debug, Clone, Copy)]
-enum Aimed {
-    At(Placed),
-    Gone,
-    Nothing,
-}
-
 impl CheckedAction<'_> {
     /// How the cast `call` it checked resolves: at the target it keeps.
     pub const fn resolved(&self, call: ActionCall) -> ResolvedCast {
@@ -95,12 +86,14 @@ impl CheckedAction<'_> {
     /// target; beyond it for a unit that lives no more. A kind tests its own bounds of reach past
     /// it, as a weapon its pitch. The reach counts only when an action starts.
     pub fn reach(&self, from: Vec3, body: Option<&Body>, targets: &Targets<'_, '_>) -> RangeFit {
-        let from = Placed::new(from, Body::shape_of(body));
-        match self.aimed(targets) {
-            Aimed::At(to) => targets.reach(from, self.values.range, self.values.min_range, to),
-            Aimed::Gone => RangeFit::Far,
-            Aimed::Nothing => RangeFit::Within,
-        }
+        let map = targets.map();
+        let from = Body::volume(body, from, map);
+        let to = match (self.action.aim, self.target) {
+            (Aim::Unit(_), ActionTarget::Unit(target)) => targets.volume_of(target),
+            (Aim::Point { .. }, ActionTarget::Point(at)) => Some(Body::volume(None, at, map)),
+            _ => return RangeFit::Within,
+        };
+        to.map_or(RangeFit::Far, |to| targets.reach(from, &self.values, to))
     }
 
     /// Where a unit at `from` with `body` walks to bring its target, which lies `reach` from it,
@@ -114,22 +107,15 @@ impl CheckedAction<'_> {
         reach: RangeFit,
         targets: &Targets<'_, '_>,
     ) -> Option<Vec3> {
-        let Aimed::At(to) = self.aimed(targets) else {
-            return None;
+        let to = match (self.action.aim, self.target) {
+            (Aim::Unit(_), ActionTarget::Unit(target)) => {
+                let unit = targets.target(target)?;
+                Placed::new(unit.position, unit.shape)
+            }
+            (Aim::Point { .. }, ActionTarget::Point(at)) => Placed::point(at),
+            _ => return None,
         };
         let from = Placed::new(from, Body::shape_of(body));
         targets.walk_to(from, to, &self.values, reach)
-    }
-
-    /// What it aims at, as `targets` hold it.
-    fn aimed(&self, targets: &Targets<'_, '_>) -> Aimed {
-        match (self.action.aim, self.target) {
-            (Aim::Unit(_), ActionTarget::Unit(target)) => match targets.target(target) {
-                Some(unit) => Aimed::At(Placed::new(unit.position, unit.shape)),
-                None => Aimed::Gone,
-            },
-            (Aim::Point { .. }, ActionTarget::Point(at)) => Aimed::At(Placed::point(at)),
-            _ => Aimed::Nothing,
-        }
     }
 }

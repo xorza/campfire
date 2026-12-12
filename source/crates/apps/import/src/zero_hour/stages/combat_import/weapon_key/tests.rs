@@ -71,6 +71,11 @@ fn a_keys_id_holds_its_weapon_its_form_and_its_preference() {
         tags(locked.when(&names)),
         Some("all:weapon_upgrade:weapon_lock_secondary".to_owned())
     );
+    // A holder's need of a clear line follows its form's suffix and comes before its preference's.
+    let cleared = key(upgraded_test, Some(kinds(true, false, false, false, false))).cleared();
+    assert_eq!(id(cleared), "weapon_gun_if_u_clear_vs_i");
+    assert!(cleared.needs_clear_line());
+    assert!(!upgraded.needs_clear_line());
     let held = key(WeaponForm::Carried(&carried), None);
     assert_eq!(id(held), "weapon_gun_bunker");
     let when = held.when(&names).unwrap();

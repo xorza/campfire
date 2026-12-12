@@ -30,6 +30,12 @@ impl Volume {
         self.height
     }
 
+    /// Its top: its base raised by its height.
+    pub fn top(&self) -> Vec3 {
+        let Placed { position, .. } = self.base;
+        Vec3::new(position.x, position.y + self.height, position.z)
+    }
+
     /// Its center: its base raised by half its height, to the nearest bit.
     pub fn center(&self) -> Vec3 {
         let Placed { position, .. } = self.base;

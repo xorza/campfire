@@ -137,23 +137,26 @@ impl Targets<'_, '_> {
         self.map.metric().reaches(from, range, target)
     }
 
-    /// How the body `to` lies from the body `from` against `range` and `min_range`, exactly, from
-    /// edge to edge: beyond a range of meters, nearer than the minimum, or within its reach.
-    pub fn reach(
-        &self,
-        from: Placed,
-        range: ActionRange,
-        min_range: Option<Distance>,
-        to: Placed,
-    ) -> RangeFit {
+    /// How the volume `to` lies from the volume `from` against the range and the minimum range
+    /// of `values`, exactly, from edge to edge, and the line from `from`'s top to `to`'s center
+    /// against the ground, when `values` need it clear: beyond a range of meters, or past the
+    /// ground's line, nearer than the minimum, or within its reach (sight-lines.md, A blocked
+    /// target is out of reach).
+    pub fn reach(&self, from: Volume, values: &RankValues, to: Volume) -> RangeFit {
         let metric = self.map.metric();
-        if let ActionRange::Meters(range) = range
-            && metric.order(from, range, to) == Ordering::Greater
+        let [placed, other] = [from.base(), to.base()];
+        if let ActionRange::Meters(range) = values.range
+            && metric.order(placed, range, other) == Ordering::Greater
         {
             return RangeFit::Far;
         }
-        if min_range.is_some_and(|min| metric.order(from, min, to) == Ordering::Less) {
+        if (values.min_range).is_some_and(|min| metric.order(placed, min, other) == Ordering::Less)
+        {
             return RangeFit::Near;
+        }
+        let blocked = |slack: Distance| !self.map.clear_line(from.top(), to.center(), slack.get());
+        if values.clear_line.is_some_and(blocked) {
+            return RangeFit::Far;
         }
         RangeFit::Within
     }

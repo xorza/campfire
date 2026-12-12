@@ -5,7 +5,7 @@ use campfire_actions::{
     SlotTimes, Stretch, Targets,
 };
 use campfire_declarations::ById;
-use campfire_geometry::Placed;
+use campfire_geometry::Volume;
 use campfire_sim::{DueUnit, EntityIndex, Position, SimTick};
 use campfire_stats::UnitStats;
 use campfire_units::{Acting, Body, Dead};
@@ -75,16 +75,16 @@ impl Choosing {
             else {
                 continue;
             };
-            let from = Placed::new(position.get(), Body::shape_of(body));
+            let from = Body::volume(body, position.get(), targets.map());
             let stretch = Stretch {
                 bonuses: bonuses.as_deref(),
                 stats: stats.map_or(&[][..], UnitStats::values),
             };
-            let reaches = |slot, to| {
+            let reaches = |slot, to: Option<Volume>| {
                 let values = stretch
                     .values_in(slots, &book, slot)
                     .expect("a weapon's values");
-                targets.reach(from, values.range, values.min_range, to) == RangeFit::Within
+                to.is_some_and(|to| targets.reach(from, &values, to) == RangeFit::Within)
             };
             let aimed = progress.aimed_at().and_then(|aim| targets.aimed(team, aim));
             let chosen = match progress.in_progress() {
@@ -104,7 +104,7 @@ impl Choosing {
                         stats: stats.map_or(&[][..], UnitStats::values),
                         now: tick.start(),
                     };
-                    let to = target.placed();
+                    let to = targets.aimed_volume(target);
                     armed.choose(target.selected(), armor, |slot| reaches(slot, to))
                 }),
             };
@@ -114,7 +114,7 @@ impl Choosing {
                 || progress.attacking().is_some()
                 || chosen.zip(aimed).is_some_and(|(slot, target)| {
                     turret.is_some_and(|turret| turret.carries(slots, slot))
-                        && reaches(slot, target.placed())
+                        && reaches(slot, targets.aimed_volume(target))
                 });
             if !kept && progress.turret_target().is_some() {
                 progress.set_turret_target(None, &mut indexes.of(id, entity));

@@ -121,7 +121,11 @@ impl Destinations {
             let from = Placed::new(position.get(), Body::shape_of(body));
             let to = if let Some((unit, values)) = aimed {
                 let to = unit.placed();
-                match targets.reach(from, values.range, values.min_range, to) {
+                let volume = Body::volume(body, position.get(), targets.map());
+                let fit = targets
+                    .aimed_volume(unit)
+                    .map_or(RangeFit::Far, |aimed| targets.reach(volume, &values, aimed));
+                match fit {
                     // A unit on wings flies on at its target in reach, to pass it and come round
                     // (04-capabilities/combat.md, A jet aims by flying).
                     RangeFit::Within if OnWings::holds(status) => Some(unit.position),

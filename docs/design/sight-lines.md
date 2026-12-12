@@ -30,7 +30,7 @@ What the roadmap's R6 named and this slice leaves: `SpyVisionUpdate`, the CIA's 
 
 ### Zero Hour
 
-- **`ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line.** Each action of a weapon of an object of the kind needs a clear line, but a contact weapon's, and every action of an `IMMOBILE` object's, as `isAttackViewBlockedByObstacle` skips them, of 0.5, the original's `LOS_FUDGE`.
+- **`ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line.** Each action of a weapon of an object of the kind, the carrier or the structure that fires it, needs a clear line of 0.5, the original's `LOS_FUDGE`, but a contact weapon's and one's that strikes no ground, and every action of an `IMMOBILE` object's, as `isAttackViewBlockedByObstacle` and the attack states skip them; its id holds the need (09-zero-hour.md, A weapon action's id holds all that decides it). Refused: the need on weapons that strike no ground, whose longer ids dropped the Overlord's anti-air gattling past a name's 64 bytes, for a line the original never tests.
 - **The grid looks by cells.** The imported mode's grid looks by its 40 m cells.
 - **`ShroudRevealToAllRange` shows its object.** A type of a range above 0 is shown within it while not hiding and not under construction.
 - **A ping is a scan.** An `OCLSpecialPower` of `CREATE_AT_LOCATION` whose list creates one object of a `DynamicShroudClearingRangeUpdate` converts to a cast of an area of its `FinalVision`, lasting its `GrowTime`, `ShrinkDelay` and `ShrinkTime`, that sees.

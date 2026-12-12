@@ -343,6 +343,13 @@ impl IniObject {
             || self.kinds.holds(ObjectKind::CannotRetaliate))
     }
 
+    /// Whether its weapons need a clear line to their targets: `ATTACK_NEEDS_LINE_OF_SIGHT`, and
+    /// not `IMMOBILE`, which `Pathfinder::isAttackViewBlockedByObstacle` tests no terrain for.
+    pub(crate) const fn needs_clear_line(&self) -> bool {
+        self.kinds.holds(ObjectKind::AttackNeedsLineOfSight)
+            && !self.kinds.holds(ObjectKind::Immobile)
+    }
+
     /// Whether it is a hulk, of `KindOf`: a wreck of a death, which no rule reads.
     pub(crate) const fn is_hulk(&self) -> bool {
         self.kinds.holds(ObjectKind::Hulk)

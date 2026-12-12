@@ -88,12 +88,13 @@ pub(crate) mod internals {
 
     /// A test unit's weapon: it aims at enemies within `range`, winds up `windup`, may attack
     /// again `period` after an attack's start, deals `damage`, fires a projectile of the type
-    /// `projectile` when given, and splashes, scatters, bounds its pitch and flies its hit at a
-    /// speed as given.
+    /// `projectile` when given, and keeps off, needs a clear line, splashes, scatters, bounds its
+    /// pitch and flies its hit at a speed as given.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct Arms {
         range: Num,
         min_range: Option<Num>,
+        clear_line: Option<Num>,
         windup: Ticks,
         period: Ticks,
         damage: Num,
@@ -121,6 +122,7 @@ pub(crate) mod internals {
             Self {
                 range,
                 min_range: None,
+                clear_line: None,
                 windup: Ticks::new(windup),
                 period: Ticks::new(period),
                 damage,
@@ -156,6 +158,7 @@ pub(crate) mod internals {
                 speed: self.speed,
                 aim_deg: self.aim,
                 min_range: self.min_range.map(|meters| Distance::new(meters).unwrap()),
+                clear_line: self.clear_line.map(|meters| Distance::new(meters).unwrap()),
                 ..TestWeapon::new(
                     self.targets.map_or_else(
                         || Filter::of_match_relations(world, RelationSet::Enemies),
@@ -237,6 +240,20 @@ pub(crate) mod internals {
             Self {
                 arms: Some(Arms {
                     min_range: Some(meters),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon reaching no target while the ground rises more than
+        /// `slack` above the line to it.
+        #[must_use]
+        pub fn lined(self, slack: Num) -> Self {
+            let arms = self.arms.expect("a unit that needs a clear line is armed");
+            Self {
+                arms: Some(Arms {
+                    clear_line: Some(slack),
                     ..arms
                 }),
                 ..self

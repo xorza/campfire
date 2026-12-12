@@ -12,6 +12,7 @@ use campfire_combat::{OnDeath, Rate, Turret, TurretData, WeaponDamage};
 use campfire_common::PlayerSlot;
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::Role;
+use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
 use campfire_names::Filter;
 use campfire_orders::{AttackMove, Orders, OrdersDirective};
@@ -20,7 +21,8 @@ use campfire_sim::{MatchRate, Position, SimComponent, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    Destination, GroundPoint, Life, MoveStep, SeenBy, StatusTags, UnitTypeCore, Units,
+    CellSplit, Destination, Ground, GroundPoint, HeightGrid, Life, MapBook, MapSpace, MoveStep,
+    SeenBy, StatusTags, UnitTypeCore, Units,
 };
 use campfire_values::{Rank, Relation, RelationSet, Team, TeamSet, UnitType};
 use campfire_vision::Vision;
@@ -225,6 +227,65 @@ fn a_scan_passes_a_unit_inside_its_minimum_range_and_an_order_backs_away_from_it
     );
     scene.tick();
     assert_eq!(Stats::health(&scene.game, near), 90);
+}
+
+/// A weapon that needs a clear line reaches no target while the ground stands between them
+/// (sight-lines.md, A blocked target is out of reach). On samples 1 m apart from (−10, −10), all
+/// at 0 but the column of x = 2 at 1 m, a scanner at the origin, in the cell 10, scans two enemies
+/// 3 m off: the one at (3, 0, 0), of the lower id, lies past the cells 10 to 12, and the cell 11,
+/// of x 1 to 2, has a corner of 1 m, more than the slack of 0.5 above the line at 0; the one at
+/// (0, 0, 3) lies along the cells of x 0 to 1, all at 0. The scanner takes the second, and one
+/// whose weapon needs no line the first. Ordered at the first, the scanner walks a meter a tick:
+/// in tick 1 it stands at x = 1, on the ground at 0, and the cell 11 still rises 1 m over it; in
+/// tick 2 at x = 2, on the ridge at 1 m, its line crosses the cell 12 alone, whose 1 m is not
+/// above it, and it stops there, starts its attack in tick 3 and strikes in tick 4.
+#[test]
+fn a_weapon_that_needs_a_clear_line_reaches_no_target_behind_the_ground() {
+    let scene = |slack: Option<i64>| {
+        let weapon = combatant(100, 4, 1, 30, 10);
+        let weapon = match slack {
+            Some(tenths) => weapon.lined(Num::int(tenths) / 10),
+            None => weapon,
+        };
+        let mut scene = Scene::armed(orders_match(), weapon, &["enemies"], Some(meter()));
+        let mut samples = vec![0; 30 * 20];
+        for row in 0..20 {
+            samples[row * 30 + 12] = 1;
+        }
+        let origin = [Num::int(-10); 2];
+        let grid = HeightGrid::new(origin, Num::ONE, Num::ONE, 30, samples).unwrap();
+        let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
+        MapBook::amend(&mut scene.game, |_, map| {
+            map.space = MapSpace::Planar(ground);
+        });
+        let scanner = scene.scanner((0, 0, 0));
+        let behind = scene.dummy((3, 0, 0), 1);
+        let beside = scene.dummy((0, 0, 3), 1);
+        scene.tick();
+        (scene, [scanner, behind, beside])
+    };
+    let (unlined, [scanner, behind, _]) = scene(None);
+    assert_eq!(unlined.target(scanner), Some(behind));
+    let (mut scene, [scanner, behind, beside]) = scene(Some(5));
+    assert_eq!(scene.target(scanner), Some(beside));
+    Combat::attack(&mut scene.game, scanner, behind);
+    let mut walked = Vec::new();
+    for _ in 1..5 {
+        scene.tick();
+        walked.push((
+            scene.game.part::<Position>(scanner).get(),
+            Stats::health(&scene.game, behind),
+        ));
+    }
+    assert_eq!(
+        walked,
+        [
+            (Vec3::from((1, 0, 0)), 100),
+            (Vec3::from((2, 0, 0)), 100),
+            (Vec3::from((2, 0, 0)), 100),
+            (Vec3::from((2, 0, 0)), 90),
+        ]
+    );
 }
 
 /// A scan reaches by any weapon, and a chase walks to the range of the weapon its unit chose
