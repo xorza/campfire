@@ -13,8 +13,8 @@ use crate::pins::{
     EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HealCounts,
     HelicopterSteps, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersSteps, PanelCounts,
     PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
-    ScienceSteps, SoundCounts, SuppliedCounts, SupplySteps, TerrainDrawn, TransportSteps,
-    UpgradeSteps, UpgradedCounts,
+    ScienceSteps, SetsSteps, SoundCounts, SuppliedCounts, SupplySteps, TerrainDrawn,
+    TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -224,6 +224,9 @@ pub(crate) enum CheckFailure {
     /// The garrison play's ticks, side, fire or leave differ from the expected.
     #[display("it played the garrison as {_0}")]
     Garrison(Box<Differs<GarrisonSteps>>),
+    /// The sets play's periods, lock or shots differ from the expected.
+    #[display("it played the sets as {_0}")]
+    Sets(Box<Differs<SetsSteps>>),
     /// The free truck delivered fewer loads than the supply play pins within its limit.
     #[display("the free truck delivered {_0} loads within the limit")]
     NoDelivery(usize),

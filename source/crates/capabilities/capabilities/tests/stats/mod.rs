@@ -522,7 +522,7 @@ fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_ab
 
 #[test]
 fn a_horde_counts_the_sources_of_its_members_presence_and_lends_itself_by_a_true_members_reach() {
-    // A horde of 5 within 4 m as Zero Hour's import writes one (weapon-sets.md, A horde is
+    // A horde of 5 within 4 m as Zero Hour's import writes one (09-zero-hour.md, A horde is
     // auras): each member's aura of its presence on its allies, sparing itself; a true member by
     // the presence of 4 others; its aura of its reach on its allies, itself among them; and the
     // horde by a reach.

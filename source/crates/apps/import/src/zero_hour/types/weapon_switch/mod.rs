@@ -6,7 +6,7 @@ use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 
-/// The switch of a type whose panel switches its weapons (weapon-sets.md, A lock is a tag of a
+/// The switch of a type whose panel switches its weapons (09-zero-hour.md, A lock is a tag of a
 /// slot): the slot it starts on, its `LockWeaponCreate`'s or `PRIMARY`, and a lock tag of each
 /// other slot, which the type's weapons test, so a unit fires its locked slot alone, as
 /// `WeaponSet::chooseBestWeaponForTarget` returns a locked weapon.

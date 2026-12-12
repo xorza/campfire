@@ -17,8 +17,9 @@ use crate::player_modifiers::PlayerModifiers;
 use crate::type_upgrades::TypeUpgrades;
 
 /// The grants of the modifiers each unit holds by its type's upgrades: each entry's modifier
-/// while its player's modifiers and its own, each counted by its sources, meet the entry, from no source, at rank 1, while the
-/// unit lives (04-capabilities/stats.md, A unit type takes modifiers by upgrades).
+/// while its player's modifiers and its own, each counted by its sources, meet the entry, from no
+/// source, at rank 1, while the unit lives (04-capabilities/stats.md, A unit type takes modifiers
+/// by upgrades).
 #[derive(Debug)]
 pub(crate) struct UpgradeGrants;
 
@@ -86,7 +87,7 @@ impl UpgradeGrants {
                         || instance.lifetime.held_by(Hold::Upgrade))
             });
             // A unit carries one instance of a modifier from each source, and its player's
-            // counts as one more (weapon-sets.md, A trigger may need several sources).
+            // counts as one more (04-capabilities/stats.md, A trigger may need several sources).
             let sources = |modifier| {
                 let from_player = player.is_some_and(|held| held.holds(modifier));
                 let carried = own

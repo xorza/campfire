@@ -796,11 +796,12 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     );
     assert_eq!(weapons("raider"), ["weapon_cannon_vs_i", "weapon_missiles"]);
     assert_eq!(weapons("tank"), ["weapon_cannon_if_u"]);
-    // A switched type's weapon fires by its slot's lock (weapon-sets.md, A lock is a tag of a
+    // A switched type's weapon fires by its slot's lock (09-zero-hour.md, A lock is a tag of a
     // slot): the ranger's `SECONDARY`, its start, while it holds no other lock, and its `PRIMARY`,
     // which no source chooses but its lock, while it holds that slot's; the sniper's start is its
-    // `PRIMARY`, of no lock, its missiles of its starting set without its upgrade. A type is armed by a weapon of its start of no set condition alone:
-    // the ranger, and not the sniper, whose missiles fire only while locked.
+    // `PRIMARY`, of no lock, its missiles of its starting set without its upgrade. A type is armed
+    // by a weapon of its start of no set condition alone: the ranger, and not the sniper, whose
+    // missiles fire only while locked.
     assert_eq!(
         weapons("ranger"),
         ["weapon_cannon_if_lp", "weapon_missiles_if_nlp_nlt"]

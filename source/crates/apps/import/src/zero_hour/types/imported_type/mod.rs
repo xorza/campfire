@@ -290,7 +290,7 @@ impl ImportedType {
         }
         // Each armor its sets hold where the original's best match chooses them, the one of no
         // condition its own, and each other by the tests of its conditions
-        // (weapon-sets.md, The import compiles the best match into tests).
+        // (09-zero-hour.md, The import compiles the best match into tests).
         let mut armor = None;
         let mut armors = Vec::new();
         if !fight.armor_sets.is_empty() {

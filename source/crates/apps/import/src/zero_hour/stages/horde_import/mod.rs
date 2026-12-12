@@ -20,8 +20,8 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 
-/// Zero Hour's hordes as auras (weapon-sets.md, A horde is auras; weapon-sets.md, Nationalism is
-/// the release game's; weapon-sets.md, The horde's bonuses are one stat). It gives each type of a
+/// Zero Hour's hordes as auras (09-zero-hour.md, A horde is auras; 09-zero-hour.md, Nationalism is
+/// the release game's; 09-zero-hour.md, The horde's bonuses are one stat). It gives each type of a
 /// `HordeUpdate` the entries of its horde as additions: the aura of its presence, always; its
 /// true membership, by the presence of `Count − 1` others; the horde's bonus, by a true member's
 /// reach; and, under `AllowedNationalism`, Nationalism's and Fanaticism's bonuses, by its

@@ -146,7 +146,7 @@ blocks = ["move"]
 # The tags of the other conditions of a weapon set or an armor set, which its weapons and armors
 # test by the original's best match: its veterancy, a salvage crate's levels, a hijacked vehicle, a
 # car bomb, a mine clearing detail, a combat bike's rider and a weakness to base defenses, which
-# the slices that set them grant (weapon-sets.md, Each set condition is a tag).
+# the slices that set them grant (09-zero-hour.md, Each set condition is a tag).
 [tags.set_veteran]
 
 [tags.set_elite]
@@ -182,7 +182,7 @@ blocks = ["move"]
 [tags.set_weak_versus_base_defenses]
 
 # The tags of a lock of each weapon slot, which a type that switches its weapons holds while it
-# fires that slot alone (weapon-sets.md, A lock is a tag of a slot).
+# fires that slot alone (09-zero-hour.md, A lock is a tag of a slot).
 [tags.weapon_lock_primary]
 [tags.weapon_lock_secondary]
 [tags.weapon_lock_tertiary]

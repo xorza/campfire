@@ -36,9 +36,9 @@ pub(crate) struct SwitchImport {
 
 impl SwitchImport {
     /// Converts the switch button `named` of the set of `producer` to a cast of it, made once for
-    /// each producer and slot (weapon-sets.md, A switch is an action): of the slot of its
+    /// each producer and slot (09-zero-hour.md, A switch is an action): of the slot of its
     /// `WeaponSlot`, and, under `NEED_UPGRADE`, of a tag its producer holds while it or its player
-    /// holds the upgrade, by an upgrade entry of its type (weapon-sets.md, A switch needs its
+    /// holds the upgrade, by an upgrade entry of its type (09-zero-hour.md, A switch needs its
     /// upgrade by a tag); its action, unless it drops the button.
     pub(super) fn switch<'r>(
         &mut self,

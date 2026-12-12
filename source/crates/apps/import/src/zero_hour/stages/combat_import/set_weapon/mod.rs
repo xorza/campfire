@@ -3,7 +3,7 @@ use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::types::set_choice::{SetChoice, SetTest};
 
 /// A weapon of a slot of a unit type's own weapon sets, and the test of its unit's set conditions
-/// under which the sets the original chooses hold it there alike (weapon-sets.md, The import
+/// under which the sets the original chooses hold it there alike (09-zero-hour.md, The import
 /// compiles the best match into tests): its action is one of its test, as one weapon may serve
 /// one type's starting set and another's upgraded set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

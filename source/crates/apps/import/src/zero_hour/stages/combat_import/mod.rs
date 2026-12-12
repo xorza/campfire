@@ -49,7 +49,7 @@ use crate::zero_hour::stages::combat_import::weapon_key::{CarriedWeapons, Weapon
 /// Zero Hour's combat (04-capabilities/combat.md, Armor by damage kind; 09-zero-hour.md, Life is
 /// the original's; 09-zero-hour.md, A weapon converts when it hits one target at once;
 /// 09-zero-hour.md, The import converts shells, splash, scatter, pitch, turrets and slow weapons;
-/// 09-zero-hour.md, Zero Hour's upgrade flags are tags and stats; weapon-sets.md, The import
+/// 09-zero-hour.md, Zero Hour's upgrade flags are tags and stats; 09-zero-hour.md, The import
 /// compiles the best match into tests): the weapons of each unit type's weapon sets that convert,
 /// as attack actions, once for the whole import and each test of its set conditions under which
 /// the original chooses a set that holds it, each in its type's slot kind `weapon`; the stats
@@ -225,7 +225,7 @@ impl CombatImport {
             ) in gated
             {
                 // A switched type's own weapon fires by its slot's lock, whatever chooses it
-                // (weapon-sets.md, A lock is a tag of a slot).
+                // (09-zero-hour.md, A lock is a tag of a slot).
                 let lock = switch
                     .filter(|_| carried.is_none())
                     .map(|switch| switch.lock(slot));

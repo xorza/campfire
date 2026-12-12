@@ -48,14 +48,15 @@ use crate::pins::{
     CombatSteps, ContainedCounts, DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps,
     Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts, HelicopterSteps, LookCounts,
     MapCounts, OrdersSteps, PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
-    RoadCounts, SaleSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts,
-    TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
+    RoadCounts, SaleSteps, SetsSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplySteps,
+    TerrainCounts, TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
 use crate::power_play::PowerPlay;
 use crate::repair_play::RepairPlay;
 use crate::science_play::SciencePlay;
+use crate::sets_play::SetsPlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::start_drive::StartDrive;
 use crate::supply_play::SupplyPlay;
@@ -1078,6 +1079,19 @@ impl ImportCheck<'_> {
                 freed = garrison.freed,
                 "player 2's Rebels garrisoned a free building and turned it theirs, outranged a \
                  Ranger, and left it as player 1's Crusaders shelled it"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Sets, rate)?
+            && let Some(sets) = SetsPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(sets, SetsSteps::expected()).map(CheckFailure::Sets));
+            info!(
+                periods = ?sets.periods,
+                early = sets.early,
+                fired = ?sets.fired,
+                "player 2's Red Guards fired at their horde's rate, and player 1's Ranger switched \
+                 to its flash bang once upgraded and back"
             );
         }
         if let Some((played, tools)) = self.played(Play::Base, rate)?

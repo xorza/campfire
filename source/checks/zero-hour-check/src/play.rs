@@ -44,6 +44,9 @@ pub(crate) enum Play {
     /// GLA's Rebels garrison a free building, outrange America's Ranger, and leave it as
     /// America's Crusaders shell it.
     Garrison,
+    /// China's Red Guards fire at their horde's rate, and America's Ranger switches to its flash
+    /// bang and back.
+    Sets,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

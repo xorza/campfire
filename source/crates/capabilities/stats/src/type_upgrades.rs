@@ -30,7 +30,8 @@ pub struct TypeUpgrade {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpgradeTest {
     /// It holds one of `triggers` from `sources` sources at the least; of no trigger, always met,
-    /// as a test of nothing asks nothing (weapon-sets.md, An upgrade of no trigger holds always).
+    /// as a test of nothing asks nothing (04-capabilities/stats.md, An upgrade of no trigger holds
+    /// always).
     Any {
         triggers: Box<[ModifierId]>,
         sources: NonZeroU32,
@@ -57,7 +58,8 @@ impl UpgradeTest {
 impl TypeUpgrade {
     /// Whether a unit of `tags` and `life`, which holds each modifier from as many sources as
     /// `sources` says, a player's as one, meets it: its tags pass `when`, it passes its test, and
-    /// it holds none of its conflicts (weapon-sets.md, A trigger may need several sources).
+    /// it holds none of its conflicts (04-capabilities/stats.md, A trigger may need several
+    /// sources).
     pub fn met(
         &self,
         tags: TagSet,

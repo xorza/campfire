@@ -643,6 +643,25 @@ pub(crate) struct RepairTicks {
     pub(crate) healed_beside: u64,
 }
 
+/// The sets play's steps (09-zero-hour.md, A horde is auras; 09-zero-hour.md, A lock is a tag of a
+/// slot; 09-zero-hour.md, A switch needs its upgrade by a tag): the ticks between two shots of a
+/// Red Guard in its horde and of one alone; whether the Ranger's switch to its flash bang, ordered
+/// before its upgrade, locked it; and the weapon the Ranger fired once upgraded, then after its
+/// switch to its flash bang, then after its switch back, none for a slot of neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SetsSteps {
+    pub(crate) periods: [u64; 2],
+    pub(crate) early: bool,
+    pub(crate) fired: [Option<RangerWeapon>; 3],
+}
+
+/// A weapon of the Ranger the sets play tells apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RangerWeapon {
+    Rifle,
+    FlashBang,
+}
+
 /// The garrison play's steps (04-capabilities/interaction.md, A free building takes its riders'
 /// side; 04-capabilities/combat.md, A container's modifier holds on its riders;
 /// 04-capabilities/interaction.md, A container's fall hurts its riders): its ticks; whether the
@@ -1123,6 +1142,23 @@ impl RepairSteps {
     }
 }
 
+impl SetsSteps {
+    /// The play's measures: a Red Guard's machine gun's 1000 ms between shots, 30 ticks alone and
+    /// 30 / 1.5 = 20 in its horde, whose bonus is 150 % of its rate; no lock before the upgrade;
+    /// and the rifle, the flash bang, then the rifle.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            periods: [20, 30],
+            early: false,
+            fired: [
+                Some(RangerWeapon::Rifle),
+                Some(RangerWeapon::FlashBang),
+                Some(RangerWeapon::Rifle),
+            ],
+        }
+    }
+}
+
 impl GarrisonSteps {
     /// The steps of `ticks` when the building turns its Rebels' player's, they outrange the
     /// Ranger, and they leave it at its share of leaving, free again.
@@ -1191,8 +1227,8 @@ impl UpgradeSteps {
     /// 30 s beside them, so the last ends in 120 s, the first order's tick among them; the money
     /// after them; the crusader's 480 life and 680 after Composite Armor's two modules of 100, a
     /// tick after the last; the ranger's tags of neither flag and then of both; its rifle alone
-    /// before and after, as its flash bang fires only after its switch (weapon-sets.md, A lock is a
-    /// tag of a slot); and the rods held.
+    /// before and after, as its flash bang fires only after its switch (09-zero-hour.md, A lock is
+    /// a tag of a slot); and the rods held.
     pub(crate) const fn expected() -> Self {
         Self {
             research_ticks: 120 * HZ,

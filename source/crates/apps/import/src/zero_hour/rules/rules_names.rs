@@ -34,7 +34,7 @@ pub(crate) struct RulesNames {
     pub(crate) propaganda_rate: Stat,
     pub(crate) life_regen_share: Stat,
     /// What a horde, Nationalism and Fanaticism add to a weapon's rate of fire, one stat as a
-    /// weapon sums their bonuses (weapon-sets.md, The horde's bonuses are one stat).
+    /// weapon sums their bonuses (09-zero-hour.md, The horde's bonuses are one stat).
     pub(crate) horde_rate: Stat,
     /// The life a unit regains a second, which a heal of a module adds to, the heal of a base's
     /// building, and the modifier a damage gives the unit it takes life of, which keeps that heal
@@ -89,12 +89,12 @@ pub(crate) struct RulesNames {
     /// (04-capabilities/combat.md, A type may live twice).
     pub(crate) second_life: DeclaredName,
     /// The tag of each condition of a set, by its place among `SetCondition`'s, which the
-    /// tests of a set's weapons and armors take (weapon-sets.md, Each set condition is a tag):
+    /// tests of a set's weapons and armors take (09-zero-hour.md, Each set condition is a tag):
     /// the weapon set's `PLAYER_UPGRADE` at its place, which `set_condition` reads as the armor
     /// set's for an armor set's.
     set_conditions: [DeclaredName; SetCondition::ALL.len()],
     /// The tag of a lock of each weapon slot, by its place, which a switched type's weapons test
-    /// and its switches give (weapon-sets.md, A lock is a tag of a slot).
+    /// and its switches give (09-zero-hour.md, A lock is a tag of a slot).
     weapon_locks: [DeclaredName; WeaponSlot::ALL.len()],
     /// The test of a unit that is no site, of no engine tag `constructing`.
     pub(crate) built: TagFilterData,

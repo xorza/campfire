@@ -9,7 +9,7 @@ use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
-/// A `SWITCH_WEAPON` button's cast (weapon-sets.md, A switch is an action): an instant action of
+/// A `SWITCH_WEAPON` button's cast (09-zero-hour.md, A switch is an action): an instant action of
 /// its unit on itself that ends the lock of each slot but its own, `purged`, and applies its own
 /// slot's lock, `applied`, of no end, none for its type's starting slot, as `setWeaponLock`
 /// replaces a permanent lock. Each lock's modifier is named after the tag it grants.

@@ -4,7 +4,7 @@ use crate::zero_hour::format::ini::object_ini::set_condition::{SetConditions, Se
 use crate::zero_hour::rules::rules_names::RulesNames;
 
 /// The original's choice among an object's sets of one kind, its weapon sets or its armor sets,
-/// for each set of the conditions they name that a unit may hold (weapon-sets.md, The import
+/// for each set of the conditions they name that a unit may hold (09-zero-hour.md, The import
 /// compiles the best match into tests): the set of the most conditions it holds, then of the
 /// fewest it does not, the first on a tie (`SparseMatchFinder::findBestInfoSlow`).
 #[derive(Debug, Clone, PartialEq, Eq)]

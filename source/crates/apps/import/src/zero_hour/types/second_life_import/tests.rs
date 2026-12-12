@@ -71,7 +71,7 @@ fn a_hive_lives_as_a_structure_and_an_undead_body_lives_twice_by_a_shared_modifi
     );
     // Its second life's armor holds in a second life of no crate's level; that of a crate's level
     // and a second life wherever a crate's level is, as a bus of the level alone matches it once
-    // and the others never (weapon-sets.md, The import compiles the best match into tests).
+    // and the others never (09-zero-hour.md, The import compiles the best match into tests).
     let armors = bus.combat().unwrap().armors.clone().unwrap();
     let tags = |text: &str| TagFilterData::new(FilterData::parse(text).unwrap().tags);
     assert_eq!(
