@@ -166,6 +166,7 @@ impl ObjectFiles {
                 vision_range: 0.0,
                 shroud_clearing_range: -1.0,
                 granted: Vec::new(),
+                locked_slot: None,
                 radar_priority: RadarPriority::Unset,
                 contain: None,
                 transport_slots: 0,

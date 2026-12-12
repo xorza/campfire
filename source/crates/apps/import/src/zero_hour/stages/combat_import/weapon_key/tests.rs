@@ -1,4 +1,5 @@
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetConditions};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 use super::*;
 
@@ -18,19 +19,15 @@ fn a_keys_id_holds_its_weapon_its_form_and_its_preference() {
         tag: DeclaredName::new("upgrade_bunker").unwrap(),
     };
     let names = RulesNames::default();
-    let always = WeaponForm::Own(SetTest {
-        held: SetConditions::NONE,
-        lacked: SetConditions::NONE,
-    });
+    let own = |held, lacked, lock| WeaponForm::Own {
+        test: SetTest { held, lacked },
+        lock,
+    };
+    let none = SetConditions::NONE;
+    let always = own(none, none, None);
     let upgrade = SetConditions::of([SetCondition::PlayerUpgrade]);
-    let starting_test = WeaponForm::Own(SetTest {
-        held: SetConditions::NONE,
-        lacked: upgrade,
-    });
-    let upgraded_test = WeaponForm::Own(SetTest {
-        held: upgrade,
-        lacked: SetConditions::NONE,
-    });
+    let starting_test = own(none, upgrade, None);
+    let upgraded_test = own(upgrade, none, None);
     let key = |form, preferred| WeaponKey::new("Gun", form, preferred);
     let id = |key: WeaponKey<'_>| key.id().unwrap().as_str().to_owned();
     let tags = |when: Option<TagFilterData>| when.map(|when| when.filter().to_string());
@@ -55,6 +52,24 @@ fn a_keys_id_holds_its_weapon_its_form_and_its_preference() {
     assert_eq!(
         tags(upgraded.when(&names)),
         Some("all:weapon_upgrade".to_owned())
+    );
+    // A switched type's weapon: of its starting slot while it holds no other slot's lock, of
+    // another while it holds that slot's, after its set test's terms.
+    let started = key(
+        own(none, none, Some(SlotLock::Start(WeaponSlot::Primary))),
+        None,
+    );
+    assert_eq!(id(started), "weapon_gun_if_nls_nlt");
+    assert_eq!(
+        tags(started.when(&names)),
+        Some("all:!weapon_lock_secondary:!weapon_lock_tertiary".to_owned())
+    );
+    let locked = own(upgrade, none, Some(SlotLock::Locked(WeaponSlot::Secondary)));
+    let locked = key(locked, None);
+    assert_eq!(id(locked), "weapon_gun_if_u_ls");
+    assert_eq!(
+        tags(locked.when(&names)),
+        Some("all:weapon_upgrade:weapon_lock_secondary".to_owned())
     );
     let held = key(WeaponForm::Carried(&carried), None);
     assert_eq!(id(held), "weapon_gun_bunker");

@@ -10,7 +10,7 @@ use campfire_production::{
     DockData, DropOffData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
 };
 use campfire_progression::{ExperienceData, TypeTracksData};
-use campfire_stats::UpgradesData;
+use campfire_stats::{UpgradeData, UpgradesData};
 
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::airfield_bones::AirfieldBones;
@@ -80,6 +80,16 @@ pub(crate) struct TypeAdditions {
     /// The looks of the portable structures its upgrades make inside it, whose barrels wait for
     /// the weapon slots their weapons take.
     pub(crate) carried: Vec<CarriedLook>,
+}
+
+impl TypeAdditions {
+    /// The entries of its upgrades, after those the stages before gave it, to give it more.
+    pub(crate) fn upgrades_mut(&mut self) -> &mut Vec<UpgradeData> {
+        &mut self
+            .upgrades
+            .get_or_insert_with(|| UpgradesData(Vec::new()))
+            .0
+    }
 }
 
 impl Additions {

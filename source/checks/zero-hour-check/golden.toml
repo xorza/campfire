@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "b57d533ffc56dc0bb188050bb11472374e909bd0e0f54107da2a9165f4eb6fdd"
-rules = "033f1f30e1a6fc48618fb697002a9c9e2cb0d6ca03674b757bfad7088196907c"
+game = "18b4d143f012fdae4044d397ed62662feb19f90544e597a38563d32763060659"
+rules = "261aca28d2b6f1479b87dd899ece9d03735492fff880ff81122ef3ae9f3f083c"
 
 [map]
 heights = [270, 340]
@@ -60,13 +60,13 @@ dies = ["airngr_skl.airngr_dta", "airngr_skl.airngr_dtb"]
 trains = 245
 builds = 160
 sells = 173
-dropped = [0, 0, 6, 4, 0, 0, 0, 0]
-casts = 11
+dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0]
+casts = 55
 powers_dropped = [40, 25, 9, 0, 0, 0, 0]
 
 [upgraded]
 researches = 70
-modules = 759
+modules = 768
 dropped = [182, 0, 0, 7, 0, 16, 0, 0, 0]
 
 [supplied]
@@ -98,7 +98,7 @@ dropped = [2, 0, 0, 0, 0, 0, 0]
 systems = 561
 lists = 398
 textures = 46
-fires = 96
+fires = 97
 hits = 0
 trails = 9
 ends = 51
@@ -107,17 +107,17 @@ bones = 1883
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 42, 1, 9, 3, 0, 14, 77, 0, 0]
 
 [panel]
-icons = 478
-keys = 478
+icons = 522
+keys = 522
 panels = 544
-places = 2665
+places = 2709
 commands = 8
-dropped = [1, 28, 2, 0, 0, 4, 62, 2, 5, 0]
+dropped = [1, 19, 2, 0, 0, 4, 62, 2, 5, 0]
 
 [sounds]
 sounds = 467
 lists = 278
-fires = 123
+fires = 124
 voiced = 489
 files = 1609
 tracks = 33
@@ -125,8 +125,8 @@ playlists = 13
 dropped = [2, 7, 0, 0, 32, 0, 7, 11, 170, 0]
 
 [fought]
-weapons = 134
-dropped = [0, 0, 15, 0, 0, 1, 2, 17, 8, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 4, 0, 2, 1, 35, 0]
+weapons = 135
+dropped = [0, 0, 15, 0, 0, 1, 2, 17, 8, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 1, 4, 0, 2, 1, 34, 0]
 armors = 53
 kinds = 38
 unliving = 20

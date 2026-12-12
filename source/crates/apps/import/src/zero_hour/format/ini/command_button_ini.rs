@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::zero_hour::format::ini::error::IniError;
-use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniText};
+use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniText};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// The command buttons of Zero Hour's `CommandButton.ini` files, as `ControlBar` reads them, by
 /// their names, of their case.
@@ -11,14 +12,17 @@ pub(crate) struct CommandButtonIni {
 }
 
 /// What the import reads of a button: its command, the object it makes, the upgrade it
-/// researches, the label of its text in the string table, its `ButtonImage`, a mapped image's
-/// name, the sciences of its `Science` line: those it needs, or for a purchase the one it buys,
-/// and the special power it fires, `SpecialPower`.
+/// researches, or under its `Options`' `NEED_UPGRADE` needs, the label of its text in the string
+/// table, its `ButtonImage`, a mapped image's name, the sciences of its `Science` line: those it
+/// needs, or for a purchase the one it buys, the special power it fires, `SpecialPower`, and the
+/// slot it switches to, `WeaponSlot`, its first token as `INI::parseLookupList` reads it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CommandButton {
     pub(crate) command: ButtonCommand,
     pub(crate) object: Option<String>,
     pub(crate) upgrade: Option<String>,
+    pub(crate) options: ButtonOptions,
+    pub(crate) slot: Option<WeaponSlot>,
     pub(crate) label: Option<String>,
     pub(crate) image: Option<String>,
     pub(crate) sciences: Vec<String>,
@@ -58,14 +62,45 @@ pub(crate) enum ButtonCommand {
     SpecialPower,
     /// `TOGGLE_OVERCHARGE`: its plant turns its overcharge on or off.
     ToggleOvercharge,
+    /// `SWITCH_WEAPON`: its units fire its slot alone until another switch.
+    SwitchWeapon,
     /// Any other, which the import leaves.
     #[default]
     Other,
 }
 
+/// The options of a button's `Options` the import reads, as `INI::parseBitString32` sets them:
+/// whether it needs its `Upgrade`, `NEED_UPGRADE`; another passes over.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ButtonOptions {
+    pub(crate) need_upgrade: bool,
+}
+
+impl FlagSet for ButtonOptions {
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn set(&mut self, name: &str, on: bool) -> bool {
+        if name.eq_ignore_ascii_case("need_upgrade") {
+            self.need_upgrade = on;
+        }
+        true
+    }
+}
+
+impl CommandButton {
+    /// The upgrade it needs, under `NEED_UPGRADE`; none for a button that needs none.
+    pub(crate) fn needed_upgrade(&self) -> Option<&str> {
+        self.upgrade
+            .as_deref()
+            .filter(|_| self.options.need_upgrade)
+    }
+}
+
 impl ButtonCommand {
     /// Each command the import converts by its name, of `TheCommandNames`.
-    const NAMED: [(&'static str, Self); 15] = [
+    const NAMED: [(&'static str, Self); 16] = [
         ("UNIT_BUILD", Self::UnitBuild),
         ("DOZER_CONSTRUCT", Self::DozerConstruct),
         ("PLAYER_UPGRADE", Self::PlayerUpgrade),
@@ -81,10 +116,11 @@ impl ButtonCommand {
         ("PURCHASE_SCIENCE", Self::PurchaseScience),
         ("SPECIAL_POWER", Self::SpecialPower),
         ("TOGGLE_OVERCHARGE", Self::ToggleOvercharge),
+        ("SWITCH_WEAPON", Self::SwitchWeapon),
     ];
 
-    /// Whether its button makes an action of its producer: a train, a build, an upgrade, a power
-    /// or an overcharge.
+    /// Whether its button makes an action of its producer: a train, a build, an upgrade, a power,
+    /// an overcharge or a switch.
     pub(crate) const fn makes_action(self) -> bool {
         matches!(
             self,
@@ -94,6 +130,7 @@ impl ButtonCommand {
                 | Self::ObjectUpgrade
                 | Self::SpecialPower
                 | Self::ToggleOvercharge
+                | Self::SwitchWeapon
         )
     }
 }
@@ -131,6 +168,8 @@ impl CommandButtonIni {
                         }
                     }
                     "specialpower" => button.power = Some(line.value()?.to_owned()),
+                    "weaponslot" => button.slot = WeaponSlot::of(line.value()?),
+                    "options" => line.set_flags(&mut button.options)?,
                     "textlabel" => button.label = Some(line.value()?.to_owned()),
                     "buttonimage" => button.image = Some(line.value()?.to_owned()),
                     _ => {}
@@ -243,6 +282,8 @@ mod tests {
             command: ButtonCommand::UnitBuild,
             object: Some("AmericaVehicleDozer".to_owned()),
             upgrade: None,
+            options: ButtonOptions::default(),
+            slot: None,
             label: Some("CONTROLBAR:ConstructAmericaDozer".to_owned()),
             image: Some("SACDozer".to_owned()),
             sciences: Vec::new(),
@@ -295,6 +336,35 @@ mod tests {
                 ..dozer
             }
         );
+        // A switch names its slot by its first token, and needs its upgrade under `NEED_UPGRADE`
+        // alone; a list of `+` and `-` changes the options the button held.
+        ini.read(
+            b"CommandButton Neutron\n Command = SWITCH_WEAPON\n WeaponSlot = SECONDARY TERTIARY\n \
+              Options = CHECK_LIKE NEED_UPGRADE\n Upgrade = Upgrade_Neutron\nEnd\n\
+              CommandButton Nuke\n Command = SWITCH_WEAPON\n WeaponSlot = PRIMARY\n \
+              Upgrade = Upgrade_Nuke\nEnd\n",
+        )
+        .unwrap();
+        let switch = |ini: &CommandButtonIni, name: &str| {
+            let button = ini.get(name).unwrap().clone();
+            let needed = button.needed_upgrade().map(str::to_owned);
+            (button.command, button.slot, needed)
+        };
+        assert_eq!(
+            switch(&ini, "Neutron"),
+            (
+                ButtonCommand::SwitchWeapon,
+                Some(WeaponSlot::Secondary),
+                Some("Upgrade_Neutron".to_owned())
+            )
+        );
+        assert_eq!(
+            switch(&ini, "Nuke"),
+            (ButtonCommand::SwitchWeapon, Some(WeaponSlot::Primary), None)
+        );
+        ini.read(b"CommandButton Neutron\n Options = -NEED_UPGRADE\nEnd\n")
+            .unwrap();
+        assert_eq!(switch(&ini, "Neutron").2, None);
         let fails = |text: &[u8]| CommandButtonIni::default().read(text).unwrap_err();
         assert_eq!(
             fails(b"CommandButton A\n Object\nEnd\n"),

@@ -8,7 +8,8 @@ use campfire_math::Distance;
 use campfire_production::{
     DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
 };
-use campfire_values::{FilterData, Scalar, Stat};
+use campfire_stats::{UpgradeData, UpgradesData};
+use campfire_values::{FilterData, FilterTag, Scalar, Stat, TagFilterData};
 
 use super::*;
 use crate::zero_hour::error::NameSpace;
@@ -16,6 +17,7 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
@@ -33,6 +35,7 @@ use crate::zero_hour::types::airfield_bones::{AirfieldBones, PlaceBones};
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::stores::Stores;
+use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
 /// A production's import of the types `names` holds, and what it gave them and dropped.
 #[derive(Debug)]
@@ -964,6 +967,139 @@ fn an_overcharge_is_a_toggle_of_its_plant_that_drains_its_life_and_holds_its_bon
             ("Command_Overcharge", ButtonDropCause::NoObject),
         ]
     );
+}
+
+#[test]
+fn a_switch_is_a_cast_of_its_unit_that_locks_its_slot_and_tests_the_upgrade_it_needs() {
+    // A ranger made locked to its `PRIMARY`, whose set switches to its `PRIMARY` and, by an
+    // upgrade it needs, to its `SECONDARY`; a cannon made locked to its `SECONDARY`, of the
+    // second button alone, to which it starts switched; a trap,
+    // whose switch names no slot, drops its button.
+    const OBJECTS: &str = "\
+        Object Ranger\n CommandSet = RangerSet\n\
+         Behavior = LockWeaponCreate M1\n  SlotToLock = PRIMARY\n End\nEnd\n\
+        Object Cannon\n CommandSet = CannonSet\n\
+         Behavior = LockWeaponCreate M1\n  SlotToLock = SECONDARY\n End\nEnd\n\
+        Object Trap\n CommandSet = TrapSet\nEnd\n";
+    const SETS: &str = "\
+        CommandSet RangerSet\n 2 = Command_Gun\n 4 = Command_Flash\nEnd\n\
+        CommandSet CannonSet\n 3 = Command_Flash\nEnd\n\
+        CommandSet TrapSet\n 1 = Command_Trap\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Gun\n Command = SWITCH_WEAPON\n WeaponSlot = PRIMARY\nEnd\n\
+        CommandButton Command_Flash\n Command = SWITCH_WEAPON\n WeaponSlot = SECONDARY\n\
+         Options = CHECK_LIKE NEED_UPGRADE\n Upgrade = Upgrade_Flash\nEnd\n\
+        CommandButton Command_Trap\n Command = SWITCH_WEAPON\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Ranger", "Cannon", "Trap"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let import = &produced.import;
+    let switch = |object: &str| WeaponSwitch::of(rules.objects.named(object).unwrap(), &rules);
+    let (ranger, cannon) = (switch("Ranger").unwrap(), switch("Cannon").unwrap());
+    // The switch to `SECONDARY` holds while its unit holds the upgrade's tag.
+    let held = Some(TagFilterData::new([FilterTag {
+        name: declared("upgrade_flash_held"),
+        negated: false,
+    }]));
+    let names = &rules.names;
+    let ranger_made = vec![
+        ("switch_primary_ranger", None, (ranger, WeaponSlot::Primary)),
+        (
+            "switch_secondary_ranger",
+            held.clone(),
+            (ranger, WeaponSlot::Secondary),
+        ),
+    ];
+    let cannon_made = vec![(
+        "switch_secondary_cannon",
+        held,
+        (cannon, WeaponSlot::Secondary),
+    )];
+    for (unit, made) in [("ranger", ranger_made), ("cannon", cannon_made)] {
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        let ids: Vec<DeclaredName> = made.iter().map(|(id, ..)| declared(id)).collect();
+        assert_eq!(commands, ids, "{unit}");
+        for (id, when, (switch, slot)) in made {
+            let message = action_message(&declared(id));
+            let expected = ImportedAction {
+                keys: SwitchCast::keys(when, &message),
+                made: MadeSection::Switch(SwitchCast::of(switch, slot, names)),
+            };
+            assert_eq!(import.actions[&declared(id)], expected, "{id}");
+        }
+    }
+    // The switch back to the start purges each other slot's lock; another purges the rest and
+    // applies its own, of no end, each on its unit.
+    let table = |id: &str| Toml::write(&import.actions[&declared(id)].table());
+    let back = table("switch_primary_ranger");
+    assert!(back.contains("targeting = \"none\""), "{back}");
+    let purge = |tag: &str| {
+        format!("[[on_resolve]]\nto = \"source\"\n\n[on_resolve.purge]\ntag = \"{tag}\"")
+    };
+    let lock = |id: &str| {
+        format!("[[on_resolve]]\nto = \"source\"\n\n[on_resolve.modifier]\nid = \"{id}\"")
+    };
+    for line in [
+        purge("weapon_lock_secondary"),
+        purge("weapon_lock_tertiary"),
+    ] {
+        assert!(back.contains(&line), "{line} of {back}");
+    }
+    assert!(!back.contains("modifier"), "{back}");
+    let flash = table("switch_secondary_ranger");
+    for line in [purge("weapon_lock_tertiary"), lock("weapon_lock_secondary")] {
+        assert!(flash.contains(&line), "{line} of {flash}");
+    }
+    assert!(
+        !flash.contains("tag = \"weapon_lock_secondary\""),
+        "{flash}"
+    );
+    // The cannon's start is its `SECONDARY`, so its switch to it only purges the others' locks.
+    let cannon = table("switch_secondary_cannon");
+    for line in [purge("weapon_lock_primary"), purge("weapon_lock_tertiary")] {
+        assert!(cannon.contains(&line), "{line} of {cannon}");
+    }
+    assert!(!cannon.contains("modifier"), "{cannon}");
+    // Each type of a switch that needs an upgrade holds its tag by an entry of it.
+    let entry = UpgradeData {
+        triggers: vec![declared("upgrade_flash")],
+        all: false,
+        sources: NonZeroU32::MIN,
+        conflicts: Vec::new(),
+        when: None,
+        modifier: declared("upgrade_flash_held"),
+    };
+    for unit in ["ranger", "cannon"] {
+        let added = produced.added(&TypeName::named(unit));
+        assert_eq!(
+            added.upgrades,
+            Some(UpgradesData(vec![entry.clone()])),
+            "{unit}"
+        );
+    }
+    // A modifier of each lock tag, of the upgrade's tag, and of the upgrade, which holds
+    // nothing of its own.
+    let modifiers = &produced.stores.modifiers;
+    for tag in [
+        "weapon_lock_primary",
+        "weapon_lock_secondary",
+        "weapon_lock_tertiary",
+        "upgrade_flash_held",
+    ] {
+        assert_eq!(modifiers.of(tag), &ImportedModifier::tagged(&declared(tag)));
+    }
+    assert_eq!(modifiers.of("upgrade_flash"), &ImportedModifier::default());
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Button(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(dropped, [("Command_Trap", ButtonDropCause::NoSlot)]);
 }
 
 #[test]

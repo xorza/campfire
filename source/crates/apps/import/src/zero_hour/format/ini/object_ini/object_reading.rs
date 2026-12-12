@@ -128,6 +128,8 @@ pub(super) enum ReadBlock {
     RepairDock,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
     GrantUpgrade,
+    /// A `LockWeaponCreate`, whose slot the object is made locked to.
+    LockWeapon,
     /// A `VeterancyGainCreate`, whose level the object is made at.
     VeterancyGain,
     /// A slow death module, the object's last.
@@ -206,6 +208,10 @@ impl OpenObject {
                 ReadBlock::RepairDock
             }
             ModuleClass::GrantUpgradeCreate => ReadBlock::GrantUpgrade,
+            ModuleClass::LockWeaponCreate => {
+                self.object.locked_slot = Some(WeaponSlot::Primary);
+                ReadBlock::LockWeapon
+            }
             ModuleClass::VeterancyGainCreate => {
                 self.object.experience.starts.push(IniStart::default());
                 ReadBlock::VeterancyGain
@@ -328,6 +334,7 @@ impl Reading {
             | ReadBlock::Overcharge
             | ReadBlock::RepairDock
             | ReadBlock::GrantUpgrade
+            | ReadBlock::LockWeapon
             | ReadBlock::VeterancyGain
             | ReadBlock::Power
             | ReadBlock::Death
@@ -565,6 +572,16 @@ impl Reading {
                 let open = self.object.as_mut().expect("a module is an object's");
                 open.object.experience.start_field(word, at)?;
                 if ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::LockWeapon => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                if word == "slottolock" {
+                    let slot = WeaponSlot::of(at.value()?);
+                    let slot = slot.ok_or(IniError::NotListed { line: at.number })?;
+                    open.object.locked_slot = Some(slot);
+                } else if ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

@@ -30,6 +30,8 @@ use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
+use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
+use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
 use crate::zero_hour::stages::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
 use crate::zero_hour::types::import_names::NamedObject;
@@ -61,6 +63,8 @@ pub(crate) struct ProductionImport {
     pub(crate) sciences: BTreeSet<String>,
     /// The powers it converts to casts and the overcharges to toggles.
     pub(crate) powers: PowerImport,
+    /// The switches it converts to casts.
+    switches: SwitchImport,
 }
 
 /// A button of a command set, by its name in `CommandButton.ini`.
@@ -96,6 +100,7 @@ enum MadeSection {
     Research(ResearchData),
     Cast(PowerCast),
     Toggle,
+    Switch(SwitchCast),
 }
 
 impl ImportedAction {
@@ -107,6 +112,7 @@ impl ImportedAction {
             MadeSection::Research(research) => self.keys.table(research),
             MadeSection::Cast(cast) => cast.table(&self.keys),
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
+            MadeSection::Switch(switch) => switch.table(&self.keys),
         }
     }
 
@@ -117,7 +123,8 @@ impl ImportedAction {
             MadeSection::Train(_)
             | MadeSection::Build(_)
             | MadeSection::Cast(_)
-            | MadeSection::Toggle => None,
+            | MadeSection::Toggle
+            | MadeSection::Switch(_) => None,
         }
     }
 }
@@ -177,6 +184,9 @@ impl ProductionImport {
         import.airfields(&mut cx.stores.additions);
         for (name, modifier) in import.powers.take_overcharges() {
             (cx.stores.modifiers).insert(ModifierSource::Overcharge, name, modifier)?;
+        }
+        for (from, name, modifier) in import.switches.take_modifiers(&rules.names) {
+            (cx.stores.modifiers).insert(from, name, modifier)?;
         }
         Ok(import)
     }
@@ -333,6 +343,12 @@ impl ProductionImport {
             }
             ButtonCommand::ToggleOvercharge => {
                 let made = self.powers.overcharge(cx, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
+            ButtonCommand::SwitchWeapon => {
+                let made = self.switches.switch(cx, producer, named);
                 return Ok(
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );
@@ -626,6 +642,8 @@ pub(crate) mod faction_base;
 mod overcharge_toggle;
 pub(crate) mod power_cast;
 mod power_import;
+mod switch_cast;
+mod switch_import;
 
 /// The id of the message that names the action `id`, as the engine's action names look one up:
 /// `action-` and the id, its `_` as `-`.

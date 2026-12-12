@@ -1190,15 +1190,16 @@ impl UpgradeSteps {
     /// queue, the second ordered a tick after the first, and the barracks' and the power plant's of
     /// 30 s beside them, so the last ends in 120 s, the first order's tick among them; the money
     /// after them; the crusader's 480 life and 680 after Composite Armor's two modules of 100, a
-    /// tick after the last; the ranger's tags of neither flag and then of both; its rifle alone and
-    /// then its rifle and its flash bang; and the rods held.
+    /// tick after the last; the ranger's tags of neither flag and then of both; its rifle alone
+    /// before and after, as its flash bang fires only after its switch (weapon-sets.md, A lock is a
+    /// tag of a slot); and the rods held.
     pub(crate) const fn expected() -> Self {
         Self {
             research_ticks: 120 * HZ,
             money: UPGRADES_MONEY,
             crusader_life: [480, 680],
             ranger_tags: [false, true],
-            ranger_weapons: [1, 2],
+            ranger_weapons: [1, 1],
             rods: true,
         }
     }

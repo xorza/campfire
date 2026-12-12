@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num, Rounding};
 use campfire_production::{DockData, FramePoint, RepairData, RepairIdleData};
-use campfire_stats::{HeldSources, UpgradeData, UpgradesData};
+use campfire_stats::{HeldSources, UpgradeData};
 use campfire_values::{FilterData, FilterTag, Number, RelationSet};
 
 use crate::zero_hour::error::ZeroHourError;
@@ -26,7 +26,6 @@ use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_import::exit_points;
 use crate::zero_hour::stages::supply_import::DOCK_RANGE;
-use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 
@@ -105,7 +104,11 @@ impl HealImport {
                 }
             }
             if !entries.is_empty() {
-                Self::entries(&mut stores.additions, name).extend(entries);
+                stores
+                    .additions
+                    .type_mut(name)
+                    .upgrades_mut()
+                    .extend(entries);
             }
             if let Some(repair) = object.repair() {
                 match Self::repair(repair, &rules.names) {
@@ -387,12 +390,6 @@ impl HealImport {
                 .chain(refused.map(|(_, name)| tag(name, true)))
                 .collect(),
         })
-    }
-
-    /// The entries of the upgrades of the type of `name` in `additions`, after those it holds.
-    fn entries<'a>(additions: &'a mut Additions, name: &TypeName) -> &'a mut Vec<UpgradeData> {
-        let upgrades = &mut additions.type_mut(name).upgrades;
-        &mut upgrades.get_or_insert_with(|| UpgradesData(Vec::new())).0
     }
 }
 

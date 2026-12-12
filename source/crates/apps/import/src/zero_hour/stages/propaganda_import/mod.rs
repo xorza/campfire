@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use campfire_common::DeclaredName;
-use campfire_stats::{HeldSources, UpgradeData, UpgradesData};
+use campfire_stats::{HeldSources, UpgradeData};
 use campfire_values::Number;
 
 use crate::zero_hour::error::{NameError, ZeroHourError};
@@ -18,7 +18,6 @@ use crate::zero_hour::modifiers::mode_modifiers::{ModifierClash, ModifierSource}
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
-use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 
@@ -163,17 +162,15 @@ impl PropagandaImport {
                 (stores.modifiers).insert(ModifierSource::Upgrade, upgrade.clone(), nothing)?;
             }
         }
-        Self::entries(&mut stores.additions, name).extend(entries);
+        stores
+            .additions
+            .type_mut(name)
+            .upgrades_mut()
+            .extend(entries);
         for (name, modifier) in modifiers {
             (stores.modifiers).insert(ModifierSource::Propaganda, name, modifier)?;
         }
         Ok(())
-    }
-
-    /// The entries of the upgrades of the type of `name` in `additions`, after those it holds.
-    fn entries<'a>(additions: &'a mut Additions, name: &TypeName) -> &'a mut Vec<UpgradeData> {
-        let upgrades = &mut additions.type_mut(name).upgrades;
-        &mut upgrades.get_or_insert_with(|| UpgradesData(Vec::new())).0
     }
 
     /// The entries of the upgrades of a carrier whose module `module` makes the portable tower

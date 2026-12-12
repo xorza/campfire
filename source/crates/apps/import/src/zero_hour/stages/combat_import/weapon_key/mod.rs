@@ -7,6 +7,7 @@ use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::types::set_choice::SetTest;
+use crate::zero_hour::types::weapon_switch::SlotLock;
 
 /// All that decides a weapon's action but the weapon's own numbers (09-zero-hour.md, A weapon
 /// action's id holds all that decides it): the weapon's name, the form its holder holds it in, and
@@ -20,11 +21,14 @@ pub(super) struct WeaponKey<'a> {
     prefers: Option<PreferredKinds>,
 }
 
-/// How a unit type holds a weapon: in its own sets, under a test of its set conditions, or by a
-/// portable structure it carries.
+/// How a unit type holds a weapon: in its own sets, under a test of its set conditions and, for a
+/// type that switches its weapons, of its slot's lock, or by a portable structure it carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WeaponForm<'a> {
-    Own(SetTest),
+    Own {
+        test: SetTest,
+        lock: Option<SlotLock>,
+    },
     Carried(&'a CarriedWeapons),
 }
 
@@ -71,12 +75,20 @@ impl<'a> WeaponKey<'a> {
             .map_err(|_| WeaponDropCause::LongName)
     }
 
-    /// The action's name: `base`; then its test's suffix for a weapon of its own sets, or its
-    /// structure's name for a carried one; then `_vs_` and a letter for each kind it prefers, of
-    /// `i`, `v`, `s` and `a`, in that order. A long name past the bytes a name holds.
+    /// The action's name: `base`; then for a weapon of its own sets that tests anything, `if` and
+    /// the codes of its set test and of its lock, as `if_u_ls`, or a carried one's structure's
+    /// name; then `_vs_` and a letter for each kind it prefers, of `i`, `v`, `s` and `a`, in that
+    /// order. A long name past the bytes a name holds.
     pub(super) fn id(&self) -> Result<DeclaredName, WeaponDropCause> {
         let form = match self.form {
-            WeaponForm::Own(test) => test.suffix(),
+            WeaponForm::Own { test, lock } => {
+                let mut suffix = "if".to_owned();
+                test.push_codes(&mut suffix);
+                if let Some(lock) = lock {
+                    lock.push_codes(&mut suffix);
+                }
+                (suffix.len() > "if".len()).then_some(suffix)
+            }
             WeaponForm::Carried(carried) => Some(carried.by.as_str().to_owned()),
         };
         let versus = self.prefers.map(|kinds| {
@@ -100,12 +112,16 @@ impl<'a> WeaponKey<'a> {
         Ok(id)
     }
 
-    /// The test of its holder's tags the action takes: its test's of `names`' tags of the set
-    /// conditions for a weapon of its own sets, and of the upgrade that makes its structure for a
-    /// carried one.
+    /// The test of its holder's tags the action takes: its set test's of `names`' tags of the set
+    /// conditions, then its lock's, for a weapon of its own sets, none when they test nothing, and
+    /// of the upgrade that makes its structure for a carried one.
     pub(super) fn when(&self, names: &RulesNames) -> Option<TagFilterData> {
         match self.form {
-            WeaponForm::Own(test) => test.when(SetKind::Weapon, names),
+            WeaponForm::Own { test, lock } => {
+                let locks = lock.into_iter().flat_map(|lock| lock.tags(names));
+                let mut tags = test.tags(SetKind::Weapon, names).chain(locks).peekable();
+                tags.peek().is_some().then(|| TagFilterData::new(tags))
+            }
             WeaponForm::Carried(carried) => Some(TagFilterData::new([FilterTag {
                 name: carried.tag.clone(),
                 negated: false,

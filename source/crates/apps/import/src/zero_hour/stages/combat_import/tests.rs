@@ -133,7 +133,11 @@ fn converted<'a>(
         held: SetConditions::NONE,
         lacked: SetConditions::NONE,
     };
-    let key = WeaponKey::new(name, WeaponForm::Own(always), None);
+    let form = WeaponForm::Own {
+        test: always,
+        lock: None,
+    };
+    let key = WeaponKey::new(name, form, None);
     ConvertedWeapon::of(&key, ini.get(name).unwrap(), rules)
 }
 
@@ -698,10 +702,33 @@ Object Tank
     Weapon = PRIMARY Cannon
   End
 End
+Object Ranger
+  CommandSet = RangerSet
+  Behavior = LockWeaponCreate ModuleTag_01
+    SlotToLock = SECONDARY
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Cannon
+    Weapon = SECONDARY Missiles
+    AutoChooseSources = PRIMARY NONE
+  End
+End
+Object Sniper
+  CommandSet = RangerSet
+  WeaponSet
+    Conditions = None
+    Weapon = SECONDARY Missiles
+  End
+  WeaponSet
+    Conditions = PLAYER_UPGRADE
+    Weapon = PRIMARY Cannon
+  End
+End
 ";
 
 #[test]
-fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_drops() {
+fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_drops_unswitched() {
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[PREFERRING]))
     };
@@ -710,8 +737,14 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     };
     let guns: String = ["Cannon", "Missiles", "Assist", "Flak"].map(gun).concat();
     rules.weapons.read(guns.as_bytes()).unwrap();
+    rules
+        .sets
+        .read(b"CommandSet RangerSet\n 1 = Switch\nEnd\n")
+        .unwrap();
+    let switch = b"CommandButton Switch\n Command = SWITCH_WEAPON\n WeaponSlot = PRIMARY\nEnd\n";
+    rules.buttons.read(switch).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Gunship", "Battery", "Raider", "Tank"] {
+    for object in ["Gunship", "Battery", "Raider", "Tank", "Ranger", "Sniper"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -742,10 +775,14 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     assert_eq!(
         prefers,
         [
+            ("weapon_cannon_if_lp", None),
             ("weapon_cannon_if_u", None),
+            ("weapon_cannon_if_u_nls_nlt", None),
             ("weapon_cannon_vs_i", all("infantry")),
             ("weapon_flak", None),
             ("weapon_missiles", None),
+            ("weapon_missiles_if_nlp_nlt", None),
+            ("weapon_missiles_if_nu_ls", None),
             ("weapon_missiles_vs_vs", all("vehicle:structure")),
         ]
     );
@@ -759,6 +796,24 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     );
     assert_eq!(weapons("raider"), ["weapon_cannon_vs_i", "weapon_missiles"]);
     assert_eq!(weapons("tank"), ["weapon_cannon_if_u"]);
+    // A switched type's weapon fires by its slot's lock (weapon-sets.md, A lock is a tag of a
+    // slot): the ranger's `SECONDARY`, its start, while it holds no other lock, and its `PRIMARY`,
+    // which no source chooses but its lock, while it holds that slot's; the sniper's start is its
+    // `PRIMARY`, of no lock, its missiles of its starting set without its upgrade. A type is armed by a weapon of its start of no set condition alone:
+    // the ranger, and not the sniper, whose missiles fire only while locked.
+    assert_eq!(
+        weapons("ranger"),
+        ["weapon_cannon_if_lp", "weapon_missiles_if_nlp_nlt"]
+    );
+    assert_eq!(
+        weapons("sniper"),
+        ["weapon_cannon_if_u_nls_nlt", "weapon_missiles_if_nu_ls"]
+    );
+    let armed = |unit: &str| import.arms(&DeclaredName::new(unit).unwrap());
+    assert_eq!(
+        [armed("ranger"), armed("sniper"), armed("gunship")],
+        [true, false, true]
+    );
     // The flak's preference goes, once however many types carry it, and the assist weapon, which
     // no source chooses, is dropped.
     let flak = ImportLoss::Unpreferred("Flak".to_owned());

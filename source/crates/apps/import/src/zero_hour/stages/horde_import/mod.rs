@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use campfire_common::DeclaredName;
-use campfire_stats::{HeldSources, UpgradeData, UpgradesData};
+use campfire_stats::{HeldSources, UpgradeData};
 use campfire_values::{FilterData, FilterTag, Number, RelationSet};
 
 use crate::zero_hour::error::{NameError, ZeroHourError};
@@ -107,9 +107,11 @@ impl HordeImport {
                 counts.len() - 1
             };
             let entries = Self::entries(horde, &counts[at].1, &morale);
-            let upgrades = &mut stores.additions.type_mut(name).upgrades;
-            let held = &mut upgrades.get_or_insert_with(|| UpgradesData(Vec::new())).0;
-            held.extend(entries);
+            stores
+                .additions
+                .type_mut(name)
+                .upgrades_mut()
+                .extend(entries);
         }
         if !counts.is_empty() {
             let bonuses = morale.modifiers(&rules.game_data.morale_rates, &rules.names)?;

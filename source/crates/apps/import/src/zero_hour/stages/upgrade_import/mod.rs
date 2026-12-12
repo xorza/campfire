@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use campfire_common::DeclaredName;
-use campfire_stats::{UpgradeData, UpgradesData};
+use campfire_stats::UpgradeData;
 use campfire_values::{Number, Stat};
 
 use crate::zero_hour::error::ZeroHourError;
@@ -139,7 +139,11 @@ impl UpgradeImport {
                 }
             }
             if !entries.is_empty() {
-                stores.additions.type_mut(name).upgrades = Some(UpgradesData(entries));
+                stores
+                    .additions
+                    .type_mut(name)
+                    .upgrades_mut()
+                    .extend(entries);
             }
         }
         Ok(())

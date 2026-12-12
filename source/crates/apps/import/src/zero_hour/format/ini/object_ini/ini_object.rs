@@ -23,6 +23,7 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::{IniFile, ObjectId};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// An object as the game holds it once read, a reskin a copy of its base with its own fields
 /// over it (`ThingTemplate::copyFrom`): its name as the INI writes it, its draw modules, and the
@@ -71,6 +72,9 @@ pub(crate) struct IniObject {
     /// `ThingTemplate` starts them.
     pub(super) vision_range: f32,
     pub(super) shroud_clearing_range: f32,
+    /// The slot its `LockWeaponCreate` locks it to as it is made, `PRIMARY` by default; none
+    /// for an object of none.
+    pub(super) locked_slot: Option<WeaponSlot>,
     /// The upgrade each of its `GrantUpgradeCreate`s grants it as it is made.
     pub(super) granted: Vec<String>,
     /// Its `RadarPriority`.
@@ -382,6 +386,11 @@ impl IniObject {
     /// levels it is made at.
     pub(crate) const fn experience(&self) -> &IniExperience {
         &self.experience
+    }
+
+    /// The slot its `LockWeaponCreate` locks it to as it is made; none for an object of none.
+    pub(crate) const fn locked_slot(&self) -> Option<WeaponSlot> {
+        self.locked_slot
     }
 
     /// Its `PropagandaTowerBehavior`, none when it has none.

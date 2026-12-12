@@ -31,6 +31,7 @@ use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::imported_type::ImportedType;
 use crate::zero_hour::types::set_choice::SetChoice;
 use crate::zero_hour::types::stores::Stores;
+use crate::zero_hour::types::weapon_switch::{SlotLock, WeaponSwitch};
 
 pub(crate) mod converted_shot;
 pub(crate) mod converted_weapon;
@@ -82,8 +83,9 @@ struct ProjectileLook {
 }
 
 impl CombatImport {
-    /// Whether a weapon it converted arms `unit` as it starts, before any upgrade: one of its
-    /// starting set, as a unit armed by its upgrade set alone attacks nothing until its upgrade.
+    /// Whether a weapon it converted arms `unit` as it starts, before any upgrade or switch: one of
+    /// its starting set and its starting slot, as a unit armed by its upgrade set alone attacks
+    /// nothing until its upgrade.
     pub(crate) fn arms(&self, unit: &DeclaredName) -> bool {
         self.armed.contains(unit)
     }
@@ -160,6 +162,7 @@ impl CombatImport {
             // inside it adds its starting set, of the slots past its own, armed by the upgrade's
             // tag (09-zero-hour.md, A portable structure is a part of its carrier).
             let sets = &fight.weapon_sets;
+            let switch = WeaponSwitch::of(object, rules);
             let mut sources = Vec::new();
             if !typed.leads() && !sets.is_empty() {
                 let Some(choice) = SetChoice::of(&fight.weapon_conditions()) else {
@@ -221,13 +224,18 @@ impl CombatImport {
                 carried,
             ) in gated
             {
-                if locked {
+                // A switched type's own weapon fires by its slot's lock, whatever chooses it
+                // (weapon-sets.md, A lock is a tag of a slot).
+                let lock = switch
+                    .filter(|_| carried.is_none())
+                    .map(|switch| switch.lock(slot));
+                if locked && lock.is_none() {
                     losses.drop(Dropped::of(weapon, WeaponDropCause::Locked));
                     continue;
                 }
                 let form = match carried {
                     Some(carried) => WeaponForm::Carried(carried),
-                    None => WeaponForm::Own(test),
+                    None => WeaponForm::Own { test, lock },
                 };
                 let key = WeaponKey::new(weapon, form, preferred);
                 let converted = rules
@@ -286,7 +294,8 @@ impl CombatImport {
                         if !added.weapons.contains(&id) {
                             added.weapons.push(id);
                         }
-                        if test.held == SetConditions::NONE && carried.is_none() {
+                        let unlocked = lock.is_none_or(SlotLock::holds_at_start);
+                        if test.held == SetConditions::NONE && carried.is_none() && unlocked {
                             import.armed.insert(type_name.clone());
                         }
                     }

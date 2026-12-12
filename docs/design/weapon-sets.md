@@ -28,12 +28,14 @@ What the roadmap's R3 named and this slice leaves: the crate sets' tags come wit
 ### Switches
 
 - **A lock is a tag of a slot.** A type with a switch button has a lock tag for each slot but the one it starts on, its `LockWeaponCreate`'s or `PRIMARY`; a weapon of that slot holds while no lock tag is held, and one of another slot while its slot's is, so the unit fires its locked slot alone, as `chooseBestWeaponForTarget` returns a locked weapon.
-- **A switch is an action.** A `SWITCH_WEAPON` button becomes an instant action of its unit on itself, which purges every lock tag and applies its slot's lock modifier, of no duration, none for the starting slot, as `setWeaponLock` replaces a permanent lock. Refused: a toggle, whose one action the original's two buttons each flip.
+- **A switch is an action.** A `SWITCH_WEAPON` button becomes an instant action of its unit on itself, which purges every other slot's lock tag and applies its slot's lock modifier, of no duration, none for the starting slot, as `setWeaponLock` replaces a permanent lock. Refused: a toggle, whose one action the original's two buttons each flip.
+- **A switch needs its upgrade by a tag.** A switch of `NEED_UPGRADE` holds while its unit holds a tag that an upgrade entry of its type grants by the button's upgrade, of the unit or its player, as `ControlBar::getCommandAvailability` restricts the button without it, as the power tags gate a building's actions. Refused: an action test of a player's upgrade, which the engine's tag tests do not read.
 
 ## Losses
 
 - **A horde's count.** A horde counts the members whose body its aura reaches from its center each tick, where the original counts between bounding spheres every second from a random frame, and counts the dead.
 - **The rub-off radius.** A true member lends the horde to the members its aura reaches, where the original's `RubOffRadius`, wider than the count's radius on every object, reaches no further.
+- **A lock outlives a change of set.** A lock tag holds through every change of its unit's weapon set, where the original releases the lock on a change to a set not of `WeaponLockSharedAcrossSets` (`WeaponSet::updateWeaponSet`), as the Toxin general's Scud Launcher's upgraded and crate sets are.
 - **A switch's light.** A switch button is not lit while its slot is locked, where the original's `CHECK_LIKE` lights it.
 
 ## Checks

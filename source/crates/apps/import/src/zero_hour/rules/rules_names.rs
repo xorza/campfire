@@ -3,6 +3,7 @@ use campfire_values::{FilterData, FilterTag, RelationSet, Stat, TagFilterData};
 
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// The names the import's stages write that the rules package beside the mode declares,
 /// `source/packages/zero-hour/data/rules.toml`, each checked once as the import's rules are
@@ -92,6 +93,9 @@ pub(crate) struct RulesNames {
     /// the weapon set's `PLAYER_UPGRADE` at its place, which `set_condition` reads as the armor
     /// set's for an armor set's.
     set_conditions: [DeclaredName; SetCondition::ALL.len()],
+    /// The tag of a lock of each weapon slot, by its place, which a switched type's weapons test
+    /// and its switches give (weapon-sets.md, A lock is a tag of a slot).
+    weapon_locks: [DeclaredName; WeaponSlot::ALL.len()],
     /// The test of a unit that is no site, of no engine tag `constructing`.
     pub(crate) built: TagFilterData,
     /// The tags of the markers the players start at and their starting units rally at, which a
@@ -175,6 +179,11 @@ impl RulesNames {
             (SetKind::Armor, SetCondition::PlayerUpgrade) => &self.armor_upgrade,
             _ => &self.set_conditions[condition as usize],
         }
+    }
+
+    /// The tag of a lock of `slot`.
+    pub(crate) const fn weapon_lock(&self, slot: WeaponSlot) -> &DeclaredName {
+        &self.weapon_locks[slot.index()]
     }
 }
 
@@ -292,6 +301,11 @@ impl Default for RulesNames {
                 SetCondition::Rider7 => name("set_rider_7"),
                 SetCondition::Rider8 => name("set_rider_8"),
                 SetCondition::WeakVersusBaseDefenses => name("set_weak_versus_base_defenses"),
+            }),
+            weapon_locks: WeaponSlot::ALL.map(|slot| match slot {
+                WeaponSlot::Primary => name("weapon_lock_primary"),
+                WeaponSlot::Secondary => name("weapon_lock_secondary"),
+                WeaponSlot::Tertiary => name("weapon_lock_tertiary"),
             }),
             built: tagged(&name("constructing"), true),
             second_life,

@@ -14,3 +14,4 @@ pub(crate) mod set_choice;
 pub(crate) mod stores;
 pub(crate) mod unit_types;
 pub(crate) mod upgrade_tag;
+pub(crate) mod weapon_switch;

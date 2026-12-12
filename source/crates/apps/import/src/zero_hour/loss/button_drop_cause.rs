@@ -24,4 +24,7 @@ pub enum ButtonDropCause {
     /// Its action's name, of its kind and its type's or its upgrade's, or its upgrade's own,
     /// passes the bytes a declared name holds.
     LongName,
+    /// It switches to no slot the game names, or its object's command set holds no switch of
+    /// one (weapon-sets.md, A switch is an action).
+    NoSlot,
 }

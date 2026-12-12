@@ -1,7 +1,7 @@
 use campfire_values::FilterData;
 
 use super::*;
-
+use crate::zero_hour::format::ini::object_ini::set_condition::SetCondition;
 use crate::zero_hour::format::ini::object_ini::set_condition::SetCondition::{
     CrateUpgradeOne, CrateUpgradeTwo, PlayerUpgrade, Rider2, Rider3, SecondLife,
 };
@@ -107,8 +107,13 @@ fn a_test_names_its_conditions_by_their_tags_and_codes() {
         upgraded.when(SetKind::Armor, &names),
         Some(tags("all:armor_upgrade:!set_crate_upgrade_one"))
     );
-    assert_eq!(upgraded.suffix().as_deref(), Some("if_u_nc1"));
+    let codes = |test: SetTest| {
+        let mut suffix = String::new();
+        test.push_codes(&mut suffix);
+        suffix
+    };
+    assert_eq!(codes(upgraded), "_u_nc1");
     let always = test(&[], &[]);
     assert_eq!(always.when(SetKind::Weapon, &names), None);
-    assert_eq!(always.suffix(), None);
+    assert_eq!(codes(always), "");
 }

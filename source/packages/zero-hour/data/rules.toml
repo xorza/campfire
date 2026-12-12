@@ -181,6 +181,12 @@ blocks = ["move"]
 
 [tags.set_weak_versus_base_defenses]
 
+# The tags of a lock of each weapon slot, which a type that switches its weapons holds while it
+# fires that slot alone (weapon-sets.md, A lock is a tag of a slot).
+[tags.weapon_lock_primary]
+[tags.weapon_lock_secondary]
+[tags.weapon_lock_tertiary]
+
 # The tags of a unit at each stage of its continuous fire, and of one fallen from a stage, which the
 # stages' and the fall's modifiers give and its looks' `CONTINUOUS_FIRE_*` conditions test.
 [tags.continuous_fire_mean]

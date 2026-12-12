@@ -51,6 +51,8 @@ pub enum ModifierSource {
     Heal,
     #[display("a horde")]
     Horde,
+    #[display("a switch")]
+    Switch,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

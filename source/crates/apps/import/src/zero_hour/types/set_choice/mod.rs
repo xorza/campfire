@@ -1,8 +1,6 @@
 use campfire_values::{FilterTag, TagFilterData};
 
-use crate::zero_hour::format::ini::object_ini::set_condition::{
-    SetCondition, SetConditions, SetKind,
-};
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetConditions, SetKind};
 use crate::zero_hour::rules::rules_names::RulesNames;
 
 /// The original's choice among an object's sets of one kind, its weapon sets or its armor sets,
@@ -182,22 +180,24 @@ impl SetTest {
     /// The test of a unit's tags it is, of a set of `kind`, by `names`' tag of each condition; none
     /// when it tests nothing.
     pub(crate) fn when(self, kind: SetKind, names: &RulesNames) -> Option<TagFilterData> {
-        let held = self.held.iter().map(|condition| (condition, false));
-        let lacked = self.lacked.iter().map(|condition| (condition, true));
-        let mut terms: Vec<(SetCondition, bool)> = held.chain(lacked).collect();
-        terms.sort_unstable();
-        let tags = terms.into_iter().map(|(condition, negated)| FilterTag {
-            name: names.set_condition(kind, condition).clone(),
-            negated,
-        });
-        (!self.always()).then(|| TagFilterData::new(tags))
+        (!self.always()).then(|| TagFilterData::new(self.tags(kind, names)))
     }
 
-    /// What an action or a name of it takes after its own: `if` and a code of each condition, in
-    /// their order, `n` before one it must not hold, as `if_nu_c1` for no upgrade and the first
-    /// crate level; none when it tests nothing.
-    pub(crate) fn suffix(self) -> Option<String> {
-        let mut suffix = "if".to_owned();
+    /// Its terms as tags of a set of `kind`, by `names`' tag of each condition, in the order of
+    /// the conditions.
+    pub(crate) fn tags(self, kind: SetKind, names: &RulesNames) -> impl Iterator<Item = FilterTag> {
+        self.held
+            .union(self.lacked)
+            .iter()
+            .map(move |condition| FilterTag {
+                name: names.set_condition(kind, condition).clone(),
+                negated: self.lacked.holds(condition),
+            })
+    }
+
+    /// Pushes to `suffix` a code of each condition, in their order, `_` before each and `n` before
+    /// one it must not hold, as `_nu_c1` for no upgrade and the first crate level.
+    pub(crate) fn push_codes(self, suffix: &mut String) {
         for condition in self.held.union(self.lacked).iter() {
             suffix.push('_');
             if self.lacked.holds(condition) {
@@ -205,7 +205,6 @@ impl SetTest {
             }
             suffix.push_str(condition.code());
         }
-        (!self.always()).then_some(suffix)
     }
 }
 

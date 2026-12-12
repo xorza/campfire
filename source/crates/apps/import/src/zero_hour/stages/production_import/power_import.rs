@@ -40,7 +40,7 @@ pub(crate) struct PowerImport {
     toggles: BTreeSet<DeclaredName>,
 }
 
-/// What a power's or an overcharge's button made: its action's id, its message and its text, the
+/// What a power's, an overcharge's or a switch's button made: its action's id, its message and its text, the
 /// action the first time it is made, the sciences it needs, and the object its marker is, which
 /// production visits as it does a trained unit.
 #[derive(Debug)]

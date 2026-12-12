@@ -14,8 +14,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R3. Weapon sets and bonuses**, as [its proposal](../docs/design/weapon-sets.md) ends it, in two batches left:
-  - [ ] **Batch 3: switches.** The import: a switched type's lock tags in its weapons' tests, its switch actions, purging and applying, and their panel buttons.
+- [ ] **R3. Weapon sets and bonuses**, as [its proposal](../docs/design/weapon-sets.md) ends it, in one batch left:
   - [ ] **Batch 4: the end.** The Zero Hour check plays a horde and a switch; the slice's decisions fold.
 - [ ] **R4. Crates and salvage**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R5. Stealth and detection**, as [the roadmap](ROADMAP.md) ends it.
