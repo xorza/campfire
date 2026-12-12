@@ -6,7 +6,7 @@ A slice's proposal, R7 of [the roadmap](../../.notes/ROADMAP.md). At its end, a 
 - a palm tree topple away from a tank that drives into it, lie fallen, then sink;
 - a destroyed building sink into the ground, a civilian building collapse, and a tall tower topple.
 
-Its plan is `.notes/PLAN.md`'s R7; its facts are [Zero Hour's crush and topple](../research/zero-hour-crush-and-topple.md). When the slice ends, its lasting decisions fold into `04-capabilities/navigation.md`, `04-capabilities/interaction.md`, `02-engine-core.md` and `09-zero-hour.md`, and this document goes.
+Its plan is `.notes/PLAN.md`'s R7; its facts are [Zero Hour's crush and topple](../research/zero-hour-crush-and-topple.md). When the slice ends, its lasting decisions fold into `04-capabilities/navigation.md`, `04-capabilities/interaction.md`, `02-engine-core.md` and `09-zero-hour.md`, and this document goes; `04-capabilities/interaction.md`'s "Mines and crushes share the touch, not the section" then says the crush's own test, a center within the crusher's body.
 
 ## Decisions
 
@@ -14,7 +14,8 @@ Its plan is `.notes/PLAN.md`'s R7; its facts are [Zero Hour's crush and topple](
 
 - **A type may crush.** A type's navigation `crush = { crushes, action }` lets its unit, while it walks, drive through each unit that `crushes`, a filter of relations and tags, selects: collision parts neither from the other, and neither brakes the other, as OpenRA's `Locomotor` enters a cell of `Crushable` actors of its `Crushes` classes and Zero Hour's crusher overlaps its crushee with no push. Refused: Spring's `crushStrength` over a `crushResistance`, and Zero Hour's levels, numbers no modifier or tag test can change on one unit, where a filter tests the tags a modifier grants and the relation a game's crush needs; the crush in interaction, as the earlier note on mines had it, where the parting and the braking it changes are navigation's.
 - **A crush is the crusher's action.** Each tick after collision, a crusher that walks casts its crush's `action` at each unit `crushes` selects whose center lies within its body and ahead of its facing, the unit's stable id ordering the casts, as a pickup's take runs its action (04-capabilities/interaction.md, A pickup goes to the first unit that touches it), and as OpenRA's `Crushable` kills its actor by its crusher's `CrushDamageTypes`; the action's list deals the game's damage. Refused: a kill the engine makes, which a game whose crush stuns or pushes cannot say; a crush at the first touch of the bodies, which kills a soldier the original's 1 m circle has yet to reach.
-- **A crushed unit is passed over by its crusher's route.** A route of a crusher prices no cell of a unit its crush selects, as it drives through it. Refused: the cost of a unit that stands kept for it, which turns a tank aside from the soldiers it is ordered through.
+- **A crusher's short route passes what it crushes.** A crusher steers through the units that stand which its crush selects, as its collision and its brake pass them; its long route already prices only its own team's units, which its crush never selects (04-capabilities/navigation.md, A route prices the units on it). Refused: a price of the crushed kept for the long route, which it never had.
+- **Only walkers are driven through.** A crusher drives through the walkers its crush selects; a static body, as a fence or a tree, parts it and brakes it as before, until the topple's batch reads a static contact's unit. Refused: a lookup of each static contact's team and tags in this batch, which no Zero Hour walker yet needs.
 
 ### Topple
 

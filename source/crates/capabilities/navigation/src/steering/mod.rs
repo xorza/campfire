@@ -3,12 +3,14 @@ use std::ops::{ControlFlow, Range};
 
 use campfire_geometry::{BodyGrid, Indexed, Placed};
 use campfire_math::{Distance, Num, Vec3};
+use campfire_names::Filter;
 use campfire_sim::StableId;
 use campfire_units::Layer;
-use campfire_values::Team;
+use campfire_values::{Relations, TagSet, Team};
 
 use crate::aside_depth::AsideDepth;
 use crate::body_index::{BodyIndex, IndexedBody};
+use crate::crush_spec::CrushSide;
 use crate::gait::Gait;
 use crate::moves::Moves;
 use crate::pathing_grid::PathingGrid;
@@ -25,6 +27,9 @@ pub(crate) struct Steering {
     standing: BodyIndex,
     /// The bodies of the units that stand, by stable id.
     still: Vec<IndexedBody>,
+    /// The units that stand as a crusher reads them, by stable id: a crusher's short route passes
+    /// through those it crushes.
+    still_sides: Vec<(StableId, CrushSide)>,
     /// The units in a gather loop, by stable id, which a walker in one passes through.
     gatherers: Vec<StableId>,
     /// The units that stand idle, by stable id, with their teams and the goals they arrived at:
@@ -54,7 +59,7 @@ pub(crate) struct Steering {
 /// whether its route goes through its team's units, which say which idle friends it moves aside,
 /// its step, its kind, whether walkers keep it back, whether it gathers, which passes through the
 /// others that do, its route's goal, the unit its walk goes into, if any, which it passes through,
-/// and how deep its walk is in a chain of steps aside.
+/// how deep its walk is in a chain of steps aside, and the crush of its type, if any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Steered {
     pub id: StableId,
@@ -69,6 +74,7 @@ pub(crate) struct Steered {
     pub(crate) goal: Vec3,
     pub(crate) into: Option<StableId>,
     pub(crate) depth: AsideDepth,
+    pub(crate) crush: Option<Filter>,
 }
 
 /// A unit that stands idle, of a team: its stable id, its team, its gait and the goal it arrived
@@ -92,9 +98,10 @@ pub(crate) struct MovedBy {
 }
 
 /// A body of this tick as steering reads it: the unit's body where it stands, its team, its gait,
-/// whether the unit walks this tick, whether it is in a gather loop, the goal it arrived at, and
-/// whether it stands idle: a unit that walks by a destination, with none, nothing under way, no
-/// target and no work that holds it, which a destination may move aside.
+/// whether the unit walks this tick, whether it is in a gather loop, the goal it arrived at, its
+/// tags, as a crusher reads them, and whether it stands idle: a unit that walks by a destination,
+/// with none, nothing under way, no target and no work that holds it, which a destination may
+/// move aside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TickBody {
     pub(crate) body: IndexedBody,
@@ -104,6 +111,7 @@ pub(crate) struct TickBody {
     pub(crate) gathers: bool,
     pub(crate) idle: bool,
     pub(crate) arrived: Option<Vec3>,
+    pub(crate) tags: TagSet,
 }
 
 /// A unit that steps aside for a walker, the walker, the point it steps to off the walker's way,
@@ -165,6 +173,7 @@ impl Steering {
     pub(crate) fn read(&mut self, moves: Moves, bodies: impl IntoIterator<Item = TickBody>) {
         self.moves = moves;
         self.still.clear();
+        self.still_sides.clear();
         self.moving.clear();
         self.gatherers.clear();
         self.idle.clear();
@@ -177,6 +186,7 @@ impl Steering {
             gathers,
             idle,
             arrived,
+            tags,
         } in bodies
         {
             if walks {
@@ -188,6 +198,8 @@ impl Steering {
             } else {
                 self.widest = self.widest.max(body.shape.bound());
                 self.still.push(body);
+                self.still_sides
+                    .push((body.id, CrushSide::crushed(team, tags)));
             }
             if gathers {
                 self.gatherers.push(body.id);
@@ -203,6 +215,7 @@ impl Steering {
         }
         self.idle.sort_unstable_by_key(|idle| idle.id);
         self.still.sort_unstable_by_key(|body| body.id);
+        self.still_sides.sort_unstable_by_key(|&(id, _)| id);
         self.standing.update(&self.still);
         self.walking.rebuild(self.moving.iter().copied());
         self.gatherers.sort_unstable();
@@ -393,12 +406,13 @@ impl Steering {
     /// or to where the way leaves it, and the walker goes on from there; one that cannot end
     /// there keeps its route. One that `planner` has no work left for this tick keeps its route.
     /// The unit its walk goes into blocks it nowhere (04-capabilities/navigation.md, A walker
-    /// passes through the unit it walks into).
+    /// passes through the unit it walks into). A crusher's short route passes through the units
+    /// that stand which it crushes, as `relations` say how their teams regard its own
+    /// (crush-and-topple.md, A crusher's short route passes what it crushes).
     pub(crate) fn steer(
         &mut self,
         (planner, budget): (&mut RoutePlanner, &mut RouteBudget),
-        grid: &PathingGrid,
-        statics: &BodyIndex,
+        (grid, statics, relations): (&PathingGrid, &BodyIndex, &Relations),
         steered: Steered,
         ahead: &[Vec3],
     ) -> Option<Detour> {
@@ -422,10 +436,23 @@ impl Steering {
         // them, and into the crowd at its goal, which it stops against as it touches one
         // (04-capabilities/navigation.md, A walker walks through the friends it moves aside).
         let passes = steered.depth.clears();
-        let (idle, moves) = (&self.idle, self.moves);
+        let (idle, moves, sides) = (&self.idle, self.moves, &self.still_sides);
+        let crusher = CrushSide {
+            team: steered.team,
+            crush: steered.crush,
+            tags: TagSet::NONE,
+            walks: true,
+        };
+        let crushes = |id: StableId| {
+            steered.crush.is_some()
+                && sides
+                    .binary_search_by_key(&id, |&(id, _)| id)
+                    .is_ok_and(|at| crusher.crushes(sides[at].1, relations))
+        };
         let blocks = |body: &IndexedBody| {
             into != Some(body.id)
                 && !(passes && movable(idle, moves, steered.moved_by(), body.id).is_some())
+                && !crushes(body.id)
         };
         let reach = Self::reach(grid);
         let look = at.step_toward(ahead[0], reach);

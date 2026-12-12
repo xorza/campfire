@@ -173,28 +173,42 @@ impl Collider {
     /// both walk, or both stand, share it, each by the other's weight over the two's, the higher id
     /// taking the odd bits; one that may not be pushed leaves the whole overlap to the other; a
     /// unit that drives moves only along its facing, and the other takes the rest. Two on one spot
-    /// part along x, the higher id towards +x.
-    pub(crate) fn resolve(colliders: &mut [Self], contacts: &[Contact]) -> usize {
+    /// part along x, the higher id towards +x. A contact `crushing` marks, by its place, is one
+    /// of a crusher and a unit it drives through, which no pass parts (crush-and-topple.md, A type
+    /// may crush).
+    pub(crate) fn resolve(
+        colliders: &mut [Self],
+        contacts: &[Contact],
+        crushing: &[bool],
+    ) -> usize {
         debug_assert!(colliders.is_sorted_by_key(|collider| collider.id));
+        debug_assert_eq!(contacts.len(), crushing.len(), "a mark for each contact");
+        let parted = || {
+            contacts
+                .iter()
+                .zip(crushing)
+                .filter(|&(_, &crushing)| !crushing)
+                .map(|(contact, _)| contact)
+        };
         for pass in 0..Self::PASSES {
             let pass = if pass + 1 == Self::PASSES {
                 Pass::Last
             } else {
                 Pass::Early
             };
-            let mut parted = false;
-            for contact in contacts {
-                parted |= Self::part_contact(colliders, contact, pass);
+            let mut moved = false;
+            for contact in parted() {
+                moved |= Self::part_contact(colliders, contact, pass);
             }
-            if !parted {
+            if !moved {
                 break;
             }
         }
         let statics = |contact: &&Contact| matches!(contact.bodies, ContactBodies::Static { .. });
-        for contact in contacts.iter().filter(statics) {
+        for contact in parted().filter(statics) {
             let _ = Self::part_contact(colliders, contact, Pass::Last);
         }
-        (contacts.iter())
+        parted()
             .filter(|contact| Self::deep(colliders, contact))
             .count()
     }

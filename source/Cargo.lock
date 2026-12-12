@@ -2762,6 +2762,7 @@ dependencies = [
  "campfire-measure",
  "campfire-names",
  "campfire-navigation",
+ "campfire-players",
  "campfire-script",
  "campfire-sim",
  "campfire-states",

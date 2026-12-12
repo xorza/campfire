@@ -1,6 +1,7 @@
 use campfire_common::DeclaredName;
 use campfire_values::{FilterData, FilterTag, RelationSet, Stat, TagFilterData};
 
+use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
@@ -107,6 +108,9 @@ pub(crate) struct RulesNames {
     /// a stage, `SLOW`.
     pub(crate) continuous_fire: [DeclaredName; 2],
     pub(crate) continuous_fire_slow: DeclaredName,
+    /// The tags of a unit a crusher of each level crushes, from level 1
+    /// (crush-and-topple.md, The levels become tags).
+    pub(crate) crushable: [DeclaredName; IniCrush::LEVELS],
     /// The tag of a unit in its second life, which its modifier gives and its armor tests
     /// (04-capabilities/combat.md, A type may live twice).
     pub(crate) second_life: DeclaredName,
@@ -352,6 +356,9 @@ impl Default for RulesNames {
             weapon_upgrade,
             continuous_fire: [name("continuous_fire_mean"), name("continuous_fire_fast")],
             continuous_fire_slow: name("continuous_fire_slow"),
+            crushable: std::array::from_fn(|at| {
+                DeclaredName::new(&format!("crushable_{}", at + 1)).expect("a name")
+            }),
             life,
             structure,
             wall,

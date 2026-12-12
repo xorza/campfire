@@ -2,10 +2,12 @@ use std::ops::ControlFlow;
 
 use campfire_geometry::{BodyGrid, Indexed, Placed, Radius, Shape};
 use campfire_math::{Direction, Num, Vec3};
+use campfire_names::Filter;
 use campfire_sim::StableId;
 use campfire_units::Layer;
-use campfire_values::Team;
+use campfire_values::{Relations, TagSet, Team};
 
+use crate::crush_spec::CrushSide;
 use crate::gait::Stepping;
 
 /// The units that may block a walker, as the Move stage starts, by stable id, and a grid of their
@@ -16,13 +18,15 @@ use crate::gait::Stepping;
 pub(crate) struct Blocking {
     units: Vec<Blocker>,
     grid: BodyGrid<Layer, u32>,
+    relations: Relations,
 }
 
 /// A unit as a walker's brake reads it: its body where it stands, its team, if any, the way it
 /// walks this tick, none for one that stands, the step it is to take that way, as the brake of the
 /// tick before let it or its speed is, whether it leaves its producer or gathers, as such a unit
 /// passes through some others, its weight, the unit its walk goes into, if any, which it
-/// passes through, and its stepping, as two walkers that step another way pass each other.
+/// passes through, its stepping, as two walkers that step another way pass each other, and the
+/// crush of its type and its tags, as a crusher drives through what it crushes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Blocker {
     pub(crate) id: StableId,
@@ -37,6 +41,8 @@ pub(crate) struct Blocker {
     pub(crate) weight: Num,
     pub(crate) into: Option<StableId>,
     pub(crate) stepping: Stepping,
+    pub(crate) crush: Option<Filter>,
+    pub(crate) tags: TagSet,
 }
 
 /// The way a walker goes this tick, and how far it goes that way before it turns at a waypoint,
@@ -86,8 +92,10 @@ impl Bearing {
 }
 
 impl Blocking {
-    /// Reads `units`, those that may block a walker this tick.
-    pub(crate) fn read(&mut self, units: impl IntoIterator<Item = Blocker>) {
+    /// Reads `units`, those that may block a walker this tick, and how their teams regard each
+    /// other, `relations`.
+    pub(crate) fn read(&mut self, units: impl IntoIterator<Item = Blocker>, relations: &Relations) {
+        self.relations.clone_from(relations);
         self.units.clear();
         self.units.extend(units);
         self.units.sort_unstable_by_key(|unit| unit.id);
@@ -137,7 +145,7 @@ impl Blocking {
                     || indexed.key != walker.layer
                     || walker.into == Some(unit.id)
                     || unit.into == Some(walker.id)
-                    || Self::passes(&walker, &unit)
+                    || self.passes(&walker, &unit)
                     || (unit.way.is_some() && walker.stepping.crosses(unit.stepping))
                 {
                     return ControlFlow::Continue(());
@@ -185,11 +193,26 @@ impl Blocking {
     }
 
     /// Whether `walker` passes through `unit`: one leaves its producer and the two are of a team,
-    /// or both gather.
-    fn passes(walker: &Blocker, unit: &Blocker) -> bool {
+    /// both gather, or one crushes the other (crush-and-topple.md, A type may crush).
+    fn passes(&self, walker: &Blocker, unit: &Blocker) -> bool {
         let leaves =
             (walker.leaving || unit.leaving) && walker.team.is_some() && walker.team == unit.team;
-        leaves || (walker.gathering && unit.gathering)
+        let crush = walker
+            .crush_side()
+            .passes(unit.crush_side(), &self.relations);
+        leaves || (walker.gathering && unit.gathering) || crush
+    }
+}
+
+impl Blocker {
+    /// It as a crush reads it, walking while it has a way.
+    const fn crush_side(&self) -> CrushSide {
+        CrushSide {
+            team: self.team,
+            crush: self.crush,
+            tags: self.tags,
+            walks: self.way.is_some(),
+        }
     }
 }
 

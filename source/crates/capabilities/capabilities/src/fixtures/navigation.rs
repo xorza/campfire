@@ -21,6 +21,9 @@ pub trait NavigationFixtures {
     /// A unit of the mode's type `walker` at `position`, of team 0, facing 0 degrees, with no
     /// body, that does not walk, unless the `WalkerSpawn`'s setters say otherwise.
     fn walker_at(world: &mut World, position: impl Into<Vec3>) -> WalkerSpawn;
+
+    /// A unit of `unit_type` at `position`, as `walker_at` gives one of `walker`.
+    fn walker_of(unit_type: UnitType, position: impl Into<Vec3>) -> WalkerSpawn;
 }
 
 impl NavigationFixtures for Navigation {
@@ -39,6 +42,10 @@ impl NavigationFixtures for Navigation {
 
     fn walker_at(world: &mut World, position: impl Into<Vec3>) -> WalkerSpawn {
         let unit_type = Self::walker_type(world);
+        Self::walker_of(unit_type, position)
+    }
+
+    fn walker_of(unit_type: UnitType, position: impl Into<Vec3>) -> WalkerSpawn {
         WalkerSpawn::new(Spawn::of(unit_type, position))
     }
 }

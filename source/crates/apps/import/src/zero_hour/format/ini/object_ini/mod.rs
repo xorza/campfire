@@ -9,6 +9,7 @@ use crate::zero_hour::format::ini::object_ini::fight_data::FightData;
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::IniCrateTemplate;
+use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
@@ -29,6 +30,7 @@ pub(crate) mod ini_contain;
 pub(crate) mod ini_crate_collide;
 pub(crate) mod ini_crate_die;
 pub(crate) mod ini_crate_template;
+pub(crate) mod ini_crush;
 pub(crate) mod ini_death;
 pub(crate) mod ini_detector;
 pub(crate) mod ini_experience;
@@ -210,6 +212,7 @@ impl ObjectFiles {
                 experience: IniExperience::default(),
                 powers: IniPowers::default(),
                 regenerates: false,
+                crush: IniCrush::default(),
             },
             Some(base) => IniObject {
                 id,

@@ -199,6 +199,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             bounty: None,
             income: None,
             navigation: UnitNavigationData::new(gait, radius * radius),
+            crush: None,
             mover: None,
             second_life: None,
             flight: None,
@@ -221,6 +222,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             bounty: None,
             income: None,
             navigation: None,
+            crush: None,
             mover: None,
             second_life: None,
             flight: None,
@@ -583,6 +585,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             bounty: None,
             income: None,
             navigation: None,
+            crush: None,
             mover: None,
             second_life: None,
             flight: None,
@@ -931,4 +934,72 @@ fn a_type_of_an_ai_module_that_drives_retaliates_by_its_vision_range() {
     assert_eq!(of(&rules, "Tank"), Some(tank));
     assert_eq!(of(&rules, "Fixed"), None);
     assert_eq!(of(&rules, "Mindless"), None);
+}
+
+#[test]
+fn an_objects_crush_levels_become_the_tags_of_its_crushers_and_a_driver_crushes_its_levels_tag() {
+    // A crusher of 2 that drives crushes the enemies of `crushable_2`, and, crushable at 2, holds
+    // the tags of the levels above, 3 and 4; a soldier crushable at 0 holds those of 1 to 4, a palm
+    // crushable at 1 those of 2 to 4, and a squish every level's; a statue of no level holds none
+    // and a wall crushable at 4 none, as no crusher passes 4. A crusher that stands crushes
+    // nothing, and one of level 5 passes the tags the rules package says.
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&["Object Crusader
+  Locomotor = SET_NORMAL TankTreads
+  CrusherLevel = 2
+  CrushableLevel = 2
+  Geometry = CYLINDER
+  GeometryMajorRadius = 5.0
+End
+Object Ranger
+  CrushableLevel = 0
+End
+Object Palm
+  CrushableLevel = 1
+End
+Object Squished
+  CrushableLevel = 3
+  Behavior = SquishCollide ModuleTag_01
+  End
+End
+Object Statue
+End
+Object Wall
+  CrushableLevel = 4
+End
+Object Standing
+  CrusherLevel = 2
+End
+Object Train
+  Locomotor = SET_NORMAL TankTreads
+  CrusherLevel = 5
+End
+"]));
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
+    let tags = |name: &str| {
+        let tags = of(name).unwrap().into_unit().tags;
+        tags.map_or_else(Vec::new, |tags| tags.0)
+    };
+    let levels = |levels: &[u8]| -> Vec<DeclaredName> {
+        levels
+            .iter()
+            .map(|level| declared(&format!("crushable_{level}")))
+            .collect()
+    };
+    let crusader = of("Crusader").unwrap().into_unit();
+    assert_eq!(
+        crusader.crush,
+        Some(CrushData {
+            crushes: FilterData::parse("enemies:crushable_2").unwrap(),
+            action: declared("crush"),
+        })
+    );
+    assert_eq!(tags("Crusader"), levels(&[3, 4]));
+    assert_eq!(tags("Ranger"), levels(&[1, 2, 3, 4]));
+    assert_eq!(tags("Palm"), levels(&[2, 3, 4]));
+    assert_eq!(tags("Squished"), levels(&[1, 2, 3, 4]));
+    assert_eq!(tags("Statue"), levels(&[]));
+    assert_eq!(tags("Wall"), levels(&[]));
+    assert_eq!(of("Standing").unwrap().into_unit().crush, None);
+    assert_eq!(of("Train"), Err(TypeError::CrushLevel));
 }

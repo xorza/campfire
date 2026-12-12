@@ -280,6 +280,9 @@ pub enum TypeError {
     /// original chooses for some conditions names no armor where its first names one.
     #[error("its armor sets are none the engine holds")]
     ArmorSets,
+    /// It crushes at a level past those the rules package's tags say.
+    #[error("its crusher level is past those the rules package's tags say")]
+    CrushLevel,
 }
 
 /// How an install's archive differs from a version's.

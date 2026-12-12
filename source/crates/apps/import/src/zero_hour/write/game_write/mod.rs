@@ -246,6 +246,7 @@ impl<'r> GameWrite<'r> {
             modifiers: &stores.modifiers,
             energy: &energy,
             crates: &crates,
+            crush: &types.crush(),
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
         self.write_mode(mode, &units, &production.texts)?;

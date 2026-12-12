@@ -6,12 +6,13 @@ use campfire_actions::ActionProgress;
 use campfire_declarations::ById;
 use campfire_deliveries::DashDelivering;
 use campfire_math::{Direction, Num, Vec3};
+use campfire_players::OnMatch;
 use campfire_sim::{Position, SimTick, StableId};
 use campfire_units::{
     AccelStep, AtWork, Body, Dead, Destination, Facing, FlightGoal, ForcedMove, Leaving, MapBook,
     MoveStep, OnWings, StatusTags, TurnStep, WalkPace,
 };
-use campfire_values::{Block, Motion, Team, UnitTags, UnitType};
+use campfire_values::{Block, Motion, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::altitude::Altitude;
 use crate::arrived_at::ArrivedAt;
@@ -20,6 +21,7 @@ use crate::blocking::{Blocker, Blocking, Brake, Going};
 use crate::body_index::BodyIndex;
 use crate::braked_step::BrakedStep;
 use crate::crowd_book::CrowdBook;
+use crate::crush_spec::CrushSpec;
 use crate::hemmed::Hemmed;
 use crate::movement_model::MovementModel;
 use crate::pathing_grid::PathingGrid;
@@ -117,8 +119,12 @@ impl Walking {
         >,
         mut blocking: Local<'_, Blocking>,
         tick: Res<'_, SimTick>,
+        (crushers, relations): (
+            Res<'_, ById<UnitType, CrushSpec>>,
+            OnMatch<'_, '_, Relations>,
+        ),
     ) {
-        blocking.read(units.iter().filter_map(
+        let read = units.iter().filter_map(
             |(
                 (&id, position, facing, _),
                 (status, goal),
@@ -161,9 +167,12 @@ impl Walking {
                     weight: data.weight,
                     into: destination.unit(),
                     stepping: crowd.crossing.stepping(data.gait, *facing),
+                    crush: crushers.get(unit_type).map(|crush| crush.crushes),
+                    tags: tags.map_or(TagSet::NONE, |tags| tags.tags),
                 })
             },
-        ));
+        );
+        blocking.read(read, &relations.get());
         for (
             (&id, mut position, mut facing, flies),
             (status, goal),

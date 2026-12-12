@@ -9,6 +9,7 @@ use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniContain};
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
+use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
@@ -112,6 +113,7 @@ pub(crate) struct IniObject {
     pub(super) powers: IniPowers,
     /// Whether it has a `BaseRegenerateUpdate`.
     pub(super) regenerates: bool,
+    pub(super) crush: IniCrush,
 }
 
 /// An object's `RadarPriority` (`RadarPriorityNames`): none set, `INVALID`; one the radar draws
@@ -371,6 +373,11 @@ impl IniObject {
     pub(crate) fn lateral_friction(&self) -> f32 {
         self.lateral_friction
             .map_or(0.15, |per_second| per_second * game_frames::SECONDS)
+    }
+
+    /// Its crush levels and its squish.
+    pub(crate) const fn crush(&self) -> IniCrush {
+        self.crush
     }
 
     /// Its `VisionRange`, 0 when absent.

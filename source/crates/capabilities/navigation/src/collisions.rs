@@ -4,15 +4,17 @@ use bevy_ecs::query::{Allow, Has, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_declarations::ById;
 use campfire_math::Distance;
+use campfire_players::OnMatch;
 use campfire_sim::{Keyed, Ordered, Position, StableId, Unpredicted};
 use campfire_units::{Body, Dead, Destination, Facing, ForcedMove, Leaving, MoveStep};
-use campfire_values::{Motion, Team, UnitTags, UnitType};
+use campfire_values::{Motion, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::body_index::BodyIndex;
 use crate::broadphase::Broadphase;
 use crate::collider::Collider;
 use crate::collider::contact::{Contact, ContactBodies};
 use crate::crowd_book::CrowdBook;
+use crate::crush_spec::{CrushSide, CrushSpec};
 use crate::gait::{Gait, Stepping};
 use crate::pathing_grid::PathingGrid;
 use crate::route_budget::RouteBudget;
@@ -50,7 +52,8 @@ impl Collisions {
     /// writes back the bodies a contact may have pushed, by their places in `pushed`, buffers it
     /// keeps: a body that may not be pushed, or that no contact names, stays where it stood. A
     /// walker the contacts leave in a static body stands at the nearest place it may, as
-    /// `stand_clear` says.
+    /// `stand_clear` says. Two walkers of which one crushes the other, as `CrushSide::passes`
+    /// says, pass through each other (crush-and-topple.md, A type may crush).
     pub(super) fn collide(
         mut units: Query<
             '_,
@@ -68,11 +71,13 @@ impl Collisions {
             ),
             (With<MoveStep>, Without<Dead>, Allow<Unpredicted>),
         >,
-        (statics, navigation, crowd, mut unparted): (
+        (statics, navigation, crowd, mut unparted, crushers, relations): (
             Res<'_, BodyIndex>,
             Res<'_, ById<UnitType, UnitNavigationData>>,
             Res<'_, CrowdBook>,
             ResMut<'_, UnpartedPairs>,
+            Res<'_, ById<UnitType, CrushSpec>>,
+            OnMatch<'_, '_, Relations>,
         ),
         standing: Query<'_, '_, Has<ForcedMove>, StaticUnits>,
         routes: (
@@ -86,6 +91,7 @@ impl Collisions {
             Local<'_, Vec<bool>>,
             Local<'_, Ordered>,
         ),
+        (mut sides, mut crushing): (Local<'_, Vec<CrushSide>>, Local<'_, Vec<bool>>),
     ) {
         // The walkers go by stable id, their keys sorted and not the colliders, each several
         // times a key's size.
@@ -94,11 +100,18 @@ impl Collisions {
             .filter(|&(.., held, forced)| !(forced || held))
             .map(|(entity, &id, ..)| Keyed { id, entity });
         colliders.clear();
+        sides.clear();
         colliders.extend(order.sort(walkers).iter().map(|&Keyed { id, entity }| {
             let (_, _, body, position, (&unit_type, facing, team, leaving), destination, tags, ..) =
                 units.get(entity).expect("a walker read this tick");
             let UnitNavigationData { gait, weight } =
                 UnitNavigationData::of(&navigation, unit_type);
+            sides.push(CrushSide {
+                team: team.copied(),
+                crush: crushers.get(unit_type).map(|crush| crush.crushes),
+                tags: tags.map_or(TagSet::NONE, |tags| tags.tags),
+                walks: Walking::walks(destination, tags, Motion::Own),
+            });
             Collider {
                 id,
                 entity,
@@ -129,7 +142,15 @@ impl Collisions {
             "the static index holds the static bodies as the stage starts"
         );
         let contacts = broadphase.contacts(&colliders, &statics);
-        unparted.set(Collider::resolve(&mut colliders, contacts));
+        let relations = relations.get();
+        crushing.clear();
+        crushing.extend(contacts.iter().map(|contact| match contact.bodies {
+            ContactBodies::Walkers { first, second } => {
+                sides[first].passes(sides[second], &relations)
+            }
+            ContactBodies::Static { .. } => false,
+        }));
+        unparted.set(Collider::resolve(&mut colliders, contacts, &crushing));
         if let (Some(grid), Some((planner, mut budget))) = routes {
             let routes = (&*grid, &*planner, &mut *budget);
             Self::stand_clear(&mut colliders, contacts, &statics, routes);

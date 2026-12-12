@@ -315,6 +315,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `barrels` | combat | since 1.0 |
 | `second_life` | combat | since 1.0 |
 | `navigation` | navigation | since 1.0 |
+| `crush` | navigation | since 1.0 |
 | `flight` | navigation | since 1.0 |
 | `locomotor` | navigation | since 1.0 |
 | `vision` | vision | since 1.0 |
@@ -535,6 +536,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | --- | --- | --- |
 | `attack` | combat | since 1.0 |
 | `death` | combat | since 1.0 |
+| `crush` | navigation | since 1.0 |
 | `cast` | abilities | since 1.0 |
 | `train` | production | since 1.0 |
 | `research` | production | since 1.0 |

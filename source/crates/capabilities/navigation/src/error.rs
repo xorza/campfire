@@ -104,3 +104,19 @@ impl CapabilityRefusal for NavigationRefusal {
         }
     }
 }
+
+/// Why a `crush` section or the data that names a crush's action breaks a rule of navigation.
+/// Packages are untrusted, so each is an expected failure.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum CrushError {
+    /// A crush's action that aims at something but a unit.
+    #[error("a crush's action aims at a unit")]
+    Aims,
+    /// A `crush` section names an action of another kind.
+    #[error("its crush names action {0}, which is not of the `crush` kind")]
+    NotCrush(DeclaredName),
+    /// Data other than a `crush` section names a crush's action: a unit type's slots or a
+    /// loadout.
+    #[error("names action {0}, a crush's, which only a `crush` section names")]
+    Named(DeclaredName),
+}

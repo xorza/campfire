@@ -20,6 +20,8 @@ pub enum ActionKind {
     Death,
     /// An action a unit runs as it takes a pickup it touches, which sits in no slot.
     Pickup,
+    /// An action a crusher runs at a unit it drives over, which sits in no slot.
+    Crush,
 }
 
 impl ActionKind {
@@ -33,6 +35,7 @@ impl ActionKind {
             Self::Use | Self::Build | Self::Gather | Self::Enter | Self::Pickup => Block::Use,
             Self::Train | Self::Research => Block::Produce,
             Self::Death => panic!("a death action sits in no slot"),
+            Self::Crush => panic!("a crush action sits in no slot"),
         }
     }
 }

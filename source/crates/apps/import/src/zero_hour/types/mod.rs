@@ -4,6 +4,7 @@ pub(crate) mod additions;
 pub(super) mod airfield_bones;
 pub(crate) mod area_write;
 pub(crate) mod carried_look;
+pub(crate) mod crush_import;
 pub(crate) mod import_names;
 pub(crate) mod import_team;
 pub(crate) mod imported_type;

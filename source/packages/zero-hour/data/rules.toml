@@ -151,6 +151,16 @@ detects = true
 [tags.disabled]
 blocks = ["move", "attack", "cast", "use", "produce"]
 
+# A unit a crusher of each level crushes, of a `CrushableLevel` below it or of a `SquishCollide`
+# (crush-and-topple.md, The levels become tags).
+[tags.crushable_1]
+
+[tags.crushable_2]
+
+[tags.crushable_3]
+
+[tags.crushable_4]
+
 # A unit in its second life, as an undead body's first death leaves it, held where it stands as
 # `BattleBusSlowDeathBehavior` holds the bus, which its second life's armor tests
 # (04-capabilities/combat.md, A type may live twice).

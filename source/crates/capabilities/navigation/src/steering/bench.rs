@@ -5,6 +5,7 @@ use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{INPUTS, Kind, Scale};
 use campfire_sim::IdAllocator;
 use campfire_units::Layer;
+use campfire_values::{Relations, TagSet};
 use criterion::Criterion;
 
 use crate::aside_depth::AsideDepth;
@@ -41,6 +42,7 @@ pub(crate) fn steering(c: &mut Criterion) {
             gathers: false,
             idle: !collider.walking,
             arrived: None,
+            tags: TagSet::NONE,
         })
         .collect();
     let walker = Walker {
@@ -85,11 +87,17 @@ pub(crate) fn steering(c: &mut Criterion) {
                     goal,
                     into: None,
                     depth: AsideDepth::default(),
+                    crush: None,
                 };
                 budget.begin_tick();
                 let ahead = [goal];
                 let routes = (&mut planner, &mut budget);
-                black_box(steering.steer(routes, &grid, &index, steered, &ahead));
+                black_box(steering.steer(
+                    routes,
+                    (&grid, &index, &Relations::default()),
+                    steered,
+                    &ahead,
+                ));
             }
         });
     });

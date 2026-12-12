@@ -42,6 +42,7 @@ use crate::zero_hour::stages::science_import::ScienceImport;
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::additions::Additions;
+use crate::zero_hour::types::crush_import::CrushImport;
 use crate::zero_hour::types::import_team::ImportTeam;
 
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
@@ -198,6 +199,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) modifiers: &'a ModeModifiers,
     pub(crate) energy: &'a EnergyImport,
     pub(crate) crates: &'a CrateImport,
+    pub(crate) crush: &'a CrushImport,
 }
 
 impl ModeImport<'_> {
@@ -228,6 +230,7 @@ impl ModeImport<'_> {
             modifiers,
             energy,
             crates,
+            crush,
         } = self;
         let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
         let text = |id: &str| TextId::new(id).expect("a message id the import gives");
@@ -389,13 +392,15 @@ impl ModeImport<'_> {
         });
         let entries = contains.entry_tables();
         let crates = crates.actions.iter().map(|(id, table)| (id, table.clone()));
+        let crush = crush.actions.iter().map(|(id, table)| (id, table.clone()));
         let actions = merged_actions(
             weapons
                 .chain(trains)
                 .chain(gathers)
                 .chain(hacks)
                 .chain(entries)
-                .chain(crates),
+                .chain(crates)
+                .chain(crush),
         );
         if !actions.is_empty() {
             writer.value::<ActionsData>(TomlValue::of(&actions));

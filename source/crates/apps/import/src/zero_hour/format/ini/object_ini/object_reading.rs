@@ -200,6 +200,10 @@ impl OpenObject {
                 self.object.regenerates = true;
                 return None;
             }
+            ModuleClass::SquishCollide => {
+                self.object.crush.squishes = true;
+                return None;
+            }
             ModuleClass::Upgrade(class) => {
                 self.object
                     .upgrades
@@ -857,6 +861,8 @@ impl Reading {
                     | "energyproduction"
                     | "energybonus"
                     | "buttonimage"
+                    | "crusherlevel"
+                    | "crushablelevel"
             ) || word.starts_with("geometry") =>
             {
                 let open = self
@@ -880,6 +886,9 @@ impl Reading {
                     "energybonus" => object.energy_bonus = at.int()?,
                     "buttonimage" => object.button_image = Some(at.value()?.to_owned()),
                     "visionrange" => object.vision_range = at.real()?,
+                    "crusherlevel" | "crushablelevel" => {
+                        object.crush.field(word, at)?;
+                    }
                     "experiencevalue" | "experiencerequired" | "istrainable" => {
                         object.experience.field(word, at)?;
                     }

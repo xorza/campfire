@@ -14,6 +14,7 @@ use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash};
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
+use crate::zero_hour::types::crush_import::CrushImport;
 use crate::zero_hour::types::imported_type::ImportedType;
 use crate::zero_hour::types::mover_import::MoverImport;
 use crate::zero_hour::types::second_life_import::SecondLifeImport;
@@ -50,6 +51,15 @@ impl ImportedTypes {
     /// Whether it holds the type of `name`.
     pub(crate) fn holds(&self, name: &DeclaredName) -> bool {
         self.types.contains_key(name)
+    }
+
+    /// The crush's import: its action, when a type crushes.
+    pub(crate) fn crush(&self) -> CrushImport {
+        if self.types.values().any(ImportedType::crushes) {
+            CrushImport::held()
+        } else {
+            CrushImport::default()
+        }
     }
 
     /// The second lives of its types and the hurts of its movers, their modifiers, of `names`'

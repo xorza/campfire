@@ -9,7 +9,7 @@ use campfire_declarations::SectionWriter;
 use campfire_geometry::BodyBox;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_mode::{BountyData, IncomeData, IncomePays, Pays};
-use campfire_navigation::{FlightData, Gait, UnitNavigationData, WingsData};
+use campfire_navigation::{CrushData, FlightData, Gait, UnitNavigationData, WingsData};
 use campfire_orders::{AcquirePatch, RetaliatePatch};
 use campfire_projectiles::ProjectileData;
 use campfire_stats::{StatValue, StatsData, TypePoolsData};
@@ -32,6 +32,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::additions::TypeAdditions;
+use crate::zero_hour::types::crush_import::CrushImport;
 use crate::zero_hour::types::mover_import::ImportedMover;
 use crate::zero_hour::types::set_choice::SetChoice;
 
@@ -100,6 +101,9 @@ pub(crate) struct ImportedUnit {
     bounty: Option<BountyData>,
     income: Option<IncomeData>,
     navigation: Option<UnitNavigationData>,
+    /// The units it drives over, of a type that drives and crushes (crush-and-topple.md, The
+    /// levels become tags).
+    crush: Option<CrushData>,
     /// Its mover, of a type whose locomotor drives as one (04-capabilities/navigation.md, Each
     /// appearance moves as its mover).
     mover: Option<ImportedMover>,
@@ -376,6 +380,10 @@ impl ImportedType {
             pays: Pays::Cost(u32::from(cost)),
         });
         let income = Self::income(object, names)?;
+        let crush = navigation
+            .map(|_| CrushImport::crush(object.crush(), names))
+            .transpose()?
+            .flatten();
         Ok(Self::Unit(Box::new(ImportedUnit {
             life,
             pools: life.map(|_| TypePoolsData(vec![names.life.clone()])),
@@ -388,6 +396,7 @@ impl ImportedType {
             bounty,
             income,
             navigation,
+            crush,
             mover,
             second_life,
             flight,
@@ -518,8 +527,9 @@ impl ImportedType {
         }))
     }
 
-    /// The tags of `object`'s kinds that the rules data declares, and a wall's; a radar is its
-    /// upgrade's (09-zero-hour.md, The radar falls by an upgrade's conflict).
+    /// The tags of `object`'s kinds that the rules data declares, a wall's, and those of the
+    /// crushers that crush it; a radar is its upgrade's (09-zero-hour.md, The radar falls by an
+    /// upgrade's conflict; crush-and-topple.md, The levels become tags).
     fn tags(object: &IniObject, names: &RulesNames) -> Option<TypeTagsData> {
         let kinds = object.kinds();
         let of_kinds = names
@@ -536,7 +546,9 @@ impl ImportedType {
             .chain(of_kinds)
             .chain(others)
             .filter(|&(holds, _)| holds)
-            .map(|(_, tag)| tag.clone())
+            .map(|(_, tag)| tag)
+            .chain(CrushImport::tags(object.crush(), names))
+            .cloned()
             .collect();
         (!tags.is_empty()).then_some(TypeTagsData(tags))
     }
@@ -699,6 +711,9 @@ impl ImportedType {
         if let Some(navigation) = &unit.navigation {
             writer.section(navigation);
         }
+        if let Some(crush) = &unit.crush {
+            writer.section(crush);
+        }
         if let Some(mover) = &unit.mover {
             writer.section(&mover.data());
         }
@@ -714,6 +729,11 @@ impl ImportedType {
                 ..vision.clone()
             });
         }
+    }
+
+    /// Whether it crushes.
+    pub(crate) fn crushes(&self) -> bool {
+        self.unit().is_some_and(|unit| unit.crush.is_some())
     }
 
     /// Its mover, of a type whose locomotor drives as one.

@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "d6cb1df46d39993460f6f9d9bccecde5c1f3c4348b43c5e2f47317cb7ce1b1b1"
-rules = "7f21c0ef4768b1a4ea5fc69085dfd7d788d4858d0b595e618cf8d11749ae37a9"
+game = "48e556d8b7e026fbe638392c1b84cde18c33a41c04c7985c1d053e4f9ee182ce"
+rules = "4c80d029bdc46d300bca6edfb78ea35deafc70314614a64f72a10979c4f3c820"
 
 [map]
 heights = [270, 340]
@@ -197,10 +197,10 @@ arrived = 576
 
 [orders]
 scatter = 97
-waypoints = 440
+waypoints = 428
 shots = [15, 75]
 formation = [138, 113]
-guard = [210, 2540, 2638]
+guard = [210, 2661, 2777]
 
 [transport]
 loaded = 972
@@ -260,19 +260,19 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 17893
-standing = [13, 0]
-ranks = [5, 4]
-perks = [8, 5]
-think_ops = 19079
-stalls = 522
+ended = 16267
+standing = [0, 9]
+ranks = [3, 5]
+perks = [4, 8]
+think_ops = 19623
+stalls = 239
 
 [base.result]
-Won = 0
+Won = 1
 
 [[base.drops]]
 unread = 0
-untaken = 18
+untaken = 15
 
 [base.drops.unsent]
 no_avatar = 0
@@ -312,7 +312,7 @@ no_sale = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 18
+perk_refused = 15
 
 [[base.drops]]
 unread = 0
@@ -322,7 +322,7 @@ untaken = 31
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 19
+no_target = 6
 no_place = 0
 no_stack = 0
 
@@ -359,17 +359,17 @@ no_perk = 0
 perk_refused = 31
 
 [base.sight]
-seen = [1348, 881]
+seen = [1158, 1501]
 explored = [0, 0]
 words = 91
 
 [attack]
-ended = 14702
+ended = 14740
 standing = [4, 0]
 ranks = [1, 1]
 perks = [2, 2]
 think_ops = 9472
-stalls = 61
+stalls = 68
 
 [attack.result]
 Won = 0
@@ -463,6 +463,6 @@ no_perk = 0
 perk_refused = 6
 
 [attack.sight]
-seen = [1532, 72]
+seen = [1547, 76]
 explored = [0, 0]
 words = 91
