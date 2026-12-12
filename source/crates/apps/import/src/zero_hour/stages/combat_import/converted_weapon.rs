@@ -285,7 +285,12 @@ impl<'a> ConvertedWeapon<'a> {
         let fired = match object {
             Some((object, flight)) => Some(FiredProjectile {
                 object,
-                projectile: flight.projectile(weapon, object, &rules.names)?,
+                projectile: flight.projectile(
+                    weapon,
+                    object,
+                    &rules.names,
+                    rules.game_data.gravity,
+                )?,
                 fx: ProjectileFx {
                     hit: weapon.detonation_fx.as_deref(),
                     trail: weapon.exhaust.as_deref(),

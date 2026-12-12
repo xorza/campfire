@@ -142,6 +142,10 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
             "speed = 20\nsteer = { turn_rate = 90, fuel_ms = 1000, point_lock = -1 }",
             "a steer's turn rate and acceleration are not negative",
         ),
+        (
+            "speed = 20\nsteer = { turn_rate = 90, fuel_ms = 1000, fall_gravity = 0 }",
+            "a steer's turn rate and acceleration are not negative",
+        ),
     ] {
         assert!(refusal(text).starts_with(message), "{text}");
     }
@@ -170,7 +174,7 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
         ProjectileFlight::Curve,
     ];
     let texts = [
-        "speed = \"20\"\n\n[steer]\nlaunch_speed = \"15\"\nacceleration = \"675\"\nturn_rate = \"100\"\nstraight = \"3\"\nlock = \"75\"\npoint_lock = \"37.5\"\nfuel_ms = 1800\ntracks = false\n\n[steer.cruise]\nheight = \"120\"\ndive = \"100\"\n",
+        "speed = \"20\"\n\n[steer]\nlaunch_speed = \"15\"\nignition_ms = 30\nacceleration = \"675\"\nturn_rate = \"100\"\nstraight = \"3\"\nlock = \"75\"\npoint_lock = \"37.5\"\nfuel_ms = 1800\nfall_gravity = \"900\"\ntracks = false\n\n[steer.cruise]\nheight = \"120\"\ndive = \"100\"\n",
         "speed = \"20\"\n\n[steer]\nturn_rate = \"100\"\nfuel_ms = 1800\n",
         "speed = \"0.5\"\n",
         "speed = \"20\"\nwidth = \"2\"\nrange = \"9\"\nhoming = true\nstop_on_hit = true\nonce_per_cast = true\nhits = [\"enemies:structure\", \"all:wall\"]\n",

@@ -70,16 +70,18 @@ pub(crate) struct IniShell {
 
 /// A projectile object's `MissileAIUpdate`, as `MissileAIUpdateModuleData` reads it, each its
 /// default when absent: whether it follows its victim, `TryToFollowTarget`, yes by default; its
-/// `FuelLifetime` in milliseconds, 0 by default, a fuel of 0 lasting for ever; its
-/// `InitialVelocity` in units a second; its `DistanceToTravelBeforeTurning`, its
-/// `DistanceToTargetBeforeDiving` and its `DistanceToTargetForLock`, 75 by default; whether it
-/// flies at its weapon's `WeaponSpeed`, `UseWeaponSpeed`; and the riders it kills in a garrison it
-/// strikes. Its `DetonateOnNoFuel` is not read, as the end of its fuel ends its flight either way
-/// (09-zero-hour.md, A detonation as the fuel ends is the steer's end).
+/// `IgnitionDelay` in milliseconds, 0 by default; its `FuelLifetime` in milliseconds, 0 by
+/// default, a fuel of 0 lasting for ever; whether it detonates as its fuel runs out,
+/// `DetonateOnNoFuel`, no by default; its `InitialVelocity` in units a second; its
+/// `DistanceToTravelBeforeTurning`, its `DistanceToTargetBeforeDiving` and its
+/// `DistanceToTargetForLock`, 75 by default; whether it flies at its weapon's `WeaponSpeed`,
+/// `UseWeaponSpeed`; and the riders it kills in a garrison it strikes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniMissile {
     pub(crate) follow: bool,
+    pub(crate) ignition_ms: i32,
     pub(crate) fuel_ms: i32,
+    pub(crate) detonates_on_no_fuel: bool,
     pub(crate) initial_velocity: f32,
     pub(crate) straight: f32,
     pub(crate) dive: f32,
@@ -279,7 +281,9 @@ impl IniGarrisonKill {
 impl IniMissile {
     pub(super) const DEFAULT: Self = Self {
         follow: true,
+        ignition_ms: 0,
         fuel_ms: 0,
+        detonates_on_no_fuel: false,
         initial_velocity: 0.0,
         straight: 0.0,
         dive: 0.0,
@@ -438,7 +442,9 @@ impl FightData {
                     .expect("a missile block opened its missile");
                 match field {
                     "trytofollowtarget" => missile.follow = at.yes()?,
+                    "ignitiondelay" => missile.ignition_ms = at.int()?,
                     "fuellifetime" => missile.fuel_ms = at.int()?,
+                    "detonateonnofuel" => missile.detonates_on_no_fuel = at.yes()?,
                     "initialvelocity" => missile.initial_velocity = at.real()?,
                     "distancetotravelbeforeturning" => missile.straight = at.real()?,
                     "distancetotargetbeforediving" => missile.dive = at.real()?,

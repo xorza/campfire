@@ -45,21 +45,24 @@ pub struct StraightData {
 }
 
 /// A projectile's `steer` (04-capabilities/actions.md, A projectile may be steered): it leaves at
-/// `launch_speed` m/s, gains `acceleration` m/s each second up to its projectile's speed, flies
-/// straight for `straight` meters, then turns toward its target by at most `turn_rate` degrees a
-/// second; it flies straight at its target within `lock` meters on the ground, or at its point
-/// within `point_lock`, `lock` when it has none; it holds `cruise`'s height over its target until
-/// within its dive; it ends as `fuel_ms` runs out; and, unless it `tracks` its target, it flies to
-/// the point where its target stood as it launched.
+/// `launch_speed` m/s and coasts at it for `ignition_ms`, then gains `acceleration` m/s each
+/// second up to its projectile's speed, flies straight for `straight` meters, then turns toward
+/// its target by at most `turn_rate` degrees a second; it flies straight at its target within
+/// `lock` meters on the ground, or at its point within `point_lock`, `lock` when it has none; it
+/// holds `cruise`'s height over its target until within its dive; as `fuel_ms` from its ignition
+/// runs out it ends, or falls by `fall_gravity` m/s² when it has one; and, unless it `tracks` its
+/// target, it flies to the point where its target stood as it launched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SteerData {
     pub(crate) launch_speed: Option<Num>,
+    pub(crate) ignition_ms: u32,
     pub(crate) acceleration: Num,
     pub(crate) turn_rate: Num,
     pub(crate) straight: Num,
     pub(crate) lock: Num,
     pub(crate) point_lock: Option<Num>,
     pub(crate) fuel_ms: u32,
+    pub(crate) fall_gravity: Option<Num>,
     pub(crate) cruise: Option<CruiseData>,
     pub(crate) tracks: bool,
 }
@@ -328,17 +331,19 @@ impl Serialize for CurveData {
 
 impl SteerData {
     /// A steer that turns by at most `turn_rate` degrees a second and flies for `fuel_ms`, leaving
-    /// at its projectile's speed, straight at once, with no lock and no cruise, and tracking its
-    /// target, until a setter gives it more.
+    /// at its projectile's speed, ignited and straight at once, with no lock, no cruise and no
+    /// fall, and tracking its target, until a setter gives it more.
     pub const fn builder(turn_rate: Num, fuel_ms: u32) -> SteerDataBuilder {
         SteerDataBuilder(Self {
             launch_speed: None,
+            ignition_ms: 0,
             acceleration: Num::ZERO,
             turn_rate,
             straight: Num::ZERO,
             lock: Num::ZERO,
             point_lock: None,
             fuel_ms,
+            fall_gravity: None,
             cruise: None,
             tracks: true,
         })
@@ -349,6 +354,18 @@ impl SteerDataBuilder {
     #[must_use]
     pub const fn launch_speed(mut self, launch_speed: Num) -> Self {
         self.0.launch_speed = Some(launch_speed);
+        self
+    }
+
+    #[must_use]
+    pub const fn ignition_ms(mut self, ignition_ms: u32) -> Self {
+        self.0.ignition_ms = ignition_ms;
+        self
+    }
+
+    #[must_use]
+    pub const fn fall_gravity(mut self, fall_gravity: Num) -> Self {
+        self.0.fall_gravity = Some(fall_gravity);
         self
     }
 
@@ -388,9 +405,9 @@ impl SteerDataBuilder {
         self
     }
 
-    /// The steer; an error for a fuel of 0, a turn rate or an acceleration below 0, or a launch
-    /// speed, a straight run, a lock, a point's lock or a cruise's height or dive below 0 or past
-    /// `MAX_BOUND`.
+    /// The steer; an error for a fuel of 0, a turn rate or an acceleration below 0, a fall's
+    /// gravity of 0 or below, or a launch speed, a straight run, a lock, a point's lock or a
+    /// cruise's height or dive below 0 or past `MAX_BOUND`.
     pub fn build(self) -> Result<SteerData, ProjectileDataError> {
         let steer = self.0;
         if steer.fuel_ms == 0 {
@@ -408,6 +425,9 @@ impl SteerDataBuilder {
             .map_or([Num::ZERO; 2], |cruise| [cruise.height, cruise.dive]);
         let rates = [steer.turn_rate, steer.acceleration];
         if rates.into_iter().any(|rate| rate < Num::ZERO)
+            || steer
+                .fall_gravity
+                .is_some_and(|gravity| gravity <= Num::ZERO)
             || !numbers.into_iter().chain(cruise).all(holds)
         {
             return Err(ProjectileDataError::SteerNumber);
@@ -431,6 +451,8 @@ impl<'de> Deserialize<'de> for SteerData {
         struct Fields {
             launch_speed: Option<Num>,
             #[serde(default)]
+            ignition_ms: u32,
+            #[serde(default)]
             acceleration: Num,
             turn_rate: Num,
             #[serde(default)]
@@ -439,11 +461,13 @@ impl<'de> Deserialize<'de> for SteerData {
             lock: Num,
             point_lock: Option<Num>,
             fuel_ms: u32,
+            fall_gravity: Option<Num>,
             cruise: Option<CruiseData>,
             tracks: Option<bool>,
         }
         let fields = Fields::deserialize(deserializer)?;
         let mut builder = Self::builder(fields.turn_rate, fields.fuel_ms)
+            .ignition_ms(fields.ignition_ms)
             .acceleration(fields.acceleration)
             .straight(fields.straight)
             .lock(fields.lock)
@@ -453,6 +477,9 @@ impl<'de> Deserialize<'de> for SteerData {
         }
         if let Some(point_lock) = fields.point_lock {
             builder = builder.point_lock(point_lock);
+        }
+        if let Some(gravity) = fields.fall_gravity {
+            builder = builder.fall_gravity(gravity);
         }
         if let Some(cruise) = fields.cruise {
             builder = builder.cruise(cruise);
@@ -468,6 +495,9 @@ impl Serialize for SteerData {
         if let Some(launch) = self.launch_speed {
             map.serialize_entry("launch_speed", &launch)?;
         }
+        if self.ignition_ms != 0 {
+            map.serialize_entry("ignition_ms", &self.ignition_ms)?;
+        }
         if self.acceleration != Num::ZERO {
             map.serialize_entry("acceleration", &self.acceleration)?;
         }
@@ -482,6 +512,9 @@ impl Serialize for SteerData {
             map.serialize_entry("point_lock", &point_lock)?;
         }
         map.serialize_entry("fuel_ms", &self.fuel_ms)?;
+        if let Some(gravity) = self.fall_gravity {
+            map.serialize_entry("fall_gravity", &gravity)?;
+        }
         if let Some(cruise) = &self.cruise {
             map.serialize_entry("cruise", cruise)?;
         }

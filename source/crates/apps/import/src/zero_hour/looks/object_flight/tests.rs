@@ -16,7 +16,13 @@ fn a_shell_flies_its_weapons_speed_on_its_curve_and_hits_what_its_mask_names() {
         weapons.read(text.as_bytes()).unwrap();
         let object = ini.named(object).unwrap();
         let flight = ObjectFlight::of(object, &locomotors).unwrap();
-        flight.projectile(weapons.get("W").unwrap(), object, &RulesNames::default())
+        let gravity = -900.0;
+        flight.projectile(
+            weapons.get("W").unwrap(),
+            object,
+            &RulesNames::default(),
+            gravity,
+        )
     };
     let fired = |lines: &str| fired_by("TankShell", lines);
     let hits_of = |shell: ProjectileData| shell.hits().clone();

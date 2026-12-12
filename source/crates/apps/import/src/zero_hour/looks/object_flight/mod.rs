@@ -56,7 +56,9 @@ impl<'l> ObjectFlight<'l> {
     /// The projectile `weapon` fires, of `object`, which flies so, twice its geometry's radius
     /// wide, detonating on what its `ProjectileCollidesWith` names: a shell at its `WeaponSpeed`
     /// on the curve of its behavior; a missile steered by its behavior and its locomotor
-    /// (09-zero-hour.md, A missile converts to a steered projectile).
+    /// (09-zero-hour.md, A missile converts to a steered projectile), falling by the game's
+    /// `gravity`, in units a second squared, below 0, as its fuel runs out, unless it detonates
+    /// then (09-zero-hour.md, A missile falls as its fuel runs out).
     /// Why the import drops the weapon, for a mask of what the engine's units are not, a missile
     /// of what the engine's steer does not hold, a number past what the engine holds, or a
     /// projectile the engine's type refuses.
@@ -65,6 +67,7 @@ impl<'l> ObjectFlight<'l> {
         weapon: &IniWeapon,
         object: &IniObject,
         names: &RulesNames,
+        gravity: f32,
     ) -> Result<ProjectileData, WeaponDropCause> {
         let hits = hits(weapon, names)?;
         let number = |value: f32| game_float::to_num(value).map_err(|_| WeaponDropCause::BadNumber);
@@ -93,6 +96,7 @@ impl<'l> ObjectFlight<'l> {
         if fuel_ms <= game_time::of_ms(1)? {
             return Err(WeaponDropCause::Sprayer);
         }
+        let ignition_ms = game_time::of_ms(missile.ignition_ms)?;
         let speed = if missile.use_weapon_speed {
             weapon.speed
         } else {
@@ -103,12 +107,16 @@ impl<'l> ObjectFlight<'l> {
             u32::try_from(fuel_ms).map_err(|_| WeaponDropCause::BadNumber)?,
         )
         .launch_speed(number(missile.initial_velocity)?)
+        .ignition_ms(u32::try_from(ignition_ms).map_err(|_| WeaponDropCause::BadNumber)?)
         .acceleration(number(locomotor.acceleration)?)
         .straight(number(missile.straight)?)
         .lock(number(missile.lock)?)
         // A missile at a point locks on at half its distance (`MissileAIUpdate::doAttackState`).
         .point_lock(number(missile.lock / 2.0)?)
         .tracks(missile.follow);
+        if !missile.detonates_on_no_fuel {
+            steer = steer.fall_gravity(number(-gravity)?);
+        }
         if locomotor.preferred_height > 0.0 {
             let cruise =
                 CruiseData::new(number(locomotor.preferred_height)?, number(missile.dive)?);

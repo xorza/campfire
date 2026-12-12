@@ -44,19 +44,22 @@ pub(crate) struct StraightSpec {
 }
 
 /// A steer as a match runs it (04-capabilities/actions.md, A projectile may be steered): its launch
-/// speed a tick, the speed it gains each tick, its turn a tick as the sine and the cosine of its
-/// angle, none for a turn of half a turn or more, which turns it any way, its straight run, its
-/// lock at a unit and at a point and its cruise in meters, its fuel in ticks, rounded up, and
-/// whether it tracks its target.
+/// speed a tick, its ignition in ticks, rounded up, the speed it gains each tick, its turn a tick
+/// as the sine and the cosine of its angle, none for a turn of half a turn or more, which turns it
+/// any way, its straight run, its lock at a unit and at a point and its cruise in meters, its fuel
+/// in ticks, rounded up, half the gravity it falls by in meters a tick squared, and whether it
+/// tracks its target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SteerSpec {
     pub(crate) launch: Num,
+    pub(crate) ignition: Ticks,
     pub(crate) acceleration: Num,
     pub(crate) turn: Option<SinCos>,
     pub(crate) straight: Num,
     pub(crate) lock: Num,
     pub(crate) point_lock: Num,
     pub(crate) fuel: Ticks,
+    pub(crate) fall: Option<Num>,
     pub(crate) cruise: Option<CruiseData>,
     pub(crate) tracks: bool,
 }
@@ -114,6 +117,9 @@ impl ProjectileSpec {
                     .expect("a turn rate over a tick rate fits");
                 FlightSpec::Steered(SteerSpec {
                     launch: per_tick(steer.launch_speed.unwrap_or(speed)),
+                    ignition: rate
+                        .ticks(steer.ignition_ms.into())
+                        .expect("an ignition of 32 bits of milliseconds counts in ticks"),
                     acceleration: steer
                         .acceleration
                         .checked_div_int(hz * hz, Rounding::NearestEven)
@@ -125,6 +131,11 @@ impl ProjectileSpec {
                     fuel: rate
                         .duration(steer.fuel_ms.into())
                         .expect("a fuel of 32 bits of milliseconds counts in ticks"),
+                    fall: steer.fall_gravity.map(|gravity| {
+                        gravity
+                            .checked_div_int(2 * hz * hz, Rounding::NearestEven)
+                            .expect("a gravity over a tick rate squared fits")
+                    }),
                     cruise: steer.cruise,
                     tracks: steer.tracks,
                 })

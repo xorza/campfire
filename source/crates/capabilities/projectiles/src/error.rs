@@ -54,7 +54,7 @@ pub enum ProjectileDataError {
     #[error("a steer's `fuel_ms` is positive")]
     SteerFuel,
     #[error(
-        "a steer's turn rate and acceleration are not negative, and its other numbers are from 0 to 2,048"
+        "a steer's turn rate and acceleration are not negative, its fall's gravity is positive, and its other numbers are from 0 to 2,048"
     )]
     SteerNumber,
 }

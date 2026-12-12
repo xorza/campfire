@@ -50,7 +50,9 @@ pub struct CurveState {
 }
 
 /// A steered flight's state: the meters it flew, the ticks it flew, its speed a tick, its
-/// heading, and whether it lost the unit it tracks.
+/// heading, whether it lost the unit it tracks, and the point in space it started to fall at,
+/// once its fuel ran out, from which its fall is computed (04-capabilities/actions.md, A falling
+/// projectile is a closed form).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SteeredState {
     pub flown: Distance,
@@ -58,6 +60,7 @@ pub struct SteeredState {
     pub speed: Num,
     pub heading: Heading,
     pub lost: bool,
+    pub fell_from: Option<Vec3>,
 }
 
 impl FlightState {
@@ -79,6 +82,7 @@ impl FlightState {
                 speed: spec.steer().expect("a steered type has a steer").launch,
                 heading,
                 lost: false,
+                fell_from: None,
             }),
         }
     }
@@ -101,7 +105,8 @@ impl SimComponent for FlightState {
 
     // Its projectile's kind: a line's flown within its range, a curve's at most at its last
     // point, its end within the world's bound, and a steered one's of a speed from 0 to its
-    // type's and lost only when it tracks a unit.
+    // type's, lost only when it tracks a unit, and falling only by a steer that falls, from a
+    // point within the world's bound.
     fn check(&self, world: &World, entity: Entity) -> bool {
         world.get::<Projectile>(entity).is_some_and(|projectile| {
             match (projectile.flight(), *self) {
@@ -111,17 +116,20 @@ impl SimComponent for FlightState {
                     curve.steps <= points && curve.end.within_bound()
                 }
                 (Flight::Steered { aimed, tracks, .. }, Self::Steered(steered)) => {
-                    let top = world
-                        .get::<UnitType>(entity)
-                        .and_then(|&unit_type| {
-                            world
-                                .resource::<ById<UnitType, ProjectileSpec>>()
-                                .get(unit_type)
-                        })
-                        .map(|spec| spec.speed);
-                    top.is_some_and(|top| (Num::ZERO..=top).contains(&steered.speed))
+                    let spec = world.get::<UnitType>(entity).and_then(|&unit_type| {
+                        world
+                            .resource::<ById<UnitType, ProjectileSpec>>()
+                            .get(unit_type)
+                    });
+                    let falls = spec
+                        .and_then(ProjectileSpec::steer)
+                        .is_some_and(|steer| steer.fall.is_some());
+                    spec.is_some_and(|spec| (Num::ZERO..=spec.speed).contains(&steered.speed))
                         && (tracks || !steered.lost)
                         && (!tracks || aimed.is_some())
+                        && steered
+                            .fell_from
+                            .is_none_or(|from| falls && from.within_bound())
                 }
                 (
                     Flight::Homing { .. }

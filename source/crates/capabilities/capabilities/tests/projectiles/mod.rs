@@ -620,6 +620,7 @@ fn a_line_projectile_hits_each_enemy_its_path_comes_within_reach_of_once_and_end
             speed: Num::ZERO,
             heading: Binary::decode(&Binary::encode(&ALONG_X)).unwrap(),
             lost: false,
+            fell_from: None,
         }),
     ]
     .map(|state| state.check(&game, entity));

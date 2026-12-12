@@ -20,8 +20,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in five batches left:
-  - [ ] **Batch 5: a missile's flight.** The projectiles' ignition and fall of a steer; the import of `IgnitionDelay`, and of the fall of every missile not of `DetonateOnNoFuel`; the losses *A missile's flight* and *A projectile's defense and its sound* rewritten.
+- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in four batches left:
   - [ ] **Batch 6: designation.** Combat's `target_modifiers`; the import of the `STATUS` designator and of `TARGET_FAERIE_FIRE`.
   - [ ] **Batch 7: assists.** Combat's `assist` and `assists`; the import of `RequestAssistRange` and `AssistedTargetingUpdate`, which keeps the 29 assisted weapons it drops as `Locked`.
   - [ ] **Batch 8: decoys.** Combat's `decoys` and the projectiles' turn to a decoy; the import of `CountermeasuresBehavior` and its flare.
@@ -58,6 +57,7 @@ What the user plays to review a slice that ended without them, in the client; no
 - **R8 Batch 3: splash and pulses.** The splash of an attack of no projectile went first, a commit of its own, as it alone touches the weapons units wield; the pulses stay the batch.
 - **R8 Batch 4: objects a weapon leaves.** Only an attack of a projectile takes `on_end`, as Zero Hour's `FireOCL` creates its objects at the attacker as it fires, a death weapon's or a power's, so it waits for R11's `FireWeaponWhenDeadBehavior` and drops meanwhile; the spare of the airborne is a splash's filter of tags, not a flag; a projectile's `SUICIDE`, which kills the detonating projectile alone, converts, so the Nuke Cannon's field comes too.
 - **R8 Batch 5: fire.** A response answers no unit that holds one of its modifiers, in place of a tag filter `when`, which reads a modifier's tags only at the stats' refresh; the trees' spread and touch wait for a `HighlanderBody`'s life and the fire wall for a `FIRE_WEAPON` button and a `LIKE_EXISTING` disposition, which the issue log holds, as no slice of the plan takes them.
+- **R9 Batch 5: a missile's flight.** A steer falls as its fuel runs out alone, not as its target is lost, as Zero Hour's `airborneTargetGone` destroys a missile with no detonation and no fall; the fall's gravity is the steer's `fall_gravity`, as the engine holds no match's gravity; the coast is inert, as the original's missile is armed at its ignition.
 - **Model meshes and Selection and camera: the ends.** Their decisions folded and their documents went with no run of the client: another program held the GPU's memory, so the client could not start; their checks stay in To play.
 
 ## Shared mechanisms

@@ -82,7 +82,8 @@ impl Steering {
 }
 
 /// The steered state of the one projectile of `game`: the meters it flew, the ticks it flew, its
-/// speed a tick, its heading, and whether it lost its target.
+/// speed a tick, its heading, and whether it lost its target; it falls in none of the tests that
+/// read it.
 fn state(game: &mut Match) -> (Num, u32, Num, Vec3, bool) {
     let FlightState::Steered(SteeredState {
         flown,
@@ -90,6 +91,7 @@ fn state(game: &mut Match) -> (Num, u32, Num, Vec3, bool) {
         speed,
         heading,
         lost,
+        fell_from: None,
     }) = *game.query::<&FlightState>().single(game).unwrap()
     else {
         panic!("a steered flight's state");
@@ -181,6 +183,96 @@ fn a_steered_missile_speeds_up_from_its_launch_and_strikes_its_target() {
     game.step();
     assert_eq!(standing(&game), None);
     assert_eq!(Stats::health(&game, target), 70);
+}
+
+#[test]
+fn a_missile_coasts_inert_until_its_ignition_and_falls_by_its_gravity_as_its_fuel_runs_out() {
+    // Of no turn, at a target of no height at (8, 3, 0), raised by twice its climb of 3 over its
+    // distance of 8 to (1, ¾, 0), its heading is (0.8, 0.6, 0). It leaves at 15 m/s, ½ m a tick,
+    // and coasts at it for 100 ms, 3 ticks, to 1½ m along its heading, (1.2, 0.9, 0), striking
+    // nothing on its way: an enemy 2 m tall at (0.6, 0, 0) stands round its second and third
+    // points. Then it gains ¼ m a tick each tick up to 1 m, ¾, 1 and 1 m in the 3 ticks
+    // of its fuel of 100 ms, to 4¼ m along, (3.4, 2.55, 0). Then it falls by 450 m/s², half of
+    // which a tick squared is ¼ m: k ticks into its fall it stands at
+    // (3.4 + 0.8k, 2.55 + 0.6k − ¼k², 0), at (4.2, 2.9), (5, 2.75), (5.8, 2.1), and in its fourth
+    // tick its point, (6.6, 0.95, 0), meets an enemy 2 m tall at (6.6, 0, 0), which takes its 30.
+    let steer = |fall: bool| {
+        let steer = SteerData::builder(Num::ZERO, 100)
+            .launch_speed(Num::int(15))
+            .acceleration(Num::int(225))
+            .ignition_ms(100);
+        let steer = if fall {
+            steer.fall_gravity(Num::int(450))
+        } else {
+            steer
+        };
+        missile(steer.build().unwrap())
+    };
+    let flight = |fall: bool| {
+        let data = steer(fall);
+        let mut game = volley_match();
+        let steering = Steering::place(&mut game, &data);
+        let enemies = ["0.6", "6.6"].map(|x| {
+            let at = Vec3::new(x.parse().unwrap(), Num::ZERO, Num::ZERO);
+            Spawn::of(steering.tall, at)
+                .team(Team::new(1))
+                .place(&mut game)
+        });
+        steering.launch(&mut game, (8, 3, 0));
+        (game, enemies)
+    };
+    let (mut game, enemies) = flight(true);
+    let flown = [
+        ["0.4", "0.3", "0"],
+        ["0.8", "0.6", "0"],
+        ["1.2", "0.9", "0"],
+        ["1.8", "1.35", "0"],
+        ["2.6", "1.95", "0"],
+        ["3.4", "2.55", "0"],
+    ];
+    for want in flown {
+        game.step();
+        let at = standing(&game).unwrap();
+        assert!(near(at, want, 64), "{at:?} for {want:?}");
+    }
+    // A restored state of a steer that falls may hold where its fall started, within the bound.
+    assert_eq!(
+        checks(&mut game, |state| [
+            FlightState::Steered(SteeredState {
+                fell_from: Some(Vec3::from((1, 2, 0))),
+                ..state
+            }),
+            FlightState::Steered(SteeredState {
+                fell_from: Some(Vec3::new(Num::ZERO, Num::ZERO, Num::MAX)),
+                ..state
+            }),
+        ]),
+        [true, false]
+    );
+    for want in [["4.2", "2.9", "0"], ["5", "2.75", "0"], ["5.8", "2.1", "0"]] {
+        game.step();
+        let at = standing(&game).unwrap();
+        assert!(near(at, want, 64), "{at:?} for {want:?}");
+    }
+    game.step();
+    assert_eq!(standing(&game), None);
+    assert_eq!(enemies.map(|id| Stats::health(&game, id)), [100, 70]);
+
+    // With no fall, it ends where it stands as its fuel runs out, at (3.4, 2.55, 0), striking
+    // nothing; and a restored state of its holds no fall.
+    let (mut game, enemies) = flight(false);
+    game.steps(6);
+    assert!(standing(&game).is_some());
+    assert_eq!(
+        checks(&mut game, |state| [FlightState::Steered(SteeredState {
+            fell_from: Some(Vec3::from((1, 2, 0))),
+            ..state
+        })]),
+        [false]
+    );
+    game.step();
+    assert_eq!(standing(&game), None);
+    assert_eq!(enemies.map(|id| Stats::health(&game, id)), [100, 100]);
 }
 
 #[test]

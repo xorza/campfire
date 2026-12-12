@@ -508,7 +508,7 @@ pub(crate) struct CombatSteps {
 }
 
 /// The ticks of the combat play's steps no closed form gives: the Comanche's first shot at the
-/// Rebel and at the Scorpion, each from its order; the first Crusader's, from the buggy's order;
+/// Rebel and at the Scorpion, each from its order; the first Crusader's, from the buggy's walk;
 /// each Crusader's walk back, from that hit until it stands with no target; and the driven
 /// Crusader's first hit on the Rebel and its stop, each from the order of its drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -35,5 +35,7 @@ How Zero Hour shoots missiles down, decoys them, designates targets and flies it
 
 - **Ignition.** A missile of `IgnitionDelay` coasts that long before its thrust and its fuel start; 3 missiles of `Object/WeaponObjects.ini` give 30 ms and the others 0 (`MissileAIUpdate::doIgnitionState`).
 - **Fuel's end.** A missile whose fuel runs out detonates where it stands when it is of `DetonateOnNoFuel`; otherwise its locomotor loses its acceleration and turning, and it falls until it meets the ground or a unit, where it detonates (`MissileAIUpdate::doAttackState`).
-- **A lost target.** A missile that tracked an object that is gone sets its fuel to run out at once and enters `KILL_SELF` (`airborneTargetGone`), so it falls as a missile out of fuel does.
+- **A lost target.** A missile that tracked an object that is gone sets its fuel to run out at once and enters `KILL_SELF` (`airborneTargetGone`), which destroys it after its `KillSelfDelay`, 3 frames by default, with no detonation when it holds its weapon's detonation, as every missile a weapon fires does (`doKillSelfState`, `projectileLaunchAtObjectOrPosition`).
+- **Gravity.** A missile's physics adds the game's `Gravity` to its acceleration each frame, which its thrust overcomes while it burns (`PhysicsBehavior::applyGravitationalForces`).
+- **An unarmed missile.** A missile is armed at its ignition, and collides with nothing before (`doIgnitionState`, `projectileHandleCollision`).
 - **The lock kills.** A missile within its `DistanceToTargetForLock` enters `KILL`, moves straight at its target and detonates on reaching it (`doKillState`).

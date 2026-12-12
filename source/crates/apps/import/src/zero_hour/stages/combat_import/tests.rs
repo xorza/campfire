@@ -23,7 +23,7 @@ use campfire_combat::StreakData;
 use campfire_combat::UnitOffset;
 use campfire_combat::WeaponValue;
 use campfire_projectiles::{
-    CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
+    CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData, SteerDataBuilder,
 };
 use campfire_values::PackagePath;
 use campfire_values::Ranked;
@@ -482,9 +482,9 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     assert_eq!(of("Nuker").unwrap().weapon.attack.splash, nuker);
     // The Tank Hunter's missile: its locomotor's 225 u/s, 675 u/s² and 100 °/s, its own launch of
     // 150 u/s and straight run of 20 u, the default lock of 75 u, half that at a point, its
-    // 1,250 ms of fuel, ⌈37.5⌉ =
-    // 38 frames, 1,266 ms, tracking its target, 2 m wide, striking structures on its way; a splash
-    // of 5 m and a minimum range of 5 m.
+    // 1,250 ms of fuel, ⌈37.5⌉ = 38 frames, 1,266 ms, after which it falls by the game's gravity
+    // of 1 u a frame squared, 900 u/s², tracking its target, 2 m wide, striking structures on its
+    // way; a splash of 5 m and a minimum range of 5 m.
     let hunter = of("TankHunter").unwrap();
     let steer = SteerData::builder(int(100), 1266)
         .launch_speed(int(150))
@@ -492,6 +492,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .straight(int(20))
         .lock(int(75))
         .point_lock(int(75) / 2)
+        .fall_gravity(int(900))
         .build()
         .unwrap();
     let structures = vec![FilterData::parse("enemies:structure").unwrap()];
@@ -522,6 +523,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .point_lock(int(75) / 2)
         .cruise(CruiseData::new(int(120), int(200)))
         .tracks(false)
+        .fall_gravity(int(900))
         .build()
         .unwrap();
     let point = {
@@ -539,26 +541,26 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     let buggy = of("BuggyRocket").unwrap();
     let scatter = ScatterData::new(int(10), [].into());
     assert_eq!(buggy.weapon.attack.scatter, scatter);
-    // A missile that ignites late converts as one that ignites at once: its locomotor's, the
-    // default launch of 0 u/s and lock, and its 1,000 ms of fuel, 30 frames, 1,000 ms, striking
-    // structures on its way.
+    // A missile that ignites late coasts its 30 ms, ⌈0.9⌉ = 1 frame, 33 ms: its locomotor's, the
+    // default launch of 0 u/s and lock, and its 1,000 ms of fuel, 30 frames, 1,000 ms, after
+    // which it falls, striking structures on its way.
     let steer = SteerData::builder(int(100), 1000)
         .launch_speed(int(0))
         .acceleration(int(675))
         .lock(int(75))
-        .point_lock(int(75) / 2)
-        .build()
-        .unwrap();
+        .point_lock(int(75) / 2);
     let structures = vec![FilterData::parse("enemies:structure").unwrap()];
-    let ignited = {
-        let hits = ProjectileHits::Units(structures);
-        ProjectileData::new(int(225), int(2), hits, ProjectileFlightData::Steered(steer)).unwrap()
+    let steered = |steer: SteerDataBuilder| {
+        let hits = ProjectileHits::Units(structures.clone());
+        let flight = ProjectileFlightData::Steered(steer.build().unwrap());
+        ProjectileData::new(int(225), int(2), hits, flight).unwrap()
     };
+    let ignited = steered(steer.ignition_ms(33).fall_gravity(int(900)));
     assert_eq!(of("Igniter").unwrap().fired.unwrap().projectile, ignited);
-    // A stream's missile and one that bursts as its fuel ends fly as any other, of its 1,000 ms
-    // of fuel the burst's; neither kills a garrison's riders.
+    // One that bursts as its fuel ends ignites at once and ends where it stands as its fuel
+    // runs out, falling not; neither it nor a stream's missile kills a garrison's riders.
     let burster = of("Burster").unwrap();
-    assert_eq!(burster.fired.unwrap().projectile, ignited);
+    assert_eq!(burster.fired.unwrap().projectile, steered(steer));
     assert_eq!(burster.weapon.clear, None);
     assert_eq!(of("Torch").unwrap().weapon.clear, None);
     // A missile that kills a garrison's riders clears 3 of its infantry but heroes, of a garrison
