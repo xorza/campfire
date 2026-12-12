@@ -45,6 +45,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             heals: &HealImport::default(),
             modifiers,
             energy: &EnergyImport::default(),
+            crates: &CrateImport::default(),
         }
         .data()
     };
@@ -124,6 +125,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         },
         modifiers: &ModeModifiers::default(),
         energy: &energy,
+        crates: &CrateImport::default(),
     }
     .data();
     assert!(

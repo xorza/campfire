@@ -6,15 +6,15 @@ use campfire_client_files::{
     ActionLook, ClientFile, ClientObjects, ClientUnit, ClientUnits, EffectsFile, HudFile, LookDraw,
     MapConditions, SoundFile, TerrainFile,
 };
-use campfire_combat::{AttackData, ModeCombatData, SecondLifeData};
+use campfire_combat::{AttackData, CombatData, ModeCombatData, SecondLifeData};
 use campfire_common::{DeclaredName, MapName};
 use campfire_geometry::Grid;
 use campfire_import::{
-    AnimationDropCause, ButtonDropCause, ContainDropCause, EffectDropCause, HealDropCause,
-    ImportLoss, Imported, PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause,
-    StateDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause,
+    AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, EffectDropCause,
+    HealDropCause, ImportLoss, Imported, PanelDropCause, PowerDropCause, RoadDropCause,
+    SoundDropCause, StateDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause,
 };
-use campfire_interaction::{EnterData, FireData, RiderCount, RidesData};
+use campfire_interaction::{EnterData, FireData, PickupData, RiderCount, RidesData};
 use campfire_math::{Num, Vec3};
 use campfire_mode::ModeParam;
 use campfire_navigation::{LocomotorAppearance, LocomotorData, MapNavigationData};
@@ -45,11 +45,12 @@ use crate::match_play::PlayTools;
 use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
 use crate::pins::{
-    CombatSteps, ContainedCounts, DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps,
-    Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts, HelicopterSteps, LookCounts,
-    MapCounts, OrdersSteps, PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
-    RoadCounts, SaleSteps, SetsSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplySteps,
-    TerrainCounts, TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
+    CombatSteps, ContainedCounts, CrateCounts, DrivenCounts, EffectCounts, EntrySteps,
+    FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
+    HelicopterSteps, LookCounts, MapCounts, OrdersSteps, PanelCounts, ProducedCounts,
+    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SetsSteps, SkirmishTicks,
+    SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, TransportSteps,
+    UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
@@ -469,6 +470,28 @@ impl ImportCheck<'_> {
             .extend(Differs::of(contained, expected).map(CheckFailure::Contained));
         self.measured.contained = Some(contained);
         info!(%contained, "the transports, garrisons and riders");
+    }
+
+    /// The pickups, the types of death actions, and the crates dropped, by cause.
+    pub(crate) fn crates(&mut self) {
+        let mut crates = CrateCounts {
+            pickups: 0,
+            dying: 0,
+            dropped: self.dropped(CrateDropCause::ALL, |loss| match loss {
+                ImportLoss::Crate(dropped) => Some(dropped.cause),
+                _ => None,
+            }),
+        };
+        for unit in self.packages.content().units.values() {
+            crates.pickups += usize::from(unit.section::<PickupData>().is_some());
+            let combat = unit.section::<CombatData>();
+            crates.dying += usize::from(combat.is_some_and(|combat| !combat.deaths.is_empty()));
+        }
+        let expected = self.pinned(|golden| golden.crates, crates);
+        self.failures
+            .extend(Differs::of(crates, expected).map(CheckFailure::Crates));
+        self.measured.crates = Some(crates);
+        info!(%crates, "the pickups and the types of death actions");
     }
 
     /// The types that regenerate, that heal by regen, that heal their riders and that heal them

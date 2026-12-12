@@ -8,12 +8,12 @@ use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
 use campfire_values::{Number, Ranked};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `pickup`, which a unit runs as it takes a pickup it
 /// touches: it has no field of its own. It runs from no slot, at once, so it takes a script,
 /// params and the `on_resolve` list alone (crates.md, The taker acts).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(
     clippy::empty_structs_with_brackets,

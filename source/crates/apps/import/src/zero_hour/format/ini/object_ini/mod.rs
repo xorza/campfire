@@ -8,6 +8,7 @@ use crate::zero_hour::format::ini::ini_text::{IniLine, IniText};
 use crate::zero_hour::format::ini::object_ini::fight_data::FightData;
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
+use crate::zero_hour::format::ini::object_ini::ini_crate_template::IniCrateTemplate;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
@@ -25,6 +26,9 @@ pub(crate) mod ini_animation;
 pub(crate) mod ini_auto_heal;
 pub(crate) mod ini_build;
 pub(crate) mod ini_contain;
+pub(crate) mod ini_crate_collide;
+pub(crate) mod ini_crate_die;
+pub(crate) mod ini_crate_template;
 pub(crate) mod ini_death;
 pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
@@ -58,6 +62,9 @@ pub(crate) struct ObjectFiles {
     objects: Vec<IniObject>,
     /// Each object's id by its name, of its case, as `ThingFactory::findTemplate` finds it.
     by_name: BTreeMap<String, ObjectId>,
+    /// Each crate template, by its name, of its case, as `CrateSystem::findCrateTemplate` finds
+    /// it.
+    crates: BTreeMap<String, IniCrateTemplate>,
     /// The files read so far.
     files: u32,
 }
@@ -79,9 +86,26 @@ impl ObjectFiles {
     pub(crate) fn read(&mut self, bytes: &[u8]) -> Result<(), IniError> {
         let text = IniText::of(bytes);
         let mut reading = Reading::default();
+        let mut template: Option<(String, IniCrateTemplate)> = None;
         for line in text.lines().iter() {
             let word = line.word();
-            if word == "end" {
+            if let Some((_, open)) = template.as_mut() {
+                if word == "end" {
+                    let (name, done) = template.take().expect("a template is open");
+                    self.crates.insert(name, done);
+                } else {
+                    open.field(word, &line)?;
+                }
+            } else if word == "cratedata" && reading.stack.is_empty() {
+                let name = *line
+                    .tokens
+                    .get(1)
+                    .ok_or(IniError::NoName { line: line.number })?;
+                if self.crates.contains_key(name) {
+                    return Err(IniError::Redefined { line: line.number });
+                }
+                template = Some((name.to_owned(), IniCrateTemplate::default()));
+            } else if word == "end" {
                 if let Some(done) = reading.end(line.number)? {
                     debug_assert_eq!(done.id, self.next_id(), "an object opens with the next id");
                     self.by_name.insert(done.name.clone(), done.id);
@@ -94,7 +118,7 @@ impl ObjectFiles {
             }
         }
         self.files += 1;
-        if reading.stack.is_empty() {
+        if reading.stack.is_empty() && template.is_none() {
             Ok(())
         } else {
             Err(IniError::Unclosed)
@@ -157,6 +181,9 @@ impl ObjectFiles {
                 mass: 1.0,
                 lateral_friction: None,
                 lifetime_ms: None,
+                deletion_ms: None,
+                crate_collides: Vec::new(),
+                crate_dies: Vec::new(),
                 propaganda: None,
                 horde: None,
                 overcharge: None,
@@ -224,6 +251,12 @@ impl ObjectIni {
     /// for a name no object has, of which the game spawns nothing.
     pub(crate) fn named(&self, name: &str) -> Option<&IniObject> {
         self.files.named(name)
+    }
+
+    /// The crate template of the name `name`, of its case; none for a name no template has, of
+    /// which the game makes no crate.
+    pub(crate) fn crate_template(&self, name: &str) -> Option<&IniCrateTemplate> {
+        self.files.crates.get(name)
     }
 }
 

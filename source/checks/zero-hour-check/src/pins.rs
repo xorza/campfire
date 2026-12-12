@@ -5,9 +5,9 @@ use campfire_bots::OrderUnsent;
 use campfire_client_files::{ClientUnits, StateAnimation};
 use campfire_common::{DeclaredName, PackageFingerprint};
 use campfire_import::{
-    AnimationDropCause, ButtonDropCause, ContainDropCause, EffectDropCause, HealDropCause,
-    PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause, SupplyDropCause,
-    UpgradeDropCause, WeaponDropCause,
+    AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, EffectDropCause,
+    HealDropCause, PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause,
+    SupplyDropCause, UpgradeDropCause, WeaponDropCause,
 };
 use campfire_math::Num;
 use campfire_mode::MatchResult;
@@ -876,6 +876,18 @@ pub(crate) struct ContainedCounts {
     pub(crate) fire_points: usize,
     pub(crate) riders: usize,
     pub(crate) dropped: [usize; ContainDropCause::ALL.len()],
+}
+
+/// How many unit types are pickups and how many run death actions; and how many crates, crate
+/// templates or parts of one it drops for each cause, in the order of `CrateDropCause::ALL`
+/// (crates.md, A crate object is a pickup).
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[display("{pickups} pickups, {dying} dying, dropped {:?}", dropped)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CrateCounts {
+    pub(crate) pickups: usize,
+    pub(crate) dying: usize,
+    pub(crate) dropped: [usize; CrateDropCause::ALL.len()],
 }
 
 /// How many unit types regenerate as a base's building, while not struck, how many heal

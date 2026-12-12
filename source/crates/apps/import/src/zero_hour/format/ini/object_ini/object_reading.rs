@@ -10,6 +10,8 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{FightBlock, IniMissi
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
 use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
+use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
+use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
@@ -118,6 +120,12 @@ pub(super) enum ReadBlock {
     Physics,
     /// A `LifetimeUpdate`, whose lifetime a wreck reads.
     Lifetime,
+    /// A `DeletionUpdate`, whose lifetime a crate reads.
+    Deletion,
+    /// A crate collide module, the object's last.
+    CrateCollide,
+    /// A `CreateCrateDie`, the object's last.
+    CrateDie,
     /// A `PropagandaTowerBehavior`, whose aura heals.
     Propaganda,
     /// A `HordeUpdate`, whose objects fire faster together.
@@ -191,6 +199,15 @@ impl OpenObject {
             }
             ModuleClass::Physics => ReadBlock::Physics,
             ModuleClass::Lifetime => ReadBlock::Lifetime,
+            ModuleClass::DeletionUpdate => ReadBlock::Deletion,
+            ModuleClass::CrateCollide(class) => {
+                (self.object.crate_collides).push(IniCrateCollide::new(class));
+                ReadBlock::CrateCollide
+            }
+            ModuleClass::CreateCrateDie => {
+                self.object.crate_dies.push(IniCrateDie::default());
+                ReadBlock::CrateDie
+            }
             ModuleClass::PropagandaTower => {
                 self.object.propaganda = Some(IniPropaganda::default());
                 ReadBlock::Propaganda
@@ -329,6 +346,9 @@ impl Reading {
             | ReadBlock::Upgrade
             | ReadBlock::Physics
             | ReadBlock::Lifetime
+            | ReadBlock::Deletion
+            | ReadBlock::CrateCollide
+            | ReadBlock::CrateDie
             | ReadBlock::Propaganda
             | ReadBlock::Horde
             | ReadBlock::Overcharge
@@ -626,19 +646,43 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
-            ReadBlock::Physics | ReadBlock::Lifetime => {
-                let lifetime = matches!(self.stack.last(), Some(ReadBlock::Lifetime));
+            ReadBlock::Physics | ReadBlock::Lifetime | ReadBlock::Deletion => {
+                let block = self.stack.last();
+                let lifetime = matches!(block, Some(ReadBlock::Lifetime));
+                let deletion = matches!(block, Some(ReadBlock::Deletion));
+                let physics = !lifetime && !deletion;
                 let open = self.object.as_mut().expect("a module is an object's");
                 let object = &mut open.object;
                 match word {
-                    "mass" if !lifetime => object.mass = at.real()?,
-                    "lateralfriction" if !lifetime => object.lateral_friction = Some(at.real()?),
-                    "minlifetime" | "maxlifetime" if lifetime => {
-                        let ms = object.lifetime_ms.get_or_insert([0.0; 2]);
+                    "mass" if physics => object.mass = at.real()?,
+                    "lateralfriction" if physics => object.lateral_friction = Some(at.real()?),
+                    "minlifetime" | "maxlifetime" if !physics => {
+                        let ms = if lifetime {
+                            &mut object.lifetime_ms
+                        } else {
+                            &mut object.deletion_ms
+                        };
+                        let ms = ms.get_or_insert([0.0; 2]);
                         ms[usize::from(word == "maxlifetime")] = at.real()?;
                     }
                     _ if ObjectFiles::opens(word, tokens) => self.stack.push(ReadBlock::Other),
                     _ => {}
+                }
+            }
+            ReadBlock::CrateCollide => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.crate_collides.last_mut();
+                let module = module.expect("a crate collide block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::CrateDie => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.crate_dies.last_mut();
+                let module = module.expect("a crate die block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
                 }
             }
             ReadBlock::Death => {

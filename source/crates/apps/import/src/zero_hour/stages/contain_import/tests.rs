@@ -149,7 +149,7 @@ End
 Object Odd
   Behavior = TransportContain ModuleTag_06
     Slots = 2
-    AllowInsideKindOf = INFANTRY SALVAGER
+    AllowInsideKindOf = INFANTRY MINE
   End
 End
 Object Fortress

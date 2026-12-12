@@ -65,8 +65,11 @@ pub(crate) struct ZeroHourRules {
 impl ZeroHourRules {
     /// The rules of `install`; an error for a file that does not read as the game reads it.
     pub(crate) fn read(install: &Install) -> Result<Self, ZeroHourError> {
+        // `Crate.ini`'s templates and crate objects load after every object file, as
+        // `GameEngine::init` loads them.
+        let objects = install.read_inis("Object", ObjectFiles::default(), ObjectFiles::read)?;
         let objects = install
-            .read_inis("Object", ObjectFiles::default(), ObjectFiles::read)?
+            .read_inis("Crate", objects, ObjectFiles::read)?
             .finish();
         Ok(Self {
             variations: VariationImport::of(&objects),

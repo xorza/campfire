@@ -24,7 +24,9 @@ pub(crate) struct ObjectKinds(u64);
 /// package's); the faction structures, `KINDOFMASK_FS`, the base defense among them, which a human
 /// player's idle unit takes as a target among structures; and a hero, a harvester, a unit select
 /// all passes over and a command center, which the selection's keys take by, with the dozer
-/// (09-zero-hour.md, The import tags what the keys select).
+/// (09-zero-hour.md, The import tags what the keys select); and a salvager, a weapon salvager
+/// and an armor salvager, which a salvage crate's drop and its cases test (crates.md, A science
+/// a crate tests is a tag).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -70,6 +72,9 @@ pub(crate) enum ObjectKind {
     IgnoresSelectAll,
     #[name = "commandcenter"]
     CommandCenter,
+    Salvager,
+    WeaponSalvager,
+    ArmorSalvager,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and
@@ -123,6 +128,12 @@ impl ObjectKinds {
     /// Whether it holds any kind of `mask`, as `isAnyKindOf` tests it.
     pub(crate) const fn any_of(self, mask: Self) -> bool {
         self.0 & mask.0 != 0
+    }
+
+    /// It without `kind`.
+    pub(crate) const fn without(mut self, kind: ObjectKind) -> Self {
+        self.set_kind(kind, false);
+        self
     }
 
     /// The kinds it and `other` both hold.

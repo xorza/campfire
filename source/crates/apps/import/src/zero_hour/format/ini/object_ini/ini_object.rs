@@ -7,6 +7,8 @@ use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniContain};
+use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
+use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
@@ -57,6 +59,12 @@ pub(crate) struct IniObject {
     pub(super) lateral_friction: Option<f32>,
     /// Its `LifetimeUpdate`'s `MinLifetime` and `MaxLifetime`, in milliseconds.
     pub(super) lifetime_ms: Option<[f32; 2]>,
+    /// Its `DeletionUpdate`'s `MinLifetime` and `MaxLifetime`, in milliseconds, which destroy it
+    /// with no death.
+    pub(super) deletion_ms: Option<[f32; 2]>,
+    /// Its crate collide modules, and its `CreateCrateDie`s, each in the order it gives them.
+    pub(super) crate_collides: Vec<IniCrateCollide>,
+    pub(super) crate_dies: Vec<IniCrateDie>,
     /// Its `PropagandaTowerBehavior`, none when it has none.
     pub(super) propaganda: Option<IniPropaganda>,
     /// Its last `HordeUpdate`, none when it has none.
@@ -422,6 +430,22 @@ impl IniObject {
     /// an object of none.
     pub(crate) const fn lifetime_ms(&self) -> Option<[f32; 2]> {
         self.lifetime_ms
+    }
+
+    /// The least and the most of the time it stands before it is destroyed with no death, in
+    /// milliseconds, its `DeletionUpdate`'s; none for an object of none.
+    pub(crate) const fn deletion_ms(&self) -> Option<[f32; 2]> {
+        self.deletion_ms
+    }
+
+    /// Its crate collide modules, in the order it gives them.
+    pub(crate) fn crate_collides(&self) -> &[IniCrateCollide] {
+        &self.crate_collides
+    }
+
+    /// Its `CreateCrateDie`s, in the order it gives them.
+    pub(crate) fn crate_dies(&self) -> &[IniCrateDie] {
+        &self.crate_dies
     }
 
     /// Whether it is a wall, which a projectile of `WALLS` detonates on: a fence, of a

@@ -121,6 +121,17 @@ life = "life"
 
 [tags.command_center]
 
+# A salvager, a weapon salvager and an armor salvager, of `KindOf = SALVAGER`, `WEAPON_SALVAGER`
+# and `ARMOR_SALVAGER`, and a trainable unit, of `IsTrainable`, which a salvage crate's drop and
+# its cases test.
+[tags.salvager]
+
+[tags.weapon_salvager]
+
+[tags.armor_salvager]
+
+[tags.trainable]
+
 # The tag of a unit that gives its player a radar, which a `RadarUpgrade` gives and the minimap
 # shows by.
 [tags.radar]

@@ -9,11 +9,11 @@ use derive_more::Display;
 
 use crate::decal_ground::DecalGround;
 use crate::pins::{
-    BotBase, BotMatchEnd, CombatSteps, ContainedCounts, DefenseTicks, DrivenCounts, EffectCounts,
-    EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HealCounts,
-    HelicopterSteps, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersSteps, PanelCounts,
-    PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
-    ScienceSteps, SetsSteps, SoundCounts, SuppliedCounts, SupplySteps, TerrainDrawn,
+    BotBase, BotMatchEnd, CombatSteps, ContainedCounts, CrateCounts, DefenseTicks, DrivenCounts,
+    EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
+    HealCounts, HelicopterSteps, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersSteps,
+    PanelCounts, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
+    SaleSteps, ScienceSteps, SetsSteps, SoundCounts, SuppliedCounts, SupplySteps, TerrainDrawn,
     TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 
@@ -66,6 +66,10 @@ pub(crate) enum CheckFailure {
     /// from the pinned.
     #[display("it contained {_0}")]
     Contained(Box<Differs<ContainedCounts>>),
+    /// The import's pickups, types of death actions and dropped crates by cause differ from the
+    /// pinned.
+    #[display("it made crates {_0}")]
+    Crates(Box<Differs<CrateCounts>>),
     /// The import's regenerating, healing and rider-healing types and dropped heals by cause
     /// differ from the pinned.
     #[display("it healed {_0}")]

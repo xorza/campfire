@@ -12,6 +12,9 @@ use crate::zero_hour::format::ini::object_ini::ini_animation::{AnimationFlag, In
 use crate::zero_hour::format::ini::object_ini::ini_build::{
     IniDoors, IniParking, Prerequisite, ProductionExit,
 };
+use crate::zero_hour::format::ini::object_ini::ini_crate_collide::{CrateGift, IniCrateCollide};
+use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
+use crate::zero_hour::format::ini::object_ini::ini_crate_template::CrateChoice;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
@@ -22,6 +25,8 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
+use crate::zero_hour::format::ini::object_ini::module_class::CrateClass;
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind};
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetConditions};
 use crate::zero_hour::format::look_conditions::LookConditions;
@@ -1291,4 +1296,150 @@ End
     // `parseIntList` reads four, and refuses a list of three.
     let short = ObjectFiles::default().read(b"Object A\n ExperienceValue = 1 2 3\nEnd\n");
     assert_eq!(short, Err(IniError::NoValue { line: 2 }));
+}
+
+#[test]
+fn crate_templates_and_crate_modules_read_as_the_crate_system_reads_them() {
+    let mut ini = ObjectFiles::default();
+    ini.read(
+        b"Object Technical\n  KindOf = VEHICLE SALVAGER WEAPON_SALVAGER\n  \
+          Behavior = CreateCrateDie ModuleTag_01\n    CrateData = SalvageCrateData\n  End\n  \
+          Behavior = CreateCrateDie ModuleTag_02\n    CrateData = A\n    CrateData = B\n    \
+          DeathTypes = ALL -CRUSHED\n  End\nEnd\n",
+    )
+    .unwrap();
+    ini.read(
+        b"CrateData SalvageCrateData\n  CreationChance = 1.0\n  KilledByType = SALVAGER\n  \
+          KillerScience = SCIENCE_GLA\n  CrateObject = SalvageCrate 1.0\nEnd\n\
+          CrateData Tank\n  VeterancyLevel = ELITE\n  CrateObject = Money .75\n  \
+          CrateObject = Level .25\n  OwnedByMaker = Yes\nEnd\n\
+          Object SalvageCrate\n  KindOf = PARACHUTABLE SELECTABLE\n  \
+          Behavior = SalvageCrateCollide ModuleTag_02\n    ForbiddenKindOf = PROJECTILE\n    \
+          PickupScience = SCIENCE_GLA\n    WeaponChance = 100%\n    LevelChance = 25%\n    \
+          MinMoney = 25\n    MaxMoney = 75\n  End\n  \
+          Behavior = DeletionUpdate ModuleTag_03\n    MinLifetime = 30000\n    \
+          MaxLifetime = 35000\n  End\nEnd\n\
+          Object Money\n  Behavior = MoneyCrateCollide M\n    MoneyProvided = 1000\n    \
+          UpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:25\n    \
+          BuildingPickup = Yes\n  End\nEnd\n\
+          Object Level\n  Behavior = VeterancyCrateCollide M\n    EffectRange = 100\n    \
+          IsPilot = Yes\n  End\nEnd\n\
+          Object Bare\n  Behavior = SalvageCrateCollide M\n  End\nEnd\n\
+          Object Units\n  Behavior = UnitCrateCollide M\n    RequiredKindOf = INFANTRY\n    \
+          UnitCount = 2\n    UnitName = Crusader\n    HumanOnly = Yes\n  End\nEnd\n",
+    )
+    .unwrap();
+    let ini = ini.finish();
+    // The technical's two deaths, the second of a die filter the import does not read.
+    let technical = ini.named("Technical").unwrap();
+    let die = |templates: &[&str], filtered| IniCrateDie {
+        templates: templates.iter().map(|name| (*name).to_owned()).collect(),
+        filtered,
+    };
+    assert_eq!(
+        technical.crate_dies(),
+        [die(&["SalvageCrateData"], false), die(&["A", "B"], true)]
+    );
+    assert!(technical.crate_collides().is_empty());
+    assert_eq!(technical.deletion_ms(), None);
+    // The templates, a level of elite 2, a chance of 0 by default and of 1 given.
+    let kinds = |kinds: &[ObjectKind]| KindMask::of(ObjectKinds::of(kinds));
+    let choice = |name: &str, chance| CrateChoice {
+        name: name.to_owned(),
+        chance,
+    };
+    assert_eq!(
+        ini.crate_template("SalvageCrateData"),
+        Some(&IniCrateTemplate {
+            chance: 1.0,
+            level: None,
+            killed_by: kinds(&[ObjectKind::Salvager]),
+            killer_science: Some("SCIENCE_GLA".to_owned()),
+            crates: vec![choice("SalvageCrate", 1.0)],
+            owned_by_maker: false,
+        })
+    );
+    assert_eq!(
+        ini.crate_template("Tank"),
+        Some(&IniCrateTemplate {
+            chance: 0.0,
+            level: Some(2),
+            killed_by: KindMask::default(),
+            killer_science: None,
+            crates: vec![choice("Money", 0.75), choice("Level", 0.25)],
+            owned_by_maker: true,
+        })
+    );
+    assert_eq!(ini.crate_template("salvagecratedata"), None);
+    // Each crate's module: its percents over 100; a salvage of none, a weapon's chance of 1, a
+    // level's of 0.25, and 25 to 75 money.
+    let collide = |name: &str| ini.named(name).unwrap().crate_collides().to_vec();
+    let salvage = IniCrateCollide {
+        forbidden: kinds(&[ObjectKind::Projectile]),
+        science: Some("SCIENCE_GLA".to_owned()),
+        gift: CrateGift::Salvage {
+            weapon_chance: 1.0,
+            level_chance: 0.25,
+            money: [25, 75],
+        },
+        ..IniCrateCollide::new(CrateClass::Salvage)
+    };
+    assert_eq!(collide("SalvageCrate"), [salvage]);
+    let bare = IniCrateCollide::new(CrateClass::Salvage);
+    assert_eq!(
+        bare.gift,
+        CrateGift::Salvage {
+            weapon_chance: 1.0,
+            level_chance: 0.25,
+            money: [25, 75],
+        }
+    );
+    assert_eq!(collide("Bare"), [bare]);
+    assert_eq!(
+        ini.named("SalvageCrate").unwrap().deletion_ms(),
+        Some([30000.0, 35000.0])
+    );
+    let money = IniCrateCollide {
+        building_pickup: true,
+        gift: CrateGift::Money {
+            provided: 1000,
+            boosted: true,
+        },
+        ..IniCrateCollide::new(CrateClass::Money)
+    };
+    assert_eq!(collide("Money"), [money]);
+    let level = IniCrateCollide {
+        gift: CrateGift::Veterancy {
+            range: 100,
+            adds_owner: false,
+            pilot: true,
+        },
+        ..IniCrateCollide::new(CrateClass::Veterancy)
+    };
+    assert_eq!(collide("Level"), [level]);
+    let units = IniCrateCollide {
+        required: kinds(&[ObjectKind::Infantry]),
+        human_only: true,
+        gift: CrateGift::Unit {
+            count: 2,
+            name: Some("Crusader".to_owned()),
+        },
+        ..IniCrateCollide::new(CrateClass::Unit)
+    };
+    assert_eq!(collide("Units"), [units]);
+    // A second template of a name is refused, as is a field no template has and a block the
+    // file ends inside.
+    let mut twice = ObjectFiles::default();
+    twice.read(b"CrateData A\nEnd\n").unwrap();
+    assert_eq!(
+        twice.read(b"CrateData A\nEnd\n"),
+        Err(IniError::Redefined { line: 1 })
+    );
+    let read = |text: &str| ObjectFiles::default().read(text.as_bytes());
+    assert_eq!(
+        read("CrateData A\n  Chance = 1\nEnd\n"),
+        Err(IniError::NotListed { line: 2 })
+    );
+    assert_eq!(read("CrateData A\n"), Err(IniError::Unclosed));
+    assert_eq!(read("CrateData\nEnd\n"), Err(IniError::NoName { line: 1 }));
 }

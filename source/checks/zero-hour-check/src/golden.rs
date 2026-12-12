@@ -9,16 +9,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::CheckError;
 use crate::pins::{
-    BotBase, BotMatchEnd, CombatTicks, ContainedCounts, DefenseTicks, DrivenCounts, EffectCounts,
-    EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts, HelicopterTicks, JetTicks,
-    LookCounts, MapCounts, MissileTicks, OrdersTicks, PanelCounts, PowerSteps, ProducedCounts,
-    RangerLook, RepairTicks, RoadCounts, ScienceSteps, SkirmishTicks, SoundCounts, SuppliedCounts,
-    SupplyTicks, TerrainCounts, TransportTicks, UpgradedCounts,
+    BotBase, BotMatchEnd, CombatTicks, ContainedCounts, CrateCounts, DefenseTicks, DrivenCounts,
+    EffectCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts,
+    HelicopterTicks, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersTicks, PanelCounts,
+    PowerSteps, ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps, SkirmishTicks,
+    SoundCounts, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks, UpgradedCounts,
 };
 
 /// What the check measured of the known version and this importer, each a value no closed form
 /// gives: the fingerprints, a run on Linux and a run on macOS alike; Tournament Desert's counts and
-/// roads; the import's looks, trains, builds, researches, upgrades, supply, containers, weapons and
+/// roads; the import's looks, trains, builds, researches, upgrades, supply, containers, crates, weapons and
 /// movers; the plays' ticks, the supply play's deliveries, the helicopter play's climb, load and
 /// fall, the jet play's sortie, the science play's Paladin, the combat play's hits and returns, the
 /// orders play's walks, shots and guard, the transport play's boardings, shot, fall and flight, the
@@ -41,6 +41,7 @@ pub(crate) struct Golden {
     pub(crate) upgraded: UpgradedCounts,
     pub(crate) supplied: SuppliedCounts,
     pub(crate) contained: ContainedCounts,
+    pub(crate) crates: CrateCounts,
     pub(crate) heals: HealCounts,
     pub(crate) effects: EffectCounts,
     pub(crate) panel: PanelCounts,
@@ -83,6 +84,7 @@ pub(crate) struct Measured {
     pub(crate) upgraded: Option<UpgradedCounts>,
     pub(crate) supplied: Option<SuppliedCounts>,
     pub(crate) contained: Option<ContainedCounts>,
+    pub(crate) crates: Option<CrateCounts>,
     pub(crate) heals: Option<HealCounts>,
     pub(crate) effects: Option<EffectCounts>,
     pub(crate) panel: Option<PanelCounts>,
@@ -163,6 +165,7 @@ impl Measured {
             upgraded: self.upgraded?,
             supplied: self.supplied?,
             contained: self.contained?,
+            crates: self.crates?,
             heals: self.heals?,
             effects: self.effects?,
             panel: self.panel?,

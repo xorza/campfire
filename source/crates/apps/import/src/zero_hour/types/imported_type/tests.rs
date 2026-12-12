@@ -4,6 +4,7 @@ use campfire_values::{FilterData, TagFilterData};
 
 use super::*;
 use crate::zero_hour::samples::declared;
+use crate::zero_hour::types::model_bones::ModelBones;
 
 /// The type of the unit `unit`.
 fn unit(unit: ImportedUnit) -> ImportedType {
@@ -12,12 +13,6 @@ fn unit(unit: ImportedUnit) -> ImportedType {
 use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
-
-/// A type of no weapon.
-const NO_WEAPONS: TypeWeapons<'static> = TypeWeapons {
-    all: &[],
-    by_slot: &[],
-};
 
 /// The objects of each kind the import's rule of bodies tells apart.
 const BODIES: &str = "Object Tank
@@ -398,7 +393,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     let wide_reach = wide.unwrap().shape.circle_radius().unwrap();
     assert_eq!(rig.reach(Num::ZERO), Some([wide_reach; 2]));
     let mut writer = SectionWriter::default();
-    rig.write(&mut writer, None, NO_WEAPONS);
+    rig.write(&mut writer, &TypeAdditions::default());
     let written = Toml::write(&writer.into_table());
     assert!(
         written.contains("[[variations]]") && !written.contains("[collision]"),
@@ -431,6 +426,13 @@ Object Center
 End
 Object Worker
   KindOf = INFANTRY DOZER HARVESTER
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
+Object Technical
+  KindOf = VEHICLE SALVAGER WEAPON_SALVAGER
+  IsTrainable = Yes
   Body = ActiveBody ModuleTag_01
     MaxHealth = 100
   End
@@ -604,9 +606,13 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     assert_eq!(of("Soldier"), unit(soldier));
     assert_eq!(of("Veteran"), of("Soldier"));
     // A worker, a hero and a pilot select all passes over take the tags the selection's keys
-    // take by, beside their infantry's.
+    // take by, beside their infantry's; a trainable salvager the tags a salvage crate tests.
     for (name, tags) in [
         ("Worker", vec!["infantry", "dozer", "harvester"]),
+        (
+            "Technical",
+            vec!["vehicle", "salvager", "weapon_salvager", "trainable"],
+        ),
         ("Colonel", vec!["infantry", "hero"]),
         ("Pilot", vec!["infantry", "ignores_select_all"]),
     ] {
@@ -664,6 +670,24 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             "{name}"
         );
     }
+    // A type's death actions join its `combat`, beside its armor, or alone of a type of none.
+    let deaths = TypeAdditions {
+        deaths: vec![declared("crate_a"), declared("crate_b")],
+        ..TypeAdditions::default()
+    };
+    let combat = |name: &str| {
+        let mut writer = SectionWriter::default();
+        of(name).write(&mut writer, &deaths);
+        let written = Toml::write(&writer.into_table());
+        let combat = written.split("[combat]\n").nth(1).unwrap_or_default();
+        combat.split("\n\n").next().unwrap().trim_end().to_owned()
+    };
+    let named = "deaths = [\"crate_a\", \"crate_b\"]";
+    assert_eq!(
+        combat("Soldier"),
+        format!("armor = \"humanarmor\"\n{named}")
+    );
+    assert_eq!(combat("Ghost"), named);
     // The gunner's turret turns 60° a second, and carries its `SECONDARY` slot; a turret of no
     // weapon, or of no turn, is none.
     let turret = TurretPatch {
@@ -696,7 +720,11 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         ..ModelBones::default()
     };
     let mut writer = SectionWriter::default();
-    of("Launcher").write(&mut writer, Some(&bones), NO_WEAPONS);
+    let added = TypeAdditions {
+        bones: Some(bones),
+        ..TypeAdditions::default()
+    };
+    of("Launcher").write(&mut writer, &added);
     let written = Toml::write(&writer.into_table());
     let turret = "[turret]\npivot = [\"1\", \"2\", \"3\"]\nturn_rate = \"60\"\n\n\
                   [turret.pitch]\nfire_deg = \"70\"\nleast_deg = \"0\"\npivot = [\"0\", \"4\", \"0\"]\n\
@@ -713,11 +741,12 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             by_slot.iter().map(|slot| names(slot)).collect::<Vec<_>>(),
         );
         let mut writer = SectionWriter::default();
-        let weapons = TypeWeapons {
-            all: &all,
-            by_slot: &by_slot,
+        let added = TypeAdditions {
+            weapons: all,
+            weapon_slots: by_slot,
+            ..TypeAdditions::default()
         };
-        of("Gunner").write(&mut writer, None, weapons);
+        of("Gunner").write(&mut writer, &added);
         Toml::write(&writer.into_table())
             .lines()
             .find(|line| line.starts_with("places"))

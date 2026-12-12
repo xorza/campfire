@@ -7,6 +7,7 @@ use crate::zero_hour::loss::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::contain_drop_cause::ContainDropCause;
+use crate::zero_hour::loss::crate_drop_cause::CrateDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_roads::DroppedRoads;
 use crate::zero_hour::loss::dropped_states::DroppedStates;
@@ -102,6 +103,9 @@ pub enum ImportLoss {
     /// An object's heal module, by the object's name, the import does not convert (09-zero-hour.md,
     /// The import converts every heal of a unit).
     Heal(Dropped<HealDropCause>),
+    /// An object's crate, or a part of one, or a crate template its death names, by the object's
+    /// name, the import does not convert (crates.md, A crate object is a pickup).
+    Crate(Dropped<CrateDropCause>),
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -203,6 +207,7 @@ impl Display for ImportLoss {
                 )
             }
             Self::Heal(heal) => write!(f, "an object's heal is not imported: {heal}"),
+            Self::Crate(dropped) => write!(f, "a crate is not imported whole: {dropped}"),
         }
     }
 }
@@ -232,6 +237,7 @@ dropped_losses!(
     Sound(SoundDropCause),
     Contain(ContainDropCause),
     Heal(HealDropCause),
+    Crate(CrateDropCause),
 );
 
 impl From<SkippedModel> for ImportLoss {

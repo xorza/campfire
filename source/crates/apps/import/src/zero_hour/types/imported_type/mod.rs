@@ -31,7 +31,7 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
-use crate::zero_hour::types::model_bones::ModelBones;
+use crate::zero_hour::types::additions::TypeAdditions;
 use crate::zero_hour::types::mover_import::ImportedMover;
 use crate::zero_hour::types::set_choice::SetChoice;
 
@@ -131,14 +131,6 @@ pub(crate) struct ImportedUnit {
 struct ImportedTurret {
     patch: TurretPatch,
     slots: [bool; 3],
-}
-
-/// A type's weapons, as its slots of the kind `weapon` hold them, `all`, and as each of its weapon
-/// sets' slots does, `PRIMARY` first, `by_slot`.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct TypeWeapons<'a> {
-    pub(crate) all: &'a [DeclaredName],
-    pub(crate) by_slot: &'a [Vec<DeclaredName>],
 }
 
 /// The widest a driving type's circle is, 25 m: the original's largest pathfinding footprint, 2
@@ -518,7 +510,10 @@ impl ImportedType {
             .into_iter()
             .map(|(kind, tag)| (kinds.holds(kind), tag));
         let victory = (object.counts_for_victory(), &names.counts_for_victory);
-        let others = [(object.is_wall(), &names.wall)];
+        let others = [
+            (object.is_wall(), &names.wall),
+            (object.experience().trainable, &names.trainable),
+        ];
         let tags: Vec<DeclaredName> = [victory]
             .into_iter()
             .chain(of_kinds)
@@ -570,19 +565,23 @@ impl ImportedType {
     /// (`AIUpdateInterface::getWhichTurretForWeaponSlot`); none when they are every one, as a
     /// turret carries every slot of its kind by default (04-capabilities/combat.md, A unit type may
     /// have a turret). A weapon of a slot it names and of one it does not is carried.
-    fn places(slots: [bool; 3], weapons: TypeWeapons<'_>) -> Option<Vec<u8>> {
+    fn places(
+        slots: [bool; 3],
+        all: &[DeclaredName],
+        by_slot: &[Vec<DeclaredName>],
+    ) -> Option<Vec<u8>> {
         let carried = |weapon: &DeclaredName| {
-            let named = weapons.by_slot.iter().zip(slots);
+            let named = by_slot.iter().zip(slots);
             named
                 .into_iter()
                 .any(|(of_slot, named)| named && of_slot.contains(weapon))
         };
         let places: Vec<u8> = (0_u8..)
-            .zip(weapons.all)
+            .zip(all)
             .filter(|(_, weapon)| carried(weapon))
             .map(|(place, _)| place)
             .collect();
-        (places.len() < weapons.all.len()).then_some(places)
+        (places.len() < all.len()).then_some(places)
     }
 
     /// Its parts, of a unit's type; none for a leader's or a projectile's.
@@ -604,14 +603,10 @@ impl ImportedType {
     }
 
     /// Writes each section it gives into `writer`, a unit type's table: whole, or the patch of
-    /// what the install gives, its turret turning and pitching about the pivots of `bones`, the
-    /// bones its model gives.
-    pub(crate) fn write(
-        &self,
-        writer: &mut SectionWriter,
-        bones: Option<&ModelBones>,
-        weapons: TypeWeapons<'_>,
-    ) {
+    /// what the install gives, with what the stages gave it, `added`: its turret turning and
+    /// pitching about the pivots of the bones its model gives and carrying its weapons, and its
+    /// death actions in its `combat`.
+    pub(crate) fn write(&self, writer: &mut SectionWriter, added: &TypeAdditions) {
         let unit = match self {
             Self::Unit(unit) => unit,
             Self::Leader(leader) => {
@@ -640,10 +635,15 @@ impl ImportedType {
         if let Some(variations) = &unit.variations {
             writer.section(variations);
         }
-        if let Some(combat) = &unit.combat {
+        let mut combat = unit.combat.clone();
+        if !added.deaths.is_empty() {
+            combat.get_or_insert_default().deaths = Some(added.deaths.clone());
+        }
+        if let Some(combat) = &combat {
             writer.patch::<CombatData>(combat);
         }
         if let Some(ImportedTurret { patch, slots }) = &unit.turret {
+            let bones = added.bones.as_ref();
             let pivot = bones.and_then(|bones| bones.pivot);
             let pitch_pivot = bones.and_then(|bones| bones.pitch_pivot);
             let turret = TurretPatch {
@@ -651,7 +651,7 @@ impl ImportedType {
                 pitch: patch
                     .pitch
                     .map(|pitch| pitch.about(pitch_pivot.unwrap_or_default())),
-                places: Self::places(*slots, weapons),
+                places: Self::places(*slots, &added.weapons, &added.weapon_slots),
                 ..patch.clone()
             };
             writer.patch::<TurretData>(&turret);

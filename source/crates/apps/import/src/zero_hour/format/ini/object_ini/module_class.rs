@@ -23,6 +23,10 @@ pub(crate) enum ModuleClass {
     VeterancyGainCreate,
     Contain(ContainClass),
     Death(DeathClass),
+    /// A crate collide module, whose class says what the crate gives its taker.
+    CrateCollide(CrateClass),
+    CreateCrateDie,
+    DeletionUpdate,
     DumbProjectile,
     /// A `MissileAIUpdate`, which is no AI module of an object that fights.
     Missile,
@@ -72,6 +76,16 @@ pub(crate) enum DeathClass {
     JetSlowDeath,
     HelicopterSlowDeath,
     FxListDie,
+}
+
+/// A crate collide module's class, of those the import reads: a salvage crate's, a money
+/// crate's, a level crate's and a free unit crate's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CrateClass {
+    Salvage,
+    Money,
+    Veterancy,
+    Unit,
 }
 
 /// A production exit module's class, of those that name their points.
@@ -183,6 +197,18 @@ impl ModuleClass {
             Self::ProductionExit(ExitClass::SupplyCenter),
         ),
         ("parkingplacebehavior", Self::ParkingPlace),
+        (
+            "salvagecratecollide",
+            Self::CrateCollide(CrateClass::Salvage),
+        ),
+        ("moneycratecollide", Self::CrateCollide(CrateClass::Money)),
+        (
+            "veterancycratecollide",
+            Self::CrateCollide(CrateClass::Veterancy),
+        ),
+        ("unitcratecollide", Self::CrateCollide(CrateClass::Unit)),
+        ("createcratedie", Self::CreateCrateDie),
+        ("deletionupdate", Self::DeletionUpdate),
     ];
 
     /// The class `token` names, of either case: the one of its name, else an AI module of no

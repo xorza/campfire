@@ -96,6 +96,7 @@ use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::samples::{declared, every_rate};
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
+use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
@@ -1173,6 +1174,7 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         stores: &mut stores,
     };
     let production = ProductionImport::of(cx).unwrap();
+    let crates = CrateImport::plan(&rules, &mut names, &mut stores.losses).unwrap();
     let mut names = names.into_projectiles();
     let combat = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
     let sources = UpgradeSources {
@@ -1182,7 +1184,10 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
     };
     UpgradeImport::convert(sources, &names, &mut stores).unwrap();
     HealImport::convert(&rules, &names, &mut stores).unwrap();
-    VeterancyImport::of(&rules, &names, &mut stores).unwrap();
+    let veterancy = VeterancyImport::of(&rules, &names, &mut stores).unwrap();
+    crates
+        .convert(&rules, &names, &veterancy, &mut stores)
+        .unwrap();
     ContainImport::of(&rules, &names, &mut stores).unwrap();
     let types = names.close();
     let modifiers = types

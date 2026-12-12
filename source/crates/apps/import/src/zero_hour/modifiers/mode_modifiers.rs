@@ -53,6 +53,8 @@ pub enum ModifierSource {
     Horde,
     #[display("a switch")]
     Switch,
+    #[display("a crate")]
+    Crate,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

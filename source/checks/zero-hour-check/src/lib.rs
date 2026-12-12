@@ -148,6 +148,7 @@ fn check(out: &Path, selection: &PlaySelection) -> Result<Vec<CheckFailure>, Che
     check.upgrades();
     check.supply();
     check.contains();
+    check.crates();
     check.heals();
     check.effects()?;
     check.panel()?;

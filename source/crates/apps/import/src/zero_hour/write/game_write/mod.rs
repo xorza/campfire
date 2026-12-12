@@ -48,6 +48,7 @@ use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
+use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
 use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::horde_import::HordeImport;
@@ -166,6 +167,7 @@ impl<'r> GameWrite<'r> {
             stores: &mut stores,
         };
         let production = ProductionImport::of(cx)?;
+        let crates = CrateImport::plan(game, &mut names, &mut stores.losses)?;
         let panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
         self.write_keys(&panel)?;
         let mut names = names.into_projectiles();
@@ -181,10 +183,12 @@ impl<'r> GameWrite<'r> {
         let heals = HealImport::convert(game, &names, &mut stores)?;
         let energy = EnergyImport::of(game, &names, &mut stores)?;
         let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
+        let crates = crates.convert(game, &names, &veterancy, &mut stores)?;
         let sources = ScienceSources {
             rules: game,
             production: &production,
             veterancy: &veterancy,
+            crates: &crates,
         };
         let sciences = ScienceImport::of(sources, &mut stores)?;
         let contains = ContainImport::of(game, &names, &mut stores)?;
@@ -239,6 +243,7 @@ impl<'r> GameWrite<'r> {
             heals: &heals,
             modifiers: &stores.modifiers,
             energy: &energy,
+            crates: &crates,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
         self.write_mode(mode, &units, &production.texts)?;

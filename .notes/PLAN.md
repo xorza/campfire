@@ -15,8 +15,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R4. Crates and salvage**, as [its proposal](../docs/design/crates.md) ends it, in two batches:
-  - [ ] **Batch 3: the import of crates.** The install reads `Crate.ini`, its templates and its objects; the import's crate types and pickups, the death actions of `CreateCrateDie`, the salvager, trainable and science tags, the level modifiers' set tags and the crate level modifiers, with the dropped templates and crates counted.
+- [ ] **R4. Crates and salvage**, as [its proposal](../docs/design/crates.md) ends it, in one batch:
   - [ ] **Batch 4: the end.** The Zero Hour check plays a salvage; the slice's decisions fold.
 - [ ] **R5. Stealth and detection**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R6. Line of sight and reveals**, as [the roadmap](ROADMAP.md) ends it.

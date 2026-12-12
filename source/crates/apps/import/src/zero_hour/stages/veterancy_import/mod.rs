@@ -14,6 +14,7 @@ use crate::zero_hour::format::error::FloatError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::VeterancyBonus;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::modifiers::imported_modifier::{ImportedModifier, ImportedStat};
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
@@ -115,8 +116,19 @@ impl VeterancyImport {
         let modifiers: Vec<DeclaredName> = LEVEL_MODIFIERS
             .map(|name| DeclaredName::new(name).expect("a modifier's name"))
             .to_vec();
-        for (name, bonus) in modifiers.iter().zip(&game_data.veterancy) {
-            let modifier = Self::level(*bonus, names).map_err(|_| ZeroHourError::VeterancyBonus)?;
+        // A level holds its set condition's tag, as `Object::onVeterancyLevelChanged` sets one
+        // and clears the others (crates.md, A level holds its set tag).
+        let conditions = [
+            SetCondition::Veteran,
+            SetCondition::Elite,
+            SetCondition::Hero,
+        ];
+        for ((name, bonus), condition) in modifiers.iter().zip(&game_data.veterancy).zip(conditions)
+        {
+            let mut modifier =
+                Self::level(*bonus, names).map_err(|_| ZeroHourError::VeterancyBonus)?;
+            let tag = names.set_condition(SetKind::Weapon, condition);
+            modifier.tags.push(tag.clone());
             given.insert(ModifierSource::Level, name.clone(), modifier)?;
         }
         let data = TrackData {

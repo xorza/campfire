@@ -31,6 +31,7 @@ pub use crate::zero_hour::loss::animation_drop_cause::AnimationDropCause;
 pub use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 pub use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 pub use crate::zero_hour::loss::contain_drop_cause::ContainDropCause;
+pub use crate::zero_hour::loss::crate_drop_cause::CrateDropCause;
 pub use crate::zero_hour::loss::dropped::Dropped;
 pub use crate::zero_hour::loss::dropped_roads::DroppedRoads;
 pub use crate::zero_hour::loss::dropped_states::DroppedStates;

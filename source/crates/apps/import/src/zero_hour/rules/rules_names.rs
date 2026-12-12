@@ -74,6 +74,13 @@ pub(crate) struct RulesNames {
     pub(crate) hero: DeclaredName,
     pub(crate) ignores_select_all: DeclaredName,
     pub(crate) command_center: DeclaredName,
+    /// The tags of a salvager, a weapon salvager and an armor salvager, of `KindOf = SALVAGER`,
+    /// `WEAPON_SALVAGER` and `ARMOR_SALVAGER`, and of a trainable type, of `IsTrainable`, which a
+    /// salvage crate's drop and its cases test (crates.md, A science a crate tests is a tag).
+    pub(crate) salvager: DeclaredName,
+    pub(crate) weapon_salvager: DeclaredName,
+    pub(crate) armor_salvager: DeclaredName,
+    pub(crate) trainable: DeclaredName,
     /// The tag of a unit that gives its player a radar, which the minimap shows by
     /// (02-engine-core.md, A minimap by a radar tag).
     pub(crate) radar: DeclaredName,
@@ -147,7 +154,7 @@ pub(crate) struct RulesNames {
 impl RulesNames {
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 13] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 16] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -162,6 +169,9 @@ impl RulesNames {
             (ObjectKind::Hero, &self.hero),
             (ObjectKind::IgnoresSelectAll, &self.ignores_select_all),
             (ObjectKind::CommandCenter, &self.command_center),
+            (ObjectKind::Salvager, &self.salvager),
+            (ObjectKind::WeaponSalvager, &self.weapon_salvager),
+            (ObjectKind::ArmorSalvager, &self.armor_salvager),
         ]
     }
 }
@@ -245,6 +255,10 @@ impl Default for RulesNames {
             hero: name("hero"),
             ignores_select_all: name("ignores_select_all"),
             command_center: name("command_center"),
+            salvager: name("salvager"),
+            weapon_salvager: name("weapon_salvager"),
+            armor_salvager: name("armor_salvager"),
+            trainable: name("trainable"),
             infantry: name("infantry"),
             vehicle: name("vehicle"),
             aircraft: name("aircraft"),

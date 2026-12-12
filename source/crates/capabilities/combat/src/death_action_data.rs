@@ -8,12 +8,12 @@ use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
 use campfire_values::{Number, Ranked};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `death`, which its unit's type runs as the unit dies: it has
 /// no field of its own. It sits in no slot, so it takes a script, params and the `on_resolve`
 /// list alone (crates.md, A death action tests its unit and its killer).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(
     clippy::empty_structs_with_brackets,

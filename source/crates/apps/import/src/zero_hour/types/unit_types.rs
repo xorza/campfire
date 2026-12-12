@@ -14,7 +14,7 @@ use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash};
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
-use crate::zero_hour::types::imported_type::{ImportedType, TypeWeapons};
+use crate::zero_hour::types::imported_type::ImportedType;
 use crate::zero_hour::types::mover_import::MoverImport;
 use crate::zero_hour::types::second_life_import::SecondLifeImport;
 
@@ -85,11 +85,7 @@ impl ImportedTypes {
             .map(|(name, imported)| {
                 let added = additions.get(name).unwrap_or(&none);
                 let mut writer = SectionWriter::default();
-                let weapons = TypeWeapons {
-                    all: &added.weapons,
-                    by_slot: &added.weapon_slots,
-                };
-                imported.write(&mut writer, added.bones.as_ref(), weapons);
+                imported.write(&mut writer, added);
                 let hurt = imported
                     .mover()
                     .and_then(|mover| modifiers.movers.hurt(mover));
@@ -146,6 +142,7 @@ impl ImportedTypes {
             dock: _,
             fire_points: _,
             carried: _,
+            deaths: _,
             production,
             sell,
             repair,
@@ -161,6 +158,7 @@ impl ImportedTypes {
             area,
             enter,
             rides,
+            pickup,
         } = added;
         if let Some(production) = production {
             writer.section(production);
@@ -209,6 +207,9 @@ impl ImportedTypes {
             writer.section(&UsesData {
                 kind: names.use_slot.clone(),
             });
+        }
+        if let Some(pickup) = pickup {
+            writer.section(pickup);
         }
     }
 }

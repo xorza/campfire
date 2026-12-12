@@ -1,7 +1,9 @@
 use campfire_codec::Toml;
 
 use super::*;
+use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
+use crate::zero_hour::types::import_names::ImportNames;
 
 fn thresholds(levels: [i64; 3]) -> Thresholds {
     Thresholds::new(levels.map(Num::int)).unwrap()
@@ -108,4 +110,32 @@ fn a_veterancy_gain_starts_its_unit_a_level_past_the_game_s_by_its_science_s_per
             },
         ]
     );
+}
+
+#[test]
+fn each_level_s_modifier_holds_its_set_tag_alone() {
+    // A trainable tank makes the track; of no bonus, each level's modifier holds its tag alone,
+    // as `Object::onVeterancyLevelChanged` sets one set condition and clears the others.
+    let tank = "Object Tank\n  ExperienceRequired = 0 200 300 600\n  IsTrainable = Yes\n  \
+                Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n  End\nEnd\n";
+    let rules = ZeroHourRules::of_objects(ObjectIni::of(&[tank]));
+    let mut names = ImportNames::default();
+    names
+        .unit_type(rules.objects.named("Tank").unwrap(), &rules)
+        .unwrap();
+    let names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let import = VeterancyImport::of(&rules, &names, &mut stores).unwrap();
+    let (track, data) = import.track.unwrap();
+    assert_eq!(track.as_str(), "veterancy");
+    let modifiers: Vec<&str> = data.modifiers.iter().map(DeclaredName::as_str).collect();
+    assert_eq!(modifiers, ["veteran", "elite", "heroic"]);
+    for (level, tag) in [
+        ("veteran", "set_veteran"),
+        ("elite", "set_elite"),
+        ("heroic", "set_hero"),
+    ] {
+        let tagged = ImportedModifier::tagged(&DeclaredName::new(tag).unwrap());
+        assert_eq!(stores.modifiers.of(level), &tagged, "{level}");
+    }
 }

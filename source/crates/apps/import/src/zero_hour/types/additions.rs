@@ -5,7 +5,7 @@ use std::collections::btree_map::{Iter, IterMut};
 use campfire_airfields::AirfieldData;
 use campfire_combat::BarrelsData;
 use campfire_common::DeclaredName;
-use campfire_interaction::{EnterData, RidesData};
+use campfire_interaction::{EnterData, PickupData, RidesData};
 use campfire_production::{
     DockData, DropOffData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
 };
@@ -80,6 +80,11 @@ pub(crate) struct TypeAdditions {
     /// The looks of the portable structures its upgrades make inside it, whose barrels wait for
     /// the weapon slots their weapons take.
     pub(crate) carried: Vec<CarriedLook>,
+    /// The actions of the kind `death` its unit runs as it dies, its `combat.deaths`, and the
+    /// `pickup` of a crate (crates.md, A crate template is a death action; crates.md, A crate
+    /// object is a pickup).
+    pub(crate) deaths: Vec<DeclaredName>,
+    pub(crate) pickup: Option<PickupData>,
 }
 
 impl TypeAdditions {
