@@ -190,9 +190,10 @@ impl<'a> ConvertedWeapon<'a> {
         let bonus = Self::damage_bonus(weapon.upgrade.damage())?;
         // Each shot of a clip of one empties it, so no shot waits for its delay, and its period is
         // its reload (09-zero-hour.md, A clip of one shot is a clip); a weapon fired as its holder
-        // dies, or one that spends it, fires once, so its period is a frame, the least.
+        // dies or a mine of it goes off, or one that spends it, fires once, so its period is a
+        // frame, the least.
         let period = match weapon.delay {
-            _ if key.fires_at_death() || suicide.is_some() => 1,
+            _ if key.fires_once() || suicide.is_some() => 1,
             _ if weapon.clip_size == 1 => weapon.clip_reload_ms,
             ShotDelay::Fixed(delay) => delay,
             ShotDelay::Random => return Err(WeaponDropCause::RandomDelay),
@@ -719,14 +720,7 @@ impl<'a> ConvertedWeapon<'a> {
     /// source, so it spares only allied projectiles of its type, which take no damage
     /// (09-zero-hour.md, `NOT_SIMILAR` of a projectile's blast converts to nothing).
     pub(super) fn affects(affects: RadiusAffects, names: &RulesNames) -> Option<FilterData> {
-        let relations = match (affects.allies, affects.enemies, affects.neutrals) {
-            (true, true, true) => RelationSet::All,
-            (false, true, true) => RelationSet::Enemies,
-            (false, true, false) => RelationSet::Hostiles,
-            (false, false, true) => RelationSet::Neutrals,
-            (true, false, false) => RelationSet::Allies,
-            _ => return None,
-        };
+        let relations = Self::relations(affects.allies, affects.enemies, affects.neutrals)?;
         let grounded = affects.not_airborne.then(|| FilterTag {
             name: names.air_target.clone(),
             negated: true,
@@ -735,5 +729,22 @@ impl<'a> ConvertedWeapon<'a> {
             relations,
             tags: grounded.into_iter().collect(),
         })
+    }
+
+    /// The set of the engine's of `allies`, `enemies` and `neutrals`, each player a team of its
+    /// own: all three, enemies and neutrals, or one alone; none for another.
+    pub(super) const fn relations(
+        allies: bool,
+        enemies: bool,
+        neutrals: bool,
+    ) -> Option<RelationSet> {
+        match (allies, enemies, neutrals) {
+            (true, true, true) => Some(RelationSet::All),
+            (false, true, true) => Some(RelationSet::Enemies),
+            (false, true, false) => Some(RelationSet::Hostiles),
+            (false, false, true) => Some(RelationSet::Neutrals),
+            (true, false, false) => Some(RelationSet::Allies),
+            _ => None,
+        }
     }
 }

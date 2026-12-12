@@ -553,8 +553,8 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
             .tags,
     ));
     // The crusader's cannon fires its shell, of 60 armor-piercing damage within 5 m of where it
-    // ends, to all but its own unit, which scatters 10 m at infantry, within 15° of level, and kills
-    // by `EXPLODED`.
+    // ends, to all but its own unit, which scatters 10 m at infantry, within 15° of level, and
+    // kills by `EXPLODED`.
     let cannon = AttackData {
         rate: WeaponValue::Own(one(2000)),
         rate_bonus: Some(every_rate()),
@@ -857,6 +857,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         deaths: Vec::new(),
         pulses: Vec::new(),
         defenses: Vec::new(),
+        mine: None,
         responses: Vec::new(),
         assists: None,
     };

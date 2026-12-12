@@ -386,6 +386,7 @@ impl ImportedType {
             deaths: None,
             pulses: None,
             defenses: None,
+            mine: None,
             responses: None,
             assists: None,
         });
@@ -763,6 +764,9 @@ impl ImportedType {
         }
         if !added.defenses.is_empty() {
             combat.get_or_insert_default().defenses = Some(added.defenses.clone());
+        }
+        if let Some(mine) = &added.mine {
+            combat.get_or_insert_default().mine = Some(mine.clone());
         }
         if !added.responses.is_empty() {
             combat.get_or_insert_default().responses = Some(added.responses.clone());

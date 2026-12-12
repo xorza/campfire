@@ -3,6 +3,7 @@ mod defenses;
 mod flaws;
 mod intervals;
 mod items;
+mod mines;
 mod moba;
 mod mode_package;
 mod module_rules;

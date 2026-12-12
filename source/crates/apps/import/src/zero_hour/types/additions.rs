@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::{Iter, IterMut};
 
 use campfire_airfields::AirfieldData;
-use campfire_combat::{AssistsData, BarrelsData, DefenseData, PulseData, ResponseData};
+use campfire_combat::{AssistsData, BarrelsData, DefenseData, MineData, PulseData, ResponseData};
 use campfire_common::DeclaredName;
 use campfire_interaction::{EnterData, PickupData, RidesData, UseData};
 use campfire_math::Distance;
@@ -93,6 +93,9 @@ pub(crate) struct TypeAdditions {
     /// The attacks its unit fires at what its scans track, its `combat.defenses`
     /// (04-capabilities/combat.md, A type may defend with a weapon of its own).
     pub(crate) defenses: Vec<DefenseData>,
+    /// Its mines, its `combat.mine` (demolitions-and-mines.md, A mine is a unit its toucher sets
+    /// off).
+    pub(crate) mine: Option<MineData>,
     /// How its unit answers the damage it takes, its `combat.responses` (04-capabilities/combat.md,
     /// A type answers the damage it takes).
     pub(crate) responses: Vec<ResponseData>,
@@ -107,8 +110,8 @@ pub(crate) struct TypeAdditions {
     /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     pub(crate) used: Option<UseData>,
     /// Its `stealth`, the tags it holds beside its kinds', and how far it detects, its sight when
-    /// none (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A `StealthDetectorUpdate`
-    /// detects).
+    /// none (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A
+    /// `StealthDetectorUpdate` detects).
     pub(crate) stealth: Option<StealthData>,
     pub(crate) tags: Vec<DeclaredName>,
     pub(crate) detect_range: Option<Distance>,

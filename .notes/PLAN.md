@@ -23,7 +23,8 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R11. Demolitions and mines**, as [its proposal](../docs/design/demolitions-and-mines.md) ends it, in 9 batches:
-  - [ ] **Batch 7: mines.** A type's `mine`, its life as its mines, its regeneration and drain, a detection of mines alone and a dozer's clearing; `GenerateMinefieldBehavior` at an upgrade and a death. Interaction, vision and the import.
+  - [ ] **Batch 7b: minefields.** A spawn's ring and a modifier's start action; `GenerateMinefieldBehavior` at an upgrade and a death; the client draws a mine's detonation. Actions, stats, the client and the import.
+  - [ ] **Batch 7c: a mine's life.** Its regeneration and its drain after its maker dies, a detection of mines alone and a dozer's clearing. Stats, vision, interaction and the import.
   - [ ] **Batch 8: the disguise.** A disguise's hiding and its look to the others; the Bomb Truck's disguise. Vision, the client and the import.
   - [ ] **Batch 9: the end.** The Zero Hour check plays a death weapon, a Terrorist, a charge and a mine; the slice's decisions fold.
 - [ ] **R12. Pilots, prone and deploy**, as [the roadmap](ROADMAP.md) ends it.
@@ -52,6 +53,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R11 Batch 7: mines.** Split in three: the mine, the minefields that make them, and a mine's life after its maker dies with the mines' detection and clearing, each its own commit. The mine is combat's `combat.mine`, not an interaction section: it fires its weapon as a defense does, which the import converts already, and its life and damage are combat's; it sets off once until the toucher moves `RepeatDetonateMoveThresh`, the original's, not once per touch; and nothing reaches a mine in the game until 7b's minefields make them.
 - **R11 Batch 5: booby traps.** The trip is an action's `trips`, not every cast at the building, as the original's hack, steal and sabotage pass a booby trap by; it sets the trap off in the act's place, which goes back to its order, as the original lets the act go on only while both live and an entry made first would hide its unit from the blast; and a trap's blast counts from its building's edge, a detonation's `past_host`, where the original adds the building's bounding circle.
 - **R11 Batch 4: charges.** A charge's `HighlanderBody` is read as life under its invulnerable armor, not as no life: the engine's death actions are combat's, which holds only a unit that can die, so a charge must die to detonate, and its tag `charge` keeps every attack off it. A timed death, `TimedDeath`, joined the units' state beside `Lifespan`, as a timed charge dies where a summon leaves; the tie to the maker is `Tethered`, its effect `kill_tethered`, as the host's journal already holds a `Bound`; and the TNT's targets are the original's: a structure or a vehicle that is no aircraft.
 - **R11 Batch 3: car bombs.** The car bomb is the Terrorist's cast, as the hijack is, not a use of the vehicle's: a type holds one use, which the crew takes on every vehicle, and the game gives the car bomb as the Terrorist's `CONVERT_TO_CARBOMB` button; the capture effect of the import takes an optional team and modifier, which the pilot's shot and the car bomb share.

@@ -156,6 +156,27 @@ pub enum DefenseError {
     Time(#[from] TimeTooLarge),
 }
 
+/// Why a unit type's mine breaks a rule of combat (demolitions-and-mines.md, A mine is a unit its
+/// toucher sets off).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum MineError {
+    /// A mine of a name of no attack.
+    #[error("`combat.mine` names {0}, no attack")]
+    NotAttack(DeclaredName),
+    /// A mine of a weapon that fires a projectile, where a mine strikes at once.
+    #[error("`combat.mine` names {0}, a weapon of a projectile")]
+    Projectile(DeclaredName),
+    /// A mine of a weapon whose speed delays its hit, where a mine strikes at once.
+    #[error("`combat.mine` names {0}, a weapon whose speed delays its hit")]
+    Slow(DeclaredName),
+    /// A mine of no filter of touchers, which no unit sets off.
+    #[error("a mine's touchers hold a filter at least")]
+    NoTouchers,
+    /// A mine whose toucher's move or least life lies below 0.
+    #[error("a mine's move and its least life are at least 0")]
+    Negative,
+}
+
 /// Why a unit type's responses break a rule of combat (04-capabilities/combat.md, A type
 /// answers the damage it takes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

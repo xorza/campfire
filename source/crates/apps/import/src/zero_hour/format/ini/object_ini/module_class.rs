@@ -15,6 +15,8 @@ pub(crate) enum ModuleClass {
     BaseRegenerate,
     StickyBomb,
     DemoTrap,
+    /// A `MinefieldBehavior`, whose object is a field of mines its touchers set off.
+    Minefield,
     SquishCollide,
     Topple,
     Poisoned,
@@ -139,6 +141,7 @@ impl ModuleClass {
         ("baseregenerateupdate", Self::BaseRegenerate),
         ("stickybombupdate", Self::StickyBomb),
         ("demotrapupdate", Self::DemoTrap),
+        ("minefieldbehavior", Self::Minefield),
         ("squishcollide", Self::SquishCollide),
         ("toppleupdate", Self::Topple),
         ("poisonedbehavior", Self::Poisoned),

@@ -45,6 +45,7 @@ pub(crate) mod ini_fire_weapon;
 pub(crate) mod ini_flammable;
 pub(crate) mod ini_horde;
 pub(crate) mod ini_laser_draw;
+pub(crate) mod ini_minefield;
 pub(crate) mod ini_object;
 pub(crate) mod ini_overcharge;
 pub(crate) mod ini_point_defense;
@@ -230,6 +231,7 @@ impl ObjectFiles {
                 regenerates: false,
                 sticky: None,
                 demo_trap: None,
+                minefield: None,
                 crush: IniCrush::default(),
                 topple: None,
                 collapse: None,

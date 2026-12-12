@@ -2477,6 +2477,114 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
 }
 
 #[test]
+fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
+    // A minefield of 100 life and a body of radius 30 of 8 mines that its enemies and neutrals set
+    // off once until they move 5, but a worker, which grows its mines back: its blast's speed of
+    // 99,999 crosses its 30 within a frame, 30 · 30 / 99,999 < 1, so it strikes at once. One that
+    // workers set off too, and its enemies alone, of the defaults otherwise: one mine, a move of 1,
+    // and none back. One whose blast's speed of 100 crosses its body in 9 frames; one its allies
+    // set off with its enemies, which no set says; and a ghost of no body.
+    let field = |name: &str, lines: &str| {
+        format!(
+            "Object {name}\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+             InitialHealth = 100\n  End\n  Behavior = MinefieldBehavior ModuleTag_02\n{lines}  \
+             End\n  Geometry = CYLINDER\n  GeometryMajorRadius = 30.0\nEnd\n"
+        )
+    };
+    let objects = [
+        field(
+            "Mine",
+            "    DetonationWeapon = Blast\n    DetonatedBy = ENEMIES NEUTRAL\n    \
+             NumVirtualMines = 8\n    RepeatDetonateMoveThresh = 5.0\n    Regenerates = Yes\n",
+        ),
+        field(
+            "Workers",
+            "    DetonationWeapon = Blast\n    DetonatedBy = ENEMIES\n    WorkersDetonate = Yes\n",
+        ),
+        field("Slow", "    DetonationWeapon = Lob\n"),
+        field("Allied", "    DetonationWeapon = Blast\n    DetonatedBy = ALLIES ENEMIES\n"),
+        "Object Ghost\n  Behavior = MinefieldBehavior ModuleTag_01\n    DetonationWeapon = Blast\n  \
+         End\nEnd\n"
+            .to_owned(),
+    ]
+    .concat();
+    let weapons = "Weapon Blast\n  PrimaryDamage = 100\n  PrimaryDamageRadius = 3\n  \
+        RadiusDamageAffects = ENEMIES NEUTRALS\n  WeaponSpeed = 99999\nEnd\n\
+        Weapon Lob\n  PrimaryDamage = 100\n  PrimaryDamageRadius = 3\n  WeaponSpeed = 100\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Mine", "Workers", "Slow", "Allied", "Ghost"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let mine = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores.additions.get(&name)?.mine.clone()
+    };
+    let toucher = |relations, tags: &[&str]| FilterData {
+        relations,
+        tags: ["structure"]
+            .iter()
+            .chain(tags)
+            .map(|tag| FilterTag {
+                name: declared(tag),
+                negated: true,
+            })
+            .collect(),
+    };
+    let unresistable = DamageType::Unresistable.kind();
+    assert_eq!(
+        mine("Mine"),
+        Some(MineData {
+            weapon: declared("weapon_blast_mine"),
+            touchers: vec![
+                toucher(RelationSet::Enemies, &["infantry"]),
+                toucher(RelationSet::Enemies, &["dozer"]),
+            ],
+            count: NonZeroU16::new(8).unwrap(),
+            moved: Num::int(5),
+            spend: unresistable.clone(),
+            least: Some(game_float::to_num(0.1).unwrap()),
+        })
+    );
+    assert_eq!(
+        mine("Workers"),
+        Some(MineData {
+            weapon: declared("weapon_blast_mine"),
+            touchers: vec![toucher(RelationSet::Hostiles, &[])],
+            count: NonZeroU16::MIN,
+            moved: Num::ONE,
+            spend: unresistable,
+            least: None,
+        })
+    );
+    for dropped in ["Slow", "Allied", "Ghost"] {
+        assert_eq!(mine(dropped), None, "{dropped}");
+    }
+    // Its blast is one attack of no speed, splashing about where it goes off.
+    let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(ids, ["weapon_blast_mine"]);
+    let blast = &import.actions[&declared("weapon_blast_mine")];
+    assert_eq!(blast.attack.speed, None);
+    assert_eq!(
+        blast.attack.splash,
+        SplashData::new(Num::int(3), RelationSet::Enemies.into(), true)
+    );
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Weapon(Dropped::of("Allied", WeaponDropCause::Minefield)),
+            ImportLoss::Weapon(Dropped::of("Ghost", WeaponDropCause::PulseHolder)),
+            ImportLoss::Weapon(Dropped::of("Slow", WeaponDropCause::Minefield)),
+        ]
+    );
+}
+
+#[test]
 fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
     // A hut of the defaults, a limit of 20 that is whole again after 2,000 ms, 60 frames, burning
     // 5,000 ms and taking 5 each 500 ms, 15 frames; a tree of a limit of 2 and no window, burning

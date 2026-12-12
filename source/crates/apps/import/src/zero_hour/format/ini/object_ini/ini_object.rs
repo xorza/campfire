@@ -23,6 +23,7 @@ use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
+use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
@@ -133,6 +134,8 @@ pub(crate) struct IniObject {
     pub(super) sticky: Option<IniStickyBomb>,
     /// Its last `DemoTrapUpdate`, which detonates it as an enemy comes near or at a switch.
     pub(super) demo_trap: Option<IniDemoTrap>,
+    /// Its last `MinefieldBehavior`, which makes it a field of mines its touchers set off.
+    pub(super) minefield: Option<IniMinefield>,
     pub(super) crush: IniCrush,
     pub(super) topple: Option<IniTopple>,
     pub(super) collapse: Option<IniCollapse>,
@@ -275,6 +278,11 @@ impl IniObject {
     /// Its last `DemoTrapUpdate`, none when it has none.
     pub(crate) const fn demo_trap(&self) -> Option<&IniDemoTrap> {
         self.demo_trap.as_ref()
+    }
+
+    /// Its last `MinefieldBehavior`, none when it has none.
+    pub(crate) const fn minefield(&self) -> Option<&IniMinefield> {
+        self.minefield.as_ref()
     }
 
     /// Its body of life, its fight's, or of a charge its highlander body, as no damage takes a

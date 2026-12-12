@@ -82,9 +82,13 @@ mod heal_handle;
 mod held_hits;
 mod in_second_life;
 mod kept;
+mod mine_data;
+mod mine_spec;
+mod mines;
 mod mode_combat_data;
 mod next_damage;
 mod on_death;
+mod own_shot;
 mod part_hold;
 mod pass_queue;
 mod per_rank;
@@ -150,7 +154,7 @@ pub use crate::defense_shots::{DefenseShot, DefenseShots};
 pub use crate::detonate_effect_data::DetonateEffectData;
 pub use crate::dying::Dying;
 pub use crate::error::{
-    CombatDataError, CombatRefusal, DeathError, DefenseError, DetonateError, PulseError,
+    CombatDataError, CombatRefusal, DeathError, DefenseError, DetonateError, MineError, PulseError,
     ResponseError,
 };
 pub use crate::heal::{Heal, HealCause};
@@ -158,6 +162,9 @@ pub use crate::heal_effect_data::HealEffectData;
 pub use crate::heal_handle::HealHandle;
 pub use crate::in_second_life::InSecondLife;
 pub use crate::kept::Kept;
+pub use crate::mine_data::MineData;
+pub use crate::mine_spec::MineSpec;
+pub use crate::mines::Mines;
 pub use crate::mode_combat_data::{LeechData, ModeCombatData, ModeCombatPatch};
 pub use crate::on_death::OnDeath;
 pub use crate::pass_queue::{PassEntry, PassQueue};
@@ -417,6 +424,10 @@ impl Module for Combat {
             let defenses = at.of_type::<Pulses>()?.defenses().count();
             (defenses > 0).then(|| DefenseShots::new(defenses))
         });
+        d.book::<ById<UnitType, MineSpec>>(MineSpec::book);
+        d.component::<Mines>();
+        // A unit of a type of a mine holds its mines, from its spawn on, on a server.
+        d.part::<BodyUnit, Mines>(|at| at.of_type::<MineSpec>().map(Mines::full));
         d.book::<ById<UnitType, Responses>>(Responses::book);
         d.component::<ResponseLimits>();
         d.part::<BodyUnit, ResponseLimits>(|at| {
@@ -431,18 +442,20 @@ impl Module for Combat {
     /// Adds combat to a match: in Inputs, dead units whose respawn is due come back; in Act, each
     /// attacker chooses its weapon, and attacks in range start once ready; in DamageHit, windups
     /// that end strike, or fire when ranged and the match has projectiles; in Resolve, the tick's
-    /// damage is dealt, then units at zero life die, each with its killer and assisters, and run
-    /// their types' death actions; in Vision, the dead whose type despawns go, after the Mode
-    /// stage saw them. A streak weapon's shot counts in its unit's streak, whose stage's modifier
-    /// its unit holds, the stage ending in Inputs past its coast; each shot sets its unit's target
-    /// gains, whose modifiers its unit holds. A unit's hits, damage, death and despawn, its
-    /// attackers, its toggles' pay, its streak and its target gains are the server's: a predicting
-    /// client deals no damage, as its pools and its deaths come from the server, despawns no unit,
-    /// forgets no attacker it never held, pays no toggle and counts no streak; it predicts a
-    /// respawn that is due. The server gives each shot of a weapon of barrels its launch once it
-    /// struck. The turrets' aim, the slow weapons' hits, the pay of toggles that cost an attack,
-    /// the barrels, the streaks and the target gains install only in a match whose books have
-    /// them, and so do the death actions (02-engine-core.md, Books before the install).
+    /// damage is dealt, and each mine's life gives its mines, then units at zero life die, each
+    /// with its killer and assisters, and run their types' death actions; in Vision, the dead whose
+    /// type despawns go, after the Mode stage saw them. A streak weapon's shot counts in its unit's
+    /// streak, whose stage's modifier its unit holds, the stage ending in Inputs past its coast;
+    /// each shot sets its unit's target gains, whose modifiers its unit holds. A unit's hits,
+    /// damage, death and despawn, its attackers, its toggles' pay, its streak and its target gains
+    /// are the server's: a predicting client deals no damage, as its pools and its deaths come from
+    /// the server, despawns no unit, forgets no attacker it never held, pays no toggle and counts
+    /// no streak; it predicts a respawn that is due. The server gives each shot of a weapon of
+    /// barrels its launch once it struck, and sets off each mine at the units that touch it after
+    /// the strikes. The turrets' aim, the slow weapons' hits, the pay of toggles that cost an
+    /// attack, the barrels, the mines, the streaks and the target gains install only in a match
+    /// whose books have them, and so do the death actions (02-engine-core.md, Books before the
+    /// install).
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         let turrets = cx
             .book::<ById<UnitType, Turret>>()
@@ -458,6 +471,9 @@ impl Module for Combat {
         let pulses = cx
             .book::<ById<UnitType, Pulses>>()
             .is_some_and(|pulses| !pulses.is_empty());
+        let mines = cx
+            .book::<ById<UnitType, MineSpec>>()
+            .is_some_and(|mines| !mines.is_empty());
         let barrels = cx
             .book::<ById<UnitType, Barrels>>()
             .is_some_and(|barrels| !barrels.is_empty());
@@ -501,7 +517,15 @@ impl Module for Combat {
                 UnitGrid::before_reading(Hits::take_hits),
             );
         }
-        cx.server(CombatSystems::Damage, DamagePass::run);
+        // A mine's life falls or rises as the tick's damage and heals are dealt.
+        if mines {
+            cx.server(
+                CombatSystems::Damage,
+                (DamagePass::run, Mines::fall).chain(),
+            );
+        } else {
+            cx.server(CombatSystems::Damage, DamagePass::run);
+        }
         cx.server(CombatSystems::Die, Dying::die);
         if deaths {
             cx.server(CombatSystems::DeathActions, DeathActions::run);
@@ -531,25 +555,32 @@ impl Module for Combat {
             Dying::forget_attackers.before(Dying::respawn),
         );
         cx.server(CombatSystems::Despawn, Dying::decay);
-        // A pulse's splash goes off as an attack's of no projectile, in the strike's tick, after
-        // the pulses fire, whose defenses scan the grid: one refresh serves both, as no unit
-        // moves between them.
+        // A pulse's or a mine's splash goes off as an attack's of no projectile, in the strike's
+        // tick, after the pulses fire, whose defenses scan the grid, and the mines' touchers set
+        // them off: as no unit moves between them, a refresh before each finds the grid current.
         let strike = Striking::strike::<ServerForm>;
-        match (pulses, direct_splash) {
-            (true, true) => cx.server(
-                CombatSystems::Strike,
-                UnitGrid::before_reading((PulseTimes::fire, Hits::splash_struck).chain())
-                    .after(strike),
-            ),
-            (true, false) => cx.server(
+        if pulses {
+            cx.server(
                 CombatSystems::Strike,
                 UnitGrid::before_reading(PulseTimes::fire).after(strike),
-            ),
-            (false, true) => cx.server(
+            );
+        }
+        if mines {
+            cx.server(
                 CombatSystems::Strike,
-                UnitGrid::before_reading(Hits::splash_struck).after(strike),
-            ),
-            (false, false) => {}
+                UnitGrid::before_reading(Mines::touch)
+                    .after(strike)
+                    .after(PulseTimes::fire),
+            );
+        }
+        if direct_splash {
+            cx.server(
+                CombatSystems::Strike,
+                UnitGrid::before_reading(Hits::splash_struck)
+                    .after(strike)
+                    .after(PulseTimes::fire)
+                    .after(Mines::touch),
+            );
         }
         if barrels {
             cx.server(

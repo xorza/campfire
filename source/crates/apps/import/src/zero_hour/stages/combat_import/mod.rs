@@ -1,11 +1,11 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU16};
 
 use campfire_client_files::{ClientUnit, FireBarrel, FireBone, LookDraw};
 use campfire_codec::TomlTable;
 use campfire_combat::{
-    ArmorShare, AssistsData, BarrelData, BarrelsData, ClipRefill, DefenseData, PulseData,
+    ArmorShare, AssistsData, BarrelData, BarrelsData, ClipRefill, DefenseData, MineData, PulseData,
     TargetModifierData,
 };
 use campfire_common::DeclaredName;
@@ -16,10 +16,12 @@ use campfire_values::{FilterData, FilterTag, Number, RelationSet, Stat, TagFilte
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
@@ -152,6 +154,10 @@ struct ProjectileLook {
 }
 
 impl CombatImport {
+    /// The least life a minefield that grows its mines back keeps as it spends its last,
+    /// `MinefieldBehavior.cpp`'s `MIN_HEALTH`.
+    const MINE_LEAST_LIFE: f32 = 0.1;
+
     /// Whether a weapon it converted arms `unit` as it starts, before any upgrade or switch: one of
     /// its starting set and its starting slot, as a unit armed by its upgrade set alone attacks
     /// nothing until its upgrade.
@@ -292,6 +298,18 @@ impl CombatImport {
                         additions.type_mut(type_name).defenses.push(defense);
                     }
                     Ok(None) => {}
+                    Err(cause) => losses.drop(Dropped::of(&object.name, cause)),
+                }
+            }
+            // A minefield's mines (demolitions-and-mines.md, A mine is a unit its toucher sets
+            // off).
+            if let Some(field) = object.minefield() {
+                match import.mine(object, field, typed.life().is_some(), rules) {
+                    Ok((converted, mine)) => {
+                        let weapon = field.weapon.as_deref().expect("a converted mine fires one");
+                        import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
+                        additions.type_mut(type_name).mine = Some(mine);
+                    }
                     Err(cause) => losses.drop(Dropped::of(&object.name, cause)),
                 }
             }
@@ -891,6 +909,89 @@ impl CombatImport {
             scan_range: range,
         };
         Ok(Some((converted, defense)))
+    }
+
+    /// The mine of `field`, the `MinefieldBehavior` of `object`, a type that `lives` or not, of
+    /// `rules`, and its weapon's attack, `<weapon>_mine`, of no speed when it crosses the object's
+    /// bounding circle within a frame: set off by a unit of its `DetonatedBy`, but a
+    /// structure, which the original's immobile objects never collide with, and a worker, a unit
+    /// of both `infantry` and `dozer`, but for `WorkersDetonate`, as `onCollide` skips them; its
+    /// mines spent by `unresistable` damage, as `detonateOnce` lowers its health, down to
+    /// `MIN_HEALTH`, 0.1, for a minefield that `Regenerates`, and to none for one that does not,
+    /// which `destroyObject` takes. A cause for a type of no life, a weapon that does not convert
+    /// or strikes at once no unit, and a minefield the conversion does not say.
+    fn mine<'r>(
+        &mut self,
+        object: &IniObject,
+        field: &IniMinefield,
+        lives: bool,
+        rules: &'r ZeroHourRules,
+    ) -> Result<(ConvertedWeapon<'r>, MineData), WeaponDropCause> {
+        if !lives {
+            return Err(WeaponDropCause::PulseHolder);
+        }
+        let detonators = field.detonated_by;
+        let relations =
+            ConvertedWeapon::relations(detonators.allies, detonators.enemies, detonators.neutral);
+        let count = u16::try_from(field.count).ok().and_then(NonZeroU16::new);
+        let (Some(weapon), Some(relations), Some(count), None) = (
+            field.weapon.as_deref(),
+            relations,
+            count,
+            &field.creation_list,
+        ) else {
+            return Err(WeaponDropCause::Minefield);
+        };
+        let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
+        let key = WeaponKey::new(weapon, WeaponForm::Mine, None);
+        let mut converted = ConvertedWeapon::of(&key, ini, rules)?;
+        // A mine's shot goes off within its body, whose bound its weapon's speed crosses in less
+        // than a frame for each mine of the game, which `fireWeaponTemplate` deals at once.
+        let instant = object.geometry().bounding_circle() < ini.speed * game_frames::SECONDS;
+        let attack = &mut converted.weapon.attack;
+        if attack.speed.is_some() && instant {
+            attack.speed = None;
+        }
+        if converted.fired.is_some() || converted.weapon.attack.speed.is_some() {
+            return Err(WeaponDropCause::Minefield);
+        }
+        let names = &rules.names;
+        let not = |name: &DeclaredName| FilterTag {
+            name: name.clone(),
+            negated: true,
+        };
+        let toucher = |tags: &[&DeclaredName]| FilterData {
+            relations,
+            tags: [&names.structure]
+                .iter()
+                .chain(tags)
+                .map(|tag| not(tag))
+                .collect(),
+        };
+        let touchers = if field.workers {
+            vec![toucher(&[])]
+        } else {
+            vec![toucher(&[&names.infantry]), toucher(&[&names.dozer])]
+        };
+        let moved = game_float::to_num(field.moved)
+            .ok()
+            .filter(|moved| *moved >= Num::ZERO)
+            .ok_or(WeaponDropCause::BadNumber)?;
+        let least = field
+            .regenerates
+            .then(|| game_float::to_num(Self::MINE_LEAST_LIFE))
+            .transpose()
+            .map_err(|_| WeaponDropCause::BadNumber)?;
+        let mine = MineData {
+            weapon: converted.id.clone(),
+            touchers,
+            count,
+            moved,
+            spend: DamageType::Unresistable.kind(),
+            least,
+        };
+        self.take_bonus(converted.bonus.as_ref())?;
+        Ok((converted, mine))
     }
 
     /// The filters of `mask`, a defense's kinds, by the tags of `names`: an enemy of each kind's

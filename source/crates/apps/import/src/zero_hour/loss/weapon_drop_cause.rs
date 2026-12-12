@@ -69,8 +69,8 @@ pub enum WeaponDropCause {
     /// It is a portable structure's, whose slots would pass the 256 a carrier's weapon slots
     /// number, as a carrier of 85 such upgrades or more gives.
     Slots,
-    /// Its holder fires it by itself, a `FireWeaponUpdate` or a `PointDefenseLaserUpdate`, and has
-    /// no life, which a type of combat has.
+    /// Its holder fires it by itself, a `FireWeaponUpdate`, a `PointDefenseLaserUpdate`, a
+    /// `DemoTrapUpdate` or a `MinefieldBehavior`, and has no life, which a type of combat has.
     PulseHolder,
     /// Its holder fires it at its own place, and it has no radius, fires a projectile, or refills
     /// its clip at home, so as a pulse it strikes no unit.
@@ -104,6 +104,11 @@ pub enum WeaponDropCause {
     /// projectiles and unattackables, which no object of the game does
     /// (demolitions-and-mines.md, A demo trap is a defense that spends its unit).
     DemoTrap,
+    /// Its holder is a `MinefieldBehavior`'s, whose weapon fires a projectile or has a speed, so
+    /// strikes no unit at once, which creates objects as a mine goes off, holds no mine, or whose
+    /// `DetonatedBy` names relations no set of the engine's says
+    /// (demolitions-and-mines.md, A mine is a unit its toucher sets off).
+    Minefield,
 }
 
 /// A time the import writes none of is a number of no worth to the engine.

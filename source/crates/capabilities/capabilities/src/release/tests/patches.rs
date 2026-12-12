@@ -58,6 +58,7 @@ fn each_patch_reads_back_through_its_sections_reader() {
         deaths: vec![name("drop")],
         pulses: Vec::new(),
         defenses: Vec::new(),
+        mine: None,
         responses: Vec::new(),
         assists: None,
     };

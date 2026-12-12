@@ -155,6 +155,7 @@ impl ImportedTypes {
             deaths: _,
             pulses: _,
             defenses: _,
+            mine: _,
             responses: _,
             assists: _,
             production,

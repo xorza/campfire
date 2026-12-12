@@ -28,8 +28,9 @@ pub struct Damage {
 
 /// What dealt a damage: an attack, with the roll it drew as its windup ended; an extra attack,
 /// from `ctx.attack_hit`, which draws none; an ability's or modifier's effect, with the kind of
-/// death it deals; or the upkeep of a
-/// capability above combat, as an airfield's toll on a unit it cannot take in. An attack names
+/// death it deals; or an upkeep: of a
+/// capability above combat, as an airfield's toll on a unit it cannot take in, or of a unit's
+/// own, as the share of its life a mine spends. An attack names
 /// the rank of its weapon's slot, at which the weapon's `on_hit` list reads its params, and its
 /// attacker's allegiance as it struck, which the list acts for once the attacker is gone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

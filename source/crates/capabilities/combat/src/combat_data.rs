@@ -7,16 +7,17 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::assists_data::AssistsData;
 use crate::defense_data::DefenseData;
+use crate::mine_data::MineData;
 use crate::on_death::OnDeath;
 use crate::pulse_data::PulseData;
 use crate::response_data::ResponseData;
 
 /// A unit type's `combat` section: it holds the life pool, stays when it dies or despawns, and
-/// takes damage through the mode's armor it names, or through the first of `armors` whose test
-/// its tags pass, whole with none; its unit runs the actions of the kind `death` that `deaths`
-/// names as it dies, fires each attack of `pulses` at its own place and each of `defenses` at the
-/// unit its scan tracks, answers the damage it takes by `responses`, and its allies' calls for
-/// help by `assists`. Its weapons are actions in its slots.
+/// takes damage through the mode's armor it names, or through the first of `armors` whose test its
+/// tags pass, whole with none; its unit runs the actions of the kind `death` that `deaths` names as
+/// it dies, fires each attack of `pulses` at its own place and each of `defenses` at the unit its
+/// scan tracks, is a field of mines by `mine`, answers the damage it takes by `responses`, and its
+/// allies' calls for help by `assists`. Its weapons are actions in its slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CombatData {
     pub on_death: OnDeath,
@@ -25,6 +26,7 @@ pub struct CombatData {
     pub deaths: Vec<DeclaredName>,
     pub pulses: Vec<PulseData>,
     pub defenses: Vec<DefenseData>,
+    pub mine: Option<MineData>,
     pub responses: Vec<ResponseData>,
     pub assists: Option<AssistsData>,
 }
@@ -55,6 +57,8 @@ pub struct CombatPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub defenses: Option<Vec<DefenseData>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub mine: Option<MineData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub responses: Option<Vec<ResponseData>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assists: Option<AssistsData>,
@@ -71,6 +75,7 @@ impl Patched for CombatData {
             deaths: patch.deaths.unwrap_or_default(),
             pulses: patch.pulses.unwrap_or_default(),
             defenses: patch.defenses.unwrap_or_default(),
+            mine: patch.mine,
             responses: patch.responses.unwrap_or_default(),
             assists: patch.assists,
         })

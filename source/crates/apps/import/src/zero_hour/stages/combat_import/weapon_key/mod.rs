@@ -37,6 +37,7 @@ pub(super) enum WeaponForm<'a> {
     Pulse,
     Death,
     Defense,
+    Mine,
 }
 
 /// The weapons of a portable structure its carrier holds: the structure's name, which each of its
@@ -49,9 +50,10 @@ pub(super) struct CarriedWeapons {
 
 impl<'a> WeaponKey<'a> {
     /// The key of `weapon` held as `form` in a slot whose `PreferredAgainst` is `preferred`, with
-    /// no need of a clear line: it prefers no target for no line, for a line of no kind, as `KINDOFMASK_ANY_SET` gates the
-    /// preference (`WeaponSet::chooseBestWeaponForTarget`), and for a kind of no tag, as
-    /// `BALLISTIC_MISSILE`, which no unit of the engine's is, so no target is of all its kinds.
+    /// no need of a clear line: it prefers no target for no line, for a line of no kind, as
+    /// `KINDOFMASK_ANY_SET` gates the preference (`WeaponSet::chooseBestWeaponForTarget`), and for
+    /// a kind of no tag, as `BALLISTIC_MISSILE`, which no unit of the engine's is, so no target is
+    /// of all its kinds.
     pub(super) fn new(
         weapon: &'a str,
         form: WeaponForm<'a>,
@@ -84,10 +86,10 @@ impl<'a> WeaponKey<'a> {
     }
 
     /// The action's name: `base`; then for a weapon of its own sets that tests anything, `if` and
-    /// the codes of its set test and of its lock, as `if_u_ls`, a carried one's structure's
-    /// name, `pulse` for a pulse's or `defense` for a defense's; then `_clear` for one that needs a clear line; then `_vs_` and a letter for each kind
-    /// it prefers, of `i`, `v`, `s` and `a`, in that order. A long name past the bytes a name
-    /// holds.
+    /// the codes of its set test and of its lock, as `if_u_ls`, a carried one's structure's name,
+    /// `pulse` for a pulse's or `defense` for a defense's; then `_clear` for one that needs a clear
+    /// line; then `_vs_` and a letter for each kind it prefers, of `i`, `v`, `s` and `a`, in that
+    /// order. A long name past the bytes a name holds.
     pub(super) fn id(&self) -> Result<DeclaredName, WeaponDropCause> {
         let form = match self.form {
             WeaponForm::Own { test, lock } => {
@@ -102,6 +104,7 @@ impl<'a> WeaponKey<'a> {
             WeaponForm::Pulse => Some("pulse".to_owned()),
             WeaponForm::Death => Some("death".to_owned()),
             WeaponForm::Defense => Some("defense".to_owned()),
+            WeaponForm::Mine => Some("mine".to_owned()),
         };
         let versus = self.prefers.map(|kinds| {
             let letters = [
@@ -144,6 +147,12 @@ impl<'a> WeaponKey<'a> {
         matches!(self.form, WeaponForm::Death)
     }
 
+    /// Whether its holder fires it once at each time it goes off, whatever its period, as
+    /// `createAndFireTempWeapon` fires a weapon: as it dies, or as a mine of it goes off.
+    pub(super) const fn fires_once(&self) -> bool {
+        matches!(self.form, WeaponForm::Death | WeaponForm::Mine)
+    }
+
     /// Whether its holder needs a clear line for it.
     pub(super) const fn needs_clear_line(&self) -> bool {
         self.clear
@@ -151,8 +160,8 @@ impl<'a> WeaponKey<'a> {
 
     /// The test of its holder's tags the action takes: its set test's of `names`' tags of the set
     /// conditions, then its lock's, for a weapon of its own sets, none when they test nothing, of
-    /// the upgrade that makes its structure for a carried one, and none for a pulse, a death's or
-    /// a defense, which no slot holds.
+    /// the upgrade that makes its structure for a carried one, and none for a pulse, a death's, a
+    /// defense or a mine, which no slot holds.
     pub(super) fn when(&self, names: &RulesNames) -> Option<TagFilterData> {
         match self.form {
             WeaponForm::Own { test, lock } => {
@@ -164,7 +173,7 @@ impl<'a> WeaponKey<'a> {
                 name: carried.tag.clone(),
                 negated: false,
             }])),
-            WeaponForm::Pulse | WeaponForm::Death | WeaponForm::Defense => None,
+            WeaponForm::Pulse | WeaponForm::Death | WeaponForm::Defense | WeaponForm::Mine => None,
         }
     }
 

@@ -5,12 +5,11 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::{Has, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
-use campfire_actions::{ActionBook, ShotDamage, Targets};
+use campfire_actions::{ActionBook, Targets};
 use campfire_common::{Tick, Ticks};
 use campfire_declarations::ById;
-use campfire_geometry::{Placed, Shape};
-use campfire_math::{Num, RngStream, Vec3};
-use campfire_script::LivingUnit;
+use campfire_geometry::Placed;
+use campfire_math::{Num, RngStream};
 use campfire_sim::{
     DueIndex, DueUnit, Position, SimComponent, SimRng, StableId, TickClock, TimedKept,
     TimedProcess, TimedRuns,
@@ -23,9 +22,9 @@ use campfire_visibility::DataKind;
 use campfire_vision::{ByVision, SeenTargets};
 use serde::{Deserialize, Serialize};
 
-use crate::damage::{Damage, DamageCause};
 use crate::defense_scan::{DefenseScan, Track};
 use crate::defense_shots::{DefenseShot, DefenseShots};
+use crate::own_shot::{OwnShot, ShotAt};
 use crate::pass_queue::PassQueue;
 use crate::pulses::{Pulse, PulseAim, Pulses};
 use crate::splash_shot::SplashShot;
@@ -53,13 +52,6 @@ struct PulseTime {
     next: Tick,
     fired: u16,
     track: Option<Track>,
-}
-
-/// Where a pulse strikes: about its unit's place, or at the unit its defense fires at.
-#[derive(Debug, Clone, Copy)]
-enum Struck {
-    Place(Vec3),
-    Unit(LivingUnit),
 }
 
 impl PulseTime {
@@ -203,7 +195,7 @@ impl PulseTimes {
                 }
                 let ready = time.next <= now;
                 let struck = match aim {
-                    PulseAim::Place => ready.then(|| Struck::Place(position.get())),
+                    PulseAim::Place => ready.then(|| ShotAt::Place(position.get())),
                     PulseAim::Defense(defense_of) => {
                         let range = attack.values(Rank::FIRST).range;
                         let track = time.track.as_mut().expect("a defense's time tracks");
@@ -217,70 +209,27 @@ impl PulseTimes {
                             shots.fired(defense, shot);
                         }
                         defense += 1;
-                        struck.map(Struck::Unit)
+                        struck.map(|unit| ShotAt::Unit {
+                            unit: unit.id,
+                            at: unit.position,
+                        })
                     }
                 };
                 let Some(struck) = struck else {
                     continue;
                 };
-                let weapon = weapons.get(*action).expect("a pulse's attack has a weapon");
-                let rank = Rank::FIRST;
-                let damage = ShotDamage {
+                let shot = OwnShot {
+                    source: id,
+                    unit_type,
+                    place: position.get(),
+                    allegiance,
                     action: *action,
-                    rank,
-                    amount: weapon.damage(stats, rank),
-                    outer: weapon.outer_amount(stats, rank),
-                    kind: weapon.kind,
+                    weapon: weapons.get(*action).expect("a pulse's attack has a weapon"),
+                    stats,
                     roll: rolls.fraction(),
                 };
-                match (struck, weapon.splash()) {
-                    (Struck::Place(_), None) => {
-                        unreachable!("a pulse's weapon at its place has a splash, by its rule")
-                    }
-                    // A suicide of no splash strikes its unit alone.
-                    (Struck::Unit(_), None) if weapon.suicide.is_some() => {}
-                    (Struck::Unit(unit), None) => queue.push_damage(
-                        Damage {
-                            source: Some(id),
-                            target: unit.id,
-                            amount: damage.amount,
-                            kind: damage.kind,
-                            cause: DamageCause::Attack {
-                                roll: damage.roll,
-                                rank,
-                                allegiance,
-                            },
-                            action: Some(*action),
-                            depth: 0,
-                            hit: None,
-                        },
-                        now,
-                    ),
-                    (
-                        Struck::Place(at) | Struck::Unit(LivingUnit { position: at, .. }),
-                        Some(splash),
-                    ) => {
-                        // A splash at its source goes off about its holder, whatever it struck.
-                        let at = if splash.at_source { position.get() } else { at };
-                        splashes.push(SplashShot {
-                            source: id,
-                            allegiance,
-                            damage,
-                            position: at,
-                            shape: Shape::POINT,
-                            kin: weapon.kin(Some(unit_type)),
-                        });
-                    }
-                }
-                let cause = DamageCause::Attack {
-                    roll: damage.roll,
-                    rank,
-                    allegiance,
-                };
-                if let Some(suicide) = Damage::suicide(weapon, id, *action, cause) {
-                    queue.push_damage(suicide, now);
-                }
-                time.shot(weapon, stats, hz, now);
+                shot.fire(struck, &mut splashes, &mut queue, now);
+                time.shot(shot.weapon, stats, hz, now);
             }
             let next = times.next().expect("a unit of pulse times has a pulse");
             index.push(next, id, entity);

@@ -24,6 +24,7 @@ use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
+use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
@@ -181,6 +182,8 @@ pub(super) enum ReadBlock {
     StickyBomb,
     /// A `DemoTrapUpdate`, which detonates its object as an enemy comes near or at a switch.
     DemoTrap,
+    /// A `MinefieldBehavior`, whose object is a field of mines its touchers set off.
+    Minefield,
     /// A `StructureCollapseUpdate`, whose object collapses as it dies.
     Collapse,
     /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
@@ -249,6 +252,10 @@ impl OpenObject {
             ModuleClass::DemoTrap => {
                 self.object.demo_trap = Some(IniDemoTrap::default());
                 ReadBlock::DemoTrap
+            }
+            ModuleClass::Minefield => {
+                self.object.minefield = Some(IniMinefield::default());
+                ReadBlock::Minefield
             }
             ModuleClass::SquishCollide => {
                 self.object.crush.squishes = true;
@@ -486,6 +493,7 @@ impl Reading {
             | ReadBlock::Assist
             | ReadBlock::StickyBomb
             | ReadBlock::DemoTrap
+            | ReadBlock::Minefield
             | ReadBlock::Collapse
             | ReadBlock::ShroudChange
             | ReadBlock::GrantUpgrade
@@ -884,6 +892,14 @@ impl Reading {
                 let trap = open.object.demo_trap.as_mut();
                 let trap = trap.expect("a demo trap's block opened its module");
                 if !trap.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Minefield => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let field = open.object.minefield.as_mut();
+                let field = field.expect("a minefield's block opened its module");
+                if !field.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

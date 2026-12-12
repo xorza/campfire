@@ -29,6 +29,7 @@ part BodyUnit TurretAim
 part UnitEntity Life
 part BodyUnit PulseTimes
 part BodyUnit DefenseShots
+part BodyUnit Mines
 part BodyUnit ResponseLimits
 part BodyUnit RecentAttackers
 part BodyUnit Route
@@ -129,6 +130,7 @@ book combat ById<UnitType, OnDeath>
 book combat ArmorBook
 book combat ById<UnitType, SecondLife>
 book combat ById<UnitType, Pulses>
+book combat ById<UnitType, MineSpec>
 book combat ById<UnitType, Responses>
 book navigation ById<UnitType, Walker>
 book navigation WalkerBook
