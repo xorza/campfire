@@ -52,6 +52,8 @@ pub(crate) enum Play {
     Salvage,
     /// GLA's Jarmen Kell hides from America's Ranger until its Sentry Drone detects him.
     Stealth,
+    /// America's Crusader walks on toward GLA's worker behind a ridge until its line clears.
+    Line,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

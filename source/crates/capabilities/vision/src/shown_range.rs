@@ -7,7 +7,7 @@ use campfire_values::{TagSet, UnitType};
 use crate::vision_data::VisionData;
 
 /// A unit type's look for every other group, package data and not state: its range, and the tags
-/// its unit holds to be shown (sight-lines.md, A type may show itself).
+/// its unit holds to be shown (04-capabilities/vision.md, A type may show itself).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShownRange {
     pub range: Num,

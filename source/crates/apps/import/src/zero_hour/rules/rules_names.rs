@@ -96,7 +96,7 @@ pub(crate) struct RulesNames {
     pub(crate) camouflaged: TagFilterData,
     pub(crate) shown: TagFilterData,
     /// The test of a unit shown to its enemies and the neutrals, of neither engine tag `hiding`
-    /// nor `constructing`, as `ShroudRevealToAllRange` looks (sight-lines.md, `ShroudRevealToAllRange`
+    /// nor `constructing`, as `ShroudRevealToAllRange` looks (09-zero-hour.md, `ShroudRevealToAllRange`
     /// shows its object).
     pub(crate) exposed: TagFilterData,
     /// The tags an upgrade module gives its unit as it sets the armor set's or the weapon set's

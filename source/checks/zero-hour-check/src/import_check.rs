@@ -42,13 +42,14 @@ use crate::garrison_play::GarrisonPlay;
 use crate::golden::{Golden, Measured};
 use crate::helicopter_play::HelicopterPlay;
 use crate::jet_play::JetPlay;
+use crate::line_play::LinePlay;
 use crate::match_play::PlayTools;
 use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
 use crate::pins::{
     CombatSteps, ContainedCounts, CrateCounts, DrivenCounts, EffectCounts, EntrySteps,
     FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
-    HelicopterSteps, LookCounts, MapCounts, OrdersSteps, PanelCounts, ProducedCounts,
+    HelicopterSteps, LineSteps, LookCounts, MapCounts, OrdersSteps, PanelCounts, ProducedCounts,
     ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps,
     SkirmishTicks, SoundCounts, StealthCounts, StealthSteps, SuppliedCounts, SupplySteps,
     TerrainCounts, TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
@@ -1178,6 +1179,20 @@ impl ImportCheck<'_> {
                 struck = stealth.struck,
                 "player 2's Jarmen Kell hid from player 1's Ranger until its Sentry Drone detected \
                  him"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Line, rate)?
+            && let Some(line) = LinePlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(line, LineSteps::expected()).map(CheckFailure::LinePlay));
+            info!(
+                blocked = line.blocked,
+                walked = line.walked,
+                clear = line.clear,
+                struck = line.struck,
+                "player 1's Crusader walked on toward player 2's worker behind a ridge until its \
+                 line cleared, and fired"
             );
         }
         if let Some((played, tools)) = self.played(Play::Base, rate)?

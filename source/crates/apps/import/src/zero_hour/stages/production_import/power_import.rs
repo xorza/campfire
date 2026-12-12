@@ -284,7 +284,7 @@ impl PowerImport {
         ))
     }
 
-    /// The cast of the power `at`, whose marker `object` is a ping, a scan (sight-lines.md, A ping
+    /// The cast of the power `at`, whose marker `object` is a ping, a scan (09-zero-hour.md, A ping
     /// is a scan): its area sees by its type's sight for the time `PingScan` gives, while its
     /// producer holds the tag of `needed` of the upgrade its button needs, if any.
     fn ping<'r>(

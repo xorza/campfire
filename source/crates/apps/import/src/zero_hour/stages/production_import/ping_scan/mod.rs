@@ -5,7 +5,7 @@ use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::rules::game_time;
 
-/// A ping's area, as its scan converts it (sight-lines.md, A ping is a scan): its object's
+/// A ping's area, as its scan converts it (09-zero-hour.md, A ping is a scan): its object's
 /// clearing range, and the milliseconds an area that sees all of it reveals as many cells for as
 /// long, summed, as the ping's range that grows and shrinks does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

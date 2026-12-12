@@ -672,6 +672,17 @@ pub(crate) struct SalvageSteps {
     pub(crate) fired: [Option<TechnicalWeapon>; 3],
 }
 
+/// The line play's steps (04-capabilities/combat.md, A blocked target is out of reach): whether the ground
+/// blocked the Crusader's line to the worker where it stood; whether it walked toward the worker
+/// by more than a turn on its place moves it before it struck; whether its line was clear where it struck; and whether it struck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LineSteps {
+    pub(crate) blocked: bool,
+    pub(crate) walked: bool,
+    pub(crate) clear: bool,
+    pub(crate) struck: bool,
+}
+
 /// The stealth play's steps (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A
 /// `StealthDetectorUpdate` detects): whether Kell hid from the Ranger beside him; whether the
 /// Ranger struck him while he hid; whether America saw him once its drone stood near, as he still
@@ -1215,6 +1226,19 @@ impl SetsSteps {
                 Some(RangerWeapon::FlashBang),
                 Some(RangerWeapon::Rifle),
             ],
+        }
+    }
+}
+
+impl LineSteps {
+    /// The play's measures: blocked where it stood, so walked on, and struck once its line
+    /// cleared.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            blocked: true,
+            walked: true,
+            clear: true,
+            struck: true,
         }
     }
 }

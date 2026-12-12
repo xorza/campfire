@@ -21,7 +21,7 @@ const HEAL: &str = "heal";
 
 /// The section of a special power the import converts to a cast of its building (09-zero-hour.md, A
 /// power is a cast of its building; 09-zero-hour.md, The import converts a marker's burst;
-/// sight-lines.md, A ping is a scan): the area of its marker's type it lands, and what the area
+/// 09-zero-hour.md, A ping is a scan): the area of its marker's type it lands, and what the area
 /// does; its keys cast it at a point anywhere, of its `ReloadTime`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PowerCast {

@@ -87,7 +87,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - sight starts at the seer's cell;
     - an object revealed to all shows to every player;
     - the scans and spy objects reveal their areas.
-  - *Takes:* the losses *Line of sight* and *Shroud and minimap*; `DynamicShroudClearingRangeUpdate`'s pings, `ShroudRevealToAllRange`. `SpyVisionUpdate` goes to R18 and the Spy Drone and `VisionObject` to the objects a list creates, as [its proposal](../docs/design/sight-lines.md) says; `ActiveShroudUpgrade` is on no object.
+  - *Takes:* the losses *Line of sight* and *Shroud and minimap*; `DynamicShroudClearingRangeUpdate`'s pings, `ShroudRevealToAllRange`. `SpyVisionUpdate` goes to R18 and the Spy Drone and `VisionObject` to the objects a list creates; `ActiveShroudUpgrade` is on no object.
 - **R7. Crush and topple.**
   - *End:*
     - a tank crushes infantry and cars;

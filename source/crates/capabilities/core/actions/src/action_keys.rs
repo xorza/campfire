@@ -38,7 +38,7 @@ pub struct ActionKeys {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_range: Option<Ranked<Number>>,
     /// The meters the ground may rise above the line from its unit to its target, past which the
-    /// target lies out of its reach (sight-lines.md, An attack may need a clear line).
+    /// target lies out of its reach (04-capabilities/combat.md, An attack may need a clear line).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clear_line: Option<Ranked<Number>>,
     #[serde(skip_serializing_if = "Option::is_none")]

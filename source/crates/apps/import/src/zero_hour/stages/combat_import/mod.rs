@@ -240,7 +240,7 @@ impl CombatImport {
                 };
                 let ini = rules.weapons.get(weapon);
                 // The need of a clear line of the object that fires it, the carrier or its
-                // structure, holds for each weapon that tests the line (sight-lines.md,
+                // structure, holds for each weapon that tests the line (09-zero-hour.md,
                 // `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line).
                 let key = WeaponKey::new(weapon, form, preferred);
                 let key = if holder.needs_clear_line() && ini.is_some_and(IniWeapon::tests_line) {

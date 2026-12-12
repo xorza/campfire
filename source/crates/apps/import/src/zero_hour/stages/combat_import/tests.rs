@@ -757,7 +757,7 @@ End
 /// A weapon of a holder of `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line of 0.5 m, an action
 /// of its own, but a contact weapon's, whose 9.5 reaches 9.975 stretched by 5 %, under 10, and
 /// one that strikes no ground's; an immobile holder's and one of no line of sight need none
-/// (sight-lines.md, `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line).
+/// (09-zero-hour.md, `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line).
 #[test]
 fn a_holder_of_a_line_of_sight_needs_a_clear_line_for_each_weapon_that_strikes_the_ground_afar() {
     let mut rules = ZeroHourRules {

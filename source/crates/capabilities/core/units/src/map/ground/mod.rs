@@ -244,7 +244,7 @@ impl Ground {
     /// them, has its highest corner more than `slack` above the line's height there, which climbs
     /// from `from`'s by an equal share each step, as Zero Hour's
     /// `BaseHeightMapRenderObjClass::isClearLineOfSight` walks it with the heights in the world's
-    /// scale (sight-lines.md, The line is the ground's). The walk ends at the first
+    /// scale (04-capabilities/00-overview.md, The line is the ground's). The walk ends at the first
     /// cell off the grid, and a flat ground clears every line.
     pub fn clear_line(&self, from: Vec3, to: Vec3, slack: Num) -> bool {
         let Some(Heights { grid, .. }) = &self.0 else {

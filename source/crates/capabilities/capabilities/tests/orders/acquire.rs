@@ -230,7 +230,7 @@ fn a_scan_passes_a_unit_inside_its_minimum_range_and_an_order_backs_away_from_it
 }
 
 /// A weapon that needs a clear line reaches no target while the ground stands between them
-/// (sight-lines.md, A blocked target is out of reach). On samples 1 m apart from (−10, −10), all
+/// (04-capabilities/combat.md, A blocked target is out of reach). On samples 1 m apart from (−10, −10), all
 /// at 0 but the column of x = 2 at 1 m, a scanner at the origin, in the cell 10, scans two enemies
 /// 3 m off: the one at (3, 0, 0), of the lower id, lies past the cells 10 to 12, and the cell 11,
 /// of x 1 to 2, has a corner of 1 m, more than the slack of 0.5 above the line at 0; the one at

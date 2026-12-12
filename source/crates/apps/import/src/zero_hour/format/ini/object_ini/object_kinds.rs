@@ -18,7 +18,7 @@ pub(crate) struct ObjectKinds(u64);
 /// of motion); an aircraft, which a weapon may prefer (04-capabilities/combat.md, An attack may
 /// prefer its targets); an immobile object, a drone and one that cannot retaliate, which answer no
 /// ally's call (09-zero-hour.md, The import converts what the choice and the answer read), and an
-/// object whose attack needs a line of sight, which the immobile do not test (sight-lines.md,
+/// object whose attack needs a line of sight, which the immobile do not test (09-zero-hour.md,
 /// `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line); a hulk;
 /// an object a capture puts on the radar; the kinds a container's masks name, and a garrison that
 /// holds riders until it dies (04-capabilities/interaction.md, A container says who rides); an

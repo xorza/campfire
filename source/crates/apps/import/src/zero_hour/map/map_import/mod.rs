@@ -348,7 +348,7 @@ impl MapImport {
         // A planar map of its bounds, its ground, its navigation and its grid of the partition's
         // cells from the world's origin, which the shroud is drawn at and sight looks by,
         // shrouded as `UseShroud` says a skirmish starts (09-zero-hour.md, Zero Hour sees by the
-        // vision capability; sight-lines.md, The grid looks by cells), the sections it gives,
+        // vision capability; 09-zero-hour.md, The grid looks by cells), the sections it gives,
         // then the units and markers of the mode's own.
         let mut map = SectionWriter::default();
         map.section(&BoundsData(bounds))

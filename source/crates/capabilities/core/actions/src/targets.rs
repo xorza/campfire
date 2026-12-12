@@ -140,7 +140,7 @@ impl Targets<'_, '_> {
     /// How the volume `to` lies from the volume `from` against the range and the minimum range
     /// of `values`, exactly, from edge to edge, and the line from `from`'s top to `to`'s center
     /// against the ground, when `values` need it clear: beyond a range of meters, or past the
-    /// ground's line, nearer than the minimum, or within its reach (sight-lines.md, A blocked
+    /// ground's line, nearer than the minimum, or within its reach (04-capabilities/combat.md, A blocked
     /// target is out of reach).
     pub fn reach(&self, from: Volume, values: &RankValues, to: Volume) -> RangeFit {
         let metric = self.map.metric();

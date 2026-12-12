@@ -492,7 +492,7 @@ impl ImportedType {
     }
 
     /// The sight of `object`, of its range that clears the shroud, shown to the others within its
-    /// `ShroudRevealToAllRange` above 0 while neither hiding nor constructing (sight-lines.md,
+    /// `ShroudRevealToAllRange` above 0 while neither hiding nor constructing (09-zero-hour.md,
     /// `ShroudRevealToAllRange` shows its object); none for one of no range above 0, which
     /// reveals nothing, nor shows it, as `Object::look` skips both.
     fn vision(object: &IniObject, names: &RulesNames) -> Result<Option<VisionData>, TypeError> {
