@@ -99,6 +99,11 @@ pub enum WeaponDropCause {
     /// first, or one the import does not read or no tag says, or whose weapon hits no ground, so
     /// its scan takes only what is airborne, which no tag says.
     DefenseTargets,
+    /// Its holder is a `DemoTrapUpdate`'s, which fires a `DetonationWeapon` as it detonates, lets
+    /// a unit not its enemy in range keep an enemy from setting it off, or ignores kinds but
+    /// projectiles and unattackables, which no object of the game does
+    /// (demolitions-and-mines.md, A demo trap is a defense that spends its unit).
+    DemoTrap,
 }
 
 /// A time the import writes none of is a number of no worth to the engine.

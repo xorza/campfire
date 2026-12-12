@@ -36,7 +36,8 @@ pub(crate) struct ObjectKinds(u64);
 /// and an armor salvager, which a salvage crate's drop and its cases test (09-zero-hour.md, A
 /// science a crate tests is a tag); shrubbery, which a projectile may collide with; and a small
 /// and a ballistic missile, which a weapon may shoot down (09-zero-hour.md, A projectile's kind
-/// is a tag).
+/// is a tag); and an unattackable object, which a demo trap ignores with a projectile
+/// (demolitions-and-mines.md, A demo trap is a defense that spends its unit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -95,6 +96,7 @@ pub(crate) enum ObjectKind {
     Shrubbery,
     SmallMissile,
     BallisticMissile,
+    Unattackable,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and

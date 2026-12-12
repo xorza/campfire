@@ -18,6 +18,7 @@ use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathTypes;
+use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
@@ -279,6 +280,19 @@ impl CombatImport {
                         additions.type_mut(type_name).defenses.push(defense);
                     }
                     Err(cause) => losses.drop(Dropped::of(weapon, cause)),
+                }
+            }
+            // A demo trap's proximity mode, a defense that spends its unit
+            // (demolitions-and-mines.md, A demo trap is a defense that spends its unit).
+            if let Some(trap) = object.demo_trap() {
+                match Self::demo_trap(object, trap, typed.life().is_some(), rules) {
+                    Ok(Some((converted, defense))) => {
+                        let name = &object.name;
+                        import.insert(converted, name, &mut fired, (modifiers, &rules.names))?;
+                        additions.type_mut(type_name).defenses.push(defense);
+                    }
+                    Ok(None) => {}
+                    Err(cause) => losses.drop(Dropped::of(&object.name, cause)),
                 }
             }
             // A type's death weapons, its `FireWeaponWhenDeadBehavior`s' and its slow deaths', each
@@ -826,6 +840,57 @@ impl CombatImport {
             self.laser_bones.insert(converted.id.clone(), bone);
         }
         Ok((converted, defense))
+    }
+
+    /// The defense of `trap`, the `DemoTrapUpdate` of `object`, a type that `lives` or not, of
+    /// `rules`, and its attack, `<type>_proximity`: its scan every `ScanRate` within its
+    /// `TriggerDetonationRange` for an enemy on the ground, a projectile never, while its unit's
+    /// switch holds its proximity slot's lock, or always for a type of no switch, as
+    /// `DemoTrapUpdate::update` scans while its weapon is its proximity slot's; none for a trap
+    /// that starts in its manual mode and has no switch, which never scans. A cause for a type of
+    /// no life, and for a trap the conversion does not say.
+    fn demo_trap<'r>(
+        object: &IniObject,
+        trap: &IniDemoTrap,
+        lives: bool,
+        rules: &'r ZeroHourRules,
+    ) -> Result<Option<(ConvertedWeapon<'r>, DefenseData)>, WeaponDropCause> {
+        if !lives {
+            return Err(WeaponDropCause::PulseHolder);
+        }
+        let ignored = KindMask::of(ObjectKinds::of(&[
+            ObjectKind::Projectile,
+            ObjectKind::Unattackable,
+        ]));
+        let ignores_others = trap.ignored.unread
+            || trap.ignored.kinds.intersection(ignored.kinds) != trap.ignored.kinds;
+        if trap.weapon.is_some() || !trap.friendly || ignores_others {
+            return Err(WeaponDropCause::DemoTrap);
+        }
+        let switch = WeaponSwitch::of(object, rules);
+        let when = match switch {
+            Some(switch) => {
+                let tags = switch.lock(trap.proximity).tags(&rules.names);
+                Some(TagFilterData::new(tags))
+            }
+            None if trap.first_mode() == trap.proximity => None,
+            None => return Ok(None),
+        };
+        let range = game_float::to_num(trap.range)
+            .ok()
+            .filter(|range| *range >= Num::ZERO)
+            .ok_or(WeaponDropCause::BadNumber)?;
+        let id = ImportName::object(object).suffixed("proximity");
+        let id = id.map_err(|_| WeaponDropCause::LongName)?;
+        let names = &rules.names;
+        let converted = ConvertedWeapon::trap_trigger(id, range, when, names)?;
+        let defense = DefenseData {
+            weapon: converted.id.clone(),
+            targets: vec![vec![names.enemies_on_ground.clone()]],
+            scan_ms: game_time::of_duration(trap.scan_ms)?,
+            scan_range: range,
+        };
+        Ok(Some((converted, defense)))
     }
 
     /// The filters of `mask`, a defense's kinds, by the tags of `names`: an enemy of each kind's

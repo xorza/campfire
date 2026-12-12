@@ -37,6 +37,7 @@ pub(crate) mod ini_crate_template;
 pub(crate) mod ini_crush;
 pub(crate) mod ini_death;
 pub(crate) mod ini_death_weapon;
+pub(crate) mod ini_demo_trap;
 pub(crate) mod ini_detector;
 pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
@@ -228,6 +229,7 @@ impl ObjectFiles {
                 powers: IniPowers::default(),
                 regenerates: false,
                 sticky: None,
+                demo_trap: None,
                 crush: IniCrush::default(),
                 topple: None,
                 collapse: None,

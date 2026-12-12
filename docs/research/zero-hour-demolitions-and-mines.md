@@ -39,7 +39,8 @@ What the released source of Zero Hour (GeneralsX, `GeneralsMD/Code/GameEngine` a
 ## Demo traps
 
 - **`DemoTrapUpdate`.** A built, unsold trap scans every `ScanRate` for units within `TriggerDetonationRange` (40) of its center, of no `IgnoreTargetTypes` kind (`PROJECTILE UNATTACKABLE`), living, on the ground, and not a dozer disarming: an enemy among them detonates it, and, unless `AutoDetonationWithFriendsInvolved`, a unit not its enemy stops the scan. Its weapon slots are its modes: the `ProximityModeWeaponSlot` scans, the `ManualModeWeaponSlot` waits, and a switch to the `DetonationWeaponSlot` detonates at once.
-- **Its detonation** fires `DetonationWeapon` (`DemoTrapDetonationWeapon`, 600 within 25, 400 within 50, `EXPLODED`) at its position and kills it; `DetonateWhenKilled` detonates it as it dies.
+- **Its detonation** fires `DetonationWeapon` at its position and kills it (`Object::kill`, its health of `UNRESISTABLE` past any armor); `DetonateWhenKilled` detonates it as it dies. Every demo trap of the game comments its `DetonationWeapon` out, and `createAndFireTempWeapon` fires no weapon of none, so the detonation only kills it, and its blast is its `SlowDeathBehavior`'s `FINAL` weapon (`DemoTrapDetonationWeapon`, 600 within 25, 400 within 50, `EXPLODED`), 1000 ms after its death, which `UNDER_CONSTRUCTION` exempts. Read 2026-12-12 from `INIZH.big` and `DemoTrapUpdate.cpp`.
+- **Its defaults.** All six demo traps start in proximity mode, `PRIMARY` detonates, `SECONDARY` scans and `TERTIARY` waits, within 40, ignoring `PROJECTILE UNATTACKABLE`, `AutoDetonationWithFriendsInvolved = Yes`, and no `ScanRate`, so they scan each frame; a switch from manual mode scans at once.
 
 ## Mines
 

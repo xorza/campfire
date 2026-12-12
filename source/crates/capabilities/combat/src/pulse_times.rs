@@ -18,7 +18,7 @@ use campfire_sim::{
 use campfire_states::{NotSent, Replication};
 use campfire_stats::UnitStats;
 use campfire_units::{Acting, Body, Dead, Due, Owner, Unfinished, UnitEntity, UnitsNear};
-use campfire_values::{ActionId, Allegiance, Rank, Team, UnitType};
+use campfire_values::{ActionId, Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 use campfire_visibility::DataKind;
 use campfire_vision::{ByVision, SeenTargets};
 use serde::{Deserialize, Serialize};
@@ -121,14 +121,16 @@ impl PulseTimes {
     }
 
     /// Fires each pulse of each unit due, by stable id, then each of its pulses in its type's
-    /// order: a pulse due, about the unit's place; a defense, at the unit it tracks, as its scan
-    /// chooses it (`DefenseScan::defend`). A shot is the weapon's splash about where it strikes,
-    /// as a hit of no projectile struck there, or a defense's weapon of no splash's damage to its
-    /// target, its damage for its unit's stats at the first rank with the roll it draws; then the
-    /// pulse is ready again (`PulseTime::shot`), and a defense's shot is its unit's last of it. A
-    /// unit that died, is unfinished or is out of the world leaves the index, which its life, its
-    /// completion or its return pushes it into again; one of no team leaves it for good, as it
-    /// acts for no allegiance.
+    /// order, of an attack whose `when` the unit's tags meet: a pulse due, about the unit's place;
+    /// a defense, at the unit it tracks, as its scan chooses it (`DefenseScan::defend`). A pulse
+    /// whose `when` they do not meet neither fires nor scans, and looks again the next tick
+    /// (demolitions-and-mines.md, A pulse fires under its attack's when). A shot is the weapon's
+    /// splash about where it strikes, as a hit of no projectile struck there, or a defense's weapon
+    /// of no splash's damage to its target, its damage for its unit's stats at the first rank with
+    /// the roll it draws; then the pulse is ready again (`PulseTime::shot`), and a defense's shot
+    /// is its unit's last of it. A unit that died, is unfinished or is out of the world leaves the
+    /// index, which its life, its completion or its return pushes it into again; one of no team
+    /// leaves it for good, as it acts for no allegiance.
     pub(crate) fn fire(
         (clock, rng, (actions, weapons), pulses): (
             TickClock<'_>,
@@ -151,7 +153,7 @@ impl PulseTimes {
             '_,
             '_,
             (
-                (&Position, Option<&Body>),
+                (&Position, Option<&Body>, Option<&UnitTags>),
                 &UnitType,
                 &Team,
                 Option<&Owner>,
@@ -167,11 +169,12 @@ impl PulseTimes {
         due.clear();
         index.take_due(now, &mut due);
         for &DueUnit { id, entity } in &*due {
-            let Ok(((position, body), &unit_type, &team, owner, stats, mut times, mut shots)) =
+            let Ok(((position, body, tags), &unit_type, &team, owner, stats, mut times, mut shots)) =
                 units.get_mut(entity)
             else {
                 continue;
             };
+            let holder = tags.map_or_else(TagSet::default, |tags| tags.tags);
             let pulses = pulses
                 .get(unit_type)
                 .expect("a unit of pulse times is of a type of pulses");
@@ -191,15 +194,18 @@ impl PulseTimes {
             let mut rolls = rng.open(PULSE_STREAM, id);
             let mut defense = 0;
             for (Pulse { action, aim, .. }, time) in pulses.iter().zip(&mut times.0) {
+                let attack = actions
+                    .get(*action)
+                    .expect("a pulse's attack is in the book");
+                if !attack.usable_by(holder) {
+                    defense += usize::from(matches!(aim, PulseAim::Defense(_)));
+                    continue;
+                }
                 let ready = time.next <= now;
                 let struck = match aim {
                     PulseAim::Place => ready.then(|| Struck::Place(position.get())),
                     PulseAim::Defense(defense_of) => {
-                        let range = actions
-                            .get(*action)
-                            .expect("a defense's attack is in the book")
-                            .values(Rank::FIRST)
-                            .range;
+                        let range = attack.values(Rank::FIRST).range;
                         let track = time.track.as_mut().expect("a defense's time tracks");
                         let struck = scan.defend(defense_of, range, track, ready, now);
                         if let Some(unit) = struck {

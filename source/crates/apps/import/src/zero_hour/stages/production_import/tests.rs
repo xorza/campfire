@@ -980,27 +980,34 @@ fn a_switch_is_a_cast_of_its_unit_that_locks_its_slot_and_tests_the_upgrade_it_n
     // A ranger made locked to its `PRIMARY`, whose set switches to its `PRIMARY` and, by an
     // upgrade it needs, to its `SECONDARY`; a cannon made locked to its `SECONDARY`, of the
     // second button alone, to which it starts switched; a trap,
-    // whose switch names no slot, drops its button.
+    // whose switch names no slot, drops its button. A demo trap starts on its proximity mode's
+    // `SECONDARY`, and its switch to its detonation's `PRIMARY` kills it.
     const OBJECTS: &str = "\
         Object Ranger\n CommandSet = RangerSet\n\
          Behavior = LockWeaponCreate M1\n  SlotToLock = PRIMARY\n End\nEnd\n\
         Object Cannon\n CommandSet = CannonSet\n\
          Behavior = LockWeaponCreate M1\n  SlotToLock = SECONDARY\n End\nEnd\n\
-        Object Trap\n CommandSet = TrapSet\nEnd\n";
+        Object Trap\n CommandSet = TrapSet\nEnd\n\
+        Object Bomb\n CommandSet = BombSet\n\
+         Behavior = DemoTrapUpdate M1\n  DefaultProximityMode = Yes\n\
+          DetonationWeaponSlot = PRIMARY\n  ProximityModeWeaponSlot = SECONDARY\n\
+          ManualModeWeaponSlot = TERTIARY\n End\nEnd\n";
     const SETS: &str = "\
         CommandSet RangerSet\n 2 = Command_Gun\n 4 = Command_Flash\nEnd\n\
         CommandSet CannonSet\n 3 = Command_Flash\nEnd\n\
-        CommandSet TrapSet\n 1 = Command_Trap\nEnd\n";
+        CommandSet TrapSet\n 1 = Command_Trap\nEnd\n\
+        CommandSet BombSet\n 1 = Command_Gun\n 2 = Command_Manual\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Gun\n Command = SWITCH_WEAPON\n WeaponSlot = PRIMARY\nEnd\n\
         CommandButton Command_Flash\n Command = SWITCH_WEAPON\n WeaponSlot = SECONDARY\n\
          Options = CHECK_LIKE NEED_UPGRADE\n Upgrade = Upgrade_Flash\nEnd\n\
-        CommandButton Command_Trap\n Command = SWITCH_WEAPON\nEnd\n";
+        CommandButton Command_Trap\n Command = SWITCH_WEAPON\nEnd\n\
+        CommandButton Command_Manual\n Command = SWITCH_WEAPON\n WeaponSlot = TERTIARY\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Ranger", "Cannon", "Trap"] {
+    for object in ["Ranger", "Cannon", "Trap", "Bomb"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -1072,6 +1079,20 @@ fn a_switch_is_a_cast_of_its_unit_that_locks_its_slot_and_tests_the_upgrade_it_n
         assert!(cannon.contains(&line), "{line} of {cannon}");
     }
     assert!(!cannon.contains("modifier"), "{cannon}");
+    // The demo trap's switch to its manual mode purges its detonation's lock and applies its own;
+    // its detonation kills it, by 999,999 of `unresistable`, past any armor's share.
+    let bomb = switch("Bomb").unwrap();
+    assert_eq!(bomb.start(), WeaponSlot::Secondary);
+    assert_eq!(bomb.detonates(), Some(WeaponSlot::Primary));
+    let manual = table("switch_tertiary_bomb");
+    for line in [purge("weapon_lock_primary"), lock("weapon_lock_tertiary")] {
+        assert!(manual.contains(&line), "{line} of {manual}");
+    }
+    assert_eq!(
+        table("switch_primary_bomb"),
+        "name = \"action-switch-primary-bomb\"\ntargeting = \"none\"\n\n[[on_resolve]]\n\
+         to = \"source\"\n\n[on_resolve.damage]\namount = 999999\nkind = \"unresistable\"\n"
+    );
     // Each type of a switch that needs an upgrade holds its tag by an entry of it.
     let entry = UpgradeData {
         triggers: vec![declared("upgrade_flash")],

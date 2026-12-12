@@ -2305,7 +2305,29 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
     // scanning each 500 ms, 15 frames, within 120, its velocity's prediction read as nothing;
     // whose second fires a gun of a speed, whose hit waits; whose third takes a mine, a kind the
     // import does not read; whose fourth fires a laser that hits no ground; and whose fifth
-    // names no weapon. A ghost of no body fires the laser too.
+    // names no weapon. A ghost of no body fires the laser too. A demo trap of 100 life, made in
+    // its proximity mode, whose panel switches to its detonation, scans each frame within 40 for
+    // an enemy on the ground, ignoring projectiles and unattackables, as its switch holds its
+    // proximity slot; a bare one of no switch scans always; one made in its manual mode of no
+    // switch never scans; one whose friends stop it drops.
+    let trap = |name: &str, lines: &str| {
+        format!(
+            "Object {name}\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+             InitialHealth = 100\n  End\n  Behavior = DemoTrapUpdate ModuleTag_02\n    \
+             DetonationWeaponSlot = PRIMARY\n    ProximityModeWeaponSlot = SECONDARY\n    \
+             ManualModeWeaponSlot = TERTIARY\n    TriggerDetonationRange = 40.0\n    \
+             IgnoreTargetTypes = PROJECTILE UNATTACKABLE\n{lines}  End\nEnd\n"
+        )
+    };
+    let friends = "    AutoDetonationWithFriendsInvolved = Yes\n";
+    let proximity = format!("    DefaultProximityMode = Yes\n{friends}");
+    let traps = [
+        trap("Trap", &proximity).replace("Object Trap\n", "Object Trap\n  CommandSet = TrapSet\n"),
+        trap("Bare", &proximity),
+        trap("Manual", friends),
+        trap("Friendly", "    DefaultProximityMode = Yes\n"),
+    ]
+    .concat();
     let defense = |tag: &str, weapon: &str, kinds: &str| {
         format!(
             "  Behavior = PointDefenseLaserUpdate {tag}\n    WeaponTemplate = {weapon}\n    \
@@ -2324,6 +2346,7 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
         "  Behavior = PointDefenseLaserUpdate ModuleTag_06\n  End\nEnd\nObject Ghost\n",
         &defense("ModuleTag_01", "Laser", "SMALL_MISSILE"),
         "End\n",
+        &traps,
     ]
     .concat();
     let weapons = "Weapon Laser\n  PrimaryDamage = 100\n  AttackRange = 65\n  \
@@ -2335,8 +2358,13 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
         AntiAirborneVehicle = Yes\n  DelayBetweenShots = 250\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
     rules.weapons.read(weapons.as_bytes()).unwrap();
+    let sets = "CommandSet TrapSet\n 1 = Command_Blow\nEnd\n";
+    rules.sets.read(sets.as_bytes()).unwrap();
+    let buttons =
+        "CommandButton Command_Blow\n Command = SWITCH_WEAPON\n WeaponSlot = PRIMARY\nEnd\n";
+    rules.buttons.read(buttons.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Tank", "Ghost"] {
+    for object in ["Tank", "Ghost", "Trap", "Bare", "Manual", "Friendly"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -2372,15 +2400,40 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
         }])
     );
     assert_eq!(defenses("Ghost"), None);
+    let proximity = |name: &str| DefenseData {
+        weapon: declared(&format!("{name}_proximity")),
+        targets: vec![filters(&["enemies:!air_target"])],
+        scan_ms: 0,
+        scan_range: Num::int(40),
+    };
+    assert_eq!(defenses("Trap"), Some(vec![proximity("trap")]));
+    assert_eq!(defenses("Bare"), Some(vec![proximity("bare")]));
+    assert_eq!(defenses("Manual"), None);
+    assert_eq!(defenses("Friendly"), None);
+    // A trap's attack, within 40, deals none and spends its unit, once, so each frame; the
+    // switched one's while its unit holds neither the detonation's lock nor the manual mode's.
+    let trap = Toml::write(&import.actions[&declared("trap_proximity")].table());
+    assert_eq!(
+        trap,
+        "amount = 0\ndamage_kind = \"unresistable\"\nkind = \"attack\"\nperiod_ms = 33\n\
+         range = \"40\"\nsuicide = \"999999\"\ntargeting = \"enemies:!air_target\"\n\
+         when = \"all:!weapon_lock_primary:!weapon_lock_tertiary\"\n"
+    );
+    let bare = &import.actions[&declared("bare_proximity")];
+    assert_eq!(bare.keys.when, None);
     // The laser is an attack of no slot's test that hits at once.
     let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
-    assert_eq!(ids, ["weapon_laser_defense"]);
+    assert_eq!(
+        ids,
+        ["bare_proximity", "trap_proximity", "weapon_laser_defense"]
+    );
     let laser = &import.actions[&declared("weapon_laser_defense")];
     assert_eq!(laser.keys.when, None);
     assert_eq!(laser.attack.speed, None);
     assert_eq!(
         stores.losses.finish(),
         [
+            ImportLoss::Weapon(Dropped::of("Friendly", WeaponDropCause::DemoTrap)),
             ImportLoss::Weapon(Dropped::of("Laser", WeaponDropCause::PulseHolder)),
             ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::DefenseStrike)),
             ImportLoss::Weapon(Dropped::of("Laser", WeaponDropCause::DefenseTargets)),

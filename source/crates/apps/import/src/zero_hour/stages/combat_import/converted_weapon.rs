@@ -419,6 +419,64 @@ impl<'a> ConvertedWeapon<'a> {
         })
     }
 
+    /// The attack of a demo trap's proximity mode, a defense's, `id` (demolitions-and-mines.md, A
+    /// demo trap is a defense that spends its unit): at an enemy on the ground within `range`,
+    /// while its unit's tags meet `when`, it deals no damage and kills its unit by
+    /// `HUGE_DAMAGE_AMOUNT` of `UNRESISTABLE`, as `DemoTrapUpdate::detonate` kills it, so its death
+    /// weapons detonate; once, so of a frame's period. Its targets are `names`'.
+    pub(super) fn trap_trigger(
+        id: DeclaredName,
+        range: Num,
+        when: Option<TagFilterData>,
+        names: &RulesNames,
+    ) -> Result<Self, WeaponDropCause> {
+        let range = RangeField::Range(ActionRange::meters(range));
+        let ms = |ms: u64| {
+            i64::try_from(ms)
+                .map(Self::own)
+                .map_err(|_| WeaponDropCause::BadNumber)
+        };
+        Ok(Self {
+            id,
+            weapon: ImportedWeapon {
+                keys: ActionKeys {
+                    range: Some(Ranked::One(range)),
+                    when,
+                    ..ActionKeys::new(Targeting::Unit(vec![names.enemies_on_ground.clone()]))
+                },
+                attack: AttackData {
+                    rate: WeaponValue::Own(ms(game_time::of_ms(1)?)?),
+                    rate_bonus: None,
+                    damage: WeaponValue::Own(Self::own(0)),
+                    damage_bonus: None,
+                    range_bonus: None,
+                    damage_kind: DamageType::Unresistable.kind(),
+                    death_kind: None,
+                    prefers: None,
+                    clip: None,
+                    splash: None,
+                    scatter: None,
+                    pitch_deg: None,
+                    speed: None,
+                    streak: None,
+                    pre_attack: None,
+                    aim_deg: None,
+                    assist: None,
+                    suicide: Some(Num::int(DamageEffect::HUGE)),
+                },
+                delivery: None,
+                clear: None,
+                mark: None,
+                spawns: Vec::new(),
+            },
+            fired: None,
+            modifiers: Vec::new(),
+            poison: None,
+            designation: None,
+            bonus: None,
+        })
+    }
+
     /// The clear of a projectile's garrison kill `kill`, by the tags of `names`, of a garrison
     /// the kill clears; none for a kill of no rider. `GarrisonKill` for a kind of its masks the
     /// import does not read or that no tag says.
@@ -540,11 +598,11 @@ impl<'a> ConvertedWeapon<'a> {
     }
 
     /// The streak of `weapon`'s continuous fire, and the modifiers of its two stages, named after
-    /// `base`, its weapon's name of every action of it, above `ContinuousFireOne` and `ContinuousFireTwo` shots, each of
-    /// its stage's rate of fire, which adds 0 for a stage of no bonus; none for a weapon whose
-    /// stages change no rate, as they change nothing. Dropped for a stage's bonus to another
-    /// field, or a coast of no time, which the engine does not hold, and for shots below 0 or
-    /// not growing (09-zero-hour.md, Continuous fire converts).
+    /// `base`, its weapon's name of every action of it, above `ContinuousFireOne` and
+    /// `ContinuousFireTwo` shots, each of its stage's rate of fire, which adds 0 for a stage of no
+    /// bonus; none for a weapon whose stages change no rate, as they change nothing. Dropped for a
+    /// stage's bonus to another field, or a coast of no time, which the engine does not hold, and
+    /// for shots below 0 or not growing (09-zero-hour.md, Continuous fire converts).
     fn stages(
         weapon: &IniWeapon,
         base: &DeclaredName,

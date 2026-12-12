@@ -17,6 +17,7 @@ use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollid
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
@@ -178,6 +179,8 @@ pub(super) enum ReadBlock {
     Assist,
     /// A `StickyBombUpdate`, which holds its object to its target.
     StickyBomb,
+    /// A `DemoTrapUpdate`, which detonates its object as an enemy comes near or at a switch.
+    DemoTrap,
     /// A `StructureCollapseUpdate`, whose object collapses as it dies.
     Collapse,
     /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
@@ -242,6 +245,10 @@ impl OpenObject {
             ModuleClass::StickyBomb => {
                 self.object.sticky = Some(IniStickyBomb::default());
                 ReadBlock::StickyBomb
+            }
+            ModuleClass::DemoTrap => {
+                self.object.demo_trap = Some(IniDemoTrap::default());
+                ReadBlock::DemoTrap
             }
             ModuleClass::SquishCollide => {
                 self.object.crush.squishes = true;
@@ -478,6 +485,7 @@ impl Reading {
             | ReadBlock::Convert
             | ReadBlock::Assist
             | ReadBlock::StickyBomb
+            | ReadBlock::DemoTrap
             | ReadBlock::Collapse
             | ReadBlock::ShroudChange
             | ReadBlock::GrantUpgrade
@@ -868,6 +876,14 @@ impl Reading {
                 let sticky = open.object.sticky.as_mut();
                 let sticky = sticky.expect("a sticky bomb's block opened its module");
                 if !sticky.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::DemoTrap => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let trap = open.object.demo_trap.as_mut();
+                let trap = trap.expect("a demo trap's block opened its module");
+                if !trap.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

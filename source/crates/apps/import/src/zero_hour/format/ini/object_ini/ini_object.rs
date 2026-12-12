@@ -15,6 +15,7 @@ use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
@@ -130,6 +131,8 @@ pub(crate) struct IniObject {
     pub(super) regenerates: bool,
     /// Its `StickyBombUpdate`, which holds it to its target: a charge's or a trap's.
     pub(super) sticky: Option<IniStickyBomb>,
+    /// Its last `DemoTrapUpdate`, which detonates it as an enemy comes near or at a switch.
+    pub(super) demo_trap: Option<IniDemoTrap>,
     pub(super) crush: IniCrush,
     pub(super) topple: Option<IniTopple>,
     pub(super) collapse: Option<IniCollapse>,
@@ -267,6 +270,11 @@ impl IniObject {
     /// Its `StickyBombUpdate`, which holds it to its target: a charge's or a trap's.
     pub(crate) const fn sticky(&self) -> Option<&IniStickyBomb> {
         self.sticky.as_ref()
+    }
+
+    /// Its last `DemoTrapUpdate`, none when it has none.
+    pub(crate) const fn demo_trap(&self) -> Option<&IniDemoTrap> {
+        self.demo_trap.as_ref()
     }
 
     /// Its body of life, its fight's, or of a charge its highlander body, as no damage takes a

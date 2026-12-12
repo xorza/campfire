@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "a8f301f5d506c8deb42454316db1cfd84b57dd2cb8d2c298a687499a40a6d15e"
+game = "89a6a5fc5f2c4d8bb143dbf8e8717a8ae18582f67a408dfe4a3eb076f5bc3090"
 rules = "964dff9c8218727d40ecf4cd91a2e7de751565cfc1d0de5327a268ca060f0e24"
 
 [map]
@@ -137,8 +137,8 @@ playlists = 13
 dropped = [3, 8, 0, 3, 35, 0, 7, 12, 176, 0]
 
 [fought]
-weapons = 240
-dropped = [0, 0, 0, 0, 2, 3, 0, 3, 0, 0, 2, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 30, 0, 2, 0, 0, 4, 8, 0, 0, 0, 0, 0]
+weapons = 246
+dropped = [0, 0, 0, 0, 2, 3, 0, 3, 0, 0, 2, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 30, 0, 2, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38
 unliving = 26

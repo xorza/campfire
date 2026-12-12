@@ -23,7 +23,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R11. Demolitions and mines**, as [its proposal](../docs/design/demolitions-and-mines.md) ends it, in 9 batches:
-  - [ ] **Batch 6: demo traps.** A defense that spends its unit and the trap's modes. Combat and the import.
   - [ ] **Batch 7: mines.** A type's `mine`, its life as its mines, its regeneration and drain, a detection of mines alone and a dozer's clearing; `GenerateMinefieldBehavior` at an upgrade and a death. Interaction, vision and the import.
   - [ ] **Batch 8: the disguise.** A disguise's hiding and its look to the others; the Bomb Truck's disguise. Vision, the client and the import.
   - [ ] **Batch 9: the end.** The Zero Hour check plays a death weapon, a Terrorist, a charge and a mine; the slice's decisions fold.

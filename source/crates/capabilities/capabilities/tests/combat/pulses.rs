@@ -1,8 +1,10 @@
 //! A type's pulses (04-capabilities/combat.md, A type may fire at its place) and defenses
 //! (04-capabilities/combat.md, A type may defend with a weapon of its own).
 
+use campfire_actions::ActionBook;
 use campfire_math::Distance;
 use campfire_names::Filters;
+use campfire_stats::Applier;
 use campfire_units::Unfinished;
 
 use super::*;
@@ -43,6 +45,19 @@ fn place_field(game: &mut Match, pulses: Pulses) -> [StableId; 4] {
     let ally = place(game, -2, 0);
     let far = place(game, 6, 1);
     [field, near, ally, far]
+}
+
+/// The modifier `armed`, of the tag `armed`, in `game`, and gives the attack `action` the test
+/// `all:armed`, so its unit fires it only while it holds the modifier.
+fn arm(game: &mut Match, action: ActionId) -> ModifierId {
+    let data = ModifierData {
+        tags: vec![DeclaredName::new("armed").unwrap()],
+        ..ModifierData::default()
+    };
+    Stats::load_modifier(game, PackageIndex::MODE, "armed", &data, None);
+    let when = Filter::of_match(game, "all:armed");
+    ActionBook::amend(game, |_, book| book.set_when(action, Some(when)));
+    Stats::modifier(game, PackageIndex::MODE, "armed").unwrap()
 }
 
 /// The ticks from `from` before `until` in which the health of each of `units` falls, the match
@@ -148,6 +163,21 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
             game.entity_mut(entity).remove::<Unfinished>();
         }
     };
+    // A pulse whose attack asks for a tag its unit lacks fires none until its unit holds it, then
+    // at once, as its next shot is past (demolitions-and-mines.md, A pulse fires under its
+    // attack's when).
+    let mut game = fight_match();
+    let weapon = pulse_weapon(&mut game, 5, None, "all");
+    let armed = arm(&mut game, weapon);
+    let pulse = Pulse {
+        action: weapon,
+        delay: Ticks::ZERO,
+        aim: PulseAim::Place,
+    };
+    let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
+    assert_eq!(hurt_ticks(&mut game, [near], 0, 8), [Vec::<u64>::new()]);
+    Stats::give_modifier(&mut game, field, armed, Applier::MODE);
+    assert_eq!(hurt_ticks(&mut game, [near], 8, 14), [[8, 13]]);
     for mark in [dead, unfinished] {
         let mut game = fight_match();
         let weapon = pulse_weapon(&mut game, 5, None, "all");
@@ -161,10 +191,11 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     }
 }
 
-/// A defense of a weapon of 10 damage each 5 ticks within 4 m, whose first rank of targets is an
-/// enemy `missile`, its second an enemy `soldier`, scanning each `scan` ticks within 8 m; and the
-/// types of a missile of 20 health, which stays when it dies, and of a soldier of 100.
-fn defense(game: &mut Match, scan: u64) -> (Pulse, [UnitType; 2]) {
+/// A defense of a weapon of 10 damage each 5 ticks within 4 m, dealing its unit `suicide` as it
+/// fires, whose first rank of targets is an enemy `missile`, its second an enemy `soldier`,
+/// scanning each `scan` ticks within 8 m; and the types of a missile of 20 health, which stays
+/// when it dies, and of a soldier of 100.
+fn defense(game: &mut Match, scan: u64, suicide: Option<i64>) -> (Pulse, [UnitType; 2]) {
     let missile = Units::tagged_type(game, &["missile"], &[]);
     combatant(20, 0, 0, 1, 0)
         .on_death(OnDeath::Stay)
@@ -177,6 +208,7 @@ fn defense(game: &mut Match, scan: u64) -> (Pulse, [UnitType; 2]) {
             bonus: None,
         },
         damage: WeaponDamage::amount([Num::int(10)]),
+        suicide: suicide.map(Num::int),
         ..TestWeapon::new(
             Filter::of_match_relations(game, RelationSet::Enemies),
             ActionRange::meters(Num::int(4)),
@@ -205,7 +237,7 @@ fn a_defense_fires_at_the_nearest_of_its_first_rank_within_range_whatever_its_un
     // range; a soldier 2 m off. Its scan comes at its spawn and not again before tick 100, so
     // each new target is one a death made it scan for.
     let mut game = fight_match();
-    let (pulse, [missile, soldier]) = defense(&mut game, 100);
+    let (pulse, [missile, soldier]) = defense(&mut game, 100, None);
     let [field, plain] = load_types(&mut game, [fighter(), combatant(200, 0, 0, 1, 0)]);
     Units::give_type(&mut game, field, Pulses::from([pulse]));
     let field = Spawn::of(field, (0, 0, 0)).place(&mut game);
@@ -256,7 +288,7 @@ fn a_defense_tracks_a_target_beyond_its_range_until_it_comes_within() {
     // the defense fires none, but tracks it, and fires as it stands within range, at once, in
     // the tick it comes 3 m off; its next shot 5 ticks later.
     let mut game = fight_match();
-    let (pulse, [missile, _]) = defense(&mut game, 100);
+    let (pulse, [missile, _]) = defense(&mut game, 100, None);
     let [field] = load_types(&mut game, [dummy()]);
     Units::give_type(&mut game, field, Pulses::from([pulse]));
     let field = Spawn::of(field, (0, 0, 0)).place(&mut game);
@@ -276,7 +308,7 @@ fn a_defense_tracks_a_target_beyond_its_range_until_it_comes_within() {
     // the missile 3 m off takes the spawn's shot, then stands 7 m off, so the shot of tick 5 goes
     // to the one 3.5 m off, though the scan's own time is tick 100.
     let mut game = fight_match();
-    let (pulse, [missile, _]) = defense(&mut game, 100);
+    let (pulse, [missile, _]) = defense(&mut game, 100, None);
     let [field] = load_types(&mut game, [dummy()]);
     Units::give_type(&mut game, field, Pulses::from([pulse]));
     Spawn::of(field, (0, 0, 0)).place(&mut game);
@@ -296,10 +328,45 @@ fn a_defense_tracks_a_target_beyond_its_range_until_it_comes_within() {
         [vec![], vec![5, 10]]
     );
 
+    // A defense whose attack asks for a tag its unit lacks neither scans nor fires, though a
+    // missile stands 3 m off; as its unit comes to hold the tag, it scans and fires at once, in
+    // tick 5, then 5 ticks later.
+    let mut game = fight_match();
+    let (pulse, [missile, _]) = defense(&mut game, 100, None);
+    let armed = arm(&mut game, pulse.action);
+    let [field] = load_types(&mut game, [dummy()]);
+    Units::give_type(&mut game, field, Pulses::from([pulse]));
+    let field = Spawn::of(field, (0, 0, 0)).place(&mut game);
+    let near = Spawn::of(missile, (3, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    assert_eq!(hurt_ticks(&mut game, [near], 0, 5), [Vec::<u64>::new()]);
+    assert_eq!(
+        game.part::<DefenseShots>(field).iter().collect::<Vec<_>>(),
+        [None]
+    );
+    Stats::give_modifier(&mut game, field, armed, Applier::MODE);
+    assert_eq!(hurt_ticks(&mut game, [near], 5, 11), [[5, 10]]);
+
+    // A defense of a suicide of no splash spends its unit as it fires and strikes it alone: the
+    // missile 3 m off keeps its 20 as the field dies in the spawn's tick (demolitions-and-mines.md,
+    // A demo trap is a defense that spends its unit).
+    let mut game = fight_match();
+    let (pulse, [missile, _]) = defense(&mut game, 100, Some(1000));
+    let [field] = load_types(&mut game, [combatant(100, 0, 0, 1, 0)]);
+    Units::give_type(&mut game, field, Pulses::from([pulse]));
+    let field = Spawn::of(field, (0, 0, 0)).place(&mut game);
+    let near = Spawn::of(missile, (3, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    game.run_until(1);
+    assert!(game.try_part::<Dead>(field).is_some());
+    assert_eq!(Stats::health(&game, near), 20);
+
     // A missile 10 m off lies past the scan's range: none is tracked, and one that comes within
     // range is taken only by the next scan, at tick 10.
     let mut game = fight_match();
-    let (pulse, [missile, _]) = defense(&mut game, 10);
+    let (pulse, [missile, _]) = defense(&mut game, 10, None);
     let [field] = load_types(&mut game, [dummy()]);
     Units::give_type(&mut game, field, Pulses::from([pulse]));
     Spawn::of(field, (0, 0, 0)).place(&mut game);
