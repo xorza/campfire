@@ -10,26 +10,28 @@ use campfire_script::{
     ApiBuilder, ApiVersion, CallError, Ctx, Frame, MemberDecl, Status, Unit, View,
 };
 use campfire_sim::Capability;
-use campfire_values::{Allegiance, Number};
+use campfire_values::{Allegiance, Number, Team};
 use serde::Deserialize;
 
 use crate::interaction_effect::InteractionEffect;
 
-/// `capture = {}`: gives the unit it applies to the side its list acts for, its caster's owner
-/// and team as its action began; nothing to a unit of that side already, or to a container of
-/// `capture`, which takes its riders' side (capture-hack-and-sabotage.md, A capture
-/// is an effect). `ctx.capture(unit, by)` gives `unit` the side of `by`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+/// `capture = { team }`: gives the unit it applies to the side its list acts for, its caster's
+/// owner and team as its action began, or the mode's team `team` with no player when that is
+/// given; nothing to a unit of that side already, or to a container of `capture`, which takes its
+/// riders' side (capture-hack-and-sabotage.md, A capture is an effect;
+/// capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any infantry).
+/// `ctx.capture(unit, by)` gives `unit` the side of `by`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[expect(
-    clippy::empty_structs_with_brackets,
-    reason = "serde reads a struct of braces from a table, and a unit struct from no value"
-)]
-pub struct CaptureEffectData {}
+pub struct CaptureEffectData {
+    pub team: Option<DeclaredName>,
+}
 
-/// A listed capture.
+/// A listed capture, its team resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct CaptureEffectSpec;
+struct CaptureEffectSpec {
+    team: Option<Team>,
+}
 
 impl Listed for CaptureEffectData {
     type Set = ListedEffects;
@@ -95,16 +97,23 @@ impl ListedEffect for CaptureEffectData {
         Ok(())
     }
 
-    fn resolve(&self, _: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(CaptureEffectSpec))
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+        let team = self.team.as_ref();
+        let team = team.map(|team| cx.names().named::<Team>(team.as_str()));
+        Ok(Arc::new(CaptureEffectSpec {
+            team: team.transpose()?,
+        }))
     }
 }
 
 impl ListedSpec for CaptureEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
-        let side = frame
-            .allegiance()
-            .expect("an action's list runs for its caster's allegiance");
+        let side = match self.team {
+            Some(team) => Allegiance { team, owner: None },
+            None => frame
+                .allegiance()
+                .expect("an action's list runs for its caster's allegiance"),
+        };
         frame.queue(InteractionEffect::Capture {
             unit: at.unit(frame),
             side,

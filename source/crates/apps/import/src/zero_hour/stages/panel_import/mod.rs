@@ -170,6 +170,7 @@ impl PanelButtons {
             | ButtonCommand::SwitchWeapon
             | ButtonCommand::SabotageBuilding
             | ButtonCommand::HijackVehicle
+            | ButtonCommand::FireWeapon
             | ButtonCommand::Other => None,
         };
         let placed = match (action, command) {

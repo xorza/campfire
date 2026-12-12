@@ -110,6 +110,9 @@ pub(crate) struct RulesNames {
     /// and of a container that holds riders, which a hijack passes over in a transport.
     pub(crate) constructing: DeclaredName,
     pub(crate) holding: DeclaredName,
+    /// The tag of a vehicle whose pilot a shot killed, which infantry crews
+    /// (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any infantry).
+    pub(crate) unmanned: DeclaredName,
     /// The tags of a boat, of `KindOf = BOAT`, a drone, of `DRONE`, and a transport, of
     /// `TRANSPORT`, which a hijack passes over (capture-hack-and-sabotage.md, A hijack captures
     /// and spends its unit).
@@ -412,6 +415,7 @@ impl Default for RulesNames {
             tech_building: name("tech_building"),
             constructing: name("constructing"),
             holding: name("holding"),
+            unmanned: name("unmanned"),
             boat: name("boat"),
             drone: name("drone"),
             transport: name("transport"),

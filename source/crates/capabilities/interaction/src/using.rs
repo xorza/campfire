@@ -72,12 +72,17 @@ pub struct UnitUse {
 
 impl Using<'_, '_> {
     /// The use of the living unit `object` by the living unit of `user`: none when the object's
-    /// type has no `use`, the user's no `uses` or no slot of its use kind, or the object's users
-    /// do not select the user, by how the object's team regards the user's and the user's tags.
+    /// type has no `use`, its tags do not open it, the user's type no `uses` or no slot of its use
+    /// kind, or the object's users do not select the user, by how the object's team regards the
+    /// user's and the user's tags.
     pub fn of(&self, user: Entity, object: StableId) -> Option<UnitUse> {
         let (specs, slots) = (&self.specs, &self.slots);
-        let (&object_type, &object_team, ..) = self.objects.get(self.index.get(object)?).ok()?;
+        let object = self.objects.get(self.index.get(object)?).ok()?;
+        let (&object_type, &object_team, _, object_tags) = object;
         let spec = *specs.get(object_type)?;
+        if !spec.opens(object_tags.map_or_else(TagSet::default, |tags| tags.tags)) {
+            return None;
+        }
         let (&user_type, &team, tags, held, ..) = self.users.get(user).ok()?;
         let kind = slots.get(user_type)?.kind();
         let relation = self.relations.get().between(object_team, team);

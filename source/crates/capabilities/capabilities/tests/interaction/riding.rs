@@ -25,7 +25,7 @@ use campfire_interaction::{
     Using,
 };
 use campfire_math::{Distance, Num, Vec3};
-use campfire_names::{Filter, Filters};
+use campfire_names::{Filter, Filters, MatchNames, Teams};
 use campfire_navigation::{
     FlightData, Gait, Navigation, Progress, RoutePlanner, UnitNavigationData, Walker,
 };
@@ -51,8 +51,8 @@ use campfire_units::{
     StatusTags, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
-    ActionId, FilterData, FilterTag, ModifierId, Number, PackageIndex, PackagePath, Rank, Ranked,
-    ResourceId, Scalar, Share, TagFilterData, Team, TeamSet, TypeScope, UnitType,
+    ActionId, FilterData, FilterTag, ModifierId, Names, Number, PackageIndex, PackagePath, Rank,
+    Ranked, ResourceId, Scalar, Share, TagFilterData, Team, TeamSet, TypeScope, UnitType,
 };
 
 use crate::halves;
@@ -1272,12 +1272,12 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
     let listed = ActionData {
         keys: keys.clone(),
         on_resolve: vec![EffectData {
-            does: Arc::new(CaptureEffectData {}),
+            does: Arc::new(CaptureEffectData::default()),
             to: EffectTo::Reached,
         }],
         ..ActionData::of(unit(), CastData::default())
     };
-    let listed = Abilities::load_weapon(&mut game, "capture", &listed);
+    let captures = Abilities::load_weapon(&mut game, "capture", &listed);
     let scripted = ActionData {
         keys: ActionKeys {
             script: Some(PackagePath::parse("seize.rhai").unwrap()),
@@ -1287,6 +1287,22 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
     };
     let seize = "fn on_resolve(ctx, caster, target) { ctx.capture(target, caster); }";
     let scripted = Abilities::load(&mut game, "seize", &scripted, seize);
+    let mut names = Names::default();
+    for name in ["zero", "one", "free"] {
+        names.add(name);
+    }
+    let teams = Teams::new(names, [2, 0, 0], 2).unwrap();
+    game.resource_mut::<MatchNames>().set_teams(Arc::new(teams));
+    let release = ActionData {
+        on_resolve: vec![EffectData {
+            does: Arc::new(CaptureEffectData {
+                team: Some(DeclaredName::new("free").unwrap()),
+            }),
+            to: EffectTo::Reached,
+        }],
+        ..listed
+    };
+    let release = Abilities::load_weapon(&mut game, "release", &release);
     let side = |game: &Match, unit: StableId| {
         let owner = game.try_part::<Owner>(unit);
         let owner = owner.map(|owner| owner.player_slot().get());
@@ -1298,7 +1314,7 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
             .parts(Abilities::caster_parts(action, 1))
             .place(game)
     };
-    let (capturer, seizer) = (caster(&mut game, listed), caster(&mut game, scripted));
+    let (capturer, seizer) = (caster(&mut game, captures), caster(&mut game, scripted));
     let humvee = container(&mut game, rides.humvee, 0, 1, Some(1));
     let bunker = container(&mut game, rides.bunker, 2, 2, None);
     let second = container(&mut game, rides.humvee, 4, 1, Some(1));
@@ -1311,6 +1327,12 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
     assert_eq!(side(&game, second), (Some(1), 1));
     Abilities::cast(&mut game, seizer, ActionTarget::Unit(second));
     assert_eq!(side(&game, second), (Some(0), 0));
+    // A capture that names the team `free` gives the humvee that team and no player, whatever
+    // its caster's side (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any
+    // infantry).
+    let releaser = caster(&mut game, release);
+    Abilities::cast(&mut game, releaser, ActionTarget::Unit(humvee));
+    assert_eq!(side(&game, humvee), (None, 2));
     assert_eq!(failed(&mut game), []);
 }
 

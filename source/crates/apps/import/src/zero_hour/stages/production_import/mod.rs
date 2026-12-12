@@ -15,6 +15,7 @@ use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
 use crate::zero_hour::format::ini::object_ini::ini_build::IniParking;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeKind;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -156,7 +157,12 @@ impl ProductionImport {
         let mut queued: VecDeque<NamedObject<'r>> = cx.names.typed_objects().into();
         // A type is visited once, by its name, as several parents may field one variation.
         let mut seen: BTreeSet<TypeName> = queued.iter().map(|named| named.name.clone()).collect();
+        let mut vehicles = Vec::new();
         while let Some(producer) = queued.pop_front() {
+            let kinds = producer.object.kinds();
+            if kinds.holds(ObjectKind::Vehicle) && !kinds.holds(ObjectKind::Drone) {
+                vehicles.push(producer.name.clone());
+            }
             if let Some(parking) = producer.object.build().parking {
                 import.parkings.insert(producer.name.clone(), parking);
             }
@@ -191,6 +197,10 @@ impl ProductionImport {
                 }
             }
         }
+        let crew = import
+            .abilities
+            .crew(&rules.names, &vehicles, &mut cx.stores.additions);
+        import.actions.extend(crew);
         import.airfields(&mut cx.stores.additions);
         for (name, modifier) in import.powers.take_overcharges() {
             (cx.stores.modifiers).insert(ModifierSource::Overcharge, name, modifier)?;
@@ -364,6 +374,14 @@ impl ProductionImport {
             }
             ButtonCommand::ToggleOvercharge => {
                 let made = self.powers.overcharge(cx, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
+            ButtonCommand::FireWeapon => {
+                let made = self
+                    .abilities
+                    .fire_weapon(cx, &mut self.needed, producer, named);
                 return Ok(
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );

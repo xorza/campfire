@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "3972d59286bda8bf45251d129add9fe499b5c680c76ea0e6c99e44b4e88f43ce"
-rules = "2498aad376d079b45e4c94c8aed675ccda68c0b36406ca61e6406c189f10e5be"
+game = "f0e8a5d5f871cc7d9993084f78b85514c9a9e0ea4bdd37349e44962836da2961"
+rules = "05aef42aecd50f35061da59008744c04ca51c307dda08a44b97a484d1e10cc69"
 
 [map]
 heights = [270, 340]
@@ -61,8 +61,8 @@ trains = 245
 builds = 160
 sells = 173
 dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0]
-casts = 107
-powers_dropped = [19, 25, 7, 0, 0, 0, 0, 0, 15, 0, 27, 0, 1, 0]
+casts = 115
+powers_dropped = [19, 25, 7, 0, 0, 0, 0, 0, 15, 0, 27, 0, 1, 0, 11]
 
 [upgraded]
 researches = 70
@@ -119,12 +119,12 @@ bones = 1916
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 42, 1, 9, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 574
-keys = 574
+icons = 582
+keys = 582
 panels = 544
-places = 2769
+places = 2777
 commands = 8
-dropped = [1, 17, 2, 0, 0, 4, 61, 2, 5, 0]
+dropped = [1, 5, 2, 0, 0, 4, 64, 2, 5, 0]
 
 [sounds]
 sounds = 471

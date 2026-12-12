@@ -7,16 +7,28 @@ use campfire_values::{ActionId, Named, Relation, TagSet, UnitType};
 use crate::use_data::UseData;
 
 /// An object type's use as a match reads it, package data and not state: the action of the `use`
-/// kind a user's use slot runs at it, and the units that may use it.
+/// kind a user's use slot runs at it, the units that may use it, and the tags its unit holds while
+/// it may be used, any when none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UseSpec {
     action: ActionId,
     users: Filter,
+    open: Option<Filter>,
 }
 
 impl UseSpec {
-    pub const fn new(action: ActionId, users: Filter) -> Self {
-        Self { action, users }
+    pub const fn new(action: ActionId, users: Filter, open: Option<Filter>) -> Self {
+        Self {
+            action,
+            users,
+            open,
+        }
+    }
+
+    /// Whether an object of it of `tags` may be used: one of no `open`, or of tags it selects
+    /// (04-capabilities/interaction.md, A use may need its object's tags).
+    pub fn opens(self, tags: TagSet) -> bool {
+        self.open.is_none_or(|open| open.selects_tags(tags))
     }
 
     pub const fn action(self) -> ActionId {
@@ -50,7 +62,9 @@ impl UseSpec {
                 let action =
                     action.ok_or_else(|| UnknownName::new(ActionId::NAMES, &data.action))?;
                 let users = Filter::resolve(&data.users, tags)?;
-                Ok(Self::new(action, users))
+                let open = data.open.as_ref();
+                let open = open.map(|open| Filter::resolve(open.filter(), tags));
+                Ok(Self::new(action, users, open.transpose()?))
             };
             let at = || BookPlace::UnitType(unit.place());
             let spec = spec().map_err(|name| BookError::unknown(unit.package, at(), name))?;

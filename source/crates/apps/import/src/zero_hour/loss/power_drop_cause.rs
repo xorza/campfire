@@ -44,4 +44,9 @@ pub enum PowerDropCause {
     /// Its `HIJACK_VEHICLE` producer holds no `ConvertToHijackedVehicleCrateCollide`, or one of a
     /// kind the import does not read or of no tag.
     Hijack,
+    /// Its `FIRE_WEAPON` producer's weapon of its slot is not one weapon in every set that fills
+    /// the slot, one a source chooses, or one that does not kill a vehicle's pilot in a clip of one
+    /// shot from no least range: the weapon an order fires once, which only a pilot's shot
+    /// converts (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any infantry).
+    FireWeapon,
 }

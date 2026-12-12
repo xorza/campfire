@@ -65,6 +65,8 @@ pub enum ModifierSource {
     Designation,
     #[display("a hack")]
     Hack,
+    #[display("a pilot's death")]
+    Pilot,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

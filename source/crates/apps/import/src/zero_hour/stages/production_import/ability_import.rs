@@ -3,6 +3,7 @@ use std::mem;
 
 use campfire_actions::ActionRange;
 use campfire_common::DeclaredName;
+use campfire_interaction::UseData;
 use campfire_math::Distance;
 use campfire_values::{FilterData, FilterTag, RelationSet, TagFilterData};
 
@@ -12,16 +13,18 @@ use crate::zero_hour::format::ini::object_ini::ini_sabotage::{IniSabotage, Sabot
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::special_power_ini::SpecialPowerKind;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ability_cast::{
-    AbilityCast, AbilityEffect, EffectCase, Persistence, Spending,
+    AbilityCast, AbilityEffect, AbilityKind, EffectCase, Persistence, Spending,
 };
 use crate::zero_hour::stages::production_import::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::stages::production_import::power_import::MadePower;
@@ -29,7 +32,9 @@ use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
 use crate::zero_hour::stages::supply_import::DOCK_RANGE;
+use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::NamedObject;
+use crate::zero_hour::types::import_team::ImportTeam;
 
 /// The special abilities production converts to casts of their units, each action made once, and
 /// whether one of them hacks, whose modifier it gives the mode as the walk ends.
@@ -38,6 +43,8 @@ pub(crate) struct AbilityImport {
     /// The casts made, by their ids.
     made: BTreeSet<DeclaredName>,
     hacks: bool,
+    /// Whether a cast it made leaves a vehicle unmanned, which infantry then crews.
+    unmans: bool,
 }
 
 /// A special power's button whose producer runs its power by a `SpecialAbilityUpdate`: the
@@ -135,7 +142,7 @@ impl AbilityImport {
         let message = action_message(&id);
         let text = ProductionImport::text(&rules.strings, named.button, named.name);
         let action = self.made.insert(id.clone()).then(|| ImportedAction {
-            keys: cast.keys(when, &message),
+            keys: cast.keys(when, Some(&message)),
             made: MadeSection::Ability(cast),
         });
         MadePower {
@@ -183,6 +190,7 @@ impl AbilityImport {
             persists,
             effect,
             spending: Spending::Kept,
+            kind: AbilityKind::Cast,
         })
     }
 
@@ -250,6 +258,7 @@ impl AbilityImport {
             persists: None,
             effect: AbilityEffect::First(cases),
             spending: Spending::Spent,
+            kind: AbilityKind::Cast,
         };
         let id = producer.name.id("sabotage");
         let id = id.map_err(|_| PowerDropCause::LongName)?;
@@ -392,7 +401,146 @@ impl AbilityImport {
             persists: None,
             effect: AbilityEffect::Capture,
             spending: Spending::Spent,
+            kind: AbilityKind::Cast,
         })
+    }
+
+    /// Converts the button `named` of the set of `producer`, which fires its weapon of the button's
+    /// slot, to a cast of the producer, made once for each producer, when the weapon kills a
+    /// vehicle's pilot (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any
+    /// infantry); its action, unless it drops the button.
+    pub(super) fn fire_weapon<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+    ) -> Option<MadePower<'r>> {
+        let cast = Self::convert_pilot(cx.rules, producer, named.button.slot);
+        let made = cast.and_then(|cast| {
+            let id = producer.name.id("snipe");
+            let id = id.map_err(|_| PowerDropCause::LongName)?;
+            let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
+            let when = when.map_err(|_| PowerDropCause::LongName)?;
+            self.unmans = true;
+            Ok(self.made(cx.rules, id, when, named, cast))
+        });
+        made.map_err(|cause| cx.stores.losses.drop(Dropped::of(named.name, cause)))
+            .ok()
+    }
+
+    /// The cast of `producer`'s weapon of `slot` by `rules`, which every weapon set of it that
+    /// fills the slot names, no source chooses, and deals `KILL_PILOT` in a clip of one shot: at an
+    /// enemy vehicle that is neither a drone, airborne nor unmanned, as
+    /// `ActionManager::canSnipeVehicle` tests, within the weapon's range, after its pre-attack and
+    /// ready again its reload after; why it drops its button else.
+    fn convert_pilot(
+        rules: &ZeroHourRules,
+        producer: &NamedObject<'_>,
+        slot: Option<WeaponSlot>,
+    ) -> Result<AbilityCast, PowerDropCause> {
+        let names = &rules.names;
+        let slot = slot.ok_or(PowerDropCause::FireWeapon)?.index();
+        let sets = producer.object.fight().weapon_sets.iter();
+        let mut held = sets.filter_map(|set| {
+            let weapon = set.weapons[slot].as_deref()?;
+            Some((weapon, set.locked[slot]))
+        });
+        let first = held.next().ok_or(PowerDropCause::FireWeapon)?;
+        let (weapon, locked) = first;
+        if !locked || held.any(|other| other != first) {
+            return Err(PowerDropCause::FireWeapon);
+        }
+        let weapon = rules
+            .weapons
+            .get(weapon)
+            .ok_or(PowerDropCause::FireWeapon)?;
+        let snipes = weapon.damage_type == DamageType::KillPilot
+            && weapon.clip_size == 1
+            && weapon.min_range <= 0.0;
+        if !snipes {
+            return Err(PowerDropCause::FireWeapon);
+        }
+        let number = |ms| game_time::of_ms(ms).map_err(|_| PowerDropCause::AbilityNumber);
+        let range = game_float::to_num(weapon.range).map_err(|_| PowerDropCause::AbilityNumber)?;
+        let reload_ms = u32::try_from(number(weapon.clip_reload_ms)?);
+        let not = |name: &DeclaredName| FilterTag {
+            name: name.clone(),
+            negated: true,
+        };
+        let vehicle = FilterTag {
+            name: names.vehicle.clone(),
+            negated: false,
+        };
+        let passed = [&names.drone, &names.air_target, &names.unmanned].map(not);
+        Ok(AbilityCast {
+            targets: vec![FilterData {
+                relations: RelationSet::Hostiles,
+                tags: [vehicle].into_iter().chain(passed).collect(),
+            }],
+            range: ActionRange::meters(range),
+            windup_ms: number(weapon.pre_attack_ms)?,
+            reload_ms: reload_ms.map_err(|_| PowerDropCause::AbilityNumber)?,
+            persists: None,
+            effect: AbilityEffect::Unman {
+                team: ImportTeam::Neutral.name(),
+                modifier: names.unmanned.clone(),
+            },
+            spending: Spending::Kept,
+            kind: AbilityKind::Cast,
+        })
+    }
+
+    /// The crew of an unmanned vehicle, when a cast it made unmans one: the `use` of each of
+    /// `vehicles`, which any infantry runs while the vehicle is unmanned, given in `additions`,
+    /// and its action, a use within touch that captures the vehicle for its user, ends its
+    /// modifier and spends the user, as `PhysicsBehavior::onCollide` gives a
+    /// `DISABLED_UNMANNED` vehicle to the infantry that touches it (capture-hack-and-sabotage.md,
+    /// A pilot's death leaves its vehicle to any infantry).
+    pub(super) fn crew<'v>(
+        &self,
+        names: &RulesNames,
+        vehicles: impl IntoIterator<Item = &'v TypeName>,
+        additions: &mut Additions,
+    ) -> Option<(DeclaredName, ImportedAction)> {
+        if !self.unmans {
+            return None;
+        }
+        let action = DeclaredName::new("crew").expect("a declared name");
+        let tag = |name: &DeclaredName| FilterTag {
+            name: name.clone(),
+            negated: false,
+        };
+        let unmanned = TagFilterData::new([tag(&names.unmanned)]);
+        let used = UseData {
+            action: action.clone(),
+            users: FilterData {
+                relations: RelationSet::All,
+                tags: vec![tag(&names.infantry)],
+            },
+            open: Some(unmanned.clone()),
+        };
+        for vehicle in vehicles {
+            additions.type_mut(vehicle).used = Some(used.clone());
+        }
+        let cast = AbilityCast {
+            targets: vec![unmanned.filter().clone()],
+            range: ActionRange::meters(DOCK_RANGE),
+            windup_ms: 0,
+            reload_ms: 0,
+            persists: None,
+            effect: AbilityEffect::Crew {
+                tag: names.unmanned.clone(),
+            },
+            spending: Spending::Spent,
+            kind: AbilityKind::Use,
+        };
+        let keys = cast.keys(None, None);
+        let crew = ImportedAction {
+            keys,
+            made: MadeSection::Ability(cast),
+        };
+        Some((action, crew))
     }
 
     /// The most life of an object of `KindOf = FS_FAKE` of `rules`, rounded up, which a fake's
@@ -408,16 +556,22 @@ impl AbilityImport {
         u32::try_from(most).ok()
     }
 
-    /// The modifiers its abilities give, taken once: of a hack, the modifier that disables its
-    /// target, of the tag `disabled`, by `names`.
+    /// The modifiers its abilities give, taken once, by `names`: of a hack, the modifier that
+    /// disables its target, of the tag `disabled`, and of a shot at a pilot, the one that leaves
+    /// its vehicle unmanned, of the tags `disabled` and `unmanned`.
     pub(super) fn take_modifiers(
         &mut self,
         names: &RulesNames,
     ) -> impl Iterator<Item = (ModifierSource, DeclaredName, ImportedModifier)> {
         let hacks = mem::take(&mut self.hacks);
         let hacked = ImportedModifier::tagged(&names.disabled);
-        hacks
-            .then(|| (ModifierSource::Hack, names.hacked.clone(), hacked))
-            .into_iter()
+        let hacked = hacks.then(|| (ModifierSource::Hack, names.hacked.clone(), hacked));
+        let unmans = mem::take(&mut self.unmans);
+        let unmanned = ImportedModifier {
+            tags: vec![names.disabled.clone(), names.unmanned.clone()],
+            ..ImportedModifier::tagged(&names.disabled)
+        };
+        let unmanned = unmans.then(|| (ModifierSource::Pilot, names.unmanned.clone(), unmanned));
+        hacked.into_iter().chain(unmanned)
     }
 }

@@ -765,6 +765,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | --- | --- | --- |
 | `action` | interaction | since 1.0 |
 | `users` | interaction | since 1.0 |
+| `open` | interaction | since 1.0 |
 
 ### A unit type's `uses`
 

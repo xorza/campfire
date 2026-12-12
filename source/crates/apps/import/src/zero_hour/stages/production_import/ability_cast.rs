@@ -2,14 +2,15 @@ use campfire_abilities::CastData;
 use campfire_actions::{ActionKeys, ActionRange, ChannelData, RangeField, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
+use campfire_interaction::UseActionData;
 use campfire_values::{FilterData, Number, Ranked, TagFilterData, TextId};
 use serde::Serialize;
 
 /// A special ability's cast (capture-hack-and-sabotage.md, A special ability is a cast): of its
 /// unit at a unit of `targets`, `range` meters off, that resolves after `windup_ms`, its unpack
 /// and its preparation, and is ready again `reload_ms` after, its power's `ReloadTime` of its
-/// unit's own timer; what it does as it resolves, and again at each tick of its persistence, and
-/// whether its unit is spent as it resolves.
+/// unit's own timer; what it does as it resolves, and again at each tick of its persistence,
+/// whether its unit is spent as it resolves, and its action's kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AbilityCast {
     pub(crate) targets: Vec<FilterData>,
@@ -19,6 +20,16 @@ pub(crate) struct AbilityCast {
     pub(crate) persists: Option<Persistence>,
     pub(crate) effect: AbilityEffect,
     pub(crate) spending: Spending,
+    pub(crate) kind: AbilityKind,
+}
+
+/// The action kind of an ability's action: a cast its unit's command runs, or the use of an object
+/// a user's use slot runs at it (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle
+/// to any infantry).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AbilityKind {
+    Cast,
+    Use,
 }
 
 /// Whether a cast's unit stays as its cast resolves, or leaves, as a crate collide destroys its
@@ -64,6 +75,16 @@ pub(crate) enum AbilityEffect {
     /// The effect of the first of `cases` whose tags it holds (capture-hack-and-sabotage.md, A
     /// sabotage is a cast that spends its unit).
     First(Vec<EffectCase>),
+    /// Captures it for the team `team`, of no player, and holds the modifier `modifier`, of no
+    /// end, as a shot kills a vehicle's pilot (capture-hack-and-sabotage.md, A pilot's death
+    /// leaves its vehicle to any infantry).
+    Unman {
+        team: DeclaredName,
+        modifier: DeclaredName,
+    },
+    /// Captures it for its unit's side and purges the modifiers that grant the tag `tag`, as an
+    /// infantry crews an unmanned vehicle.
+    Crew { tag: DeclaredName },
 }
 
 /// A case of a `First`: its effect at a unit whose tags pass `when`.
@@ -94,14 +115,17 @@ enum To {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Effect<'a> {
-    #[expect(
-        clippy::empty_enum_variants_with_brackets,
-        reason = "serde writes a variant of braces as a table, as the effect's data reads it"
-    )]
-    Capture {},
+    Capture {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        team: Option<&'a DeclaredName>,
+    },
     Modifier {
         id: &'a DeclaredName,
-        duration_ms: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
+    },
+    Purge {
+        tag: &'a DeclaredName,
     },
     Steal {
         name: &'a DeclaredName,
@@ -135,16 +159,17 @@ struct Case<'a> {
 }
 
 impl AbilityEffect {
-    /// Its effect at the unit the list reached.
-    fn listed(&self) -> Listed<'_> {
+    /// Its effects at the unit the list reached.
+    fn list(&self) -> Vec<Listed<'_>> {
+        let at = |effect| Listed { effect, to: None };
         let effect = match self {
-            Self::Capture => Effect::Capture {},
+            Self::Capture => Effect::Capture { team: None },
             Self::Hack {
                 modifier,
                 duration_ms,
             } => Effect::Modifier {
                 id: modifier,
-                duration_ms: *duration_ms,
+                duration_ms: Some(*duration_ms),
             },
             Self::Steal { resource, amount } => Effect::Steal {
                 name: resource,
@@ -161,18 +186,31 @@ impl AbilityEffect {
             Self::First(cases) => {
                 let cases = cases.iter().map(|case| Case {
                     when: &case.when,
-                    then: vec![case.effect.listed()],
+                    then: case.effect.list(),
                 });
                 Effect::First(cases.collect())
             }
+            Self::Unman { team, modifier } => {
+                let captured = Effect::Capture { team: Some(team) };
+                let held = Effect::Modifier {
+                    id: modifier,
+                    duration_ms: None,
+                };
+                return vec![at(captured), at(held)];
+            }
+            Self::Crew { tag } => {
+                let captured = Effect::Capture { team: None };
+                return vec![at(captured), at(Effect::Purge { tag })];
+            }
         };
-        Listed { effect, to: None }
+        vec![at(effect)]
     }
 }
 
 impl AbilityCast {
-    /// Its keys, cast while its unit's tags pass `when`, its name `message`.
-    pub(crate) fn keys(&self, when: Option<TagFilterData>, message: &str) -> ActionKeys {
+    /// Its keys, cast while its unit's tags pass `when`, its name `message`, none for an action no
+    /// button shows.
+    pub(crate) fn keys(&self, when: Option<TagFilterData>, message: Option<&str>) -> ActionKeys {
         let ms = |ms: u64| {
             let ms = i64::try_from(ms).expect("a time the import holds");
             (ms > 0).then(|| Ranked::One(Number::from(ms)))
@@ -188,7 +226,7 @@ impl AbilityCast {
             pays: None,
         });
         ActionKeys {
-            name: TextId::new(message),
+            name: message.and_then(TextId::new),
             range: Some(Ranked::One(RangeField::Range(self.range))),
             windup_ms: ms(self.windup_ms),
             cooldown_ms: ms(u64::from(self.reload_ms)),
@@ -202,21 +240,21 @@ impl AbilityCast {
     /// it resolves, then the removal of its unit when it is spent, and, while it persists, at each
     /// tick.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
-        let mut table = keys.table(&CastData {});
-        let effect = self.effect.listed();
+        let mut table = match self.kind {
+            AbilityKind::Cast => keys.table(&CastData {}),
+            AbilityKind::Use => keys.table(&UseActionData {}),
+        };
+        let mut list = self.effect.list();
         if self.persists.is_some() {
-            let tick = TomlValue::of(&[&effect]);
-            table.insert("on_channel_tick".to_owned(), tick);
+            table.insert("on_channel_tick".to_owned(), TomlValue::of(&list));
         }
-        let spent = Listed {
-            effect: Effect::Remove {},
-            to: Some(To::Source),
-        };
-        let resolve = match self.spending {
-            Spending::Kept => TomlValue::of(&[effect]),
-            Spending::Spent => TomlValue::of(&[effect, spent]),
-        };
-        table.insert("on_resolve".to_owned(), resolve);
+        if self.spending == Spending::Spent {
+            list.push(Listed {
+                effect: Effect::Remove {},
+                to: Some(To::Source),
+            });
+        }
+        table.insert("on_resolve".to_owned(), TomlValue::of(&list));
         table
     }
 }

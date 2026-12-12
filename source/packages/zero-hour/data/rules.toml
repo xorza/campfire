@@ -158,6 +158,9 @@ life = "life"
 
 [tags.transport]
 
+# A vehicle whose pilot a shot killed, `DISABLED_UNMANNED`, which any infantry crews.
+[tags.unmanned]
+
 # A garrison a missile's garrison kill clears, of a `GarrisonContain` not
 # `ImmuneToClearBuildingAttacks`.
 [tags.clearable]

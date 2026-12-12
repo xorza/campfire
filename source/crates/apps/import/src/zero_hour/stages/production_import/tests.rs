@@ -3,7 +3,7 @@ use std::num::{NonZeroU8, NonZeroU32};
 use campfire_actions::{ChannelData, ChannelPaysData, CooldownHolder};
 use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
 use campfire_codec::Toml;
-use campfire_interaction::{EnterData, FireData, RiderCount};
+use campfire_interaction::{EnterData, FireData, RiderCount, UseData};
 use campfire_math::Distance;
 use campfire_production::{
     DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
@@ -27,7 +27,7 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_import::ability_cast::{
-    AbilityEffect, EffectCase, Persistence, Spending,
+    AbilityEffect, AbilityKind, EffectCase, Persistence, Spending,
 };
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
@@ -1180,6 +1180,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                 persists: None,
                 effect: AbilityEffect::Capture,
                 spending: Spending::Kept,
+                kind: AbilityKind::Cast,
             },
         ),
         (
@@ -1200,6 +1201,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                     duration_ms: 2000,
                 },
                 spending: Spending::Kept,
+                kind: AbilityKind::Cast,
             },
         ),
         (
@@ -1217,6 +1219,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                     amount: 1000,
                 },
                 spending: Spending::Kept,
+                kind: AbilityKind::Cast,
             },
         ),
     ];
@@ -1225,7 +1228,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
         let commands = produced.stores.additions.commands(&TypeName::named(unit));
         assert_eq!(commands, std::slice::from_ref(&id), "{unit}");
         let expected = ImportedAction {
-            keys: cast.keys(when, &action_message(&id)),
+            keys: cast.keys(when, Some(&action_message(&id))),
             made: MadeSection::Ability(cast),
         };
         assert_eq!(produced.import.actions[&id], expected, "{unit}");
@@ -1352,6 +1355,7 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
             persists: None,
             effect: AbilityEffect::First(cases),
             spending: Spending::Spent,
+            kind: AbilityKind::Cast,
         }
     };
     let saboteur = sabotage(vec![
@@ -1407,7 +1411,7 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
         let commands = produced.stores.additions.commands(&TypeName::named(unit));
         assert_eq!(commands, std::slice::from_ref(&id), "{unit}");
         let expected = ImportedAction {
-            keys: cast.keys(None, &action_message(&id)),
+            keys: cast.keys(None, Some(&action_message(&id))),
             made: MadeSection::Ability(cast),
         };
         assert_eq!(produced.import.actions[&id], expected, "{unit}");
@@ -1446,6 +1450,138 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
         ]
     );
     for unit in ["carjacker", "walker", "thug"] {
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert!(commands.is_empty(), "{unit}");
+    }
+}
+
+#[test]
+fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_crew() {
+    // A sniper's button fires its secondary weapon, which no source chooses, of a clip of one
+    // shot that kills a pilot, 225 m off, reloaded in 30000 ms, after a pre-attack of 100 ms: a
+    // cast at a hostile vehicle neither a drone, airborne nor unmanned, whose resolve gives it the
+    // neutral team and the modifier `unmanned`, of the tags `disabled` and `unmanned`, of no end.
+    // A grenadier's button fires its primary weapon, which its source chooses, and a gunner's
+    // fires a weapon of damage: each drops its button. A tank gets the crew's use, which any
+    // infantry runs while it is unmanned, within a cell's 10 m, capturing it, purging its
+    // modifier and spending its user; a drone gets none.
+    const OBJECTS: &str = "\
+        Object Sniper\n CommandSet = SnipeSet\n KindOf = INFANTRY\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rifle\n  Weapon = SECONDARY Snipe\n\
+          AutoChooseSources = SECONDARY NONE\n End\nEnd\n\
+        Object Grenadier\n CommandSet = SnipeSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = SECONDARY Snipe\n End\nEnd\n\
+        Object Gunner\n CommandSet = SnipeSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = SECONDARY Rifle\n\
+          AutoChooseSources = SECONDARY NONE\n End\nEnd\n\
+        Object Tank\n KindOf = VEHICLE\nEnd\n\
+        Object Drone\n KindOf = VEHICLE DRONE\nEnd\n";
+    const WEAPONS: &str = "\
+        Weapon Rifle\n PrimaryDamage = 5\n AttackRange = 100\n DelayBetweenShots = 100\nEnd\n\
+        Weapon Snipe\n PrimaryDamage = 1\n AttackRange = 225\n DamageType = KILL_PILOT\n\
+         ClipSize = 1\n ClipReloadTime = 30000\n PreAttackDelay = 100\nEnd\n";
+    const SETS: &str = "CommandSet SnipeSet\n 1 = Command_Snipe\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Snipe\n Command = FIRE_WEAPON\n WeaponSlot = SECONDARY\n\
+         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.weapons.read(WEAPONS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Sniper", "Grenadier", "Gunner", "Tank", "Drone"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let filter = |text: &str| FilterData::parse(text).unwrap();
+    let snipe = AbilityCast {
+        targets: vec![filter("hostiles:vehicle:!drone:!air_target:!unmanned")],
+        range: ActionRange::meters(Num::int(225)),
+        windup_ms: 100,
+        reload_ms: 30_000,
+        persists: None,
+        effect: AbilityEffect::Unman {
+            team: declared("neutral"),
+            modifier: declared("unmanned"),
+        },
+        spending: Spending::Kept,
+        kind: AbilityKind::Cast,
+    };
+    let id = declared("snipe_sniper");
+    let commands = produced
+        .stores
+        .additions
+        .commands(&TypeName::named("sniper"));
+    assert_eq!(commands, std::slice::from_ref(&id));
+    let expected = ImportedAction {
+        keys: snipe.keys(None, Some(&action_message(&id))),
+        made: MadeSection::Ability(snipe),
+    };
+    assert_eq!(produced.import.actions[&id], expected);
+    let table = Toml::write(&produced.import.actions[&id].table());
+    assert!(
+        table.contains(
+            "[on_resolve.capture]\nteam = \"neutral\"\n\n[[on_resolve]]\n\n\
+             [on_resolve.modifier]\nid = \"unmanned\"\n"
+        ),
+        "{table}"
+    );
+    let crew = AbilityCast {
+        targets: vec![filter("all:unmanned")],
+        range: ActionRange::meters(Num::int(10)),
+        windup_ms: 0,
+        reload_ms: 0,
+        persists: None,
+        effect: AbilityEffect::Crew {
+            tag: declared("unmanned"),
+        },
+        spending: Spending::Spent,
+        kind: AbilityKind::Use,
+    };
+    let id = declared("crew");
+    let expected = ImportedAction {
+        keys: crew.keys(None, None),
+        made: MadeSection::Ability(crew),
+    };
+    assert_eq!(produced.import.actions[&id], expected);
+    let table = Toml::write(&produced.import.actions[&id].table());
+    assert!(
+        table.starts_with("kind = \"use\"\n") || table.contains("\nkind = \"use\"\n"),
+        "{table}"
+    );
+    assert!(
+        table.contains(
+            "[on_resolve.capture]\n\n[[on_resolve]]\n\n[on_resolve.purge]\ntag = \"unmanned\"\n\n\
+             [[on_resolve]]\nto = \"source\"\n\n[on_resolve.remove]\n"
+        ),
+        "{table}"
+    );
+    let used = |unit: &str| {
+        let added = produced.stores.additions.get(&TypeName::named(unit))?;
+        added.used.clone()
+    };
+    let crewed = UseData {
+        action: id,
+        users: filter("all:infantry"),
+        open: Some(TagFilterData::new(filter("all:unmanned").tags)),
+    };
+    assert_eq!(used("tank"), Some(crewed));
+    assert_eq!(used("drone"), None);
+    assert_eq!(used("sniper"), None);
+    assert_eq!(
+        produced.stores.modifiers.of("unmanned"),
+        &ImportedModifier {
+            tags: vec![declared("disabled"), declared("unmanned")],
+            ..ImportedModifier::tagged(&declared("disabled"))
+        }
+    );
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(dropped, [("Command_Snipe", PowerDropCause::FireWeapon)]);
+    for unit in ["grenadier", "gunner"] {
         let commands = produced.stores.additions.commands(&TypeName::named(unit));
         assert!(commands.is_empty(), "{unit}");
     }

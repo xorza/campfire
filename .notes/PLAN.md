@@ -21,10 +21,9 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R10. Capture, hack and sabotage**, as [its proposal](../docs/design/capture-hack-and-sabotage.md) ends it, in 7 batches, the first four done:
-  - [ ] **Batch 4: pilot.** Kell's pilot rifle, its `FIRE_WEAPON` button, and the unmanned vehicle's use. After the hijack, whose capture and spent unit the use shares.
-  - [ ] **Batch 5: laser lock.** Combat's `attack` effect of a lock; the Missile Defender's ability. Last of the abilities, as it alone needs a new attack target.
-  - [ ] **Batch 6: the end.** The Zero Hour check plays a capture, a steal and a hijack; the slice's decisions fold.
+- [ ] **R10. Capture, hack and sabotage**, as [its proposal](../docs/design/capture-hack-and-sabotage.md) ends it, in 7 batches, the first five done:
+  - [ ] **Batch 6: laser lock.** Combat's `attack` effect of a lock; the Missile Defender's ability. Last of the abilities, as it alone needs a new attack target.
+  - [ ] **Batch 7: the end.** The Zero Hour check plays a capture, a steal and a hijack; the slice's decisions fold.
 - [ ] **R11. Demolitions and mines**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R12. Pilots, prone and deploy**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R13. Drones and slaves**, as [the roadmap](ROADMAP.md) ends it.
@@ -52,6 +51,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R10 Batch 4: hijack and pilot.** Split in two, the hijack and the pilot, as the pilot needed a capture of a named team, a use its object's tags open and a right click that uses by any selected unit. Kell's pilot rifle is a cast of its weapon's numbers, not an attack whose `on_hit` unmans, as no order fires one slot's weapon once; the other `FIRE_WEAPON` buttons drop.
 - **R9 Batch 9: the end.** The shield play found that the books of the types' stats, pools, armors and deaths read the standing types alone, so no projectile of the import had life in a match and no defense fired; they read every type now. The play's target is a Crusader, not a medic, which drives off to heal, and the Paladin's laser downs every missile of the volley, not one of two, as it fires once a second, as the hunter does.
 - **R9 Batch 8: decoys.** The decoys are the projectiles' section, not combat's, as only the projectiles write a projectile; they reload after a time of their own as well as at home, which the Comanche's `ReloadTime` needs; a jet's refill at its place is a server system of the airfields, as decoys are the server's alone and the sortie's step is predicted.
 

@@ -69,13 +69,16 @@ fn on_interrupt(ctx, user, target) {
 /// The objects of a match of uses, each a type of 500 life: a shrine, whose prayer winds up
 /// 100 ms, 3 ticks at 30 a second, and channels 300 ms, ticking each 100 ms, which damage cuts;
 /// a well, whose draw is the same but damage does not cut it; and an altar, whose offering has no
-/// channel and which only allies use. Each use reaches 2 m. The users are the types `walking
+/// channel and which only allies use, and two wells, one open only while it holds the tag
+/// `holding`, which no well holds, the other only while it does not. Each use reaches 2 m. The users are the types `walking
 /// caster`, which walks 1 m a tick, and `caster`, which stands, each with a use slot.
 #[derive(Debug, Clone, Copy)]
 struct Objects {
     shrine: UnitType,
     well: UnitType,
     altar: UnitType,
+    closed_well: UnitType,
+    open_well: UnitType,
     pray: ActionId,
     draw: ActionId,
 }
@@ -106,21 +109,26 @@ impl Objects {
             load("draw", Some(false)),
             load("offer", None),
         );
-        let mut object = |name: &str, action: ActionId, users: &str| {
+        let mut object = |name: &str, action: ActionId, users: &str, open: Option<&str>| {
             let core = UnitTypeCore::default();
             let object = Units::load_type(&mut game, TypeScope::Mode, name, &core);
             Abilities::give_combatant(&mut game, object);
             let users = Filter::of_match(&game, users);
-            Units::give_type(&mut game, object, UseSpec::new(action, users));
+            let open = open.map(|open| Filter::of_match(&game, open));
+            Units::give_type(&mut game, object, UseSpec::new(action, users, open));
             object
         };
-        let shrine = object("shrine", pray, "all");
-        let well = object("well", draw, "all");
-        let altar = object("altar", offer, "allies");
+        let shrine = object("shrine", pray, "all", None);
+        let well = object("well", draw, "all", None);
+        let altar = object("altar", offer, "allies", None);
+        let closed_well = object("closed well", draw, "all", Some("all:holding"));
+        let open_well = object("open well", draw, "all", Some("all:!holding"));
         let objects = Self {
             shrine,
             well,
             altar,
+            closed_well,
+            open_well,
             pray,
             draw,
         };
@@ -307,6 +315,15 @@ fn a_use_is_dropped_by_a_unit_with_no_use_slot_one_its_users_refuse_or_one_beyon
         [shrine, foreign, own].map(|id| Stats::health(&game, id)),
         [500, 500, 499]
     );
+    // The well open only while it holds the tag `holding` refuses the use; the one open while
+    // it does not takes it (04-capabilities/interaction.md, A use may need its
+    // object's tags).
+    for (gated, takes) in [(objects.closed_well, false), (objects.open_well, true)] {
+        let gated = object(&mut game, gated, 1, 0);
+        order(&mut game, 0, user, use_of(gated));
+        assert_eq!(is_busy(&game, user), takes, "{gated:?}");
+        order(&mut game, 0, user, OrdersDirective::Stop);
+    }
     // A unit that is no object, the combatant, is no use's target.
     order(&mut game, 0, user, use_of(unslotted));
     assert!(!is_busy(&game, user));
