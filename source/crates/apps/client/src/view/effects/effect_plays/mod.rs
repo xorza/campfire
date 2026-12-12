@@ -1,4 +1,5 @@
 use std::num::NonZeroU8;
+use std::time::Duration;
 
 use bevy::ecs::resource::Resource;
 use campfire_client_files::ClientUnits;
@@ -17,14 +18,16 @@ use crate::view::float_num::FloatNum;
 /// What the match's unit types and actions play, of the mode's own package's looks, each name
 /// resolved once to the book's list or system (02-engine-core.md, An effect is the client's, from
 /// the state it holds): each type's plays and each action's, dense by the type's and the action's
-/// place among the match's, as the looks are, and the textures of the tracks and of the streams,
-/// each once, by their groups.
+/// place among the match's, as the looks are; the beams the actions draw, each by its place; and
+/// the textures of the tracks, of the streams and of the beams, each once, by their groups.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct EffectPlays {
     types: Vec<Option<TypePlays>>,
     actions: Vec<Option<ActionPlays>>,
+    beams: Vec<BeamPlay>,
     track_textures: Vec<PackagePath>,
     stream_textures: Vec<PackagePath>,
+    beam_textures: Vec<PackagePath>,
 }
 
 /// What a unit type plays: its death and its fall, how its drawing moves as it dies and as it is
@@ -44,12 +47,13 @@ pub(crate) struct TypePlays {
 }
 
 /// What an action plays: its fire and its hit, and its fire's sound, each if its look gives one
-/// the book holds.
+/// the book holds; and its beam, by its place among the plays' beams.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ActionPlays {
     pub(crate) fire: Option<ListId>,
     pub(crate) hit: Option<ListId>,
     pub(crate) fire_sound: Option<SoundId>,
+    pub(crate) beam: Option<usize>,
 }
 
 /// The lists a type's death plays, of those the book holds: as its unit dies, at the middle of its
@@ -86,6 +90,25 @@ pub(crate) struct StreamPlay {
     pub(crate) tiles: f32,
     pub(crate) scroll: f32,
     pub(crate) shots: Option<NonZeroU8>,
+}
+
+/// A shot's beam (projectiles-that-can-be-shot.md, A beam is a look of its shot): its texture's
+/// group, its layers, the times its texture repeats along it, the share of it its texture scrolls
+/// a second, and the time it is drawn for.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct BeamPlay {
+    pub(crate) group: usize,
+    pub(crate) layers: Box<[BeamLayerPlay]>,
+    pub(crate) tiles: f32,
+    pub(crate) scroll: f32,
+    pub(crate) time: Duration,
+}
+
+/// A beam's strip: its width in metres and its color, red, green and blue.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct BeamLayerPlay {
+    pub(crate) width: f32,
+    pub(crate) color: [f32; 3],
 }
 
 /// A tread's track: its texture's group, and its width in metres.
@@ -171,10 +194,26 @@ impl EffectPlays {
             let Some(action) = names.named::<ActionId>((PackageIndex::MODE, name.as_str())) else {
                 continue;
             };
+            let beam = look.beam.as_ref().map(|beam| {
+                plays.beams.push(BeamPlay {
+                    group: Self::group(&mut plays.beam_textures, &beam.texture),
+                    layers: (beam.layers.iter())
+                        .map(|layer| BeamLayerPlay {
+                            width: layer.width.float(),
+                            color: layer.color.map(FloatNum::float),
+                        })
+                        .collect(),
+                    tiles: beam.tiles.float(),
+                    scroll: beam.scroll.float(),
+                    time: Duration::from_millis(u64::from(beam.ms)),
+                });
+                plays.beams.len() - 1
+            });
             let of_action = ActionPlays {
                 fire: look.fire.as_ref().and_then(|name| book.list_id(name)),
                 hit: look.hit.as_ref().and_then(|name| book.list_id(name)),
                 fire_sound: (look.fire_sound.as_ref()).and_then(|name| book.sound_id(name)),
+                beam,
             };
             Self::set(&mut plays.actions, action.index(), of_action);
         }
@@ -225,6 +264,16 @@ impl EffectPlays {
     /// The textures of the streams, each once, by their groups.
     pub(crate) fn stream_textures(&self) -> &[PackagePath] {
         &self.stream_textures
+    }
+
+    /// The actions' beams, each by its place.
+    pub(crate) fn beams(&self) -> &[BeamPlay] {
+        &self.beams
+    }
+
+    /// The textures of the beams, each once, by their groups.
+    pub(crate) fn beam_textures(&self) -> &[PackagePath] {
+        &self.beam_textures
     }
 }
 

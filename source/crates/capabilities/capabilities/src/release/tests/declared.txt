@@ -28,6 +28,7 @@ part BodyUnit Points
 part BodyUnit TurretAim
 part UnitEntity Life
 part BodyUnit PulseTimes
+part BodyUnit DefenseShots
 part BodyUnit ResponseLimits
 part BodyUnit RecentAttackers
 part BodyUnit Route

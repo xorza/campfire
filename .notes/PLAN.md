@@ -20,8 +20,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in six batches left:
-  - [ ] **Batch 4: beams.** The client files' and the client's beam of a weapon's look; the import of a weapon's `LaserName`, which the defenses, the designator and the assists draw.
+- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in five batches left:
   - [ ] **Batch 5: a missile's flight.** The projectiles' ignition and fall of a steer; the import of `IgnitionDelay`, and of the fall of every missile not of `DetonateOnNoFuel`; the losses *A missile's flight* and *A projectile's defense and its sound* rewritten.
   - [ ] **Batch 6: designation.** Combat's `target_modifiers`; the import of the `STATUS` designator and of `TARGET_FAERIE_FIRE`.
   - [ ] **Batch 7: assists.** Combat's `assist` and `assists`; the import of `RequestAssistRange` and `AssistedTargetingUpdate`, which keeps the 29 assisted weapons it drops as `Locked`.

@@ -53,4 +53,13 @@ pub enum EffectDropCause {
     Number,
     /// A weapon's `ProjectileStreamName` names no object of a `W3DProjectileStreamDraw`.
     NoStream,
+    /// A weapon's `LaserName` names no object of a `W3DLaserDraw`.
+    NoBeam,
+    /// A beam's object lives for ever, or for a time drawn at random, where a beam is drawn for
+    /// one time.
+    BeamLife,
+    /// A beam curves in segments by its `ArcHeight`.
+    BeamArc,
+    /// A beam tiles its texture by its length.
+    BeamTiling,
 }

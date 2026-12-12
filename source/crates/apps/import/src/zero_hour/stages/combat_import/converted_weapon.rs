@@ -272,11 +272,12 @@ impl<'a> ConvertedWeapon<'a> {
             None
         };
         // A laser's damage lands at once, and a projectile's when it ends.
-        let speed = if object.is_none() && !weapon.laser && weapon.speed < IniWeapon::INSTANT {
-            Some(Speed::new(number(weapon.speed)?).ok_or(WeaponDropCause::BadNumber)?)
-        } else {
-            None
-        };
+        let speed =
+            if object.is_none() && weapon.laser.is_none() && weapon.speed < IniWeapon::INSTANT {
+                Some(Speed::new(number(weapon.speed)?).ok_or(WeaponDropCause::BadNumber)?)
+            } else {
+                None
+            };
         let clear = match object {
             Some((_, flight)) => Self::clear(flight.garrison_kill(), &rules.names)?,
             None => None,

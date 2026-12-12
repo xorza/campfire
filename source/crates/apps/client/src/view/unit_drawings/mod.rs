@@ -18,6 +18,7 @@ use bevy::shape::{Capsule3d, Cuboid};
 use bevy::time::{Fixed, Time};
 use bevy::transform::components::Transform;
 use campfire_actions::{ActionProgress, AttackAim, SlotTimes};
+use campfire_combat::DefenseShots;
 use campfire_sim::{EntityIndex, Position, Unpredicted};
 use campfire_units::{Avatar, Body, BodyUnit, Dead, Facing, MoveStep, Variation};
 use campfire_values::{Team, UnitType};
@@ -82,6 +83,7 @@ type NewUnits<'w, 's> = Query<
         Option<&'static Variation>,
         Option<&'static Facing>,
         Option<&'static SlotTimes>,
+        Option<&'static DefenseShots>,
     ),
     (
         With<BodyUnit>,
@@ -147,6 +149,7 @@ impl UnitDrawings {
             variation,
             facing,
             times,
+            shots,
         ) in &units
         {
             let at = map_metric::ground(position, heights);
@@ -165,7 +168,7 @@ impl UnitDrawings {
                         Visibility::default(),
                         Glide::rest(spot, Follows::of(received), time.elapsed()),
                     );
-                    Self::spawn_root(&mut commands, root, times);
+                    Self::spawn_root(&mut commands, root, (times, shots));
                     continue;
                 }
                 // Its states pick and spawn its models.
@@ -185,7 +188,7 @@ impl UnitDrawings {
                         shape,
                         LookStates::new(unit_type, variation, draws, unit.to_bits()),
                     );
-                    let mut drawing = Self::spawn_root(&mut commands, root, times);
+                    let mut drawing = Self::spawn_root(&mut commands, root, (times, shots));
                     if !walks {
                         drawing.insert(LeavesGhost);
                     }
@@ -237,20 +240,21 @@ impl UnitDrawings {
                 look,
                 shape,
             );
-            Self::spawn_root(&mut commands, root, times).add_child(figure);
+            Self::spawn_root(&mut commands, root, (times, shots)).add_child(figure);
         }
     }
 
     /// Spawns the root of a drawing of `parts`, whole: with its sight of its unit's shots, of a
-    /// unit of slots, at `times`, so nothing gives it one later.
+    /// unit of slots at `times` or of defenses' last shots `shots`, so nothing gives it one later.
     fn spawn_root<'a>(
         commands: &'a mut Commands<'_, '_>,
         parts: impl Bundle,
-        times: Option<&SlotTimes>,
+        (times, shots): (Option<&SlotTimes>, Option<&DefenseShots>),
     ) -> EntityCommands<'a> {
-        match times {
-            Some(times) => commands.spawn((parts, FireSeen::new(times))),
-            None => commands.spawn(parts),
+        if times.is_none() && shots.is_none() {
+            commands.spawn(parts)
+        } else {
+            commands.spawn((parts, FireSeen::new(times, shots)))
         }
     }
 

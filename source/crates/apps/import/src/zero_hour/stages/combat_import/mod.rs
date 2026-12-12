@@ -1,7 +1,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
-use campfire_client_files::ClientUnit;
+use campfire_client_files::{ClientUnit, FireBarrel, FireBone, LookDraw};
 use campfire_codec::TomlTable;
 use campfire_combat::{ArmorShare, BarrelData, BarrelsData, ClipRefill, DefenseData, PulseData};
 use campfire_common::DeclaredName;
@@ -80,6 +80,9 @@ pub(crate) struct CombatImport {
     pub(crate) intervals: BTreeMap<DeclaredName, TomlTable>,
     /// The game's weapon each action converts, by the action.
     sources: BTreeMap<DeclaredName, String>,
+    /// The bone of its unit's model each defense's beam starts at, its weapon's `LaserBoneName`
+    /// in the case the import names a model's nodes, by the defense's action.
+    laser_bones: BTreeMap<DeclaredName, String>,
     /// The types a weapon of their starting set arms.
     armed: BTreeSet<TypeName>,
     pub(crate) bonuses: BTreeMap<Stat, Number>,
@@ -484,6 +487,10 @@ impl CombatImport {
             scan_range,
         };
         self.take_bonus(converted.bonus.as_ref())?;
+        if let Some(bone) = &ini.laser_bone {
+            let bone = bone.to_ascii_lowercase();
+            self.laser_bones.insert(converted.id.clone(), bone);
+        }
         Ok((converted, defense))
     }
 
@@ -600,7 +607,8 @@ impl CombatImport {
     /// of their slots in `additions`, which its attack conditions test (09-zero-hour.md, A
     /// condition is the game's name for a test), and the barrels and rounds of its carried
     /// structures' models at those slots (02-engine-core.md, A carried model's barrels are its
-    /// carrier's).
+    /// carrier's); then a group of each of its defenses, after its slots', of the barrel at its
+    /// weapon's `LaserBoneName`.
     pub(crate) fn complete_looks(
         &self,
         additions: &Additions,
@@ -622,6 +630,39 @@ impl CombatImport {
             for carried in &added.carried {
                 carried.carry(look);
             }
+            for defense in &added.defenses {
+                let slot = u8::try_from(look.weapons.len()).expect("a look's weapons fit a u8");
+                look.weapons.push(vec![defense.weapon.clone()]);
+                if let Some(bone) = self.laser_bones.get(&defense.weapon) {
+                    Self::defend_from(look, slot, bone);
+                }
+            }
+        }
+    }
+
+    /// Gives each state of `look`'s draws and its variations' the barrel `bone` of its own model,
+    /// the first it holds at no bone, for the weapons of `slot`, a defense's: its shot's effect
+    /// and its beam start there (projectiles-that-can-be-shot.md, A beam is a look of its shot).
+    /// A state of no model of its own holds none, and a model that lacks the bone draws its
+    /// shots from its unit.
+    fn defend_from(look: &mut ClientUnit, slot: u8, bone: &str) {
+        let variations = look.variations.iter_mut();
+        let draws = look
+            .draws
+            .iter_mut()
+            .chain(variations.flat_map(|variation| &mut variation.draws));
+        for state in draws.flat_map(LookDraw::states_mut) {
+            let Some(model) = state.models.iter().position(|model| model.bone.is_none()) else {
+                continue;
+            };
+            state.fire_bones.push(FireBone {
+                slot,
+                model: u8::try_from(model).expect("a state's models fit a u8"),
+                barrels: vec![FireBarrel {
+                    bone: Some(bone.to_owned()),
+                    flash: None,
+                }],
+            });
         }
     }
 

@@ -19,6 +19,7 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
+use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
@@ -567,6 +568,10 @@ impl Reading {
                         let stream = module.stream.as_mut().expect("a stream draw's");
                         stream.field(word, at)?;
                     }
+                    _ if module.laser.is_some() => {
+                        let laser = module.laser.as_mut().expect("a laser draw's");
+                        laser.field(word, at)?;
+                    }
                     _ if ObjectFiles::opens(word, tokens) => self.stack.push(ReadBlock::Other),
                     _ => {}
                 }
@@ -625,6 +630,7 @@ impl Reading {
                 draw.tread_dust = tank
                     .then(|| ["TrackDebrisDirtLeft", "TrackDebrisDirtRight"].map(str::to_owned));
                 draw.stream = (module == "w3dprojectilestreamdraw").then(IniStreamDraw::default);
+                draw.laser = (module == "w3dlaserdraw").then(IniLaserDraw::default);
                 self.draw = Some(draw);
                 self.stack.push(ReadBlock::Draw {
                     kind,

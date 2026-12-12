@@ -18,7 +18,8 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
             speed: IniWeapon::INSTANT,
             pitch: [-180.0, 180.0],
             aim_delta: 0.0,
-            laser: false,
+            laser: None,
+            laser_bone: None,
             anti_ground: true,
             anti_air: false,
             anti_projectiles: AntiProjectiles::NONE,
@@ -108,6 +109,10 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
     let plain = extra.get("V").unwrap();
     assert_eq!((&plain.stream, &plain.detonation_list), (&None, &None));
     assert!(ini.get("rangerrifle").is_none());
+    // A laser names its beam's object and the bone it starts at.
+    let beam = ini.get("Beam").unwrap();
+    let names = (beam.laser.as_deref(), beam.laser_bone.as_deref());
+    assert_eq!(names, (Some("BeamLaser"), Some("Muzzle01")));
     // `SUICIDE` is held by a list of it, or added by `+`, and gone after `NONE`, a list
     // without it, or `-`.
     let affects = |lines: &str| {

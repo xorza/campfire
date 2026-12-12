@@ -1,4 +1,5 @@
 use std::f32::consts::FRAC_PI_2;
+use std::fmt::Write;
 
 use campfire_client_files::{DeathFall, DeathLook, EffectsFile, FallStage, GroundDeath};
 use campfire_math::Num;
@@ -417,6 +418,188 @@ fn a_projectile_s_stream_draws_its_stream_object_s_strip_and_a_stream_of_no_draw
         [
             dropped("DripStream", EffectDropCause::Texture),
             dropped("Missing", EffectDropCause::NoStream),
+        ]
+    );
+}
+
+#[test]
+fn a_laser_draws_its_laser_object_s_beam_and_a_beam_the_engine_cannot_draw_drops() {
+    // By the weapons' names: the lance's object draws three layers of `EXLaser4.tga` from 0.5
+    // wide to 4.5, from a magenta of alpha 0.2 to an opaque green, tiled by a scalar below 0, so
+    // its texture stands still along it, scrolled 2,500 times a second, living 95 ms, the 3
+    // frames of 100; its texture converts. The sweep's draws one layer 2 wide, yellow at alpha
+    // 0.2, untiled, once along it, living 33 ms, 1 frame. The others draw nothing, each counted:
+    // a life drawn at random, a curve, a tiling by length, a texture no archive holds, an object
+    // of no laser draw and none at all.
+    let mut weapons = WeaponIni::default();
+    let lasers = [
+        "Lance",
+        "Sweep",
+        "Wobble",
+        "Arc",
+        "Tiled",
+        "LostLight",
+        "Plain",
+        "Missing",
+    ];
+    let text = lasers.iter().fold(String::new(), |mut text, laser| {
+        writeln!(text, "Weapon {laser}Gun\n  LaserName = {laser}\nEnd").unwrap();
+        text
+    });
+    weapons.read(text.as_bytes()).unwrap();
+    let laser = |name: &str, lines: &str, life: &str| {
+        format!(
+            "Object {name}\n  Draw = W3DLaserDraw D\n{lines}  End\n  \
+             Behavior = LifetimeUpdate L\n    {life}\n  End\nEnd\n"
+        )
+    };
+    let fixed = |ms: u32| format!("MinLifetime = {ms}\n    MaxLifetime = {ms}");
+    let objects_text = [
+        laser(
+            "Lance",
+            "    Texture = EXLaser4.tga\n    NumBeams = 3\n    InnerBeamWidth = 0.5\n    \
+             OuterBeamWidth = 4.5\n    InnerColor = R:255 G:0 B:255 A:51\n    \
+             OuterColor = R:0 G:255 B:0\n    Tile = Yes\n    TilingScalar = -3\n    \
+             ScrollRate = -2500\n",
+            &fixed(95),
+        ),
+        laser(
+            "Sweep",
+            "    Texture = EXLaser4.tga\n    InnerBeamWidth = 2\n    \
+             InnerColor = R:255 G:255 B:0 A:51\n",
+            &fixed(33),
+        ),
+        laser(
+            "Wobble",
+            "    Texture = EXLaser4.tga\n",
+            "MinLifetime = 95\n    MaxLifetime = 640",
+        ),
+        laser(
+            "Arc",
+            "    Texture = EXLaser4.tga\n    Segments = 20\n    ArcHeight = 30\n",
+            &fixed(95),
+        ),
+        laser(
+            "Tiled",
+            "    Texture = EXLaser4.tga\n    Tile = Yes\n    TilingScalar = 0.25\n",
+            &fixed(95),
+        ),
+        laser("LostLight", "    Texture = LostLaser.tga\n", &fixed(95)),
+        "Object Plain\nEnd\n".to_owned(),
+    ]
+    .concat();
+    let mut objects = ObjectFiles::default();
+    objects.read(objects_text.as_bytes()).unwrap();
+    let objects = objects.finish();
+    let mut losses = LossLog::default();
+    let mut effects = effects(PARTICLE_SYSTEMS, FX_LISTS, &mut losses);
+    let audio = AudioIni::default();
+    let mut sounds = SoundImport::new(
+        &audio,
+        None,
+        |path: &ArchivePath| Ok(sound_file(path)),
+        |_: &PackagePath, _: &[u8]| Ok(()),
+    );
+    let actions: Vec<DeclaredName> = lasers
+        .iter()
+        .map(|laser| declared(&format!("weapon_{}gun", laser.to_ascii_lowercase())))
+        .collect();
+    let shots: Vec<[ConvertedShot<'_>; 1]> = actions
+        .iter()
+        .map(|action| {
+            [ConvertedShot {
+                action,
+                shot: WeaponShot::Shot,
+            }]
+        })
+        .collect();
+    let converted = |weapon: &str| {
+        let at = lasers
+            .iter()
+            .position(|laser| format!("{laser}Gun") == weapon);
+        at.map_or(&[][..], |at| &shots[at][..])
+    };
+    let sources = ActionSources {
+        weapons: &weapons,
+        objects: &objects,
+        converted,
+        texture: |name: &str| {
+            (!name.starts_with("Lost")).then(|| ArchivePath::of(&format!("art\\textures\\{name}")))
+        },
+    };
+    let before = losses.losses().len();
+    let mut units = BTreeMap::new();
+    let looks = effects
+        .action_looks(sources, &mut sounds, &mut units, &mut losses)
+        .unwrap();
+    // Each layer's color, of channels of 255 in the game's `f32`: of three, the inner color
+    // moved towards the outer by its share, 0, 0.5 or 1, times the inner alpha, 51 / 255; of one,
+    // the inner times its alpha.
+    let num = |value: f32| game_float::to_num(value).unwrap();
+    let alpha = 51.0 / 255.0;
+    let toward = |inner: f32, outer: f32, scale: f32| num(inner + scale * (outer - inner) * alpha);
+    let layer = |width: f32, color: [Num; 3]| BeamLayer {
+        width: num(width),
+        color,
+    };
+    let path = ArchivePath::of("art\\textures\\exlaser4.tga");
+    let texture = game_path::texture(&path).unwrap();
+    let lance = BeamLook {
+        texture: texture.clone(),
+        layers: vec![
+            layer(0.5, [Num::ONE, Num::ZERO, Num::ONE]),
+            layer(
+                2.5,
+                [
+                    toward(1.0, 0.0, 0.5),
+                    toward(0.0, 1.0, 0.5),
+                    toward(1.0, 0.0, 0.5),
+                ],
+            ),
+            layer(
+                4.5,
+                [
+                    toward(1.0, 0.0, 1.0),
+                    toward(0.0, 1.0, 1.0),
+                    toward(1.0, 0.0, 1.0),
+                ],
+            ),
+        ],
+        tiles: Num::ZERO,
+        scroll: Num::int(-2500),
+        ms: 100,
+    };
+    let sweep = BeamLook {
+        texture,
+        layers: vec![layer(2.0, [num(alpha), num(alpha), Num::ZERO])],
+        tiles: Num::ONE,
+        scroll: Num::ZERO,
+        ms: 33,
+    };
+    let beamed = |beam| ActionLook {
+        beam: Some(beam),
+        ..ActionLook::default()
+    };
+    assert_eq!(
+        looks,
+        BTreeMap::from([
+            (actions[0].clone(), beamed(lance)),
+            (actions[1].clone(), beamed(sweep)),
+        ])
+    );
+    // The layers' colors differ from a color of no alpha: the middle red is 0.9, not 0.5.
+    assert_eq!(toward(1.0, 0.0, 0.5), num(0.9));
+    assert!(units.is_empty());
+    assert!(effects.textures.contains(&path));
+    assert_eq!(
+        losses.losses()[before..],
+        [
+            dropped("Arc", EffectDropCause::BeamArc),
+            dropped("LostLight", EffectDropCause::Texture),
+            dropped("Missing", EffectDropCause::NoBeam),
+            dropped("Plain", EffectDropCause::NoBeam),
+            dropped("Tiled", EffectDropCause::BeamTiling),
+            dropped("Wobble", EffectDropCause::BeamLife),
         ]
     );
 }

@@ -5,9 +5,7 @@ use campfire_actions::ActionKeys;
 use campfire_actions::ActionRange;
 use campfire_actions::RangeField;
 use campfire_actions::Targeting;
-use campfire_client_files::{
-    ClientModel, ClipRounds, FireBarrel, FireBone, LookDraw, LookVariation, ModelScale,
-};
+use campfire_client_files::{ClientModel, ClipRounds, LookVariation, ModelScale};
 use campfire_codec::Toml;
 use campfire_combat::AttackData;
 use campfire_combat::BonusData;
@@ -1825,7 +1823,8 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
     ]
     .concat();
     let weapons = "Weapon Laser\n  PrimaryDamage = 100\n  AttackRange = 65\n  \
-        DelayBetweenShots = 1000\n  AntiSmallMissile = Yes\n  LaserName = Beam\nEnd\n\
+        DelayBetweenShots = 1000\n  AntiSmallMissile = Yes\n  LaserName = Beam\n  \
+        LaserBoneName = LazerSpot01\nEnd\n\
         Weapon Gun\n  PrimaryDamage = 5\n  AttackRange = 65\n  WeaponSpeed = 100\n  \
         DelayBetweenShots = 250\n  AntiSmallMissile = Yes\nEnd\n\
         Weapon Skyward\n  PrimaryDamage = 5\n  AttackRange = 65\n  AntiGround = No\n  \
@@ -1884,6 +1883,40 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
             ImportLoss::Weapon(Dropped::of("Skyward", WeaponDropCause::DefenseTargets)),
         ]
     );
+    // The tank's look holds its defense's group after its slots', of none, and its laser's bone,
+    // in the case of a model's nodes, at the first model of each state that it draws at no bone:
+    // the second of a state that draws a turret at a bone first; none of a state of no model.
+    let path = |name: &str| PackagePath::parse(&format!("client/models/{name}.glb")).unwrap();
+    let model = |name: &str, bone: Option<&str>| ClientModel {
+        model: path(name),
+        scale: ModelScale::ONE,
+        hide: Vec::new(),
+        top: None,
+        upgrades: Vec::new(),
+        rounds: Vec::new(),
+        bone: bone.map(str::to_owned),
+    };
+    let draws = vec![
+        LookDraw::still(vec![
+            model("turret", Some("firepoint01")),
+            model("tank", None),
+        ]),
+        LookDraw::still(Vec::new()),
+    ];
+    let mut looks = BTreeMap::from([(declared("tank"), ClientUnit::new(draws))]);
+    import.complete_looks(&stores.additions, &mut looks);
+    let look = &looks[&declared("tank")];
+    assert_eq!(look.weapons, [vec![declared("weapon_laser_defense")]]);
+    let barrel = FireBone {
+        slot: 0,
+        model: 1,
+        barrels: vec![FireBarrel {
+            bone: Some("lazerspot01".to_owned()),
+            flash: None,
+        }],
+    };
+    assert_eq!(look.draws[0].states()[0].fire_bones, [barrel]);
+    assert_eq!(look.draws[1].states()[0].fire_bones, []);
 }
 
 #[test]

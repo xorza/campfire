@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::damage::{Damage, DamageCause};
 use crate::defense_scan::{DefenseScan, Track};
+use crate::defense_shots::{DefenseShot, DefenseShots};
 use crate::pass_queue::PassQueue;
 use crate::pulses::{Pulse, PulseAim, Pulses};
 use crate::splash_shot::SplashShot;
@@ -124,9 +125,10 @@ impl PulseTimes {
     /// chooses it (`DefenseScan::defend`). A shot is the weapon's splash about where it strikes,
     /// as a hit of no projectile struck there, or a defense's weapon of no splash's damage to its
     /// target, its damage for its unit's stats at the first rank with the roll it draws; then the
-    /// pulse is ready again (`PulseTime::shot`). A unit that died, is unfinished or is out of the
-    /// world leaves the index, which its life, its completion or its return pushes it into again;
-    /// one of no team leaves it for good, as it acts for no allegiance.
+    /// pulse is ready again (`PulseTime::shot`), and a defense's shot is its unit's last of it. A
+    /// unit that died, is unfinished or is out of the world leaves the index, which its life, its
+    /// completion or its return pushes it into again; one of no team leaves it for good, as it
+    /// acts for no allegiance.
     pub(crate) fn fire(
         (clock, rng, (actions, weapons), pulses): (
             TickClock<'_>,
@@ -155,6 +157,7 @@ impl PulseTimes {
                 Option<&Owner>,
                 Option<&UnitStats>,
                 &mut Self,
+                Option<&mut DefenseShots>,
             ),
             (Without<Dead>, Without<Unfinished>, Acting),
         >,
@@ -164,7 +167,7 @@ impl PulseTimes {
         due.clear();
         index.take_due(now, &mut due);
         for &DueUnit { id, entity } in &*due {
-            let Ok(((position, body), &unit_type, &team, owner, stats, mut times)) =
+            let Ok(((position, body), &unit_type, &team, owner, stats, mut times, mut shots)) =
                 units.get_mut(entity)
             else {
                 continue;
@@ -186,19 +189,29 @@ impl PulseTimes {
                 near: &near,
             };
             let mut rolls = rng.open(PULSE_STREAM, id);
+            let mut defense = 0;
             for (Pulse { action, aim, .. }, time) in pulses.iter().zip(&mut times.0) {
                 let ready = time.next <= now;
                 let struck = match aim {
                     PulseAim::Place => ready.then(|| Struck::Place(position.get())),
-                    PulseAim::Defense(defense) => {
+                    PulseAim::Defense(defense_of) => {
                         let range = actions
                             .get(*action)
                             .expect("a defense's attack is in the book")
                             .values(Rank::FIRST)
                             .range;
                         let track = time.track.as_mut().expect("a defense's time tracks");
-                        scan.defend(defense, range, track, ready, now)
-                            .map(Struck::Unit)
+                        let struck = scan.defend(defense_of, range, track, ready, now);
+                        if let Some(unit) = struck {
+                            let shot = DefenseShot {
+                                tick: now,
+                                target: unit.id,
+                            };
+                            let shots = shots.as_mut().expect("a unit of defenses holds its shots");
+                            shots.fired(defense, shot);
+                        }
+                        defense += 1;
+                        struck.map(Struck::Unit)
                     }
                 };
                 let Some(struck) = struck else {

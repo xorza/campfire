@@ -18,6 +18,7 @@ use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
+use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
@@ -170,6 +171,11 @@ impl IniObject {
     /// Its first `W3DProjectileStreamDraw`, if it has one.
     pub(crate) fn stream_draw(&self) -> Option<&IniStreamDraw> {
         self.draws.iter().find_map(|draw| draw.stream.as_ref())
+    }
+
+    /// Its first `W3DLaserDraw`, if it has one.
+    pub(crate) fn laser_draw(&self) -> Option<&IniLaserDraw> {
+        self.draws.iter().find_map(|draw| draw.laser.as_ref())
     }
 
     pub(crate) const fn file(&self) -> IniFile {

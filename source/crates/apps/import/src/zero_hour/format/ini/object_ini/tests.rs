@@ -821,8 +821,13 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
         build(&ini, "AmericaCommandCenter")
     );
     assert_eq!(build(&ini, "Twice").prerequisites, [line(&["B"])]);
-    // A cost or a refund past an unsigned short, and a point that lacks a label, are refused.
+    // A cost or a refund past an unsigned short, a laser's color of a channel past 255, and a
+    // point that lacks a label, are refused.
     let fails = |text: &str| ObjectFiles::default().read(text.as_bytes()).unwrap_err();
+    assert_eq!(
+        fails("Object A\n Draw = W3DLaserDraw D\n  InnerColor = R:256 G:0 B:0\n End\nEnd\n"),
+        IniError::Range { line: 3 }
+    );
     assert_eq!(
         fails("Object A\n PlacementViewAngle = 1e40\nEnd\n"),
         IniError::Range { line: 2 }

@@ -1,6 +1,7 @@
 use campfire_common::DeclaredName;
 use serde::{Deserialize, Serialize};
 
+use crate::beam_look::BeamLook;
 use crate::keys_file::Key;
 use crate::panel_icon::PanelIcon;
 
@@ -8,8 +9,9 @@ use crate::panel_icon::PanelIcon;
 /// are a format of the engine): the effect of its shot, `fire`, at its unit's barrel, and the
 /// effect where a shot of no projectile strikes, `hit`, at its target, a projectile's own look
 /// naming what it plays; the sound of its shot, `fire_sound`, by its name in the effects file
-/// (02-engine-core.md, A sound is an effect); and its button's icon and key on the command panel
-/// (02-engine-core.md, A button's look is its action's).
+/// (02-engine-core.md, A sound is an effect); the beam its shot draws
+/// (projectiles-that-can-be-shot.md, A beam is a look of its shot); and its button's icon and
+/// key on the command panel (02-engine-core.md, A button's look is its action's).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionLook {
@@ -19,6 +21,8 @@ pub struct ActionLook {
     pub hit: Option<DeclaredName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fire_sound: Option<DeclaredName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beam: Option<BeamLook>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<PanelIcon>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -77,6 +77,12 @@ impl Pulses {
         self.0.iter()
     }
 
+    /// Its defenses, in its type's order.
+    pub fn defenses(&self) -> impl Iterator<Item = &Pulse> {
+        let defends = |pulse: &&Pulse| matches!(pulse.aim, PulseAim::Defense(_));
+        self.iter().filter(defends)
+    }
+
     pub const fn len(&self) -> usize {
         self.0.len()
     }

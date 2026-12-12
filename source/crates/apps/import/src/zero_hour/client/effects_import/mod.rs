@@ -4,9 +4,9 @@ use std::num::NonZeroU8;
 
 use bevy_math::{Quat, Vec3};
 use campfire_client_files::{
-    ActionLook, AlphaKey, Blend, ClientUnit, ColorKey, EffectList, EffectsFields, EmissionVelocity,
-    EmissionVolume, ListedSystem, ParticleSystem, SlaveSystem, SoundEvent, Spread, StreamLook,
-    TrackLook, TreadLook,
+    ActionLook, AlphaKey, BeamLayer, BeamLook, Blend, ClientUnit, ColorKey, EffectList,
+    EffectsFields, EmissionVelocity, EmissionVolume, ListedSystem, ParticleSystem, SlaveSystem,
+    SoundEvent, Spread, StreamLook, TrackLook, TreadLook,
 };
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
@@ -20,6 +20,7 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::fx_list_ini::{FxListIni, FxNugget, NuggetKind, ParticleNugget};
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_death::DeathPhase;
+use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::particle_system_ini::{
     IniKey, IniParticleSystem, KEYS, ParticleKind, ParticlePriority, ParticleShader,
@@ -35,6 +36,7 @@ use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
@@ -326,8 +328,9 @@ impl EffectsImport {
     /// loop of it counted, and, of a shot of no projectile, its hit's list; and, in `units`, what
     /// the type of its projectile plays, its hit's list where it ends, its exhaust as it flies,
     /// each of those the file holds, and the stream its `ProjectileStreamName`'s object draws
-    /// (02-engine-core.md, A stream is a look of its shots). None for an action that
-    /// plays nothing.
+    /// (02-engine-core.md, A stream is a look of its shots); and of a shot of no projectile, the
+    /// beam its `LaserName`'s object draws (projectiles-that-can-be-shot.md, A beam is a look of
+    /// its shot). None for an action that plays nothing.
     pub(crate) fn action_looks<'d, C, T, R, W>(
         &mut self,
         sources: ActionSources<'_, C, T>,
@@ -369,12 +372,20 @@ impl EffectsImport {
                     sounds.event(sound, losses)?
                 }
             };
+            let beam = match (
+                &weapon.laser,
+                shots.iter().any(|shot| shot.shot == WeaponShot::Shot),
+            ) {
+                (Some(laser), true) => self.beam(laser, objects, &texture, losses)?,
+                _ => None,
+            };
             for &ConvertedShot { action, shot } in shots {
                 let look = match shot {
                     WeaponShot::Shot => ActionLook {
                         fire: fire.clone(),
                         hit: hit.clone(),
                         fire_sound: fire_sound.clone(),
+                        beam: beam.clone(),
                         ..ActionLook::default()
                     },
                     WeaponShot::Projectile(projectile) => {
@@ -459,6 +470,107 @@ impl EffectsImport {
         };
         self.textures.insert(path);
         Ok(Some(look))
+    }
+
+    /// The beam the object `name` of `objects` draws, as `Weapon::createLaser` makes it for its
+    /// weapon's shot: of its first `W3DLaserDraw`, its texture, which `texture` finds and the
+    /// import converts, its layers, its tiles and its scroll, for its `LifetimeUpdate`'s time. Of
+    /// `NumBeams` layers, as `W3DLaserDraw`'s constructor sets its lines, each from the inner
+    /// beam's width out to the outer's, the last outer, its color the inner color moved towards
+    /// the outer by the layer's share times the inner alpha, the game's own sum; one layer the
+    /// inner beam, its color times its alpha; each channel of 255. Its texture once along it,
+    /// the tile factor its lines keep, or none for a draw that tiles by a scalar of 0 or below,
+    /// whose factor `SegLineRendererClass::Set_Texture_Tile_Factor` clamps to 0. None for an
+    /// object of no such draw, whose texture no archive holds, of a number past what the engine
+    /// holds, of no lifetime or of one drawn at random, that curves its beam or tiles it by its
+    /// length, each counted.
+    fn beam(
+        &mut self,
+        name: &str,
+        objects: &ObjectIni,
+        texture: &impl Fn(&str) -> Option<ArchivePath>,
+        losses: &mut LossLog,
+    ) -> Result<Option<BeamLook>, ZeroHourError> {
+        let object = objects.named(name);
+        let Some((object, draw)) = object.and_then(|object| Some((object, object.laser_draw()?)))
+        else {
+            losses.drop(Dropped::of(name, EffectDropCause::NoBeam));
+            return Ok(None);
+        };
+        let life = object.lifetime_ms().map(|[least, most]| {
+            let [least, most] = [least, most].map(game_time::of_duration);
+            match (least, most) {
+                (Ok(least), Ok(most)) if least == most => Some(least),
+                _ => None,
+            }
+        });
+        let Some(Some(ms)) = life else {
+            losses.drop(Dropped::of(name, EffectDropCause::BeamLife));
+            return Ok(None);
+        };
+        if draw.segments > 1 && draw.arc_height > 0.0 {
+            losses.drop(Dropped::of(name, EffectDropCause::BeamArc));
+            return Ok(None);
+        }
+        let tiles = match (draw.tile, draw.tiling_scalar > 0.0) {
+            (false, _) => 1.0,
+            (true, false) => 0.0,
+            (true, true) => {
+                losses.drop(Dropped::of(name, EffectDropCause::BeamTiling));
+                return Ok(None);
+            }
+        };
+        let Some(path) = texture(&draw.texture) else {
+            losses.drop(Dropped::of(name, EffectDropCause::Texture));
+            return Ok(None);
+        };
+        let numbers = [tiles, draw.scroll_rate].map(game_float::to_num);
+        let (Some(layers), [Ok(tiles), Ok(scroll)], Ok(ms)) =
+            (Self::beam_layers(draw), numbers, u32::try_from(ms))
+        else {
+            losses.drop(Dropped::of(name, EffectDropCause::Number));
+            return Ok(None);
+        };
+        let look = BeamLook {
+            texture: game_path::texture(&path)?,
+            layers,
+            tiles,
+            scroll,
+            ms,
+        };
+        self.textures.insert(path);
+        Ok(Some(look))
+    }
+
+    /// The layers of `draw`, as `beam` gives them; none for a count or a number past what the
+    /// engine holds.
+    fn beam_layers(draw: &IniLaserDraw) -> Option<Vec<BeamLayer>> {
+        let count = u8::try_from(draw.beams.max(0)).ok()?;
+        let channels = |color: [u8; 4]| color.map(|channel| f32::from(channel) / 255.0);
+        let [inner, outer] = [draw.inner_color, draw.outer_color].map(channels);
+        let alpha = inner[3];
+        let layer = |at: u8| {
+            let (width, color) = if count == 1 {
+                let color = [0, 1, 2].map(|channel| inner[channel] * alpha);
+                (draw.inner_width, color)
+            } else {
+                let scale = f32::from(at) / (f32::from(count) - 1.0);
+                let width = draw.inner_width + scale * (draw.outer_width - draw.inner_width);
+                let color = [0, 1, 2].map(|channel| {
+                    inner[channel] + scale * (outer[channel] - inner[channel]) * alpha
+                });
+                (width, color)
+            };
+            let color = color.map(game_float::to_num);
+            let [Ok(red), Ok(green), Ok(blue)] = color else {
+                return None;
+            };
+            Some(BeamLayer {
+                width: game_float::to_num(width).ok()?,
+                color: [red, green, blue],
+            })
+        };
+        (0..count).map(layer).collect()
     }
 
     /// The package's names of the lists of the game's `names` the file holds, in their order.

@@ -11,6 +11,7 @@
 
 mod action_look;
 mod animation_extras;
+mod beam_look;
 mod camera_file;
 mod chassis;
 mod client_file;
@@ -60,6 +61,7 @@ mod wreck_ground;
 
 pub use crate::action_look::ActionLook;
 pub use crate::animation_extras::{AnimationExtras, HiddenFrames};
+pub use crate::beam_look::{BeamLayer, BeamLook};
 pub use crate::camera_file::{CameraFile, CameraHeight};
 pub use crate::chassis::Chassis;
 pub use crate::client_file::{ClientFile, ClientFormat};

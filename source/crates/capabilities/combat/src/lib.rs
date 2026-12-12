@@ -63,6 +63,7 @@ mod death_actions;
 mod decay;
 mod defense_data;
 mod defense_scan;
+mod defense_shots;
 mod dying;
 mod error;
 mod fired_units;
@@ -127,6 +128,7 @@ pub use crate::death_action_data::DeathActionData;
 pub use crate::death_actions::DeathActions;
 pub use crate::decay::Decay;
 pub use crate::defense_data::DefenseData;
+pub use crate::defense_shots::{DefenseShot, DefenseShots};
 pub use crate::dying::Dying;
 pub use crate::error::{
     CombatDataError, CombatRefusal, DeathError, DefenseError, PulseError, ResponseError,
@@ -347,6 +349,12 @@ impl Module for Combat {
             let now = at.world().get_resource::<SimTick>()?.start();
             at.of_type::<Pulses>()
                 .map(|pulses| PulseTimes::start(pulses, now))
+        });
+        // And a unit of a type of defenses holds their last shots, which its clients draw.
+        d.component::<DefenseShots>();
+        d.part::<BodyUnit, DefenseShots>(|at| {
+            let defenses = at.of_type::<Pulses>()?.defenses().count();
+            (defenses > 0).then(|| DefenseShots::new(defenses))
         });
         d.book::<ById<UnitType, Responses>>(Responses::book);
         d.component::<ResponseLimits>();

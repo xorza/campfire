@@ -12,10 +12,12 @@ use bevy::mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology, VertexAttributeValues
 use bevy::pbr::MeshMaterial3d;
 use bevy::picking::Pickable;
 use bevy::time::Time;
-use bevy::transform::components::Transform;
+use bevy::transform::components::{GlobalTransform, Transform};
 
 use crate::view::effects::EffectsPlugin;
+use crate::view::effects::beam_run::{BeamRun, BeamView};
 use crate::view::effects::effect_book::{EffectBook, GroupId};
+use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::effect_steps::EffectSteps;
 use crate::view::effects::particle_quads::{GroupQuads, ParticleQuads, ViewAxes};
 use crate::view::effects::particle_run::ParticleRun;
@@ -37,6 +39,10 @@ pub(super) struct TrackMeshes(Vec<GroupMesh>);
 /// The streams' draw groups, by their textures' places: each group's mesh.
 #[derive(Resource, Debug)]
 pub(super) struct StreamMeshes(Vec<GroupMesh>);
+
+/// The beams' draw groups, by their textures' places: each group's mesh.
+#[derive(Resource, Debug)]
+pub(super) struct BeamMeshes(Vec<GroupMesh>);
 
 /// A draw group: its material, what it draws, by its place among the groups, and its mesh.
 #[derive(Debug)]
@@ -92,6 +98,12 @@ impl StreamMeshes {
     }
 }
 
+impl BeamMeshes {
+    pub(super) const fn new(groups: Vec<GroupMesh>) -> Self {
+        Self(groups)
+    }
+}
+
 impl EffectsPlugin {
     /// Writes each draw group's mesh of its particles' quads, facing the camera, each particle
     /// between its last two steps, of its tracks' marks and of its streams' strips, and shows the
@@ -136,6 +148,29 @@ impl EffectsPlugin {
         });
         for (at, group) in stream_meshes.0.iter_mut().enumerate() {
             group.show(streams.group_mut(at), &mut meshes, &mut commands);
+        }
+    }
+
+    /// Writes each beams' draw group's mesh of its beams' strips, facing the camera, and shows
+    /// the meshes that hold any. A beam starts at a barrel, a node within its drawing, so it
+    /// reads where the last frame placed each in the world.
+    pub(super) fn draw_beams(
+        (plays, time): (Res<'_, EffectPlays>, Res<'_, Time>),
+        (mut beams, mut beam_meshes): (ResMut<'_, BeamRun>, ResMut<'_, BeamMeshes>),
+        camera: Single<'_, '_, &Transform, With<Camera3d>>,
+        nodes: Query<'_, '_, &GlobalTransform>,
+        mut meshes: ResMut<'_, Assets<Mesh>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let view = BeamView {
+            eye: camera.translation,
+            now: time.elapsed(),
+        };
+        beams.build(plays.beams(), view, |node| {
+            nodes.get(node).ok().map(GlobalTransform::translation)
+        });
+        for (at, group) in beam_meshes.0.iter_mut().enumerate() {
+            group.show(beams.group_mut(at), &mut meshes, &mut commands);
         }
     }
 }

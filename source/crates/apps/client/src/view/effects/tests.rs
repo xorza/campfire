@@ -18,10 +18,12 @@ use bevy::world_serialization::WorldAsset;
 use campfire_actions::{ActionProgress, ActionSlots, Cooldowns, ShotDamage, SlotKind, SlotTimes};
 use campfire_client_files::{ClientUnits, EffectsFile};
 use campfire_codec::Toml;
-use campfire_combat::Decay;
-use campfire_common::Tick;
+use campfire_combat::{Decay, Defense, DefenseShot, DefenseShots, Pulse, PulseAim, Pulses};
+use campfire_common::{Tick, Ticks};
+use campfire_declarations::ByIdBuilder;
 use campfire_host::ReceivedTick;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
+use campfire_names::Filters;
 use campfire_navigation::Toppled;
 use campfire_projectiles::{Flight, Payload, Projectile};
 use campfire_sim::{IdAllocator, MatchRate, Position, Unpredicted};
@@ -34,7 +36,7 @@ use crate::view::ViewPlugin;
 use crate::view::drawing::Drawing;
 use crate::view::dying::DyingDrawing;
 use crate::view::effects::topple_plays::TopplePlaysPlugin;
-use crate::view::fire_seen::{DrawnShot, ShotSeen};
+use crate::view::fire_seen::{DrawnShot, ShotFrom, ShotSeen};
 use crate::view::look_states::LookStatesPlugin;
 use crate::view::unit_looks::look_model::LookNodes;
 use crate::view::unit_looks::look_scenes::LookScenes;
@@ -115,7 +117,8 @@ fn effects() -> EffectsFile {
     Toml::parse(&text).unwrap()
 }
 
-/// A tank whose cannon fires from its muzzle and shows its flash for 100 ms, a burst, whose death
+/// A tank whose cannon fires from its muzzle and shows its flash for 100 ms, a burst, and whose
+/// defense's zap draws a beam of a strip 2 m wide for 100 ms, whose death
 /// plays a blast as it starts and as it ends and sinks it 2 m/s at once, and which falls once
 /// felled at 0.0625 rad/s² for each m/s of its feller's speed to lie at 1 rad; and a shell that
 /// trails the smoke and ends in a blast.
@@ -133,6 +136,8 @@ const UNITS: &str = r#"
     trail = "smoke"
     [actions.cannon]
     fire = "burst"
+    [actions.zap]
+    beam = { texture = "beam.png", layers = [{ width = "2", color = ["1", "0", "0"] }], tiles = "0", scroll = "0", ms = 100 }
 "#;
 
 /// A frame of one step of the effects.
@@ -145,6 +150,7 @@ struct Stage {
     tank: UnitType,
     shell: UnitType,
     cannon: ActionId,
+    zap: ActionId,
     ids: IdAllocator,
 }
 
@@ -175,6 +181,7 @@ impl Stage {
         let [tank, shell] = [0, 1].map(|at| origins.iter().nth(at).unwrap().0);
         let mut actions = Names::<ActionId>::default();
         let cannon = actions.add((PackageIndex::MODE, "cannon"));
+        let zap = actions.add((PackageIndex::MODE, "zap"));
         let mut names = MatchNames::default();
         names.set_table(Arc::new(actions));
         let types = LookTypes {
@@ -189,12 +196,26 @@ impl Stage {
         app.insert_resource(origins);
         app.insert_resource(names);
         app.insert_resource(MatchRate::new(32.try_into().unwrap()));
+        // The tank defends with its zap.
+        let defense = Pulse {
+            action: zap,
+            delay: Ticks::ZERO,
+            aim: PulseAim::Defense(Defense {
+                targets: Box::new([Filters::from([])]),
+                scan: Ticks::new(1),
+                scan_range: Distance::new(Num::ZERO).unwrap(),
+            }),
+        };
+        let mut pulses = ByIdBuilder::default();
+        pulses.set(tank, Pulses::from([defense]));
+        app.insert_resource(pulses.build());
         app.world_mut().spawn(Camera3d::default());
         let mut stage = Self {
             app,
             tank,
             shell,
             cannon,
+            zap,
             ids: IdAllocator::default(),
         };
         stage.frame();
@@ -207,7 +228,8 @@ impl Stage {
         self.app.update();
     }
 
-    /// Spawns a tank the client only receives, of one slot of its cannon, and runs a frame, which
+    /// Spawns a tank the client only receives, of one slot of its cannon and its defense, and runs
+    /// a frame, which
     /// draws it; then dresses its model as its scene would: a `muzzle` at (5, 1, 0) and a hidden
     /// `flash`. The unit, its drawing's root, and the two nodes.
     fn tank(&mut self) -> [Entity; 4] {
@@ -218,6 +240,7 @@ impl Stage {
             self.tank,
             slots,
             times,
+            DefenseShots::new(1),
             ActionProgress::default(),
             Unpredicted,
         );
@@ -257,6 +280,16 @@ impl Stage {
         self.app.world().resource::<DrawingFollows>().counts()
     }
 
+    /// The draw groups' meshes hidden, as each holds no quad.
+    fn hidden(&mut self) -> usize {
+        let world = self.app.world_mut();
+        let mut drawn = world.query_filtered::<&Visibility, With<MeshMaterial3d<FileMaterial>>>();
+        let hidden = drawn
+            .iter(world)
+            .filter(|&&shown| shown == Visibility::Hidden);
+        hidden.count()
+    }
+
     /// The vertices and the indices of each draw group's mesh, from the fewest.
     fn meshes(&mut self) -> Vec<[usize; 2]> {
         let world = self.app.world_mut();
@@ -285,7 +318,7 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
     let world = stage.app.world();
     let shot = ShotSeen {
         unit,
-        slot: 0,
+        from: ShotFrom::Slot(0),
         action: stage.cannon,
         tick: Tick::default(),
     };
@@ -340,6 +373,56 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
     // The flares' group draws its 3 particles, a quad each: 4 vertices and 2 triangles. The
     // puffs' group, whose particles each lived one step, never held one, so it has no mesh.
     assert_eq!(stage.meshes(), [[12, 18]]);
+}
+
+#[test]
+fn a_defenses_shot_draws_its_beam_to_the_unit_it_struck_for_its_time() {
+    let mut stage = Stage::new(Some(effects()));
+    let [tank, root, ..] = stage.tank();
+    let target = stage.ids.allocate();
+    let shell = (target, BodyUnit, Position::from((10, 0, 0)), Team::new(1));
+    let struck = stage
+        .app
+        .world_mut()
+        .spawn((shell, stage.shell, Unpredicted))
+        .id();
+    stage.frame();
+    let meshes = stage.meshes();
+    // The tank's defense fires at the shell: a shot of its zap, from the tank's drawing, as no
+    // barrel of its look holds the zap.
+    let mut shots = stage.app.world_mut().get_mut::<DefenseShots>(tank).unwrap();
+    let shot = DefenseShot {
+        tick: Tick::new(3),
+        target,
+    };
+    shots.fire(0, shot);
+    stage.frame();
+    let world = stage.app.world();
+    let seen = ShotSeen {
+        unit: tank,
+        action: stage.zap,
+        tick: Tick::default(),
+        from: ShotFrom::Defense(target),
+    };
+    let fired = DrawnShot {
+        shot: seen,
+        root,
+        at: root,
+    };
+    assert_eq!(world.resource::<SeenShots>().fired(), [fired]);
+    assert!(world.get::<Drawing>(struck).is_some());
+    // Its beam's group draws its one strip, 4 vertices and 2 triangles, for its 100 ms, 3 frames
+    // of 31.25 ms past the one it fired in; at 125 ms it draws none.
+    let beam = [[4, 6]];
+    assert_eq!(stage.meshes(), [beam.as_slice(), &meshes].concat());
+    for _ in 0..3 {
+        stage.frame();
+        assert_eq!(stage.meshes(), [beam.as_slice(), &meshes].concat());
+    }
+    // Its group's mesh, holding none, is hidden.
+    assert_eq!(stage.hidden(), 0);
+    stage.frame();
+    assert_eq!(stage.hidden(), 1);
 }
 
 #[test]

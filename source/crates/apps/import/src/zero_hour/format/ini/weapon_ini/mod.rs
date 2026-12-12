@@ -16,11 +16,10 @@ pub(crate) struct WeaponIni {
 /// its `PrimaryDamage`, `PrimaryDamageRadius`, `SecondaryDamageRadius`, `ScatterRadius`,
 /// `ScatterRadiusVsInfantry`, `AttackRange` and `MinimumAttackRange`; its `WeaponSpeed` in units a
 /// second, `INSTANT` by default; its `MinTargetPitch` and `MaxTargetPitch` in degrees, −180 and 180
-/// by default; whether it names a `LaserName`; whether it may hit the ground, `AntiGround`, yes by
-/// default, and a vehicle in the air, `AntiAirborneVehicle`, no by default, as the template starts
-/// its anti mask (`WEAPON_ANTI_GROUND`), and the projectiles it may hit; its `RadiusDamageAffects`
-/// and its
-/// `ProjectileCollidesWith`; whether it deals its damage at its own place,
+/// by default; its `LaserName` and `LaserBoneName`; whether it may hit the ground, `AntiGround`,
+/// yes by default, and a vehicle in the air, `AntiAirborneVehicle`, no by default, as the template
+/// starts its anti mask (`WEAPON_ANTI_GROUND`), and the projectiles it may hit; its
+/// `RadiusDamageAffects` and its `ProjectileCollidesWith`; whether it deals its damage at its own place,
 /// `DamageDealtAtSelfPosition`; its continuous fire; its bonuses of `PLAYER_UPGRADE`, 1 by default,
 /// as `WeaponBonus` starts; its `DamageType`, of the game's types, `EXPLOSION` by default; its
 /// `DelayBetweenShots`, `ClipSize`, `ClipReloadTime` and `PreAttackDelay`, times in milliseconds;
@@ -38,7 +37,10 @@ pub(crate) struct IniWeapon {
     pub(crate) pitch: [f32; 2],
     /// Its `AcceptableAimDelta` in degrees, 0 by default.
     pub(crate) aim_delta: f32,
-    pub(crate) laser: bool,
+    /// Its `LaserName`, the object of the beam its shot draws, and its `LaserBoneName`, the bone
+    /// of its object's model the beam starts at, each none when it names none.
+    pub(crate) laser: Option<String>,
+    pub(crate) laser_bone: Option<String>,
     pub(crate) anti_ground: bool,
     pub(crate) anti_air: bool,
     pub(crate) anti_projectiles: AntiProjectiles,
@@ -187,7 +189,8 @@ impl Default for IniWeapon {
             speed: Self::INSTANT,
             pitch: [-180.0, 180.0],
             aim_delta: 0.0,
-            laser: false,
+            laser: None,
+            laser_bone: None,
             anti_ground: true,
             anti_air: false,
             anti_projectiles: AntiProjectiles::NONE,
@@ -276,7 +279,8 @@ impl IniWeapon {
             "mintargetpitch" => self.pitch[0] = at.real()?,
             "maxtargetpitch" => self.pitch[1] = at.real()?,
             "acceptableaimdelta" => self.aim_delta = at.real()?,
-            "lasername" => self.laser = at.tokens.len() > 1,
+            "lasername" => self.laser = at.tokens.get(1).map(|&name| name.to_owned()),
+            "laserbonename" => self.laser_bone = at.tokens.get(1).map(|&name| name.to_owned()),
             "antiground" => self.anti_ground = at.yes()?,
             "antiairbornevehicle" => self.anti_air = at.yes()?,
             "antismallmissile" => self.anti_projectiles.small_missile = at.yes()?,
@@ -682,6 +686,7 @@ Weapon Beam\r
   AttackRange = 100\r
   WeaponSpeed = 2400\r
   LaserName = BeamLaser\r
+  LaserBoneName = Muzzle01\r
   DelayBetweenShots = 1000\r
 End\r
 ";

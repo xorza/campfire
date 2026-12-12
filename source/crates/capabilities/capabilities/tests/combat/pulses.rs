@@ -218,6 +218,11 @@ fn a_defense_fires_at_the_nearest_of_its_first_rank_within_range_whatever_its_un
     let far = enemy(&mut game, missile, (7, 0, 0));
     let soldier = enemy(&mut game, soldier, (2, 0, 0));
     Combat::attack(&mut game, field, plain);
+    // No shot is held before the first.
+    assert_eq!(
+        game.part::<DefenseShots>(field).iter().collect::<Vec<_>>(),
+        [None]
+    );
     // The nearest missile within 4 m takes 10 at the spawn and 10 at tick 5, and dies; the
     // next, 4 m off, at ticks 10 and 15. With no missile left within range, the soldier is
     // taken over the one 7 m off, as one within range comes first: 10 each 5 ticks from tick
@@ -234,6 +239,15 @@ fn a_defense_fires_at_the_nearest_of_its_first_rank_within_range_whatever_its_un
     assert_eq!(hurt, expected);
     let healths = [soldier, plain].map(|unit| Stats::health(&game, unit));
     assert_eq!(healths, [70, 20]);
+    // Its last shot, which its clients draw, is the one of tick 30, at the soldier.
+    let last = DefenseShot {
+        tick: Tick::new(30),
+        target: soldier,
+    };
+    assert_eq!(
+        game.part::<DefenseShots>(field).iter().collect::<Vec<_>>(),
+        [Some(last)]
+    );
 }
 
 #[test]
@@ -245,11 +259,16 @@ fn a_defense_tracks_a_target_beyond_its_range_until_it_comes_within() {
     let (pulse, [missile, _]) = defense(&mut game, 100);
     let [field] = load_types(&mut game, [dummy()]);
     Units::give_type(&mut game, field, Pulses::from([pulse]));
-    Spawn::of(field, (0, 0, 0)).place(&mut game);
+    let field = Spawn::of(field, (0, 0, 0)).place(&mut game);
     let far = Spawn::of(missile, (7, 0, 0))
         .team(Team::new(1))
         .place(&mut game);
     assert_eq!(hurt_ticks(&mut game, [far], 0, 7), [Vec::<u64>::new()]);
+    // A target tracked beyond the range is no shot.
+    assert_eq!(
+        game.part::<DefenseShots>(field).iter().collect::<Vec<_>>(),
+        [None]
+    );
     *game.part_mut::<Position>(far) = Position::from((3, 0, 0));
     assert_eq!(hurt_ticks(&mut game, [far], 7, 13), [[7, 12]]);
 

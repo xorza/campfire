@@ -103,7 +103,7 @@ fn a_predicted_shot_draws_a_stand_in_at_its_barrel_which_the_servers_projectile_
     for unit in [own, received] {
         app.world_mut().trigger(ShotSeen {
             unit,
-            slot: 0,
+            from: ShotFrom::Slot(0),
             action: weapon,
             tick: Tick::new(10),
         });
@@ -135,7 +135,7 @@ fn a_predicted_shot_draws_a_stand_in_at_its_barrel_which_the_servers_projectile_
     // The next shot, at tick 11, leaves the second barrel, a meter further along `−z`.
     app.world_mut().trigger(ShotSeen {
         unit: own,
-        slot: 0,
+        from: ShotFrom::Slot(0),
         action: weapon,
         tick: Tick::new(11),
     });
@@ -245,7 +245,7 @@ fn a_predicted_shot_draws_a_stand_in_at_its_barrel_which_the_servers_projectile_
     // client leaves its match and holds none.
     app.world_mut().trigger(ShotSeen {
         unit: own,
-        slot: 0,
+        from: ShotFrom::Slot(0),
         action: weapon,
         tick: Tick::new(20),
     });

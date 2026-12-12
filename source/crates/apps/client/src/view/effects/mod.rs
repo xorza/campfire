@@ -16,6 +16,7 @@ use campfire_units::TypeOriginBook;
 use campfire_values::{PackageIndex, PackagePath};
 
 use crate::view::client_data::ClientLoad;
+use crate::view::effects::beam_run::BeamRun;
 use crate::view::effects::chassis_run::ChassisRun;
 use crate::view::effects::death_plays::DeathsUnderWay;
 use crate::view::effects::drawing_follows::DrawingFollows;
@@ -24,7 +25,7 @@ use crate::view::effects::effect_plays::{EffectPlays, PlaySources};
 use crate::view::effects::effect_steps::EffectSteps;
 use crate::view::effects::fall_run::FallRun;
 use crate::view::effects::group_mesh::{
-    GroupKind, GroupMesh, ParticleMeshes, StreamMeshes, TrackMeshes,
+    BeamMeshes, GroupKind, GroupMesh, ParticleMeshes, StreamMeshes, TrackMeshes,
 };
 use crate::view::effects::muzzle_flashes::MuzzleFlashes;
 use crate::view::effects::particle_run::ParticleRun;
@@ -42,6 +43,7 @@ use crate::view::package_source::PackageAssets;
 use crate::view::unit_models::DressSystems;
 use crate::view::view_systems::{DrawSystems, ViewSystems};
 
+pub(crate) mod beam_run;
 pub(crate) mod chassis_run;
 pub(crate) mod death_keeps;
 mod death_plays;
@@ -111,7 +113,10 @@ impl Plugin for EffectsPlugin {
                 EffectSystems::Play.run_if(resource_exists::<EffectBook>),
             ),
         );
-        app.add_systems(Update, FireSeen::see_received.in_set(SightSystems));
+        app.add_systems(
+            Update,
+            (FireSeen::see_received, FireSeen::see_defenses).in_set(SightSystems),
+        );
         // A shot shows its flash over its state's nodes, as Zero Hour sets the state of the shot
         // before its weapon fires (`AIAttackFireWeaponState::update`).
         app.add_systems(
@@ -129,6 +134,7 @@ impl Plugin for EffectsPlugin {
                     Self::drive,
                     Self::step,
                     Self::draw,
+                    Self::draw_beams,
                 )
                     .chain()
                     .in_set(EffectSystems::Play),
@@ -208,15 +214,15 @@ impl EffectsPlugin {
             address_mode_v: ImageAddressMode::Repeat,
             ..ImageSamplerDescriptor::linear()
         });
-        let stream_meshes: Vec<GroupMesh> = plays
-            .stream_textures()
-            .iter()
-            .map(|path| {
-                let texture = mode_texture(&assets, path, repeated.clone());
-                let material = materials.add(FileBlend::particles(texture, Blend::Add));
-                GroupMesh::new(material, GroupKind::Particles)
-            })
-            .collect();
+        let mut additive = |path| {
+            let texture = mode_texture(&assets, path, repeated.clone());
+            let material = materials.add(FileBlend::particles(texture, Blend::Add));
+            GroupMesh::new(material, GroupKind::Particles)
+        };
+        let stream_meshes: Vec<GroupMesh> =
+            plays.stream_textures().iter().map(&mut additive).collect();
+        // And a beam its texture, as `W3DLaserDraw` draws with the same shader.
+        let beam_meshes: Vec<GroupMesh> = plays.beam_textures().iter().map(additive).collect();
         commands.insert_resource(ParticleRun::new(SEED));
         commands.insert_resource(WreckRun::new(SEED));
         commands.insert_resource(FallRun::default());
@@ -228,6 +234,8 @@ impl EffectsPlugin {
         commands.insert_resource(TrackMeshes::new(track_meshes));
         commands.insert_resource(StreamRun::new(stream_meshes.len()));
         commands.insert_resource(StreamMeshes::new(stream_meshes));
+        commands.insert_resource(BeamRun::new(beam_meshes.len()));
+        commands.insert_resource(BeamMeshes::new(beam_meshes));
         commands.insert_resource(DrawingFollows::default());
         commands.insert_resource(DeathsUnderWay::default());
         commands.insert_resource(plays);

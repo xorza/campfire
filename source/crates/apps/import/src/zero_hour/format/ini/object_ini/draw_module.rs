@@ -2,6 +2,7 @@ use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagList, IniLine};
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
+use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
@@ -39,6 +40,8 @@ pub(crate) struct DrawModule {
     pub(crate) track_marks: Option<String>,
     /// The strip it draws through its object's projectiles, as a `W3DProjectileStreamDraw`.
     pub(crate) stream: Option<IniStreamDraw>,
+    /// The beam it draws between its object's two ends, as a `W3DLaserDraw`.
+    pub(crate) laser: Option<IniLaserDraw>,
     pub(super) sets: Vec<ConditionSet>,
     pub(super) states: Vec<DrawState>,
     pub(super) ignored: ConditionSet,
@@ -144,6 +147,7 @@ impl DrawModule {
             tread_dust: None,
             track_marks: None,
             stream: None,
+            laser: None,
             animation: IniAnimation::default(),
             sets: vec![ConditionSet::default()],
             states: Vec::new(),
