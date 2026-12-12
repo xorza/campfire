@@ -91,3 +91,58 @@ fn a_held_hit_is_state_and_one_on_a_target_gone_by_then_lands_nothing() {
     game.step();
     assert_eq!(Combat::held_hits(&game), 0);
 }
+
+#[test]
+fn a_splash_of_no_projectile_goes_off_about_its_target_as_its_hit_lands() {
+    // A gunner of 30 within 8 m, its splash 2 m wide at the enemies, at a target 6 m along `x`;
+    // an enemy 1 m beside the target, an enemy 5 m beside it, and an ally 1 m beside it.
+    let splashing = |speed: Option<i64>| {
+        let splash = Splash::new(Num::int(2), RelationSet::Enemies, true).unwrap();
+        let gunner = combatant(100, 8, 2, 5, 30).splashing(splash);
+        let gunner = match speed {
+            Some(speed) => gunner.slow(Num::int(speed)),
+            None => gunner,
+        };
+        let mut game = fight_match();
+        let [gunner, target] = load_types(&mut game, [gunner, dummy()]);
+        let gunner = Spawn::of(gunner, (0, 0, 0)).place(&mut game);
+        let place = |game: &mut Match, (x, z), team| {
+            Spawn::of(target, (x, 0, z))
+                .team(Team::new(team))
+                .place(game)
+        };
+        let units = [
+            place(&mut game, (6, 0), 1),
+            place(&mut game, (6, 1), 1),
+            place(&mut game, (6, 5), 1),
+            place(&mut game, (6, -1), 0),
+        ];
+        (game, gunner, units)
+    };
+    let healths = |game: &Match, units: [StableId; 4]| units.map(|id| Stats::health(game, id));
+    // At once: the strike in tick 2 deals the target and the enemy beside it 30 each, the target
+    // once, its hit dealing nothing of its own.
+    let (mut game, gunner, units) = splashing(None);
+    Combat::attack(&mut game, gunner, units[0]);
+    game.run_until(2);
+    assert_eq!(healths(&game, units), [100; 4]);
+    game.step();
+    assert_eq!(healths(&game, units), [70, 70, 100, 100]);
+    // At the ground at the target's place, the same.
+    let (mut game, gunner, units) = splashing(None);
+    Combat::aim(&mut game, gunner, AttackAim::Ground(Vec3::from((6, 0, 0))));
+    game.run_until(3);
+    assert_eq!(healths(&game, units), [70, 70, 100, 100]);
+    // At 60 m/s, the hit of tick 2 lands 3 ticks later, in tick 5, about where the target stood
+    // as it struck, which has moved 10 m away by then, so it spares the target.
+    let (mut game, gunner, units) = splashing(Some(60));
+    Combat::attack(&mut game, gunner, units[0]);
+    game.run_until(3);
+    assert_eq!(Combat::held_hits(&game), 1);
+    let entity = game.unit_entity(units[0]);
+    *game.get_mut::<Position>(entity).unwrap() = Position::from(Vec3::from((6, 0, 10)));
+    game.run_until(5);
+    assert_eq!(healths(&game, units), [100; 4]);
+    game.step();
+    assert_eq!(healths(&game, units), [100, 70, 100, 100]);
+}

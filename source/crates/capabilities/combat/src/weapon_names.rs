@@ -117,30 +117,23 @@ impl WeaponNames<'_> {
                 each: pre_attack.each,
             })
         });
-        // A splash goes off where a projectile of its delivery ends, and a speed delays the hit
-        // of a weapon of no delivery (04-capabilities/combat.md, An attack may splash;
-        // 04-capabilities/combat.md, A slow weapon delays its damage).
-        let delivery = match (&self.action.delivery, &data.splash, data.speed) {
-            (None, Some(_), _) => return Err(self.loaded.broken(CombatDataError::Splash)),
-            (Some(delivery), Some(_), _) if !delivery.aim.flies() => {
-                return Err(self.loaded.broken(CombatDataError::Splash));
-            }
-            (Some(_), _, Some(_)) => return Err(self.loaded.broken(CombatDataError::Speed)),
-            (None, None, Some(speed)) => WeaponDelivery::Slow(speed),
-            (None, None, None) => WeaponDelivery::AtOnce,
-            (Some(_), splash, None) => WeaponDelivery::Projectile {
-                splash: splash
-                    .as_ref()
-                    .map(|splash| self.splash(splash))
-                    .transpose()?,
+        // A speed delays the hit of a weapon of no delivery (04-capabilities/combat.md, A slow
+        // weapon delays its damage).
+        let delivery = match (&self.action.delivery, data.speed) {
+            (Some(_), Some(_)) => return Err(self.loaded.broken(CombatDataError::Speed)),
+            (None, Some(speed)) => WeaponDelivery::Slow(speed),
+            (None, None) => WeaponDelivery::AtOnce,
+            (Some(_), None) => WeaponDelivery::Projectile {
                 scatter: scatter.transpose()?,
             },
         };
+        let splash = data.splash.as_ref().map(|splash| self.splash(splash));
         Ok(Weapon {
             rate,
             damage,
             kind,
             delivery,
+            splash: splash.transpose()?,
             prefers: data
                 .prefers
                 .as_ref()

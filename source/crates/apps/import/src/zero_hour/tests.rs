@@ -597,11 +597,29 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         pre_attack: None,
         aim_deg: least,
     };
-    let mut bolt = ActionData::of(enemies, bolt);
+    let bolt_attack = bolt.clone();
+    let mut bolt = ActionData::of(enemies.clone(), bolt);
     bolt.keys.range = meters(100);
     bolt.keys.when = Some(TagFilterData::new(
         FilterData::parse("all:weapon_upgrade").unwrap().tags,
     ));
+    // The flamer of the same set: 10 flame damage within 60 m, a shot each 300 ms, 9 frames,
+    // of no upgrade's bonus, splashing 5 m about its target to every relation but its own unit.
+    let flamer = AttackData {
+        rate: WeaponValue::Own(one(300)),
+        damage: damage(10),
+        damage_bonus: BonusData::of([
+            RulesNames::default().veterancy_damage,
+            RulesNames::default().garrison_damage,
+        ]),
+        damage_kind: declared("flame"),
+        splash: SplashData::new(Num::int(5), RelationSet::All, true),
+        speed: None,
+        ..bolt_attack
+    };
+    let mut flamer = ActionData::of(enemies, flamer);
+    flamer.keys.range = meters(60);
+    flamer.keys.when = bolt.keys.when.clone();
     // The center's and the barracks' researches, each of its upgrade's cost and time, 30 s, 15.5
     // s and 10 s, 900, 465 and 300 frames, ⌊frames × 100 / 3⌋ ms; the barracks' walls an
     // object's upgrade, which its producer holds.
@@ -646,6 +664,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
                 research("upgrade_americarangerflashbang", ResearchHolder::Player)
             ),
             (declared("weapon_bolt_if_u"), bolt),
+            (declared("weapon_flamer_if_u"), flamer),
             (declared("weapon_rangerrifle"), rifle),
             (declared("weapon_rangerrifle_if_nc1"), crusader_rifle),
             (declared("weapon_tankcannon"), cannon),
@@ -765,12 +784,16 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     assert_eq!(command("americainfantryranger"), Vec::<DeclaredName>::new());
     // Each type's weapons, of its starting set and its upgraded set, in slot order, those
     // dropped left out: the ranger's rifle, in both of its sets, and its upgraded set's bolt
-    // after its starting set's pistol, which drops; its life, its armor, and the command
-    // center's tag of victory.
+    // after its starting set's pistol, which drops, and its flamer; its life, its armor, and the
+    // command center's tag of victory.
     let weapons = |name: &str| slotted(name, "weapon");
     assert_eq!(
         weapons("americainfantryranger"),
-        all_declared(&["weapon_rangerrifle", "weapon_bolt_if_u"])
+        all_declared(&[
+            "weapon_rangerrifle",
+            "weapon_bolt_if_u",
+            "weapon_flamer_if_u"
+        ])
     );
     assert_eq!(
         weapons("americatankcrusader"),
@@ -879,8 +902,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         Some(&shell_projectile(400))
     );
     // The weapons dropped, each by its cause, in the order the types are read: the ranger's
-    // pistol of a random delay, the flamer of its upgraded set, of a radius and no projectile,
-    // and the crusader's railgun no file defines. The wall's highlander
+    // pistol of a random delay and the crusader's railgun no file defines. The wall's highlander
     // body gives no life; the dozer starts at 200 of its 250, which the engine starts full.
     let dropped: Vec<(&str, WeaponDropCause)> = imported
         .losses
@@ -894,7 +916,6 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         dropped,
         [
             ("Pistol", WeaponDropCause::RandomDelay),
-            ("Flamer", WeaponDropCause::Radius),
             ("Railgun", WeaponDropCause::NoWeapon),
         ]
     );
@@ -1715,12 +1736,16 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             ),
             ("americafirebase", empty()),
             ("americainfantrypathfinder", empty()),
-            // The Ranger's rifle, of both its sets, in slot A, and its upgrade set's bolt in slot
-            // B, the groups its look's attack conditions test; the Crusader's cannon in A and its
-            // rifle of no crate level in B.
+            // The Ranger's rifle, of both its sets, in slot A, its upgrade set's bolt in slot B
+            // and its flamer in C, the groups its look's attack conditions test; the Crusader's
+            // cannon in A and its rifle of no crate level in B.
             (
                 "americainfantryranger",
-                armed(&["weapon_rangerrifle", "weapon_bolt_if_u"]),
+                armed(&[
+                    "weapon_rangerrifle",
+                    "weapon_bolt_if_u",
+                    "weapon_flamer_if_u",
+                ]),
             ),
             ("americapowerplant", empty()),
             (

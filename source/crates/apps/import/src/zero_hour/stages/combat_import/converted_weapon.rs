@@ -125,8 +125,12 @@ impl<'a> ConvertedWeapon<'a> {
             return Err(WeaponDropCause::DetonationObjects);
         }
         let splashes = weapon.radius > 0.0 || weapon.secondary_radius > 0.0;
-        if splashes && object.is_none() {
-            return Err(WeaponDropCause::Radius);
+        // A radius of no projectile goes off about its target, its attacker its source, which
+        // `NOT_SIMILAR` spares the allies of the attacker's own type of (`dealDamageInternal`),
+        // a set no filter names.
+        let similar = weapon.affects.not_similar && weapon.affects.allies;
+        if splashes && object.is_none() && similar {
+            return Err(WeaponDropCause::Similar);
         }
         let scatters = weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0;
         if scatters && object.is_none() {
@@ -528,12 +532,12 @@ impl<'a> ConvertedWeapon<'a> {
         Ranked::One(Number::from(value))
     }
 
-    /// The relations of `affects`, a projectile's splash, as a splash's filter names them, each
-    /// player a team of its own: of `ALLIES`, `ENEMIES` and `NEUTRALS` all, enemies and neutrals,
-    /// or one alone; none for another set, and for a radius that spares the airborne. `NOT_SIMILAR`
-    /// changes nothing: a projectile is its blast's source, so it spares only allied projectiles of
-    /// its type, which take no damage (09-zero-hour.md, `NOT_SIMILAR` of a projectile's blast
-    /// converts to nothing).
+    /// The relations of `affects`, a splash's, as a splash's filter names them, each player a team
+    /// of its own: of `ALLIES`, `ENEMIES` and `NEUTRALS` all, enemies and neutrals, or one alone;
+    /// none for another set, and for a radius that spares the airborne. `NOT_SIMILAR` of a
+    /// projectile's changes nothing: a projectile is its blast's source, so it spares only allied
+    /// projectiles of its type, which take no damage (09-zero-hour.md, `NOT_SIMILAR` of a
+    /// projectile's blast converts to nothing).
     pub(super) const fn relations(affects: RadiusAffects) -> Option<RelationSet> {
         if affects.not_airborne {
             return None;

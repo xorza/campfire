@@ -37,9 +37,6 @@ pub enum CombatDataError {
     /// is a projectile launched at a unit.
     #[error("a weapon's delivery is a projectile launched at a unit")]
     Delivery,
-    /// A splash, and no projectile delivery for it to go off where it ends.
-    #[error("a splash goes off where a projectile of its delivery ends")]
-    Splash,
     /// A splash's outer ring whose amount is not a number at least 0 at a rank.
     #[error("a splash's outer ring deals a number at least 0")]
     OuterAmount,

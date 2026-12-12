@@ -19,16 +19,17 @@ use crate::error::CombatDataError;
 use crate::per_rank::PerRank;
 
 /// What makes an action of kind `attack` a weapon, as the match runs it: where its rate and its
-/// damage come from, the kind of damage it deals, how its hit reaches its target, the filter of
-/// the targets it prefers, its clip at each rank, its bound of pitch, and its shot streak, if it
-/// has them. Its cases hold what the load's rules list: a bonus only beside a period or an amount
-/// of its own, a speed only with no projectile, a splash or a scatter only with one.
+/// damage come from, the kind of damage it deals, how its hit reaches its target, its splash, the
+/// filter of the targets it prefers, its clip at each rank, its bound of pitch, and its shot
+/// streak, if it has them. Its cases hold what the load's rules list: a bonus only beside a period
+/// or an amount of its own, a speed only with no projectile, a scatter only with one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Weapon {
     pub(crate) rate: Rate,
     pub(crate) damage: WeaponDamage,
     pub kind: DamageKind,
     pub(crate) delivery: WeaponDelivery,
+    pub(crate) splash: Option<Splash>,
     pub(crate) prefers: Option<Filter>,
     pub(crate) clip: Option<PerRank<ClipRule>>,
     pub pitch: Option<Pitch>,
@@ -46,9 +47,9 @@ pub struct PreAttackRule {
 }
 
 /// A weapon's splash as the match runs it (04-capabilities/combat.md, An attack may splash):
-/// where its projectile ends, its damage to each living unit of the relations `affects` names
-/// whose volume lies within `radius` meters, and to its source unless `spares_source`; and its
-/// outer ring, if it has one.
+/// where its projectile ends, or about its target as a hit of no projectile lands, its damage to
+/// each living unit of the relations `affects` names whose volume lies within `radius` meters, and
+/// to its source unless `spares_source`; and its outer ring, if it has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Splash {
     pub(crate) radius: Distance,
@@ -176,16 +177,12 @@ pub enum WeaponDamage {
 
 /// How a weapon's hit reaches its target: at once; after the time its speed takes over the
 /// distance, with no projectile (04-capabilities/combat.md, A slow weapon delays its damage); or
-/// by the projectile its action launches, which may splash where it ends and scatter where it
-/// aims.
+/// by the projectile its action launches, which may scatter where it aims.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WeaponDelivery {
     AtOnce,
     Slow(Speed),
-    Projectile {
-        splash: Option<Splash>,
-        scatter: Option<Scatter>,
-    },
+    Projectile { scatter: Option<Scatter> },
 }
 
 /// A weapon's clip at one rank: the shots it fires before it reloads, the ticks of its reload,
@@ -291,20 +288,22 @@ impl Pitch {
 }
 
 impl Weapon {
-    /// Its projectile's splash, if it has one.
+    /// Its splash, if it has one.
     pub const fn splash(&self) -> Option<&Splash> {
-        match &self.delivery {
-            WeaponDelivery::Projectile { splash, .. } => splash.as_ref(),
-            WeaponDelivery::AtOnce | WeaponDelivery::Slow(_) => None,
-        }
+        self.splash.as_ref()
     }
 
     /// Its projectile's scatter, if it has one.
     pub const fn scatter(&self) -> Option<&Scatter> {
         match &self.delivery {
-            WeaponDelivery::Projectile { scatter, .. } => scatter.as_ref(),
+            WeaponDelivery::Projectile { scatter } => scatter.as_ref(),
             WeaponDelivery::AtOnce | WeaponDelivery::Slow(_) => None,
         }
+    }
+
+    /// Whether its action launches a projectile.
+    pub const fn fires_projectile(&self) -> bool {
+        matches!(self.delivery, WeaponDelivery::Projectile { .. })
     }
 
     /// Whether its speed delays its hit.
@@ -659,13 +658,9 @@ pub(crate) mod internals {
                 tags: Box::new([]),
             });
             let delivery = match (weapon.projectile, weapon.speed) {
-                (Some(_), None) => WeaponDelivery::Projectile {
-                    splash: weapon.splash,
-                    scatter,
-                },
+                (Some(_), None) => WeaponDelivery::Projectile { scatter },
                 (Some(_), Some(_)) => panic!("a test's weapon of a projectile has no speed"),
                 (None, speed) => {
-                    assert!(weapon.splash.is_none(), "a test's splash is a projectile's");
                     assert!(scatter.is_none(), "a test's scatter is a projectile's");
                     speed.map_or(WeaponDelivery::AtOnce, WeaponDelivery::Slow)
                 }
@@ -678,6 +673,7 @@ pub(crate) mod internals {
                         damage: weapon.damage,
                         kind: weapon.kind,
                         delivery,
+                        splash: weapon.splash,
                         prefers: weapon.prefers,
                         clip: weapon.clip.map(|clip| PerRank::of([clip])),
                         pitch: weapon.pitch,

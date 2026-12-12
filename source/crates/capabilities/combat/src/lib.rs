@@ -32,6 +32,7 @@ use crate::damage_kind_book::DamageKindBook;
 use crate::fired_units::FiredUnits;
 use crate::held_hits::HeldHits;
 use crate::next_damage::NextDamage;
+use crate::splash_shot::SplashShot;
 use crate::streak_shots::StreakShots;
 use crate::turret::aiming::Aiming;
 use crate::volley::{GoingOff, Volley};
@@ -81,6 +82,8 @@ mod second_life;
 mod second_life_data;
 mod shot_source;
 mod shot_streak;
+mod splash_scan;
+mod splash_shot;
 mod streak_shots;
 mod turret;
 mod type_armor;
@@ -230,6 +233,7 @@ impl Module for Combat {
     fn declare<D: Declarations>(d: &mut D) {
         d.removals::<Dead>();
         d.scratch::<Due<GoingOff>>();
+        d.scratch::<Due<SplashShot>>();
         d.section::<CombatData>();
         d.section::<TurretData>();
         d.section::<ModeCombatData>();
@@ -340,6 +344,11 @@ impl Module for Combat {
         let slow = cx
             .book::<ById<ActionId, Weapon>>()
             .is_some_and(|weapons| weapons.values().any(Weapon::is_slow));
+        let direct_splash = cx.book::<ById<ActionId, Weapon>>().is_some_and(|weapons| {
+            weapons
+                .values()
+                .any(|weapon| weapon.splash().is_some() && !weapon.fires_projectile())
+        });
         let barrels = cx
             .book::<ById<UnitType, Barrels>>()
             .is_some_and(|barrels| !barrels.is_empty());
@@ -360,10 +369,18 @@ impl Module for Combat {
         cx.add(CombatSystems::Choose, Choosing::choose_weapons);
         cx.add(CombatSystems::Attack, Starts::start_attacks);
         cx.add(CombatSystems::Respawn, Dying::respawn);
-        cx.server(
-            CombatSystems::Hits,
-            UnitGrid::before_reading(Hits::take_hits),
-        );
+        // A slow weapon's hits land, a splash's as it reads the grid, before the deliveries'.
+        if slow {
+            cx.server(
+                CombatSystems::Hits,
+                UnitGrid::before_reading((Hits::land_held, Hits::take_hits).chain()),
+            );
+        } else {
+            cx.server(
+                CombatSystems::Hits,
+                UnitGrid::before_reading(Hits::take_hits),
+            );
+        }
         cx.server(CombatSystems::Damage, DamagePass::run);
         cx.server(CombatSystems::Die, Dying::die);
         if deaths {
@@ -394,8 +411,11 @@ impl Module for Combat {
             Dying::forget_attackers.before(Dying::respawn),
         );
         cx.server(CombatSystems::Despawn, Dying::decay);
-        if slow {
-            cx.server(CombatSystems::Hits, Hits::land_held.before(Hits::take_hits));
+        if direct_splash {
+            cx.server(
+                CombatSystems::Strike,
+                UnitGrid::before_reading(Hits::splash_struck).after(Striking::strike::<ServerForm>),
+            );
         }
         if barrels {
             cx.server(

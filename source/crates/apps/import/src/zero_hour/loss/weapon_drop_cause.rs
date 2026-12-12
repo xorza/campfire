@@ -24,9 +24,9 @@ pub enum WeaponDropCause {
     /// Its projectile creates objects where it detonates, a `ProjectileDetonationOCL`, as a
     /// poison field.
     DetonationObjects,
-    /// It damages a `PrimaryDamageRadius` or a `SecondaryDamageRadius` with no projectile, which
-    /// alone ends where a splash is dealt.
-    Radius,
+    /// Its radius of no projectile spares the allies of its attacker's own type, `NOT_SIMILAR`
+    /// beside `ALLIES`, a set no filter names.
+    Similar,
     /// It aims within a `ScatterRadius`, or a `ScatterRadiusVsInfantry` at infantry, with no
     /// projectile, which alone flies to a point it scatters to.
     Scatter,

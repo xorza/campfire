@@ -20,6 +20,7 @@ fn own(periods: [u64; 2], amounts: [i64; 2]) -> Weapon {
         damage: WeaponDamage::amount(amounts.map(Num::int)),
         kind: DamageKind::new(0),
         delivery: WeaponDelivery::AtOnce,
+        splash: None,
         prefers: None,
         clip: None,
         pitch: None,
@@ -171,10 +172,7 @@ fn a_damage_bonus_scales_its_amount_and_its_outer_ring_rounded_once() {
         .and_then(|splash| splash.with_outer(Num::int(3), [Num::int(4), Num::int(4)]))
         .unwrap();
     let plain = Weapon {
-        delivery: WeaponDelivery::Projectile {
-            splash: Some(splash),
-            scatter: None,
-        },
+        splash: Some(splash),
         ..own([1, 1], [10, 10])
     };
     let weapon = scaled(plain.clone(), [0]);
@@ -203,7 +201,7 @@ fn a_damage_bonus_scales_its_amount_and_its_outer_ring_rounded_once() {
         [Num::int(15), Num::int(6)]
     );
     assert_eq!(dealt(&plain, &[Num::HALF]), [Num::int(10), Num::int(4)]);
-    // A weapon of no splash has no outer ring, and each of the other deliveries has neither.
+    // A weapon of no splash has no outer ring, and one of no projectile no scatter.
     assert_eq!(own([1, 1], [10, 10]).outer_amount(&[], Rank::FIRST), None);
     assert_eq!(
         plain.splash().map(Splash::reach),

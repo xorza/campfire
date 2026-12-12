@@ -8,15 +8,16 @@ use campfire_declarations::{ById, RoleForm};
 use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut};
 use campfire_sim::{EntityIndex, Position, SimRng, TickClock};
 use campfire_stats::{PoolBook, UnitPools, UnitStats};
-use campfire_units::{Acting, Body, BreakTicks, Dead, ForcedMove, MapBook, Owner};
+use campfire_units::{Acting, Body, BreakTicks, Dead, Due, ForcedMove, MapBook, Owner};
 use campfire_values::{ActionId, Allegiance, Motion, TagSet, Team, UnitTags};
 
 use crate::attacks::Attacks;
 use crate::clip_shots::ClipShots;
 use crate::damage::{Damage, DamageCause};
 use crate::fired_units::FiredUnits;
-use crate::held_hits::HeldHits;
+use crate::held_hits::{HeldHits, HeldStrike};
 use crate::pass_queue::PassQueue;
+use crate::splash_shot::SplashShot;
 use crate::streak_shots::{FiredShot, StreakShot, StreakShots};
 use crate::volley::{GoingOff, Volley};
 use crate::weapon::Weapon;
@@ -142,11 +143,12 @@ impl Striking {
             Res<'_, MapBook>,
             Option<ResMut<'_, HeldHits>>,
         ),
-        (mut going, mut indexes, mut streaks, mut fired_units): (
+        (mut going, mut indexes, mut streaks, mut fired_units, mut splashes): (
             Local<'_, Vec<GoingOff>>,
             ProgressIndexes<'_>,
             ResMut<'_, StreakShots>,
             Option<ResMut<'_, FiredUnits>>,
+            Option<ResMut<'_, Due<SplashShot>>>,
         ),
     ) {
         let now = clock.start();
@@ -282,39 +284,68 @@ impl Striking {
                         roll,
                     },
                 });
-            } else if let Some(target) = target.unit() {
-                // A weapon of no projectile at the ground strikes no unit
-                // (04-capabilities/combat.md, A shot at the ground lands at its point).
-                let damage = Damage {
-                    source: Some(source),
-                    target,
-                    amount,
-                    kind: weapon.kind,
-                    cause: DamageCause::Attack {
-                        roll,
-                        rank,
-                        allegiance: Allegiance {
-                            team,
-                            owner: owner.map(|owner| owner.player_slot()),
-                        },
-                    },
-                    action: Some(action),
-                    depth: 0,
-                    hit: None,
+            } else {
+                let allegiance = Allegiance {
+                    team,
+                    owner: owner.map(|owner| owner.player_slot()),
+                };
+                // Where the hit strikes, and the body there: its target's, while it stands, or the
+                // ground's point. A weapon of no projectile and no splash at the ground strikes no
+                // unit (04-capabilities/combat.md, A shot at the ground lands at its point).
+                let struck = match target {
+                    AttackAim::Ground(at) => Some((at, None)),
+                    AttackAim::Enemy(unit) | AttackAim::Forced(unit) => index
+                        .get(unit)
+                        .and_then(|unit| aims.get(unit).ok())
+                        .map(|(position, _, body)| (position.get(), body)),
                 };
                 // A slow weapon's hit lands later, as far from its target as it shot.
-                let aimed = index.get(target).and_then(|target| aims.get(target).ok());
-                let delay = aimed.and_then(|(position, _, aimed_body)| {
-                    let at = Body::center(aimed_body, position.get(), &map);
+                let delay = struck.and_then(|(position, aimed_body)| {
+                    let at = Body::center(aimed_body, position, &map);
                     let distance = (at - Body::center(body, from.get(), &map)).length();
                     weapon.delay(distance, clock.rate().hz().get())
                 });
-                match delay {
-                    Some(delay) => held
+                let strike = match (weapon.splash(), struck, target.unit()) {
+                    (Some(_), Some((position, _)), _) => Some(HeldStrike::Splash(SplashShot {
+                        source,
+                        allegiance,
+                        damage: ShotDamage {
+                            action,
+                            rank,
+                            amount,
+                            outer: weapon.outer_amount(stats, rank),
+                            kind: weapon.kind,
+                            roll,
+                        },
+                        position,
+                    })),
+                    (None, _, Some(target)) => Some(HeldStrike::Unit(Damage {
+                        source: Some(source),
+                        target,
+                        amount,
+                        kind: weapon.kind,
+                        cause: DamageCause::Attack {
+                            roll,
+                            rank,
+                            allegiance,
+                        },
+                        action: Some(action),
+                        depth: 0,
+                        hit: None,
+                    })),
+                    (Some(_), None, _) | (None, _, None) => None,
+                };
+                match (strike, delay) {
+                    (Some(strike), Some(delay)) => held
                         .as_mut()
                         .expect("a server's match, which strikes, holds its held hits")
-                        .hold(now.after(delay), damage),
-                    None => queue.push_damage(damage, now),
+                        .hold(now.after(delay), strike),
+                    (Some(HeldStrike::Unit(damage)), None) => queue.push_damage(damage, now),
+                    (Some(HeldStrike::Splash(shot)), None) => splashes
+                        .as_mut()
+                        .expect("a server's match of a splash of no projectile holds its splashes")
+                        .push(shot),
+                    (None, _) => {}
                 }
             }
             let mut held = resources.of_mut(owner);

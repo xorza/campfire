@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "fb0705959e033e197e29df5ea161b86d4010356bc147c6dbedef81d8189475fc"
+game = "81e6b7457603492352bd2646026942f3183857b87e72e7ae9c3ec9d260783d70"
 rules = "a0dae9973c09a45df734121be78d447c11ea7c480eaa4093256d43aab359ca7f"
 
 [map]
@@ -110,7 +110,7 @@ dropped = [2, 0, 0, 0, 0, 0, 0]
 systems = 561
 lists = 398
 textures = 46
-fires = 99
+fires = 100
 hits = 0
 trails = 9
 ends = 56
@@ -137,15 +137,15 @@ playlists = 13
 dropped = [2, 7, 0, 2, 34, 0, 7, 11, 172, 0]
 
 [fought]
-weapons = 159
-dropped = [0, 0, 0, 0, 2, 17, 8, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 34, 0]
+weapons = 160
+dropped = [0, 0, 0, 0, 2, 17, 1, 2, 4, 0, 2, 1, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 34, 0]
 armors = 53
 kinds = 38
 unliving = 22
 wounded = 0
 second_lives = 4
 preferring = 8
-unpreferred = 9
+unpreferred = 10
 retaliating = 193
 
 [driven]

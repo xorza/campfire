@@ -334,7 +334,7 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
     );
     assert!(set(&[splash, scatter, pitch, curve]).is_ok());
     assert!(set(&[scatter, steered]).is_ok());
-    // A homing bolt does not scatter, and a weapon of no projectile does not splash.
+    // A homing bolt does not scatter.
     let error = set(&[scatter]).unwrap_err();
     let scatters = |problem: &LoadProblem| {
         rule_at(
@@ -355,16 +355,8 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
         )
     };
     assert!(speeds(&error.problem), "{error:?}");
-    let melee = [("actions.wolf_attack.splash", splash.1)];
-    let error = set(&melee).unwrap_err();
-    let splashes = |problem: &LoadProblem| {
-        rule_at(
-            problem,
-            &entry("actions", "wolf_attack"),
-            &CombatDataError::Splash,
-        )
-    };
-    assert!(splashes(&error.problem), "{error:?}");
+    // A weapon of no projectile splashes about its target.
+    assert!(set(&[("actions.wolf_attack.splash", splash.1)]).is_ok());
     // An outer ring deals a number at least 0.
     let negative = (
         "actions.tower_attack.splash",

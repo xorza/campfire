@@ -211,6 +211,7 @@ fn the_modifier_is_the_stages_or_the_falls() {
         damage: WeaponDamage::amount([Num::ONE]),
         kind: DamageKind::new(0),
         delivery: WeaponDelivery::AtOnce,
+        splash: None,
         prefers: None,
         clip: None,
         pitch: None,

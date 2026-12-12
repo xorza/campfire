@@ -1,4 +1,4 @@
-data_version 126
+data_version 127
 actions.player_cooldowns e392c93f37f118db
 actions.progress ca5ef9e50c8a5ccd
 actions.slot_times 64ae3f2de79539cf
@@ -11,7 +11,7 @@ areas.area_trigger ff4ce9e93a2759bd
 combat.barrel_turns 130bbc25e5957965
 combat.clip_shots 121b28f318bff088
 combat.decay c7e7ff63db8ef8ec
-combat.held_hits b2486a5047340c53
+combat.held_hits 5c5809160703ac9d
 combat.in_second_life 38f27f78ec03c9db
 combat.kept 38f27f78ec03c9db
 combat.next_damage fc06260262f7fc0f

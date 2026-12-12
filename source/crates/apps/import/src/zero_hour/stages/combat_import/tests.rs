@@ -99,8 +99,8 @@ const LOCOMOTORS: &str = "Locomotor MissileLocomotor\n  Speed = 225\n  Accelerat
 /// The weapons of the missiles: a Tank Hunter's of a radius of 5 and a minimum range of 5; a
 /// Scud's of an outer ring of 100 dealing 50 and a minimum range of 200; a torch that sprays a
 /// stream; a poisoner whose missile leaves a poison field; a buggy's that scatters 10 m; one of
-/// each missile that drops; one whose minimum range is its range; and clips of one shot, of no
-/// delay, of a random delay, and of no reload.
+/// each missile that drops; one whose minimum range is its range; clips of one shot, of no delay,
+/// of a random delay, and of no reload; and a radius of no projectile that spares its own type.
 const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     PrimaryDamageRadius = 5\n  AttackRange = 175\n  MinimumAttackRange = 5\n  \
     DelayBetweenShots = 1000\n  ProjectileObject = Missile\nEnd\n\
@@ -134,7 +134,10 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     Weapon RandomShot\n  PrimaryDamage = 10\n  AttackRange = 75\n  \
     DelayBetweenShots = Min:200 Max:400\n  ClipSize = 1\n  ClipReloadTime = 1000\nEnd\n\
     Weapon NoReload\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
-    ClipSize = 1\nEnd\n";
+    ClipSize = 1\nEnd\n\
+    Weapon Kin\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  \
+    RadiusDamageAffects = ALLIES ENEMIES NOT_SIMILAR\n  AttackRange = 75\n  \
+    DelayBetweenShots = 100\nEnd\n";
 
 /// The weapon `name` of `ini` as a type holds it in every set, of no preference.
 fn converted<'a>(
@@ -246,12 +249,21 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     // are dropped.
     assert_eq!(weapon("Launcher"), Err(WeaponDropCause::NoFlight));
     assert_eq!(weapon("Phantom"), Err(WeaponDropCause::NoFlight));
-    // A radius or a scatter of no projectile, which alone ends where it is dealt or aims at its
-    // scattered point; a second radius of no projectile. A shell's radius that spares its own
-    // kind spares only shells, which take no damage, so it splashes the enemies its mask names; a
-    // shell detonates on the shrubbery its mask names, every unit of the tag.
-    assert_eq!(weapon("Flamer"), Err(WeaponDropCause::Radius));
-    assert_eq!(weapon("Shotgun"), Err(WeaponDropCause::Radius));
+    // A radius of no projectile splashes about its target, every relation by default; a second
+    // radius alone is an outer ring past a splash of 0 m. A scatter of no projectile, which alone
+    // aims at its scattered point, drops. A shell's radius that spares its own kind spares only
+    // shells, which take no damage, so it splashes the enemies its mask names; a shell detonates
+    // on the shrubbery its mask names, every unit of the tag.
+    assert_eq!(
+        weapon("Flamer").map(|flamer| flamer.attack.splash),
+        Ok(SplashData::new(Num::int(5), RelationSet::All, true))
+    );
+    let ring = OuterData::new(Num::int(4), decimal(5));
+    let shotgun = SplashData::new(Num::ZERO, RelationSet::All, true).unwrap();
+    assert_eq!(
+        weapon("Shotgun").map(|shotgun| shotgun.attack.splash),
+        Ok(shotgun.with_outer(ring))
+    );
     assert_eq!(weapon("Gatling"), Err(WeaponDropCause::Scatter));
     assert_eq!(
         weapon("Lobber").map(|lobber| lobber.attack.splash),
@@ -484,6 +496,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         ("Walker", WeaponDropCause::NoFlight),
         ("Close", WeaponDropCause::MinRange),
         ("NoReload", WeaponDropCause::NoDelay),
+        ("Kin", WeaponDropCause::Similar),
     ] {
         assert_eq!(dropped(name), Some(cause), "{name}");
     }

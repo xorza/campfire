@@ -1,25 +1,16 @@
-use std::ops::ControlFlow;
-
 use bevy_ecs::system::{Local, Res, ResMut};
-use campfire_actions::{Reached, Targets};
+use campfire_actions::Reached;
 use campfire_declarations::ById;
 use campfire_deliveries::{AttackShot, Delivered, DeliveredPayload, DeliveryQueue};
-use campfire_sim::{SimTick, StableId};
-use campfire_units::UnitsNear;
+use campfire_sim::SimTick;
+use campfire_units::Due;
 use campfire_values::ActionId;
 
-use crate::damage::{Damage, DamageCause};
-use crate::held_hits::HeldHits;
+use crate::held_hits::{HeldHits, HeldStrike};
 use crate::pass_queue::PassQueue;
+use crate::splash_scan::SplashScan;
+use crate::splash_shot::SplashShot;
 use crate::weapon::Weapon;
-
-/// Which ring of a splash a unit lies in: within its radius, or beyond it and within its outer
-/// ring's, which takes its damage after the inner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum SplashRing {
-    Inner,
-    Outer,
-}
 
 /// The damage of the tick's hits: of each slow weapon's hit that lands, and of each delivery.
 #[derive(Debug)]
@@ -27,12 +18,13 @@ pub(crate) struct Hits;
 
 impl Hits {
     /// Queues the damage of each slow weapon's hit that lands this tick, in the order shot, on
-    /// its target when it still lives, whatever its tags let it be as a target by then
-    /// (04-capabilities/combat.md, A slow weapon delays its damage).
+    /// its target when it still lives, whatever its tags let it be as a target by then, or of its
+    /// splash about the place it struck (04-capabilities/combat.md, A slow weapon delays its
+    /// damage).
     pub(crate) fn land_held(
-        (tick, targets): (Res<'_, SimTick>, Targets<'_, '_>),
+        (tick, mut scan): (Res<'_, SimTick>, SplashScan<'_, '_>),
         (mut held, mut queue): (ResMut<'_, HeldHits>, ResMut<'_, PassQueue>),
-        mut due: Local<'_, Vec<Damage>>,
+        mut due: Local<'_, Vec<HeldStrike>>,
     ) {
         let now = tick.start();
         if !held.lands_by(now) {
@@ -40,27 +32,40 @@ impl Hits {
         }
         due.clear();
         held.land(now, &mut due);
-        for &damage in &*due {
-            if targets.living(damage.target).is_some() {
-                queue.push_damage(damage, now);
+        for &strike in &*due {
+            match strike {
+                HeldStrike::Unit(damage) => {
+                    if scan.lives(damage.target) {
+                        queue.push_damage(damage, now);
+                    }
+                }
+                HeldStrike::Splash(shot) => scan.go_off(shot, None, &mut queue, now),
             }
         }
+    }
+
+    /// Queues the damage of the splash of each hit of no projectile that struck this tick at
+    /// once, in the order struck (04-capabilities/combat.md, An attack may splash).
+    pub(crate) fn splash_struck(
+        (tick, mut scan): (Res<'_, SimTick>, SplashScan<'_, '_>),
+        (mut struck, mut queue): (ResMut<'_, Due<SplashShot>>, ResMut<'_, PassQueue>),
+    ) {
+        let now = tick.start();
+        let shots = struck.take();
+        for &shot in &shots {
+            scan.go_off(shot, None, &mut queue, now);
+        }
+        struck.give_back(shots);
     }
 
     /// Queues the damage of each hit and each end of an attack's projectile this tick, of the
     /// tick's deliveries, in the order they came, its weapon's damage with the roll it drew: to the
     /// unit a hit struck, for a weapon of no splash; and where a projectile of a weapon of a splash
-    /// ends, to each living unit of the relations its splash affects, to its source when it spares
-    /// none, whose volume lies within its radius of the end's point in space, by stable id, then
-    /// its outer ring's amount to each such unit beyond its radius and within the ring's, by stable
-    /// id (04-capabilities/combat.md, An attack may splash; 04-capabilities/combat.md, A splash may
-    /// have an outer ring).
+    /// ends, its splash's (04-capabilities/combat.md, An attack may splash).
     pub(crate) fn take_hits(
         (tick, weapons): (Res<'_, SimTick>, Res<'_, ById<ActionId, Weapon>>),
         (deliveries, mut queue): (Res<'_, DeliveryQueue>, ResMut<'_, PassQueue>),
-        targets: Targets<'_, '_>,
-        near: UnitsNear<'_>,
-        mut splashed: Local<'_, Vec<(SplashRing, StableId)>>,
+        mut scan: SplashScan<'_, '_>,
     ) {
         let now = tick.start();
         for &delivered in deliveries.delivered() {
@@ -69,7 +74,7 @@ impl Hits {
                     DeliveredPayload::Attack(AttackShot {
                         source,
                         allegiance,
-                        damage: shot,
+                        damage,
                     }),
                 reach,
                 hit,
@@ -77,70 +82,18 @@ impl Hits {
             else {
                 continue;
             };
-            let damage = |target| Damage {
-                source: Some(source),
-                target,
-                amount: shot.amount,
-                kind: shot.kind,
-                cause: DamageCause::Attack {
-                    roll: shot.roll,
-                    rank: shot.rank,
-                    allegiance,
-                },
-                action: Some(shot.action),
-                depth: 0,
-                hit: Some(hit),
+            let shot = SplashShot {
+                source,
+                allegiance,
+                damage,
+                position: hit.position,
             };
-            let weapon = weapons.get(shot.action);
+            let weapon = weapons.get(damage.action);
             match (reach, weapon.and_then(Weapon::splash)) {
-                (Reached::Hit(target), None) => queue.push_damage(damage(target), now),
-                (Reached::End, Some(splash)) => {
-                    let point = targets.map().point(hit.position);
-                    splashed.clear();
-                    let inner = splash.radius;
-                    let outer =
-                        (splash.outer.as_ref().zip(shot.outer)).map(|(ring, _)| ring.radius);
-                    let reach = splash.reach().get();
-                    near.current().visit_near(point, reach, |body| {
-                        let Some(unit) = targets.living_at(body.key) else {
-                            return ControlFlow::Continue(());
-                        };
-                        let affects = if unit.id == source {
-                            !splash.spares_source
-                        } else {
-                            splash
-                                .affects
-                                .selects(targets.relation(allegiance.team, unit.team))
-                        };
-                        let ring = targets.volume_at(body.key).and_then(|volume| {
-                            if volume.reaches(point, inner) {
-                                Some(SplashRing::Inner)
-                            } else {
-                                volume.reaches(point, outer?).then_some(SplashRing::Outer)
-                            }
-                        });
-                        if let Some(ring) = ring.filter(|_| affects) {
-                            splashed.push((ring, unit.id));
-                        }
-                        ControlFlow::Continue(())
-                    });
-                    splashed.sort_unstable();
-                    for &(ring, target) in &*splashed {
-                        let amount = match ring {
-                            SplashRing::Inner => shot.amount,
-                            SplashRing::Outer => shot
-                                .outer
-                                .expect("a unit in an outer ring is of a shot that carries one"),
-                        };
-                        queue.push_damage(
-                            Damage {
-                                amount,
-                                ..damage(target)
-                            },
-                            now,
-                        );
-                    }
+                (Reached::Hit(target), None) => {
+                    queue.push_damage(shot.damage(target, damage.amount, Some(hit)), now);
                 }
+                (Reached::End, Some(_)) => scan.go_off(shot, Some(hit), &mut queue, now),
                 (Reached::Hit(_), Some(_)) | (Reached::End, None) => {}
             }
         }
