@@ -50,6 +50,8 @@ mod held_pass;
 mod hurt_data;
 mod instance;
 mod interval;
+mod interval_action;
+mod interval_action_data;
 mod interval_revival;
 mod level;
 mod life_pool;
@@ -119,8 +121,8 @@ pub use crate::applier::Applier;
 pub use crate::applier_param::ApplierParam;
 pub use crate::carried_mut::CarriedMut;
 pub use crate::error::{
-    AppliedError, EdgeError, ModifierDataError, ModifierError, ModifierProblem, SpecError,
-    StatGraphError, StatsRefusal, UnitStartError, Way,
+    AppliedError, EdgeError, IntervalActionError, ModifierDataError, ModifierError,
+    ModifierProblem, SpecError, StatGraphError, StatsRefusal, UnitStartError, Way,
 };
 pub use crate::grant_pass::GrantPass;
 pub use crate::grants::{Grant, GrantChange, GrantFrom, Grants, GrantsIter, UnitGrants, UnitRun};
@@ -129,6 +131,8 @@ pub use crate::held_pass::HeldPass;
 pub use crate::hurt_data::HurtData;
 pub use crate::instance::{Instance, StackEnd, StatShare};
 pub use crate::interval::Interval;
+pub use crate::interval_action::IntervalAction;
+pub use crate::interval_action_data::IntervalActionData;
 pub use crate::interval_revival::IntervalRevival;
 pub use crate::level::Level;
 pub use crate::life_pool::LifePool;
@@ -315,6 +319,9 @@ impl Module for Stats {
         d.listed::<ModifierEffectData>();
         d.listed::<PurgeEffectData>();
         d.listed::<RestoreEffectData>();
+        d.listed::<IntervalActionData>();
+        d.book::<ById<ModifierId, IntervalAction>>(IntervalAction::book);
+        d.rule(IntervalAction::rule);
         d.fact::<ModifierAppliers>(ModifierAppliers::build);
         d.fact::<ModifierWays>(ModifierWays::build);
         d.rule(PassiveData::rule);

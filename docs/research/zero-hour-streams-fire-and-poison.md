@@ -15,7 +15,7 @@ How Zero Hour sprays a stream, burns, poisons and leaves fields, read on 12 Dece
 
 ## Poison
 
-- **A poisoned unit takes the last poison again each interval.** `PoisonedBehavior`, 157 objects, each of `PoisonDamageInterval = 100` and `PoisonDuration = 3000`: each damage of `POISON` sets the amount to its actual damage dealt, the end to now plus the duration, and the next damage to the sooner of the next one set and now plus the interval; each interval it deals that amount as `UNRESISTABLE` damage from the poison's source, so it does not poison again, until the end; a heal ends it (`PoisonedBehavior::onDamage`, `update`, `onHealing`).
+- **A poisoned unit takes the last poison again each interval.** `PoisonedBehavior`, 157 objects, each of `PoisonDamageInterval = 100` and `PoisonDuration = 3000`: each damage of `POISON` sets the amount to its actual damage dealt, the end to now plus the duration, and the next damage to the sooner of the next one set and now plus the interval; each interval it deals that amount as `UNRESISTABLE` damage from the poison's source, so it does not poison again, until the end; a heal ends it (`PoisonedBehavior::onDamage`, `update`, `onHealing`). Of the install's weapons, 35 deal `POISON`: 9 of 0, and the rest of 2 to 60, of 14 amounts.
 
 ## Fire
 

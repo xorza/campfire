@@ -138,6 +138,9 @@ life = "life"
 # meets.
 [tags.shrubbery]
 
+# A unit a poison hurts, of a `PoisonedBehavior`, which a hit of `POISON` poisons.
+[tags.poisonable]
+
 [tags.trainable]
 
 # The tag of a unit that gives its player a radar, which a `RadarUpgrade` gives and the minimap

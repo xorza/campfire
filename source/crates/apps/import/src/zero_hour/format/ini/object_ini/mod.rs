@@ -39,6 +39,7 @@ pub(crate) mod ini_fall;
 pub(crate) mod ini_horde;
 pub(crate) mod ini_object;
 pub(crate) mod ini_overcharge;
+pub(crate) mod ini_poisoned;
 pub(crate) mod ini_power;
 pub(crate) mod ini_propaganda;
 pub(crate) mod ini_recoil;
@@ -218,6 +219,7 @@ impl ObjectFiles {
                 crush: IniCrush::default(),
                 topple: None,
                 collapse: None,
+                poisoned: None,
             },
             Some(base) => IniObject {
                 id,

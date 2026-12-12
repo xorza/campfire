@@ -13,6 +13,11 @@ use serde::{Serialize, Serializer};
 pub(crate) struct ImportedModifier {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) duration_ms: Option<Number>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) interval_ms: Option<Number>,
+    /// The action its source runs at its carrier each interval.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) interval_action: Option<DeclaredName>,
     /// The units a player's modifier holds on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) affects: Option<FilterData>,

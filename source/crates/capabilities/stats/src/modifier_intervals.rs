@@ -1,12 +1,15 @@
 use bevy_ecs::query::Has;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
-use campfire_script::{Ctx, HookDecl, ScriptRole, ScriptsWorld};
-use campfire_sim::{DueUnit, Removals, SimTick, StableId};
-use campfire_units::{Dead, Due, TagBook, TagEffect};
-use campfire_values::{ModifierId, TagSet, UnitTags};
+use campfire_actions::{ActionBook, ActionTarget, UnslottedCast};
+use campfire_declarations::ById;
+use campfire_script::{ActionCast, Ctx, HookDecl, ScriptRole, ScriptsWorld};
+use campfire_sim::{DueUnit, Removals, SimTick, SimWorld, StableId};
+use campfire_units::{Dead, Due, TagBook, TagEffect, UnitsWorld};
+use campfire_values::{ActionId, ModifierId, TagSet, UnitTags};
 
 use crate::carried_mut::CarriedMut;
+use crate::interval_action::IntervalAction;
 use crate::modifier_book::ModifierBook;
 use crate::modifier_dues::ModifierIndexes;
 use crate::modifier_events::ModifierEvents;
@@ -110,22 +113,57 @@ impl ModifierIntervals {
         }
     }
 
-    /// Runs `on_interval` of each instance `count_intervals` collected, in its order.
+    /// Runs, of each instance `count_intervals` collected, in its order, its modifier's interval
+    /// action, from its source at its rank at its carrier, then its `on_interval`. A source the
+    /// match no longer holds, or of no team, runs no action, as it has no allegiance to act for
+    /// (streams-fire-and-poison.md, A modifier's interval may cast an action).
     pub(crate) fn run_intervals(world: &mut World) {
         let due = world.resource_mut::<Due<IntervalDue>>().take();
         if let Some(hooks) = ModifierEvents::of(world).filter(|_| !due.is_empty()) {
+            let now = world.resource::<SimTick>().start();
+            let actions = world.resource::<ById<ModifierId, IntervalAction>>().clone();
             world.script_batch(|batch| {
-                for &IntervalDue {
-                    carrier,
-                    id,
-                    source,
-                } in &due
-                {
+                let ctx = &batch.ctx().clone();
+                for &interval in &due {
+                    let IntervalDue {
+                        carrier,
+                        id,
+                        source,
+                    } = interval;
+                    if let Some(&IntervalAction(action)) = actions.get(id)
+                        && let Some(cast) = Self::cast(batch.world(), action, interval)
+                    {
+                        let reached = ActionTarget::Unit(carrier);
+                        UnslottedCast { cast, reached, now }.run(batch, ctx);
+                    }
                     let heard = Heard { id, source };
                     hooks.call::<OnInterval>(batch, carrier, heard, 1, ());
                 }
             });
         }
         world.resource_mut::<Due<IntervalDue>>().give_back(due);
+    }
+
+    /// The cast of `action` by the source of `due` at the rank of its instance, for its
+    /// allegiance; none for a mode's instance, a source the match no longer holds or of no team,
+    /// or an instance an earlier call of the tick ended.
+    fn cast(world: &World, action: ActionId, due: IntervalDue) -> Option<ActionCast> {
+        let source = due.source?;
+        let allegiance = world.allegiance_of(source)?;
+        let carrier = world.entity_of(due.carrier)?;
+        let modifiers = world.get::<Modifiers>(carrier)?;
+        let rank = modifiers.get(due.id, Some(source))?.instance.rank;
+        let package = world
+            .resource::<ActionBook>()
+            .get(action)
+            .expect("an interval action is in the book")
+            .package;
+        Some(ActionCast {
+            action,
+            rank,
+            caster: source,
+            allegiance,
+            package,
+        })
     }
 }

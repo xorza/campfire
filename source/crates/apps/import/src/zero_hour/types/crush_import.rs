@@ -1,36 +1,22 @@
 use std::collections::BTreeMap;
 
 use campfire_actions::{ActionKeys, Targeting};
-use campfire_codec::{TomlTable, TomlValue};
+use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
 use campfire_navigation::{CrushActionData, CrushData};
 use campfire_values::{FilterData, FilterTag, Number, RelationSet};
-use serde::Serialize;
 
 use crate::zero_hour::error::TypeError;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::types::damage_effect::DamageEffect;
 
 /// The import's crush (09-zero-hour.md, The levels become tags): Zero Hour's levels as tags,
 /// and the one action every crusher runs, by its id, which the mode holds when a type crushes.
 #[derive(Debug, Default)]
 pub(crate) struct CrushImport {
     pub(crate) actions: BTreeMap<DeclaredName, TomlTable>,
-}
-
-/// The action's one effect, as the mode's data writes it: `damage = { amount, kind }` to the
-/// unit it reached.
-#[derive(Debug, Serialize)]
-struct CrushEffect {
-    damage: CrushDamage,
-}
-
-/// The crush's damage: `HUGE_DAMAGE_AMOUNT` of `DAMAGE_CRUSH`.
-#[derive(Debug, Serialize)]
-struct CrushDamage {
-    amount: Number,
-    kind: DeclaredName,
 }
 
 impl CrushImport {
@@ -90,13 +76,8 @@ impl CrushImport {
     fn action() -> TomlTable {
         let keys = ActionKeys::new(Targeting::Unit(FilterData::all()));
         let mut table = keys.table(&CrushActionData {});
-        let effect = CrushEffect {
-            damage: CrushDamage {
-                amount: Number::from(Self::HUGE_DAMAGE),
-                kind: DamageType::Crush.kind(),
-            },
-        };
-        table.insert("on_resolve".to_owned(), TomlValue::of(&[effect]));
+        let effect = DamageEffect::new(Number::from(Self::HUGE_DAMAGE), DamageType::Crush);
+        table.insert("on_resolve".to_owned(), effect.list());
         table
     }
 }

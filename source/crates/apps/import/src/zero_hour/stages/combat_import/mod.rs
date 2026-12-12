@@ -2,6 +2,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_client_files::ClientUnit;
+use campfire_codec::TomlTable;
 use campfire_combat::{ArmorShare, BarrelData, BarrelsData};
 use campfire_common::DeclaredName;
 use campfire_projectiles::ProjectileDeliveryData;
@@ -38,6 +39,7 @@ pub(crate) mod converted_weapon;
 pub(crate) mod imported_weapon;
 mod set_weapon;
 mod weapon_key;
+pub(crate) mod weapon_poison;
 
 use crate::zero_hour::stages::combat_import::converted_weapon::{
     ConvertedWeapon, DamageBonus, FiredProjectile,
@@ -65,6 +67,8 @@ use crate::zero_hour::stages::combat_import::weapon_key::{CarriedWeapons, Weapon
 #[derive(Debug, Default)]
 pub(crate) struct CombatImport {
     pub(crate) actions: BTreeMap<DeclaredName, ImportedWeapon>,
+    /// The actions of the poisons' intervals, by their ids.
+    pub(crate) poisons: BTreeMap<DeclaredName, TomlTable>,
     /// The game's weapon each action converts, by the action.
     sources: BTreeMap<DeclaredName, String>,
     /// The types a weapon of their starting set arms.
@@ -287,6 +291,12 @@ impl CombatImport {
                                 }
                                 for (name, stage) in converted.modifiers {
                                     modifiers.insert(ModifierSource::WeaponStage, name, stage)?;
+                                }
+                                if let Some(poison) = converted.poison {
+                                    let name = poison.modifier_id();
+                                    let modifier = poison.modifier();
+                                    modifiers.insert(ModifierSource::Poison, name, modifier)?;
+                                    (import.poisons).insert(poison.action_id(), poison.action());
                                 }
                             }
                         }

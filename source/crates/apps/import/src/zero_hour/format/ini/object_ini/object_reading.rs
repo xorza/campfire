@@ -19,6 +19,7 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
+use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
@@ -146,6 +147,8 @@ pub(super) enum ReadBlock {
     Detector,
     /// A `ToppleUpdate`, whose object a crusher fells.
     Topple,
+    /// A `PoisonedBehavior`, whose object a poison hurts over time.
+    Poisoned,
     /// A `StructureCollapseUpdate`, whose object collapses as it dies.
     Collapse,
     /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
@@ -214,6 +217,10 @@ impl OpenObject {
             ModuleClass::Topple => {
                 self.object.topple = Some(IniTopple::default());
                 ReadBlock::Topple
+            }
+            ModuleClass::Poisoned => {
+                self.object.poisoned = Some(IniPoisoned::default());
+                ReadBlock::Poisoned
             }
             ModuleClass::Collapse => {
                 self.object.collapse = Some(IniCollapse::default());
@@ -396,6 +403,7 @@ impl Reading {
             | ReadBlock::Stealth
             | ReadBlock::Detector
             | ReadBlock::Topple
+            | ReadBlock::Poisoned
             | ReadBlock::Collapse
             | ReadBlock::ShroudChange
             | ReadBlock::GrantUpgrade
@@ -709,6 +717,14 @@ impl Reading {
                 let topple = open.object.topple.as_mut();
                 let topple = topple.expect("a topple's block opened its module");
                 if !topple.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Poisoned => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let poisoned = open.object.poisoned.as_mut();
+                let poisoned = poisoned.expect("a poisoned behavior's block opened its module");
+                if !poisoned.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

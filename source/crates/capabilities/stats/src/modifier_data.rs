@@ -23,6 +23,9 @@ pub struct ModifierData {
     /// What its interval does as its carrier comes back to life.
     #[serde(default)]
     pub interval_revival: IntervalRevival,
+    /// The action of its package, of the `interval` kind, its source runs at its carrier each
+    /// interval, before its hook.
+    pub interval_action: Option<DeclaredName>,
     pub stacks_expire_ms: Option<Number>,
     #[serde(default)]
     pub reapply: Reapply,

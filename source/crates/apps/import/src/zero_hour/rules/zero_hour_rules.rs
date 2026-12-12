@@ -26,6 +26,7 @@ use crate::zero_hour::format::ini::terrain_ini::TerrainIni;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeIni;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::install::Install;
+use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::variation_import::VariationImport;
 
@@ -40,6 +41,8 @@ pub(crate) struct ZeroHourRules {
     pub(crate) command_map: CommandMapIni,
     pub(crate) objects: ObjectIni,
     pub(crate) variations: VariationImport,
+    /// How its poisoned objects take their poison, of its objects.
+    pub(crate) poison: Option<PoisonProfile>,
     pub(crate) locomotors: LocomotorIni,
     pub(crate) templates: PlayerTemplateIni,
     pub(crate) sets: CommandSetIni,
@@ -73,6 +76,7 @@ impl ZeroHourRules {
             .finish();
         Ok(Self {
             variations: VariationImport::of(&objects),
+            poison: PoisonProfile::of(&objects),
             objects,
             terrain: install.read_inis("Terrain", TerrainIni::default(), TerrainIni::read)?,
             roads: install.read_inis("Roads", RoadsIni::default(), RoadsIni::read)?,
@@ -188,6 +192,7 @@ impl ZeroHourRules {
 #[cfg(test)]
 pub(crate) mod reach_in {
     use crate::zero_hour::format::ini::object_ini::ObjectIni;
+    use crate::zero_hour::rules::poison_profile::PoisonProfile;
     use crate::zero_hour::rules::variation_import::VariationImport;
     use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 
@@ -196,6 +201,7 @@ pub(crate) mod reach_in {
         pub(crate) fn of_objects(objects: ObjectIni) -> Self {
             Self {
                 variations: VariationImport::of(&objects),
+                poison: PoisonProfile::of(&objects),
                 objects,
                 ..Self::default()
             }
@@ -204,6 +210,7 @@ pub(crate) mod reach_in {
         /// Holds `objects` in place of its own, their variations resolved.
         pub(crate) fn set_objects(&mut self, objects: ObjectIni) {
             self.variations = VariationImport::of(&objects);
+            self.poison = PoisonProfile::of(&objects);
             self.objects = objects;
         }
     }

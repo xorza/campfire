@@ -16,6 +16,7 @@ use campfire_combat::{
     RecentAttack, RecentAttackers,
 };
 use campfire_common::{DeclaredName, PlayerSlot, StateHash, Tick, Ticks};
+use campfire_declarations::ById;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
 use campfire_progression::{
@@ -30,13 +31,14 @@ use campfire_script::{ApiError, CapabilityRefusal, FailureKind, ScriptLimits};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, EntityIndex, PredictionStarted, SimTick, SimWorld, Unpredicted};
 use campfire_stats::{
-    Applier, Hold, IntervalRevival, ModifierBook, ModifierClocks, ModifierData, Modifiers, Pools,
-    PurgeEffectData, Stats,
+    Applier, Hold, IntervalAction, IntervalActionData, IntervalRevival, ModifierBook,
+    ModifierClocks, ModifierData, Modifiers, Pools, PurgeEffectData, Stats,
 };
 use campfire_units::internals::Spawn;
 use campfire_units::{Dead, Life, Owner, TagData, UnitTypeCore, Units};
 use campfire_values::{
-    Block, DamageKind, FilterData, PackageIndex, Rank, Ranked, Team, TrackId, TypeScope, UnitTags,
+    Block, DamageKind, FilterData, ModifierId, PackageIndex, Rank, Ranked, Team, TrackId,
+    TypeScope, UnitTags,
 };
 
 use crate::abilities::{
@@ -777,6 +779,80 @@ fn an_interval_runs_nothing_while_its_carrier_is_dead_and_comes_back_by_its_poli
         })
         .collect();
     assert_eq!(came, [3, 6]);
+}
+
+#[test]
+fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
+    // A sting of an interval of 500 ms, 15 ticks at 30 a second, held 1000 ms, whose interval
+    // casts `sting`, 2 of `true` damage to the unit it reaches, from the caster at the target.
+    let sting = ModifierData {
+        duration_ms: Some(int(1000)),
+        interval_action: Some(DeclaredName::new("sting").unwrap()),
+        ..scripted(Some(500), &[])
+    };
+    let mut game = abilities_match_with_modifiers("", &[("stung", sting)]);
+    let all = Targeting::Unit(FilterData::parse("all").unwrap());
+    let damage = DamageEffectData {
+        amount: int(2),
+        kind: DeclaredName::new("true").unwrap(),
+    };
+    let data = ActionData {
+        section: Arc::new(IntervalActionData::default()),
+        on_resolve: vec![effect(Arc::new(damage), EffectTo::Reached)],
+        ..ActionData::of(all, CastData::default())
+    };
+    let action = Actions::load(&mut game, PackageIndex::MODE, "sting", &data, None, 1).unwrap();
+    Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
+    let stung = game
+        .resource::<ModifierBook>()
+        .names()
+        .named((PackageIndex::MODE, "stung"))
+        .unwrap();
+    ById::<ModifierId, IntervalAction>::amend(&mut game, |_, book| {
+        book.set(stung, IntervalAction(action));
+    });
+    // Applied in tick 0, its interval comes in ticks 15 and 30, each 2 of the target's 500, and
+    // it holds 30 ticks, through tick 30. Applied again in tick 20, it keeps its clock, so it
+    // comes in 45 too, which its renewed hold reaches. A source of no team acts for no one, so
+    // its interval casts nothing.
+    for (again, teamless, expected) in [
+        (None, None, &[(15, 498), (30, 496)][..]),
+        (Some(20), None, &[(15, 498), (30, 496), (45, 494)]),
+        (None, Some(20), &[(15, 498)]),
+    ] {
+        let caster = Spawn::named(&game, "caster", Vec3::ZERO)
+            .team(Team::new(0))
+            .place(&mut game);
+        let target = Spawn::named(&game, "caster", Vec3::from((3, 0, 0)))
+            .team(Team::new(1))
+            .place(&mut game);
+        let start = game.resource::<SimTick>().start().get();
+        let mut last = game.part::<Life>(target).current();
+        Stats::apply(&mut game, target, stung, Some(caster));
+        let mut changes = Vec::new();
+        for tick in 0..60 {
+            if again == Some(tick) {
+                Stats::apply(&mut game, target, stung, Some(caster));
+            }
+            if teamless == Some(tick) {
+                let entity = game.unit_entity(caster);
+                game.entity_mut(entity).remove::<Team>();
+            }
+            game.step();
+            let life = game.part::<Life>(target).current();
+            if life != last {
+                changes.push((game.resource::<SimTick>().start().get() - start - 1, life));
+                last = life;
+            }
+        }
+        let changes: Vec<(u64, Num)> = changes;
+        let expected: Vec<(u64, Num)> = expected
+            .iter()
+            .map(|&(tick, life)| (tick, Num::int(life)))
+            .collect();
+        assert_eq!(changes, expected, "{again:?} {teamless:?}");
+        assert!(Abilities::failed_calls(&mut game).is_empty());
+    }
 }
 
 #[test]

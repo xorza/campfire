@@ -98,6 +98,7 @@ book core SlotKindBook
 book core ById<UnitType, ActionSlots>
 book stats ModifierBook
 book stats ParamBook
+book stats ById<ModifierId, IntervalAction>
 book stats StatBook
 book stats PoolBook
 book stats ById<UnitType, Pools>

@@ -26,16 +26,18 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, ImportedWeapon};
 use crate::zero_hour::stages::combat_import::weapon_key::WeaponKey;
+use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 
 /// A weapon the import converts, as one action: the action's id, which its key gives, the
 /// projectile it fires, if it fires one, the modifiers of its stages of continuous fire, by their
-/// names, and its upgrade's damage bonus.
+/// names, its poison, and its upgrade's damage bonus.
 #[derive(Debug, Clone)]
 pub(super) struct ConvertedWeapon<'a> {
     pub(super) id: DeclaredName,
     pub(super) weapon: ImportedWeapon,
     pub(super) fired: Option<FiredProjectile<'a>>,
     pub(super) modifiers: Vec<(DeclaredName, ImportedModifier)>,
+    pub(super) poison: Option<WeaponPoison>,
     pub(super) bonus: Option<DamageBonus>,
 }
 
@@ -274,7 +276,10 @@ impl<'a> ConvertedWeapon<'a> {
             }),
             None => None,
         };
-        let damage = Ranked::One(Number::Value(Scalar::Decimal(number(weapon.damage)?)));
+        let amount = number(weapon.damage)?;
+        let poison =
+            (rules.poison).and_then(|profile| WeaponPoison::of(damage_kind, amount, profile));
+        let damage = Ranked::One(Number::Value(Scalar::Decimal(amount)));
         let meters = number(weapon.range)?;
         let range = RangeField::Range(ActionRange::meters(meters));
         let min_range = if weapon.min_range > 0.0 {
@@ -327,7 +332,9 @@ impl<'a> ConvertedWeapon<'a> {
                 },
                 delivery: None,
                 clear,
+                poison: poison.map(|poison| poison.hit(&rules.names)),
             },
+            poison,
             fired,
             modifiers: stages.map_or_else(Vec::new, |stages| stages.modifiers),
             bonus,

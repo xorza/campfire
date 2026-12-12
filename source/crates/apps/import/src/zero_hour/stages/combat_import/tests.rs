@@ -8,6 +8,7 @@ use campfire_actions::Targeting;
 use campfire_client_files::{
     ClientModel, ClipRounds, FireBarrel, FireBone, LookDraw, LookVariation, ModelScale,
 };
+use campfire_codec::Toml;
 use campfire_combat::AttackData;
 use campfire_combat::BonusData;
 use campfire_combat::ClipData;
@@ -45,9 +46,11 @@ use crate::zero_hour::format::ini::weapon_ini::RadiusAffects;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::looks::object_flight::samples::shell_projectile;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::samples::{declared, every_rate};
-use crate::zero_hour::stages::combat_import::imported_weapon::GarrisonClear;
+use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, PoisonHit};
+use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 use crate::zero_hour::types::carried_look::CarriedParts;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::model_bones::ModelBones;
@@ -195,6 +198,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         },
         delivery: None,
         clear: None,
+        poison: None,
     };
     assert_eq!(weapon("RangerRifle"), Ok(rifle.clone()));
     assert!(of("RangerRifle").unwrap().fired.is_none());
@@ -232,6 +236,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             },
             delivery: None,
             clear: None,
+            poison: None,
         }
     );
     let shell = cannon.fired.unwrap();
@@ -495,6 +500,137 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         let expected = (WeaponValue::Own(own(reload)), Some(clip));
         assert_eq!((attack.rate, attack.clip), expected, "{name}");
     }
+}
+
+/// Objects a poison hurts: two whose poison hurts each 100 ms for 3,000 ms, as most of the game's,
+/// and one of each 200 ms for 1,000 ms.
+const POISONED: &str = "Object Rebel\n  Behavior = PoisonedBehavior ModuleTag_01\n    \
+    PoisonDamageInterval = 100\n    PoisonDuration = 3000\n  End\nEnd\n\
+    Object Worker\n  Behavior = PoisonedBehavior ModuleTag_01\n    \
+    PoisonDamageInterval = 100\n    PoisonDuration = 3000\n  End\nEnd\n\
+    Object Hacker\n  Behavior = PoisonedBehavior ModuleTag_01\n    \
+    PoisonDamageInterval = 200\n    PoisonDuration = 1000\n  End\nEnd\n";
+
+/// Weapons of `POISON`: a toxin gun of 12.5, a missile of 10 that also clears a garrison, a
+/// sprayer of none; and a rifle of 5 of another kind.
+const POISON_WEAPONS: &str = "Weapon ToxinGun\n  PrimaryDamage = 12.5\n  DamageType = POISON\n  \
+    AttackRange = 75\n  DelayBetweenShots = 100\nEnd\n\
+    Weapon ToxinFlasher\n  PrimaryDamage = 10\n  DamageType = POISON\n  AttackRange = 75\n  \
+    DelayBetweenShots = 100\n  ProjectileObject = Flasher\nEnd\n\
+    Weapon Dry\n  PrimaryDamage = 0\n  DamageType = POISON\n  AttackRange = 75\n  \
+    DelayBetweenShots = 100\nEnd\n\
+    Weapon Rifle\n  PrimaryDamage = 5\n  DamageType = SMALL_ARMS\n  AttackRange = 75\n  \
+    DelayBetweenShots = 100\nEnd\n";
+
+#[test]
+fn a_poison_weapons_hit_poisons_a_poisonable_unit_whose_modifier_casts_its_amount_each_interval() {
+    let mut ini = WeaponIni::default();
+    ini.read(POISON_WEAPONS.as_bytes()).unwrap();
+    let mut rules = ZeroHourRules {
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES, POISONED]))
+    };
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    // Two of the three poisoned objects hurt each 100 ms, ⌈3⌉ frames, for 3,000 ms, 90 frames:
+    // the profile, written back as 100 and 3,000.
+    let profile = rules.poison.unwrap();
+    assert_eq!(
+        profile,
+        PoisonProfile {
+            interval_ms: 100,
+            duration_ms: 3000,
+        }
+    );
+    let twelve = WeaponPoison::of(DamageType::Poison, "12.5".parse().unwrap(), profile).unwrap();
+    assert_eq!(
+        twelve.modifier(),
+        ImportedModifier {
+            duration_ms: Some(Number::from(3000)),
+            interval_ms: Some(Number::from(100)),
+            interval_action: Some(declared("poison_12_5")),
+            ..ImportedModifier::default()
+        }
+    );
+    assert_eq!(twelve.modifier_id(), declared("poisoned_12_5"));
+    // Its action deals its amount of `POISON` at the unit it reaches, which its armor takes as
+    // it took the hit.
+    assert_eq!(
+        Toml::write(&twelve.action()),
+        "kind = \"interval\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n[on_resolve.damage]\n\
+         amount = \"12.5\"\nkind = \"poison\"\n"
+    );
+    // A poison of no damage, or a damage of another kind, poisons nothing.
+    assert_eq!(
+        WeaponPoison::of(DamageType::Poison, Num::ZERO, profile),
+        None
+    );
+    assert_eq!(
+        WeaponPoison::of(DamageType::SmallArms, Num::int(5), profile),
+        None
+    );
+    let of = |name: &str| converted(&ini, &rules, name).unwrap();
+    let tags = |name: &str| {
+        TagFilterData::new([FilterTag {
+            name: declared(name),
+            negated: false,
+        }])
+    };
+    let hit = |amount: &str| PoisonHit {
+        victims: tags("poisonable"),
+        modifier: declared(&format!("poisoned_{amount}")),
+    };
+    let gun = of("ToxinGun");
+    assert_eq!(gun.poison, Some(twelve));
+    assert_eq!(gun.weapon.poison, Some(hit("12_5")));
+    // Each of a hit's cases is the first of its own, at a unit its filter selects.
+    let on_hit = |weapon: &ImportedWeapon| {
+        let table = Toml::write(&weapon.table());
+        table[table.find("[[on_hit]]").unwrap()..].to_owned()
+    };
+    let poisons = |id: &str| {
+        format!(
+            "[[on_hit]]\n\n[[on_hit.first]]\nwhen = \"all:poisonable\"\n\n[[on_hit.first.then]]\n\n\
+             [on_hit.first.then.modifier]\nid = \"{id}\"\n"
+        )
+    };
+    assert_eq!(on_hit(&gun.weapon), poisons("poisoned_12_5"));
+    // A poison missile that clears a garrison holds both, the clear first.
+    let flasher = of("ToxinFlasher").weapon;
+    assert_eq!(flasher.poison, Some(hit("10")));
+    let clears = "[[on_hit]]\n\n[[on_hit.first]]\nwhen = \"all:clearable\"\n\n\
+                  [[on_hit.first.then]]\n\n[on_hit.first.then.clear]\ncount = 3\n\
+                  riders = \"all:infantry:!hero\"\n\n";
+    assert_eq!(
+        on_hit(&flasher),
+        format!("{clears}{}", poisons("poisoned_10"))
+    );
+    for name in ["Dry", "Rifle"] {
+        let converted = of(name);
+        assert_eq!(converted.poison, None, "{name}");
+        assert_eq!(converted.weapon.poison, None, "{name}");
+    }
+    // A game of no poisoned object has no profile, and its poison weapons poison nothing.
+    rules.set_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES]));
+    assert_eq!(rules.poison, None);
+    let gun = converted(&ini, &rules, "ToxinGun").unwrap();
+    assert_eq!(gun.weapon.poison, None);
+    // Of a tie, the least times: 100 ms before 200 ms; and a poison of no interval never hurts.
+    let poisoned = |interval: u32, duration: u32| {
+        format!(
+            "Object P{interval}x{duration}\n  Behavior = PoisonedBehavior ModuleTag_01\n    \
+             PoisonDamageInterval = {interval}\n    PoisonDuration = {duration}\n  End\nEnd\n"
+        )
+    };
+    let profile = |objects: &[String]| {
+        let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+        PoisonProfile::of(&ObjectIni::of(&objects))
+    };
+    let tie = [poisoned(200, 1000), poisoned(100, 3000)];
+    let least = PoisonProfile {
+        interval_ms: 100,
+        duration_ms: 3000,
+    };
+    assert_eq!(profile(&tie), Some(least));
+    assert_eq!(profile(&[poisoned(0, 3000)]), None);
 }
 
 #[test]

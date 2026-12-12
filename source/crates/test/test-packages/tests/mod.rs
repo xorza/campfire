@@ -1,5 +1,6 @@
 mod defaults;
 mod flaws;
+mod intervals;
 mod items;
 mod moba;
 mod mode_package;

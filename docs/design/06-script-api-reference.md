@@ -483,6 +483,23 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `bounce` | production | since 1.0 |
 | `deliver_ms` | production | since 1.0 |
 
+### An action's `kind`
+
+| Field | Capability | Status |
+| --- | --- | --- |
+| `interval` | stats | since 1.0 |
+| `attack` | combat | since 1.0 |
+| `death` | combat | since 1.0 |
+| `crush` | navigation | since 1.0 |
+| `cast` | abilities | since 1.0 |
+| `train` | production | since 1.0 |
+| `research` | production | since 1.0 |
+| `build` | production | since 1.0 |
+| `gather` | production | since 1.0 |
+| `use` | interaction | since 1.0 |
+| `enter` | interaction | since 1.0 |
+| `pickup` | interaction | since 1.0 |
+
 ### A modifier, `[modifiers.<id>]`
 
 | Field | Capability | Status |
@@ -491,6 +508,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `duration_ms` | stats | since 1.0 |
 | `interval_ms` | stats | since 1.0 |
 | `interval_revival` | stats | since 1.0 |
+| `interval_action` | stats | since 1.0 |
 | `stacks_expire_ms` | stats | since 1.0 |
 | `reapply` | stats | since 1.0 |
 | `held_sources` | stats | since 1.0 |
@@ -531,22 +549,6 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `track` | progression | since 1.0 |
 | `level` | progression | since 1.0 |
 | `modifier` | progression | since 1.0 |
-
-### An action's `kind`
-
-| Field | Capability | Status |
-| --- | --- | --- |
-| `attack` | combat | since 1.0 |
-| `death` | combat | since 1.0 |
-| `crush` | navigation | since 1.0 |
-| `cast` | abilities | since 1.0 |
-| `train` | production | since 1.0 |
-| `research` | production | since 1.0 |
-| `build` | production | since 1.0 |
-| `gather` | production | since 1.0 |
-| `use` | interaction | since 1.0 |
-| `enter` | interaction | since 1.0 |
-| `pickup` | interaction | since 1.0 |
 
 ### The mode's `[combat]`
 

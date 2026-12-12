@@ -60,6 +60,25 @@ pub enum ModifierDataError {
     EngineTag(DeclaredName),
 }
 
+/// Why a modifier's interval action breaks a rule of stats (streams-fire-and-poison.md, A
+/// modifier's interval may cast an action).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum IntervalActionError {
+    /// An interval action that aims at something but a unit.
+    #[error("an interval action aims at a unit")]
+    Aims,
+    /// A modifier's `interval_action` names an action of another kind.
+    #[error("its interval action {0} is not of the `interval` kind")]
+    NotInterval(DeclaredName),
+    /// A modifier of no interval names an interval action.
+    #[error("it names an interval action and has no interval")]
+    NoInterval,
+    /// Data other than a modifier's `interval_action` names an interval action: a unit type's
+    /// slots or a loadout.
+    #[error("names action {0}, an interval's, which only a modifier names")]
+    Named(DeclaredName),
+}
+
 /// Why a mode's stats have no order the stats refresh computes them in.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum StatGraphError {

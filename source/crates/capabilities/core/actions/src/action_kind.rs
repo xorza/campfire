@@ -22,6 +22,8 @@ pub enum ActionKind {
     Pickup,
     /// An action a crusher runs at a unit it drives over, which sits in no slot.
     Crush,
+    /// An action a modifier's source runs at its carrier each interval, which sits in no slot.
+    Interval,
 }
 
 impl ActionKind {
@@ -36,6 +38,7 @@ impl ActionKind {
             Self::Train | Self::Research => Block::Produce,
             Self::Death => panic!("a death action sits in no slot"),
             Self::Crush => panic!("a crush action sits in no slot"),
+            Self::Interval => panic!("an interval action sits in no slot"),
         }
     }
 }

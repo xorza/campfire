@@ -17,6 +17,7 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
+use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
@@ -119,6 +120,7 @@ pub(crate) struct IniObject {
     pub(super) crush: IniCrush,
     pub(super) topple: Option<IniTopple>,
     pub(super) collapse: Option<IniCollapse>,
+    pub(super) poisoned: Option<IniPoisoned>,
 }
 
 /// How an object falls once felled, as a crusher topples it: its `ToppleUpdate` and the slow
@@ -242,6 +244,11 @@ impl IniObject {
             .iter()
             .filter(|death| death.effect.is_none() && death.fall.is_none() && death.applies());
         applies.rev().max_by_key(|death| death.weight)
+    }
+
+    /// Its `PoisonedBehavior`, of an object a poison hurts over time.
+    pub(crate) const fn poisoned(&self) -> Option<IniPoisoned> {
+        self.poisoned
     }
 
     /// How it falls once felled, of an object of a `ToppleUpdate` and of no life, with the slow
