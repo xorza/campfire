@@ -1,0 +1,59 @@
+# Projectiles that can be shot
+
+A slice's proposal, R9 of [the roadmap](../../.notes/ROADMAP.md). At its end, a player of a Zero Hour skirmish sees:
+
+- the Avenger's and the Paladin's lasers shoot missiles down, each a beam from its barrel;
+- the Avenger's designator mark its target, at which every other attacker fires half again as fast;
+- a Patriot battery call its neighbours to fire at what it fires at;
+- an American aircraft of the countermeasures upgrade throw flares, which draw some missiles off;
+- a missile coast before it ignites, fall when its fuel runs out or its target dies, and burst where it meets the ground.
+
+Its plan is `.notes/PLAN.md`'s R9; its facts are [Zero Hour's projectiles that can be shot](../research/zero-hour-projectile-defense.md). When the slice ends, its lasting decisions fold into `04-capabilities/combat.md`, `04-capabilities/actions.md`, `02-engine-core.md` and `09-zero-hour.md`, and this document goes.
+
+## Decisions
+
+### Projectiles of life
+
+- **A projectile type may have life.** A projectile type may take the life pool and `combat`, its armor and tags, so an attack whose targeting selects it reaches it, as StarCraft II's missiles are units its point defense drone's search kills. A projectile that dies ends where it stands with no hit and no end, as Zero Hour's `LASERED` death disintegrates a missile with no detonation. Refused: an interception outside combat, as OpenRA's `PointDefense` strikes projectiles that are no actors, a second route for damage beside the one pass; a projectile of no life struck by a flag.
+- **What a weapon may target is its targeting.** The import tags each projectile type of a body `projectile`, and `small_missile` or `ballistic_missile` by its `KindOf`, and writes each weapon's targeting to spare the kinds it is not anti-, by `AntiSmallMissile`, `AntiBallisticMissile` and `AntiProjectile`, as Zero Hour's `WeaponTemplate::getAntiMask` decides. Refused: an engine rule that no scan selects a projectile, a constant of one game.
+
+### Point defense
+
+- **A type may defend with a weapon of its own.** A type's `combat.defenses` lists `{ weapon, targets, scan_ms, scan_range }`: whenever the weapon is ready, its unit fires it at its target, the nearest unit within the weapon's range that the first filter of `targets` able to name one selects, chosen again every `scan_ms` within `scan_range`, or as its target leaves the range or dies, whatever the unit does otherwise, as Zero Hour's `PointDefenseLaserUpdate` does; its timing is a pulse's. Refused: a weapon slot of the unit, which would hold its attack and its choice of target; the original's velocity prediction, whose distance the code measures to the unmoved position anyway (`scanClosestTarget`).
+- **A beam is a look of its shot.** A weapon's look may name a `beam`, drawn from its barrel to the unit or point its shot struck for the beam's time, as Zero Hour's `LaserUpdate` draws its weapon's `LaserName` from its `LaserBoneName`; the client draws it from the shot it derives, as it plays a shot's effect. Refused: an object of the beam in the sim, which no rule reads.
+
+### A missile's flight
+
+- **A steered flight may coast before it ignites.** A steer's `ignition_ms` flies the projectile at its launch speed with no thrust and no turn that long, its fuel counted from its ignition, as Zero Hour's `IgnitionDelay`.
+- **A steered flight may fall.** A steer of `falls` falls, as its fuel runs out or its tracked target is lost, under the projectile's gravity with the velocity it had, and ends where it meets the ground or a unit its `hits` selects, its end delivered there, as Zero Hour's missile does with no fuel (`MissileAIUpdate::doAttackState`, `airborneTargetGone`); a steer of no `falls` ends where it stands. This replaces, for such a steer, *Fuel ends every steered flight* and *A lost target ends a steered flight with no hit* (04-capabilities/actions.md, Fuel ends every steered flight).
+
+### Designation
+
+- **An attacker may gain by its target's tags.** The mode's `[combat] target_modifiers` lists `{ when, modifier }`: an attacker whose attack's target holds the tags of `when` as it fires holds the modifier until it fires at a target that does not, as Zero Hour's `FiringTracker::shotFired` sets and clears `TARGET_FAERIE_FIRE`. Refused: a bonus each weapon names, as the original's bonus is the game's.
+- **A designator converts to a hit's modifier.** A weapon of `STATUS` damage of `FAERIE_FIRE` converts to an attack of no damage whose `on_hit` applies the modifier `designated` of its `PrimaryDamage` in milliseconds and the tag `designated`, as the poison converts to its hit's modifier.
+
+### Assists
+
+- **An attack may ask for help.** An attack's `assist = { range }` asks, as it fires at a unit, each unit of its player within the range whose type takes `combat.assists = { weapon, shots }`, that lives, is done and whose weapon is ready, to fire that weapon at the unit for its shots, as Zero Hour's `RequestAssistRange` and `AssistedTargetingUpdate` do; the assistant's attack is an attack of its own aim, which the assist sets. Refused: an order the engine issues for the player, which its log would not hold.
+
+### Countermeasures
+
+- **A type may throw decoys.** A type's `combat.decoys = { when, unit, volley, volleys, every_ms, chance, delay_ms }`, while its unit holds `when` and stands airborne, throws `volley` units of `unit` each `every_ms` for `volleys` once a projectile is fired at it; each steered projectile fired at it draws on the stream once, below `chance`, to turn after `delay_ms` toward the nearest of its last volley, as Zero Hour's `CountermeasuresBehavior`; its volleys refill as a clip that refills at home. Refused: a decoy each missile chooses for itself, which the original does not do.
+
+## Losses
+
+- **Flares stand.** A flare stands where it was thrown and does not fly from its aircraft.
+- **A missile's death.** A missile shot down shows no disintegration.
+
+## Checks
+
+Each check states exact values, hand-computed in its test.
+
+- **Projectile life.** A projectile of a life of 10 struck for 10 ends with no hit and no end, and one struck for 5 flies on.
+- **Defense.** A unit of a defense of a 5-tick weapon of range 4 fires at the nearest unit of its first filter within 4, at its spawn and each 5 ticks after, takes a unit of its second filter only when none of the first stands within range, and fires on while it attacks.
+- **Ignition and fall.** A steer of an ignition of 3 ticks flies at its launch speed for 3 ticks, then thrusts; one that falls meets the ground at the tick its fall computes, its end delivered there.
+- **Designation.** An attacker of the target modifier fires at a designated target at its faster rate and at another at its own.
+- **Assist.** A unit firing at a unit draws one assistant within range to fire at it for its shots, and none beyond it.
+- **Decoys.** A projectile drawn to a decoy turns toward it after its delay and ends on it.
+- **Import.** The Patriot missile converts with its life, armor and tags, the Paladin's defense with its targets, the Avenger's designator with its modifier, the Patriot's assist, and the aircraft's decoys.
+- **Zero Hour's check.** A play on Tournament Desert: America's Avenger shoots down every missile of a GLA Tank Hunter's volley, and a Paladin's laser one of two.
