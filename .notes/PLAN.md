@@ -21,7 +21,13 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R10. Capture, hack and sabotage**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R10. Capture, hack and sabotage**, as [its proposal](../docs/design/capture-hack-and-sabotage.md) ends it, in 6 batches:
+  - [ ] **Batch 1: capture.** Interaction's `capture` effect and its call; the import's special abilities as casts, the capture's of the Ranger, the Red Guard, the Rebel and the Black Lotus, its tags `capturable` and `immune_to_capture`. First, as every later ability is a cast of the same conversion.
+  - [ ] **Batch 2: hack and steal.** Actions' `on_channel_tick` list; the `steal` effect; the import's hacks, the Hacker's building and the Black Lotus's vehicle, and the Black Lotus's cash steal. After capture, as the persistent hack is the first ability of a channel.
+  - [ ] **Batch 3: sabotage.** The Saboteur's sabotage of each kind of building, a cast that spends its unit. After the steal, which the supply center's sabotage takes.
+  - [ ] **Batch 4: hijack and pilot.** The Hijacker's hijack, Kell's pilot rifle, and the unmanned vehicle's use. After sabotage, whose spent unit the hijack shares.
+  - [ ] **Batch 5: laser lock.** Combat's `attack` effect of a lock; the Missile Defender's ability. Last of the abilities, as it alone needs a new attack target.
+  - [ ] **Batch 6: the end.** The Zero Hour check plays a capture, a steal and a hijack; the slice's decisions fold.
 - [ ] **R11. Demolitions and mines**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R12. Pilots, prone and deploy**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R13. Drones and slaves**, as [the roadmap](ROADMAP.md) ends it.

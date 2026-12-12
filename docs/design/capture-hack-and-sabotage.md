@@ -1,0 +1,85 @@
+# Capture, hack and sabotage
+
+A slice's proposal, R10 of [the roadmap](../../.notes/ROADMAP.md). At its end, a player of a Zero Hour skirmish sees:
+
+- a Ranger, a Red Guard or a Rebel of the capture upgrade take an enemy building after 23 s beside it;
+- the Black Lotus take a building, steal cash from a supply center and disable a vehicle;
+- the Hacker disable a building while it hacks it;
+- the Saboteur sabotage each kind of building it walks into;
+- the Hijacker take an enemy vehicle;
+- Jarmen Kell shoot a vehicle's pilot out, leaving the vehicle neutral for any infantry to take;
+- the Missile Defender's laser lock fire its laser-guided missiles.
+
+Its plan is `.notes/PLAN.md`'s R10. Its facts are [Zero Hour's capture, hack and sabotage](../research/zero-hour-capture-hack-and-sabotage.md). When the slice ends, its lasting decisions fold into `04-capabilities/interaction.md`, `04-capabilities/actions.md` and `09-zero-hour.md`, and this document goes.
+
+## Decisions
+
+### The special ability
+
+- **A special ability is a cast.**
+  - Its `StartAbilityRange` is the cast's range, which the unit walks into.
+  - Its unpack and its preparation are the windup, which an order interrupts with nothing spent, as a command ends `SpecialAbilityUpdate`.
+  - Its trigger is the resolve, whose checks run again, as `continuePreparation` checks its target each frame.
+  - Its `ReloadTime` is the cooldown, spent at the resolve, as the capture's preparation restarts its recharge each frame.
+  - A persistent ability's preparation again is its channel's tick (Persistence is a channel's tick).
+  - Refused: a state machine of the ability's own, a second pipeline beside the casts' that every check would repeat.
+- **The pack is the channel's wind-down.** An ability whose effect repeats packs as a hack does, as its channel's wind-down. An ability that triggers once packs no time: the unit is free as it triggers, where the original stands its `PackTime` more. Refused: a wind-down of every cast, which the engine holds only for a channel's cut, for a pause no rule reads.
+- **Persistence is a channel's tick.**
+  - An action's `on_channel_tick` is an effect list of its own, which each tick of its channel queues at its target before the hook of the same name, as `on_resolve` is.
+  - A persistent ability triggers at its windup's end and again at each tick, its `PersistentPrepTime`.
+  - Refused: a script of the rules package for each ability, a second route for what data says.
+
+### Capture
+
+- **A capture is an effect.**
+  - `capture = {}` gives the unit it applies to the side its list acts for, its owner and team, by `change_side`, as `Object::defect` gives the original's to its capturer's team, and `ctx.capture(unit)` queues it from a script.
+  - It does nothing to a unit that already holds that side.
+  - It does nothing to a container of `capture`, which takes its riders' side (04-capabilities/interaction.md, A free building takes its riders' side), as the original's capture of a garrisonable building lets its riders out and stays.
+  - Refused: an owner part of a capture beside the side, a second record of who holds the unit.
+- **The import takes what a capture may target by tags.** A capture's targeting selects the enemies and the neutrals of `capturable`, of the tag `structure`, of no `immune_to_capture`, `constructing` or `holding`, as `canCaptureBuilding` refuses a building under construction and a garrison that holds riders; its resolve tests them again as a capture by the unit's team, a sale or a rider's entry would fail them. Refused: a test of the riders' stealth, as only a stealthed rider leaves the original's capture possible.
+
+### Hack and steal
+
+- **A hack disables for its time.** A hack applies the modifier `hacked_<ms>`, of the tag `disabled`, for its `EffectDuration`, as `setDisabledUntil(DISABLED_HACKED)` does, and the rules package's `disabled` blocks the unit's moves, attacks, casts, uses and production. A sabotaged power plant's power and a hacked one's are the power batch's.
+- **A steal moves money between players.**
+  - `steal = { resource, amount }` takes the lesser of `amount` and what the player of the unit it applies to holds of `resource`, and gives it to the player its list acts for, as `triggerAbilityEffect` and `SabotageSupplyCenterCrateCollide` move cash.
+  - Refused: a `resource` effect of a negative amount at the target and another at the caster, which cannot take only what the target holds.
+
+### Sabotage, hijack and the pilot
+
+- **A sabotage is a cast that spends its unit.** The Saboteur's sabotage is a cast at an enemy building within touch. Its resolve:
+  - runs a `first` of cases by the building's tags, one for each `Sabotage*CrateCollide` of its object;
+  - then removes the saboteur, as `CrateCollide::onCollide` destroys its object once its behavior executes.
+
+  Refused: a collision of the saboteur's own, which the engine's touch holds only for a pickup that takes its toucher.
+- **A hijack captures and spends its unit.** The Hijacker's hijack is a cast at an enemy vehicle within touch. Its resolve captures the vehicle and removes the hijacker, as `ConvertToHijackedVehicleCrateCollide` does for a vehicle that ejects no pilot. Refused: the hijacker hidden inside a vehicle that ejects a pilot, which needs a rider of a unit of no container, a loss.
+- **A pilot's death leaves its vehicle to any infantry.**
+  - Jarmen Kell's `KILL_PILOT` weapon is an attack of no damage whose `on_hit` captures its target for the neutral team and applies the modifier `unmanned`, of the tags `disabled` and `unmanned`, held until it is taken, as `ActiveBody::attemptDamage` makes a vehicle `DISABLED_UNMANNED` on the neutral player's team.
+  - A vehicle's `use`, which infantry runs while it holds `unmanned`, captures the vehicle for its user, removes the modifier and removes the user, as `PhysicsBehavior::onCollide` does.
+  - Refused: a crew capability, which no other game needs.
+
+### The laser lock
+
+- **A laser lock is an assist of the unit's own.** The Missile Defender's ability attacks its target with its secondary weapon, locked by the modifier of the slot's lock, as `triggerAbilityEffect` locks `SECONDARY_WEAPON` and attacks. An effect `attack = { modifier }` gives its acting unit the target as an attack target of the source `Ability`, which it holds as an assist's and drops when its target dies or an order comes, holding the modifier meanwhile (04-capabilities/combat.md, An attack may ask for help). Refused: a weapon the effect names, a choice of weapon beside the tags'.
+
+## Losses
+
+- **A pack after a trigger.** An ability that triggers once packs no time.
+- **Experience by trigger.** `AwardXPForTriggering` and `SkillPointsForTriggering` give nothing.
+- **A capture's flash and sounds.** A building being captured does not flash its capturer's color, and no ability plays its sounds or its binary stream.
+- **A hijacker inside.** A hijacker is spent as it takes a vehicle and does not come out as the vehicle dies; the vehicle keeps its own vision, and neither unit takes the other's veterancy.
+- **A bike's rider.** A pilot sniper's shot at a bike makes it unmanned as any vehicle, where the original kills a standing bike's rider and a moving bike.
+- **Booby traps and charges.** A capture triggers no booby trap, which R11 holds.
+
+## Checks
+
+Each check states exact values, hand-computed in its test.
+
+- **Capture.** A capture resolves after its windup and gives its target the caster's owner and team; one at a unit of its side, or at a container of `capture`, changes nothing; a script's `ctx.capture` does the same.
+- **Channel list.** A channel of ticks of 3 queues its `on_channel_tick` list at its target at each tick, before its hook.
+- **Steal.** A steal of 1000 from a player of 600 moves 600; of 1000 from one of 5000 moves 1000.
+- **Sabotage.** A saboteur's sabotage of each kind of building applies its case and spends the saboteur.
+- **Hijack and pilot.** A hijack gives the vehicle to the hijacker's side and spends the hijacker; a pilot's shot leaves the vehicle neutral and unmanned, which an infantry's use takes for its player.
+- **Laser lock.** A laser lock attacks its target with the locked weapon until its target dies.
+- **Import.** The Ranger's, the Black Lotus's, the Hacker's and the Missile Defender's abilities, the Saboteur's sabotages, the Hijacker's hijack and Kell's pilot rifle convert with their times, ranges and targets.
+- **Zero Hour's check.** A play on Tournament Desert: a Ranger of the capture upgrade captures China's barracks; a Black Lotus steals cash; a Hijacker takes a Crusader.
