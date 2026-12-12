@@ -53,7 +53,7 @@ pub struct ActionData {
     /// The effects of its delivery's end, which queue before `on_end`.
     pub on_end: Vec<EffectData>,
     /// The effects of each tick of its channel, which queue before `on_channel_tick`
-    /// (capture-hack-and-sabotage.md, Persistence is a channel's tick).
+    /// (04-capabilities/actions.md, A channel's tick has its list).
     pub on_channel_tick: Vec<EffectData>,
 }
 

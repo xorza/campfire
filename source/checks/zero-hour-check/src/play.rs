@@ -54,6 +54,12 @@ pub(crate) enum Play {
     Salvage,
     /// GLA's Jarmen Kell hides from America's Ranger until its Sentry Drone detects him.
     Stealth,
+    /// America's Ranger captures an oil derrick once its barracks researches the capture.
+    Capture,
+    /// China's Black Lotus steals money from America's supply center.
+    Steal,
+    /// GLA's Hijacker takes America's Crusader.
+    Hijack,
     /// America's Crusader walks on toward GLA's worker behind a ridge until its line clears.
     Line,
     /// America's Crusader drives over GLA's Rebels and crushes them.

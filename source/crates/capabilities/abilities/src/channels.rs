@@ -224,7 +224,7 @@ impl Channeling {
     /// its rank, as the action started, with the unit and the target: the action's `list`, the one
     /// that runs before `H`, queued at the target when it holds any effect, then the action's
     /// script's `H`, when it defines it
-    /// (capture-hack-and-sabotage.md, Persistence is a channel's tick); a failed call applies
+    /// (04-capabilities/actions.md, A channel's tick has its list); a failed call applies
     /// nothing, and is recorded.
     fn channel_call<H: HookDecl<Args = (Ctx, Unit, ScriptValue)>>(
         batch: &mut ScriptBatch<'_>,

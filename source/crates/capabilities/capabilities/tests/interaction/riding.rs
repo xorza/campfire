@@ -1328,8 +1328,8 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
     Abilities::cast(&mut game, seizer, ActionTarget::Unit(second));
     assert_eq!(side(&game, second), (Some(0), 0));
     // A capture that names the team `free` gives the humvee that team and no player, whatever
-    // its caster's side (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any
-    // infantry).
+    // its caster's side (04-capabilities/interaction.md, A capture is an
+    // effect).
     let releaser = caster(&mut game, release);
     Abilities::cast(&mut game, releaser, ActionTarget::Unit(humvee));
     assert_eq!(side(&game, humvee), (None, 2));

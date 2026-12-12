@@ -61,7 +61,7 @@ pub(super) struct AbilityAt<'r> {
 impl AbilityImport {
     /// Converts the special power button `named` of the set of `producer`, whose module of its
     /// power is `at`'s, to a cast of the producer, made once for each producer
-    /// (capture-hack-and-sabotage.md, A special ability is a cast): of the effect of its power's
+    /// (09-zero-hour.md, A special ability is a cast): of the effect of its power's
     /// `Enum`, and, under `NEED_UPGRADE`, of the tag of `needed` its producer holds while it or
     /// its player holds the upgrade (09-zero-hour.md, A button needs its upgrade by a tag); its
     /// action, unless it drops the button.
@@ -212,7 +212,7 @@ impl AbilityImport {
     /// Converts the sabotage button `named` of the set of `producer` to a cast of the producer at
     /// an enemy building within touch, made once for each producer: the first case of its
     /// `Sabotage*CrateCollide`s, in its order, whose kind of building the target is, then the
-    /// producer leaves (capture-hack-and-sabotage.md, A sabotage is a cast that spends its unit);
+    /// producer leaves (09-zero-hour.md, A sabotage is a cast that spends its unit);
     /// its action, unless it drops the button.
     pub(super) fn sabotage<'r>(
         &mut self,
@@ -355,7 +355,7 @@ impl AbilityImport {
 
     /// Converts the hijack button `named` of the set of `producer` to a cast of the producer at an
     /// enemy vehicle within touch, made once for each producer, whose resolve captures the vehicle
-    /// and spends the producer (capture-hack-and-sabotage.md, A hijack captures and spends its
+    /// and spends the producer (09-zero-hour.md, A hijack captures and spends its
     /// unit); its action, unless it drops the button.
     pub(super) fn hijack<'r>(
         &mut self,
@@ -422,7 +422,7 @@ impl AbilityImport {
 
     /// Converts the button `named` of the set of `producer`, which fires its weapon of the button's
     /// slot, to a cast of the producer, made once for each producer, when the weapon kills a
-    /// vehicle's pilot (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any
+    /// vehicle's pilot (09-zero-hour.md, A pilot's death leaves its vehicle to any
     /// infantry); its action, unless it drops the button.
     pub(super) fn fire_weapon<'r>(
         &mut self,
@@ -510,7 +510,7 @@ impl AbilityImport {
     /// `vehicles`, which any infantry runs while the vehicle is unmanned, given in `additions`,
     /// and its action, a use within touch that captures the vehicle for its user, ends its
     /// modifier and spends the user, as `PhysicsBehavior::onCollide` gives a
-    /// `DISABLED_UNMANNED` vehicle to the infantry that touches it (capture-hack-and-sabotage.md,
+    /// `DISABLED_UNMANNED` vehicle to the infantry that touches it (09-zero-hour.md,
     /// A pilot's death leaves its vehicle to any infantry).
     pub(super) fn crew<'v>(
         &self,

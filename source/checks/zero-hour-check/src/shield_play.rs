@@ -56,8 +56,8 @@ impl ShieldPlay {
         let train = match_play::slot(&packages, FACTORY, TRAIN)
             .map_err(|failure| failures.push(failure))
             .ok()?;
-        let played =
-            BaseStarts::AMERICA_CHINA.play(packages, rate, tools, |play| Self::steps(play, train));
+        let played = BaseStarts::AMERICA_CHINA
+            .play(packages, rate, tools, |play, _| Self::steps(play, train));
         played.map_err(|failure| failures.push(failure)).ok()
     }
 
@@ -65,14 +65,10 @@ impl ShieldPlay {
     /// its slot `train`.
     fn steps(play: &mut MatchPlay<'_>, train: u8) -> Result<ShieldSteps, CheckFailure> {
         play.step();
-        let first = |play: &MatchPlay<'_>, unit, player_slot| {
-            let owned = play.owned(unit, player_slot)?;
-            (owned.first().copied()).ok_or(CheckFailure::NoStartUnit { player_slot, unit })
-        };
-        let avenger = first(play, AVENGER, AMERICA)?;
-        let crusader = first(play, CRUSADER, AMERICA)?;
-        let factory = first(play, FACTORY, AMERICA)?;
-        let hunter = first(play, HUNTER, CHINA)?;
+        let avenger = play.first_owned(AVENGER, AMERICA)?;
+        let crusader = play.first_owned(CRUSADER, AMERICA)?;
+        let factory = play.first_owned(FACTORY, AMERICA)?;
+        let hunter = play.first_owned(HUNTER, CHINA)?;
         let paladin = Self::paladin(play, factory, train)?;
         let (one, two) = (play.start(1)?, play.start(2)?);
         let middle = GroundPoint {

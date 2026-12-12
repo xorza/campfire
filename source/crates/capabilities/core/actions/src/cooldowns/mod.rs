@@ -173,8 +173,8 @@ impl<'a> Cooldowns<'a> {
 
     /// Starts again at `now` the cooldown of each slot of `slots` whose action is a cast of a
     /// cooldown at the slot's rank, by `book`, on its player's too for an action its player keeps,
-    /// as a recharge restarts a building's powers (capture-hack-and-sabotage.md, A sabotage is a
-    /// cast that spends its unit); a charge is kept.
+    /// as a recharge restarts a building's powers (04-capabilities/actions.md, A recharge starts
+    /// each cooldown again); a charge is kept.
     pub fn restart(&mut self, slots: &ActionSlots, book: &ActionBook, now: Tick) {
         for (held, time) in self.times.paired_mut(slots) {
             let Some(action) = held

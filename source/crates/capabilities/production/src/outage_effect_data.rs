@@ -17,7 +17,7 @@ use crate::production_effect::ProductionEffect;
 /// `outage = { duration_ms }`: the units of the player of the unit it applies to give no power for
 /// `duration_ms`, so a player that uses any is short, as a sabotage of a power plant cuts its
 /// player's power; an outage within another lasts to the later end, and a unit of no player, or a
-/// mode that counts no power, takes none (capture-hack-and-sabotage.md, A sabotage cuts its
+/// mode that counts no power, takes none (04-capabilities/production.md, An outage cuts a
 /// player's power). It gives scripts no call.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

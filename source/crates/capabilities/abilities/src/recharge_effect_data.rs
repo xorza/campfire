@@ -15,8 +15,8 @@ use crate::abilities_effect::AbilitiesEffect;
 
 /// `recharge = {}`: the cooldown of each cast the unit it applies to holds starts again, on its
 /// player's too for one its player keeps, as a sabotage restarts a building's powers; a charge is
-/// kept, and a unit of no slots takes nothing (capture-hack-and-sabotage.md, A sabotage is a cast
-/// that spends its unit). It gives scripts no call, as `ctx.cut_cooldown` changes a cooldown.
+/// kept, and a unit of no slots takes nothing (04-capabilities/actions.md, A recharge starts each
+/// cooldown again). It gives scripts no call, as `ctx.cut_cooldown` changes a cooldown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(

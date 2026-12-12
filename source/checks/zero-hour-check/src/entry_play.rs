@@ -52,7 +52,8 @@ impl EntryPlay {
         failures: &mut Vec<CheckFailure>,
     ) -> Option<EntrySteps> {
         let played = match_play::slot(&packages, OVERLORD, BUNKER).and_then(|bunker| {
-            BaseStarts::AMERICA_CHINA.play(packages, rate, tools, |play| Self::steps(play, bunker))
+            BaseStarts::AMERICA_CHINA
+                .play(packages, rate, tools, |play, _| Self::steps(play, bunker))
         });
         played.map_err(|failure| failures.push(failure)).ok()
     }

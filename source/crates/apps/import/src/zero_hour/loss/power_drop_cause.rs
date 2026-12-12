@@ -32,14 +32,14 @@ pub enum PowerDropCause {
     /// below 0 or past what the game counts.
     AbilityNumber,
     /// Its unit packs after its ability triggers once, a wait its cast does not hold
-    /// (capture-hack-and-sabotage.md, The pack is the channel's wind-down).
+    /// (09-zero-hour.md, The pack is the channel's wind-down).
     AbilityPack,
     /// Its `SABOTAGE_BUILDING` producer holds no `Sabotage*CrateCollide`, or one that takes a
     /// time below 0 or past what the game counts, or cash below 0.
     Sabotage,
     /// Its unit sabotages a supply drop zone, whose drop's timer it does not restart, or an
     /// internet center, whose hackers inside it does not disable
-    /// (capture-hack-and-sabotage.md, A sabotage's leftovers).
+    /// (09-zero-hour.md, A sabotage's leftovers).
     SabotageLeftover,
     /// Its `HIJACK_VEHICLE` producer holds no `ConvertToHijackedVehicleCrateCollide`, or one of a
     /// kind the import does not read or of no tag.
@@ -47,10 +47,10 @@ pub enum PowerDropCause {
     /// Its `FIRE_WEAPON` producer's weapon of its slot is not one weapon in every set that fills
     /// the slot, one a source chooses, or one that does not kill a vehicle's pilot in a clip of one
     /// shot from no least range: the weapon an order fires once, which only a pilot's shot
-    /// converts (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any infantry).
+    /// converts (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     FireWeapon,
     /// Its laser lock's producer has a switch or an assist, or no weapon set of its own fills the
-    /// slot its lock holds (capture-hack-and-sabotage.md, A laser lock is an assist of the unit's
+    /// slot its lock holds (09-zero-hour.md, A laser lock is an assist of the unit's
     /// own).
     LaserLock,
 }

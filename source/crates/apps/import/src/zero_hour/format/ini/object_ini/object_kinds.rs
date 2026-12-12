@@ -21,11 +21,11 @@ pub(crate) struct ObjectKinds(u64);
 /// object whose attack needs a line of sight, which the immobile do not test (09-zero-hour.md,
 /// `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line); a hulk;
 /// an object a capture puts on the radar, one no capture takes, and one that makes money, which a
-/// steal takes from (capture-hack-and-sabotage.md, The import takes what a capture may target by
+/// steal takes from (09-zero-hour.md, The import takes what a capture may target by
 /// tags), and a power plant and an aircraft carrier, which a sabotage tells apart among the
-/// faction structures (capture-hack-and-sabotage.md, A sabotage is a cast that spends its unit),
+/// faction structures (09-zero-hour.md, A sabotage is a cast that spends its unit),
 /// and a boat and a transport, which a hijack passes over, a transport while it holds riders
-/// (capture-hack-and-sabotage.md, A hijack captures and spends its unit);
+/// (09-zero-hour.md, A hijack captures and spends its unit);
 /// the kinds a container's masks name, and a garrison that
 /// holds riders until it dies (04-capabilities/interaction.md, A container says who rides); an
 /// object its player's shortage of power disables (09-zero-hour.md, A disabled unit is the rules

@@ -6,7 +6,7 @@ use campfire_interaction::UseActionData;
 use campfire_values::{FilterData, Number, Ranked, TagFilterData, TextId};
 use serde::Serialize;
 
-/// A special ability's cast (capture-hack-and-sabotage.md, A special ability is a cast): of its
+/// A special ability's cast (09-zero-hour.md, A special ability is a cast): of its
 /// unit at a unit of `targets`, `range` meters off, that resolves after `windup_ms`, its unpack
 /// and its preparation, and is ready again `reload_ms` after, its power's `ReloadTime` of its
 /// unit's own timer; what it does as it resolves, and again at each tick of its persistence,
@@ -24,7 +24,7 @@ pub(crate) struct AbilityCast {
 }
 
 /// The action kind of an ability's action: a cast its unit's command runs, or the use of an object
-/// a user's use slot runs at it (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle
+/// a user's use slot runs at it (09-zero-hour.md, A pilot's death leaves its vehicle
 /// to any infantry).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AbilityKind {
@@ -33,8 +33,8 @@ pub(crate) enum AbilityKind {
 }
 
 /// Whether a cast's unit stays as its cast resolves, or leaves, as a crate collide destroys its
-/// object (capture-hack-and-sabotage.md, A sabotage is a cast that spends its unit;
-/// capture-hack-and-sabotage.md, A hijack captures and spends its unit).
+/// object (09-zero-hour.md, A sabotage is a cast that spends its unit;
+/// 09-zero-hour.md, A hijack captures and spends its unit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Spending {
     Kept,
@@ -43,8 +43,8 @@ pub(crate) enum Spending {
 
 /// How an ability of a `PersistentPrepTime` repeats its effect: a channel of no end that ticks
 /// each `tick_ms`, its `PersistentPrepTime`, and winds down its `PackTime`, `pack_ms`, as an order
-/// cuts it (capture-hack-and-sabotage.md, Persistence is a channel's tick;
-/// capture-hack-and-sabotage.md, The pack is the channel's wind-down).
+/// cuts it (09-zero-hour.md, Persistence is a channel's tick;
+/// 09-zero-hour.md, The pack is the channel's wind-down).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Persistence {
     pub(crate) tick_ms: u64,
@@ -54,29 +54,29 @@ pub(crate) struct Persistence {
 /// What an ability's cast does at its target, of its power's `Enum`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AbilityEffect {
-    /// Captures it for its unit's side (capture-hack-and-sabotage.md, A capture is an effect).
+    /// Captures it for its unit's side (04-capabilities/interaction.md, A capture is an effect).
     Capture,
     /// Holds the modifier `modifier`, which disables, for `duration_ms`
-    /// (capture-hack-and-sabotage.md, A hack disables for its time).
+    /// (09-zero-hour.md, A hack disables for its time).
     Hack {
         modifier: DeclaredName,
         duration_ms: u64,
     },
     /// Steals `amount` of the resource `resource` from its player for its unit's
-    /// (capture-hack-and-sabotage.md, A steal moves money between players).
+    /// (04-capabilities/actions.md, A steal moves money between players).
     Steal { resource: DeclaredName, amount: u32 },
-    /// Cuts its player's power for `duration_ms` (capture-hack-and-sabotage.md, A sabotage cuts
-    /// its player's power).
+    /// Cuts its player's power for `duration_ms` (04-capabilities/production.md, An outage cuts a
+    /// player's power).
     Outage { duration_ms: u64 },
     /// Starts again the cooldown of each of its casts.
     Recharge,
     /// Deals it `amount` of the damage kind `kind`.
     Damage { kind: DeclaredName, amount: u32 },
-    /// The effect of the first of `cases` whose tags it holds (capture-hack-and-sabotage.md, A
+    /// The effect of the first of `cases` whose tags it holds (09-zero-hour.md, A
     /// sabotage is a cast that spends its unit).
     First(Vec<EffectCase>),
     /// Captures it for the team `team`, of no player, and holds the modifier `modifier`, of no
-    /// end, as a shot kills a vehicle's pilot (capture-hack-and-sabotage.md, A pilot's death
+    /// end, as a shot kills a vehicle's pilot (09-zero-hour.md, A pilot's death
     /// leaves its vehicle to any infantry).
     Unman {
         team: DeclaredName,
@@ -86,7 +86,7 @@ pub(crate) enum AbilityEffect {
     /// infantry crews an unmanned vehicle.
     Crew { tag: DeclaredName },
     /// Its unit's attack target, which its unit attacks holding the modifier `modifier`, its
-    /// slot's lock (capture-hack-and-sabotage.md, A laser lock is an assist of the unit's own).
+    /// slot's lock (09-zero-hour.md, A laser lock is an assist of the unit's own).
     Attack { modifier: DeclaredName },
 }
 

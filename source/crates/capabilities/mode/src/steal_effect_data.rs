@@ -18,7 +18,7 @@ use crate::resource_effect_data::ResourceEffectData;
 /// holds when it holds less, from the player of the unit it applies to, and gives it to the player
 /// its list acts for; nothing from a player in debt, from a unit of no player, or for a list of
 /// none
-/// (capture-hack-and-sabotage.md, A steal moves money between players). It gives scripts no call,
+/// (04-capabilities/actions.md, A steal moves money between players). It gives scripts no call,
 /// as `ctx.take_resource` and `ctx.add_resource` move a resource.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

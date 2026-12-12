@@ -49,20 +49,17 @@ impl StealthPlay {
         tools: PlayTools,
         failures: &mut Vec<CheckFailure>,
     ) -> Option<StealthSteps> {
-        let played = BaseStarts::AMERICA_GLA.play(packages, rate, tools, Self::steps);
+        let played =
+            BaseStarts::AMERICA_GLA.play(packages, rate, tools, |play, _| Self::steps(play));
         played.map_err(|failure| failures.push(failure)).ok()
     }
 
     /// The play's steps in `play`, from its start's tick.
     fn steps(play: &mut MatchPlay<'_>) -> Result<StealthSteps, CheckFailure> {
         play.step();
-        let first = |play: &MatchPlay<'_>, unit, player_slot| {
-            let owned = play.owned(unit, player_slot)?;
-            (owned.first().copied()).ok_or(CheckFailure::NoStartUnit { player_slot, unit })
-        };
-        let kell = first(play, KELL, GLA)?;
-        let ranger = first(play, RANGER, AMERICA)?;
-        let drone = first(play, DRONE, AMERICA)?;
+        let kell = play.first_owned(KELL, GLA)?;
+        let ranger = play.first_owned(RANGER, AMERICA)?;
+        let drone = play.first_owned(DRONE, AMERICA)?;
         let america = *MatchUnits::of(play.game())
             .unit(ranger)
             .get::<Team>()

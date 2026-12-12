@@ -9,7 +9,7 @@ use crate::power_outage::PowerOutage;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProductionEffect {
     /// The power of `player` is cut to `outage`'s end, or to the end of the one it holds when that
-    /// is later (capture-hack-and-sabotage.md, A sabotage cuts its player's power).
+    /// is later (04-capabilities/production.md, An outage cuts a player's power).
     Outage {
         player: PlayerSlot,
         outage: PowerOutage,

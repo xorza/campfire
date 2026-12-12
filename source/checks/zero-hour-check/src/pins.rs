@@ -722,6 +722,31 @@ pub(crate) struct StealthSteps {
     pub(crate) struck: bool,
 }
 
+/// The capture play's steps (09-zero-hour.md, A special ability is a cast;
+/// 04-capabilities/interaction.md, A capture is an effect): whether the Ranger refused its capture
+/// before its player held the research, and whether it took the derrick for America after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CaptureSteps {
+    pub(crate) refused: bool,
+    pub(crate) captured: bool,
+}
+
+/// The steal play's steps (04-capabilities/actions.md, A steal moves money between players): the
+/// money the Black Lotus's steal took from America and gave China.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StealSteps {
+    pub(crate) lost: i64,
+    pub(crate) stolen: i64,
+}
+
+/// The hijack play's steps (09-zero-hour.md, A hijack captures and spends its unit): whether the
+/// Hijacker took the Crusader for GLA, and whether it was gone after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HijackSteps {
+    pub(crate) hijacked: bool,
+    pub(crate) spent: bool,
+}
+
 /// A weapon of the Technical the salvage play tells apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TechnicalWeapon {
@@ -1336,6 +1361,37 @@ impl StealthSteps {
             struck_hidden: false,
             detected: true,
             struck: true,
+        }
+    }
+}
+
+impl CaptureSteps {
+    /// The play's measures: the capture refused until the research, then the derrick America's.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            refused: true,
+            captured: true,
+        }
+    }
+}
+
+impl StealSteps {
+    /// The play's measures: the steal's 1000, of the 50000 each player starts with, from America
+    /// to China.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            lost: 1000,
+            stolen: 1000,
+        }
+    }
+}
+
+impl HijackSteps {
+    /// The play's measures: the Crusader GLA's, and the Hijacker gone.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            hijacked: true,
+            spent: true,
         }
     }
 }

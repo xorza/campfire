@@ -21,7 +21,7 @@ pub(crate) enum InteractionEffect {
         riders: Filter,
     },
     /// `unit` takes `side`, unless it holds it or is a container that takes its riders' side
-    /// (capture-hack-and-sabotage.md, A capture is an effect).
+    /// (04-capabilities/interaction.md, A capture is an effect).
     Capture { unit: StableId, side: Allegiance },
 }
 

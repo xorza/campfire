@@ -33,6 +33,7 @@ use tracing::info;
 
 use crate::attack_play::AttackPlay;
 use crate::base_play::BasePlay;
+use crate::capture_play::CapturePlay;
 use crate::combat_play::CombatPlay;
 use crate::crush_play::CrushPlay;
 use crate::decal_ground::DecalGround;
@@ -43,18 +44,20 @@ use crate::failure::{CheckFailure, Differs};
 use crate::garrison_play::GarrisonPlay;
 use crate::golden::{Golden, Measured};
 use crate::helicopter_play::HelicopterPlay;
+use crate::hijack_play::HijackPlay;
 use crate::jet_play::JetPlay;
 use crate::line_play::LinePlay;
 use crate::match_play::PlayTools;
 use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
 use crate::pins::{
-    CombatSteps, ContainedCounts, CrateCounts, CrushSteps, DrivenCounts, EffectCounts, EntrySteps,
-    FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
-    HelicopterSteps, LineSteps, LookCounts, MapCounts, OrdersSteps, PanelCounts, ProducedCounts,
-    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps,
-    SkirmishTicks, SoundCounts, StealthCounts, StealthSteps, SuppliedCounts, SupplySteps,
-    TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
+    CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps, DrivenCounts,
+    EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
+    HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, OrdersSteps,
+    PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
+    SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts, StealthSteps,
+    SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps,
+    UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
@@ -66,6 +69,7 @@ use crate::sets_play::SetsPlay;
 use crate::shield_play::ShieldPlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::start_drive::StartDrive;
+use crate::steal_play::StealPlay;
 use crate::stealth_play::StealthPlay;
 use crate::supply_play::SupplyPlay;
 use crate::toxin_play::ToxinPlay;
@@ -1218,6 +1222,40 @@ impl ImportCheck<'_> {
                 struck = stealth.struck,
                 "player 2's Jarmen Kell hid from player 1's Ranger until its Sentry Drone detected \
                  him"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Capture, rate)?
+            && let Some(capture) = CapturePlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures.extend(
+                Differs::of(capture, CaptureSteps::expected()).map(CheckFailure::CapturePlay),
+            );
+            info!(
+                refused = capture.refused,
+                captured = capture.captured,
+                "player 1's Ranger captured an oil derrick once it researched the capture"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Steal, rate)?
+            && let Some(steal) = StealPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(steal, StealSteps::expected()).map(CheckFailure::StealPlay));
+            info!(
+                lost = steal.lost,
+                stolen = steal.stolen,
+                "player 2's Black Lotus stole player 1's money"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Hijack, rate)?
+            && let Some(hijack) = HijackPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(hijack, HijackSteps::expected()).map(CheckFailure::HijackPlay));
+            info!(
+                hijacked = hijack.hijacked,
+                spent = hijack.spent,
+                "player 2's Hijacker took player 1's Crusader"
             );
         }
         if let Some((played, tools)) = self.played(Play::Line, rate)?

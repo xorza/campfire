@@ -77,7 +77,8 @@ impl SetsPlay {
         failures: &mut Vec<CheckFailure>,
     ) -> Option<SetsSteps> {
         let played = SetsSlots::of(&packages).and_then(|slots| {
-            BaseStarts::AMERICA_CHINA.play(packages, rate, tools, |play| Self::steps(play, slots))
+            BaseStarts::AMERICA_CHINA
+                .play(packages, rate, tools, |play, _| Self::steps(play, slots))
         });
         played.map_err(|failure| failures.push(failure)).ok()
     }

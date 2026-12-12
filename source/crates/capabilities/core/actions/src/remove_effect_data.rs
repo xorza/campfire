@@ -14,8 +14,8 @@ use crate::listed_effect::listed_spec::{ListedAt, ListedSpec};
 use crate::listed_effect::{EffectResolveCx, EffectRuleCx, ListedEffect, ListedEffects};
 
 /// `remove = {}`: the unit it applies to leaves the match as the tick ends, with no death, as a
-/// timed life ends; nothing to a dead unit (capture-hack-and-sabotage.md, A sabotage is a cast
-/// that spends its unit). It gives scripts no call, as a spawn's `duration_ms` and `ctx.kill`
+/// timed life ends; nothing to a dead unit (04-capabilities/actions.md, A remove leaves no
+/// body). It gives scripts no call, as a spawn's `duration_ms` and `ctx.kill`
 /// end a unit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

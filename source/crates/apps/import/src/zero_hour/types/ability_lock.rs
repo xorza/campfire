@@ -7,7 +7,7 @@ use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
 /// The slot a special ability of a type's panel locks while its unit attacks the ability's
 /// target, as `SpecialAbilityUpdate::triggerAbilityEffect` locks the Missile Defender's
-/// `SECONDARY_WEAPON` (capture-hack-and-sabotage.md, A laser lock is an assist of the unit's
+/// `SECONDARY_WEAPON` (09-zero-hour.md, A laser lock is an assist of the unit's
 /// own): held by its slot's lock tag, as an assist's (09-zero-hour.md, A lock is a tag of a slot).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AbilityLock {

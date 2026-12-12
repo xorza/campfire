@@ -37,7 +37,8 @@ impl CrushPlay {
         tools: PlayTools,
         failures: &mut Vec<CheckFailure>,
     ) -> Option<CrushSteps> {
-        let played = BaseStarts::AMERICA_GLA.play(packages, rate, tools, Self::steps);
+        let played =
+            BaseStarts::AMERICA_GLA.play(packages, rate, tools, |play, _| Self::steps(play));
         played.map_err(|failure| failures.push(failure)).ok()
     }
 

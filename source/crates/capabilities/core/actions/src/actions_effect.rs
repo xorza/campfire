@@ -11,7 +11,7 @@ pub(crate) enum ActionsEffect {
     /// a timed life of `life` when it has one.
     Spawn { at: SpawnAt, life: Option<Ticks> },
     /// `unit` leaves the match as the tick ends, with no death, unless it is dead or its life
-    /// ends sooner (capture-hack-and-sabotage.md, A sabotage is a cast that spends its unit).
+    /// ends sooner (04-capabilities/actions.md, A remove leaves no body).
     Remove { unit: StableId },
 }
 

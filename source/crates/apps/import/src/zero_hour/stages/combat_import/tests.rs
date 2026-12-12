@@ -1384,7 +1384,7 @@ fn an_assisting_type_fires_its_slot_alone_under_its_lock_and_a_weapon_of_a_range
 fn a_laser_lock_s_type_fires_its_locked_slot_alone_under_its_lock() {
     // A defender's laser lock locks its `SECONDARY` slot, whose weapon no source chooses: it keeps
     // the weapon, which fires while it holds the slot's lock, and its missile while it does not
-    // (capture-hack-and-sabotage.md, A laser lock is an assist of the unit's own).
+    // (09-zero-hour.md, A laser lock is an assist of the unit's own).
     const DEFENDING: &str = "Object Defender
   Body = ActiveBody ModuleTag_01
     MaxHealth = 10

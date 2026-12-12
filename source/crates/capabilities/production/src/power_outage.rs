@@ -9,7 +9,7 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 /// A player's power cut: the first tick its units give power again, as a sabotage of a power plant
-/// cuts it (capture-hack-and-sabotage.md, A sabotage cuts its player's power). State, on the
+/// cuts it (04-capabilities/production.md, An outage cuts a player's power). State, on the
 /// player's entity, from an outage on; the count reads it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]

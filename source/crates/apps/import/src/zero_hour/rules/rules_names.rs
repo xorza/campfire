@@ -92,21 +92,21 @@ pub(crate) struct RulesNames {
     pub(crate) armor_salvager: DeclaredName,
     /// The tags of a structure a capture takes from the neutrals, of `KindOf = CAPTURABLE`, and of
     /// one no capture takes, of `IMMUNE_TO_CAPTURE`; and what a capture targets
-    /// (capture-hack-and-sabotage.md, The import takes what a capture may target by tags).
+    /// (09-zero-hour.md, The import takes what a capture may target by tags).
     pub(crate) capturable: DeclaredName,
     pub(crate) immune_to_capture: DeclaredName,
     pub(crate) captured: [FilterData; 2],
     /// The tags of an object that makes money, of `KindOf = CASH_GENERATOR`, and of a faction's
     /// tech building, of `FS_TECHNOLOGY`; the modifier a hack disables its target by, of the tag
     /// `disabled`; and what a building's hack, a vehicle's hack and a steal of cash target
-    /// (capture-hack-and-sabotage.md, A hack disables for its time).
+    /// (09-zero-hour.md, A hack disables for its time).
     pub(crate) cash_generator: DeclaredName,
     pub(crate) tech_building: DeclaredName,
     pub(crate) hacked: DeclaredName,
     pub(crate) hacked_structures: [FilterData; 2],
     pub(crate) hacked_vehicles: FilterData,
     pub(crate) robbed: FilterData,
-    /// What a laser lock targets, an enemy vehicle (capture-hack-and-sabotage.md, A laser lock is
+    /// What a laser lock targets, an enemy vehicle (09-zero-hour.md, A laser lock is
     /// an assist of the unit's own).
     pub(crate) laser_locked: FilterData,
     /// The engine's tag of a building under construction or sold, which a sabotage passes over,
@@ -114,10 +114,10 @@ pub(crate) struct RulesNames {
     pub(crate) constructing: DeclaredName,
     pub(crate) holding: DeclaredName,
     /// The tag of a vehicle whose pilot a shot killed, which infantry crews
-    /// (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any infantry).
+    /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     pub(crate) unmanned: DeclaredName,
     /// The tags of a boat, of `KindOf = BOAT`, a drone, of `DRONE`, and a transport, of
-    /// `TRANSPORT`, which a hijack passes over (capture-hack-and-sabotage.md, A hijack captures
+    /// `TRANSPORT`, which a hijack passes over (09-zero-hour.md, A hijack captures
     /// and spends its unit).
     pub(crate) boat: DeclaredName,
     pub(crate) drone: DeclaredName,
@@ -125,7 +125,7 @@ pub(crate) struct RulesNames {
     /// The tags of the buildings a sabotage tells apart, each of its kind of `KindOf`: a power
     /// plant, `FS_POWER`, a barracks, a war factory, an airfield, an aircraft carrier, a
     /// superweapon, a strategy center, a supply center, a supply drop zone, an internet center
-    /// and a fake building (capture-hack-and-sabotage.md, A sabotage is a cast that spends its
+    /// and a fake building (09-zero-hour.md, A sabotage is a cast that spends its
     /// unit).
     pub(crate) power_plant: DeclaredName,
     pub(crate) barracks: DeclaredName,

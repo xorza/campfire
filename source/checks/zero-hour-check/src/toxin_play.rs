@@ -84,7 +84,7 @@ impl ToxinPlay {
         failures: &mut Vec<CheckFailure>,
     ) -> Option<ToxinSteps> {
         let played = ToxinSlots::of(&packages).and_then(|slots| {
-            BaseStarts::AMERICA_GLA.play(packages, rate, tools, |play| Self::steps(play, slots))
+            BaseStarts::AMERICA_GLA.play(packages, rate, tools, |play, _| Self::steps(play, slots))
         });
         played.map_err(|failure| failures.push(failure)).ok()
     }

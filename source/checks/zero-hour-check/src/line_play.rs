@@ -76,19 +76,16 @@ impl LinePlay {
         tools: PlayTools,
         failures: &mut Vec<CheckFailure>,
     ) -> Option<LineSteps> {
-        let played = BaseStarts::AMERICA_GLA.play(packages, rate, tools, Self::steps);
+        let played =
+            BaseStarts::AMERICA_GLA.play(packages, rate, tools, |play, _| Self::steps(play));
         played.map_err(|failure| failures.push(failure)).ok()
     }
 
     /// The play's steps in `play`, from its start's tick.
     fn steps(play: &mut MatchPlay<'_>) -> Result<LineSteps, CheckFailure> {
         play.step();
-        let first = |play: &MatchPlay<'_>, unit, player_slot| {
-            let owned = play.owned(unit, player_slot)?;
-            (owned.first().copied()).ok_or(CheckFailure::NoStartUnit { player_slot, unit })
-        };
-        let crusader = first(play, CRUSADER, AMERICA)?;
-        let worker = first(play, WORKER, GLA)?;
+        let crusader = play.first_owned(CRUSADER, AMERICA)?;
+        let worker = play.first_owned(WORKER, GLA)?;
         let (one, two) = (play.start(1)?, play.start(2)?);
         let middle = GroundPoint {
             x: (one.x + two.x) / Num::int(2),

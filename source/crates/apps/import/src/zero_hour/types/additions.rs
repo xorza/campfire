@@ -104,7 +104,7 @@ pub(crate) struct TypeAdditions {
     pub(crate) decoys: Option<DecoysData>,
     pub(crate) pickup: Option<PickupData>,
     /// The `use` of an object others use, as infantry crews an unmanned vehicle
-    /// (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any infantry).
+    /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     pub(crate) used: Option<UseData>,
     /// Its `stealth`, the tags it holds beside its kinds', and how far it detects, its sight when
     /// none (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A `StealthDetectorUpdate`

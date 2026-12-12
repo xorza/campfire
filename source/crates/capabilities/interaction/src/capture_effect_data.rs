@@ -18,8 +18,7 @@ use crate::interaction_effect::InteractionEffect;
 /// `capture = { team }`: gives the unit it applies to the side its list acts for, its caster's
 /// owner and team as its action began, or the mode's team `team` with no player when that is
 /// given; nothing to a unit of that side already, or to a container of `capture`, which takes its
-/// riders' side (capture-hack-and-sabotage.md, A capture is an effect;
-/// capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any infantry).
+/// riders' side (04-capabilities/interaction.md, A capture is an effect).
 /// `ctx.capture(unit, by)` gives `unit` the side of `by`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
