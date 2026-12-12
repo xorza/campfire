@@ -17,8 +17,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R6. Line of sight and reveals**, as [its proposal](../docs/design/sight-lines.md) ends it, in two batches left:
-  - [ ] **Batch 3: scans.** An area's `sight` in `areas` and `vision`, and the import of the pings' powers.
+- [ ] **R6. Line of sight and reveals**, as [its proposal](../docs/design/sight-lines.md) ends it, in one batch left:
   - [ ] **Batch 4: the end.** The Zero Hour check plays a Crusader's line over a ridge; the slice's decisions fold.
 - [ ] **R7. Crush and topple**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R8. Streams, fire and poison**, as [the roadmap](ROADMAP.md) ends it.

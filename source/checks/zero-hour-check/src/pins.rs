@@ -644,7 +644,7 @@ pub(crate) struct RepairTicks {
 }
 
 /// The sets play's steps (09-zero-hour.md, A horde is auras; 09-zero-hour.md, A lock is a tag of a
-/// slot; 09-zero-hour.md, A switch needs its upgrade by a tag): the ticks between two shots of a
+/// slot; 09-zero-hour.md, A button needs its upgrade by a tag): the ticks between two shots of a
 /// Red Guard in its horde and of one alone; whether the Ranger's switch to its flash bang, ordered
 /// before its upgrade, locked it; and the weapon the Ranger fired once upgraded, then after its
 /// switch to its flash bang, then after its switch back, none for a slot of neither.

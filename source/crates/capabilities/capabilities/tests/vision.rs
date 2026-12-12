@@ -1,15 +1,17 @@
 use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity_disabling::Disabled;
+use campfire_areas::{Area, AreaData, AreaInsideData, AreaTrigger, Areas};
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
 use campfire_combat::Combat;
 use campfire_common::PlayerSlot;
 use campfire_common::{Tick, Ticks};
-use campfire_deliveries::Deliveries;
+use campfire_deliveries::{Deliveries, Delivering};
 use campfire_geometry::{Bounds, Grid, Polygon};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::Filter;
 use campfire_players::{Players, PlayersWorld};
+use campfire_production::Production;
 use campfire_script::FailureKind;
 use campfire_script::{ApiError, Unit};
 use campfire_sim::internals::SimWorldInternals;
@@ -21,7 +23,7 @@ use campfire_units::{
     UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
-    Relation, RelationSet, TagProperties, Team, TeamSet, TypeScope, VisionShare,
+    PackageIndex, Rank, Relation, RelationSet, TagProperties, Team, TeamSet, TypeScope, VisionShare,
 };
 use campfire_vision::*;
 
@@ -780,4 +782,78 @@ fn a_shown_type_is_seen_by_every_other_team_while_its_tags_pass() {
     Units::hold_properties(&mut game, tagged, TagProperties::default().with_detects());
     game.step();
     assert_eq!(Vision::seen_by(&game, tagged), all);
+}
+
+#[test]
+fn an_area_of_sight_shows_its_casters_team_the_cells_round_it_while_it_lasts() {
+    // Team 0's caster at (−8, 0) sees nothing; its scan, an area type that sees 3 m, lands at
+    // (6, 0) and ends at tick 3: team 1's unit at (7, 0), its cell's center √3.25 ≈ 1.80 m from
+    // the scan's, is seen by team 0 from the stage after it lands until it ends, and the scan
+    // itself detects nothing, so team 1's hidden sneak beside it stays unseen.
+    let declared = [
+        Capability::Stats,
+        Capability::Combat,
+        Capability::Vision,
+        Capability::Areas,
+    ];
+    let mut game = Match::builder(&declared).build();
+    let bounds = Bounds::new([Num::int(-10), Num::int(-10)], [Num::int(10), Num::int(10)]).unwrap();
+    Vision::load_grid(&mut game, Grid::new(Num::ONE, bounds).unwrap(), &[], 2);
+    Vision::load_seers(&mut game);
+    let core = UnitTypeCore::default();
+    let scan = Units::load_type(&mut game, TypeScope::Mode, "scan", &core);
+    let area = AreaData {
+        radius: Distance::new(Num::int(3)).unwrap(),
+        delay_ms: 0,
+        duration_ms: 0,
+        affects: None,
+        inside: AreaInsideData::default(),
+    };
+    Areas::load_type(&mut game, scan, PackageIndex::MODE, &area);
+    Units::give_type(&mut game, scan, Sight::new(Num::int(3)).unwrap());
+    let action = Production::add_train(&mut game, scan, Ticks::ZERO, None);
+    let all = Filter::of_match_relations(&game, RelationSet::All);
+    let stealth = Stealth {
+        delay: Ticks::ZERO,
+        breaks: Breaks::default(),
+        step_max: Num::ZERO,
+        requires: all,
+    };
+    load_stealthy(&mut game, "sneak", stealth);
+    let caster = Vision::spawn_seer(&mut game, -8, 0, Team::new(0), None);
+    let enemy = Vision::spawn_seer(&mut game, 7, 0, Team::new(1), None);
+    let sneak = Spawn::named(&game, "sneak", Vec3::new(Num::int(6), Num::ZERO, Num::ONE))
+        .team(Team::new(1))
+        .place(&mut game);
+    game.step();
+    let team = |index| TeamSet::of(Team::new(index));
+    assert_eq!(Vision::seen_by(&game, enemy), team(1));
+    let by = Delivering {
+        source: caster,
+        action,
+        rank: Rank::FIRST,
+        start: None,
+        launch: None,
+    };
+    let lasts = (
+        Area::new(by, None, Tick::new(3)),
+        AreaTrigger::at(Tick::new(3)),
+    );
+    Deliveries::spawn_of(&mut game, caster, scan, (6, 0, 0), lasts);
+    let seen: Vec<[TeamSet; 2]> = (0..4)
+        .map(|_| {
+            game.step();
+            [enemy, sneak].map(|id| Vision::seen_by(&game, id))
+        })
+        .collect();
+    let both = team(1).with(Team::new(0));
+    assert_eq!(
+        seen,
+        [
+            [both, team(1)],
+            [both, team(1)],
+            [team(1), team(1)],
+            [team(1), team(1)]
+        ]
+    );
 }

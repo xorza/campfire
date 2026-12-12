@@ -27,6 +27,7 @@ use crate::zero_hour::stages::panel_import::PanelButtons;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::button_plan::{ButtonPlan, Making};
 use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
+use crate::zero_hour::stages::production_import::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
@@ -65,6 +66,8 @@ pub(crate) struct ProductionImport {
     pub(crate) powers: PowerImport,
     /// The switches it converts to casts.
     switches: SwitchImport,
+    /// The upgrades its buttons need, and the tags their producers hold for them.
+    needed: NeededUpgrades,
 }
 
 /// A button of a command set, by its name in `CommandButton.ini`.
@@ -185,7 +188,8 @@ impl ProductionImport {
         for (name, modifier) in import.powers.take_overcharges() {
             (cx.stores.modifiers).insert(ModifierSource::Overcharge, name, modifier)?;
         }
-        for (from, name, modifier) in import.switches.take_modifiers(&rules.names) {
+        let switched = import.switches.take_modifiers(&rules.names);
+        for (from, name, modifier) in switched.chain(import.needed.take_modifiers()) {
             (cx.stores.modifiers).insert(from, name, modifier)?;
         }
         Ok(import)
@@ -336,7 +340,7 @@ impl ProductionImport {
                 });
             }
             ButtonCommand::SpecialPower => {
-                let made = self.powers.power(cx, producer, named);
+                let made = self.powers.power(cx, &mut self.needed, producer, named);
                 return Ok(
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );
@@ -348,7 +352,7 @@ impl ProductionImport {
                 );
             }
             ButtonCommand::SwitchWeapon => {
-                let made = self.switches.switch(cx, producer, named);
+                let made = self.switches.switch(cx, &mut self.needed, producer, named);
                 return Ok(
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );
@@ -639,7 +643,9 @@ impl ProductionImport {
 mod button_plan;
 pub(crate) mod exit_points;
 pub(crate) mod faction_base;
+mod needed_upgrades;
 mod overcharge_toggle;
+mod ping_scan;
 pub(crate) mod power_cast;
 mod power_import;
 mod switch_cast;

@@ -10,11 +10,15 @@ pub enum PowerDropCause {
     /// Its power is of another module than an `OCLSpecialPower`'s list made where its player
     /// aims, as a delivery by a transport, a unit's or a bounty.
     NotAtLocation,
-    /// A list of its power makes other than one object of a single-burst `AutoHealBehavior`.
-    NoBurst,
+    /// A list of its power makes other than one object of a single-burst `AutoHealBehavior`, or,
+    /// alone, of a `DynamicShroudClearingRangeUpdate` and a clearing range above 0.
+    NoMarker,
+    /// Its marker's clearing range does not grow whole before it shrinks, shrinks to above 0, or
+    /// its object is deleted before it shrinks, which no scan's area holds.
+    Scan,
     /// Its burst heals objects of another `KindOf` than `VEHICLE`, which no tag of the mode marks.
     Kind,
-    /// Its power needs no science, whose perk gives its building its tag.
+    /// Its power heals and needs no science, whose perk gives its building its tag.
     NoScience,
     /// Its name, as the package names it, passes the bytes a name holds.
     LongName,

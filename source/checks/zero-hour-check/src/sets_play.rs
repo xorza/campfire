@@ -38,7 +38,7 @@ const CHINA: u32 = 1;
 const AIM: i64 = 50;
 
 /// The sets play on Tournament Desert (09-zero-hour.md, A horde is auras; 09-zero-hour.md, A lock
-/// is a tag of a slot; 09-zero-hour.md, A switch is an action; 09-zero-hour.md, A switch needs its
+/// is a tag of a slot; 09-zero-hour.md, A switch is an action; 09-zero-hour.md, A button needs its
 /// upgrade by a tag): player 1, America, and player 2, China, each from its base start, ordered
 /// nothing but the play's orders. A Ranger is ordered to switch to its flash bang before its
 /// upgrade, which it refuses, as its barracks researches the upgrade; China's first Troop Crawler

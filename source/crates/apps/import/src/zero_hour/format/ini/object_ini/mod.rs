@@ -41,6 +41,7 @@ pub(crate) mod ini_propaganda;
 pub(crate) mod ini_recoil;
 pub(crate) mod ini_repair;
 pub(crate) mod ini_repair_dock;
+pub(crate) mod ini_shroud_change;
 pub(crate) mod ini_stealth;
 pub(crate) mod ini_supply;
 pub(crate) mod ini_upgrade_module;
@@ -192,6 +193,7 @@ impl ObjectFiles {
                 repair_dock: None,
                 stealth: None,
                 detector: None,
+                shroud_change: None,
                 repair: None,
                 voices: IniVoices::default(),
                 vision_range: 0.0,

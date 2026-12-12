@@ -53,6 +53,8 @@ pub enum ModifierSource {
     Horde,
     #[display("a switch")]
     Switch,
+    #[display("a button's upgrade")]
+    NeededUpgrade,
     #[display("a crate")]
     Crate,
 }

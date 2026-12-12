@@ -1,6 +1,6 @@
 use std::num::{NonZeroU8, NonZeroU32};
 
-use campfire_actions::{ChannelData, ChannelPaysData};
+use campfire_actions::{ChannelData, ChannelPaysData, CooldownHolder};
 use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
 use campfire_codec::Toml;
 use campfire_interaction::{EnterData, FireData, RiderCount};
@@ -28,7 +28,9 @@ use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
-use crate::zero_hour::stages::production_import::power_cast::PowerNames;
+use crate::zero_hour::stages::production_import::power_cast::{
+    PowerEffect, PowerNames, PowerReload,
+};
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::stages::supply_import::ImportedGather;
 use crate::zero_hour::types::airfield_bones::{AirfieldBones, PlaceBones};
@@ -1109,7 +1111,9 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     // 300 by `SCIENCE_Repair3`'s. Patch, a second power of `SCIENCE_Repair1`, makes the first
     // marker too. An outpost, which comes after the center, holds Emergency Repair of the second
     // marker alone, whose button drops, as the power is the center's lists. A power of a list
-    // of two objects, and one of infantry, drop.
+    // of two objects, and one of infantry, drop. A van's scan, of no science, needs an upgrade
+    // and makes a ping of 150 m that holds 7.5 s and shrinks over 2.5 s: an area that sees, of
+    // 8333 ms (`PingScan`), on the van's own timer; a ping that shrinks to 50 m drops.
     const OBJECTS: &str = "\
         Object Center\n CommandSet = CenterSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Repair\n\
@@ -1124,6 +1128,17 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         Object Outpost\n CommandSet = OutpostSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Repair\n  OCL = Heal2\n\
           CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n\
+        Object Van\n CommandSet = VanSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Scan\n  OCL = Ping\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Far\n  OCL = Far\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n\
+        Object Ping\n VisionRange = 150.0\n\
+         Behavior = DynamicShroudClearingRangeUpdate M1\n  ShrinkDelay = 7500\n\
+          ShrinkTime = 2500\n End\n\
+         Behavior = DeletionUpdate M2\n  MinLifetime = 10000\n  MaxLifetime = 10000\n End\nEnd\n\
+        Object Far\n VisionRange = 150.0\n\
+         Behavior = DynamicShroudClearingRangeUpdate M1\n  FinalVision = 50\n End\nEnd\n\
         Object Marker1\n Behavior = AutoHealBehavior M1\n  HealingAmount = 100\n  Radius = 100.0\n\
           KindOf = VEHICLE\n  SingleBurst = Yes\n  StartsActive = Yes\n End\nEnd\n\
         Object Marker2\n Behavior = AutoHealBehavior M1\n  HealingAmount = 200\n  Radius = 100.0\n\
@@ -1138,22 +1153,30 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         ObjectCreationList Heal3\n CreateObject\n  ObjectNames = Marker3\n  Count = 1\n End\nEnd\n\
         ObjectCreationList Two\n CreateObject\n  ObjectNames = Marker1 Marker2\n  Count = 1\n End\n\
          End\n\
-        ObjectCreationList Medic\n CreateObject\n  ObjectNames = Medic\n  Count = 1\n End\nEnd\n";
+        ObjectCreationList Medic\n CreateObject\n  ObjectNames = Medic\n  Count = 1\n End\nEnd\n\
+        ObjectCreationList Ping\n CreateObject\n  ObjectNames = Ping\n  Count = 1\n End\nEnd\n\
+        ObjectCreationList Far\n CreateObject\n  ObjectNames = Far\n  Count = 1\n End\nEnd\n";
     const POWERS: &str = "\
         SpecialPower Repair\n ReloadTime = 240000\n RequiredScience = SCIENCE_Repair1\n\
          SharedSyncedTimer = Yes\nEnd\n\
         SpecialPower Twice\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
         SpecialPower Medic\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
-        SpecialPower Patch\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n";
+        SpecialPower Patch\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
+        SpecialPower Scan\n ReloadTime = 30000\nEnd\n\
+        SpecialPower Far\n ReloadTime = 30000\nEnd\n";
     const SETS: &str = "\
         CommandSet CenterSet\n 8 = Command_Repair\n 9 = Command_Twice\n 10 = Command_Medic\n\
          11 = Command_Patch\nEnd\n\
-        CommandSet OutpostSet\n 8 = Command_Repair\nEnd\n";
+        CommandSet OutpostSet\n 8 = Command_Repair\nEnd\n\
+        CommandSet VanSet\n 1 = Command_Scan\n 2 = Command_Far\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Repair\n Command = SPECIAL_POWER\n SpecialPower = Repair\nEnd\n\
         CommandButton Command_Twice\n Command = SPECIAL_POWER\n SpecialPower = Twice\nEnd\n\
         CommandButton Command_Medic\n Command = SPECIAL_POWER\n SpecialPower = Medic\nEnd\n\
-        CommandButton Command_Patch\n Command = SPECIAL_POWER\n SpecialPower = Patch\nEnd\n";
+        CommandButton Command_Patch\n Command = SPECIAL_POWER\n SpecialPower = Patch\nEnd\n\
+        CommandButton Command_Scan\n Command = SPECIAL_POWER\n SpecialPower = Scan\n\
+         Options = NEED_UPGRADE\n Upgrade = Upgrade_Scan\nEnd\n\
+        CommandButton Command_Far\n Command = SPECIAL_POWER\n SpecialPower = Far\nEnd\n";
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
     };
@@ -1162,7 +1185,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for producer in ["Center", "Outpost"] {
+    for producer in ["Center", "Outpost", "Van"] {
         let producer = rules.objects.named(producer).unwrap();
         names.unit_type(producer, &rules).unwrap();
     }
@@ -1181,9 +1204,14 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     let heal = Stat::named("power_repair_heal").unwrap();
     let names = PowerNames::of("Repair").unwrap();
     assert_eq!((&names.id, &names.tag, &names.heal), (&id, &id, &heal));
+    let cast = PowerCast::new(declared("marker1"), PowerEffect::Heal(heal.clone()));
+    let shared = PowerReload {
+        reload_ms: 240_000,
+        holder: CooldownHolder::Player,
+    };
     let expected = ImportedAction {
-        keys: PowerCast::keys(&names, 240_000, "action-power-repair"),
-        made: MadeSection::Cast(PowerCast::new(declared("marker1"))),
+        keys: cast.keys(Some(names.when()), shared, "action-power-repair"),
+        made: MadeSection::Cast(cast),
     };
     assert_eq!(import.actions[&id], expected);
     // Its table: a point anywhere, its player's cooldown, its tag, and the heal of its area.
@@ -1229,10 +1257,52 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         .collect();
     let area = AreaWrite {
         radius: Num::int(100),
-        affects: FilterData::parse("allies:vehicle").unwrap(),
+        duration_ms: 0,
+        affects: Some(FilterData::parse("allies:vehicle").unwrap()),
+    };
+    let ping = AreaWrite {
+        radius: Num::int(150),
+        duration_ms: 8333,
+        affects: None,
     };
     // The outpost's marker is no area, as its button dropped before it.
-    assert_eq!(areas, [("marker1", &area)]);
+    assert_eq!(areas, [("marker1", &area), ("ping", &ping)]);
+    // The scan: the van's own timer, while the van holds the tag of its upgrade, and no heal.
+    let scan = declared("power_scan");
+    let van = TypeName::named("van");
+    assert_eq!(
+        produced.stores.additions.commands(&van),
+        std::slice::from_ref(&scan)
+    );
+    let cast = PowerCast::new(declared("ping"), PowerEffect::Scan);
+    let own = PowerReload {
+        reload_ms: 30_000,
+        holder: CooldownHolder::Unit,
+    };
+    let held = TagFilterData::new([FilterTag {
+        name: declared("upgrade_scan_held"),
+        negated: false,
+    }]);
+    let expected = ImportedAction {
+        keys: cast.keys(Some(held), own, "action-power-scan"),
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(import.actions[&scan], expected);
+    let table = Toml::write(&import.actions[&scan].table());
+    for line in [
+        "cooldown_ms = 30000",
+        "when = \"all:upgrade_scan_held\"",
+        "[delivery]\narea = \"ping\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    for absent in ["cooldown_holder", "on_hit", "params"] {
+        assert!(!table.contains(absent), "{absent} of {table}");
+    }
+    let modifiers = &produced.stores.modifiers;
+    let tag = "upgrade_scan_held";
+    assert_eq!(modifiers.of(tag), &ImportedModifier::tagged(&declared(tag)));
+    assert_eq!(modifiers.of("upgrade_scan"), &ImportedModifier::default());
     let outpost = produced
         .stores
         .additions
@@ -1252,9 +1322,10 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     assert_eq!(
         dropped,
         [
-            ("Command_Twice", PowerDropCause::NoBurst),
+            ("Command_Twice", PowerDropCause::NoMarker),
             ("Command_Medic", PowerDropCause::Kind),
             ("Command_Repair", PowerDropCause::OtherLists),
+            ("Command_Far", PowerDropCause::Scan),
         ]
     );
 }

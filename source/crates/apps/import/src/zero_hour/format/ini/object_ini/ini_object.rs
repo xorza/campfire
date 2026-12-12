@@ -19,6 +19,7 @@ use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
+use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
@@ -79,6 +80,8 @@ pub(crate) struct IniObject {
     /// `Object` keeps its last stealth.
     pub(super) stealth: Option<IniStealth>,
     pub(super) detector: Option<IniDetector>,
+    /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.
+    pub(super) shroud_change: Option<IniShroudChange>,
     /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
     pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
@@ -467,6 +470,11 @@ impl IniObject {
     /// milliseconds, its `DeletionUpdate`'s; none for an object of none.
     pub(crate) const fn deletion_ms(&self) -> Option<[f32; 2]> {
         self.deletion_ms
+    }
+
+    /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.
+    pub(crate) const fn shroud_change(&self) -> Option<&IniShroudChange> {
+        self.shroud_change.as_ref()
     }
 
     /// Its crate collide modules, in the order it gives them.

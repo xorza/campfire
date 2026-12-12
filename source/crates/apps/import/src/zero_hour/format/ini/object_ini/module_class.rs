@@ -36,6 +36,7 @@ pub(crate) enum ModuleClass {
     ParkingPlace,
     Stealth,
     StealthDetector,
+    ShroudChange,
 }
 
 /// An AI module's class: those whose own fields the import reads, and `Other` for every other
@@ -136,6 +137,7 @@ impl ModuleClass {
         ("stealthupgrade", Self::Upgrade(UpgradeClass::Stealth)),
         ("stealthupdate", Self::Stealth),
         ("stealthdetectorupdate", Self::StealthDetector),
+        ("dynamicshroudclearingrangeupdate", Self::ShroudChange),
         ("physicsbehavior", Self::Physics),
         ("lifetimeupdate", Self::Lifetime),
         ("propagandatowerbehavior", Self::PropagandaTower),

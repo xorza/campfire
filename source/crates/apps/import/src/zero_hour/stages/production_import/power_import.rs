@@ -1,24 +1,32 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
+use campfire_actions::CooldownHolder;
 use campfire_common::DeclaredName;
 use campfire_math::Num;
-use campfire_values::{FilterData, Stat};
+use campfire_values::{FilterData, Stat, TagFilterData};
 
 use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::creation_list_ini::CreationNugget;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniOclPower;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
+use crate::zero_hour::format::ini::special_power_ini::IniSpecialPower;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
+use crate::zero_hour::stages::production_import::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
-use crate::zero_hour::stages::production_import::power_cast::{PowerCast, PowerNames};
+use crate::zero_hour::stages::production_import::ping_scan::PingScan;
+use crate::zero_hour::stages::production_import::power_cast::{
+    PowerCast, PowerEffect, PowerNames, PowerReload,
+};
 use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
@@ -40,6 +48,88 @@ pub(crate) struct PowerImport {
     toggles: BTreeSet<DeclaredName>,
 }
 
+/// The one object a power's list makes, which the cast's area is: of a single-burst
+/// `AutoHealBehavior` that starts on, or of a `DynamicShroudClearingRangeUpdate`, a ping.
+#[derive(Debug, Clone, Copy)]
+enum Marker<'r> {
+    Burst(&'r IniObject, &'r IniAutoHeal),
+    Ping(&'r IniObject),
+}
+
+impl<'r> Marker<'r> {
+    /// The marker the list `list` of `rules` makes; none for a list of other than one object of
+    /// either.
+    fn of(rules: &'r ZeroHourRules, list: &str) -> Option<Self> {
+        let nuggets = rules.creation_lists.lists().get(list)?;
+        let [CreationNugget::Objects(creation)] = &**nuggets else {
+            return None;
+        };
+        let [object] = &*creation.names else {
+            return None;
+        };
+        let object = rules.objects.named(object)?;
+        if creation.count != 1 {
+            return None;
+        }
+        let burst = object
+            .auto_heals()
+            .last()
+            .filter(|(_, heal)| heal.single_burst && heal.starts_active);
+        match burst {
+            Some((_, heal)) => Some(Self::Burst(object, heal)),
+            None => object.shroud_change().map(|_| Self::Ping(object)),
+        }
+    }
+}
+
+/// A special power's button as its conversion finds it: the power's name and its template, the
+/// producer's module of it, and the button.
+#[derive(Debug)]
+struct PowerAt<'r, 'b> {
+    name: &'b str,
+    power: &'r IniSpecialPower,
+    module: &'r IniOclPower,
+    button: NamedButton<'b>,
+}
+
+impl<'r> PowerAt<'r, '_> {
+    /// What its button made: the cast `cast` of the id `id`, while its producer's tags pass
+    /// `when`, of its `ReloadTime` on its player's timer under `SharedSyncedTimer`, else its
+    /// caster's, of `sciences`, and its marker `unit`.
+    fn made(
+        &self,
+        cx: &ProductionCx<'r, '_>,
+        id: DeclaredName,
+        when: Option<TagFilterData>,
+        cast: PowerCast,
+        sciences: Vec<String>,
+        unit: NamedObject<'r>,
+    ) -> MadePower<'r> {
+        let holder = if self.power.shared {
+            CooldownHolder::Player
+        } else {
+            CooldownHolder::Unit
+        };
+        let reload = PowerReload {
+            reload_ms: self.power.reload_ms,
+            holder,
+        };
+        let message = action_message(&id);
+        let text = ProductionImport::text(&cx.rules.strings, self.button.button, self.name);
+        MadePower {
+            action: Some(ImportedAction {
+                keys: cast.keys(when, reload, &message),
+                made: MadeSection::Cast(cast),
+            }),
+            id,
+            message,
+            text,
+            sciences,
+            unit: Some(unit),
+        }
+    }
+}
+
 /// What a power's, an overcharge's or a switch's button made: its action's id, its message and its text, the
 /// action the first time it is made, the sciences it needs, and the object its marker is, which
 /// production visits as it does a trained unit.
@@ -54,78 +144,102 @@ pub(super) struct MadePower<'r> {
 }
 
 impl PowerImport {
-    /// Converts the special power button `named` of the set of `producer` to a
-    /// cast of its producer, made once (09-zero-hour.md, A power is a cast of its building): of an
-    /// `OCLSpecialPower` of its power made where its player aims, each of whose lists makes one
-    /// object of a single-burst `AutoHealBehavior` of vehicles, the first list's object the area
-    /// it lands, and of the power's science, whose perk's modifier gives the producer the cast's
-    /// tag and the heal, each `UpgradeOCL` science's what its list heals past the one below; its
-    /// action and the marker's object, which the cast's area is, unless it drops the button.
+    /// Converts the special power button `named` of the set of `producer` to a cast of its
+    /// producer, made once (09-zero-hour.md, A power is a cast of its building): of an
+    /// `OCLSpecialPower` of its power made where its player aims, whose list makes a marker, a
+    /// heal's burst or a scan's ping, and of the power's first producer's lists alone; its action
+    /// and the marker's object, which the cast's area is, unless it drops the button.
     pub(super) fn power<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
         producer: &NamedObject<'r>,
         named: NamedButton<'_>,
     ) -> Option<MadePower<'r>> {
-        let (rules, button) = (cx.rules, named.button);
-        let mut drop = |cause| {
-            cx.stores.losses.drop(Dropped::of(named.name, cause));
-            None
-        };
-        let power = button.power.as_deref();
+        let made = self.convert(cx, needed, producer, named);
+        made.map_err(|cause| cx.stores.losses.drop(Dropped::of(named.name, cause)))
+            .ok()
+    }
+
+    /// What `power` makes, or why it drops the button.
+    fn convert<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let power = named.button.power.as_deref();
         let held = power.and_then(|name| Some((name, rules.powers.named(name)?)));
-        let Some((name, power)) = held else {
-            return drop(PowerDropCause::NoPower);
-        };
+        let (name, power) = held.ok_or(PowerDropCause::NoPower)?;
         let module = producer.object.powers().ocl.iter();
-        let Some(module) = module
+        let module = module
             .into_iter()
             .find(|module| module.power.as_deref() == Some(name))
-        else {
-            return drop(PowerDropCause::NoPower);
-        };
+            .ok_or(PowerDropCause::NoPower)?;
         if !module.at_location {
-            return drop(PowerDropCause::NotAtLocation);
+            return Err(PowerDropCause::NotAtLocation);
         }
         // A power is one action, of its first producer's lists: a producer of other lists drops
         // its button, written down (09-zero-hour.md, A power is a cast of its building).
         if self.lists.get(name).is_some_and(|first| first != module) {
-            return drop(PowerDropCause::OtherLists);
+            return Err(PowerDropCause::OtherLists);
         }
-        // The one object a list makes, of a single burst that starts on.
-        let marker = |list: &str| {
-            let nuggets = rules.creation_lists.lists().get(list)?;
-            let [CreationNugget::Objects(creation)] = &**nuggets else {
-                return None;
-            };
-            let [object] = &*creation.names else {
-                return None;
-            };
-            let object = rules.objects.named(object)?;
-            let (_, heal) = object.auto_heals().last()?;
-            (creation.count == 1 && heal.single_burst && heal.starts_active)
-                .then_some((object, heal))
+        let list = module.list.as_deref().ok_or(PowerDropCause::NoMarker)?;
+        let marker = Marker::of(rules, list).ok_or(PowerDropCause::NoMarker)?;
+        let at = PowerAt {
+            name,
+            power,
+            module,
+            button: named,
         };
-        let Some((object, first)) = module.list.as_deref().and_then(marker) else {
-            return drop(PowerDropCause::NoBurst);
+        let mut made = match marker {
+            Marker::Burst(object, heal) => self.burst(cx, &at, object, heal)?,
+            Marker::Ping(object) => Self::ping(cx, needed, producer, &at, object)?,
         };
-        let upgrades = module
-            .upgrades
-            .iter()
-            .map(|upgrade| marker(&upgrade.list).map(|(_, heal)| (upgrade.science.as_str(), heal)));
-        let Some(upgrades) = upgrades.collect::<Option<Vec<_>>>() else {
-            return drop(PowerDropCause::NoBurst);
-        };
+        // A power is made once, of the first producer that holds its button.
+        if self.lists.insert(name.to_owned(), module.clone()).is_some() {
+            made.action = None;
+        }
+        Ok(made)
+    }
+
+    /// The cast of the power `at`, whose marker `object` heals by `first` (09-zero-hour.md, The
+    /// import converts a marker's burst): of the power's science, whose perk's modifier gives the
+    /// producer the cast's tag and the heal, each `UpgradeOCL` science's what its list heals past
+    /// the one below, each list a burst of vehicles.
+    fn burst<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        at: &PowerAt<'r, '_>,
+        object: &'r IniObject,
+        first: &'r IniAutoHeal,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let upgrades =
+            at.module
+                .upgrades
+                .iter()
+                .map(|upgrade| match Marker::of(rules, &upgrade.list) {
+                    Some(Marker::Burst(_, heal)) => Some((upgrade.science.as_str(), heal)),
+                    Some(Marker::Ping(_)) | None => None,
+                });
+        let upgrades = upgrades
+            .collect::<Option<Vec<_>>>()
+            .ok_or(PowerDropCause::NoMarker)?;
         let vehicle = KindMask::of(ObjectKinds::of(&[ObjectKind::Vehicle]));
         let vehicles = |heal: &IniAutoHeal| heal.kinds == vehicle;
         if !vehicles(first) || !upgrades.iter().all(|(_, heal)| vehicles(heal)) {
-            return drop(PowerDropCause::Kind);
+            return Err(PowerDropCause::Kind);
         }
-        let Some(science) = power.science.as_deref() else {
-            return drop(PowerDropCause::NoScience);
-        };
+        let science = at
+            .power
+            .science
+            .as_deref()
+            .ok_or(PowerDropCause::NoScience)?;
         let perk = |science: &str| ImportName::latin(science).declared();
-        let named = PowerNames::of(name).and_then(|names| {
+        let named = PowerNames::of(at.name).and_then(|names| {
             let first = perk(science)?;
             let upgrades = upgrades
                 .iter()
@@ -133,52 +247,76 @@ impl PowerImport {
                 .collect::<Result<Vec<_>, NameError>>()?;
             Ok((names, first, upgrades))
         });
-        let Ok((power_names, first_perk, upgrades)) = named else {
-            return drop(PowerDropCause::LongName);
-        };
-        let Ok(radius) = game_float::to_num(first.radius) else {
-            return drop(PowerDropCause::NoBurst);
-        };
-        let Ok(typed) = cx.names.unit_type(object, rules) else {
-            return drop(PowerDropCause::NoBurst);
-        };
+        let (power_names, first_perk, upgrades) = named.map_err(|_| PowerDropCause::LongName)?;
+        let radius = game_float::to_num(first.radius).map_err(|_| PowerDropCause::NoMarker)?;
+        let typed = cx.names.unit_type(object, rules);
+        let typed = typed.map_err(|_| PowerDropCause::NoMarker)?;
         let mut sciences = vec![science.to_owned()];
         sciences.extend(
-            module
+            at.module
                 .upgrades
                 .iter()
                 .map(|upgrade| upgrade.science.clone()),
         );
-        let id = power_names.id.clone();
-        let message = action_message(&id);
-        let text = ProductionImport::text(&rules.strings, button, name);
         let area = typed.name.declared().clone();
         cx.stores.additions.type_mut(typed.name).area = Some(AreaWrite {
             radius,
-            affects: FilterData::parse("allies:vehicle").expect("a filter the import gives"),
+            duration_ms: 0,
+            affects: Some(FilterData::parse("allies:vehicle").expect("a filter the import gives")),
         });
-        // A power is made once, of the first producer that holds its button: its cast, and with
-        // it what its sciences' perks give for it.
-        let made = self.lists.insert(name.to_owned(), module.clone()).is_none();
-        let action = made.then(|| {
+        let unit = NamedObject {
+            name: typed.name.clone(),
+            object: typed.object,
+        };
+        // What the sciences' perks give for the power, once.
+        if !self.lists.contains_key(at.name) {
             power_names.give(&mut self.modifiers, (first_perk, first), &upgrades);
             self.stats.insert(power_names.heal.clone());
-            ImportedAction {
-                keys: PowerCast::keys(&power_names, power.reload_ms, &message),
-                made: MadeSection::Cast(PowerCast::new(area)),
-            }
-        });
-        Some(MadePower {
-            id,
-            message,
-            text,
-            action,
+        }
+        let cast = PowerCast::new(area, PowerEffect::Heal(power_names.heal.clone()));
+        Ok(at.made(
+            cx,
+            power_names.id.clone(),
+            Some(power_names.when()),
+            cast,
             sciences,
-            unit: Some(NamedObject {
-                name: typed.name.clone(),
-                object: typed.object,
-            }),
-        })
+            unit,
+        ))
+    }
+
+    /// The cast of the power `at`, whose marker `object` is a ping, a scan (sight-lines.md, A ping
+    /// is a scan): its area sees by its type's sight for the time `PingScan` gives, while its
+    /// producer holds the tag of `needed` of the upgrade its button needs, if any.
+    fn ping<'r>(
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        at: &PowerAt<'r, '_>,
+        object: &'r IniObject,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        if !at.module.upgrades.is_empty() {
+            return Err(PowerDropCause::NoMarker);
+        }
+        let scan = PingScan::of(object)?;
+        let id = ImportName::latin(at.name).id("power");
+        let id = id.map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        let typed = cx.names.unit_type(object, rules);
+        let typed = typed.map_err(|_| PowerDropCause::NoMarker)?;
+        let area = typed.name.declared().clone();
+        cx.stores.additions.type_mut(typed.name).area = Some(AreaWrite {
+            radius: scan.range,
+            duration_ms: scan.duration_ms,
+            affects: None,
+        });
+        let unit = NamedObject {
+            name: typed.name.clone(),
+            object: typed.object,
+        };
+        let cast = PowerCast::new(area, PowerEffect::Scan);
+        Ok(at.made(cx, id, when, cast, Vec::new(), unit))
     }
 
     /// Converts the overcharge button `named` of the set of `producer` to a toggle of it, made

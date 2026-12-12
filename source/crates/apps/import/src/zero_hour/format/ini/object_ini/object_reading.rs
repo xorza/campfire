@@ -21,6 +21,7 @@ use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
+use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
@@ -140,6 +141,8 @@ pub(super) enum ReadBlock {
     Stealth,
     /// A `StealthDetectorUpdate`, whose object detects.
     Detector,
+    /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
+    ShroudChange,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
     GrantUpgrade,
     /// A `LockWeaponCreate`, whose slot the object is made locked to.
@@ -237,6 +240,10 @@ impl OpenObject {
             ModuleClass::StealthDetector => {
                 self.object.detector = Some(IniDetector::default());
                 ReadBlock::Detector
+            }
+            ModuleClass::ShroudChange => {
+                self.object.shroud_change = Some(IniShroudChange::default());
+                ReadBlock::ShroudChange
             }
             ModuleClass::GrantUpgradeCreate => ReadBlock::GrantUpgrade,
             ModuleClass::LockWeaponCreate => {
@@ -369,6 +376,7 @@ impl Reading {
             | ReadBlock::RepairDock
             | ReadBlock::Stealth
             | ReadBlock::Detector
+            | ReadBlock::ShroudChange
             | ReadBlock::GrantUpgrade
             | ReadBlock::LockWeapon
             | ReadBlock::VeterancyGain
@@ -675,6 +683,14 @@ impl Reading {
                 let detector = open.object.detector.as_mut();
                 let detector = detector.expect("a detector's block opened its module");
                 if !detector.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::ShroudChange => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let change = open.object.shroud_change.as_mut();
+                let change = change.expect("a shroud change's block opened its module");
+                if !change.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }
