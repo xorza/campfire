@@ -49,7 +49,7 @@ pub struct ClientUnit {
     /// phases).
     #[serde(default, skip_serializing_if = "DeathLook::is_empty")]
     pub death: DeathLook,
-    /// How its unit's drawing falls once felled, of a type that topples (crush-and-topple.md, A
+    /// How its unit's drawing falls once felled, of a type that topples (02-engine-core.md, A
     /// dying look may sink, collapse or fall).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topple: Option<ToppleLook>,
@@ -69,8 +69,8 @@ pub struct ClientUnit {
     #[serde(default, skip_serializing_if = "PanelPlaces::is_empty")]
     pub panel: PanelPlaces,
     /// The panels its unit's upgrades put in place of `panel`, each while its unit holds its tag,
-    /// the last in this order of those it holds winning, as Zero Hour's `CommandSetUpgrade` overrides its
-    /// object's command set (02-engine-core.md, An upgrade swaps a look's panel).
+    /// the last in this order of those it holds winning, as Zero Hour's `CommandSetUpgrade`
+    /// overrides its object's command set (02-engine-core.md, An upgrade swaps a look's panel).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_upgrades: Vec<PanelUpgrade>,
     /// The icon a button that stands for its unit shows, as a container's exit shows its rider,
@@ -137,7 +137,7 @@ impl UnitVoices {
 /// plays an FX list in its `INITIAL`, `MIDPOINT` and `FINAL` phases (02-engine-core.md, A death
 /// plays its phases); the wrecks each phase throws; an aircraft's fall (02-engine-core.md, A
 /// death names its wrecks by phase; 02-engine-core.md, An aircraft's death falls as a wreck); and
-/// how its drawing moves while its death keeps it (crush-and-topple.md, A dying look may sink,
+/// how its drawing moves while its death keeps it (02-engine-core.md, A dying look may sink,
 /// collapse or fall).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

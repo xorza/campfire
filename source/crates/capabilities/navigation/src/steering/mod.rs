@@ -370,9 +370,9 @@ impl Steering {
     /// Whether `waypoint`, the last of `steered`'s route, lies within reach of a unit that stands,
     /// where `steered` stands too: within the two radii and the walker's step of it, as near as the
     /// walker's brake lets it come, so it has arrived, as the A* Pathfinding Project stops a unit
-    /// whose destination is crowded (04-capabilities/navigation.md, A walker stuck by a crowded goal
-    /// has arrived; 04-capabilities/navigation.md, No personal space between walkers). The unit the
-    /// walk goes into crowds nothing, as the walker passes through it
+    /// whose destination is crowded (04-capabilities/navigation.md, A walker stuck by a crowded
+    /// goal has arrived; 04-capabilities/navigation.md, No personal space between walkers). The
+    /// unit the walk goes into crowds nothing, as the walker passes through it
     /// (04-capabilities/navigation.md, A walker passes through the unit it walks into).
     pub(crate) fn crowded(&self, steered: Steered, waypoint: Vec3) -> bool {
         let Steered {
@@ -408,7 +408,7 @@ impl Steering {
     /// The unit its walk goes into blocks it nowhere (04-capabilities/navigation.md, A walker
     /// passes through the unit it walks into). A crusher's short route passes through the units
     /// that stand which it crushes, as `relations` say how their teams regard its own
-    /// (crush-and-topple.md, A crusher's short route passes what it crushes).
+    /// (04-capabilities/navigation.md, A crusher's short route passes what it crushes).
     pub(crate) fn steer(
         &mut self,
         (planner, budget): (&mut RoutePlanner, &mut RouteBudget),

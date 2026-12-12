@@ -79,8 +79,8 @@ pub(crate) struct Fall {
     topple: ToppleData,
 }
 
-/// The crushers' pass (crush-and-topple.md, A crush is the crusher's action; crush-and-topple.md,
-/// A type may topple).
+/// The crushers' pass (04-capabilities/navigation.md, A crush is the crusher's action;
+/// 04-capabilities/navigation.md, A type may topple).
 #[derive(Debug)]
 pub(crate) struct Crushing;
 

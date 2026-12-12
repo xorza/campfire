@@ -79,14 +79,14 @@ impl EffectsPlugin {
     /// Tears each aircraft's drawing off its unit as its death starts and falls it, playing its
     /// fall's start, or plays a jet's ground death on the ground (02-engine-core.md, An aircraft's
     /// death falls as a wreck). Starts the dying motion of each drawing whose type's look gives
-    /// one, from now (crush-and-topple.md, A dying look may sink, collapse or fall). Plays each
-    /// unit type's death in its phases (02-engine-core.md, A death plays its phases): its start where its unit's drawing stood as the unit died, the
-    /// unit despawned since or not; its middle at the middle of the time its type keeps it dead,
-    /// and its end as it decays, each where its drawing stands then, or stood last; a unit that
-    /// leaves the client's sight first plays no more of it (04-capabilities/combat.md, A death's
-    /// decay reaches its clients). A rollback across a predicted death, which takes `Dead` away
-    /// and gives it back in one frame from a unit that stays, plays none again, and a unit that
-    /// lives again plays no more of its death.
+    /// one, from now (02-engine-core.md, A dying look may sink, collapse or fall). Plays each unit
+    /// type's death in its phases (02-engine-core.md, A death plays its phases): its start where
+    /// its unit's drawing stood as the unit died, the unit despawned since or not; its middle at
+    /// the middle of the time its type keeps it dead, and its end as it decays, each where its
+    /// drawing stands then, or stood last; a unit that leaves the client's sight first plays no
+    /// more of it (04-capabilities/combat.md, A death's decay reaches its clients). A rollback
+    /// across a predicted death, which takes `Dead` away and gives it back in one frame from a unit
+    /// that stays, plays none again, and a unit that lives again plays no more of its death.
     pub(super) fn play_deaths(
         (book, plays): (Res<'_, EffectBook>, Res<'_, EffectPlays>),
         (mut run, mut wrecks, mut falls, mut follows, mut under_way): DeathRuns<'_>,

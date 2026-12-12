@@ -9,7 +9,7 @@ use crate::model_sink::ModelSink;
 /// speed growing by `acceleration` radians a second each second for each of those, until it
 /// lies `angle` radians from upright, where it bounces back at `bounce` of its speed, and lies
 /// still once that is below `rest` radians a second; then it sinks as `sink` says, its sink's
-/// start its fall's. As Zero Hour's `ToppleUpdate` fells a tree (crush-and-topple.md, A dying
+/// start its fall's. As Zero Hour's `ToppleUpdate` fells a tree (02-engine-core.md, A dying
 /// look may sink, collapse or fall).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

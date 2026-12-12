@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `crush`, which a crusher runs at a unit it drives over: it has
 /// no field of its own. It runs from no slot, at once, so it takes a script, params and the
-/// `on_resolve` list alone (crush-and-topple.md, A crush is the crusher's action).
+/// `on_resolve` list alone (04-capabilities/navigation.md, A crush is the crusher's action).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(

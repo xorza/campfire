@@ -9,13 +9,13 @@ use derive_more::Display;
 
 use crate::decal_ground::DecalGround;
 use crate::pins::{
-    BotBase, BotMatchEnd, CombatSteps, ContainedCounts, CrateCounts, DefenseTicks, DrivenCounts,
-    EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
-    HealCounts, HelicopterSteps, JetTicks, LineSteps, LookCounts, MapCounts, MissileTicks,
-    OrdersSteps, PanelCounts, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
-    RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, SetsSteps, SoundCounts, StealthCounts,
-    StealthSteps, SuppliedCounts, SupplySteps, TerrainDrawn, TransportSteps, UpgradeSteps,
-    UpgradedCounts,
+    BotBase, BotMatchEnd, CombatSteps, ContainedCounts, CrateCounts, CrushSteps, DefenseTicks,
+    DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts,
+    GarrisonSteps, HealCounts, HelicopterSteps, JetTicks, LineSteps, LookCounts, MapCounts,
+    MissileTicks, OrdersSteps, PanelCounts, PowerSteps, ProducedCounts, ProductionSteps,
+    RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, SetsSteps,
+    SoundCounts, StealthCounts, StealthSteps, SuppliedCounts, SupplySteps, TerrainDrawn,
+    TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -245,6 +245,9 @@ pub(crate) enum CheckFailure {
     /// The line play found no place near the middle of the map whose line the ground blocks.
     #[display("the map has no ridge for the line play")]
     NoRidge,
+    /// The crush play's crushes differ from the expected.
+    #[display("it played the crush as {_0}")]
+    CrushPlay(Box<Differs<CrushSteps>>),
     /// The stealth play's hiding, detection or strikes differ from the expected.
     #[display("it played the stealth as {_0}")]
     StealthPlay(Box<Differs<StealthSteps>>),

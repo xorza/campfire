@@ -12,7 +12,7 @@ use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::rules::rules_names::RulesNames;
 
-/// The import's crush (crush-and-topple.md, The levels become tags): Zero Hour's levels as tags,
+/// The import's crush (09-zero-hour.md, The levels become tags): Zero Hour's levels as tags,
 /// and the one action every crusher runs, by its id, which the mode holds when a type crushes.
 #[derive(Debug, Default)]
 pub(crate) struct CrushImport {

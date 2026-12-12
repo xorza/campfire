@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::model_sink::ModelSink;
 
 /// How a unit's drawing moves while its death keeps it: it sinks, or it collapses
-/// (crush-and-topple.md, A dying look may sink, collapse or fall).
+/// (02-engine-core.md, A dying look may sink, collapse or fall).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeathMotion {

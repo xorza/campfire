@@ -9,8 +9,8 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 /// A felled unit: the way it falls, away from the crusher that felled it on the ground plane, the
-/// crusher's move step, whose speed its fall takes, and the tick it was felled, from which a
-/// client draws its fall. It is inserted once, never changed (crush-and-topple.md, A type may
+/// crusher's move step, whose speed its fall takes, and the tick it was felled, from which a client
+/// draws its fall. It is inserted once, never changed (04-capabilities/navigation.md, A type may
 /// topple).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable)]

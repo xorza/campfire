@@ -193,7 +193,7 @@ impl Blocking {
     }
 
     /// Whether `walker` passes through `unit`: one leaves its producer and the two are of a team,
-    /// both gather, or one crushes the other (crush-and-topple.md, A type may crush).
+    /// both gather, or one crushes the other (04-capabilities/navigation.md, A type may crush).
     fn passes(&self, walker: &Blocker, unit: &Blocker) -> bool {
         let leaves =
             (walker.leaving || unit.leaving) && walker.team.is_some() && walker.team == unit.team;

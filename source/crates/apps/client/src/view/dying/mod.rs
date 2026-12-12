@@ -1,5 +1,5 @@
 //! How a drawing moves as its unit dies or falls, the client's alone, from the moment it saw the
-//! death or the fall (crush-and-topple.md, A dying look may sink, collapse or fall).
+//! death or the fall (02-engine-core.md, A dying look may sink, collapse or fall).
 
 use std::time::Duration;
 

@@ -446,7 +446,7 @@ impl<'a> WreckImport<'a> {
     /// How `object`'s drawing moves while its death keeps it: it collapses by its
     /// `StructureCollapseUpdate`, its drop's speed growing by the game's gravity less its damping
     /// and its shudder drawn each frame, as `StructureCollapseUpdate::update` steps it; or it
-    /// sinks by its slow death, of one that sinks; none else (crush-and-topple.md, A slow death
+    /// sinks by its slow death, of one that sinks; none else (09-zero-hour.md, A slow death
     /// sinks).
     fn motion(&self, object: &IniObject) -> Result<Option<DeathMotion>, EffectDropCause> {
         if let Some(collapse) = object.collapse() {
@@ -468,7 +468,7 @@ impl<'a> WreckImport<'a> {
     /// acceleration, of each metre a second of its feller's speed, its percents of a frame's
     /// speed made a second's; it lies at π/2 − π/64 and stills once it bounces at under 0.01
     /// radians a frame (`ANGULAR_LIMIT`, `VELOCITY_BOUNCE_LIMIT`); then it sinks as its slow
-    /// death of `TOPPLED`, if that sinks (crush-and-topple.md, `ToppleUpdate` topples a unit of
+    /// death of `TOPPLED`, if that sinks (09-zero-hour.md, `ToppleUpdate` topples a unit of
     /// no life).
     fn topple(object: &IniObject) -> Result<Option<ToppleLook>, EffectDropCause> {
         let Some(IniFelled { topple, death }) = object.felled() else {

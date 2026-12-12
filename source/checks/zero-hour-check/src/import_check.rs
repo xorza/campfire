@@ -33,6 +33,7 @@ use tracing::info;
 use crate::attack_play::AttackPlay;
 use crate::base_play::BasePlay;
 use crate::combat_play::CombatPlay;
+use crate::crush_play::CrushPlay;
 use crate::decal_ground::DecalGround;
 use crate::defense_play::DefensePlay;
 use crate::entry_play::EntryPlay;
@@ -47,7 +48,7 @@ use crate::match_play::PlayTools;
 use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
 use crate::pins::{
-    CombatSteps, ContainedCounts, CrateCounts, DrivenCounts, EffectCounts, EntrySteps,
+    CombatSteps, ContainedCounts, CrateCounts, CrushSteps, DrivenCounts, EffectCounts, EntrySteps,
     FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
     HelicopterSteps, LineSteps, LookCounts, MapCounts, OrdersSteps, PanelCounts, ProducedCounts,
     ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps,
@@ -1193,6 +1194,16 @@ impl ImportCheck<'_> {
                 struck = line.struck,
                 "player 1's Crusader walked on toward player 2's worker behind a ridge until its \
                  line cleared, and fired"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Crush, rate)?
+            && let Some(crush) = CrushPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(crush, CrushSteps::expected()).map(CheckFailure::CrushPlay));
+            info!(
+                crushed = ?crush.crushed,
+                "player 1's Crusader drove over player 2's Rebels, crushing each"
             );
         }
         if let Some((played, tools)) = self.played(Play::Base, rate)?

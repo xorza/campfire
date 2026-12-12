@@ -11,7 +11,7 @@ use crate::error::CrushError;
 
 /// A crusher's type as a match reads it, package data and not state: the units it drives
 /// through and over, and the action of the `crush` kind it runs at each it drives over
-/// (crush-and-topple.md, A type may crush).
+/// (04-capabilities/navigation.md, A type may crush).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CrushSpec {
     pub crushes: Filter,
@@ -62,7 +62,7 @@ impl CrushSpec {
     /// The rule of the crushes: each `crush` section names an action of its package of the
     /// `crush` kind; no unit type's slots and no loadout name one, as it runs only as its crusher
     /// drives over a unit; and each aims at a unit. A name the package does not have is the
-    /// books' problem (crush-and-topple.md, A crush is the crusher's action).
+    /// books' problem (04-capabilities/navigation.md, A crush is the crusher's action).
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let kind = |package, id| {
             let actions = cx.package(package).content.get::<ActionsData>();

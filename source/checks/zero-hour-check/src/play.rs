@@ -54,6 +54,8 @@ pub(crate) enum Play {
     Stealth,
     /// America's Crusader walks on toward GLA's worker behind a ridge until its line clears.
     Line,
+    /// America's Crusader drives over GLA's Rebels and crushes them.
+    Crush,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

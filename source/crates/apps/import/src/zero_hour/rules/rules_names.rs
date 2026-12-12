@@ -96,8 +96,8 @@ pub(crate) struct RulesNames {
     /// (04-capabilities/control.md, A hiding unit scans as its type allows).
     pub(crate) camouflaged: TagFilterData,
     pub(crate) shown: TagFilterData,
-    /// The test of a unit shown to its enemies and the neutrals, of neither engine tag `hiding`
-    /// nor `constructing`, as `ShroudRevealToAllRange` looks (09-zero-hour.md, `ShroudRevealToAllRange`
+    /// The test of a unit shown to its enemies and the neutrals, of neither engine tag `hiding` nor
+    /// `constructing`, as `ShroudRevealToAllRange` looks (09-zero-hour.md, `ShroudRevealToAllRange`
     /// shows its object).
     pub(crate) exposed: TagFilterData,
     /// The tags an upgrade module gives its unit as it sets the armor set's or the weapon set's
@@ -109,7 +109,7 @@ pub(crate) struct RulesNames {
     pub(crate) continuous_fire: [DeclaredName; 2],
     pub(crate) continuous_fire_slow: DeclaredName,
     /// The tags of a unit a crusher of each level crushes, from level 1
-    /// (crush-and-topple.md, The levels become tags).
+    /// (09-zero-hour.md, The levels become tags).
     pub(crate) crushable: [DeclaredName; IniCrush::LEVELS],
     /// The tag of a unit in its second life, which its modifier gives and its armor tests
     /// (04-capabilities/combat.md, A type may live twice).

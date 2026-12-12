@@ -5,9 +5,9 @@ use campfire_sim::{MatchRate, SimTick};
 use campfire_values::UnitType;
 use serde::{Deserialize, Serialize};
 
-/// A unit type's `topple` section: a crusher whose crush selects its unit fells it in place of
-/// its crush, and the felled unit lies `keep_ms` before it goes (crush-and-topple.md, A type may
-/// topple).
+/// A unit type's `topple` section: a crusher whose crush selects its unit fells it in place of its
+/// crush, and the felled unit lies `keep_ms` before it goes (04-capabilities/navigation.md, A type
+/// may topple).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToppleData {

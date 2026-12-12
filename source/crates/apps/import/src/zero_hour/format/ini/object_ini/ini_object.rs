@@ -240,7 +240,7 @@ impl IniObject {
 
     /// How it falls once felled, of an object of a `ToppleUpdate` and of no life, with the slow
     /// death its death by toppling most likely takes, as `slow_death` chooses one of a normal
-    /// death; none of no slow death of `TOPPLED` (crush-and-topple.md, `ToppleUpdate` topples a
+    /// death; none of no slow death of `TOPPLED` (09-zero-hour.md, `ToppleUpdate` topples a
     /// unit of no life).
     pub(crate) fn felled(&self) -> Option<IniFelled<'_>> {
         let topple = self.topple.as_ref()?;
@@ -327,7 +327,8 @@ impl IniObject {
         )
     }
 
-    /// The power it gives above 0 and takes below, its `EnergyProduction` (`Energy::objectEnteringInfluence`).
+    /// The power it gives above 0 and takes below, its `EnergyProduction`
+    /// (`Energy::objectEnteringInfluence`).
     pub(crate) const fn energy(&self) -> i32 {
         self.energy
     }

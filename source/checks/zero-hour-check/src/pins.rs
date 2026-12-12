@@ -672,15 +672,23 @@ pub(crate) struct SalvageSteps {
     pub(crate) fired: [Option<TechnicalWeapon>; 3],
 }
 
-/// The line play's steps (04-capabilities/combat.md, A blocked target is out of reach): whether the ground
-/// blocked the Crusader's line to the worker where it stood; whether it walked toward the worker
-/// by more than a turn on its place moves it before it struck; whether its line was clear where it struck; and whether it struck.
+/// The line play's steps (04-capabilities/combat.md, A blocked target is out of reach): whether the
+/// ground blocked the Crusader's line to the worker where it stood; whether it walked toward the
+/// worker by more than a turn on its place moves it before it struck; whether its line was clear
+/// where it struck; and whether it struck.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LineSteps {
     pub(crate) blocked: bool,
     pub(crate) walked: bool,
     pub(crate) clear: bool,
     pub(crate) struck: bool,
+}
+
+/// The crush play's steps (04-capabilities/navigation.md, A crush is the crusher's action): for
+/// each Rebel, whether it died with its center within the Crusader's body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CrushSteps {
+    pub(crate) crushed: [bool; 2],
 }
 
 /// The stealth play's steps (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A
@@ -931,9 +939,9 @@ pub(crate) struct CrateCounts {
     pub(crate) dropped: [usize; CrateDropCause::ALL.len()],
 }
 
-/// How many unit types hide, how many of those once camouflaged, how many detect, and how many
-/// of those within a range of their own; and how many stealths or detectors it drops for each
-/// cause, in the order of `StealthDropCause::ALL` (09-zero-hour.md, A `StealthUpdate` is a stealth).
+/// How many unit types hide, how many of those once camouflaged, how many detect, and how many of
+/// those within a range of their own; and how many stealths or detectors it drops for each cause,
+/// in the order of `StealthDropCause::ALL` (09-zero-hour.md, A `StealthUpdate` is a stealth).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{stealthy} stealthy, {camouflaged} camouflaged, {detectors} detectors, {ranged} ranged, \
@@ -1240,6 +1248,13 @@ impl LineSteps {
             clear: true,
             struck: true,
         }
+    }
+}
+
+impl CrushSteps {
+    /// The play's measures: each Rebel crushed.
+    pub(crate) const fn expected() -> Self {
+        Self { crushed: [true; 2] }
     }
 }
 

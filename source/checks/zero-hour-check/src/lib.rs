@@ -34,6 +34,7 @@ mod base_play;
 pub mod bench;
 mod combat_play;
 mod command_line;
+mod crush_play;
 mod decal_ground;
 mod defense_play;
 mod entry_play;

@@ -101,11 +101,11 @@ pub(crate) struct ImportedUnit {
     bounty: Option<BountyData>,
     income: Option<IncomeData>,
     navigation: Option<UnitNavigationData>,
-    /// The units it drives over, of a type that drives and crushes (crush-and-topple.md, The
+    /// The units it drives over, of a type that drives and crushes (09-zero-hour.md, The
     /// levels become tags).
     crush: Option<CrushData>,
     /// How long it lies once felled, of a type of a `ToppleUpdate`, of no life, whose fall's
-    /// death keeps it (crush-and-topple.md, `ToppleUpdate` topples a unit of no life).
+    /// death keeps it (09-zero-hour.md, `ToppleUpdate` topples a unit of no life).
     topple: Option<ToppleData>,
     /// Its mover, of a type whose locomotor drives as one (04-capabilities/navigation.md, Each
     /// appearance moves as its mover).
@@ -317,7 +317,7 @@ impl ImportedType {
         let armors = (!armors.is_empty()).then_some(armors);
         // A death keeps the object for the delay of the slow death a normal death of it most
         // likely takes (04-capabilities/combat.md, A death keeps its unit for its animation), or
-        // until its collapse is under the ground (crush-and-topple.md, A collapse keeps its
+        // until its collapse is under the ground (09-zero-hour.md, A collapse keeps its
         // building until it is under the ground).
         let collapses = object
             .collapse()
@@ -541,7 +541,7 @@ impl ImportedType {
 
     /// The tags of `object`'s kinds that the rules data declares, a wall's, and those of the
     /// crushers that crush it; a radar is its upgrade's (09-zero-hour.md, The radar falls by an
-    /// upgrade's conflict; crush-and-topple.md, The levels become tags).
+    /// upgrade's conflict; 09-zero-hour.md, The levels become tags).
     fn tags(object: &IniObject, names: &RulesNames) -> Option<TypeTagsData> {
         let kinds = object.kinds();
         let of_kinds = names
@@ -634,8 +634,8 @@ impl ImportedType {
     }
 
     /// Its idle scan, which a type of a weapon gives, its requirement that its unit not hide kept
-    /// only for a type `added` gives a stealth (04-capabilities/control.md, A hiding unit scans as its type
-    /// allows).
+    /// only for a type `added` gives a stealth (04-capabilities/control.md, A hiding unit scans as
+    /// its type allows).
     pub(crate) fn acquire(&self, added: &TypeAdditions) -> Option<AcquirePatch> {
         let acquire = self.unit()?.acquire.as_ref()?;
         let hides = added.stealth.is_some();

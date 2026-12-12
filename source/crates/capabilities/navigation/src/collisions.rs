@@ -53,7 +53,7 @@ impl Collisions {
     /// keeps: a body that may not be pushed, or that no contact names, stays where it stood. A
     /// walker the contacts leave in a static body stands at the nearest place it may, as
     /// `stand_clear` says. Two walkers of which one crushes the other, as `CrushSide::passes`
-    /// says, pass through each other (crush-and-topple.md, A type may crush).
+    /// says, pass through each other (04-capabilities/navigation.md, A type may crush).
     pub(super) fn collide(
         mut units: Query<
             '_,

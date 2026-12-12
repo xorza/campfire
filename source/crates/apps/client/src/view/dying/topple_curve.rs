@@ -2,7 +2,7 @@
 /// at `velocity` radians a second, its speed growing by `acceleration` each second, to `limit`,
 /// where it bounces back at `bounce` of its speed and falls again by the same acceleration, until
 /// the speed it bounces at is below `rest`, as Zero Hour's `ToppleUpdate` fells a tree
-/// (crush-and-topple.md, A fall's curve is closed between its bounces).
+/// (02-engine-core.md, A fall's curve is closed between its bounces).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ToppleCurve {
     pub(crate) velocity: f32,

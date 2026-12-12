@@ -1,5 +1,6 @@
 //! A crusher that drives through and over the units its crush selects
-//! (crush-and-topple.md, A type may crush; crush-and-topple.md, A crush is the crusher's action).
+//! (04-capabilities/navigation.md, A type may crush; 04-capabilities/navigation.md, A crush is the
+//! crusher's action).
 
 use std::num::NonZeroU64;
 use std::sync::Arc;

@@ -164,18 +164,18 @@ impl Collider {
     /// walker and a static body once more, so a static body, which never moves, has the last word
     /// and no later push leaves a walker in it; a walker a static body parted holds against a
     /// walker that would share the overlap for the rest of the tick, so a pair beside a wall parts
-    /// at once, not by halves; the count of contacts that still overlap deeper than `SLACK` of their reach, as a
-    /// chain of walkers shrinks its overlaps with each pass and never ends them. A walker that
-    /// went into the other this tick, within 45° of the way it faces, and not the other into it,
-    /// takes the whole overlap, so no walker slides another across its way
+    /// at once, not by halves; the count of contacts that still overlap deeper than `SLACK` of
+    /// their reach, as a chain of walkers shrinks its overlaps with each pass and never ends them.
+    /// A walker that went into the other this tick, within 45° of the way it faces, and not the
+    /// other into it, takes the whole overlap, so no walker slides another across its way
     /// (04-capabilities/navigation.md, A unit outside the cone neither blocks nor pushes); else a
     /// unit that walks into one that stands takes it, so no unit shoves another aside; two that
     /// both walk, or both stand, share it, each by the other's weight over the two's, the higher id
     /// taking the odd bits; one that may not be pushed leaves the whole overlap to the other; a
     /// unit that drives moves only along its facing, and the other takes the rest. Two on one spot
-    /// part along x, the higher id towards +x. A contact `crushing` marks, by its place, is one
-    /// of a crusher and a unit it drives through, which no pass parts (crush-and-topple.md, A type
-    /// may crush).
+    /// part along x, the higher id towards +x. A contact `crushing` marks, by its place, is one of
+    /// a crusher and a unit it drives through, which no pass parts (04-capabilities/navigation.md,
+    /// A type may crush).
     pub(crate) fn resolve(
         colliders: &mut [Self],
         contacts: &[Contact],

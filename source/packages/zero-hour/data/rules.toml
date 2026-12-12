@@ -152,7 +152,7 @@ detects = true
 blocks = ["move", "attack", "cast", "use", "produce"]
 
 # A unit a crusher of each level crushes, of a `CrushableLevel` below it or of a `SquishCollide`
-# (crush-and-topple.md, The levels become tags).
+# (09-zero-hour.md, The levels become tags).
 [tags.crushable_1]
 
 [tags.crushable_2]
