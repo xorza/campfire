@@ -204,6 +204,10 @@ impl OpenObject {
                 self.object.crush.squishes = true;
                 return None;
             }
+            ModuleClass::Topple => {
+                self.object.topples = true;
+                return None;
+            }
             ModuleClass::Upgrade(class) => {
                 self.object
                     .upgrades

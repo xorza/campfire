@@ -9,8 +9,8 @@ use crate::zero_hour::format::ini::object_ini::module_class::DeathClass;
 /// deaths a death may take, its `ProbabilityModifier`; the effect list an `FXListDie` plays, its
 /// `DeathFX`, empty for none, and none for a slow death; a slow death's phases, and its sink,
 /// `SinkDelay` in milliseconds and `SinkRate` in world units a second; an aircraft's fall; and,
-/// each as its last line says, whether its `DeathTypes` hold `NORMAL`, its `VeterancyLevels`
-/// hold `REGULAR`, and its `RequiredStatus` names a status.
+/// each as its last line says, whether its `DeathTypes` hold `NORMAL` and `TOPPLED`, its
+/// `VeterancyLevels` hold `REGULAR`, and its `RequiredStatus` names a status.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniDeath {
     pub(crate) delay_ms: f32,
@@ -21,6 +21,7 @@ pub(crate) struct IniDeath {
     pub(crate) sink_rate: f32,
     pub(crate) fall: Option<IniFall>,
     normal: bool,
+    toppled: bool,
     regular: bool,
     requires: bool,
 }
@@ -91,6 +92,7 @@ impl IniDeath {
             sink_rate: 0.0,
             fall,
             normal: true,
+            toppled: true,
             regular: true,
             requires: false,
         }
@@ -100,6 +102,12 @@ impl IniDeath {
     /// status, as `DieMuxData::isDieApplicable` tests it.
     pub(crate) const fn applies(&self) -> bool {
         self.normal && self.regular && !self.requires
+    }
+
+    /// Whether it applies to a death by toppling of an object of the first veterancy that holds
+    /// no status, as `ToppleUpdate` kills its object by `DEATH_TOPPLED`.
+    pub(crate) const fn applies_toppled(&self) -> bool {
+        self.toppled && self.regular && !self.requires
     }
 
     /// Takes the module's line of `word`, as `SlowDeathBehaviorModuleData` and `DieMuxData`
@@ -131,7 +139,10 @@ impl IniDeath {
                     _ => phase.weapons += 1,
                 }
             }
-            "deathtypes" => self.normal = Self::holds(at, &Self::DEATH_TYPES, "normal")?,
+            "deathtypes" => {
+                self.normal = Self::holds(at, &Self::DEATH_TYPES, "normal")?;
+                self.toppled = Self::holds(at, &Self::DEATH_TYPES, "toppled")?;
+            }
             "veterancylevels" => {
                 self.regular = Self::holds(at, &Self::VETERANCY_LEVELS, "regular")?;
             }

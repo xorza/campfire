@@ -213,6 +213,7 @@ impl ObjectFiles {
                 powers: IniPowers::default(),
                 regenerates: false,
                 crush: IniCrush::default(),
+                topples: false,
             },
             Some(base) => IniObject {
                 id,

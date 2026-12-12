@@ -316,6 +316,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `second_life` | combat | since 1.0 |
 | `navigation` | navigation | since 1.0 |
 | `crush` | navigation | since 1.0 |
+| `topple` | navigation | since 1.0 |
 | `flight` | navigation | since 1.0 |
 | `locomotor` | navigation | since 1.0 |
 | `vision` | vision | since 1.0 |

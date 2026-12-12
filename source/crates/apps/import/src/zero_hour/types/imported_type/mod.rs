@@ -9,7 +9,7 @@ use campfire_declarations::SectionWriter;
 use campfire_geometry::BodyBox;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_mode::{BountyData, IncomeData, IncomePays, Pays};
-use campfire_navigation::{CrushData, FlightData, Gait, UnitNavigationData, WingsData};
+use campfire_navigation::{CrushData, FlightData, Gait, ToppleData, UnitNavigationData, WingsData};
 use campfire_orders::{AcquirePatch, RetaliatePatch};
 use campfire_projectiles::ProjectileData;
 use campfire_stats::{StatValue, StatsData, TypePoolsData};
@@ -104,6 +104,9 @@ pub(crate) struct ImportedUnit {
     /// The units it drives over, of a type that drives and crushes (crush-and-topple.md, The
     /// levels become tags).
     crush: Option<CrushData>,
+    /// How long it lies once felled, of a type of a `ToppleUpdate`, of no life, whose fall's
+    /// death keeps it (crush-and-topple.md, `ToppleUpdate` topples a unit of no life).
+    topple: Option<ToppleData>,
     /// Its mover, of a type whose locomotor drives as one (04-capabilities/navigation.md, Each
     /// appearance moves as its mover).
     mover: Option<ImportedMover>,
@@ -384,6 +387,16 @@ impl ImportedType {
             .map(|_| CrushImport::crush(object.crush(), names))
             .transpose()?
             .flatten();
+        let topple = object
+            .topple_death()
+            .filter(|_| life.is_none())
+            .map(|death| {
+                let ms = game_time::of_duration(death.delay_ms);
+                let ms = ms.map_err(|_| TypeError::DeathDelay)?;
+                let keep_ms = u32::try_from(ms).map_err(|_| TypeError::DeathDelay)?;
+                Ok::<_, TypeError>(ToppleData { keep_ms })
+            })
+            .transpose()?;
         Ok(Self::Unit(Box::new(ImportedUnit {
             life,
             pools: life.map(|_| TypePoolsData(vec![names.life.clone()])),
@@ -397,6 +410,7 @@ impl ImportedType {
             income,
             navigation,
             crush,
+            topple,
             mover,
             second_life,
             flight,
@@ -713,6 +727,9 @@ impl ImportedType {
         }
         if let Some(crush) = &unit.crush {
             writer.section(crush);
+        }
+        if let Some(topple) = &unit.topple {
+            writer.section(topple);
         }
         if let Some(mover) = &unit.mover {
             writer.section(&mover.data());

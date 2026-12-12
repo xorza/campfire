@@ -12,6 +12,7 @@ pub(crate) enum ModuleClass {
     OclSpecialPower,
     BaseRegenerate,
     SquishCollide,
+    Topple,
     Upgrade(UpgradeClass),
     Physics,
     Lifetime,
@@ -113,6 +114,7 @@ impl ModuleClass {
         ("autohealbehavior", Self::Upgrade(UpgradeClass::AutoHeal)),
         ("baseregenerateupdate", Self::BaseRegenerate),
         ("squishcollide", Self::SquishCollide),
+        ("toppleupdate", Self::Topple),
         ("armorupgrade", Self::Upgrade(UpgradeClass::Armor)),
         ("weaponsetupgrade", Self::Upgrade(UpgradeClass::WeaponSet)),
         (

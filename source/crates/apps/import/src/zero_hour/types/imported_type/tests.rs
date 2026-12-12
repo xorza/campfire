@@ -200,6 +200,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             income: None,
             navigation: UnitNavigationData::new(gait, radius * radius),
             crush: None,
+            topple: None,
             mover: None,
             second_life: None,
             flight: None,
@@ -223,6 +224,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             income: None,
             navigation: None,
             crush: None,
+            topple: None,
             mover: None,
             second_life: None,
             flight: None,
@@ -586,6 +588,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             income: None,
             navigation: None,
             crush: None,
+            topple: None,
             mover: None,
             second_life: None,
             flight: None,
@@ -937,7 +940,7 @@ fn a_type_of_an_ai_module_that_drives_retaliates_by_its_vision_range() {
 }
 
 #[test]
-fn an_objects_crush_levels_become_the_tags_of_its_crushers_and_a_driver_crushes_its_levels_tag() {
+fn an_objects_crush_levels_become_tags_a_driver_crushes_its_levels_and_a_lifeless_one_topples() {
     // A crusher of 2 that drives crushes the enemies of `crushable_2`, and, crushable at 2, holds
     // the tags of the levels above, 3 and 4; a soldier crushable at 0 holds those of 1 to 4, a palm
     // crushable at 1 those of 2 to 4, and a squish every level's; a statue of no level holds none
@@ -973,6 +976,38 @@ Object Train
   Locomotor = SET_NORMAL TankTreads
   CrusherLevel = 5
 End
+Object Tree
+  CrushableLevel = 1
+  Behavior = ToppleUpdate ModuleTag_08
+    StumpName = TreeSpruceStump
+  End
+  Behavior = SlowDeathBehavior ModuleTag_09
+    DeathTypes = NONE +TOPPLED
+    DestructionDelay = 20000
+  End
+  Behavior = SlowDeathBehavior ModuleTag_10
+    DestructionDelay = 3000
+  End
+End
+Object Lamp
+  Body = ActiveBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  Behavior = ToppleUpdate ModuleTag_03
+  End
+  Behavior = SlowDeathBehavior ModuleTag_04
+    DeathTypes = NONE +TOPPLED
+    DestructionDelay = 20000
+  End
+End
+Object Post
+  Behavior = ToppleUpdate ModuleTag_03
+  End
+  Behavior = SlowDeathBehavior ModuleTag_04
+    DeathTypes = ALL -TOPPLED
+    DestructionDelay = 20000
+  End
+End
 "]));
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
@@ -1002,4 +1037,11 @@ End
     assert_eq!(tags("Wall"), levels(&[]));
     assert_eq!(of("Standing").unwrap().into_unit().crush, None);
     assert_eq!(of("Train"), Err(TypeError::CrushLevel));
+    // A tree of no life lies by its slow death of `TOPPLED`, 20,000 ms, not its normal death's
+    // 3,000; a lamp of life, and a post of no slow death of `TOPPLED`, topple not.
+    let topple = |name: &str| of(name).unwrap().into_unit().topple;
+    assert_eq!(topple("Tree"), Some(ToppleData { keep_ms: 20_000 }));
+    assert_eq!(topple("Lamp"), None);
+    assert_eq!(topple("Post"), None);
+    assert_eq!(topple("Ranger"), None);
 }

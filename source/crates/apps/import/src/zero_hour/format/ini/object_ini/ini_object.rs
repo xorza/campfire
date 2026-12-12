@@ -114,6 +114,8 @@ pub(crate) struct IniObject {
     /// Whether it has a `BaseRegenerateUpdate`.
     pub(super) regenerates: bool,
     pub(super) crush: IniCrush,
+    /// Whether it has a `ToppleUpdate`.
+    pub(super) topples: bool,
 }
 
 /// An object's `RadarPriority` (`RadarPriorityNames`): none set, `INVALID`; one the radar draws
@@ -224,6 +226,16 @@ impl IniObject {
             .iter()
             .filter(|death| death.effect.is_none() && death.fall.is_none() && death.applies());
         applies.rev().max_by_key(|death| death.weight)
+    }
+
+    /// The slow death its fall's death by toppling most likely takes, as `slow_death` chooses
+    /// one of a normal death; none of no `ToppleUpdate`, or of no slow death of `TOPPLED`.
+    pub(crate) fn topple_death(&self) -> Option<&IniDeath> {
+        let applies = self.deaths.iter().filter(|death| {
+            death.effect.is_none() && death.fall.is_none() && death.applies_toppled()
+        });
+        let death = applies.rev().max_by_key(|death| death.weight);
+        death.filter(|_| self.topples)
     }
 
     /// The fall a normal death of it takes, its first aircraft's slow death that applies; none

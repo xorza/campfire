@@ -260,6 +260,7 @@ impl Units {
         v.kind::<BodyUnit>();
         v.state::<BodyUnit, Dead>();
         v.state::<BodyUnit, ForcedMove>();
+        v.state::<BodyUnit, Lifespan>();
         v.kind::<DeliveryEntity>();
     }
 

@@ -124,6 +124,7 @@ book navigation ById<UnitType, Walker>
 book navigation WalkerBook
 book navigation ById<UnitType, UnitNavigationData>
 book navigation ById<UnitType, CrushSpec>
+book navigation ById<UnitType, ToppleData>
 book navigation ById<UnitType, FlightData>
 book navigation ById<UnitType, MovementModel>
 book navigation CrowdBook
