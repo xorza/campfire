@@ -3,17 +3,18 @@ use campfire_actions::{ActionKeys, ActionRange, ChannelData, RangeField, Targeti
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseActionData;
-use campfire_values::{FilterData, Number, Ranked, TagFilterData, TextId};
+use campfire_values::{Number, Ranked, TagFilterData, TextId};
 use serde::Serialize;
 
 /// A special ability's cast (09-zero-hour.md, A special ability is a cast): of its
-/// unit at a unit of `targets`, `range` meters off, that resolves after `windup_ms`, its unpack
-/// and its preparation, and is ready again `reload_ms` after, its power's `ReloadTime` of its
-/// unit's own timer; what it does as it resolves, and again at each tick of its persistence,
-/// whether its unit is spent as it resolves, and its action's kind.
+/// unit at what `targeting` picks, a unit of its filters `range` meters off, or none, that
+/// resolves after `windup_ms`, its unpack and its preparation, and is ready again `reload_ms`
+/// after, its power's `ReloadTime` of its unit's own timer; what it does as it resolves, and
+/// again at each tick of its persistence, whether its unit is spent as it resolves, and its
+/// action's kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AbilityCast {
-    pub(crate) targets: Vec<FilterData>,
+    pub(crate) targeting: Targeting,
     pub(crate) range: ActionRange,
     pub(crate) windup_ms: u64,
     pub(crate) reload_ms: u32,
@@ -89,6 +90,17 @@ pub(crate) enum AbilityEffect {
     /// Its unit's attack target, which its unit attacks holding the modifier `modifier`, its
     /// slot's lock (09-zero-hour.md, A laser lock is an assist of the unit's own).
     Attack { modifier: DeclaredName },
+    /// A unit of `unit_type` stuck to it, of its unit's side, tethered to its unit unless the
+    /// charges outlive their maker, and dying after `life_ms`, a draw between its least and most,
+    /// when it has one (demolitions-and-mines.md, A charge is a unit stuck to its target).
+    Plant {
+        unit_type: DeclaredName,
+        life_ms: Option<[u64; 2]>,
+        tethered: bool,
+    },
+    /// The death of each unit of `unit_type` tethered to its unit (demolitions-and-mines.md, A
+    /// remote charge waits for its maker).
+    Detonate { unit_type: DeclaredName },
 }
 
 /// A case of a `First`: its effect at a unit whose tags pass `when`.
@@ -156,6 +168,30 @@ enum Effect<'a> {
         reason = "serde writes a variant of braces as a table, as the effect's data reads it"
     )]
     Remove {},
+    Spawn {
+        unit_type: &'a DeclaredName,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        duration_ms_max: Option<u64>,
+        #[serde(skip_serializing_if = "is_false")]
+        dies: bool,
+        stick: bool,
+        #[serde(skip_serializing_if = "is_false")]
+        tethered: bool,
+    },
+    KillTethered {
+        unit_type: &'a DeclaredName,
+    },
+}
+
+/// Whether `on` is false, as a flag of no default is left out.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's `skip_serializing_if` passes the field by reference"
+)]
+const fn is_false(on: &bool) -> bool {
+    !*on
 }
 
 /// A case of a `first`, as its table writes it.
@@ -213,6 +249,25 @@ impl AbilityEffect {
                 return vec![at(captured), at(Effect::Purge { tag })];
             }
             Self::Attack { modifier } => Effect::Attack { modifier },
+            Self::Plant {
+                unit_type,
+                life_ms,
+                tethered,
+            } => Effect::Spawn {
+                unit_type,
+                duration_ms: life_ms.map(|[least, _]| least),
+                duration_ms_max: life_ms.and_then(|[least, most]| (most > least).then_some(most)),
+                dies: life_ms.is_some(),
+                stick: true,
+                tethered: *tethered,
+            },
+            Self::Detonate { unit_type } => {
+                let kill = Effect::KillTethered { unit_type };
+                return vec![Listed {
+                    effect: kill,
+                    to: Some(To::Source),
+                }];
+            }
         };
         vec![at(effect)]
     }
@@ -243,7 +298,7 @@ impl AbilityCast {
             cooldown_ms: ms(u64::from(self.reload_ms)),
             channel,
             when,
-            ..ActionKeys::new(Targeting::Unit(self.targets.clone()))
+            ..ActionKeys::new(self.targeting.clone())
         }
     }
 

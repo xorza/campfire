@@ -42,6 +42,9 @@ pub enum EffectRule {
     /// A spawn's most life with no least, from which its draw starts.
     #[error("a spawn's `duration_ms_max` with no `duration_ms`")]
     SpawnMaxAlone,
+    /// A spawn's death at its life's end with no life to end.
+    #[error("a spawn's `dies` with no `duration_ms`")]
+    SpawnDiesAlone,
     /// A purge of a tag only the engine gives.
     #[error("purges {0}, a tag only the engine gives")]
     EngineTag(DeclaredName),

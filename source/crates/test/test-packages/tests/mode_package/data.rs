@@ -714,6 +714,55 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // A spawn dies at its life's end, which it needs, stands stuck on a unit alone, and a kill of
+    // the tethered names a type of its package (demolitions-and-mines.md, A timed charge is a
+    // spawn's life; demolitions-and-mines.md, A charge is a unit stuck to its target;
+    // demolitions-and-mines.md, A remote charge waits for its maker).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", dies = true } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnDiesAlone,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        CINDER,
+        Edit::Set(
+            "actions.attack.on_hit",
+            r#"[{ land = { area = "eruption", on_end = [{ spawn = { unit_type = "melee_creep", stick = true } }] } }]"#,
+        ),
+        "hero-cinder",
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnEnd,
+                    rule: EffectRule::NoUnit,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ kill_tethered = { unit_type = "caster_creep_bolt" } }]"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, name, .. } if name == "caster_creep_bolt"),
+    ),
     Flaw::of(
         MODE_DATA,
         Edit::Set(

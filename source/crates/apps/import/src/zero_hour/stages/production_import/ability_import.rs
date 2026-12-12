@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::mem;
 
-use campfire_actions::ActionRange;
+use campfire_actions::{ActionRange, Targeting};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseData;
 use campfire_math::Distance;
@@ -131,6 +131,11 @@ impl AbilityImport {
                 let attack = AbilityEffect::Attack { modifier };
                 ("laser_lock", vec![names.laser_locked.clone()], attack)
             }
+            SpecialPowerKind::RemoteCharges
+            | SpecialPowerKind::TimedCharges
+            | SpecialPowerKind::TankHunterTnt => {
+                return self.charge(cx, needed, producer, named, at, power.kind, power.reload_ms);
+            }
             SpecialPowerKind::Other => return Err(PowerDropCause::Ability),
         };
         let mut cast = Self::cast(module, power.reload_ms, effect, targets)?;
@@ -150,6 +155,113 @@ impl AbilityImport {
         }
         self.hacks |= matches!(cast.effect, AbilityEffect::Hack { .. });
         Ok(self.made(rules, id, when, named, cast))
+    }
+
+    /// The charge button `named` of `producer`, whose power of `kind`, ready again after
+    /// `reload_ms`, the module `at` runs, as a cast of the producer, made once for each producer:
+    /// at a target, the module's `SpecialObject` placed on a building or a vehicle of the button's
+    /// relations, a Tank Hunter's on no aircraft, within the module's range after its unpack, stuck
+    /// to it, tethered to the producer unless the objects outlive their owner, and dying at the end
+    /// of its object's `LifetimeUpdate` when it has one, as `StickyBombUpdate` holds its object and
+    /// `canDoSpecialPowerAtObject` tests its target; of none, a remote charge's detonation of each
+    /// it placed, at once under `SkipPackingWithNoTarget` (demolitions-and-mines.md, A charge is a
+    /// unit stuck to its target; demolitions-and-mines.md, A timed charge is a spawn's life;
+    /// demolitions-and-mines.md, A remote charge waits for its maker). What it makes, with the
+    /// object's unit type, or why it drops the button.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the power's two fields beside the conversion's own, which `ability` passes alike"
+    )]
+    fn charge<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+        at: AbilityAt<'_>,
+        kind: SpecialPowerKind,
+        reload_ms: u32,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let names = &rules.names;
+        let module = at.module;
+        let object = module.special_object.as_deref();
+        let object = object.and_then(|name| rules.objects.named(name));
+        let object = object.ok_or(PowerDropCause::Charge)?;
+        let typed = cx.names.unit_type(object, rules);
+        let typed = typed.map_err(|_| PowerDropCause::Charge)?;
+        let unit_type = typed.name.declared().clone();
+        let unit = NamedObject {
+            name: typed.name.clone(),
+            object: typed.object,
+        };
+        let ms = |ms| game_time::of_ms(ms).map_err(|_| PowerDropCause::AbilityNumber);
+        let relations = named.button.options.relations();
+        let (id, cast) = if relations.is_empty() {
+            if kind != SpecialPowerKind::RemoteCharges {
+                return Err(PowerDropCause::Charge);
+            }
+            let unpack_ms = if module.skip_pack_untargeted {
+                0
+            } else {
+                ms(module.unpack_ms)?
+            };
+            let cast = AbilityCast {
+                targeting: Targeting::None,
+                range: ActionRange::Global,
+                windup_ms: unpack_ms + ms(module.prep_ms)?,
+                reload_ms,
+                persists: None,
+                effect: AbilityEffect::Detonate { unit_type },
+                spending: Spending::Kept,
+                kind: AbilityKind::Cast,
+            };
+            ("detonate", cast)
+        } else {
+            let life_ms = object.lifetime_ms().map(|[least, most]| {
+                let ms = |ms| game_time::of_duration(ms).map_err(|_| PowerDropCause::AbilityNumber);
+                Ok::<_, PowerDropCause>([ms(least)?, ms(most)?])
+            });
+            let plant = AbilityEffect::Plant {
+                unit_type,
+                life_ms: life_ms.transpose()?,
+                tethered: !module.objects_outlive_owner,
+            };
+            let tag = |name: &DeclaredName, negated| FilterTag {
+                name: name.clone(),
+                negated,
+            };
+            let vehicle = match kind {
+                SpecialPowerKind::TankHunterTnt => {
+                    vec![tag(&names.vehicle, false), tag(&names.aircraft, true)]
+                }
+                _ => vec![tag(&names.vehicle, false)],
+            };
+            let kinds = [vec![tag(&names.structure, false)], vehicle];
+            let targets = relations.iter().flat_map(|&relations| {
+                kinds.iter().map(move |tags| FilterData {
+                    relations,
+                    tags: tags.clone(),
+                })
+            });
+            let cast = Self::cast(module, reload_ms, plant, targets.collect())?;
+            let id = match kind {
+                SpecialPowerKind::RemoteCharges => "remote_charge",
+                SpecialPowerKind::TimedCharges => "timed_charge",
+                _ => "tnt",
+            };
+            (id, cast)
+        };
+        let id = producer.name.id(id).map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        if module.pack_ms > 0 {
+            let lost = Dropped::of(&producer.object.name, PowerDropCause::AbilityPack);
+            cx.stores.losses.drop(lost);
+        }
+        let mut made = self.made(rules, id, when, named, cast);
+        made.unit = Some(unit);
+        Ok(made)
     }
 
     /// The power `id` of the button `named` makes of `cast`, cast while its producer's tags pass
@@ -206,7 +318,7 @@ impl AbilityImport {
             None
         };
         Ok(AbilityCast {
-            targets,
+            targeting: Targeting::Unit(targets),
             range,
             windup_ms: ms(module.unpack_ms)? + ms(module.prep_ms)?,
             reload_ms,
@@ -274,7 +386,7 @@ impl AbilityImport {
             .iter()
             .any(|case| matches!(case.effect, AbilityEffect::Hack { .. }));
         let cast = AbilityCast {
-            targets: targets.collect(),
+            targeting: Targeting::Unit(targets.collect()),
             range: ActionRange::meters(DOCK_RANGE),
             windup_ms: 0,
             reload_ms: 0,
@@ -418,7 +530,7 @@ impl AbilityImport {
             tags: tags.iter().cloned().chain([not(name)]).collect(),
         });
         Ok(AbilityCast {
-            targets: either.into(),
+            targeting: Targeting::Unit(either.into()),
             range: ActionRange::meters(DOCK_RANGE),
             windup_ms: 0,
             reload_ms: 0,
@@ -489,7 +601,7 @@ impl AbilityImport {
             tags: tags.clone(),
         });
         Ok(AbilityCast {
-            targets: targets.into(),
+            targeting: Targeting::Unit(targets.into()),
             range: ActionRange::meters(DOCK_RANGE),
             windup_ms: 0,
             reload_ms: 0,
@@ -572,10 +684,10 @@ impl AbilityImport {
         };
         let passed = [&names.drone, &names.air_target, &names.unmanned].map(not);
         Ok(AbilityCast {
-            targets: vec![FilterData {
+            targeting: Targeting::Unit(vec![FilterData {
                 relations: RelationSet::Hostiles,
                 tags: [vehicle].into_iter().chain(passed).collect(),
-            }],
+            }]),
             range: ActionRange::meters(range),
             windup_ms: number(weapon.pre_attack_ms)?,
             reload_ms: reload_ms.map_err(|_| PowerDropCause::AbilityNumber)?,
@@ -622,7 +734,7 @@ impl AbilityImport {
             additions.type_mut(vehicle).used = Some(used.clone());
         }
         let cast = AbilityCast {
-            targets: vec![unmanned.filter().clone()],
+            targeting: Targeting::Unit(vec![unmanned.filter().clone()]),
             range: ActionRange::meters(DOCK_RANGE),
             windup_ms: 0,
             reload_ms: 0,

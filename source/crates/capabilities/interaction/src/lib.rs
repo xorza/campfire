@@ -9,7 +9,9 @@ use campfire_common::EnumAll;
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_sim::{Breach, Capability, EntityIndex, SimEdgeSystems, SimSystems, StableId};
 use campfire_stats::StatsSystems;
-use campfire_units::{BodyUnit, LeaveCallbacks, SpawnCallbacks, UnitEntity, UnitGrid};
+use campfire_units::{
+    BodyUnit, LeaveCallbacks, SpawnCallbacks, UnitEntity, UnitGrid, UnitsSystems,
+};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
 use crate::containers::Containers;
@@ -120,10 +122,14 @@ impl ModuleSystems for InteractionSystems {
         match self {
             Self::Aim => SetPlace::gap(SimEdgeSystems::After(SimSystems::Think)),
             Self::Land => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
-            Self::Carry => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide)),
+            // Before the stuck units follow, so one stuck to a carried unit stands where it rides.
+            Self::Carry => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide))
+                .before(UnitsSystems::Follow),
+            // After the stuck units follow, so the grid holds a charge where its host stands.
             Self::Pickup => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide))
                 .after(Self::Carry)
-                .after(Self::Arm),
+                .after(Self::Arm)
+                .after(UnitsSystems::Follow),
             Self::Arm => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide)).after(
                 StatsSystems::Refresh(SimEdgeSystems::After(SimSystems::Collide)),
             ),

@@ -315,7 +315,7 @@ impl ImportedType {
             stats.push((Stat::Engine(EngineStat::Acceleration), acceleration));
         }
         let fight = object.fight();
-        let body = fight.living_body();
+        let body = object.living_body();
         let life = body.map(|body| num(body.max)).transpose()?;
         if let Some(life) = life {
             stats.push((names.life_stat.clone(), StatValue::flat(life)));
@@ -591,9 +591,9 @@ impl ImportedType {
     }
 
     /// The tags of `object`'s kinds that the rules data declares, a wall's, a garrison's a
-    /// garrison kill clears, a poison's victim's, a vehicle's a car bomb takes, and those of the
-    /// crushers that crush it; a radar is its upgrade's (09-zero-hour.md, The radar falls by an upgrade's conflict;
-    /// 09-zero-hour.md, The levels become tags).
+    /// garrison kill clears, a poison's victim's, a vehicle's a car bomb takes, a charge's, and
+    /// those of the crushers that crush it; a radar is its upgrade's (09-zero-hour.md, The radar
+    /// falls by an upgrade's conflict; 09-zero-hour.md, The levels become tags).
     fn tags(object: &IniObject, names: &RulesNames) -> Option<TypeTagsData> {
         let kinds = object.kinds();
         let of_kinds = names
@@ -607,6 +607,7 @@ impl ImportedType {
             (object.clearable(), &names.clearable),
             (object.poisoned().is_some(), &names.poisonable),
             (object.car_bombable(), &names.car_bombable),
+            (object.sticky(), &names.charge),
         ];
         let tags: Vec<DeclaredName> = [victory]
             .into_iter()

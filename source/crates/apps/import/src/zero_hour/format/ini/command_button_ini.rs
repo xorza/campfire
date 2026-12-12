@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use campfire_values::RelationSet;
+
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniText};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
@@ -80,10 +82,30 @@ pub(crate) enum ButtonCommand {
 }
 
 /// The options of a button's `Options` the import reads, as `INI::parseBitString32` sets them:
-/// whether it needs its `Upgrade`, `NEED_UPGRADE`; another passes over.
+/// whether it needs its `Upgrade`, `NEED_UPGRADE`, and whether it targets an enemy object,
+/// `NEED_TARGET_ENEMY_OBJECT`, a neutral one, `NEED_TARGET_NEUTRAL_OBJECT`, and an allied one,
+/// `NEED_TARGET_ALLY_OBJECT`; another passes over.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ButtonOptions {
     pub(crate) need_upgrade: bool,
+    pub(crate) enemies: bool,
+    pub(crate) neutrals: bool,
+    pub(crate) allies: bool,
+}
+
+impl ButtonOptions {
+    /// The relations of the objects it targets, in the engine's order; none for a button that
+    /// targets no object.
+    pub(crate) fn relations(self) -> Vec<RelationSet> {
+        [
+            (self.allies, RelationSet::Allies),
+            (self.enemies, RelationSet::Hostiles),
+            (self.neutrals, RelationSet::Neutrals),
+        ]
+        .into_iter()
+        .filter_map(|(on, relations)| on.then_some(relations))
+        .collect()
+    }
 }
 
 impl FlagSet for ButtonOptions {
@@ -92,9 +114,14 @@ impl FlagSet for ButtonOptions {
     }
 
     fn set(&mut self, name: &str, on: bool) -> bool {
-        if name.eq_ignore_ascii_case("need_upgrade") {
-            self.need_upgrade = on;
-        }
+        let option = match name.to_ascii_lowercase().as_str() {
+            "need_upgrade" => &mut self.need_upgrade,
+            "need_target_enemy_object" => &mut self.enemies,
+            "need_target_neutral_object" => &mut self.neutrals,
+            "need_target_ally_object" => &mut self.allies,
+            _ => return true,
+        };
+        *option = on;
         true
     }
 }

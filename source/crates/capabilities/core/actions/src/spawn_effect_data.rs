@@ -12,7 +12,7 @@ use campfire_values::{Allegiance, Named, Number, Team, TypeScope, UnitType};
 use serde::Deserialize;
 
 use crate::action_target::ActionTarget;
-use crate::actions_effect::ActionsEffect;
+use crate::actions_effect::{ActionsEffect, SpawnEnd};
 use crate::amount::Amount;
 use crate::listed_effect::EffectResolveCx;
 use crate::listed_effect::EffectRuleCx;
@@ -22,12 +22,16 @@ use crate::listed_effect::listed_spec::EffectTo;
 use crate::listed_effect::listed_spec::{ListedAt, ListedSpec};
 use crate::listed_effect::{ListedEffect, ListedEffects};
 
-/// `spawn = { unit_type, team, duration_ms, duration_ms_max }`: a unit of the type `unit_type` of
-/// the action's package, of no box body, where the effect applies, or at the point the list
-/// reached, on the mode's team `team` with no player when that is given, and despawning
-/// `duration_ms` after it spawns when that is given, or a draw from it to `duration_ms_max`
-/// (04-capabilities/actions.md, A spawn may name its team; 04-capabilities/actions.md, A spawn's
-/// life may be drawn).
+/// `spawn = { unit_type, team, duration_ms, duration_ms_max, dies, stick, tethered }`: a unit of
+/// the type `unit_type` of the action's package, of no box body, where the effect applies, or at
+/// the point the list reached, on the mode's team `team` with no player when that is given, and
+/// despawning `duration_ms` after it spawns when that is given, or a draw from it to
+/// `duration_ms_max`, or dying then under `dies` (04-capabilities/actions.md, A spawn may name its
+/// team; 04-capabilities/actions.md, A spawn's life may be drawn; demolitions-and-mines.md, A timed
+/// charge is a spawn's life). Under `stick` it stands on the unit the effect applies to and leaves
+/// as that unit dies (demolitions-and-mines.md, A charge is a unit stuck to its target); under
+/// `tethered` it leaves as the acting unit dies, and its `kill_tethered` kills it
+/// (demolitions-and-mines.md, A remote charge waits for its maker).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
@@ -35,6 +39,12 @@ pub struct SpawnEffectData {
     pub team: Option<DeclaredName>,
     pub duration_ms: Option<Number>,
     pub duration_ms_max: Option<Number>,
+    #[serde(default)]
+    pub dies: bool,
+    #[serde(default)]
+    pub stick: bool,
+    #[serde(default)]
+    pub tethered: bool,
 }
 
 /// A listed spawn, its type and team resolved.
@@ -43,18 +53,31 @@ struct SpawnEffectSpec {
     unit_type: UnitType,
     team: Option<Team>,
     life: Option<SpawnLife>,
+    stick: bool,
+    tethered: bool,
 }
 
-/// A spawn's life: its least, and the most a draw reaches.
+/// A spawn's life: its least, the most a draw reaches, and whether its end is a death.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SpawnLife {
     least: Amount,
     most: Option<Amount>,
+    dies: bool,
 }
 
 impl SpawnLife {
-    /// The life of a spawn in `frame` at `rate`: its least, or a draw of whole ticks from it to
-    /// its most, of the acting unit's sequence; a most below the least draws the least.
+    /// The end of a spawn's life in `frame` at `rate`: after its ticks, a death or a leave.
+    fn end(self, frame: &mut Frame, rate: MatchRate) -> SpawnEnd {
+        let ticks = self.ticks(frame, rate);
+        if self.dies {
+            SpawnEnd::Dies(ticks)
+        } else {
+            SpawnEnd::Leaves(ticks)
+        }
+    }
+
+    /// Its ticks in `frame` at `rate`: its least, or a draw of whole ticks from it to its most,
+    /// of the acting unit's sequence; a most below the least draws the least.
     fn ticks(self, frame: &mut Frame, rate: MatchRate) -> Ticks {
         let least = self.least.duration(frame, rate);
         let Some(most) = self.most else {
@@ -115,8 +138,9 @@ impl ListedEffect for SpawnEffectData {
         Vec::new()
     }
 
+    // A stuck spawn stands on a unit.
     fn takes_point(&self) -> bool {
-        true
+        !self.stick
     }
 
     fn rule(&self, cx: &dyn EffectRuleCx) -> Result<(), BookError> {
@@ -130,6 +154,9 @@ impl ListedEffect for SpawnEffectData {
         }
         if self.duration_ms.is_none() && self.duration_ms_max.is_some() {
             return Err(cx.fail(EffectRule::SpawnMaxAlone));
+        }
+        if self.duration_ms.is_none() && self.dies {
+            return Err(cx.fail(EffectRule::SpawnDiesAlone));
         }
         Ok(())
     }
@@ -149,9 +176,12 @@ impl ListedEffect for SpawnEffectData {
                 Some(least) => Some(SpawnLife {
                     least: cx.amount(least)?,
                     most: cx.amount_if(self.duration_ms_max.as_ref())?,
+                    dies: self.dies,
                 }),
                 None => None,
             },
+            stick: self.stick,
+            tethered: self.tethered,
         }))
     }
 }
@@ -159,9 +189,16 @@ impl ListedEffect for SpawnEffectData {
 impl ListedSpec for SpawnEffectSpec {
     /// Queues the unit where the acting unit stands, for a spawn to the source, or at the point
     /// or the unit the list reached, on its team with no player, or of the caster's allegiance as
-    /// its action began, which a delivery's list keeps once its caster is gone. A spawn to the
-    /// source of a caster gone spawns nothing, as it has no place, as the area of a land does.
+    /// its action began, which a delivery's list keeps once its caster is gone, stuck to the unit
+    /// it applies to and tethered to the acting unit when it is so. A spawn to the source of a
+    /// caster gone spawns nothing, as it has no place, as the area of a land does, and nor does a
+    /// tethered spawn of a caster gone, which would leave at once.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
+        let tethered = match (self.tethered, frame.acting()) {
+            (false, _) => None,
+            (true, Some(maker)) => Some(maker),
+            (true, None) => return Ok(()),
+        };
         let allegiance = frame
             .allegiance()
             .expect("an action's list runs for its caster's allegiance");
@@ -192,8 +229,14 @@ impl ListedSpec for SpawnEffectSpec {
             angle: Num::ZERO,
             variation: None,
         };
-        let life = self.life.map(|life| life.ticks(frame, view.rate()));
-        frame.queue(ActionsEffect::Spawn { at: spawn, life });
+        let stuck = self.stick.then(|| at.unit(frame));
+        let life = self.life.map(|life| life.end(frame, view.rate()));
+        frame.queue(ActionsEffect::Spawn {
+            at: spawn,
+            life,
+            stuck,
+            tethered,
+        });
         Ok(())
     }
 }

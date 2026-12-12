@@ -226,6 +226,7 @@ impl ObjectFiles {
                 experience: IniExperience::default(),
                 powers: IniPowers::default(),
                 regenerates: false,
+                sticky: false,
                 crush: IniCrush::default(),
                 topple: None,
                 collapse: None,

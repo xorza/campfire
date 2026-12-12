@@ -2,7 +2,7 @@ use campfire_client_files::ModelScale;
 
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
-use crate::zero_hour::format::ini::object_ini::fight_data::FightData;
+use crate::zero_hour::format::ini::object_ini::fight_data::{FightData, IniBody};
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
@@ -127,6 +127,8 @@ pub(crate) struct IniObject {
     pub(super) powers: IniPowers,
     /// Whether it has a `BaseRegenerateUpdate`.
     pub(super) regenerates: bool,
+    /// Whether a `StickyBombUpdate` holds it to its target: a charge.
+    pub(super) sticky: bool,
     pub(super) crush: IniCrush,
     pub(super) topple: Option<IniTopple>,
     pub(super) collapse: Option<IniCollapse>,
@@ -261,6 +263,19 @@ impl IniObject {
         &self.fight
     }
 
+    /// Whether a `StickyBombUpdate` holds it to its target: a charge.
+    pub(crate) const fn sticky(&self) -> bool {
+        self.sticky
+    }
+
+    /// Its body of life, its fight's, or of a charge its highlander body, as no damage takes a
+    /// charge below 1 and its time or its detonation alone kills it (demolitions-and-mines.md, A
+    /// charge is a unit stuck to its target).
+    pub(crate) fn living_body(&self) -> Option<&IniBody> {
+        let charge = || self.fight.highlander_body().filter(|_| self.sticky);
+        self.fight.living_body().or_else(charge)
+    }
+
     /// The voices it answers with.
     pub(crate) const fn voices(&self) -> &IniVoices {
         &self.voices
@@ -307,7 +322,7 @@ impl IniObject {
     /// unit of no life).
     pub(crate) fn felled(&self) -> Option<IniFelled<'_>> {
         let topple = self.topple.as_ref()?;
-        if self.fight.living_body().is_some() {
+        if self.living_body().is_some() {
             return None;
         }
         let applies = self.deaths.iter().filter(|death| {

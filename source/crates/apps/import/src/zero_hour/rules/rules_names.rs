@@ -121,6 +121,10 @@ pub(crate) struct RulesNames {
     /// bomb is a cast).
     pub(crate) car_bombable: DeclaredName,
     pub(crate) car_bomb: DeclaredName,
+    /// The tag of a charge, of a `StickyBombUpdate`, which no attack or order targets, as a
+    /// weapon of the original reaches a `PROJECTILE` only when it is anti-projectile
+    /// (demolitions-and-mines.md, A charge is a unit stuck to its target).
+    pub(crate) charge: DeclaredName,
     /// The tags of a boat, of `KindOf = BOAT`, a drone, of `DRONE`, and a transport, of
     /// `TRANSPORT`, which a hijack passes over (09-zero-hour.md, A hijack captures
     /// and spends its unit).
@@ -426,6 +430,7 @@ impl Default for RulesNames {
             unmanned: name("unmanned"),
             car_bombable: name("car_bombable"),
             car_bomb: name("car_bomb"),
+            charge: name("charge"),
             boat: name("boat"),
             drone: name("drone"),
             transport: name("transport"),

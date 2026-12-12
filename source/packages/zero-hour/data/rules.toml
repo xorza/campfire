@@ -189,6 +189,11 @@ life = "life"
 # A vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb.
 [tags.car_bombable]
 
+# A charge, of a `StickyBombUpdate`, which no weapon targets, as the original's
+# reach a `PROJECTILE` only when they are anti-projectile.
+[tags.charge]
+blocks = ["target"]
+
 # A garrison a missile's garrison kill clears, of a `GarrisonContain` not
 # `ImmuneToClearBuildingAttacks`.
 [tags.clearable]

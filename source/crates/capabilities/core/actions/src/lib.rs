@@ -61,6 +61,7 @@ mod fan;
 mod first_effect_data;
 mod holds;
 mod in_progress;
+mod kill_tethered_effect_data;
 mod kind_section;
 mod kind_takes;
 mod launch_id;
@@ -146,6 +147,7 @@ pub use crate::error::{ActionError, ActionField, ActionProblem, SlotError, SlotK
 pub use crate::fan::Fan;
 pub use crate::first_effect_data::{FirstCaseData, FirstEffectData};
 pub use crate::in_progress::{InProgress, OrderPhase};
+pub use crate::kill_tethered_effect_data::KillTetheredEffectData;
 pub use crate::kind_section::{KindSection, KindSections};
 pub use crate::kind_takes::{KindTakes, Takes};
 pub use crate::launch_id::LaunchId;
@@ -267,7 +269,8 @@ impl ModuleSystems for ActionsSystems {
             Self::Cast => stage(SimSystems::Hit).after(Self::Fire),
             Self::Launch => stage(SimSystems::Hit).after(Self::Cast),
             Self::Land => stage(SimSystems::Hit).after(Self::Launch),
-            Self::Resolve => stage(SimSystems::Resolve),
+            // After the timed deaths, which a kill of the tethered this tick asks for.
+            Self::Resolve => stage(SimSystems::Resolve).after(UnitsSystems::Expire),
         }
     }
 }
@@ -306,6 +309,7 @@ impl Module for Actions {
         d.names::<SlotKind>(SlotKindBook::name_table);
         d.listed::<SpawnEffectData>();
         d.listed::<RemoveEffectData>();
+        d.listed::<KillTetheredEffectData>();
         d.listed::<FirstEffectData>();
         d.column::<ActionsColumn, RowReads>(ActionsColumn::fill_row);
         d.api(ActionsApi::register);

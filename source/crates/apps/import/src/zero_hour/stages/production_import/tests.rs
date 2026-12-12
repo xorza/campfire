@@ -1116,7 +1116,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     // ticks each 333 ms, 10 frames, and winds down 5133, 154 frames, each holding the target
     // `hacked` 2000 ms. A lotus's steal of 1000 of an unpack of 6730 ms, 202 frames, so 6733,
     // and a preparation of 6000, its pack of 5800 lost; a capture of an unpack below 0 and a tank
-    // hunter's charge, an effect the import does not convert, drop their buttons. A defender's
+    // hunter's charge of no object to place drop their buttons. A defender's
     // laser lock within 200 m, of a preparation of 1000 ms, attacks an enemy vehicle under the
     // lock of its `SECONDARY` slot, its persistence of 500 ms dropped as the target holds; a
     // defender of no `SECONDARY` weapon drops its button. Each loss goes in the order the walk
@@ -1191,7 +1191,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
             "capture_ranger",
             held,
             AbilityCast {
-                targets: rules_names.captured.to_vec(),
+                targeting: Targeting::Unit(rules_names.captured.to_vec()),
                 range: ActionRange::meters(Num::int(5)),
                 windup_ms: 23_000,
                 reload_ms: 15_000,
@@ -1209,7 +1209,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
             "hack_building_hacker",
             None,
             AbilityCast {
-                targets: rules_names.hacked_structures.to_vec(),
+                targeting: Targeting::Unit(rules_names.hacked_structures.to_vec()),
                 range: ActionRange::meters(Num::int(150)),
                 windup_ms: 10_300,
                 reload_ms: 500,
@@ -1230,7 +1230,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
             "steal_cash_lotus",
             None,
             AbilityCast {
-                targets: vec![rules_names.robbed.clone()],
+                targeting: Targeting::Unit(vec![rules_names.robbed.clone()]),
                 range: ActionRange::meters(Num::int(150)),
                 windup_ms: 12_733,
                 reload_ms: 2000,
@@ -1248,7 +1248,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
             "laser_lock_defender",
             None,
             AbilityCast {
-                targets: vec![FilterData::parse("enemies:vehicle").unwrap()],
+                targeting: Targeting::Unit(vec![FilterData::parse("enemies:vehicle").unwrap()]),
                 range: ActionRange::meters(Num::int(200)),
                 windup_ms: 1000,
                 reload_ms: 0,
@@ -1317,9 +1317,183 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
         [
             ("Lotus", PowerDropCause::AbilityPack),
             ("Command_Seize", PowerDropCause::AbilityNumber),
-            ("Command_Charge", PowerDropCause::Ability),
+            ("Command_Charge", PowerDropCause::Charge),
             ("Ranger", PowerDropCause::AbilityPack),
             ("Command_Lock", PowerDropCause::LaserLock),
+        ]
+    );
+}
+
+#[test]
+fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_detonates() {
+    // A colonel's remote charge, of a target, plants its object, tethered to him as his charges do
+    // not outlive him, after an unpack of 5500 ms, within touch, 0 m, on an enemy or a neutral
+    // building or vehicle; its button of no target detonates them at once, as it skips its unpack
+    // with no target. His timed charge plants one of a 20000 ms life that dies at its end, not
+    // tethered, as they outlive him. A hunter's TNT, ready again after 7500 ms, plants one of 10000
+    // ms within 5 m, on no aircraft; a detonation of a timed charge drops its button, and so does
+    // a charge of no object a file defines.
+    const OBJECTS: &str = "\
+        Object Colonel\n CommandSet = ColonelSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Remote\n\
+          StartAbilityRange = 0.0\n  UnpackTime = 5500\n  SkipPackingWithNoTarget = Yes\n\
+          SpecialObject = RemoteBomb\n  SpecialObjectsPersistWhenOwnerDies = No\n End\n\
+         Behavior = SpecialAbilityUpdate M2\n  SpecialPowerTemplate = Timed\n\
+          StartAbilityRange = 0.0\n  UnpackTime = 5500\n  SpecialObject = TimedBomb\n\
+          SpecialObjectsPersistWhenOwnerDies = Yes\n End\n\
+         Behavior = SpecialAbilityUpdate M3\n  SpecialPowerTemplate = Lost\n\
+          SpecialObject = Nothing\n End\nEnd\n\
+        Object Hunter\n CommandSet = HunterSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Tnt\n\
+          StartAbilityRange = 5.0\n  SpecialObject = Sticky\n\
+          SpecialObjectsPersistWhenOwnerDies = Yes\n End\nEnd\n\
+        Object RemoteBomb\n Body = HighlanderBody B\n  MaxHealth = 1.0\n End\n\
+         Behavior = StickyBombUpdate S\n End\nEnd\n\
+        Object TimedBomb\n Body = HighlanderBody B\n  MaxHealth = 1.0\n End\n\
+         Behavior = LifetimeUpdate L\n  MinLifetime = 20000\n  MaxLifetime = 20000\n End\n\
+         Behavior = StickyBombUpdate S\n End\nEnd\n\
+        Object Sticky\n Body = HighlanderBody B\n  MaxHealth = 1.0\n End\n\
+         Behavior = LifetimeUpdate L\n  MinLifetime = 10000\n  MaxLifetime = 10000\n End\n\
+         Behavior = StickyBombUpdate S\n End\nEnd\n";
+    const SETS: &str = "\
+        CommandSet ColonelSet\n 1 = Command_Remote\n 2 = Command_Detonate\n\
+         3 = Command_Timed\n 4 = Command_TimedBlow\n 5 = Command_Lost\nEnd\n\
+        CommandSet HunterSet\n 1 = Command_Tnt\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Remote\n Command = SPECIAL_POWER\n SpecialPower = Remote\n\
+         Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n\
+        CommandButton Command_Detonate\n Command = SPECIAL_POWER\n SpecialPower = Remote\nEnd\n\
+        CommandButton Command_Timed\n Command = SPECIAL_POWER\n SpecialPower = Timed\n\
+         Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n\
+        CommandButton Command_TimedBlow\n Command = SPECIAL_POWER\n SpecialPower = Timed\nEnd\n\
+        CommandButton Command_Lost\n Command = SPECIAL_POWER\n SpecialPower = Lost\n\
+         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n\
+        CommandButton Command_Tnt\n Command = SPECIAL_POWER\n SpecialPower = Tnt\n\
+         Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Remote\n Enum = SPECIAL_REMOTE_CHARGES\nEnd\n\
+        SpecialPower Timed\n Enum = SPECIAL_TIMED_CHARGES\nEnd\n\
+        SpecialPower Lost\n Enum = SPECIAL_TIMED_CHARGES\nEnd\n\
+        SpecialPower Tnt\n Enum = SPECIAL_TANKHUNTER_TNT_ATTACK\n ReloadTime = 7500\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Colonel", "Hunter"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let targets = |tags: &str| {
+        let filters = ["hostiles", "neutrals"]
+            .into_iter()
+            .flat_map(|relations| {
+                [
+                    format!("{relations}:structure"),
+                    format!("{relations}:vehicle{tags}"),
+                ]
+            })
+            .map(|filter| FilterData::parse(&filter).unwrap());
+        Targeting::Unit(filters.collect())
+    };
+    let plant = |unit_type: &str, life_ms: Option<[u64; 2]>, tethered| AbilityEffect::Plant {
+        unit_type: declared(unit_type),
+        life_ms,
+        tethered,
+    };
+    let cast = |targeting, range, windup_ms, reload_ms, effect| AbilityCast {
+        targeting,
+        range,
+        windup_ms,
+        reload_ms,
+        persists: None,
+        effect,
+        spending: Spending::Kept,
+        kind: AbilityKind::Cast,
+    };
+    let touch = ActionRange::meters(Num::ZERO);
+    let made = [
+        (
+            "remote_charge_colonel",
+            cast(targets(""), touch, 5500, 0, plant("remotebomb", None, true)),
+        ),
+        (
+            "detonate_colonel",
+            cast(
+                Targeting::None,
+                ActionRange::Global,
+                0,
+                0,
+                AbilityEffect::Detonate {
+                    unit_type: declared("remotebomb"),
+                },
+            ),
+        ),
+        (
+            "timed_charge_colonel",
+            cast(
+                targets(""),
+                touch,
+                5500,
+                0,
+                plant("timedbomb", Some([20_000; 2]), false),
+            ),
+        ),
+        (
+            "tnt_hunter",
+            cast(
+                targets(":!aircraft"),
+                ActionRange::meters(Num::int(5)),
+                0,
+                7500,
+                plant("sticky", Some([10_000; 2]), false),
+            ),
+        ),
+    ];
+    for (id, cast) in made {
+        let id = declared(id);
+        let expected = ImportedAction {
+            keys: cast.keys(None, Some(&action_message(&id))),
+            made: MadeSection::Ability(cast),
+        };
+        assert_eq!(produced.import.actions[&id], expected, "{id}");
+    }
+    assert_eq!(
+        produced
+            .stores
+            .additions
+            .commands(&TypeName::named("colonel")),
+        [
+            "remote_charge_colonel",
+            "detonate_colonel",
+            "timed_charge_colonel"
+        ]
+        .map(declared)
+    );
+    let table = |id: &str| Toml::write(&produced.import.actions[&declared(id)].table());
+    let remote = table("remote_charge_colonel");
+    let line = "[on_resolve.spawn]\nstick = true\ntethered = true\nunit_type = \"remotebomb\"";
+    assert!(remote.contains(line), "{line} of {remote}");
+    let detonate = table("detonate_colonel");
+    for line in [
+        "targeting = \"none\"",
+        "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.kill_tethered]\nunit_type = \"remotebomb\"",
+    ] {
+        assert!(detonate.contains(line), "{line} of {detonate}");
+    }
+    let timed = table("timed_charge_colonel");
+    let line = "[on_resolve.spawn]\ndies = true\nduration_ms = 20000\nstick = true\nunit_type = \"timedbomb\"";
+    assert!(timed.contains(line), "{line} of {timed}");
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_TimedBlow", PowerDropCause::Charge),
+            ("Command_Lost", PowerDropCause::Charge),
         ]
     );
 }
@@ -1415,7 +1589,7 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
             }
         });
         AbilityCast {
-            targets: targets.collect(),
+            targeting: Targeting::Unit(targets.collect()),
             range: ActionRange::meters(Num::int(10)),
             windup_ms: 0,
             reload_ms: 0,
@@ -1455,30 +1629,37 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
     ]);
     let spy = sabotage(vec![case("all:internet_center", hack(15_000))]);
     let hijacker = AbilityCast {
-        targets: ["transport", "holding"]
-            .map(|last| {
-                let vehicle = "hostiles:vehicle:!immune_to_capture:!aircraft:!boat:!drone";
-                filter(&format!("{vehicle}:!{last}"))
-            })
-            .into(),
+        targeting: Targeting::Unit(
+            ["transport", "holding"]
+                .map(|last| {
+                    let vehicle = "hostiles:vehicle:!immune_to_capture:!aircraft:!boat:!drone";
+                    filter(&format!("{vehicle}:!{last}"))
+                })
+                .into(),
+        ),
         effect: AbilityEffect::Capture {
             team: None,
             modifier: None,
         },
         ..sabotage(Vec::new())
     };
+    let Targeting::Unit(sabotaged) = &saboteur.targeting else {
+        panic!("{:?}", saboteur.targeting);
+    };
     assert_eq!(
         filter("hostiles:structure:power_plant:!constructing"),
-        saboteur.targets[0]
+        sabotaged[0]
     );
     let terrorist = AbilityCast {
-        targets: ["allies", "neutrals"]
-            .map(|relations| {
-                filter(&format!(
-                    "{relations}:vehicle:car_bombable:!set_car_bomb:!aircraft:!boat"
-                ))
-            })
-            .into(),
+        targeting: Targeting::Unit(
+            ["allies", "neutrals"]
+                .map(|relations| {
+                    filter(&format!(
+                        "{relations}:vehicle:car_bombable:!set_car_bomb:!aircraft:!boat"
+                    ))
+                })
+                .into(),
+        ),
         effect: AbilityEffect::Capture {
             team: None,
             modifier: Some(declared("car_bomb")),
@@ -1595,7 +1776,9 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
     let produced = Produced::of(&rules, names, Additions::default());
     let filter = |text: &str| FilterData::parse(text).unwrap();
     let snipe = AbilityCast {
-        targets: vec![filter("hostiles:vehicle:!drone:!air_target:!unmanned")],
+        targeting: Targeting::Unit(vec![filter(
+            "hostiles:vehicle:!drone:!air_target:!unmanned",
+        )]),
         range: ActionRange::meters(Num::int(225)),
         windup_ms: 100,
         reload_ms: 30_000,
@@ -1627,7 +1810,7 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
         "{table}"
     );
     let crew = AbilityCast {
-        targets: vec![filter("all:unmanned")],
+        targeting: Targeting::Unit(vec![filter("all:unmanned")]),
         range: ActionRange::meters(Num::int(10)),
         windup_ms: 0,
         reload_ms: 0,

@@ -224,8 +224,12 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
-        // The end of the timed lives, which a client hears of as its units go.
+        // The end of the timed lives and deaths, the stuck units' walk with their hosts and the
+        // leave of the tied, which a client hears of as its units move, die and go.
         "campfire_units::unit_ticks::UnitTicks::end_lifespans",
+        "campfire_units::unit_ticks::UnitTicks::expire",
+        "campfire_units::unit_ticks::UnitTicks::follow_hosts",
+        "campfire_units::unit_ticks::UnitTicks::leave_ties",
         "campfire_vision::seeing::Seeing::refill",
         "campfire_vision::seeing::Seeing::see",
         "campfire_vision::seeing::Seeing::share",

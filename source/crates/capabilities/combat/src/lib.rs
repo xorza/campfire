@@ -268,7 +268,11 @@ impl ModuleSystems for CombatSystems {
             Self::Hits => SetPlace::at(ActionsSystems::Hit),
             Self::Pay => SetPlace::at(ActionsSystems::Pay),
             Self::Strike => SetPlace::at(ActionsSystems::Strike),
-            Self::Damage => SetPlace::stage(SimSystems::Resolve).before(ActionsSystems::Resolve),
+            // The timed deaths die after the damage, which clears the tick's deaths, and before
+            // the deaths are found.
+            Self::Damage => SetPlace::stage(SimSystems::Resolve)
+                .before(ActionsSystems::Resolve)
+                .before(UnitsSystems::Expire),
             Self::StreakAtResolve => SetPlace::at(ActionsSystems::Resolve),
             Self::GainsAtResolve => {
                 SetPlace::at(ActionsSystems::Resolve).after(Self::StreakAtResolve)
@@ -277,6 +281,7 @@ impl ModuleSystems for CombatSystems {
                 SetPlace::at(ActionsSystems::Resolve).after(Self::GainsAtResolve)
             }
             Self::Die => (SetPlace::stage(SimSystems::Resolve).after(StatsSystems::GrantAtResolve))
+                .after(UnitsSystems::Expire)
                 .before(StatsSystems::ClearDead),
             Self::SecondLives => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
                 .before(StatsSystems::ClearDead),

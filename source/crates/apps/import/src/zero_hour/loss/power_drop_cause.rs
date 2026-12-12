@@ -47,6 +47,9 @@ pub enum PowerDropCause {
     /// Its `CONVERT_TO_CARBOMB` producer holds no `ConvertToCarBombCrateCollide`, or one of a
     /// kind the import does not read or of no tag.
     CarBomb,
+    /// Its charge's `SpecialAbilityUpdate` names no `SpecialObject` a file defines, or one of no
+    /// unit type, or its button targets no object for a power that only places its charges.
+    Charge,
     /// Its `FIRE_WEAPON` producer's weapon of its slot is not one weapon in every set that fills
     /// the slot, one a source chooses, or one that does not kill a vehicle's pilot in a clip of one
     /// shot from no least range: the weapon an order fires once, which only a pilot's shot

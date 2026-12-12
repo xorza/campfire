@@ -191,6 +191,7 @@ observer UnitTracker<GridUnits>::lost_body
 observer UnitTracker<GridUnits>::disabled
 observer UnitTracker<GridUnits>::enabled
 observer Lifespan::revived
+observer TimedDeath::revived
 observer OrderSteps::forget_gone
 observer Level::raise
 observer Aiming::revived

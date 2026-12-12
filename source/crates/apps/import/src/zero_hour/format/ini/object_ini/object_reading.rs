@@ -236,6 +236,10 @@ impl OpenObject {
                 self.object.regenerates = true;
                 return None;
             }
+            ModuleClass::StickyBomb => {
+                self.object.sticky = true;
+                return None;
+            }
             ModuleClass::SquishCollide => {
                 self.object.crush.squishes = true;
                 return None;

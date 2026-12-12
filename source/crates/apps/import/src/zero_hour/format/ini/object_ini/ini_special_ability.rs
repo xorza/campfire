@@ -6,8 +6,11 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 /// `StartAbilityRange`, of no bound by default (`SPECIAL_ABILITY_HUGE_DISTANCE`); and the
 /// milliseconds it unpacks, `UnpackTime`, prepares, `PreparationTime`, prepares again while it
 /// persists, `PersistentPrepTime`, and packs, `PackTime`, each 0 by default
-/// (`SpecialAbilityUpdate::update`); and the milliseconds its effect lasts, `EffectDuration`, 0
-/// by default, and its amount, `EffectValue`, 1 by default (`triggerAbilityEffect`).
+/// (`SpecialAbilityUpdate::update`), and whether a use of no target skips the unpack,
+/// `SkipPackingWithNoTarget`, no by default; the milliseconds its effect lasts, `EffectDuration`,
+/// 0 by default, and its amount, `EffectValue`, 1 by default (`triggerAbilityEffect`); and the
+/// object it places, `SpecialObject`, and whether those it placed outlive its unit,
+/// `SpecialObjectsPersistWhenOwnerDies`, no by default (`createSpecialObject`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniSpecialAbility {
     pub(crate) power: Option<String>,
@@ -18,6 +21,9 @@ pub(crate) struct IniSpecialAbility {
     pub(crate) pack_ms: i32,
     pub(crate) effect_ms: i32,
     pub(crate) effect_value: i32,
+    pub(crate) skip_pack_untargeted: bool,
+    pub(crate) special_object: Option<String>,
+    pub(crate) objects_outlive_owner: bool,
 }
 
 impl IniSpecialAbility {
@@ -35,6 +41,9 @@ impl IniSpecialAbility {
             "packtime" => self.pack_ms = at.int()?,
             "effectduration" => self.effect_ms = at.int()?,
             "effectvalue" => self.effect_value = at.int()?,
+            "skippackingwithnotarget" => self.skip_pack_untargeted = at.yes()?,
+            "specialobject" => self.special_object = at.named()?.map(str::to_owned),
+            "specialobjectspersistwhenownerdies" => self.objects_outlive_owner = at.yes()?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -52,6 +61,9 @@ impl Default for IniSpecialAbility {
             pack_ms: 0,
             effect_ms: 0,
             effect_value: 1,
+            skip_pack_untargeted: false,
+            special_object: None,
+            objects_outlive_owner: false,
         }
     }
 }

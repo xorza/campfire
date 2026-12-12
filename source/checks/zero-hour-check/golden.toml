@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "38d5e4f8733bdd00a0cecb3ba6cb517b28fbfcd005cfdd85542e02d36cfa108d"
-rules = "77144269467b66b02dd2de2ef6f6d2ec05865ceb6699fbbd22f63c81aa716d5e"
+game = "adbbc3f100e7ed783eb1b99be8722dac871600cc79ddb88cd60a79b7cafc6eda"
+rules = "964dff9c8218727d40ecf4cd91a2e7de751565cfc1d0de5327a268ca060f0e24"
 
 [map]
 heights = [270, 340]
@@ -15,7 +15,7 @@ object_looks = 22
 markers = 28
 walls = 286
 grid = [68, 85]
-seers = 577
+seers = 580
 trainable = 236
 untrainable = 0
 perks = 73
@@ -41,7 +41,7 @@ dropped = [0, 0, 0, 0, 0]
 
 [looks]
 varied = 905
-empty = 170
+empty = 173
 states = 17264
 untested = 190
 night = 15
@@ -61,8 +61,8 @@ trains = 245
 builds = 160
 sells = 173
 dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0]
-casts = 126
-powers_dropped = [19, 25, 7, 0, 0, 0, 0, 0, 14, 0, 27, 0, 1, 0, 0, 11, 0]
+casts = 155
+powers_dropped = [19, 25, 7, 0, 0, 0, 0, 0, 4, 0, 27, 0, 1, 0, 0, 0, 11, 0]
 
 [upgraded]
 researches = 70
@@ -85,11 +85,11 @@ dropped = [0, 0, 4, 1, 9, 0, 12, 6, 0, 0, 1, 0, 0, 0, 0, 0, 4]
 
 [crates]
 pickups = 9
-dying = 222
+dying = 225
 dropped = [0, 0, 0, 0, 0, 0, 0, 2, 5, 1, 0, 0, 0, 0]
 
 [stealth]
-stealthy = 97
+stealthy = 99
 camouflaged = 18
 detectors = 66
 ranged = 40
@@ -114,30 +114,30 @@ fires = 160
 hits = 0
 trails = 18
 ends = 72
-deaths = 911
+deaths = 914
 bones = 1916
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 9, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 593
-keys = 593
+icons = 622
+keys = 622
 panels = 544
-places = 2788
+places = 2817
 commands = 8
-dropped = [1, 4, 2, 0, 0, 4, 64, 2, 5, 0]
+dropped = [1, 4, 2, 0, 0, 4, 61, 2, 5, 0]
 
 [sounds]
-sounds = 472
+sounds = 473
 lists = 278
-fires = 173
+fires = 175
 voiced = 489
-files = 1619
+files = 1620
 tracks = 33
 playlists = 13
-dropped = [3, 8, 0, 3, 35, 0, 7, 11, 175, 0]
+dropped = [3, 8, 0, 3, 35, 0, 7, 12, 176, 0]
 
 [fought]
-weapons = 237
+weapons = 239
 dropped = [0, 0, 0, 0, 2, 3, 0, 3, 0, 0, 2, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 30, 0, 2, 0, 0, 4, 8, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38

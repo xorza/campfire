@@ -40,6 +40,15 @@ pub(crate) enum SpecialPowerKind {
     /// `SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES`: its unit attacks the vehicle it targets
     /// with its `SECONDARY_WEAPON` alone.
     LaserLock,
+    /// `SPECIAL_REMOTE_CHARGES`: its unit places its special object on the building or the
+    /// vehicle it targets, or, of no target, detonates those it placed.
+    RemoteCharges,
+    /// `SPECIAL_TIMED_CHARGES`: its unit places its special object on the building or the vehicle
+    /// it targets.
+    TimedCharges,
+    /// `SPECIAL_TANKHUNTER_TNT_ATTACK`: its unit places its special object on the building or the
+    /// ground vehicle it targets.
+    TankHunterTnt,
     /// Any other.
     #[default]
     Other,
@@ -47,7 +56,7 @@ pub(crate) enum SpecialPowerKind {
 
 impl SpecialPowerKind {
     /// Each kind the import converts by its names.
-    const NAMED: [(&'static str, Self); 6] = [
+    const NAMED: [(&'static str, Self); 9] = [
         ("SPECIAL_INFANTRY_CAPTURE_BUILDING", Self::CaptureBuilding),
         ("SPECIAL_BLACKLOTUS_CAPTURE_BUILDING", Self::CaptureBuilding),
         ("SPECIAL_HACKER_DISABLE_BUILDING", Self::DisableBuilding),
@@ -60,6 +69,9 @@ impl SpecialPowerKind {
             "SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES",
             Self::LaserLock,
         ),
+        ("SPECIAL_REMOTE_CHARGES", Self::RemoteCharges),
+        ("SPECIAL_TIMED_CHARGES", Self::TimedCharges),
+        ("SPECIAL_TANKHUNTER_TNT_ATTACK", Self::TankHunterTnt),
     ];
 
     /// The weapon slot it locks while its unit attacks its target, as `triggerAbilityEffect`
@@ -71,6 +83,9 @@ impl SpecialPowerKind {
             | Self::DisableBuilding
             | Self::DisableVehicle
             | Self::StealCash
+            | Self::RemoteCharges
+            | Self::TimedCharges
+            | Self::TankHunterTnt
             | Self::Other => None,
         }
     }

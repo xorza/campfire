@@ -412,6 +412,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | --- | --- | --- |
 | `spawn` | core | since 1.0 |
 | `remove` | core | since 1.0 |
+| `kill_tethered` | core | since 1.0 |
 | `first` | core | since 1.0 |
 | `to` | core | since 1.0 |
 | `loot` | core | planned |
