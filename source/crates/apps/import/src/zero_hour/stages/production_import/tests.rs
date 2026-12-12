@@ -9,7 +9,7 @@ use campfire_production::{
     DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
 };
 use campfire_stats::{UpgradeData, UpgradesData};
-use campfire_values::{FilterData, FilterTag, Scalar, Stat, TagFilterData};
+use campfire_values::{FilterData, FilterTag, RelationSet, Scalar, Stat, TagFilterData};
 
 use super::*;
 use crate::zero_hour::error::NameSpace;
@@ -26,7 +26,9 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::combat_import::CombatImport;
-use crate::zero_hour::stages::production_import::ability_cast::{AbilityEffect, Persistence};
+use crate::zero_hour::stages::production_import::ability_cast::{
+    AbilityEffect, Persistence, SabotageCase,
+};
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
 use crate::zero_hour::stages::production_import::power_cast::{
@@ -1265,6 +1267,145 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
             ("Command_Seize", PowerDropCause::AbilityNumber),
             ("Command_Charge", PowerDropCause::Ability),
             ("Ranger", PowerDropCause::AbilityPack),
+        ]
+    );
+}
+
+#[test]
+fn a_sabotage_is_a_cast_at_each_building_its_modules_take_that_spends_its_unit() {
+    // A saboteur of six modules, in its order: a power plant's power cut 30000 ms, a superweapon's
+    // and a strategy center's powers and a command center's recharged, a supply center's 1000
+    // cash stolen, a barracks', a war factory's and an airfield's hack of 30000 ms but an
+    // aircraft carrier's, and a fake's damage of the most life of a fake, 1000.5 and 400, so
+    // 1001, unresistable: a case for each building, at a hostile structure of its tag not under
+    // construction, within a cell's 10 m, then the saboteur leaves. A spy's internet center's
+    // hack of 15000 ms leaves its hackers inside alone, a loss; a thug of no module drops its
+    // button.
+    const OBJECTS: &str = "\
+        Object Saboteur\n CommandSet = SabotageSet\n\
+         Behavior = SabotagePowerPlantCrateCollide M1\n  SabotagePowerDuration = 30000\n End\n\
+         Behavior = SabotageSuperweaponCrateCollide M2\n End\n\
+         Behavior = SabotageCommandCenterCrateCollide M3\n End\n\
+         Behavior = SabotageSupplyCenterCrateCollide M4\n  StealCashAmount = 1000\n End\n\
+         Behavior = SabotageMilitaryFactoryCrateCollide M5\n  SabotageDuration = 30000\n End\n\
+         Behavior = SabotageFakeBuildingCrateCollide M6\n End\nEnd\n\
+        Object Spy\n CommandSet = SabotageSet\n\
+         Behavior = SabotageInternetCenterCrateCollide M1\n  SabotageDuration = 15000\n End\nEnd\n\
+        Object Thug\n CommandSet = SabotageSet\nEnd\n\
+        Object FakeCenter\n KindOf = STRUCTURE FS_FAKE\n\
+         Body = ActiveBody M1\n  MaxHealth = 1000.5\n End\nEnd\n\
+        Object FakeBarracks\n KindOf = STRUCTURE FS_FAKE\n\
+         Body = ActiveBody M1\n  MaxHealth = 400\n End\nEnd\n";
+    const SETS: &str = "CommandSet SabotageSet\n 1 = Command_Sabotage\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Sabotage\n Command = SABOTAGE_BUILDING\n\
+         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Saboteur", "Spy", "Thug"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let filter = |text: &str| FilterData::parse(text).unwrap();
+    let when = |text: &str| filter(text).tags;
+    let case = |tags: &str, effect: AbilityEffect| SabotageCase {
+        when: TagFilterData::new(when(tags)),
+        effect,
+    };
+    let hack = |duration_ms| AbilityEffect::Hack {
+        modifier: declared("hacked"),
+        duration_ms,
+    };
+    let sabotage = |cases: Vec<SabotageCase>| {
+        let targets = cases.iter().map(|case| {
+            let mut tags = when("all:structure");
+            tags.extend(case.when.filter().tags.iter().cloned());
+            tags.extend(when("all:!constructing"));
+            FilterData {
+                relations: RelationSet::Hostiles,
+                tags,
+            }
+        });
+        AbilityCast {
+            targets: targets.collect(),
+            range: ActionRange::meters(Num::int(10)),
+            windup_ms: 0,
+            reload_ms: 0,
+            persists: None,
+            effect: AbilityEffect::Sabotage(cases),
+        }
+    };
+    let saboteur = sabotage(vec![
+        case(
+            "all:power_plant",
+            AbilityEffect::Outage {
+                duration_ms: 30_000,
+            },
+        ),
+        case("all:superweapon", AbilityEffect::Recharge),
+        case("all:strategy_center", AbilityEffect::Recharge),
+        case("all:command_center", AbilityEffect::Recharge),
+        case(
+            "all:supply_center",
+            AbilityEffect::Steal {
+                resource: declared("money"),
+                amount: 1000,
+            },
+        ),
+        case("all:barracks:!aircraft_carrier", hack(30_000)),
+        case("all:war_factory:!aircraft_carrier", hack(30_000)),
+        case("all:airfield:!aircraft_carrier", hack(30_000)),
+        case(
+            "all:fake_building",
+            AbilityEffect::Damage {
+                kind: declared("unresistable"),
+                amount: 1001,
+            },
+        ),
+    ]);
+    let spy = sabotage(vec![case("all:internet_center", hack(15_000))]);
+    assert_eq!(
+        filter("hostiles:structure:power_plant:!constructing"),
+        saboteur.targets[0]
+    );
+    for (unit, cast) in [("saboteur", saboteur), ("spy", spy)] {
+        let id = declared(&format!("sabotage_{unit}"));
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert_eq!(commands, std::slice::from_ref(&id), "{unit}");
+        let expected = ImportedAction {
+            keys: cast.keys(None, &action_message(&id)),
+            made: MadeSection::Ability(cast),
+        };
+        assert_eq!(produced.import.actions[&id], expected, "{unit}");
+    }
+    let table = Toml::write(&produced.import.actions[&declared("sabotage_saboteur")].table());
+    for line in [
+        "range = \"10\"",
+        "[[on_resolve.first]]\nwhen = \"all:power_plant\"\n\n[[on_resolve.first.then]]\n\n\
+         [on_resolve.first.then.outage]\nduration_ms = 30000",
+        "[on_resolve.first.then.recharge]",
+        "[on_resolve.first.then.damage]\namount = 1001\nkind = \"unresistable\"",
+        "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.remove]",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    assert!(!table.contains("windup_ms"), "{table}");
+    assert_eq!(
+        produced.stores.modifiers.of("hacked"),
+        &ImportedModifier::tagged(&declared("disabled"))
+    );
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Spy", PowerDropCause::SabotageLeftover),
+            ("Command_Sabotage", PowerDropCause::Sabotage),
         ]
     );
 }

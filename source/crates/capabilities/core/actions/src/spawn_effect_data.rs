@@ -193,7 +193,7 @@ impl ListedSpec for SpawnEffectSpec {
             variation: None,
         };
         let life = self.life.map(|life| life.ticks(frame, view.rate()));
-        frame.queue(ActionsEffect { at: spawn, life });
+        frame.queue(ActionsEffect::Spawn { at: spawn, life });
         Ok(())
     }
 }

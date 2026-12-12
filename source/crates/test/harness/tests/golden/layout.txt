@@ -1,4 +1,4 @@
-data_version 135
+data_version 136
 actions.player_cooldowns e392c93f37f118db
 actions.progress 0a664ca794e791bc
 actions.slot_times 64ae3f2de79539cf
@@ -81,6 +81,7 @@ production.held_places 4232d80591188070
 production.kept_spawns a547cf3f5ad273a6
 production.made_at d632a7e80fb6f481
 production.node 024f1723ff67fb73
+production.power_outage a1fa7a534a1706c1
 production.rally 3dfad42e3fcd1064
 production.repair_wait 0b54b3726da8f86f
 production.repairer 81df534e3585fabe

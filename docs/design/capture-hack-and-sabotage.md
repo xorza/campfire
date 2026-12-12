@@ -40,18 +40,19 @@ Its plan is `.notes/PLAN.md`'s R10. Its facts are [Zero Hour's capture, hack and
 
 ### Hack and steal
 
-- **A hack disables for its time.** A hack applies the import's one modifier `hacked`, of the tag `disabled`, for its `EffectDuration`, by the modifier effect's own duration, as `setDisabledUntil(DISABLED_HACKED)` does, and the rules package's `disabled` blocks the unit's moves, attacks, casts, uses and production. The Hacker's targets are the enemies' structures of `capturable` or of `tech_building` and no `immune_to_capture`, the Black Lotus's vehicle hack the enemies' vehicles of no `aircraft` that are not in the air, and her steal the enemies' `cash_generator`s of `capturable` that are not under construction, as `ActionManager`'s tests of each hack read their kinds. Refused: a modifier of each duration, as the effect's duration already says it. A sabotaged power plant's power and a hacked one's are the power batch's.
+- **A hack disables for its time.** A hack applies the import's one modifier `hacked`, of the tag `disabled`, for its `EffectDuration`, by the modifier effect's own duration, as `setDisabledUntil(DISABLED_HACKED)` does, and the rules package's `disabled` blocks the unit's moves, attacks, casts, uses and production. The Hacker's targets are the enemies' structures of `capturable` or of `tech_building` and no `immune_to_capture`, the Black Lotus's vehicle hack the enemies' vehicles of no `aircraft` that are not in the air, and her steal the enemies' `cash_generator`s of `capturable` that are not under construction, as `ActionManager`'s tests of each hack read their kinds. Refused: a modifier of each duration, as the effect's duration already says it.
 - **A steal moves money between players.**
   - `steal = { resource, amount }` takes the lesser of `amount` and what the player of the unit it applies to holds of `resource`, and gives it to the player its list acts for, as `triggerAbilityEffect` and `SabotageSupplyCenterCrateCollide` move cash.
   - Refused: a `resource` effect of a negative amount at the target and another at the caster, which cannot take only what the target holds.
 
 ### Sabotage, hijack and the pilot
 
-- **A sabotage is a cast that spends its unit.** The Saboteur's sabotage is a cast at an enemy building within touch. Its resolve:
-  - runs a `first` of cases by the building's tags, one for each `Sabotage*CrateCollide` of its object;
-  - then removes the saboteur, as `CrateCollide::onCollide` destroys its object once its behavior executes.
+- **A sabotage is a cast that spends its unit.** The Saboteur's sabotage is a cast at an enemy building within touch, a cell's 10 m as a rider reaches its container, of a kind one of its object's `Sabotage*CrateCollide` takes and neither under construction nor sold, each kind a tag of its `KindOf`. Its resolve:
+  - runs a `first` of cases by the building's tags, one for each `Sabotage*CrateCollide` of its object: an outage, a hack, a `recharge = {}` that starts again the cooldown of each cast the building holds, as `startPowerRecharge` restarts its powers, a steal, or damage of its whole life;
+  - then applies `remove = {}` to the saboteur, which leaves the match as the tick ends with no death, as a timed life ends and as `CrateCollide::onCollide` destroys its object once its behavior executes.
 
-  Refused: a collision of the saboteur's own, which the engine's touch holds only for a pickup that takes its toucher.
+  Refused: a collision of the saboteur's own, which the engine's touch holds only for a pickup that takes its toucher; a death of the saboteur, which would leave a body and fire its death's effects.
+- **A sabotage cuts its player's power.** `outage = { duration_ms }` makes the units of the player of the unit it applies to give no power until its end, the later of two, so a player that uses any is short, as `Energy::setPowerSabotagedTillFrame` does and as [OpenRA's `InfiltrateForPowerOutage`](https://github.com/OpenRA/OpenRA/blob/bleed/OpenRA.Mods.Cnc/Traits/Infiltration/InfiltrateForPowerOutage.cs) triggers its player's `PowerManager` outage. Refused: a modifier on each of the player's units, which a unit built during the outage would miss.
 - **A hijack captures and spends its unit.** The Hijacker's hijack is a cast at an enemy vehicle within touch. Its resolve captures the vehicle and removes the hijacker, as `ConvertToHijackedVehicleCrateCollide` does for a vehicle that ejects no pilot. Refused: the hijacker hidden inside a vehicle that ejects a pilot, which needs a rider of a unit of no container, a loss.
 - **A pilot's death leaves its vehicle to any infantry.**
   - Jarmen Kell's `KILL_PILOT` weapon is an attack of no damage whose `on_hit` captures its target for the neutral team and applies the modifier `unmanned`, of the tags `disabled` and `unmanned`, held until it is taken, as `ActiveBody::attemptDamage` makes a vehicle `DISABLED_UNMANNED` on the neutral player's team.
@@ -71,6 +72,8 @@ Its plan is `.notes/PLAN.md`'s R10. Its facts are [Zero Hour's capture, hack and
 - **A bike's rider.** A pilot sniper's shot at a bike makes it unmanned as any vehicle, where the original kills a standing bike's rider and a moving bike.
 - **A capture of a container that holds riders.** A capture refuses any container that holds riders, where the original refuses only a garrison and lets a transport's riders out as it changes side (`TransportContain::onCapture`).
 - **Booby traps and charges.** A capture triggers no booby trap, which R11 holds.
+- **A disabled plant's power.** A hacked power plant still gives its power, where the original's gives none while it is disabled.
+- **A sabotage's leftovers.** A sabotage of a supply drop zone does not restart its drop's timer, and one of an internet center disables the building and not the hackers inside.
 
 ## Checks
 

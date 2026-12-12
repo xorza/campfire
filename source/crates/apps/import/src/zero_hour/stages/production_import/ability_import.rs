@@ -4,10 +4,13 @@ use std::mem;
 use campfire_actions::ActionRange;
 use campfire_common::DeclaredName;
 use campfire_math::Distance;
-use campfire_values::FilterData;
+use campfire_values::{FilterData, FilterTag, RelationSet, TagFilterData};
 
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::object_ini::ini_sabotage::{IniSabotage, SabotageKind};
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::special_power_ini::SpecialPowerKind;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
@@ -15,15 +18,17 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ability_cast::{
-    AbilityCast, AbilityEffect, Persistence,
+    AbilityCast, AbilityEffect, Persistence, SabotageCase,
 };
 use crate::zero_hour::stages::production_import::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::stages::production_import::power_import::MadePower;
 use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
+use crate::zero_hour::stages::supply_import::DOCK_RANGE;
 use crate::zero_hour::types::import_names::NamedObject;
 
 /// The special abilities production converts to casts of their units, each action made once, and
@@ -114,20 +119,33 @@ impl AbilityImport {
             cx.stores.losses.drop(lost);
         }
         self.hacks |= matches!(cast.effect, AbilityEffect::Hack { .. });
+        Ok(self.made(rules, id, when, named, cast))
+    }
+
+    /// The power `id` of the button `named` makes of `cast`, cast while its producer's tags pass
+    /// `when`, of its text by `rules`: its action the first time it is made.
+    fn made<'r>(
+        &mut self,
+        rules: &'r ZeroHourRules,
+        id: DeclaredName,
+        when: Option<TagFilterData>,
+        named: NamedButton<'_>,
+        cast: AbilityCast,
+    ) -> MadePower<'r> {
         let message = action_message(&id);
         let text = ProductionImport::text(&rules.strings, named.button, named.name);
         let action = self.made.insert(id.clone()).then(|| ImportedAction {
             keys: cast.keys(when, &message),
             made: MadeSection::Ability(cast),
         });
-        Ok(MadePower {
+        MadePower {
             id,
             message,
             text,
             action,
             sciences: Vec::new(),
             unit: None,
-        })
+        }
     }
 
     /// The cast of `module`, its power ready again after `reload_ms`, that does `effect` at a unit
@@ -165,6 +183,161 @@ impl AbilityImport {
             persists,
             effect,
         })
+    }
+
+    /// Converts the sabotage button `named` of the set of `producer` to a cast of the producer at
+    /// an enemy building within touch, made once for each producer: the first case of its
+    /// `Sabotage*CrateCollide`s, in its order, whose kind of building the target is, then the
+    /// producer leaves (capture-hack-and-sabotage.md, A sabotage is a cast that spends its unit);
+    /// its action, unless it drops the button.
+    pub(super) fn sabotage<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+    ) -> Option<MadePower<'r>> {
+        let made = self.convert_sabotage(cx, needed, producer, named);
+        made.map_err(|cause| cx.stores.losses.drop(Dropped::of(named.name, cause)))
+            .ok()
+    }
+
+    /// What the sabotage button `named` of `producer` makes, or why it drops the button.
+    fn convert_sabotage<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let cases = Self::sabotage_cases(rules, producer.object.sabotages())?;
+        if cases.is_empty() {
+            return Err(PowerDropCause::Sabotage);
+        }
+        let leftover = producer.object.sabotages().iter().any(|sabotage| {
+            matches!(
+                sabotage.kind,
+                SabotageKind::SupplyDropzone | SabotageKind::InternetCenter
+            )
+        });
+        if leftover {
+            let lost = Dropped::of(&producer.object.name, PowerDropCause::SabotageLeftover);
+            cx.stores.losses.drop(lost);
+        }
+        let names = &rules.names;
+        let targets = cases.iter().map(|case| {
+            let mut tags = names.enemy_structures.tags.clone();
+            tags.extend(case.when.filter().tags.iter().cloned());
+            tags.push(FilterTag {
+                name: names.constructing.clone(),
+                negated: true,
+            });
+            FilterData {
+                relations: RelationSet::Hostiles,
+                tags,
+            }
+        });
+        self.hacks |= cases
+            .iter()
+            .any(|case| matches!(case.effect, AbilityEffect::Hack { .. }));
+        let cast = AbilityCast {
+            targets: targets.collect(),
+            range: ActionRange::meters(DOCK_RANGE),
+            windup_ms: 0,
+            reload_ms: 0,
+            persists: None,
+            effect: AbilityEffect::Sabotage(cases),
+        };
+        let id = producer.name.id("sabotage");
+        let id = id.map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        Ok(self.made(rules, id, when, named, cast))
+    }
+
+    /// The cases of `sabotages`, in their order, each of a kind of building and its effect there,
+    /// as `isValidToExecute` and `executeCrateBehavior` test and do; a fake building's damage is
+    /// the most life of a fake building of `rules`, unresistable, and none for no fake; a cause
+    /// for a time or cash the game does not hold.
+    fn sabotage_cases(
+        rules: &ZeroHourRules,
+        sabotages: &[IniSabotage],
+    ) -> Result<Vec<SabotageCase>, PowerDropCause> {
+        let names = &rules.names;
+        let ms = |ms| game_time::of_ms(ms).map_err(|_| PowerDropCause::Sabotage);
+        let tag = |name: &DeclaredName, negated| FilterTag {
+            name: name.clone(),
+            negated,
+        };
+        let mut cases = Vec::new();
+        for sabotage in sabotages {
+            let hack = || -> Result<AbilityEffect, PowerDropCause> {
+                Ok(AbilityEffect::Hack {
+                    modifier: names.hacked.clone(),
+                    duration_ms: ms(sabotage.duration_ms)?,
+                })
+            };
+            let steal = || -> Result<AbilityEffect, PowerDropCause> {
+                let amount = u32::try_from(sabotage.cash);
+                Ok(AbilityEffect::Steal {
+                    resource: names.money.clone(),
+                    amount: amount.map_err(|_| PowerDropCause::Sabotage)?,
+                })
+            };
+            let (buildings, effect): (&[&DeclaredName], _) = match sabotage.kind {
+                SabotageKind::PowerPlant => {
+                    let duration_ms = ms(sabotage.duration_ms)?;
+                    (&[&names.power_plant], AbilityEffect::Outage { duration_ms })
+                }
+                SabotageKind::MilitaryFactory => (
+                    &[&names.barracks, &names.war_factory, &names.airfield],
+                    hack()?,
+                ),
+                SabotageKind::CommandCenter => (&[&names.command_center], AbilityEffect::Recharge),
+                SabotageKind::Superweapon => (
+                    &[&names.superweapon, &names.strategy_center],
+                    AbilityEffect::Recharge,
+                ),
+                SabotageKind::SupplyCenter => (&[&names.supply_center], steal()?),
+                SabotageKind::SupplyDropzone => (&[&names.supply_dropzone], steal()?),
+                SabotageKind::InternetCenter => (&[&names.internet_center], hack()?),
+                SabotageKind::FakeBuilding => {
+                    let Some(amount) = Self::fake_life(rules) else {
+                        continue;
+                    };
+                    let kind = DamageType::Unresistable.kind();
+                    (
+                        &[&names.fake_building],
+                        AbilityEffect::Damage { kind, amount },
+                    )
+                }
+            };
+            for &building in buildings {
+                let mut when = vec![tag(building, false)];
+                if sabotage.kind == SabotageKind::MilitaryFactory {
+                    when.push(tag(&names.aircraft_carrier, true));
+                }
+                cases.push(SabotageCase {
+                    when: TagFilterData::new(when),
+                    effect: effect.clone(),
+                });
+            }
+        }
+        Ok(cases)
+    }
+
+    /// The most life of an object of `KindOf = FS_FAKE` of `rules`, rounded up, which a fake's
+    /// sabotage deals it whole; none for no fake.
+    fn fake_life(rules: &ZeroHourRules) -> Option<u32> {
+        let fakes = rules.objects.objects();
+        let fakes = fakes.filter(|object| object.kinds().holds(ObjectKind::FsFake));
+        let lives = fakes.filter_map(|object| object.fight().body.map(|body| body.max));
+        let most = lives.fold(None, |most: Option<f32>, life| {
+            Some(most.map_or(life, |most| most.max(life)))
+        })?;
+        let most = game_float::to_num(most).ok()?.ceil();
+        u32::try_from(most).ok()
     }
 
     /// The modifiers its abilities give, taken once: of a hack, the modifier that disables its

@@ -5,8 +5,8 @@ use campfire_abilities::internals::{MANA, RAGE};
 use campfire_abilities::*;
 use campfire_actions::{
     ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget, Actions,
-    EffectTo, InProgress, OrderPhase, RangeField, SlotAim, SlotKind, StartedOrder, Targeting,
-    TimedSlots,
+    EffectTo, InProgress, OrderPhase, RangeField, RemoveEffectData, SlotAim, SlotKind,
+    StartedOrder, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -19,18 +19,19 @@ use campfire_mode::StealEffectData;
 use campfire_navigation::{MoveEffectData, Navigation, NavigationRefusal};
 use campfire_orders::{AiData, Orders};
 use campfire_players::{Players, PlayersWorld};
+use campfire_production::{EmptyPower, OutageEffectData, PlayerPower, PowerSpeedData, Production};
 use campfire_script::internals::FailedCall;
 use campfire_script::{
     ApiError, BudgetOf, CapabilityRefusal, FailureKind, NumError, ScriptBudgets, ScriptLimits,
 };
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimSystems, SimWorld};
-use campfire_stats::{Pools, Stats};
+use campfire_stats::{Pools, StatRule, Stats};
 use campfire_units::internals::Spawn;
-use campfire_units::{Body, Dead, ForcedMove, Life, MoveStep, Owner, UnitTypeCore, Units};
+use campfire_units::{Body, Dead, ForcedMove, Life, MoveStep, Owner, StatId, UnitTypeCore, Units};
 use campfire_values::{
     ActionStart, Block, DamageKind, FilterData, Named, PackageIndex, PackagePath, Param, Rank,
-    Ranked, ResourceId, ScriptSource, Team, TypeScope,
+    Ranked, ResourceId, ScriptSource, Share, Stat, Team, TypeScope,
 };
 
 use crate::abilities::{
@@ -646,6 +647,79 @@ fn a_steal_takes_its_amount_or_all_its_victim_holds_for_the_casters_player() {
     game.run_until(80);
     Abilities::cast(&mut game, caster, ActionTarget::Unit(ownerless));
     assert_eq!(held(&game), [1600, 4000]);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+#[test]
+fn a_sabotage_cuts_its_targets_power_restarts_its_casts_and_spends_its_caster() {
+    // Player 1's combatant gives 5 power and holds strike, ready. Player 0's caster's sabotage,
+    // cast in tick 1, cuts player 1's power for 1000 ms, 30 ticks, to tick 31, restarts the
+    // combatant's strike, of 1001 ms, 31 ticks, to tick 32, and removes the caster as tick 1
+    // ends, with no death.
+    let declared = [
+        Capability::Stats,
+        Capability::Combat,
+        Capability::Abilities,
+        Capability::Production,
+    ];
+    let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
+    let power = Stat::named("power").unwrap();
+    Stats::load_rules(&mut game, &BTreeMap::from([(power, StatRule::default())]));
+    let combatant = Units::type_named(&game, "combatant").unwrap();
+    Stats::give_type_stats(&mut game, combatant, &[Num::int(5)]);
+    let speed = PowerSpeedData {
+        penalty: Share::ALL,
+        min: Share::billionths(500_000_000).unwrap(),
+        max: Share::ALL,
+        empty: EmptyPower::None,
+        slows: Vec::new(),
+    };
+    Production::slow_by_power(&mut game, StatId::new(0), &speed);
+    let strike = Abilities::load(&mut game, "strike", &Abilities::strike(), STRIKE);
+    let any = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let data = ActionData {
+        on_resolve: vec![
+            effect(
+                Arc::new(OutageEffectData {
+                    duration_ms: int(1000),
+                }),
+                EffectTo::Reached,
+            ),
+            effect(Arc::new(RechargeEffectData {}), EffectTo::Reached),
+            effect(Arc::new(RemoveEffectData {}), EffectTo::Source),
+        ],
+        ..ActionData::of(any(), CastData::default())
+    };
+    let sabotage = Abilities::load_weapon(&mut game, "sabotage", &data);
+    let saboteur = Abilities::caster(&mut game, sabotage, 1);
+    let slots = TimedSlots::new(ActionSlots::new([(strike, SlotKind::new(0), Rank::new(1))]));
+    let victim = Spawn::named(&game, "combatant", (1, 0, 0))
+        .team(Team::new(1))
+        .parts((Owner::new(PlayerSlot::new(1)), slots))
+        .place(&mut game);
+    let given = |game: &Match| {
+        let player = game.player_entity(PlayerSlot::new(1)).unwrap();
+        game.get::<PlayerPower>(player)
+            .unwrap()
+            .given()
+            .to_int()
+            .unwrap()
+    };
+    game.step();
+    assert_eq!(given(&game), 5);
+    assert_eq!(Abilities::time(&game, victim).ready_at, Tick::ZERO);
+    Abilities::cast(&mut game, saboteur, ActionTarget::Unit(victim));
+    assert_eq!(given(&game), 0);
+    assert_eq!(Abilities::time(&game, victim).ready_at, Tick::new(32));
+    assert_eq!(game.entity_of(saboteur), None);
+    let living = game
+        .entity_of(victim)
+        .filter(|&entity| game.get::<Dead>(entity).is_none());
+    assert!(living.is_some());
+    game.run_until(31);
+    assert_eq!(given(&game), 0);
+    game.step();
+    assert_eq!(given(&game), 5);
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 

@@ -106,6 +106,24 @@ pub(crate) struct RulesNames {
     pub(crate) hacked_structures: [FilterData; 2],
     pub(crate) hacked_vehicles: FilterData,
     pub(crate) robbed: FilterData,
+    /// The engine's tag of a building under construction or sold, which a sabotage passes over.
+    pub(crate) constructing: DeclaredName,
+    /// The tags of the buildings a sabotage tells apart, each of its kind of `KindOf`: a power
+    /// plant, `FS_POWER`, a barracks, a war factory, an airfield, an aircraft carrier, a
+    /// superweapon, a strategy center, a supply center, a supply drop zone, an internet center
+    /// and a fake building (capture-hack-and-sabotage.md, A sabotage is a cast that spends its
+    /// unit).
+    pub(crate) power_plant: DeclaredName,
+    pub(crate) barracks: DeclaredName,
+    pub(crate) war_factory: DeclaredName,
+    pub(crate) airfield: DeclaredName,
+    pub(crate) aircraft_carrier: DeclaredName,
+    pub(crate) superweapon: DeclaredName,
+    pub(crate) strategy_center: DeclaredName,
+    pub(crate) supply_center: DeclaredName,
+    pub(crate) supply_dropzone: DeclaredName,
+    pub(crate) internet_center: DeclaredName,
+    pub(crate) fake_building: DeclaredName,
     /// The tag of shrubbery, of `KindOf = SHRUBBERY`.
     pub(crate) shrubbery: DeclaredName,
     /// The engine's tag of a projectile, which a filter selects only when it names it, and the
@@ -218,7 +236,7 @@ pub(crate) struct RulesNames {
 impl RulesNames {
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 23] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 34] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -241,6 +259,17 @@ impl RulesNames {
             (ObjectKind::ImmuneToCapture, &self.immune_to_capture),
             (ObjectKind::CashGenerator, &self.cash_generator),
             (ObjectKind::FsTechnology, &self.tech_building),
+            (ObjectKind::FsPower, &self.power_plant),
+            (ObjectKind::FsBarracks, &self.barracks),
+            (ObjectKind::FsWarfactory, &self.war_factory),
+            (ObjectKind::FsAirfield, &self.airfield),
+            (ObjectKind::AircraftCarrier, &self.aircraft_carrier),
+            (ObjectKind::FsSuperweapon, &self.superweapon),
+            (ObjectKind::FsStrategyCenter, &self.strategy_center),
+            (ObjectKind::FsSupplyCenter, &self.supply_center),
+            (ObjectKind::FsSupplyDropzone, &self.supply_dropzone),
+            (ObjectKind::FsInternetCenter, &self.internet_center),
+            (ObjectKind::FsFake, &self.fake_building),
             (ObjectKind::SmallMissile, &self.small_missile),
             (ObjectKind::BallisticMissile, &self.ballistic_missile),
         ]
@@ -354,6 +383,18 @@ impl Default for RulesNames {
             .map(|text| FilterData::parse(text).expect("a filter the import gives")),
             cash_generator: name("cash_generator"),
             tech_building: name("tech_building"),
+            constructing: name("constructing"),
+            power_plant: name("power_plant"),
+            barracks: name("barracks"),
+            war_factory: name("war_factory"),
+            airfield: name("airfield"),
+            aircraft_carrier: name("aircraft_carrier"),
+            superweapon: name("superweapon"),
+            strategy_center: name("strategy_center"),
+            supply_center: name("supply_center"),
+            supply_dropzone: name("supply_dropzone"),
+            internet_center: name("internet_center"),
+            fake_building: name("fake_building"),
             hacked: name("hacked"),
             hacked_structures: [
                 "hostiles:structure:capturable",

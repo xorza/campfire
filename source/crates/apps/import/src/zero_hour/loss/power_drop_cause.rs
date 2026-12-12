@@ -34,4 +34,11 @@ pub enum PowerDropCause {
     /// Its unit packs after its ability triggers once, a wait its cast does not hold
     /// (capture-hack-and-sabotage.md, The pack is the channel's wind-down).
     AbilityPack,
+    /// Its `SABOTAGE_BUILDING` producer holds no `Sabotage*CrateCollide`, or one that takes a
+    /// time below 0 or past what the game counts, or cash below 0.
+    Sabotage,
+    /// Its unit sabotages a supply drop zone, whose drop's timer it does not restart, or an
+    /// internet center, whose hackers inside it does not disable
+    /// (capture-hack-and-sabotage.md, A sabotage's leftovers).
+    SabotageLeftover,
 }

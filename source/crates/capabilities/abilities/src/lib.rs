@@ -28,6 +28,7 @@ mod cast_reads;
 mod casts;
 mod channels;
 mod error;
+mod recharge_effect_data;
 mod toggles;
 
 pub use crate::abilities_api::AbilitiesApi;
@@ -35,6 +36,7 @@ pub use crate::cast_data::CastData;
 pub use crate::casts::Casts;
 pub use crate::channels::Channeling;
 pub use crate::error::AbilitiesRefusal;
+pub use crate::recharge_effect_data::RechargeEffectData;
 pub use crate::toggles::Toggles;
 
 /// The `abilities` capability: abilities in slots, cast through their checks, with the effect a
@@ -78,6 +80,7 @@ impl Module for Abilities {
         d.calls::<Deliverers>();
         d.calls::<CastSpends>();
         d.listed::<CastData>();
+        d.listed::<RechargeEffectData>();
         d.api(AbilitiesApi::register);
         d.hook::<OnResolve>(Status::Runs(ApiVersion::FIRST));
         d.hook::<OnChannelTick>(Status::Runs(ApiVersion::FIRST));

@@ -22,7 +22,9 @@ pub(crate) struct ObjectKinds(u64);
 /// `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line); a hulk;
 /// an object a capture puts on the radar, one no capture takes, and one that makes money, which a
 /// steal takes from (capture-hack-and-sabotage.md, The import takes what a capture may target by
-/// tags); the kinds a container's masks name, and a garrison that
+/// tags), and a power plant and an aircraft carrier, which a sabotage tells apart among the
+/// faction structures (capture-hack-and-sabotage.md, A sabotage is a cast that spends its unit);
+/// the kinds a container's masks name, and a garrison that
 /// holds riders until it dies (04-capabilities/interaction.md, A container says who rides); an
 /// object its player's shortage of power disables (09-zero-hour.md, A disabled unit is the rules
 /// package's); the faction structures, `KINDOFMASK_FS`, the base defense among them, which a human
@@ -52,6 +54,7 @@ pub(crate) enum ObjectKind {
     Capturable,
     ImmuneToCapture,
     CashGenerator,
+    AircraftCarrier,
     HugeVehicle,
     Dozer,
     Parachutable,
@@ -63,6 +66,7 @@ pub(crate) enum ObjectKind {
     GarrisonableUntilDestroyed,
     Powered,
     FsFactory,
+    FsPower,
     FsBaseDefense,
     FsTechnology,
     FsSupplyDropzone,

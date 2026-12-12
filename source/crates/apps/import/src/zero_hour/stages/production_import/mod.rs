@@ -368,6 +368,14 @@ impl ProductionImport {
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );
             }
+            ButtonCommand::SabotageBuilding => {
+                let made = self
+                    .abilities
+                    .sabotage(cx, &mut self.needed, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
             ButtonCommand::SwitchWeapon => {
                 let made = self.switches.switch(cx, &mut self.needed, producer, named);
                 return Ok(

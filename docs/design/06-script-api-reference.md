@@ -411,6 +411,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `spawn` | core | since 1.0 |
+| `remove` | core | since 1.0 |
 | `first` | core | since 1.0 |
 | `to` | core | since 1.0 |
 | `loot` | core | planned |
@@ -423,6 +424,8 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `heal` | combat | since 1.0 |
 | `move` | navigation | since 1.0 |
 | `land` | areas | since 1.0 |
+| `recharge` | abilities | since 1.0 |
+| `outage` | production | since 1.0 |
 | `clear` | interaction | since 1.0 |
 | `capture` | interaction | since 1.0 |
 | `resource` | core | since 1.0 |

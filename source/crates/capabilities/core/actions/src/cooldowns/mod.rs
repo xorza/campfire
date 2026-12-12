@@ -1,11 +1,13 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityMut, World};
-use campfire_common::Tick;
+use campfire_common::{Tick, Ticks};
 use campfire_players::PlayersWorld;
 use campfire_units::Owner;
 use campfire_values::ActionId;
 
+use crate::action_book::ActionBook;
 use crate::action_call::ResolvedCast;
+use crate::action_kind::ActionKind;
 use crate::action_slots::slot_times::SlotTimes;
 use crate::action_slots::{ActionSlot, ActionSlots};
 use crate::cut::Cut;
@@ -166,6 +168,35 @@ impl<'a> Cooldowns<'a> {
                     .any(|slot| select.picks(slot) && slot.action == Some(action))
             };
             player.cut(picked, cut, now);
+        }
+    }
+
+    /// Starts again at `now` the cooldown of each slot of `slots` whose action is a cast of a
+    /// cooldown at the slot's rank, by `book`, on its player's too for an action its player keeps,
+    /// as a recharge restarts a building's powers (capture-hack-and-sabotage.md, A sabotage is a
+    /// cast that spends its unit); a charge is kept.
+    pub fn restart(&mut self, slots: &ActionSlots, book: &ActionBook, now: Tick) {
+        for (held, time) in self.times.paired_mut(slots) {
+            let Some(action) = held
+                .action
+                .and_then(|action| Some((action, book.get(action)?)))
+            else {
+                continue;
+            };
+            let (id, action) = action;
+            let values = held.rank.and_then(|rank| action.values_at(rank));
+            let Some(values) = values.filter(|_| action.kind == ActionKind::Cast) else {
+                continue;
+            };
+            if values.cooldown == Ticks::ZERO {
+                continue;
+            }
+            let ready_at = now.after(values.cooldown);
+            time.ready_at = ready_at;
+            if let (Some(kept), Some(player)) = (action.cooldown_holder.kept(id), &mut self.player)
+            {
+                player.cool_down(kept, ready_at);
+            }
         }
     }
 }

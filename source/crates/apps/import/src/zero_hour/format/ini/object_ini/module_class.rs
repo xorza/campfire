@@ -1,4 +1,5 @@
 use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
+use crate::zero_hour::format::ini::object_ini::ini_sabotage::SabotageKind;
 
 /// The class a `Behavior` line of an object names, of those the import reads: the one reader of
 /// the line's token, so a class has one meaning whatever module reads its fields.
@@ -34,6 +35,8 @@ pub(crate) enum ModuleClass {
     Death(DeathClass),
     /// A crate collide module, whose class says what the crate gives its taker.
     CrateCollide(CrateClass),
+    /// A `Sabotage*CrateCollide`, whose class says what building it sabotages.
+    Sabotage(SabotageKind),
     CreateCrateDie,
     DeletionUpdate,
     DumbProjectile,
@@ -239,6 +242,38 @@ impl ModuleClass {
             Self::CrateCollide(CrateClass::Veterancy),
         ),
         ("unitcratecollide", Self::CrateCollide(CrateClass::Unit)),
+        (
+            "sabotagepowerplantcratecollide",
+            Self::Sabotage(SabotageKind::PowerPlant),
+        ),
+        (
+            "sabotagemilitaryfactorycratecollide",
+            Self::Sabotage(SabotageKind::MilitaryFactory),
+        ),
+        (
+            "sabotagecommandcentercratecollide",
+            Self::Sabotage(SabotageKind::CommandCenter),
+        ),
+        (
+            "sabotagesuperweaponcratecollide",
+            Self::Sabotage(SabotageKind::Superweapon),
+        ),
+        (
+            "sabotagesupplycentercratecollide",
+            Self::Sabotage(SabotageKind::SupplyCenter),
+        ),
+        (
+            "sabotagesupplydropzonecratecollide",
+            Self::Sabotage(SabotageKind::SupplyDropzone),
+        ),
+        (
+            "sabotageinternetcentercratecollide",
+            Self::Sabotage(SabotageKind::InternetCenter),
+        ),
+        (
+            "sabotagefakebuildingcratecollide",
+            Self::Sabotage(SabotageKind::FakeBuilding),
+        ),
         ("createcratedie", Self::CreateCrateDie),
         ("deletionupdate", Self::DeletionUpdate),
     ];

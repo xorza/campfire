@@ -43,6 +43,125 @@ pub(crate) enum AbilityEffect {
     /// Steals `amount` of the resource `resource` from its player for its unit's
     /// (capture-hack-and-sabotage.md, A steal moves money between players).
     Steal { resource: DeclaredName, amount: u32 },
+    /// Cuts its player's power for `duration_ms` (capture-hack-and-sabotage.md, A sabotage cuts
+    /// its player's power).
+    Outage { duration_ms: u64 },
+    /// Starts again the cooldown of each of its casts.
+    Recharge,
+    /// Deals it `amount` of the damage kind `kind`.
+    Damage { kind: DeclaredName, amount: u32 },
+    /// The effect of the first of `cases` whose tags it holds, then its unit leaves
+    /// (capture-hack-and-sabotage.md, A sabotage is a cast that spends its unit).
+    Sabotage(Vec<SabotageCase>),
+}
+
+/// A case of a sabotage: its effect at a building whose tags pass `when`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SabotageCase {
+    pub(crate) when: TagFilterData,
+    pub(crate) effect: AbilityEffect,
+}
+
+/// An effect of a list as the import writes it: its table, and whom it applies to when that is
+/// its acting unit.
+#[derive(Debug, Serialize)]
+struct Listed<'a> {
+    #[serde(flatten)]
+    effect: Effect<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<To>,
+}
+
+/// Whom an effect applies to, when that is not the unit its list reached.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum To {
+    Source,
+}
+
+/// An effect's table, by its key.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Effect<'a> {
+    #[expect(
+        clippy::empty_enum_variants_with_brackets,
+        reason = "serde writes a variant of braces as a table, as the effect's data reads it"
+    )]
+    Capture {},
+    Modifier {
+        id: &'a DeclaredName,
+        duration_ms: u64,
+    },
+    Steal {
+        name: &'a DeclaredName,
+        amount: u32,
+    },
+    Outage {
+        duration_ms: u64,
+    },
+    #[expect(
+        clippy::empty_enum_variants_with_brackets,
+        reason = "serde writes a variant of braces as a table, as the effect's data reads it"
+    )]
+    Recharge {},
+    Damage {
+        kind: &'a DeclaredName,
+        amount: u32,
+    },
+    First(Vec<Case<'a>>),
+    #[expect(
+        clippy::empty_enum_variants_with_brackets,
+        reason = "serde writes a variant of braces as a table, as the effect's data reads it"
+    )]
+    Remove {},
+}
+
+/// A case of a `first`, as its table writes it.
+#[derive(Debug, Serialize)]
+struct Case<'a> {
+    when: &'a TagFilterData,
+    then: Vec<Listed<'a>>,
+}
+
+impl AbilityEffect {
+    /// Its list, each effect at the unit the list reached but a sabotage's removal of its unit.
+    fn list(&self) -> Vec<Listed<'_>> {
+        let at = |effect| Listed { effect, to: None };
+        let effect = match self {
+            Self::Capture => Effect::Capture {},
+            Self::Hack {
+                modifier,
+                duration_ms,
+            } => Effect::Modifier {
+                id: modifier,
+                duration_ms: *duration_ms,
+            },
+            Self::Steal { resource, amount } => Effect::Steal {
+                name: resource,
+                amount: *amount,
+            },
+            Self::Outage { duration_ms } => Effect::Outage {
+                duration_ms: *duration_ms,
+            },
+            Self::Recharge => Effect::Recharge {},
+            Self::Damage { kind, amount } => Effect::Damage {
+                kind,
+                amount: *amount,
+            },
+            Self::Sabotage(cases) => {
+                let cases = cases.iter().map(|case| Case {
+                    when: &case.when,
+                    then: case.effect.list(),
+                });
+                let spent = Listed {
+                    effect: Effect::Remove {},
+                    to: Some(To::Source),
+                };
+                return vec![at(Effect::First(cases.collect())), spent];
+            }
+        };
+        vec![at(effect)]
+    }
 }
 
 impl AbilityCast {
@@ -76,38 +195,7 @@ impl AbilityCast {
     /// Its table under `[actions]`, of `keys`: a cast's section, and its effect at its target as
     /// it resolves and, while it persists, at each tick.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
-        #[derive(Debug, Serialize)]
-        #[serde(rename_all = "snake_case")]
-        enum Effect<'a> {
-            #[expect(
-                clippy::empty_enum_variants_with_brackets,
-                reason = "serde writes a variant of braces as a table, as the effect's data reads it"
-            )]
-            Capture {},
-            Modifier {
-                id: &'a DeclaredName,
-                duration_ms: u64,
-            },
-            Steal {
-                name: &'a DeclaredName,
-                amount: u32,
-            },
-        }
-        let effect = match &self.effect {
-            AbilityEffect::Capture => Effect::Capture {},
-            AbilityEffect::Hack {
-                modifier,
-                duration_ms,
-            } => Effect::Modifier {
-                id: modifier,
-                duration_ms: *duration_ms,
-            },
-            AbilityEffect::Steal { resource, amount } => Effect::Steal {
-                name: resource,
-                amount: *amount,
-            },
-        };
-        let list = TomlValue::of(&[effect]);
+        let list = TomlValue::of(&self.effect.list());
         let mut table = keys.table(&CastData {});
         if self.persists.is_some() {
             table.insert("on_channel_tick".to_owned(), list.clone());

@@ -125,6 +125,31 @@ life = "life"
 # A faction's tech building, of `KindOf = FS_TECHNOLOGY`, which a hacker may hack.
 [tags.tech_building]
 
+# The buildings a sabotage tells apart, each of its kind of `KindOf`: a power plant, `FS_POWER`, a
+# barracks, a war factory, an airfield, an aircraft carrier, a superweapon, a strategy center, a
+# supply center, a supply drop zone, an internet center and a fake building.
+[tags.power_plant]
+
+[tags.barracks]
+
+[tags.war_factory]
+
+[tags.airfield]
+
+[tags.aircraft_carrier]
+
+[tags.superweapon]
+
+[tags.strategy_center]
+
+[tags.supply_center]
+
+[tags.supply_dropzone]
+
+[tags.internet_center]
+
+[tags.fake_building]
+
 # A garrison a missile's garrison kill clears, of a `GarrisonContain` not
 # `ImmuneToClearBuildingAttacks`.
 [tags.clearable]

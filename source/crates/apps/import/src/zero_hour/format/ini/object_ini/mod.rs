@@ -51,6 +51,7 @@ pub(crate) mod ini_propaganda;
 pub(crate) mod ini_recoil;
 pub(crate) mod ini_repair;
 pub(crate) mod ini_repair_dock;
+pub(crate) mod ini_sabotage;
 pub(crate) mod ini_shroud_change;
 pub(crate) mod ini_special_ability;
 pub(crate) mod ini_stealth;
@@ -231,6 +232,7 @@ impl ObjectFiles {
                 fire_weapons: Vec::new(),
                 point_defenses: Vec::new(),
                 special_abilities: Vec::new(),
+                sabotages: Vec::new(),
                 assist: None,
             },
             Some(base) => IniObject {
