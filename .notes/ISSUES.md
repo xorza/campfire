@@ -13,3 +13,5 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Ready
 
+- **Testing.** No test mode installs every capability, so `every_order_each_mode_relies_on_in_each_role_is_stated` checks no pair of systems of two capabilities that no one test mode holds together: the order production's `Finish` needed against vision's `Hide` showed first in the Zero Hour check.
+

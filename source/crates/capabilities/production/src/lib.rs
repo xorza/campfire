@@ -240,8 +240,7 @@ impl ModuleSystems for ProductionSystems {
                 .after(ActionsSystems::HoldAtInputs)
                 .after(StatsSystems::GrantAtInputs),
             Self::Start => SetPlace::stage(SimSystems::Act).after(ActionsSystems::Start),
-            // After the stealth's pass, which turns a tag of the units a site's progress turns its
-            // own of.
+            // After the stealth's pass, as both write the units' status tags.
             Self::Finish => SetPlace::stage(SimSystems::Mode).after(VisionSystems::Hide),
             Self::Supply => SetPlace::at(UnitsSystems::End),
             Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
