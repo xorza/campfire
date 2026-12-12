@@ -392,6 +392,14 @@ impl ProductionImport {
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );
             }
+            ButtonCommand::ConvertToCarBomb => {
+                let made = self
+                    .abilities
+                    .car_bomb(cx, &mut self.needed, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
             ButtonCommand::SabotageBuilding => {
                 let made = self
                     .abilities

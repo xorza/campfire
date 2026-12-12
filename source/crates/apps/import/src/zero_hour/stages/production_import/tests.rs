@@ -1196,7 +1196,10 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                 windup_ms: 23_000,
                 reload_ms: 15_000,
                 persists: None,
-                effect: AbilityEffect::Capture,
+                effect: AbilityEffect::Capture {
+                    team: None,
+                    modifier: None,
+                },
                 spending: Spending::Kept,
                 kind: AbilityKind::Cast,
             },
@@ -1333,8 +1336,15 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
     // button. A hijacker's hijack captures a hostile vehicle within touch but one no capture
     // takes, an aircraft, a boat, a drone or a transport that holds riders, each a negated tag,
     // the last as either of no transport or of no riders, then the hijacker leaves; one whose
-    // module forbids a kind of no tag, a projectile, drops its button, as one of no module.
+    // module forbids a kind of no tag, a projectile, drops its button, as one of no module. A
+    // terrorist's car bomb captures for his side an allied or a neutral vehicle within touch of a
+    // set of `CARBOMB`, no car bomb yet, neither an aircraft nor a boat, which then holds the
+    // modifier `car_bomb` of the set's tag, of no end, and the terrorist leaves; a bomber of no
+    // module drops its button.
     const OBJECTS: &str = "\
+        Object Terrorist\n CommandSet = CarBombSet\n\
+         Behavior = ConvertToCarBombCrateCollide M1\n  RequiredKindOf = VEHICLE\n End\nEnd\n\
+        Object Bomber\n CommandSet = CarBombSet\nEnd\n\
         Object Hijacker\n CommandSet = HijackSet\n\
          Behavior = ConvertToHijackedVehicleCrateCollide M1\n  RequiredKindOf = VEHICLE\n End\nEnd\n\
         Object Carjacker\n CommandSet = HijackSet\n\
@@ -1356,17 +1366,30 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
         Object FakeBarracks\n KindOf = STRUCTURE FS_FAKE\n\
          Body = ActiveBody M1\n  MaxHealth = 400\n End\nEnd\n";
     const SETS: &str = "CommandSet SabotageSet\n 1 = Command_Sabotage\nEnd\n\
-        CommandSet HijackSet\n 1 = Command_Hijack\nEnd\n";
+        CommandSet HijackSet\n 1 = Command_Hijack\nEnd\n\
+        CommandSet CarBombSet\n 1 = Command_CarBomb\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Sabotage\n Command = SABOTAGE_BUILDING\n\
          Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n\
         CommandButton Command_Hijack\n Command = HIJACK_VEHICLE\n\
-         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n";
+         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n\
+        CommandButton Command_CarBomb\n Command = CONVERT_TO_CARBOMB\n\
+         Options = NEED_TARGET_ALLY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Saboteur", "Spy", "Thug", "Hijacker", "Carjacker", "Walker"] {
+    let objects = [
+        "Saboteur",
+        "Spy",
+        "Thug",
+        "Hijacker",
+        "Carjacker",
+        "Walker",
+        "Terrorist",
+        "Bomber",
+    ];
+    for object in objects {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -1438,17 +1461,35 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
                 filter(&format!("{vehicle}:!{last}"))
             })
             .into(),
-        effect: AbilityEffect::Capture,
+        effect: AbilityEffect::Capture {
+            team: None,
+            modifier: None,
+        },
         ..sabotage(Vec::new())
     };
     assert_eq!(
         filter("hostiles:structure:power_plant:!constructing"),
         saboteur.targets[0]
     );
+    let terrorist = AbilityCast {
+        targets: ["allies", "neutrals"]
+            .map(|relations| {
+                filter(&format!(
+                    "{relations}:vehicle:car_bombable:!set_car_bomb:!aircraft:!boat"
+                ))
+            })
+            .into(),
+        effect: AbilityEffect::Capture {
+            team: None,
+            modifier: Some(declared("car_bomb")),
+        },
+        ..sabotage(Vec::new())
+    };
     let made = [
         ("sabotage", "saboteur", saboteur),
         ("sabotage", "spy", spy),
         ("hijack", "hijacker", hijacker),
+        ("car_bomb", "terrorist", terrorist),
     ];
     for (kind, unit, cast) in made {
         let id = declared(&format!("{kind}_{unit}"));
@@ -1477,9 +1518,22 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
         table.ends_with("[[on_resolve]]\n\n[on_resolve.capture]\n\n[[on_resolve]]\nto = \"source\"\n\n[on_resolve.remove]\n"),
         "{table}"
     );
+    let table = Toml::write(&produced.import.actions[&declared("car_bomb_terrorist")].table());
+    assert!(
+        table.ends_with(
+            "[[on_resolve]]\n\n[on_resolve.capture]\n\n[[on_resolve]]\n\n\
+             [on_resolve.modifier]\nid = \"car_bomb\"\n\n[[on_resolve]]\nto = \"source\"\n\n\
+             [on_resolve.remove]\n"
+        ),
+        "{table}"
+    );
     assert_eq!(
         produced.stores.modifiers.of("hacked"),
         &ImportedModifier::tagged(&declared("disabled"))
+    );
+    assert_eq!(
+        produced.stores.modifiers.of("car_bomb"),
+        &ImportedModifier::tagged(&declared("set_car_bomb"))
     );
     let dropped = produced.stores.losses.dropped(|loss| match loss {
         ImportLoss::Power(dropped) => Some(dropped),
@@ -1488,12 +1542,13 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
     assert_eq!(
         dropped,
         [
+            ("Command_CarBomb", PowerDropCause::CarBomb),
             ("Command_Hijack", PowerDropCause::Hijack),
             ("Spy", PowerDropCause::SabotageLeftover),
             ("Command_Sabotage", PowerDropCause::Sabotage),
         ]
     );
-    for unit in ["carjacker", "walker", "thug"] {
+    for unit in ["carjacker", "walker", "thug", "bomber"] {
         let commands = produced.stores.additions.commands(&TypeName::named(unit));
         assert!(commands.is_empty(), "{unit}");
     }
@@ -1545,9 +1600,9 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
         windup_ms: 100,
         reload_ms: 30_000,
         persists: None,
-        effect: AbilityEffect::Unman {
-            team: declared("neutral"),
-            modifier: declared("unmanned"),
+        effect: AbilityEffect::Capture {
+            team: Some(declared("neutral")),
+            modifier: Some(declared("unmanned")),
         },
         spending: Spending::Kept,
         kind: AbilityKind::Cast,

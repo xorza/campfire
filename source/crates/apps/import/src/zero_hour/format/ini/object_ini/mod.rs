@@ -29,6 +29,7 @@ pub(crate) mod ini_auto_heal;
 pub(crate) mod ini_build;
 pub(crate) mod ini_collapse;
 pub(crate) mod ini_contain;
+pub(crate) mod ini_convert;
 pub(crate) mod ini_countermeasures;
 pub(crate) mod ini_crate_collide;
 pub(crate) mod ini_crate_die;
@@ -41,7 +42,6 @@ pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
 pub(crate) mod ini_fire_weapon;
 pub(crate) mod ini_flammable;
-pub(crate) mod ini_hijack;
 pub(crate) mod ini_horde;
 pub(crate) mod ini_laser_draw;
 pub(crate) mod ini_object;
@@ -236,7 +236,7 @@ impl ObjectFiles {
                 point_defenses: Vec::new(),
                 special_abilities: Vec::new(),
                 sabotages: Vec::new(),
-                hijack: None,
+                converts: Vec::new(),
                 assist: None,
             },
             Some(base) => IniObject {

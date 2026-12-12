@@ -12,6 +12,7 @@ use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
+use crate::zero_hour::format::ini::object_ini::ini_convert::IniConvert;
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
@@ -20,7 +21,6 @@ use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
-use crate::zero_hour::format::ini::object_ini::ini_hijack::IniHijack;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
@@ -170,8 +170,9 @@ pub(super) enum ReadBlock {
     SpecialAbility,
     /// A `Sabotage*CrateCollide`, what its object does to a building it walks into.
     Sabotage,
-    /// A `ConvertToHijackedVehicleCrateCollide`, what vehicles its object takes.
-    Hijack,
+    /// A `ConvertToHijackedVehicleCrateCollide` or a `ConvertToCarBombCrateCollide`, what
+    /// vehicles its object converts.
+    Convert,
     /// An `AssistedTargetingUpdate`, whose object answers its allies' calls for help.
     Assist,
     /// A `StructureCollapseUpdate`, whose object collapses as it dies.
@@ -271,9 +272,9 @@ impl OpenObject {
                 self.object.sabotages.push(IniSabotage::new(kind));
                 ReadBlock::Sabotage
             }
-            ModuleClass::Hijack => {
-                self.object.hijack = Some(IniHijack::default());
-                ReadBlock::Hijack
+            ModuleClass::Convert(kind) => {
+                self.object.converts.push(IniConvert::new(kind));
+                ReadBlock::Convert
             }
             ModuleClass::Assist => {
                 self.object.assist = Some(IniAssist::default());
@@ -467,7 +468,7 @@ impl Reading {
             | ReadBlock::PointDefense
             | ReadBlock::SpecialAbility
             | ReadBlock::Sabotage
-            | ReadBlock::Hijack
+            | ReadBlock::Convert
             | ReadBlock::Assist
             | ReadBlock::Collapse
             | ReadBlock::ShroudChange
@@ -846,10 +847,10 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
-            ReadBlock::Hijack => {
+            ReadBlock::Convert => {
                 let open = self.object.as_mut().expect("a module is an object's");
-                let module = open.object.hijack.as_mut();
-                let module = module.expect("a hijack's block opened its module");
+                let module = open.object.converts.last_mut();
+                let module = module.expect("a convert's block opened its module");
                 if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }

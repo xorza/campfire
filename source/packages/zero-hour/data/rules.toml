@@ -186,6 +186,9 @@ life = "life"
 # A vehicle whose pilot a shot killed, `DISABLED_UNMANNED`, which any infantry crews.
 [tags.unmanned]
 
+# A vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb.
+[tags.car_bombable]
+
 # A garrison a missile's garrison kill clears, of a `GarrisonContain` not
 # `ImmuneToClearBuildingAttacks`.
 [tags.clearable]

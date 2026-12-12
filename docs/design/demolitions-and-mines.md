@@ -28,7 +28,7 @@ Its plan is `.notes/PLAN.md`'s R11. Its facts are [Zero Hour's demolitions and m
 - **A splash may go off at its source.** A splash's `at_source = true` deals its rings about the attacker's place as its hit lands, whatever its target, as `DamageDealtAtSelfPosition` does; a projectile's goes off where it ends, its own place, already.
 - **A splash may spare its kin.** A splash's `spares_kin = true` passes over its source's allies of its source's type, as `NOT_SIMILAR` does, so a group of Terrorists does not blow up in a chain. Refused: the drop of `NOT_SIMILAR`, which the chain would make a loss of the Terrorist's play.
 - **A suicide fires once.** A weapon of `SUICIDE` converts with a period of one frame, as a death weapon does, since its unit fires it once, and its radius spares its source, whose suicide stands for its damage there, so a radius that affects its source alone, the Terrorist's, is no splash. A suicide's radius about its target, which reaches its attacker only as it stands within it, drops by its cause.
-- **A car bomb is a use.** A vehicle of a `CARBOMB` weapon set is used by a Terrorist within touch, as the pilot's death leaves a vehicle to infantry (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry): the use captures the vehicle for him, gives it the modifier `car_bomb`, whose tag holds its car bomb set, and removes him.
+- **A car bomb is a cast.** The Terrorist's `CONVERT_TO_CARBOMB` button is a cast at an allied or a neutral vehicle within touch of a `CARBOMB` weapon set, `car_bombable`, no car bomb yet, neither an aircraft nor a boat, as `ConvertToCarBombCrateCollide::isValidToExecute` tests; its resolve captures the vehicle for his side, gives it the modifier `car_bomb`, of no end, whose tag `set_car_bomb` holds its car bomb set, and removes him, as the hijack does (09-zero-hour.md, A hijack captures and spends its unit). Refused: a use of the vehicle's, as the pilot's death leaves a vehicle to infantry, since a type holds one use, which the crew takes on every vehicle, and the game gives the car bomb as the Terrorist's button.
 
 ### Charges
 
@@ -55,5 +55,6 @@ Its plan is `.notes/PLAN.md`'s R11. Its facts are [Zero Hour's demolitions and m
 - **A drawn death weapon.** A phase's weapons past its first, of which the original draws one, and the weapons of a slow death a death draws among others by their weights, do not convert.
 - **A death weapon of any one trigger.** A `FireWeaponWhenDeadBehavior` of several `TriggeredBy` without `RequiresAllTriggers`, which a test of tags that all hold does not say, does not convert; no object of the game holds one.
 - **A death weapon at a veterancy.** A death weapon whose `VeterancyLevels` leave out `REGULAR` does not convert, as no tag says a unit's level.
+- **A car bomb's vision and veterancy.** A car bomb keeps its own vision and veterancy, where the original gives it its Terrorist's.
 - **Damaged reactions.** `FireWeaponWhenDamagedBehavior`, which only map objects hold, does not convert.
 - **The cluster mines' delivery.** The cluster mines come with R16's deliveries; this slice converts the minefield their bomb leaves.

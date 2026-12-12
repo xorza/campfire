@@ -9,6 +9,7 @@ use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniContain};
+use crate::zero_hour::format::ini::object_ini::ini_convert::{ConvertKind, IniConvert};
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
@@ -19,7 +20,6 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
-use crate::zero_hour::format::ini::object_ini::ini_hijack::IniHijack;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
@@ -41,6 +41,7 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
 };
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
+use crate::zero_hour::format::ini::object_ini::set_condition::SetCondition;
 use crate::zero_hour::format::ini::object_ini::{IniFile, ObjectId};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
@@ -141,8 +142,9 @@ pub(crate) struct IniObject {
     /// Its `Sabotage*CrateCollide`s, in the order it gives them, the order the original tests
     /// them in.
     pub(super) sabotages: Vec<IniSabotage>,
-    /// Its `ConvertToHijackedVehicleCrateCollide`, if it has one.
-    pub(super) hijack: Option<IniHijack>,
+    /// Its `ConvertToHijackedVehicleCrateCollide` and `ConvertToCarBombCrateCollide`, in its
+    /// order.
+    pub(super) converts: Vec<IniConvert>,
     /// Its `AssistedTargetingUpdate`, if it has one.
     pub(super) assist: Option<IniAssist>,
 }
@@ -625,9 +627,21 @@ impl IniObject {
         &self.sabotages
     }
 
-    /// Its `ConvertToHijackedVehicleCrateCollide`, if it has one.
-    pub(crate) const fn hijack(&self) -> Option<IniHijack> {
-        self.hijack
+    /// Its last convert of `kind`, if it has one, as a module read again replaces the one before.
+    pub(crate) fn convert(&self, kind: ConvertKind) -> Option<IniConvert> {
+        self.converts
+            .iter()
+            .rev()
+            .find(|convert| convert.kind == kind)
+            .copied()
+    }
+
+    /// Whether a set of its weapons is of `CARBOMB`, which a Terrorist's car bomb gives it
+    /// (`ConvertToCarBombCrateCollide::isValidToExecute`).
+    pub(crate) fn car_bombable(&self) -> bool {
+        let sets = self.fight().weapon_sets.iter();
+        sets.map(|set| set.conditions)
+            .any(|conditions| conditions.holds(SetCondition::CarBomb))
     }
 
     /// Its `AssistedTargetingUpdate`, if it has one.

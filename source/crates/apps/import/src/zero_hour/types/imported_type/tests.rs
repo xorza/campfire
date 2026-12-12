@@ -995,9 +995,9 @@ fn an_objects_crush_levels_become_tags_a_driver_crushes_its_levels_and_a_lifeles
     // A crusher of 2 that drives crushes the enemies of `crushable_2`, and, crushable at 2, holds
     // the tags of the levels above, 3 and 4; a soldier crushable at 0, which a poison hurts, holds
     // `poisonable` and those of 1 to 4, a palm crushable at 1 those of 2 to 4, and a squish every
-    // level's; a statue of no level holds none and a wall crushable at 4 none, as no crusher
-    // passes 4. A crusher that stands crushes nothing, and one of level 5 passes the tags the
-    // rules package says.
+    // level's, a sedan of a set of `CARBOMB` `car_bombable`; a statue of no level holds none and
+    // a wall crushable at 4 none, as no crusher passes 4. A crusher that stands crushes nothing,
+    // and one of level 5 passes the tags the rules package says.
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&["Object Crusader
   Locomotor = SET_NORMAL TankTreads
   CrusherLevel = 2
@@ -1014,6 +1014,15 @@ Object Ranger
 End
 Object Palm
   CrushableLevel = 1
+End
+Object Sedan
+  WeaponSet
+    Conditions = None
+  End
+  WeaponSet
+    Conditions = CARBOMB
+    Weapon = PRIMARY CarBomb
+  End
 End
 Object Squished
   CrushableLevel = 3
@@ -1112,6 +1121,7 @@ End
     ranger.extend(levels(&[1, 2, 3, 4]));
     assert_eq!(tags("Ranger"), ranger);
     assert_eq!(tags("Palm"), levels(&[2, 3, 4]));
+    assert_eq!(tags("Sedan"), vec![declared("car_bombable")]);
     assert_eq!(tags("Squished"), levels(&[1, 2, 3, 4]));
     assert_eq!(tags("Statue"), levels(&[]));
     assert_eq!(tags("Wall"), levels(&[]));

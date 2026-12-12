@@ -34,7 +34,8 @@ pub(crate) enum AbilityKind {
 
 /// Whether a cast's unit stays as its cast resolves, or leaves, as a crate collide destroys its
 /// object (09-zero-hour.md, A sabotage is a cast that spends its unit;
-/// 09-zero-hour.md, A hijack captures and spends its unit).
+/// 09-zero-hour.md, A hijack captures and spends its unit; demolitions-and-mines.md, A car bomb is
+/// a cast).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Spending {
     Kept,
@@ -54,8 +55,15 @@ pub(crate) struct Persistence {
 /// What an ability's cast does at its target, of its power's `Enum`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AbilityEffect {
-    /// Captures it for its unit's side (04-capabilities/interaction.md, A capture is an effect).
-    Capture,
+    /// Captures it for the team `team`, of no player, or its unit's side when none
+    /// (04-capabilities/interaction.md, A capture is an effect), then holds the modifier
+    /// `modifier`, of no end, when it names one: as a shot kills a vehicle's pilot, for the
+    /// neutral team (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry), and as
+    /// a Terrorist makes a car bomb (demolitions-and-mines.md, A car bomb is a cast).
+    Capture {
+        team: Option<DeclaredName>,
+        modifier: Option<DeclaredName>,
+    },
     /// Holds the modifier `modifier`, which disables, for `duration_ms`
     /// (09-zero-hour.md, A hack disables for its time).
     Hack {
@@ -75,13 +83,6 @@ pub(crate) enum AbilityEffect {
     /// The effect of the first of `cases` whose tags it holds (09-zero-hour.md, A
     /// sabotage is a cast that spends its unit).
     First(Vec<EffectCase>),
-    /// Captures it for the team `team`, of no player, and holds the modifier `modifier`, of no
-    /// end, as a shot kills a vehicle's pilot (09-zero-hour.md, A pilot's death
-    /// leaves its vehicle to any infantry).
-    Unman {
-        team: DeclaredName,
-        modifier: DeclaredName,
-    },
     /// Captures it for its unit's side and purges the modifiers that grant the tag `tag`, as an
     /// infantry crews an unmanned vehicle.
     Crew { tag: DeclaredName },
@@ -169,7 +170,18 @@ impl AbilityEffect {
     fn list(&self) -> Vec<Listed<'_>> {
         let at = |effect| Listed { effect, to: None };
         let effect = match self {
-            Self::Capture => Effect::Capture { team: None },
+            Self::Capture { team, modifier } => {
+                let captured = at(Effect::Capture {
+                    team: team.as_ref(),
+                });
+                let held = modifier.as_ref().map(|id| {
+                    at(Effect::Modifier {
+                        id,
+                        duration_ms: None,
+                    })
+                });
+                return [captured].into_iter().chain(held).collect();
+            }
             Self::Hack {
                 modifier,
                 duration_ms,
@@ -195,14 +207,6 @@ impl AbilityEffect {
                     then: case.effect.list(),
                 });
                 Effect::First(cases.collect())
-            }
-            Self::Unman { team, modifier } => {
-                let captured = Effect::Capture { team: Some(team) };
-                let held = Effect::Modifier {
-                    id: modifier,
-                    duration_ms: None,
-                };
-                return vec![at(captured), at(held)];
             }
             Self::Crew { tag } => {
                 let captured = Effect::Capture { team: None };

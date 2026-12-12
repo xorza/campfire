@@ -9,9 +9,11 @@ use campfire_values::{FilterData, FilterTag, RelationSet, TagFilterData};
 
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::object_ini::ini_convert::ConvertKind;
 use crate::zero_hour::format::ini::object_ini::ini_sabotage::{IniSabotage, SabotageKind};
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::format::ini::special_power_ini::SpecialPowerKind;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -46,6 +48,8 @@ pub(crate) struct AbilityImport {
     hacks: bool,
     /// Whether a cast it made leaves a vehicle unmanned, which infantry then crews.
     unmans: bool,
+    /// Whether a cast it made makes a car bomb, whose modifier the mode then holds.
+    car_bombs: bool,
     /// The weapon slots its laser locks lock.
     locks: BTreeSet<WeaponSlot>,
 }
@@ -100,7 +104,11 @@ impl AbilityImport {
         };
         let (kind, targets, effect) = match power.kind {
             SpecialPowerKind::CaptureBuilding => {
-                ("capture", names.captured.to_vec(), AbilityEffect::Capture)
+                let capture = AbilityEffect::Capture {
+                    team: None,
+                    modifier: None,
+                };
+                ("capture", names.captured.to_vec(), capture)
             }
             SpecialPowerKind::DisableBuilding => {
                 ("hack_building", names.hacked_structures.to_vec(), hack()?)
@@ -384,7 +392,8 @@ impl AbilityImport {
         producer: &NamedObject<'_>,
     ) -> Result<AbilityCast, PowerDropCause> {
         let names = &rules.names;
-        let hijack = producer.object.hijack().ok_or(PowerDropCause::Hijack)?;
+        let hijack = producer.object.convert(ConvertKind::Hijack);
+        let hijack = hijack.ok_or(PowerDropCause::Hijack)?;
         let required = names.mask_tags(hijack.required, false);
         let forbidden = names.mask_tags(hijack.forbidden, true);
         let (Some(mut tags), Some(forbidden)) = (required, forbidden) else {
@@ -414,7 +423,81 @@ impl AbilityImport {
             windup_ms: 0,
             reload_ms: 0,
             persists: None,
-            effect: AbilityEffect::Capture,
+            effect: AbilityEffect::Capture {
+                team: None,
+                modifier: None,
+            },
+            spending: Spending::Spent,
+            kind: AbilityKind::Cast,
+        })
+    }
+
+    /// Converts the car bomb button `named` of the set of `producer` to a cast of the producer at
+    /// an allied or a neutral vehicle within touch, made once for each producer, whose resolve
+    /// makes the vehicle a car bomb of the producer's side and spends the producer
+    /// (demolitions-and-mines.md, A car bomb is a cast); its action, unless it drops the button.
+    pub(super) fn car_bomb<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+    ) -> Option<MadePower<'r>> {
+        let made = Self::convert_car_bomb(cx.rules, producer).and_then(|cast| {
+            let id = producer.name.id("car_bomb");
+            let id = id.map_err(|_| PowerDropCause::LongName)?;
+            let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
+            let when = when.map_err(|_| PowerDropCause::LongName)?;
+            self.car_bombs = true;
+            Ok(self.made(cx.rules, id, when, named, cast))
+        });
+        made.map_err(|cause| cx.stores.losses.drop(Dropped::of(named.name, cause)))
+            .ok()
+    }
+
+    /// The car bomb of `producer` by `rules`: a capture for the producer's side at an allied or a
+    /// neutral vehicle of its module's kinds, of a set of `CARBOMB`, no car bomb yet, neither an
+    /// aircraft nor a boat, which then holds the car bomb's modifier, as
+    /// `ConvertToCarBombCrateCollide::isValidToExecute` tests and `executeCrateBehavior` sets its
+    /// set and defects it; why it drops its button else.
+    fn convert_car_bomb(
+        rules: &ZeroHourRules,
+        producer: &NamedObject<'_>,
+    ) -> Result<AbilityCast, PowerDropCause> {
+        let names = &rules.names;
+        let convert = producer.object.convert(ConvertKind::CarBomb);
+        let convert = convert.ok_or(PowerDropCause::CarBomb)?;
+        let required = names.mask_tags(convert.required, false);
+        let forbidden = names.mask_tags(convert.forbidden, true);
+        let (Some(mut tags), Some(forbidden)) = (required, forbidden) else {
+            return Err(PowerDropCause::CarBomb);
+        };
+        tags.extend(forbidden);
+        let tag = |name: &DeclaredName, negated| FilterTag {
+            name: name.clone(),
+            negated,
+        };
+        let car_bomb = names.set_condition(SetKind::Weapon, SetCondition::CarBomb);
+        tags.extend([
+            tag(&names.car_bombable, false),
+            tag(car_bomb, true),
+            tag(&names.aircraft, true),
+            tag(&names.boat, true),
+        ]);
+        let targets = [RelationSet::Allies, RelationSet::Neutrals].map(|relations| FilterData {
+            relations,
+            tags: tags.clone(),
+        });
+        Ok(AbilityCast {
+            targets: targets.into(),
+            range: ActionRange::meters(DOCK_RANGE),
+            windup_ms: 0,
+            reload_ms: 0,
+            persists: None,
+            effect: AbilityEffect::Capture {
+                team: None,
+                modifier: Some(names.car_bomb.clone()),
+            },
             spending: Spending::Spent,
             kind: AbilityKind::Cast,
         })
@@ -497,9 +580,9 @@ impl AbilityImport {
             windup_ms: number(weapon.pre_attack_ms)?,
             reload_ms: reload_ms.map_err(|_| PowerDropCause::AbilityNumber)?,
             persists: None,
-            effect: AbilityEffect::Unman {
-                team: ImportTeam::Neutral.name(),
-                modifier: names.unmanned.clone(),
+            effect: AbilityEffect::Capture {
+                team: Some(ImportTeam::Neutral.name()),
+                modifier: Some(names.unmanned.clone()),
             },
             spending: Spending::Kept,
             kind: AbilityKind::Cast,
@@ -572,8 +655,9 @@ impl AbilityImport {
     }
 
     /// The modifiers its abilities give, taken once, by `names`: of a hack, the modifier that
-    /// disables its target, of the tag `disabled`, and of a shot at a pilot, the one that leaves
-    /// its vehicle unmanned, of the tags `disabled` and `unmanned`.
+    /// disables its target, of the tag `disabled`, of a shot at a pilot, the one that leaves its
+    /// vehicle unmanned, of the tags `disabled` and `unmanned`, of a car bomb, the one of its
+    /// set's tag, and of a laser lock, the one of its slot's lock.
     pub(super) fn take_modifiers(
         &mut self,
         names: &RulesNames,
@@ -587,11 +671,20 @@ impl AbilityImport {
             ..ImportedModifier::tagged(&names.disabled)
         };
         let unmanned = unmans.then(|| (ModifierSource::Pilot, names.unmanned.clone(), unmanned));
+        let car_bomb = names.set_condition(SetKind::Weapon, SetCondition::CarBomb);
+        let car_bomb = ImportedModifier::tagged(car_bomb);
+        let car_bombs = mem::take(&mut self.car_bombs);
+        let car_bomb =
+            car_bombs.then(|| (ModifierSource::CarBomb, names.car_bomb.clone(), car_bomb));
         let locks = mem::take(&mut self.locks).into_iter().map(|slot| {
             let tag = names.weapon_lock(slot).clone();
             let modifier = ImportedModifier::tagged(&tag);
             (ModifierSource::WeaponLock, tag, modifier)
         });
-        hacked.into_iter().chain(unmanned).chain(locks)
+        hacked
+            .into_iter()
+            .chain(unmanned)
+            .chain(car_bomb)
+            .chain(locks)
     }
 }

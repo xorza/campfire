@@ -1,4 +1,5 @@
 use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
+use crate::zero_hour::format::ini::object_ini::ini_convert::ConvertKind;
 use crate::zero_hour::format::ini::object_ini::ini_sabotage::SabotageKind;
 
 /// The class a `Behavior` line of an object names, of those the import reads: the one reader of
@@ -39,8 +40,9 @@ pub(crate) enum ModuleClass {
     CrateCollide(CrateClass),
     /// A `Sabotage*CrateCollide`, whose class says what building it sabotages.
     Sabotage(SabotageKind),
-    /// A `ConvertToHijackedVehicleCrateCollide`, which takes the vehicle its object walks into.
-    Hijack,
+    /// A `ConvertToHijackedVehicleCrateCollide` or a `ConvertToCarBombCrateCollide`, whose kind
+    /// says what it does to the vehicle its object walks into.
+    Convert(ConvertKind),
     CreateCrateDie,
     DeletionUpdate,
     DumbProjectile,
@@ -247,7 +249,14 @@ impl ModuleClass {
             Self::CrateCollide(CrateClass::Veterancy),
         ),
         ("unitcratecollide", Self::CrateCollide(CrateClass::Unit)),
-        ("converttohijackedvehiclecratecollide", Self::Hijack),
+        (
+            "converttohijackedvehiclecratecollide",
+            Self::Convert(ConvertKind::Hijack),
+        ),
+        (
+            "converttocarbombcratecollide",
+            Self::Convert(ConvertKind::CarBomb),
+        ),
         (
             "sabotagepowerplantcratecollide",
             Self::Sabotage(SabotageKind::PowerPlant),

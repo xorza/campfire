@@ -116,6 +116,11 @@ pub(crate) struct RulesNames {
     /// The tag of a vehicle whose pilot a shot killed, which infantry crews
     /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     pub(crate) unmanned: DeclaredName,
+    /// The tag of a vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb, and
+    /// the modifier of a car bomb, of its set's tag, of no end (demolitions-and-mines.md, A car
+    /// bomb is a cast).
+    pub(crate) car_bombable: DeclaredName,
+    pub(crate) car_bomb: DeclaredName,
     /// The tags of a boat, of `KindOf = BOAT`, a drone, of `DRONE`, and a transport, of
     /// `TRANSPORT`, which a hijack passes over (09-zero-hour.md, A hijack captures
     /// and spends its unit).
@@ -419,6 +424,8 @@ impl Default for RulesNames {
             constructing: name("constructing"),
             holding: name("holding"),
             unmanned: name("unmanned"),
+            car_bombable: name("car_bombable"),
+            car_bomb: name("car_bomb"),
             boat: name("boat"),
             drone: name("drone"),
             transport: name("transport"),

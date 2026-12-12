@@ -170,6 +170,7 @@ impl PanelButtons {
             | ButtonCommand::SwitchWeapon
             | ButtonCommand::SabotageBuilding
             | ButtonCommand::HijackVehicle
+            | ButtonCommand::ConvertToCarBomb
             | ButtonCommand::FireWeapon
             | ButtonCommand::Other => None,
         };
