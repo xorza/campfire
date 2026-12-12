@@ -46,11 +46,12 @@ pub(crate) struct CurveFlight<'a> {
     state: &'a mut CurveState,
 }
 
-/// A steered flight as its step reads it: the unit it tracks, if one, the point in space it
-/// flies to when it tracks none, and its state.
+/// A steered flight as its step reads it: the unit it aimed at, if one, whether it tracks it, the
+/// point in space it flies to when it tracks none, and its state.
 #[derive(Debug)]
 pub(crate) struct SteeredFlight<'a> {
-    tracks: Option<StableId>,
+    aimed: Option<StableId>,
+    tracks: bool,
     to: Vec3,
     state: &'a mut SteeredState,
 }
@@ -139,8 +140,19 @@ impl TickFlights<'_> {
             (Flight::Homing { target }, FlightState::Homing(state)) => {
                 self.homing(targets, aloft, Homing { target, state })
             }
-            (Flight::Steered { tracks, to, .. }, FlightState::Steered(state)) => {
-                self.steered(targets, aloft, SteeredFlight { tracks, to, state })
+            (
+                Flight::Steered {
+                    aimed, tracks, to, ..
+                },
+                FlightState::Steered(state),
+            ) => {
+                let steered = SteeredFlight {
+                    aimed,
+                    tracks,
+                    to,
+                    state,
+                };
+                self.steered(targets, aloft, steered)
             }
             (
                 Flight::Curve {
@@ -441,15 +453,22 @@ impl TickFlights<'_> {
     /// cruise height over the goal's ground until its dive, by at most its turn, none within its
     /// straight run, and steps along its heading. It ends where it leaves the world's bound, or
     /// meets the ground of a planar map. At its point, its sphere of half its width meets the
-    /// volumes of the living units its type's `hits` selects, and of the unit it tracks, never its
-    /// source's: the one of the lowest stable id is its hit, and it ends there; one that tracks no
-    /// unit ends at its point.
+    /// volumes of the living units its type's `hits` selects, and of the unit it aimed at, never
+    /// its source's (04-capabilities/actions.md, A steered flight meets the units on its way): the
+    /// one of the lowest stable id is its hit, and it ends there; one that tracks no unit ends at
+    /// its point.
     fn steered(
         &mut self,
         targets: &Targets<'_, '_>,
         aloft: Aloft<'_>,
-        SteeredFlight { tracks, to, state }: SteeredFlight<'_>,
+        SteeredFlight {
+            aimed,
+            tracks,
+            to,
+            state,
+        }: SteeredFlight<'_>,
     ) -> bool {
+        let tracked = aimed.filter(|_| tracks);
         let Aloft {
             id,
             team,
@@ -475,12 +494,12 @@ impl TickFlights<'_> {
         let map = targets.map();
         let hit = |position, distance, direction| Hit {
             delivery: Some(id.into()),
-            target: tracks.map(StableNumber::from),
+            target: aimed.map(StableNumber::from),
             position,
             distance,
             direction,
         };
-        let (goal, lock) = match tracks {
+        let (goal, lock) = match tracked {
             Some(target) => (
                 targets
                     .volume_of(target)
@@ -541,7 +560,7 @@ impl TickFlights<'_> {
             half: spec.half_width.into(),
             team,
             source: projectile.source(),
-            aimed: tracks,
+            aimed,
             hits: &spec.hits,
         };
         let direction = step.normalized();
@@ -549,7 +568,7 @@ impl TickFlights<'_> {
             self.end_on(fired, targets, met, hit(moved, flown, direction));
             return true;
         }
-        if tracks.is_none() && point == to {
+        if tracked.is_none() && point == to {
             self.reach(fired, Reached::End, hit(moved, flown, direction));
             return true;
         }

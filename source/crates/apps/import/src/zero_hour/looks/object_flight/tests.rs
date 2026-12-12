@@ -36,14 +36,14 @@ fn a_shell_flies_its_weapons_speed_on_its_curve_and_hits_what_its_mask_names() {
         hits(&["allies", "hostiles", "allies:structure"])
     );
     assert_eq!(collides("NONE"), Ok(ProjectileHits::Nothing));
-    // Shrubbery, projectiles and missiles are no units; a speed of 0, and a point past the
-    // way's end, are no numbers the engine takes.
-    for mask in [
-        "SHRUBBERY",
-        "PROJECTILES",
-        "SMALL_MISSILES",
-        "BALLISTIC_MISSILES",
-    ] {
+    // Shrubbery is every unit of its tag, as a stream's mask names it.
+    assert_eq!(
+        collides("ENEMIES STRUCTURES WALLS SHRUBBERY"),
+        hits(&["hostiles", "enemies:structure", "all:wall", "all:shrubbery"])
+    );
+    // Projectiles and missiles are no units; a speed of 0, and a point past the way's end, are
+    // no numbers the engine takes.
+    for mask in ["PROJECTILES", "SMALL_MISSILES", "BALLISTIC_MISSILES"] {
         assert_eq!(collides(mask), Err(WeaponDropCause::Collides), "{mask}");
     }
     assert_eq!(

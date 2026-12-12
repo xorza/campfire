@@ -110,7 +110,7 @@ impl SimComponent for FlightState {
                 (Flight::Curve { points, .. }, Self::Curve(curve)) => {
                     curve.steps <= points && curve.end.within_bound()
                 }
-                (Flight::Steered { tracks, .. }, Self::Steered(steered)) => {
+                (Flight::Steered { aimed, tracks, .. }, Self::Steered(steered)) => {
                     let top = world
                         .get::<UnitType>(entity)
                         .and_then(|&unit_type| {
@@ -120,7 +120,8 @@ impl SimComponent for FlightState {
                         })
                         .map(|spec| spec.speed);
                     top.is_some_and(|top| (Num::ZERO..=top).contains(&steered.speed))
-                        && (tracks.is_some() || !steered.lost)
+                        && (tracks || !steered.lost)
+                        && (!tracks || aimed.is_some())
                 }
                 (
                     Flight::Homing { .. }

@@ -368,6 +368,19 @@ fn a_missile_that_tracks_no_target_flies_to_where_it_stood_and_ends_there() {
     game.step();
     assert_eq!(standing(&game), None);
     assert_eq!(Stats::health(&game, target), 100);
+
+    // One that hits nothing on its way meets the target it aimed at all the same: at a target of
+    // a body of 1 m that stands at (4, 0, 0), its point meets the body at 3 m, in its third step,
+    // which takes the 30 (04-capabilities/actions.md, A steered flight meets the units on its
+    // way).
+    let data = missile(steer(1350).tracks(false).build().unwrap()).hitting(ProjectileHits::Nothing);
+    let mut game = volley_match();
+    let target = Steering::place(&mut game, &data).launch(&mut game, (4, 0, 0));
+    game.steps(2);
+    assert_eq!(standing(&game), Some(Vec3::from((2, 0, 0))));
+    game.step();
+    assert_eq!(standing(&game), None);
+    assert_eq!(Stats::health(&game, target), 70);
 }
 
 #[test]

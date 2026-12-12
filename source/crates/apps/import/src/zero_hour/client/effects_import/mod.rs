@@ -1,11 +1,12 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU8;
 
 use bevy_math::{Quat, Vec3};
 use campfire_client_files::{
     ActionLook, AlphaKey, Blend, ClientUnit, ColorKey, EffectList, EffectsFields, EmissionVelocity,
-    EmissionVolume, ListedSystem, ParticleSystem, SlaveSystem, SoundEvent, Spread, TrackLook,
-    TreadLook,
+    EmissionVolume, ListedSystem, ParticleSystem, SlaveSystem, SoundEvent, Spread, StreamLook,
+    TrackLook, TreadLook,
 };
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
@@ -19,6 +20,7 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::fx_list_ini::{FxListIni, FxNugget, NuggetKind, ParticleNugget};
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_death::DeathPhase;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::particle_system_ini::{
     IniKey, IniParticleSystem, KEYS, ParticleKind, ParticlePriority, ParticleShader,
     ParticleSystemIni, VelocityKind, VolumeKind, WindMotion,
@@ -50,6 +52,16 @@ pub(crate) struct EffectsImport {
     /// The most particles alive at once.
     cap: u32,
     pub(crate) textures: BTreeSet<ArchivePath>,
+}
+
+/// What the actions' looks are of: the install's weapons and objects, each weapon's actions as
+/// combat converted them, by its name, and where the archives hold a texture of a name.
+#[derive(Debug)]
+pub(crate) struct ActionSources<'a, C, T> {
+    pub(crate) weapons: &'a WeaponIni,
+    pub(crate) objects: &'a ObjectIni,
+    pub(crate) converted: C,
+    pub(crate) texture: T,
 }
 
 /// The sources of the effects: the install's systems and lists, the systems its weapons'
@@ -308,28 +320,37 @@ impl EffectsImport {
         Ok(())
     }
 
-    /// What each action of a weapon of `weapons` plays, as `converted` gives each weapon's actions
-    /// by its name, its `_starting` and `_upgraded` ones among them (09-zero-hour.md,
+    /// What each action of a weapon of `sources` plays, as its `converted` gives each weapon's
+    /// actions by its name, its `_starting` and `_upgraded` ones among them (09-zero-hour.md,
     /// A look follows its converted action): its fire's list and its fire's sound of `sounds`, a
     /// loop of it counted, and, of a shot of no projectile, its hit's list; and, in `units`, what
-    /// the type of its projectile plays, its hit's list where it ends and its exhaust as it flies;
-    /// each of those the file holds. None for an action that plays nothing.
-    pub(crate) fn action_looks<'d, R, W>(
-        &self,
-        weapons: &WeaponIni,
-        converted: impl Fn(&str) -> &'d [ConvertedShot<'d>],
+    /// the type of its projectile plays, its hit's list where it ends, its exhaust as it flies,
+    /// each of those the file holds, and the stream its `ProjectileStreamName`'s object draws
+    /// (streams-fire-and-poison.md, A stream is a look of its shots). None for an action that
+    /// plays nothing.
+    pub(crate) fn action_looks<'d, C, T, R, W>(
+        &mut self,
+        sources: ActionSources<'_, C, T>,
         sounds: &mut SoundImport<'_, R, W>,
         units: &mut BTreeMap<DeclaredName, ClientUnit>,
         losses: &mut LossLog,
     ) -> Result<BTreeMap<DeclaredName, ActionLook>, ZeroHourError>
     where
+        C: Fn(&str) -> &'d [ConvertedShot<'d>],
+        T: Fn(&str) -> Option<ArchivePath>,
         R: FnMut(&ArchivePath) -> Result<Option<Vec<u8>>, ZeroHourError>,
         W: FnMut(&PackagePath, &[u8]) -> Result<(), ZeroHourError>,
     {
+        let ActionSources {
+            weapons,
+            objects,
+            converted,
+            texture,
+        } = sources;
         let mut looks = BTreeMap::new();
-        // What each projectile type plays where it ends and as it flies. Every weapon of one type
-        // plays the same, as combat gives weapons that play otherwise types of their own
-        // (09-zero-hour.md, A weapon action's id holds all that decides it).
+        // What each projectile type plays where it ends, as it flies and with its fellow shots.
+        // Every weapon of one type plays the same, as combat gives weapons that play otherwise
+        // types of their own (09-zero-hour.md, A weapon action's id holds all that decides it).
         let mut flights = BTreeMap::new();
         for (name, weapon) in weapons.weapons() {
             let shots = converted(name);
@@ -361,7 +382,12 @@ impl EffectsImport {
                             let name = ImportName::latin(name).declared()?;
                             Ok::<_, NameError>(self.systems.contains_key(&name).then_some(name))
                         });
-                        let flight = (hit.clone(), trail.transpose()?.flatten());
+                        let trail = trail.transpose()?.flatten();
+                        let stream = match &weapon.stream {
+                            Some(stream) => self.stream(stream, objects, &texture, losses)?,
+                            None => None,
+                        };
+                        let flight = (hit.clone(), trail, stream);
                         match flights.entry(projectile) {
                             Entry::Occupied(held) => assert_eq!(
                                 *held.get(),
@@ -369,13 +395,14 @@ impl EffectsImport {
                                 "the weapons of the projectile type {projectile} play alike"
                             ),
                             Entry::Vacant(new) => {
-                                let (end, trail) = new.insert(flight);
-                                if end.is_some() || trail.is_some() {
+                                let (end, trail, stream) = new.insert(flight);
+                                if end.is_some() || trail.is_some() || stream.is_some() {
                                     let look = units
                                         .entry(projectile.clone())
                                         .or_insert_with(|| ClientUnit::new(Vec::new()));
                                     look.end.clone_from(end);
                                     look.trail.clone_from(trail);
+                                    look.stream.clone_from(stream);
                                 }
                             }
                         }
@@ -392,6 +419,46 @@ impl EffectsImport {
             }
         }
         Ok(looks)
+    }
+
+    /// The stream the object `name` of `objects` draws, by its first `W3DProjectileStreamDraw`,
+    /// of its texture, which `texture` finds and the import converts, its width, its tiles, its
+    /// scroll and its `MaxSegments`, the most of the newest shots it passes through. None for an
+    /// object of no such draw, a texture no archive holds or a number past what the engine holds,
+    /// each counted.
+    fn stream(
+        &mut self,
+        name: &str,
+        objects: &ObjectIni,
+        texture: &impl Fn(&str) -> Option<ArchivePath>,
+        losses: &mut LossLog,
+    ) -> Result<Option<StreamLook>, ZeroHourError> {
+        let Some(draw) = objects.named(name).and_then(IniObject::stream_draw) else {
+            losses.drop(Dropped::of(name, EffectDropCause::NoStream));
+            return Ok(None);
+        };
+        let Some(path) = texture(&draw.texture) else {
+            losses.drop(Dropped::of(name, EffectDropCause::Texture));
+            return Ok(None);
+        };
+        let numbers = [draw.width, draw.tile_factor, draw.scroll_rate].map(game_float::to_num);
+        let shots = match draw.max_segments {
+            ..=0 => Ok(None),
+            most => u8::try_from(most).map(NonZeroU8::new),
+        };
+        let ([Ok(width), Ok(tiles), Ok(scroll)], Ok(shots)) = (numbers, shots) else {
+            losses.drop(Dropped::of(name, EffectDropCause::Number));
+            return Ok(None);
+        };
+        let look = StreamLook {
+            texture: game_path::texture(&path)?,
+            width,
+            tiles,
+            scroll,
+            shots,
+        };
+        self.textures.insert(path);
+        Ok(Some(look))
     }
 
     /// The package's names of the lists of the game's `names` the file holds, in their order.

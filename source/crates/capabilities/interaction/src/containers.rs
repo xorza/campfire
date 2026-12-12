@@ -11,6 +11,7 @@ use campfire_actions::{
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
 use campfire_math::{Num, SinCos, Vec3};
+use campfire_names::Filter;
 use campfire_sim::{
     DueIndex, DueUnit, EntityIndex, IdAllocator, PassesResumed, Position, SimTick, SimWorld,
     StableId, UnitDues,
@@ -661,6 +662,39 @@ impl Containers {
         let &OpenCellRun(run) = world.get_resource::<OpenCellRun>()?;
         let ask = OpenCellAsk { unit_type, near };
         world.run_system_with(run, ask).expect("the search runs")
+    }
+
+    /// Lets out up to `count` of the riders of the container of `entity` that `riders` selects by
+    /// their tags, in the order they entered, each at once and its life taken whole, so it dies as
+    /// it comes out, as Zero Hour's `GarrisonHitKillCount` kills a garrison's riders
+    /// (streams-fire-and-poison.md, A hit may clear a container).
+    pub(crate) fn clear(world: &mut World, entity: Entity, count: u32, riders: Filter) {
+        let mut cleared = 0;
+        while cleared < count {
+            let index = world.resource::<EntityIndex>();
+            let Some(held) = world.get::<Riders>(entity) else {
+                return;
+            };
+            let selected = held.iter().map(|rider| rider.id).find(|&rider| {
+                let tags = index
+                    .get(rider)
+                    .and_then(|rider| world.get::<UnitTags>(rider));
+                riders.selects_tags(tags.map_or(TagSet::NONE, |tags| tags.tags))
+            });
+            let Some(rider) = selected else {
+                break;
+            };
+            let mut held = world.get_mut::<Riders>(entity).expect("a container");
+            held.drop_rider(rider);
+            let inside = held.iter().len();
+            if Self::put_out(world, entity, LeftRider { id: rider, inside }).is_some() {
+                world.drain_life(rider);
+            }
+            cleared += 1;
+        }
+        if cleared > 0 {
+            Self::emptied(world, entity);
+        }
     }
 
     /// Takes the `holding` tag from the container of `entity` once its riders left, and gives a

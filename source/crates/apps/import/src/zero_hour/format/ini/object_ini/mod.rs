@@ -46,6 +46,7 @@ pub(crate) mod ini_repair;
 pub(crate) mod ini_repair_dock;
 pub(crate) mod ini_shroud_change;
 pub(crate) mod ini_stealth;
+pub(crate) mod ini_stream_draw;
 pub(crate) mod ini_supply;
 pub(crate) mod ini_topple;
 pub(crate) mod ini_upgrade_module;

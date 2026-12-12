@@ -539,8 +539,8 @@ impl ImportedType {
         }))
     }
 
-    /// The tags of `object`'s kinds that the rules data declares, a wall's, and those of the
-    /// crushers that crush it; a radar is its upgrade's (09-zero-hour.md, The radar falls by an
+    /// The tags of `object`'s kinds that the rules data declares, a wall's, a garrison's a
+    /// garrison kill clears, and those of the crushers that crush it; a radar is its upgrade's (09-zero-hour.md, The radar falls by an
     /// upgrade's conflict; 09-zero-hour.md, The levels become tags).
     fn tags(object: &IniObject, names: &RulesNames) -> Option<TypeTagsData> {
         let kinds = object.kinds();
@@ -552,6 +552,7 @@ impl ImportedType {
         let others = [
             (object.is_wall(), &names.wall),
             (object.experience().trainable, &names.trainable),
+            (object.clearable(), &names.clearable),
         ];
         let tags: Vec<DeclaredName> = [victory]
             .into_iter()

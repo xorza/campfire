@@ -108,6 +108,10 @@ life = "life"
 
 [tags.no_garrison]
 
+# A garrison a missile's garrison kill clears, of a `GarrisonContain` not
+# `ImmuneToClearBuildingAttacks`.
+[tags.clearable]
+
 # A dozer, a harvester, a hero, a unit select all passes over and a command center, of `KindOf =
 # DOZER`, `HARVESTER`, `HERO`, `IGNORES_SELECT_ALL` and `COMMANDCENTER`, which the selection's keys
 # take by.
@@ -129,6 +133,10 @@ life = "life"
 [tags.weapon_salvager]
 
 [tags.armor_salvager]
+
+# Shrubbery, of `KindOf = SHRUBBERY`, which a projectile of `ProjectileCollidesWith = SHRUBBERY`
+# meets.
+[tags.shrubbery]
 
 [tags.trainable]
 

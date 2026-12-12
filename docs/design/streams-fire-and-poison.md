@@ -13,12 +13,13 @@ Its plan is `.notes/PLAN.md`'s R8; its facts are [Zero Hour's streams, fire and 
 
 ### Streams
 
-- **A stream is a look of its shots.** A projectile type's look may take `stream = { texture, width, tiles, scroll, segments }`: the client draws one strip through the living projectiles of one source and one weapon fired at one aim, in the order fired, as Zero Hour's `W3DProjectileStreamDraw` joins the missiles its `ProjectileStreamUpdate` keeps; the shots stay the steered flights the import already makes of a `MissileAIUpdate`. Refused: an object of the stream in the sim, which no rule reads; a beam from the barrel to the target, which a turning tank's stream does not follow.
+- **A stream is a look of its shots.** A projectile type's look may take `stream = { texture, width, tiles, scroll, shots }`: the client draws a strip through the living projectiles of one source and one action, in the order fired, broken where the aim changed or a shot went, through the newest `shots` alone, as Zero Hour's `W3DProjectileStreamDraw` joins the missiles its `ProjectileStreamUpdate` keeps; the shots stay the steered flights the import already makes of a `MissileAIUpdate`. Refused: an object of the stream in the sim, which no rule reads; a beam from the barrel to the target, which a turning tank's stream does not follow.
 - **A detonation as the fuel ends is the steer's end.** A missile of `DetonateOnNoFuel` ends as its fuel runs out, its end delivered there, which the steer already does (04-capabilities/actions.md, Fuel ends every steered flight), so the import takes it.
 
 ### Garrison clears
 
-- **A projectile may clear a container.** A projectile type's `clears = { count, riders }` makes a hit on a unit that holds riders kill up to `count` of the riders its filter `riders` selects, in the order they entered, each a kill of the projectile's source, and the hit deals nothing else; a hit that kills none hits as any other, as Zero Hour's `GarrisonHitKillCount` destroys its missile in place of its detonation. Refused: a damage kind that only riders take, `KILL_GARRISONED`, which needs the building's armor to pass it on.
+- **A hit may clear a container.** Interaction's listed effect `clear = { count, riders }` kills up to `count` of the riders of its unit that its filter `riders` selects, in the order they entered, as Zero Hour's `GarrisonHitKillCount` kills those of its `GarrisonHitKillRequiredKindOf`; the import runs it from the weapon's `on_hit`, in a `first` whose `when` is the tag `clearable` of a garrison not `ImmuneToClearBuildingAttacks`. Refused: a projectile's own `clears`, a second way for a hit to act beside its lists; a damage kind that only riders take, `KILL_GARRISONED`, which needs the building's armor to pass it on.
+- **A shot meets shrubbery by its tag.** `ProjectileCollidesWith = SHRUBBERY` converts to the projectile's hit of every unit of the tag `shrubbery`, of `KindOf = SHRUBBERY`, as the streams name it, in place of the weapon's drop.
 
 ### Damage over time
 
@@ -41,6 +42,8 @@ Its plan is `.notes/PLAN.md`'s R8; its facts are [Zero Hour's streams, fire and 
 
 - **A stream that falls.** A toxin missile whose fuel runs out ends there, where the original's falls to the ground before it detonates.
 - **A stream's roof.** A stream is not raised over its vehicle's roof.
+- **A clear's hit.** A hit that clears riders deals its damage too, where the original's missile is destroyed in place of its detonation, and its kills credit no one.
+- **A splash clears.** A splash on a garrison clears it, as its `on_hit` runs for each unit the splash deals to, where the original clears only on its missile's collision.
 - **A heal leaves poison.** A heal does not end a unit's poison, as the original's `onHealing` does.
 - **A fire wall stands.** A fire wall's segment does not inch forward.
 - **Embers.** A burning tree's embers are drawn by its look, not created as objects.
@@ -50,7 +53,7 @@ Its plan is `.notes/PLAN.md`'s R8; its facts are [Zero Hour's streams, fire and 
 Each check states exact values, hand-computed in its test.
 
 - **Stream.** The client's strip of three shots of one source, weapon and aim passes through their three points, and a shot at another aim starts a second strip.
-- **Clear.** A projectile of `clears = { count = 2 }` that hits a container of three riders its filter selects kills the first two to enter and deals the container no damage; one that hits an empty container deals its damage.
+- **Clear.** A clear of a count of 1 and a filter of riders that do not hold kills the first walker to enter of a humvee's crawler and two walkers, then the second, then none, the crawler left whole.
 - **Interval list.** A modifier of `on_interval` damage of 2 every 500 ms deals 2 at 500 ms and at 1000 ms, and a reapply at 700 ms keeps the next at 1000 ms.
 - **Response.** A response of a limit of 20 and a window of 2 s applies its modifier at the damage that takes the limit to 0, not before, and starts from 20 again after 2 s of no such damage; a response of no limit applies it with `amount` the life taken.
 - **Pulse.** A unit of a pulse of a weapon of a 500 ms period and a splash of 12 deals its damage to each unit within 12 at its spawn and each 500 ms after.

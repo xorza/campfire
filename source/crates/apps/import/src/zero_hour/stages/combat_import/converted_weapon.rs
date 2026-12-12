@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use campfire_actions::{ActionKeys, ActionRange, RangeField, Targeting};
 use campfire_combat::{
@@ -8,11 +9,13 @@ use campfire_combat::{
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
 use campfire_projectiles::ProjectileData;
-use campfire_values::{Number, Ranked, RelationSet, Scalar, Speed, Stat};
+use campfire_values::{FilterTag, Number, Ranked, RelationSet, Scalar, Speed, Stat, TagFilterData};
 
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::object_ini::fight_data::IniGarrisonKill;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
 use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, PrefireType, RadiusAffects, ShotDelay};
 use crate::zero_hour::looks::object_flight::ObjectFlight;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
@@ -21,7 +24,7 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
-use crate::zero_hour::stages::combat_import::imported_weapon::ImportedWeapon;
+use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, ImportedWeapon};
 use crate::zero_hour::stages::combat_import::weapon_key::WeaponKey;
 
 /// A weapon the import converts, as one action: the action's id, which its key gives, the
@@ -55,12 +58,13 @@ pub(super) struct FiredProjectile<'a> {
     pub(super) fx: ProjectileFx<'a>,
 }
 
-/// A weapon's `ProjectileDetonationFX` and `ProjectileExhaust`, which its projectile's type plays
-/// where it ends and as it flies.
+/// A weapon's `ProjectileDetonationFX`, `ProjectileExhaust` and `ProjectileStreamName`, which its
+/// projectile's type plays where it ends, as it flies and with its fellow shots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ProjectileFx<'a> {
     pub(super) hit: Option<&'a str>,
     pub(super) trail: Option<&'a str>,
+    pub(super) stream: Option<&'a str>,
 }
 
 /// A weapon's streak of continuous fire, and the modifiers of its stages, by their names.
@@ -106,7 +110,6 @@ impl<'a> ConvertedWeapon<'a> {
     ) -> Result<Self, WeaponDropCause> {
         let base = key.base()?;
         let object = match &weapon.projectile {
-            Some(_) if weapon.stream => return Err(WeaponDropCause::Stream),
             Some(name) => Some(
                 rules
                     .objects
@@ -255,6 +258,10 @@ impl<'a> ConvertedWeapon<'a> {
         } else {
             None
         };
+        let clear = match object {
+            Some((_, flight)) => Self::clear(flight.garrison_kill(), &rules.names)?,
+            None => None,
+        };
         let fired = match object {
             Some((object, flight)) => Some(FiredProjectile {
                 object,
@@ -262,6 +269,7 @@ impl<'a> ConvertedWeapon<'a> {
                 fx: ProjectileFx {
                     hit: weapon.detonation_fx.as_deref(),
                     trail: weapon.exhaust.as_deref(),
+                    stream: weapon.stream.as_deref(),
                 },
             }),
             None => None,
@@ -318,11 +326,52 @@ impl<'a> ConvertedWeapon<'a> {
                     aim_deg,
                 },
                 delivery: None,
+                clear,
             },
             fired,
             modifiers: stages.map_or_else(Vec::new, |stages| stages.modifiers),
             bonus,
         })
+    }
+
+    /// The clear of a projectile's garrison kill `kill`, by the tags of `names`, of a garrison
+    /// the kill clears; none for a kill of no rider. `GarrisonKill` for a kind of its masks the
+    /// import does not read or that no tag says.
+    fn clear(
+        kill: IniGarrisonKill,
+        names: &RulesNames,
+    ) -> Result<Option<GarrisonClear>, WeaponDropCause> {
+        let Some(count) = u32::try_from(kill.count).ok().and_then(NonZeroU32::new) else {
+            return Ok(None);
+        };
+        let tags = names.kind_tags();
+        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
+        let read = |mask: KindMask| !mask.unread && mask.kinds.intersection(tagged) == mask.kinds;
+        if !read(kill.required) || !read(kill.forbidden) {
+            return Err(WeaponDropCause::GarrisonKill);
+        }
+        let terms = tags.iter().filter_map(|&(kind, name)| {
+            let negated = if kill.required.kinds.holds(kind) {
+                false
+            } else if kill.forbidden.kinds.holds(kind) {
+                true
+            } else {
+                return None;
+            };
+            Some(FilterTag {
+                name: name.clone(),
+                negated,
+            })
+        });
+        let garrison = FilterTag {
+            name: names.clearable.clone(),
+            negated: false,
+        };
+        Ok(Some(GarrisonClear {
+            garrison: TagFilterData::new([garrison]),
+            count,
+            riders: TagFilterData::new(terms),
+        }))
     }
 
     /// The meters the ground may rise above a weapon's line, `isClearLineOfSight`'s `LOS_FUDGE`.

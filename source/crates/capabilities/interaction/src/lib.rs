@@ -16,6 +16,7 @@ use crate::containers::Containers;
 use crate::use_orders::UseOrders;
 
 mod boarding;
+mod clear_effect_data;
 mod containers;
 mod enter_action_data;
 mod enter_data;
@@ -44,6 +45,7 @@ mod uses_data;
 mod using;
 
 pub use crate::boarding::Boarding;
+pub use crate::clear_effect_data::ClearEffectData;
 pub use crate::enter_action_data::EnterActionData;
 pub use crate::enter_data::{EnterData, FireData, PayloadData, RiderCount};
 pub use crate::enter_spec::{EnterSpec, FireSpec, RiderPayload};
@@ -198,6 +200,7 @@ impl Module for Interaction {
         d.listed::<UseActionData>();
         d.listed::<EnterActionData>();
         d.listed::<PickupActionData>();
+        d.listed::<ClearEffectData>();
         d.section::<UseData>();
         d.section::<UsesData>();
         d.section::<EnterData>();

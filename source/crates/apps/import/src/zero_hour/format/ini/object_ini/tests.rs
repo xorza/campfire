@@ -5,7 +5,7 @@ use crate::zero_hour::format::ini::object_ini::draw_module::{
     DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
 };
 use crate::zero_hour::format::ini::object_ini::fight_data::{
-    IniJet, IniShell, IniTurret, IniTurretPitch,
+    IniGarrisonKill, IniJet, IniShell, IniTurret, IniTurretPitch,
 };
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_animation::{AnimationFlag, IniClip, IniMode};
@@ -853,6 +853,9 @@ const FIGHTERS: &str = "Object Shell
     FlightPathAdjustDistPerSecond = 100
     MaxLifespan = 5000
     TumbleRandomly = Yes
+    GarrisonHitKillRequiredKindOf = INFANTRY HERO
+    GarrisonHitKillForbiddenKindOf = NONE
+    GarrisonHitKillCount = 10
   End
 End
 Object Gun
@@ -892,7 +895,8 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
     let mut ini = ObjectFiles::default();
     ini.read(FIGHTERS.as_bytes()).unwrap();
     let fight = |name: &str| ini.named(name).unwrap().fight().clone();
-    // A percent is a fraction of 1: 50% is 0.5, and 90% is 90 ÷ 100 in the game's `f32`.
+    // A percent is a fraction of 1: 50% is 0.5, and 90% is 90 ÷ 100 in the game's `f32`. Its
+    // garrison kill takes riders of both kinds it requires, and `NONE` forbids none.
     assert_eq!(
         fight("Shell").shell,
         Some(IniShell {
@@ -902,6 +906,11 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
             second_indent: 90.0 / 100.0,
             follow: 100.0,
             lifespan_ms: 5000,
+            garrison_kill: IniGarrisonKill {
+                count: 10,
+                required: KindMask::of(ObjectKinds::of(&[ObjectKind::Infantry, ObjectKind::Hero])),
+                forbidden: KindMask::NONE,
+            },
         })
     );
     // The AI module's first turret, of its slots and its pitch; the death module's block and

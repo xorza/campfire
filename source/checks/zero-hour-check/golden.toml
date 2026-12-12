@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "0104782fa3d2444990d379203690c5815456cc6a6c0dbfd38d0e2eb21066f222"
-rules = "8a55c4c9b980f0f5f1bd45fe36ac103606bad6ac0c9ceb9567c3e603d06374bd"
+game = "bc9de1eb11cb77de5d81c3dbf6fc62dece124a30b5562a4ac1cf536def2ce7c7"
+rules = "20badb11ebfa2617e6c1108d43dd0470ec2b6782c87f7d8271702cf15009fe30"
 
 [map]
 heights = [270, 340]
@@ -41,7 +41,7 @@ dropped = [0, 0, 0, 0, 0]
 
 [looks]
 varied = 895
-empty = 144
+empty = 149
 states = 17224
 untested = 190
 night = 15
@@ -113,10 +113,10 @@ textures = 46
 fires = 99
 hits = 0
 trails = 9
-ends = 51
+ends = 56
 deaths = 896
 bones = 1883
-dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 42, 1, 9, 3, 0, 14, 77, 0, 0]
+dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 42, 1, 9, 3, 0, 14, 77, 0, 0, 0]
 
 [panel]
 icons = 524
@@ -127,18 +127,18 @@ commands = 8
 dropped = [1, 19, 2, 0, 0, 4, 61, 2, 5, 0]
 
 [sounds]
-sounds = 467
+sounds = 469
 lists = 278
-fires = 126
+fires = 148
 voiced = 489
-files = 1609
+files = 1616
 tracks = 33
 playlists = 13
-dropped = [2, 7, 0, 0, 32, 0, 7, 11, 170, 0]
+dropped = [2, 7, 0, 2, 34, 0, 7, 11, 172, 0]
 
 [fought]
-weapons = 137
-dropped = [0, 0, 15, 0, 0, 1, 2, 17, 8, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 1, 4, 0, 2, 1, 34, 0]
+weapons = 159
+dropped = [0, 0, 0, 0, 2, 17, 8, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 34, 0]
 armors = 53
 kinds = 38
 unliving = 22
@@ -146,7 +146,7 @@ wounded = 0
 second_lives = 4
 preferring = 8
 unpreferred = 9
-retaliating = 179
+retaliating = 193
 
 [driven]
 movers = [65, 145, 158, 9]
@@ -260,12 +260,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 16267
+ended = 18730
 standing = [0, 9]
 ranks = [3, 5]
 perks = [4, 8]
-think_ops = 19623
-stalls = 239
+think_ops = 19721
+stalls = 458
 
 [base.result]
 Won = 1
@@ -322,7 +322,7 @@ untaken = 31
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 6
+no_target = 18
 no_place = 0
 no_stack = 0
 
@@ -359,7 +359,7 @@ no_perk = 0
 perk_refused = 31
 
 [base.sight]
-seen = [1158, 1501]
+seen = [973, 2075]
 explored = [0, 0]
 words = 91
 
@@ -368,7 +368,7 @@ ended = 14740
 standing = [4, 0]
 ranks = [1, 1]
 perks = [2, 2]
-think_ops = 9472
+think_ops = 9671
 stalls = 68
 
 [attack.result]

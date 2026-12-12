@@ -13,6 +13,7 @@ use crate::panel_place::{PanelPlaces, PanelUpgrade};
 use crate::set_match::SetMatch;
 use crate::state_animation::{AnimationMode, StateAnimation};
 use crate::state_set::StateSet;
+use crate::stream_look::StreamLook;
 use crate::topple_look::ToppleLook;
 use crate::tread_look::TreadLook;
 use crate::wreck::{Wreck, WreckList};
@@ -59,6 +60,9 @@ pub struct ClientUnit {
     pub end: Option<DeclaredName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trail: Option<DeclaredName>,
+    /// The strip a projectile of its type draws with its fellow shots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<StreamLook>,
     #[serde(default, skip_serializing_if = "TreadLook::is_empty")]
     pub tread: TreadLook,
     /// The springs its drawing pitches and rolls on, of a tracked or wheeled type.
@@ -343,6 +347,7 @@ impl ClientUnit {
             topple: None,
             end: None,
             trail: None,
+            stream: None,
             tread: TreadLook {
                 systems: Vec::new(),
                 track: None,
@@ -377,6 +382,7 @@ impl ClientUnit {
             topple: _,
             end: _,
             trail: _,
+            stream: _,
             tread: _,
             chassis: _,
             panel: _,

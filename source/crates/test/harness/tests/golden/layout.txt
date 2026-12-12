@@ -1,4 +1,4 @@
-data_version 125
+data_version 126
 actions.player_cooldowns e392c93f37f118db
 actions.progress ca5ef9e50c8a5ccd
 actions.slot_times 64ae3f2de79539cf
@@ -92,7 +92,7 @@ progression.player_perks 88a6e0bea1ab1c37
 progression.player_points 772551969f62e458
 progression.points 9f0daa2a9c452ec0
 projectiles.flight_state e3b81d9f68e62f7c
-projectiles.projectile 12d9585a32f4b6d4
+projectiles.projectile d99b1252d5655ee9
 projectiles.struck_units 45b6e05cc8be8dbe
 sim.entities 84020a577292e547
 sim.id_allocator a493b45660c2f1f3

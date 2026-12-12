@@ -2,6 +2,7 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniLine};
 use crate::zero_hour::format::ini::object_ini::module_class::AiClass;
+use crate::zero_hour::format::ini::object_ini::object_kinds::KindMask;
 use crate::zero_hour::format::ini::object_ini::set_condition::{
     SetConditions, SetConditionsReader, SetKind,
 };
@@ -54,8 +55,8 @@ pub(crate) struct IniScan {
 
 /// A projectile object's `DumbProjectileBehavior`, as `DumbProjectileBehaviorModuleData` reads it,
 /// each its default when absent: its curve's inner points, their heights above the way's highest
-/// and their fractions of the way, how far its end follows its victim a second, and its life in
-/// milliseconds, 10 seconds by default.
+/// and their fractions of the way, how far its end follows its victim a second, its life in
+/// milliseconds, 10 seconds by default, and the riders it kills in a garrison it strikes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniShell {
     pub(crate) first_height: f32,
@@ -64,6 +65,7 @@ pub(crate) struct IniShell {
     pub(crate) second_indent: f32,
     pub(crate) follow: f32,
     pub(crate) lifespan_ms: i32,
+    pub(crate) garrison_kill: IniGarrisonKill,
 }
 
 /// A projectile object's `MissileAIUpdate`, as `MissileAIUpdateModuleData` reads it, each its
@@ -71,9 +73,9 @@ pub(crate) struct IniShell {
 /// `FuelLifetime` in milliseconds, 0 by default, a fuel of 0 lasting for ever; its
 /// `InitialVelocity` in units a second; its `DistanceToTravelBeforeTurning`, its
 /// `DistanceToTargetBeforeDiving` and its `DistanceToTargetForLock`, 75 by default; whether it
-/// flies at its weapon's `WeaponSpeed`, `UseWeaponSpeed`; whether it detonates as its fuel runs
-/// out, `DetonateOnNoFuel`; and whether it kills units garrisoned in what it strikes, a
-/// `GarrisonHitKillCount` above 0.
+/// flies at its weapon's `WeaponSpeed`, `UseWeaponSpeed`; and the riders it kills in a garrison it
+/// strikes. Its `DetonateOnNoFuel` is not read, as the end of its fuel ends its flight either way
+/// (streams-fire-and-poison.md, A detonation as the fuel ends is the steer's end).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniMissile {
     pub(crate) follow: bool,
@@ -83,8 +85,17 @@ pub(crate) struct IniMissile {
     pub(crate) dive: f32,
     pub(crate) lock: f32,
     pub(crate) use_weapon_speed: bool,
-    pub(crate) detonate_on_no_fuel: bool,
-    pub(crate) garrison_kill: bool,
+    pub(crate) garrison_kill: IniGarrisonKill,
+}
+
+/// The riders a missile kills in a garrison it strikes: `GarrisonHitKillCount` of them, none by
+/// default, of every kind of `GarrisonHitKillRequiredKindOf` and none of
+/// `GarrisonHitKillForbiddenKindOf`, as `isKindOfMulti` tests them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct IniGarrisonKill {
+    pub(crate) count: i32,
+    pub(crate) required: KindMask,
+    pub(crate) forbidden: KindMask,
 }
 
 /// An AI module's `Turret`, as `TurretAIData` reads it: its `TurretTurnRate` in degrees a second,
@@ -242,7 +253,27 @@ impl IniShell {
         second_indent: 0.0,
         follow: 0.0,
         lifespan_ms: Self::LIFESPAN_MS,
+        garrison_kill: IniGarrisonKill::NONE,
     };
+}
+
+impl IniGarrisonKill {
+    const NONE: Self = Self {
+        count: 0,
+        required: KindMask::NONE,
+        forbidden: KindMask::NONE,
+    };
+
+    /// Takes the projectile module's line of `word`, a field it reads or another.
+    fn field(&mut self, word: &str, at: &IniLine<'_>) -> Result<(), IniError> {
+        match word {
+            "garrisonhitkillcount" => self.count = at.int()?,
+            "garrisonhitkillrequiredkindof" => self.required.set_by(at)?,
+            "garrisonhitkillforbiddenkindof" => self.forbidden.set_by(at)?,
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
 impl IniMissile {
@@ -254,8 +285,7 @@ impl IniMissile {
         dive: 0.0,
         lock: 75.0,
         use_weapon_speed: false,
-        detonate_on_no_fuel: false,
-        garrison_kill: false,
+        garrison_kill: IniGarrisonKill::NONE,
     };
 }
 
@@ -398,7 +428,7 @@ impl FightData {
                     "secondpercentindent" => shell.second_indent = percent(at.real()?),
                     "flightpathadjustdistpersecond" => shell.follow = at.real()?,
                     "maxlifespan" => shell.lifespan_ms = at.int()?,
-                    _ => {}
+                    field => shell.garrison_kill.field(field, at)?,
                 }
             }
             (FightBlock::Missile, field) => {
@@ -414,9 +444,7 @@ impl FightData {
                     "distancetotargetbeforediving" => missile.dive = at.real()?,
                     "distancetotargetforlock" => missile.lock = at.real()?,
                     "useweaponspeed" => missile.use_weapon_speed = at.yes()?,
-                    "detonateonnofuel" => missile.detonate_on_no_fuel = at.yes()?,
-                    "garrisonhitkillcount" => missile.garrison_kill = at.int()? > 0,
-                    _ => {}
+                    field => missile.garrison_kill.field(field, at)?,
                 }
             }
             (FightBlock::Ai, "autoacquireenemieswhenidle") => at.set_flags(&mut self.scan)?,

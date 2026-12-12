@@ -28,7 +28,7 @@ pub(crate) struct ObjectKinds(u64);
 /// all passes over and a command center, which the selection's keys take by, with the dozer
 /// (09-zero-hour.md, The import tags what the keys select); and a salvager, a weapon salvager
 /// and an armor salvager, which a salvage crate's drop and its cases test (09-zero-hour.md, A
-/// science a crate tests is a tag).
+/// science a crate tests is a tag); and shrubbery, which a projectile may collide with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -78,6 +78,7 @@ pub(crate) enum ObjectKind {
     Salvager,
     WeaponSalvager,
     ArmorSalvager,
+    Shrubbery,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and
@@ -183,6 +184,9 @@ impl FlagSet for ObjectKinds {
 }
 
 impl KindMask {
+    /// The mask of no kind.
+    pub(crate) const NONE: Self = Self::of(ObjectKinds(0));
+
     /// The mask of `kinds` alone.
     pub(crate) const fn of(kinds: ObjectKinds) -> Self {
         Self {

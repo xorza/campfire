@@ -56,8 +56,9 @@ pub(crate) struct IniWeapon {
     pub(crate) pre_attack_ms: i32,
     pub(crate) pre_attack_type: PrefireType,
     pub(crate) projectile: Option<String>,
-    /// It names a `ProjectileStreamName`, which draws its projectiles as a stream.
-    pub(crate) stream: bool,
+    /// The object that draws its projectiles as a stream, its `ProjectileStreamName`, none for
+    /// `NONE`.
+    pub(crate) stream: Option<String>,
     /// It names a `ProjectileDetonationOCL`, the objects its projectile creates where it
     /// detonates.
     pub(crate) detonation_objects: bool,
@@ -179,7 +180,7 @@ impl Default for IniWeapon {
             pre_attack_ms: 0,
             pre_attack_type: PrefireType::Shot,
             projectile: None,
-            stream: false,
+            stream: None,
             detonation_objects: false,
             fire_fx: None,
             detonation_fx: None,
@@ -282,7 +283,7 @@ impl IniWeapon {
                 self.pre_attack_type = at.listed(&PrefireType::NAMED)?;
             }
             "projectileobject" => self.projectile = named()?,
-            "projectilestreamname" => self.stream = named()?.is_some(),
+            "projectilestreamname" => self.stream = named()?,
             "projectiledetonationocl" => self.detonation_objects = named()?.is_some(),
             "firefx" => self.fire_fx = named()?,
             "projectiledetonationfx" => self.detonation_fx = named()?,

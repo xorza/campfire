@@ -34,8 +34,9 @@ pub struct Projectile {
 /// How a projectile flies: homing on a unit; along a line from `from`, where it launched, a
 /// unit vector on the ground or in space, for `range` meters, with the unit its action aimed at,
 /// if one; on a curve from `from` to `to`, points in space, in `points` points, with the unit
-/// it aimed at, if one, which its end follows; or steered from its first `heading` toward the
-/// unit it `tracks`, or to `to`, a point in space, when it tracks none. Each step of a line ends
+/// it aimed at, if one, which its end follows; or steered from its first `heading`, with the unit
+/// it aimed at, if one, toward that unit when it `tracks` it, else to `to`, a point in space. Each
+/// step of a line ends
 /// at its place along the line from `from`, and each point of a curve is the curve's value,
 /// rounded once, so no rounding gathers over its steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,7 +57,8 @@ pub enum Flight {
         points: u32,
     },
     Steered {
-        tracks: Option<StableId>,
+        aimed: Option<StableId>,
+        tracks: bool,
         to: Vec3,
         heading: Heading,
     },
@@ -113,7 +115,8 @@ impl Flight {
             |way| Heading::launched(way, from, to),
         );
         Self::Steered {
-            tracks: aimed.filter(|_| steer.tracks),
+            aimed,
+            tracks: steer.tracks && aimed.is_some(),
             to,
             heading,
         }
@@ -195,6 +198,14 @@ impl Projectile {
         self.payload
     }
 
+    /// The action whose shot it is, of an attack's damage or of an action it carries.
+    pub const fn action(&self) -> ActionId {
+        match self.payload {
+            Payload::Attack(damage) => damage.action,
+            Payload::Action { action, .. } => action,
+        }
+    }
+
     /// Adds the projectile of `context` to the homers when it homes on a unit, in a match of
     /// projectiles.
     fn inserted(mut world: DeferredWorld<'_>, context: HookContext) {
@@ -220,12 +231,11 @@ impl Projectile {
         match self.flight {
             Flight::Homing { target }
             | Flight::Steered {
-                tracks: Some(target),
+                aimed: Some(target),
+                tracks: true,
                 ..
             } => Some(target),
-            Flight::Steered { tracks: None, .. } | Flight::Line { .. } | Flight::Curve { .. } => {
-                None
-            }
+            Flight::Steered { .. } | Flight::Line { .. } | Flight::Curve { .. } => None,
         }
     }
 }

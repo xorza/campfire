@@ -13,6 +13,7 @@ use crate::view::effects::EffectsPlugin;
 use crate::view::effects::effect_book::{EffectBook, ListId};
 use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::particle_run::{ParticleRun, SystemKey, SystemMove};
+use crate::view::effects::stream_run::{StreamRun, StreamShot};
 use crate::view::ground_heights::GroundHeights;
 
 /// The systems that follow a drawing: each projectile's trail, and each system an effect started
@@ -45,11 +46,11 @@ struct Follower {
     in_root: Affine3A,
 }
 
-/// The projectiles drawn of late, of their types and drawings.
+/// The projectiles drawn of late, of their types, drawings and projectiles.
 type NewShots<'w, 's> = Query<
     'w,
     's,
-    (&'static UnitType, &'static Drawing),
+    (&'static UnitType, &'static Drawing, &'static Projectile),
     (With<Projectile>, Added<Drawing>, Allow<Unpredicted>),
 >;
 
@@ -73,22 +74,33 @@ impl DrawingFollows {
 }
 
 impl EffectsPlugin {
-    /// Starts each new projectile's trail on its drawing, moves each trail along with its
+    /// Starts each new projectile's trail on its drawing and adds it to its stream, moves each trail along with its
     /// projectile's drawing, and plays a projectile's end effect where its drawing stood last
     /// once it goes, its trail stopped. A drawing's root stands in the world, so its transform is
     /// its place already in the frame it is spawned, before its global transform is.
     pub(super) fn fly(
         (book, plays): (Res<'_, EffectBook>, Res<'_, EffectPlays>),
-        (mut run, mut follows): (ResMut<'_, ParticleRun>, ResMut<'_, DrawingFollows>),
+        (mut run, mut follows, mut streams): (
+            ResMut<'_, ParticleRun>,
+            ResMut<'_, DrawingFollows>,
+            ResMut<'_, StreamRun>,
+        ),
         heights: Option<Res<'_, GroundHeights>>,
         shots: NewShots<'_, '_>,
         roots: Query<'_, '_, &Transform>,
     ) {
-        for (&unit_type, drawing) in &shots {
+        for (&unit_type, drawing, projectile) in &shots {
             let root = drawing.root();
             let (Some(plays), Ok(place)) = (plays.of_type(unit_type), roots.get(root)) else {
                 continue;
             };
+            if let Some(play) = plays.stream {
+                streams.add(StreamShot {
+                    root,
+                    projectile,
+                    play,
+                });
+            }
             if plays.trail.is_none() && plays.end.is_none() {
                 continue;
             }

@@ -24,6 +24,7 @@ use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
+use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
@@ -530,6 +531,10 @@ impl Reading {
                     "modelname" if matches!(*kind, DrawKind::Tree | DrawKind::Prop) => {
                         module.model = ObjectFiles::model(tokens);
                     }
+                    _ if module.stream.is_some() => {
+                        let stream = module.stream.as_mut().expect("a stream draw's");
+                        stream.field(word, at)?;
+                    }
                     _ if ObjectFiles::opens(word, tokens) => self.stack.push(ReadBlock::Other),
                     _ => {}
                 }
@@ -587,6 +592,7 @@ impl Reading {
                 );
                 draw.tread_dust = tank
                     .then(|| ["TrackDebrisDirtLeft", "TrackDebrisDirtRight"].map(str::to_owned));
+                draw.stream = (module == "w3dprojectilestreamdraw").then(IniStreamDraw::default);
                 self.draw = Some(draw);
                 self.stack.push(ReadBlock::Draw {
                     kind,

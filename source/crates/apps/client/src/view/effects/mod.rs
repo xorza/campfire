@@ -4,11 +4,13 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::schedule::common_conditions::{not, resource_exists};
 use bevy::ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy::ecs::system::{Commands, Res, ResMut, SystemParam};
-use bevy::image::{Image, ImageLoaderSettings};
+use bevy::image::{
+    Image, ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
+};
 use bevy::pbr::StandardMaterial;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::WorldAssetRoot;
-use campfire_client_files::TerrainFile;
+use campfire_client_files::{Blend, TerrainFile};
 use campfire_names::MatchNames;
 use campfire_units::TypeOriginBook;
 use campfire_values::{PackageIndex, PackagePath};
@@ -21,10 +23,13 @@ use crate::view::effects::effect_book::EffectBook;
 use crate::view::effects::effect_plays::{EffectPlays, PlaySources};
 use crate::view::effects::effect_steps::EffectSteps;
 use crate::view::effects::fall_run::FallRun;
-use crate::view::effects::group_mesh::{GroupKind, GroupMesh, ParticleMeshes, TrackMeshes};
+use crate::view::effects::group_mesh::{
+    GroupKind, GroupMesh, ParticleMeshes, StreamMeshes, TrackMeshes,
+};
 use crate::view::effects::muzzle_flashes::MuzzleFlashes;
 use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::seen_deaths::SeenDeaths;
+use crate::view::effects::stream_run::StreamRun;
 use crate::view::effects::track_run::TrackRun;
 use crate::view::effects::tread_run::TreadRun;
 use crate::view::effects::wreck_run::WreckRun;
@@ -53,6 +58,7 @@ pub(crate) mod particle_quads;
 pub(crate) mod particle_run;
 pub(crate) mod seen_deaths;
 pub(crate) mod step_clock;
+pub(crate) mod stream_run;
 pub(crate) mod topple_plays;
 pub(crate) mod track_run;
 pub(crate) mod tread_run;
@@ -165,7 +171,7 @@ impl EffectsPlugin {
             .groups()
             .iter()
             .map(|group| {
-                let texture = mode_texture(&assets, &group.texture);
+                let texture = mode_texture(&assets, &group.texture, ImageSampler::Default);
                 let material = materials.add(FileBlend::particles(texture, group.blend));
                 GroupMesh::new(material, GroupKind::Particles)
             })
@@ -177,7 +183,7 @@ impl EffectsPlugin {
             .iter()
             .map(|path| {
                 let base = StandardMaterial {
-                    base_color_texture: Some(mode_texture(&assets, path)),
+                    base_color_texture: Some(mode_texture(&assets, path, ImageSampler::Default)),
                     ..StandardMaterial::default()
                 };
                 let base = match surface {
@@ -195,6 +201,22 @@ impl EffectsPlugin {
                 )
             })
             .collect();
+        // A stream adds its texture, repeated along it, as `W3DProjectileStreamDraw` draws with
+        // `ShaderClass::_PresetAdditiveShader`.
+        let repeated = ImageSampler::Descriptor(ImageSamplerDescriptor {
+            address_mode_u: ImageAddressMode::Repeat,
+            address_mode_v: ImageAddressMode::Repeat,
+            ..ImageSamplerDescriptor::linear()
+        });
+        let stream_meshes: Vec<GroupMesh> = plays
+            .stream_textures()
+            .iter()
+            .map(|path| {
+                let texture = mode_texture(&assets, path, repeated.clone());
+                let material = materials.add(FileBlend::particles(texture, Blend::Add));
+                GroupMesh::new(material, GroupKind::Particles)
+            })
+            .collect();
         commands.insert_resource(ParticleRun::new(SEED));
         commands.insert_resource(WreckRun::new(SEED));
         commands.insert_resource(FallRun::default());
@@ -204,6 +226,8 @@ impl EffectsPlugin {
         commands.insert_resource(EffectSteps::new(file.wrecks()));
         commands.insert_resource(ParticleMeshes::new(meshes));
         commands.insert_resource(TrackMeshes::new(track_meshes));
+        commands.insert_resource(StreamRun::new(stream_meshes.len()));
+        commands.insert_resource(StreamMeshes::new(stream_meshes));
         commands.insert_resource(DrawingFollows::default());
         commands.insert_resource(DeathsUnderWay::default());
         commands.insert_resource(plays);
@@ -217,14 +241,15 @@ impl EffectsPlugin {
     }
 }
 
-/// The handle of the mode package's texture at `path`, its load started, for the GPU alone, as
-/// nothing reads an effect's texels.
-fn mode_texture(assets: &AssetServer, path: &PackagePath) -> Handle<Image> {
+/// The handle of the mode package's texture at `path`, sampled by `sampler`, its load started, for
+/// the GPU alone, as nothing reads an effect's texels.
+fn mode_texture(assets: &AssetServer, path: &PackagePath, sampler: ImageSampler) -> Handle<Image> {
     let path = PackageAssets::asset_path(PackageIndex::MODE, path);
     assets
         .load_builder()
-        .with_settings(|settings: &mut ImageLoaderSettings| {
+        .with_settings(move |settings: &mut ImageLoaderSettings| {
             settings.asset_usage = RenderAssetUsages::RENDER_WORLD;
+            settings.sampler = sampler.clone();
         })
         .load(AssetPath::from(path))
 }

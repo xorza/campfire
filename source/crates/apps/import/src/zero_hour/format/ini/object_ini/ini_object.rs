@@ -23,6 +23,7 @@ use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
+use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
@@ -154,6 +155,11 @@ pub(crate) enum PlacedAs {
 impl IniObject {
     pub(crate) fn draws(&self) -> &[DrawModule] {
         &self.draws
+    }
+
+    /// Its first `W3DProjectileStreamDraw`, if it has one.
+    pub(crate) fn stream_draw(&self) -> Option<&IniStreamDraw> {
+        self.draws.iter().find_map(|draw| draw.stream.as_ref())
     }
 
     pub(crate) const fn file(&self) -> IniFile {
@@ -322,6 +328,20 @@ impl IniObject {
             &self.contain,
             Some(IniContain {
                 class: ContainClass::Garrison,
+                ..
+            })
+        )
+    }
+
+    /// Whether a missile's garrison kill clears its garrison: a `GarrisonContain` not
+    /// `ImmuneToClearBuildingAttacks`, as `isGarrisonable` and `isImmuneToClearBuildingAttacks`
+    /// test it.
+    pub(crate) const fn clearable(&self) -> bool {
+        matches!(
+            &self.contain,
+            Some(IniContain {
+                class: ContainClass::Garrison,
+                clear_immune: false,
                 ..
             })
         )

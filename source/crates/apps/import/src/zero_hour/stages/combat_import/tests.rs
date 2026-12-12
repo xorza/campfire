@@ -1,4 +1,5 @@
 use std::fmt::Write as _;
+use std::num::NonZeroU32;
 
 use campfire_actions::ActionKeys;
 use campfire_actions::ActionRange;
@@ -27,11 +28,13 @@ use campfire_projectiles::{
     CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
 };
 use campfire_values::FilterData;
+use campfire_values::FilterTag;
 use campfire_values::PackagePath;
 use campfire_values::Ranked;
 use campfire_values::RelationSet;
 use campfire_values::Scalar;
 use campfire_values::Speed;
+use campfire_values::TagFilterData;
 
 use super::*;
 use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
@@ -44,6 +47,7 @@ use crate::zero_hour::looks::object_flight::samples::shell_projectile;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::samples::{declared, every_rate};
+use crate::zero_hour::stages::combat_import::imported_weapon::GarrisonClear;
 use crate::zero_hour::types::carried_look::CarriedParts;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::model_bones::ModelBones;
@@ -55,8 +59,8 @@ const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n
 /// The missiles of the fixture: a guided one, 2 m wide, that flies 1,250 ms, leaves at 150 u/s
 /// and flies 20 u straight; a point one, as a Scud's, that flies 5 s, leaves at 50 u/s, flies
 /// 200 u straight and dives within 200 u of its point; a missile that ignites late, one of no fuel
-/// limit, one that flies a frame, one that bursts as its fuel ends, one that kills a garrison,
-/// and one that walks.
+/// limit, one that flies a frame, one that bursts as its fuel ends, one that kills 3 of a
+/// garrison's infantry but heroes, one that kills of a kind no tag says, and one that walks.
 const MISSILES: &str = "Object Missile\n  Behavior = MissileAIUpdate ModuleTag_01\n    \
     TryToFollowTarget = Yes\n    FuelLifetime = 1250\n    InitialVelocity = 150\n    \
     DistanceToTravelBeforeTurning = 20\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\n  \
@@ -73,7 +77,11 @@ const MISSILES: &str = "Object Missile\n  Behavior = MissileAIUpdate ModuleTag_0
     Object Burster\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n    \
     DetonateOnNoFuel = Yes\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
     Object Flasher\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n    \
+    GarrisonHitKillRequiredKindOf = INFANTRY\n    GarrisonHitKillForbiddenKindOf = HERO\n    \
     GarrisonHitKillCount = 3\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
+    Object Blinder\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n    \
+    GarrisonHitKillRequiredKindOf = PARACHUTABLE\n    GarrisonHitKillCount = 1\n  End\n  \
+    Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
     Object Walker\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n  End\n  \
     Locomotor = SET_NORMAL Feet\nEnd\n";
 
@@ -112,6 +120,8 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     ProjectileObject = Burster\nEnd\n\
     Weapon Flasher\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Flasher\nEnd\n\
+    Weapon Blinder\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Blinder\nEnd\n\
     Weapon Walker\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Walker\nEnd\n\
     Weapon Close\n  PrimaryDamage = 10\n  AttackRange = 50\n  MinimumAttackRange = 50\n  \
@@ -184,6 +194,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             aim_deg: Some(ConvertedWeapon::least_aim()),
         },
         delivery: None,
+        clear: None,
     };
     assert_eq!(weapon("RangerRifle"), Ok(rifle.clone()));
     assert!(of("RangerRifle").unwrap().fired.is_none());
@@ -220,6 +231,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
                 aim_deg: Some(Num::int(30)),
             },
             delivery: None,
+            clear: None,
         }
     );
     let shell = cannon.fired.unwrap();
@@ -230,9 +242,9 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     assert_eq!(weapon("Launcher"), Err(WeaponDropCause::NoFlight));
     assert_eq!(weapon("Phantom"), Err(WeaponDropCause::NoFlight));
     // A radius or a scatter of no projectile, which alone ends where it is dealt or aims at its
-    // scattered point; a second radius of no projectile; a shell that detonates on shrubbery. A
-    // shell's radius that spares its own kind spares only shells, which take no damage, so it
-    // splashes the enemies its mask names.
+    // scattered point; a second radius of no projectile. A shell's radius that spares its own
+    // kind spares only shells, which take no damage, so it splashes the enemies its mask names; a
+    // shell detonates on the shrubbery its mask names, every unit of the tag.
     assert_eq!(weapon("Flamer"), Err(WeaponDropCause::Radius));
     assert_eq!(weapon("Shotgun"), Err(WeaponDropCause::Radius));
     assert_eq!(weapon("Gatling"), Err(WeaponDropCause::Scatter));
@@ -240,7 +252,11 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         weapon("Lobber").map(|lobber| lobber.attack.splash),
         Ok(SplashData::new(Num::int(10), RelationSet::Hostiles, true))
     );
-    assert_eq!(weapon("Popper"), Err(WeaponDropCause::Collides));
+    let popper = of("Popper").unwrap().fired.unwrap().projectile;
+    let structures_and_shrubs = ["enemies:structure", "all:shrubbery"]
+        .map(|text| FilterData::parse(text).unwrap())
+        .to_vec();
+    assert_eq!(popper.hits(), &ProjectileHits::Units(structures_and_shrubs));
     // The knife's 833 ms are 25 frames, ⌈833 × 0.03⌉, so 833 ms again, once for each target as
     // its `PER_ATTACK` says.
     assert_eq!(
@@ -433,15 +449,33 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         ProjectileData::new(int(225), int(2), hits, ProjectileFlightData::Steered(steer)).unwrap()
     };
     assert_eq!(of("Igniter").unwrap().fired.unwrap().projectile, ignited);
+    // A stream's missile and one that bursts as its fuel ends fly as any other, of its 1,000 ms
+    // of fuel the burst's; neither kills a garrison's riders.
+    let burster = of("Burster").unwrap();
+    assert_eq!(burster.fired.unwrap().projectile, ignited);
+    assert_eq!(burster.weapon.clear, None);
+    assert_eq!(of("Torch").unwrap().weapon.clear, None);
+    // A missile that kills a garrison's riders clears 3 of its infantry but heroes, of a garrison
+    // its tag `clearable` says.
+    let tags = |terms: &[(&str, bool)]| {
+        TagFilterData::new(terms.iter().map(|&(name, negated)| FilterTag {
+            name: DeclaredName::new(name).unwrap(),
+            negated,
+        }))
+    };
+    let clear = GarrisonClear {
+        garrison: tags(&[("clearable", false)]),
+        count: NonZeroU32::new(3).unwrap(),
+        riders: tags(&[("infantry", false), ("hero", true)]),
+    };
+    assert_eq!(of("Flasher").unwrap().weapon.clear, Some(clear));
     // Each other drops by its own cause.
     let dropped = |name: &str| of(name).map(|converted| converted.weapon).err();
     for (name, cause) in [
-        ("Torch", WeaponDropCause::Stream),
         ("Poisoner", WeaponDropCause::DetonationObjects),
         ("Endless", WeaponDropCause::NoFuel),
         ("Puffer", WeaponDropCause::Sprayer),
-        ("Burster", WeaponDropCause::FuelBurst),
-        ("Flasher", WeaponDropCause::GarrisonKill),
+        ("Blinder", WeaponDropCause::GarrisonKill),
         ("Walker", WeaponDropCause::NoFlight),
         ("Close", WeaponDropCause::MinRange),
         ("NoReload", WeaponDropCause::NoDelay),

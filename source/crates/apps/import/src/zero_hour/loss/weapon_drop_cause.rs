@@ -13,15 +13,11 @@ pub enum WeaponDropCause {
     /// It fires a `ProjectileObject` of neither a `DumbProjectileBehavior` nor a
     /// `MissileAIUpdate` of a `THRUST` locomotor, or one no file defines.
     NoFlight,
-    /// It draws its projectiles as a stream, a `ProjectileStreamName`, as a flamethrower or a
-    /// toxin sprayer.
-    Stream,
     /// Its missile's fuel lasts a frame at most, so it bursts where it leaves, as the toxin
     /// truck's contamination.
     Sprayer,
-    /// Its missile detonates as its fuel runs out, `DetonateOnNoFuel`.
-    FuelBurst,
-    /// Its missile kills units garrisoned in what it strikes, a `GarrisonHitKillCount`.
+    /// Its projectile kills units garrisoned in what it strikes, a `GarrisonHitKillCount`, of a
+    /// kind the import does not read or no tag says.
     GarrisonKill,
     /// Its missile's fuel lasts for ever, a `FuelLifetime` of 0.
     NoFuel,
@@ -37,8 +33,7 @@ pub enum WeaponDropCause {
     /// Its radius spares the airborne, `NOT_AIRBORNE`, or damages a set of relations no filter
     /// names.
     Affects,
-    /// Its shell detonates on shrubbery, projectiles or missiles, which are no units of the
-    /// engine's.
+    /// Its shell detonates on projectiles or missiles, which are no units of the engine's.
     Collides,
     /// It may hit neither the ground nor a vehicle in the air, `AntiGround = No` and no
     /// `AntiAirborneVehicle`.

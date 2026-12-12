@@ -35,7 +35,7 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
             pre_attack_ms: 0,
             pre_attack_type: PrefireType::Shot,
             projectile: None,
-            stream: false,
+            stream: None,
             detonation_objects: false,
             fire_fx: None,
             detonation_fx: None,
@@ -96,12 +96,12 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
     assert_eq!(
         (
             sprayed.secondary_damage,
-            sprayed.stream,
+            sprayed.stream.as_deref(),
             sprayed.detonation_objects
         ),
-        (2.5, true, true)
+        (2.5, Some("Stream"), true)
     );
-    assert!(!extra.get("V").unwrap().stream);
+    assert_eq!(extra.get("V").unwrap().stream, None);
     assert!(ini.get("rangerrifle").is_none());
     // `SUICIDE` is held by a list of it, or added by `+`, and gone after `NONE`, a list
     // without it, or `-`.

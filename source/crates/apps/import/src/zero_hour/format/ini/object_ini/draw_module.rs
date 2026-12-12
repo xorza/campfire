@@ -3,6 +3,7 @@ use crate::zero_hour::format::ini::ini_text::{FlagList, IniLine};
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
+use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::format::look_conditions::LookConditions;
 
@@ -36,6 +37,8 @@ pub(crate) struct DrawModule {
     /// and the texture of the track marks it lays, its `TrackMarks`.
     pub(crate) tread_dust: Option<[String; 2]>,
     pub(crate) track_marks: Option<String>,
+    /// The strip it draws through its object's projectiles, as a `W3DProjectileStreamDraw`.
+    pub(crate) stream: Option<IniStreamDraw>,
     pub(super) sets: Vec<ConditionSet>,
     pub(super) states: Vec<DrawState>,
     pub(super) ignored: ConditionSet,
@@ -140,6 +143,7 @@ impl DrawModule {
             recoil: IniRecoil::default(),
             tread_dust: None,
             track_marks: None,
+            stream: None,
             animation: IniAnimation::default(),
             sets: vec![ConditionSet::default()],
             states: Vec::new(),

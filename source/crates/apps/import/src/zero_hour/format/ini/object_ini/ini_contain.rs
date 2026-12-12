@@ -10,8 +10,9 @@ use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKi
 /// the share of each rider's most health its death deals it, `DamagePercentToUnits`; a transport's
 /// milliseconds between two exits, `ExitDelay`, the riders it is made with, `InitialPayload`, and
 /// the share of its riders' most health it heals each second, `HealthRegen%PerSec`; whether a
-/// garrison encloses its riders, `IsEnclosingContainer`, yes by default; and the milliseconds a
-/// heal container takes to heal a rider whole, `TimeForFullHeal`, 0 by default.
+/// garrison encloses its riders, `IsEnclosingContainer`, yes by default, and whether a missile's
+/// garrison kill spares its riders, `ImmuneToClearBuildingAttacks`; and the milliseconds a heal
+/// container takes to heal a rider whole, `TimeForFullHeal`, 0 by default.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniContain {
     pub(crate) class: ContainClass,
@@ -27,6 +28,7 @@ pub(crate) struct IniContain {
     pub(crate) payload: Option<IniPayload>,
     pub(crate) heal: f32,
     pub(crate) enclosing: bool,
+    pub(crate) clear_immune: bool,
     pub(crate) full_heal_ms: f32,
 }
 
@@ -81,6 +83,7 @@ impl IniContain {
             payload: None,
             heal: 0.0,
             enclosing: true,
+            clear_immune: false,
             full_heal_ms: 0.0,
         }
     }
@@ -117,6 +120,9 @@ impl IniContain {
             }
             "isenclosingcontainer" if self.class == ContainClass::Garrison => {
                 self.enclosing = at.yes()?;
+            }
+            "immunetoclearbuildingattacks" if self.class == ContainClass::Garrison => {
+                self.clear_immune = at.yes()?;
             }
             "timeforfullheal" if self.class == ContainClass::Heal => {
                 self.full_heal_ms = at.real()?;

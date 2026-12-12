@@ -20,7 +20,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R8. Streams, fire and poison**, as [its proposal](../docs/design/streams-fire-and-poison.md) ends it, in six batches:
-  - [ ] **Batch 1: streams and clears.** Projectiles' `clears` and interaction's kill of riders; the client's stream look; the import of the streams, their fuel bursts and their garrison kills. First, as the slice's end starts with the streams and nothing else stands on it.
   - [ ] **Batch 2: damage over time.** Stats' `on_interval` list of a modifier and a reapply that keeps the interval's clock; combat's `responses`; the import of `PoisonedBehavior`. Before the fields, whose poison it is.
   - [ ] **Batch 3: splash and pulses.** Combat's splash of an attack of no projectile and a type's `pulses`; the import of the radius weapons and of `FireWeaponUpdate`.
   - [ ] **Batch 4: objects a weapon leaves.** Combat's `on_end` of an attack; the import of `ProjectileDetonationOCL` and `FireOCL`, their creation lists as spawns, and the fields they create with their lifetimes and pulses. After batch 3, as a field is a type of pulses.

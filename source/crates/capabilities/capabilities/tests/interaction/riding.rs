@@ -6,22 +6,22 @@ use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::system::RunSystemOnce;
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{
-    ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, Actions, RangeBonus,
-    RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
+    ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget, Actions,
+    EffectData, EffectTo, RangeBonus, RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
 use campfire_codec::Toml;
 use campfire_combat::internals::TestWeapon;
 use campfire_combat::{BonusStats, Combat, PerRank, Rate, WeaponDamage};
-use campfire_common::{PlayerSlot, Tick, Ticks};
+use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_declarations::ByIdBuilder;
 use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
-    Boarding, EnterActionData, EnterSpec, FirePoint, FireSpec, HeldFrom, Interaction, Rider,
-    RiderCount, RiderPayload, RiderSize, Riders, Riding, UseSlot, Using,
+    Boarding, ClearEffectData, EnterActionData, EnterSpec, FirePoint, FireSpec, HeldFrom,
+    Interaction, Rider, RiderCount, RiderPayload, RiderSize, Riders, Riding, UseSlot, Using,
 };
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters};
@@ -50,8 +50,8 @@ use campfire_units::{
     StatusTags, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
-    FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, ResourceId, Scalar, Share, Team,
-    TeamSet, TypeScope, UnitType,
+    FilterData, FilterTag, ModifierId, Number, PackageIndex, Rank, Ranked, ResourceId, Scalar,
+    Share, TagFilterData, Team, TeamSet, TypeScope, UnitType,
 };
 
 use crate::halves;
@@ -1187,6 +1187,70 @@ fn a_fall_lets_every_rider_out_dealt_its_containers_share_and_its_full_share_sta
     game.step();
     assert_eq!(Stats::health(&game, standing), 175);
     assert_eq!(riders(&game, standing), []);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_clear_kills_up_to_its_count_of_the_riders_it_selects_in_their_order() {
+    // A humvee holds, in order, a crawler, which holds its own 2 riders, so `holding`, and 2
+    // walking casters. Each cast of `purge` clears 1 rider not `holding`: the first the first
+    // walking caster, which comes out with no life and dies in the tick of the cast; the second the
+    // second; the third none, as the crawler is the one rider left.
+    let (mut game, rides) = Rides::books();
+    let not_holding = FilterTag {
+        name: DeclaredName::new("holding").unwrap(),
+        negated: true,
+    };
+    let clear = ClearEffectData {
+        count: Number::Value(Scalar::Int(1)),
+        riders: TagFilterData::new([not_holding]),
+    };
+    let unit = || Targeting::Unit(FilterData::parse("all").unwrap());
+    let purge = ActionData {
+        keys: ActionKeys {
+            range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+                Num::int(10),
+            )))),
+            ..ActionData::of(unit(), CastData::default()).keys
+        },
+        on_resolve: vec![EffectData {
+            does: Arc::new(clear),
+            to: EffectTo::Reached,
+        }],
+        ..ActionData::of(unit(), CastData::default())
+    };
+    let purge = Abilities::load_weapon(&mut game, "purge", &purge);
+    Units::give_type(&mut game, rides.crawler, UseSlot::new(USES));
+    let size = RiderSize::new(NonZero::new(1).unwrap());
+    Units::give_type(&mut game, rides.crawler, size);
+    Players::spawn(&mut game, 2, 1);
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let slots = TimedSlots::new(ActionSlots::new([]).with_empty(USES, 1));
+    let crawler = Spawn::of(rides.crawler, (1, 0, 0))
+        .team(Team::new(0))
+        .parts((Owner::new(PlayerSlot::new(0)), slots))
+        .place(&mut game);
+    enter(&mut game, 0, crawler, humvee);
+    let first = rider(&mut game, "walking caster", 1, 0, 0);
+    enter(&mut game, 0, first, humvee);
+    let second = rider(&mut game, "walking caster", 1, 0, 0);
+    enter(&mut game, 0, second, humvee);
+    assert_eq!(riders(&game, humvee), [crawler, first, second]);
+    let caster = Spawn::named(&game, "caster", (-3, 0, 0))
+        .parts(Abilities::caster_parts(purge, 1))
+        .place(&mut game);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(humvee));
+    assert_eq!(riders(&game, humvee), [crawler, second]);
+    assert!(game.try_part::<Riding>(first).is_none());
+    assert_eq!(Stats::health(&game, first), 0);
+    assert!(game.try_part::<Dead>(first).is_some());
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(humvee));
+    assert_eq!(riders(&game, humvee), [crawler]);
+    assert_eq!(Stats::health(&game, second), 0);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(humvee));
+    assert_eq!(riders(&game, humvee), [crawler]);
+    assert!(holding(&game, humvee));
+    assert_eq!(Stats::health(&game, crawler), 500);
     assert_eq!(failed(&mut game), []);
 }
 

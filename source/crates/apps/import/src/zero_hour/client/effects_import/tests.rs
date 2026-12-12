@@ -342,6 +342,86 @@ End
 }
 
 #[test]
+fn a_projectile_s_stream_draws_its_stream_object_s_strip_and_a_stream_of_no_draw_drops() {
+    // By the weapons' names: the sprayer's stream object draws a strip of `EXStream.tga`, 1.5 wide, the texture 2 times
+    // a segment, scrolled 6 times a second, through its 14 newest shots; its texture converts.
+    // The leaker's stream names no object, and its shot plays nothing; the dripper's draws a
+    // texture no archive holds, and its shot plays nothing.
+    let mut weapons = WeaponIni::default();
+    let text = "Weapon Sprayer\n  ProjectileStreamName = SprayStream\nEnd\n\
+                Weapon Leaker\n  ProjectileStreamName = Missing\nEnd\n\
+                Weapon Dripper\n  ProjectileStreamName = DripStream\nEnd\n";
+    weapons.read(text.as_bytes()).unwrap();
+    let mut objects = ObjectFiles::default();
+    let text = "Object SprayStream\n  Draw = W3DProjectileStreamDraw D\n    \
+                Texture = EXStream.tga\n    Width = 1.5\n    TileFactor = 2.0\n    \
+                ScrollRate = 6.0\n    MaxSegments = 14\n  End\nEnd\n\
+                Object DripStream\n  Draw = W3DProjectileStreamDraw D\n    \
+                Texture = LostStream.tga\n  End\nEnd\n";
+    objects.read(text.as_bytes()).unwrap();
+    let objects = objects.finish();
+    let mut losses = LossLog::default();
+    let mut effects = effects(PARTICLE_SYSTEMS, FX_LISTS, &mut losses);
+    let audio = AudioIni::default();
+    let mut sounds = SoundImport::new(
+        &audio,
+        None,
+        |path: &ArchivePath| Ok(sound_file(path)),
+        |_: &PackagePath, _: &[u8]| Ok(()),
+    );
+    let [spray, leak, drip] = ["spray", "leak", "drip"].map(declared);
+    let actions = ["weapon_sprayer", "weapon_leaker", "weapon_dripper"].map(declared);
+    let shots = [&spray, &leak, &drip]
+        .into_iter()
+        .zip(&actions)
+        .map(|(projectile, action)| {
+            [ConvertedShot {
+                action,
+                shot: WeaponShot::Projectile(projectile),
+            }]
+        })
+        .collect::<Vec<_>>();
+    let converted = |weapon: &str| match weapon {
+        "Sprayer" => &shots[0][..],
+        "Leaker" => &shots[1][..],
+        "Dripper" => &shots[2][..],
+        _ => &[],
+    };
+    let path = ArchivePath::of("art\\textures\\exstream.tga");
+    let sources = ActionSources {
+        weapons: &weapons,
+        objects: &objects,
+        converted,
+        texture: |name: &str| {
+            (!name.starts_with("Lost")).then(|| ArchivePath::of(&format!("art\\textures\\{name}")))
+        },
+    };
+    let before = losses.losses().len();
+    let mut units = BTreeMap::new();
+    let looks = effects
+        .action_looks(sources, &mut sounds, &mut units, &mut losses)
+        .unwrap();
+    assert!(looks.is_empty());
+    let stream = StreamLook {
+        texture: game_path::texture(&path).unwrap(),
+        width: Num::ONE + Num::HALF,
+        tiles: Num::int(2),
+        scroll: Num::int(6),
+        shots: NonZeroU8::new(14),
+    };
+    assert_eq!(units.keys().collect::<Vec<_>>(), [&spray]);
+    assert_eq!(units[&spray].stream, Some(stream));
+    assert!(effects.textures.contains(&path));
+    assert_eq!(
+        losses.losses()[before..],
+        [
+            dropped("DripStream", EffectDropCause::Texture),
+            dropped("Missing", EffectDropCause::NoStream),
+        ]
+    );
+}
+
+#[test]
 fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_file_holds() {
     // A system no list names, which a projectile carries, plays; with none, it goes.
     let exhaust = format!(
@@ -396,9 +476,20 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         "Launcher" => &fired_rocket[..],
         _ => &[],
     };
+    let objects = ObjectFiles::default().finish();
     let mut units = BTreeMap::new();
     let looks = effects
-        .action_looks(&weapons, projectile, &mut sounds, &mut units, &mut losses)
+        .action_looks(
+            ActionSources {
+                weapons: &weapons,
+                objects: &objects,
+                converted: projectile,
+                texture: |_: &str| None,
+            },
+            &mut sounds,
+            &mut units,
+            &mut losses,
+        )
         .unwrap();
     // The cannon's fire plays its sound, whose loop over 80 ms is counted.
     let cannon = |look: ActionLook| {
@@ -426,7 +517,17 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         _ => &[],
     };
     let looks = effects
-        .action_looks(&weapons, shot, &mut sounds, &mut units, &mut losses)
+        .action_looks(
+            ActionSources {
+                weapons: &weapons,
+                objects: &objects,
+                converted: shot,
+                texture: |_: &str| None,
+            },
+            &mut sounds,
+            &mut units,
+            &mut losses,
+        )
         .unwrap();
     assert_eq!(
         looks,
@@ -436,7 +537,18 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         })
     );
     assert!(units.is_empty());
-    let none = effects.action_looks(&weapons, |_| &[], &mut sounds, &mut units, &mut losses);
+    let nothing = |_: &str| -> &[ConvertedShot<'_>] { &[] };
+    let none = effects.action_looks(
+        ActionSources {
+            weapons: &weapons,
+            objects: &objects,
+            converted: nothing,
+            texture: |_: &str| None,
+        },
+        &mut sounds,
+        &mut units,
+        &mut losses,
+    );
     assert!(none.unwrap().is_empty());
     let looped = Dropped::of("TankCannonFire", SoundDropCause::Loop);
     assert_eq!(losses.losses()[listed..], [ImportLoss::Sound(looped)]);

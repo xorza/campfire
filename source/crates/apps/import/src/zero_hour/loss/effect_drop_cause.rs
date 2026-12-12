@@ -51,4 +51,6 @@ pub enum EffectDropCause {
     /// A number of an object's wrecks, its chassis or its track is not finite or past what a
     /// number holds, so that part of its look goes.
     Number,
+    /// A weapon's `ProjectileStreamName` names no object of a `W3DProjectileStreamDraw`.
+    NoStream,
 }

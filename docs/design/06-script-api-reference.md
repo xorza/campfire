@@ -421,6 +421,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `heal` | combat | since 1.0 |
 | `move` | navigation | since 1.0 |
 | `land` | areas | since 1.0 |
+| `clear` | interaction | since 1.0 |
 | `resource` | core | since 1.0 |
 
 ### An action, `[actions.<id>]`

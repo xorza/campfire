@@ -1,3 +1,5 @@
+use std::num::NonZeroU8;
+
 use bevy::ecs::resource::Resource;
 use campfire_client_files::ClientUnits;
 use campfire_common::Ticks;
@@ -15,17 +17,18 @@ use crate::view::float_num::FloatNum;
 /// What the match's unit types and actions play, of the mode's own package's looks, each name
 /// resolved once to the book's list or system (02-engine-core.md, An effect is the client's, from
 /// the state it holds): each type's plays and each action's, dense by the type's and the action's
-/// place among the match's, as the looks are, and the textures of the tracks, each once, by their
-/// groups.
+/// place among the match's, as the looks are, and the textures of the tracks and of the streams,
+/// each once, by their groups.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct EffectPlays {
     types: Vec<Option<TypePlays>>,
     actions: Vec<Option<ActionPlays>>,
     track_textures: Vec<PackagePath>,
+    stream_textures: Vec<PackagePath>,
 }
 
 /// What a unit type plays: its death and its fall, how its drawing moves as it dies and as it is
-/// felled, its treads and its chassis, and its projectile's end and trail, each if its look
+/// felled, its treads and its chassis, and its projectile's end, trail and stream, each if its look
 /// gives one the book holds.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TypePlays {
@@ -37,6 +40,7 @@ pub(crate) struct TypePlays {
     pub(crate) chassis: Option<ChassisPlay>,
     pub(crate) end: Option<ListId>,
     pub(crate) trail: Option<SystemId>,
+    pub(crate) stream: Option<StreamPlay>,
 }
 
 /// What an action plays: its fire and its hit, and its fire's sound, each if its look gives one
@@ -69,6 +73,19 @@ pub(crate) struct DeathPlays {
 pub(crate) struct TreadPlay {
     pub(crate) systems: Vec<SystemId>,
     pub(crate) track: Option<TrackPlay>,
+}
+
+/// A projectile's stream (streams-fire-and-poison.md, A stream is a look of its shots): its
+/// texture's group, its width in metres, the times its texture repeats between two shots, the
+/// share of its texture it scrolls a second, and the most of the newest shots it passes through,
+/// all with none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct StreamPlay {
+    pub(crate) group: usize,
+    pub(crate) width: f32,
+    pub(crate) tiles: f32,
+    pub(crate) scroll: f32,
+    pub(crate) shots: Option<NonZeroU8>,
 }
 
 /// A tread's track: its texture's group, and its width in metres.
@@ -125,21 +142,18 @@ impl EffectPlays {
                 systems: (look.tread.systems.iter())
                     .filter_map(|name| book.id(name))
                     .collect(),
-                track: look.tread.track.as_ref().map(|track| {
-                    let textures = &mut plays.track_textures;
-                    let group = textures
-                        .iter()
-                        .position(|texture| *texture == track.texture);
-                    let group = group.unwrap_or_else(|| {
-                        textures.push(track.texture.clone());
-                        textures.len() - 1
-                    });
-                    TrackPlay {
-                        group,
-                        width: track.width.float(),
-                    }
+                track: look.tread.track.as_ref().map(|track| TrackPlay {
+                    group: Self::group(&mut plays.track_textures, &track.texture),
+                    width: track.width.float(),
                 }),
             };
+            let stream = look.stream.as_ref().map(|stream| StreamPlay {
+                group: Self::group(&mut plays.stream_textures, &stream.texture),
+                width: stream.width.float(),
+                tiles: stream.tiles.float(),
+                scroll: stream.scroll.float(),
+                shots: stream.shots,
+            });
             let of_type = TypePlays {
                 death: (death != DeathPlays::default()).then_some(death),
                 fall: (look.death.fall.as_ref()).map(|fall| FallPlay::of(fall, book)),
@@ -149,6 +163,7 @@ impl EffectPlays {
                 chassis: look.chassis.as_ref().map(ChassisPlay::of),
                 end: list(&look.end),
                 trail: look.trail.as_ref().and_then(|name| book.id(name)),
+                stream,
             };
             Self::set(&mut plays.types, unit_type.index(), of_type);
         }
@@ -164,6 +179,15 @@ impl EffectPlays {
             Self::set(&mut plays.actions, action.index(), of_action);
         }
         plays
+    }
+
+    /// The group of `texture` among `textures`, which it joins as the next when none draws it.
+    fn group(textures: &mut Vec<PackagePath>, texture: &PackagePath) -> usize {
+        let group = textures.iter().position(|held| held == texture);
+        group.unwrap_or_else(|| {
+            textures.push(texture.clone());
+            textures.len() - 1
+        })
     }
 
     /// Puts `plays` at `at` of `table`, which grows to hold it; plays of nothing leave none.
@@ -196,6 +220,11 @@ impl EffectPlays {
     /// The textures of the tracks, each once, by their groups.
     pub(crate) fn track_textures(&self) -> &[PackagePath] {
         &self.track_textures
+    }
+
+    /// The textures of the streams, each once, by their groups.
+    pub(crate) fn stream_textures(&self) -> &[PackagePath] {
+        &self.stream_textures
     }
 }
 

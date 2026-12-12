@@ -67,6 +67,9 @@ pub(crate) struct RulesNames {
     /// (04-capabilities/interaction.md, A container says who rides).
     pub(crate) huge_vehicle: DeclaredName,
     pub(crate) no_garrison: DeclaredName,
+    /// The tag of a garrison a missile's garrison kill clears
+    /// (streams-fire-and-poison.md, A hit may clear a container).
+    pub(crate) clearable: DeclaredName,
     /// The tags of a dozer, a harvester, a hero, a unit select all passes over and a command
     /// center, of the objects' `KindOf`, which the selection's keys take by
     /// (09-zero-hour.md, The import tags what the keys select).
@@ -81,6 +84,8 @@ pub(crate) struct RulesNames {
     pub(crate) salvager: DeclaredName,
     pub(crate) weapon_salvager: DeclaredName,
     pub(crate) armor_salvager: DeclaredName,
+    /// The tag of shrubbery, of `KindOf = SHRUBBERY`.
+    pub(crate) shrubbery: DeclaredName,
     pub(crate) trainable: DeclaredName,
     /// The tag of a unit that gives its player a radar, which the minimap shows by
     /// (02-engine-core.md, A minimap by a radar tag).
@@ -168,12 +173,15 @@ pub(crate) struct RulesNames {
     pub(crate) allied_ground_vehicles: FilterData,
     /// Every wall.
     pub(crate) walls: FilterData,
+    /// Every unit of the tag `shrubbery`, of `KindOf = SHRUBBERY`, which a projectile of
+    /// `ProjectileCollidesWith = SHRUBBERY` meets.
+    pub(crate) shrubs: FilterData,
 }
 
 impl RulesNames {
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 16] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 17] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -191,6 +199,7 @@ impl RulesNames {
             (ObjectKind::Salvager, &self.salvager),
             (ObjectKind::WeaponSalvager, &self.weapon_salvager),
             (ObjectKind::ArmorSalvager, &self.armor_salvager),
+            (ObjectKind::Shrubbery, &self.shrubbery),
         ]
     }
 }
@@ -234,6 +243,7 @@ impl Default for RulesNames {
         let air_target = name("air_target");
         let structure = name("structure");
         let wall = name("wall");
+        let shrubbery = name("shrubbery");
         let armor_upgrade = name("armor_upgrade");
         let weapon_upgrade = name("weapon_upgrade");
         let second_life = name("second_life");
@@ -264,6 +274,7 @@ impl Default for RulesNames {
             disabled: name("disabled"),
             huge_vehicle: name("huge_vehicle"),
             no_garrison: name("no_garrison"),
+            clearable: name("clearable"),
             use_slot: name("use"),
             enter: name("enter"),
             counts_for_victory: name("counts_for_victory"),
@@ -287,6 +298,7 @@ impl Default for RulesNames {
             salvager: name("salvager"),
             weapon_salvager: name("weapon_salvager"),
             armor_salvager: name("armor_salvager"),
+            shrubbery: shrubbery.clone(),
             trainable: name("trainable"),
             infantry: name("infantry"),
             vehicle: name("vehicle"),
@@ -324,6 +336,7 @@ impl Default for RulesNames {
                 ],
             },
             walls: filter(RelationSet::All, Some((&wall, false))),
+            shrubs: filter(RelationSet::All, Some((&shrubbery, false))),
             set_conditions: SetCondition::ALL.map(|condition| match condition {
                 SetCondition::PlayerUpgrade => weapon_upgrade.clone(),
                 SetCondition::SecondLife => second_life.clone(),
@@ -387,6 +400,7 @@ mod tests {
             (&names.neutral_structures, "neutrals:structure"),
             (&names.allied_ground_vehicles, "allies:vehicle:!aircraft"),
             (&names.walls, "all:wall"),
+            (&names.shrubs, "all:shrubbery"),
         ] {
             assert_eq!(*filter, FilterData::parse(text).unwrap(), "{text}");
         }

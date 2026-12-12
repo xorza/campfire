@@ -21,7 +21,7 @@ use campfire_values::{FilterTag, PackagePath, Speed, TagFilterData};
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::client::camera_import;
-use crate::zero_hour::client::effects_import::{EffectSources, EffectsImport};
+use crate::zero_hour::client::effects_import::{ActionSources, EffectSources, EffectsImport};
 use crate::zero_hour::client::press_import;
 use crate::zero_hour::client::sound_import::SoundImport;
 use crate::zero_hour::error::ZeroHourError;
@@ -664,13 +664,14 @@ impl<'r> GameWrite<'r> {
         combat.complete_looks(additions, &mut looks.units);
         let converted = combat.converted_shots();
         let shots_of = |weapon: &str| converted.get(weapon).map_or(&[][..], Vec::as_slice);
-        let actions = effects.action_looks(
-            &game.weapons,
-            shots_of,
-            &mut sounds,
-            &mut looks.units,
-            losses,
-        )?;
+        let action_sources = ActionSources {
+            weapons: &game.weapons,
+            objects: &game.objects,
+            converted: shots_of,
+            texture: |name: &str| art.texture(name),
+        };
+        let actions =
+            effects.action_looks(action_sources, &mut sounds, &mut looks.units, losses)?;
         // A look of no unit type is drawn by nothing, and its models, animations and textures go
         // with it, unless another look draws them (09-zero-hour.md, A look is a unit type's).
         let looked = looks.units.len();

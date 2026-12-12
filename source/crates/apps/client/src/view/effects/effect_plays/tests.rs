@@ -11,7 +11,7 @@ use super::*;
 use crate::view::effects::wreck_run::WreckEnd;
 
 #[test]
-fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds() {
+fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_holds() {
     // The book holds the blast and the smoke; the bunker's death names the blast at its start
     // and its end, and a list the book lacks at its end too, which it plays none of; the tank
     // names a death of no list, so it plays none.
@@ -84,6 +84,7 @@ fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds()
         draws = []
         end = "blast"
         trail = "smoke"
+        stream = { texture = "client/textures/spray.ktx2", width = "1.5", tiles = "2", scroll = "6", shots = 14 }
         [conditions]
         damaged = { test = "map" }
         "#,
@@ -133,9 +134,17 @@ fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds()
         ..TypePlays::default()
     };
     assert_eq!(plays.of_type(bunker), Some(&of_bunker));
+    // Its stream's numbers in floats, each exact in binary, of the first stream texture's group.
     let of_shell = TypePlays {
         end: Some(blast),
         trail: Some(smoke),
+        stream: Some(StreamPlay {
+            group: 0,
+            width: 1.5,
+            tiles: 2.0,
+            scroll: 6.0,
+            shots: NonZeroU8::new(14),
+        }),
         ..TypePlays::default()
     };
     assert_eq!(plays.of_type(shell), Some(&of_shell));
@@ -182,5 +191,9 @@ fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds()
             texture("client/tracks/tank.ktx2"),
             texture("client/tracks/tire.ktx2")
         ]
+    );
+    assert_eq!(
+        plays.stream_textures(),
+        [texture("client/textures/spray.ktx2")]
     );
 }
