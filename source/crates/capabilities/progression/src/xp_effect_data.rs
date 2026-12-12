@@ -20,7 +20,7 @@ use crate::progression_effect::ProgressionEffect;
 
 /// `xp = { track, amount }`: experience on a track the unit has; or `xp = { track, levels }`,
 /// the experience its type needs for that many levels more on the track, none past its last
-/// (crates.md, A level is an effect).
+/// (04-capabilities/progression.md, A level is an effect).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XpEffectData {
     pub track: DeclaredName,

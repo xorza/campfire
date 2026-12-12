@@ -47,6 +47,9 @@ pub(crate) enum Play {
     /// China's Red Guards fire at their horde's rate, and America's Ranger switches to its flash
     /// bang and back.
     Sets,
+    /// GLA's Technical kills two of America's ambulances and takes their salvage crates, its weapon
+    /// rising with each.
+    Salvage,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

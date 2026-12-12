@@ -81,8 +81,8 @@ pub(crate) struct TypeAdditions {
     /// the weapon slots their weapons take.
     pub(crate) carried: Vec<CarriedLook>,
     /// The actions of the kind `death` its unit runs as it dies, its `combat.deaths`, and the
-    /// `pickup` of a crate (crates.md, A crate template is a death action; crates.md, A crate
-    /// object is a pickup).
+    /// `pickup` of a crate (09-zero-hour.md, A crate template is a death action; 09-zero-hour.md, A
+    /// crate object is a pickup).
     pub(crate) deaths: Vec<DeclaredName>,
     pub(crate) pickup: Option<PickupData>,
 }

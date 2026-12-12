@@ -20,7 +20,8 @@ use crate::mode_api::ModeApi;
 
 /// `resource = { name, amount, amount_max }`: `amount` of the player resource `name` to the
 /// player of the unit it applies to, or a draw from it to `amount_max`, both included, from the
-/// acting unit's sequence; a unit of no player takes none (crates.md, A resource is an effect).
+/// acting unit's sequence; a unit of no player takes none (04-capabilities/actions.md, A resource
+/// is an effect).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResourceEffectData {

@@ -2,7 +2,7 @@ use campfire_common::EnumAll;
 use serde::{Deserialize, Serialize};
 
 /// Why the import drops an object's crate, or a crate template of its `CreateCrateDie`, or a part
-/// of either (crates.md, A crate object is a pickup).
+/// of either (09-zero-hour.md, A crate object is a pickup).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum CrateDropCause {
     /// A `CreateCrateDie` names a death, a level or a status it dies by, which the import does not

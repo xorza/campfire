@@ -20,8 +20,8 @@ impl SalvageGift {
     pub(super) const CONDITIONS: [SetCondition; 2] =
         [SetCondition::CrateUpgradeOne, SetCondition::CrateUpgradeTwo];
 
-    /// The names of the modifiers of its first and second levels (crates.md, The salvage crate is
-    /// a list).
+    /// The names of the modifiers of its first and second levels (09-zero-hour.md, The salvage
+    /// crate is a list).
     pub(super) fn levels() -> [DeclaredName; 2] {
         ["crate_upgrade_one", "crate_upgrade_two"]
             .map(|name| DeclaredName::new(name).expect("a modifier's name"))

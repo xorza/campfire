@@ -117,7 +117,8 @@ impl Interaction {
     /// The rule of the pickups: each `pickup` section names an action of its package of the
     /// `pickup` kind; no unit type's slots and no loadout name one, as it runs only as its taker
     /// touches its pickup; and each aims at a unit its filter selects, its pickup. A name the
-    /// package does not have is the books' problem (crates.md, The taker acts).
+    /// package does not have is the books' problem (04-capabilities/interaction.md, The taker
+    /// acts).
     pub(crate) fn pickups_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let kind = |package, id| {
             let actions = cx.package(package).content.get::<ActionsData>();

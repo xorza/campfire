@@ -67,8 +67,8 @@ pub enum CombatDataError {
     Stages,
 }
 
-/// Why a unit type's death actions break a rule of combat (crates.md, A death action tests its
-/// unit and its killer).
+/// Why a unit type's death actions break a rule of combat (04-capabilities/combat.md, A death
+/// action tests its unit and its killer).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DeathError {
     /// A name in `combat.deaths` of an action of another kind.

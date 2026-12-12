@@ -662,6 +662,24 @@ pub(crate) enum RangerWeapon {
     FlashBang,
 }
 
+/// The salvage play's steps (09-zero-hour.md, A crate template is a death action; 09-zero-hour.md,
+/// A crate object is a pickup; 09-zero-hour.md, The salvage crate is a list): whether each crate
+/// stood where its ambulance died, of no player; and the weapon the Technical fired before any
+/// crate, then after each, none for a slot of none of its weapons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SalvageSteps {
+    pub(crate) dropped: [bool; 2],
+    pub(crate) fired: [Option<TechnicalWeapon>; 3],
+}
+
+/// A weapon of the Technical the salvage play tells apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TechnicalWeapon {
+    MachineGun,
+    Cannon,
+    Rockets,
+}
+
 /// The garrison play's steps (04-capabilities/interaction.md, A free building takes its riders'
 /// side; 04-capabilities/combat.md, A container's modifier holds on its riders;
 /// 04-capabilities/interaction.md, A container's fall hurts its riders): its ticks; whether the
@@ -880,7 +898,7 @@ pub(crate) struct ContainedCounts {
 
 /// How many unit types are pickups and how many run death actions; and how many crates, crate
 /// templates or parts of one it drops for each cause, in the order of `CrateDropCause::ALL`
-/// (crates.md, A crate object is a pickup).
+/// (09-zero-hour.md, A crate object is a pickup).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display("{pickups} pickups, {dying} dying, dropped {:?}", dropped)]
 #[serde(deny_unknown_fields)]
@@ -1166,6 +1184,22 @@ impl SetsSteps {
                 Some(RangerWeapon::Rifle),
                 Some(RangerWeapon::FlashBang),
                 Some(RangerWeapon::Rifle),
+            ],
+        }
+    }
+}
+
+impl SalvageSteps {
+    /// The play's measures: each crate where its ambulance died, on the neutral team; and the
+    /// machine gun, then the cannon of the first crate level, then the rockets of the second, as
+    /// the salvage crate's weapon case draws at its `WeaponChance` of 100 %.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            dropped: [true; 2],
+            fired: [
+                Some(TechnicalWeapon::MachineGun),
+                Some(TechnicalWeapon::Cannon),
+                Some(TechnicalWeapon::Rockets),
             ],
         }
     }

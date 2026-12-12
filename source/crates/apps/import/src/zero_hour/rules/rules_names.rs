@@ -76,7 +76,7 @@ pub(crate) struct RulesNames {
     pub(crate) command_center: DeclaredName,
     /// The tags of a salvager, a weapon salvager and an armor salvager, of `KindOf = SALVAGER`,
     /// `WEAPON_SALVAGER` and `ARMOR_SALVAGER`, and of a trainable type, of `IsTrainable`, which a
-    /// salvage crate's drop and its cases test (crates.md, A science a crate tests is a tag).
+    /// salvage crate's drop and its cases test (09-zero-hour.md, A science a crate tests is a tag).
     pub(crate) salvager: DeclaredName,
     pub(crate) weapon_salvager: DeclaredName,
     pub(crate) armor_salvager: DeclaredName,

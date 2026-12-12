@@ -26,7 +26,8 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 /// the action's package, of no box body, where the effect applies, or at the point the list
 /// reached, on the mode's team `team` with no player when that is given, and despawning
 /// `duration_ms` after it spawns when that is given, or a draw from it to `duration_ms_max`
-/// (crates.md, A spawn may name its team; crates.md, A spawn's life may be drawn).
+/// (04-capabilities/actions.md, A spawn may name its team; 04-capabilities/actions.md, A spawn's
+/// life may be drawn).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {

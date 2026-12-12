@@ -21,7 +21,7 @@ use crate::listed_effect::{EffectResolveCx, EffectRuleCx, ListedEffect, ListedEf
 /// `first = [{ when, chance, then }]`: the `then` list of the first case whose `when` holds on
 /// the unit it applies to, by that unit's tags, and whose `chance` draws, from the acting unit's
 /// sequence; a case of no chance always draws, and one of a chance of 1 or more too
-/// (crates.md, The first case that holds).
+/// (04-capabilities/actions.md, The first case that holds).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirstEffectData(pub Vec<FirstCaseData>);
 

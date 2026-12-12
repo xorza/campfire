@@ -209,7 +209,7 @@ impl ScienceImport {
             let level = Level::new(rank).filter(|level| level.get() > 1);
             let given = production.powers.modifiers.get(&perk);
             let mut given = given.cloned().unwrap_or_default();
-            // A science a crate tests gives its tag to every unit of its player (crates.md, A
+            // A science a crate tests gives its tag to every unit of its player (09-zero-hour.md, A
             // science a crate tests is a tag).
             if crates.sciences.contains(name) {
                 given.tags.push(perk.clone());

@@ -325,7 +325,8 @@ const PICKUPS: [(&str, Edit<'static>); 2] = [
 
 const PICKUP_FLAWS: [Flaw; 7] = [
     // A pickup names an action of its package of the `pickup` kind, which runs from no slot at
-    // once, so it takes no range, and aims at a unit (crates.md, The taker acts).
+    // once, so it takes no range, and aims at a unit (04-capabilities/interaction.md, The taker
+    // acts).
     Flaw {
         file: UNITS,
         edit: Edit::Set("units.fountain.pickup.action", r#""harden""#),

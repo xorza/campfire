@@ -37,10 +37,10 @@ use crate::zero_hour::types::stores::Stores;
 mod crate_effect;
 mod salvage_gift;
 
-/// The import's crates (crates.md, A crate object is a pickup; crates.md, A crate template is a
-/// death action): the actions of the kinds `pickup` and `death` it gives the mode, by their
-/// names, and the sciences they test, by their names in the game, whose perks give their tags
-/// (crates.md, A science a crate tests is a tag).
+/// The import's crates (09-zero-hour.md, A crate object is a pickup; 09-zero-hour.md, A crate
+/// template is a death action): the actions of the kinds `pickup` and `death` it gives the mode, by
+/// their names, and the sciences they test, by their names in the game, whose perks give their tags
+/// (09-zero-hour.md, A science a crate tests is a tag).
 #[derive(Debug, Default)]
 pub(crate) struct CrateImport {
     pub(crate) actions: BTreeMap<DeclaredName, TomlTable>,
@@ -195,7 +195,7 @@ impl CrateCx<'_> {
             return Err(CrateDropCause::Takers);
         }
         // A projectile has no body, so it takes none, as every crate of `Crate.ini` forbids it
-        // (crates.md, A crate object is a pickup).
+        // (09-zero-hour.md, A crate object is a pickup).
         let mut forbidden = collide.forbidden;
         forbidden.kinds = forbidden.kinds.without(ObjectKind::Projectile);
         let mut tags = CrateImport::kind_tags(collide.required, false, names)?;
@@ -478,7 +478,7 @@ impl CratePlan<'_> {
                 .map(|[_, most]| ms(most)),
         };
         // A death of an ally's kill makes no crate, as `CreateCrateDie::onDie` refuses one
-        // (crates.md, A death action tests its unit and its killer).
+        // (04-capabilities/combat.md, A death action tests its unit and its killer).
         let targeting = Targeting::Unit(FilterData {
             relations: RelationSet::Enemies,
             tags: killer,
@@ -496,7 +496,7 @@ impl CratePlan<'_> {
     }
 
     /// The test of a unit at `level`, from 0 for regular: of its level's set tag, or of none of
-    /// them for regular, as a level holds its set tag alone (crates.md, A level holds its set
+    /// them for regular, as a level holds its set tag alone (09-zero-hour.md, A level holds its set
     /// tag).
     fn level_test(level: u8, names: &RulesNames) -> TagFilterData {
         let conditions = [

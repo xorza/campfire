@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::pickup_spec::PickupSpec;
 
 /// Marks a unit of a type of `pickup`, which the first unit that touches it takes
-/// (crates.md, A pickup goes to the first unit that touches it).
+/// (04-capabilities/interaction.md, A pickup goes to the first unit that touches it).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pickup;
 

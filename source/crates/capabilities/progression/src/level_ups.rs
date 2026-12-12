@@ -83,7 +83,7 @@ impl LevelUps {
 impl LevelUps {
     /// Gives the unit `id`, of `entity`, the experience it needs on `track`, which it has, for
     /// `levels` levels more, none past the track's last, as `grant` gives experience
-    /// (crates.md, A level is an effect).
+    /// (04-capabilities/progression.md, A level is an effect).
     pub(crate) fn grant_levels(
         world: &mut World,
         entity: Entity,

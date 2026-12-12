@@ -54,6 +54,7 @@ mod play_selection;
 mod power_play;
 mod probe_arg;
 mod repair_play;
+mod salvage_play;
 mod science_play;
 mod sets_play;
 mod skirmish_play;

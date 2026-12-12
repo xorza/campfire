@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `death`, which its unit's type runs as the unit dies: it has
 /// no field of its own. It sits in no slot, so it takes a script, params and the `on_resolve`
-/// list alone (crates.md, A death action tests its unit and its killer).
+/// list alone (04-capabilities/combat.md, A death action tests its unit and its killer).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(

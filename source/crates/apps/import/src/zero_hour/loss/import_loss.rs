@@ -104,7 +104,7 @@ pub enum ImportLoss {
     /// The import converts every heal of a unit).
     Heal(Dropped<HealDropCause>),
     /// An object's crate, or a part of one, or a crate template its death names, by the object's
-    /// name, the import does not convert (crates.md, A crate object is a pickup).
+    /// name, the import does not convert (09-zero-hour.md, A crate object is a pickup).
     Crate(Dropped<CrateDropCause>),
 }
 

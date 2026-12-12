@@ -25,8 +25,8 @@ pub(crate) struct ObjectKinds(u64);
 /// player's idle unit takes as a target among structures; and a hero, a harvester, a unit select
 /// all passes over and a command center, which the selection's keys take by, with the dozer
 /// (09-zero-hour.md, The import tags what the keys select); and a salvager, a weapon salvager
-/// and an armor salvager, which a salvage crate's drop and its cases test (crates.md, A science
-/// a crate tests is a tag).
+/// and an armor salvager, which a salvage crate's drop and its cases test (09-zero-hour.md, A
+/// science a crate tests is a tag).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,

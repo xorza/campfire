@@ -105,8 +105,8 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         },
     ),
     // A type's death actions are actions of its package of the kind `death`, which aim at the
-    // killer or at nothing, and which no slot and no loadout names (crates.md, A death action
-    // tests its unit and its killer).
+    // killer or at nothing, and which no slot and no loadout names (04-capabilities/combat.md, A
+    // death action tests its unit and its killer).
     Flaw::of(
         UNITS,
         Edit::Set("units.melee_creep.combat", r#"{ deaths = ["drop"] }"#),

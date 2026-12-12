@@ -694,8 +694,8 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
             )
         },
     ),
-    // A spawn's drawn life runs from its least, `duration_ms` (crates.md, A spawn's life may be
-    // drawn).
+    // A spawn's drawn life runs from its least, `duration_ms` (04-capabilities/actions.md, A
+    // spawn's life may be drawn).
     Flaw::of(
         MODE_DATA,
         Edit::Set(
@@ -726,8 +726,8 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
     // A resource's amounts and the levels an `xp` gives are whole counts, from 0, of an int
     // param or none, and the lists of a `first`'s cases keep each rule their effects hold; an
     // `xp` gives an amount or levels, one, and a case of a `first` has its `then`
-    // (crates.md, A resource is an effect; crates.md, A level is an effect;
-    // crates.md, The first case that holds).
+    // (04-capabilities/actions.md, A resource is an effect; 04-capabilities/progression.md, A level
+    // is an effect; 04-capabilities/actions.md, The first case that holds).
     Flaw::of(
         MODE_DATA,
         Edit::Set(

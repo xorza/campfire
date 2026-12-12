@@ -4,7 +4,7 @@ use serde::Serialize;
 
 /// A listed effect of a crate's action as the mode's data writes it, `{ <effect>, to }`: its
 /// effect, on the acting unit, `to = "source"`, the dead unit of a drop and the taker of a pickup
-/// (crates.md, The taker acts).
+/// (04-capabilities/interaction.md, The taker acts).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(super) struct CrateEffect {
     #[serde(flatten)]

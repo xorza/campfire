@@ -12,7 +12,7 @@ use campfire_values::{ActionId, Allegiance, Named, Rank, UnitType};
 use crate::combat_data::CombatData;
 
 /// The actions of the kind `death` a unit type runs as its unit dies, in the order its
-/// `combat.deaths` names them (crates.md, A death runs its type's death actions).
+/// `combat.deaths` names them (04-capabilities/combat.md, A death runs its type's death actions).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeathActions(Box<[ActionId]>);
 

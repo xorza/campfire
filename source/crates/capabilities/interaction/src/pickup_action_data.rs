@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `pickup`, which a unit runs as it takes a pickup it
 /// touches: it has no field of its own. It runs from no slot, at once, so it takes a script,
-/// params and the `on_resolve` list alone (crates.md, The taker acts).
+/// params and the `on_resolve` list alone (04-capabilities/interaction.md, The taker acts).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(

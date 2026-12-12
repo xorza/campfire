@@ -117,7 +117,7 @@ impl VeterancyImport {
             .map(|name| DeclaredName::new(name).expect("a modifier's name"))
             .to_vec();
         // A level holds its set condition's tag, as `Object::onVeterancyLevelChanged` sets one
-        // and clears the others (crates.md, A level holds its set tag).
+        // and clears the others (09-zero-hour.md, A level holds its set tag).
         let conditions = [
             SetCondition::Veteran,
             SetCondition::Elite,

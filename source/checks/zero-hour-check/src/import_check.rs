@@ -48,14 +48,15 @@ use crate::pins::{
     CombatSteps, ContainedCounts, CrateCounts, DrivenCounts, EffectCounts, EntrySteps,
     FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
     HelicopterSteps, LookCounts, MapCounts, OrdersSteps, PanelCounts, ProducedCounts,
-    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SetsSteps, SkirmishTicks,
-    SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, TransportSteps,
-    UpgradeSteps, UpgradedCounts,
+    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps,
+    SkirmishTicks, SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn,
+    TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
 use crate::power_play::PowerPlay;
 use crate::repair_play::RepairPlay;
+use crate::salvage_play::SalvagePlay;
 use crate::science_play::SciencePlay;
 use crate::sets_play::SetsPlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
@@ -1115,6 +1116,18 @@ impl ImportCheck<'_> {
                 fired = ?sets.fired,
                 "player 2's Red Guards fired at their horde's rate, and player 1's Ranger switched \
                  to its flash bang once upgraded and back"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Salvage, rate)?
+            && let Some(salvage) = SalvagePlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(salvage, SalvageSteps::expected()).map(CheckFailure::Salvage));
+            info!(
+                dropped = ?salvage.dropped,
+                fired = ?salvage.fired,
+                "player 2's Technical killed two ambulances, took their salvage crates, and fired its \
+                 cannon, then its rockets"
             );
         }
         if let Some((played, tools)) = self.played(Play::Base, rate)?
