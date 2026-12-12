@@ -23,8 +23,9 @@ pub(super) struct WeaponKey<'a> {
 }
 
 /// How a unit type holds a weapon: in its own sets, under a test of its set conditions and, for a
-/// type that switches its weapons, of its slot's lock; by a portable structure it carries; or as a
-/// pulse, which it fires at its own place, a `FireWeaponUpdate`'s.
+/// type that switches its weapons, of its slot's lock; by a portable structure it carries; as a
+/// pulse, which it fires at its own place, a `FireWeaponUpdate`'s; or as a defense, which it fires
+/// at what its scan tracks, a `PointDefenseLaserUpdate`'s.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WeaponForm<'a> {
     Own {
@@ -33,6 +34,7 @@ pub(super) enum WeaponForm<'a> {
     },
     Carried(&'a CarriedWeapons),
     Pulse,
+    Defense,
 }
 
 /// The weapons of a portable structure its carrier holds: the structure's name, which each of its
@@ -81,7 +83,7 @@ impl<'a> WeaponKey<'a> {
 
     /// The action's name: `base`; then for a weapon of its own sets that tests anything, `if` and
     /// the codes of its set test and of its lock, as `if_u_ls`, a carried one's structure's
-    /// name, or `pulse` for a pulse's; then `_clear` for one that needs a clear line; then `_vs_` and a letter for each kind
+    /// name, `pulse` for a pulse's or `defense` for a defense's; then `_clear` for one that needs a clear line; then `_vs_` and a letter for each kind
     /// it prefers, of `i`, `v`, `s` and `a`, in that order. A long name past the bytes a name
     /// holds.
     pub(super) fn id(&self) -> Result<DeclaredName, WeaponDropCause> {
@@ -96,6 +98,7 @@ impl<'a> WeaponKey<'a> {
             }
             WeaponForm::Carried(carried) => Some(carried.by.as_str().to_owned()),
             WeaponForm::Pulse => Some("pulse".to_owned()),
+            WeaponForm::Defense => Some("defense".to_owned()),
         };
         let versus = self.prefers.map(|kinds| {
             let letters = [
@@ -140,8 +143,8 @@ impl<'a> WeaponKey<'a> {
 
     /// The test of its holder's tags the action takes: its set test's of `names`' tags of the set
     /// conditions, then its lock's, for a weapon of its own sets, none when they test nothing, of
-    /// the upgrade that makes its structure for a carried one, and none for a pulse, which no
-    /// slot holds.
+    /// the upgrade that makes its structure for a carried one, and none for a pulse or a defense,
+    /// which no slot holds.
     pub(super) fn when(&self, names: &RulesNames) -> Option<TagFilterData> {
         match self.form {
             WeaponForm::Own { test, lock } => {
@@ -153,7 +156,7 @@ impl<'a> WeaponKey<'a> {
                 name: carried.tag.clone(),
                 negated: false,
             }])),
-            WeaponForm::Pulse => None,
+            WeaponForm::Pulse | WeaponForm::Defense => None,
         }
     }
 

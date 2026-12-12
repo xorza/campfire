@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::{Iter, IterMut};
 
 use campfire_airfields::AirfieldData;
-use campfire_combat::{BarrelsData, PulseData, ResponseData};
+use campfire_combat::{BarrelsData, DefenseData, PulseData, ResponseData};
 use campfire_common::DeclaredName;
 use campfire_interaction::{EnterData, PickupData, RidesData};
 use campfire_math::Distance;
@@ -89,6 +89,9 @@ pub(crate) struct TypeAdditions {
     /// The attacks its unit fires at its own place, its `combat.pulses` (04-capabilities/combat.md,
     /// A type may fire at its place).
     pub(crate) pulses: Vec<PulseData>,
+    /// The attacks its unit fires at what its scans track, its `combat.defenses`
+    /// (projectiles-that-can-be-shot.md, A type may defend with a weapon of its own).
+    pub(crate) defenses: Vec<DefenseData>,
     /// How its unit answers the damage it takes, its `combat.responses` (04-capabilities/combat.md,
     /// A type answers the damage it takes).
     pub(crate) responses: Vec<ResponseData>,

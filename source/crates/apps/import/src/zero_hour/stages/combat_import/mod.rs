@@ -3,16 +3,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_client_files::ClientUnit;
 use campfire_codec::TomlTable;
-use campfire_combat::{ArmorShare, BarrelData, BarrelsData, ClipRefill, PulseData};
+use campfire_combat::{ArmorShare, BarrelData, BarrelsData, ClipRefill, DefenseData, PulseData};
 use campfire_common::DeclaredName;
+use campfire_math::Num;
 use campfire_projectiles::ProjectileDeliveryData;
-use campfire_values::{Number, Stat};
+use campfire_values::{FilterData, FilterTag, Number, RelationSet, Stat};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::SetConditions;
 use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, WeaponIni};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
@@ -200,6 +203,20 @@ impl CombatImport {
                             delay_ms,
                         };
                         additions.type_mut(type_name).pulses.push(pulse);
+                    }
+                    Err(cause) => losses.drop(Dropped::of(weapon, cause)),
+                }
+            }
+            // A type's defenses, in its modules' order (projectiles-that-can-be-shot.md, A type may
+            // defend with a weapon of its own). A module of no weapon fires nothing.
+            for module in object.point_defenses() {
+                let Some(weapon) = module.weapon.as_deref() else {
+                    continue;
+                };
+                match import.defense(module, weapon, typed.life().is_some(), rules) {
+                    Ok((converted, defense)) => {
+                        import.insert(converted, weapon, &mut fired, modifiers)?;
+                        additions.type_mut(type_name).defenses.push(defense);
                     }
                     Err(cause) => losses.drop(Dropped::of(weapon, cause)),
                 }
@@ -425,6 +442,82 @@ impl CombatImport {
         let delay_ms = game_time::of_duration(module.delay_ms)?;
         self.take_bonus(converted.bonus.as_ref())?;
         Ok((converted, delay_ms))
+    }
+
+    /// The weapon `weapon` of `module`, a `PointDefenseLaserUpdate` of a type that `lives` or not,
+    /// converted, and its defense of the converted weapon's action: its targets of its primary kinds, then of its secondary kinds where it names any,
+    /// each kind an enemy of its tag, of a missile's a projectile too, and its scan. A cause for a
+    /// type of no life, a weapon that cannot strike at once, or kinds of no tag.
+    fn defense<'r>(
+        &mut self,
+        module: &IniPointDefense,
+        weapon: &str,
+        lives: bool,
+        rules: &'r ZeroHourRules,
+    ) -> Result<(ConvertedWeapon<'r>, DefenseData), WeaponDropCause> {
+        if !lives {
+            return Err(WeaponDropCause::PulseHolder);
+        }
+        let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
+        if !ini.anti_ground {
+            return Err(WeaponDropCause::DefenseTargets);
+        }
+        let key = WeaponKey::new(weapon, WeaponForm::Defense, None);
+        let converted = ConvertedWeapon::of(&key, ini, rules)?;
+        let attack = &converted.weapon.attack;
+        let home = (attack.clip.as_ref()).is_some_and(|clip| clip.refill == ClipRefill::Home);
+        if converted.fired.is_some() || attack.speed.is_some() || home {
+            return Err(WeaponDropCause::DefenseStrike);
+        }
+        let mut targets = vec![Self::defense_targets(module.primary, &rules.names)?];
+        if module.secondary != KindMask::NONE {
+            targets.push(Self::defense_targets(module.secondary, &rules.names)?);
+        }
+        let scan_range = game_float::to_num(module.scan_range)
+            .ok()
+            .filter(|range| *range >= Num::ZERO)
+            .ok_or(WeaponDropCause::BadNumber)?;
+        let defense = DefenseData {
+            weapon: converted.id.clone(),
+            targets,
+            scan_ms: game_time::of_duration(module.scan_ms)?,
+            scan_range,
+        };
+        self.take_bonus(converted.bonus.as_ref())?;
+        Ok((converted, defense))
+    }
+
+    /// The filters of `mask`, a defense's kinds, by the tags of `names`: an enemy of each kind's
+    /// tag, a missile's kind's of the tag `projectile` too, as a filter selects a projectile only
+    /// when it names it. `DefenseTargets` for no kind, or one the import does not read or no tag
+    /// says.
+    fn defense_targets(
+        mask: KindMask,
+        names: &RulesNames,
+    ) -> Result<Vec<FilterData>, WeaponDropCause> {
+        let tags = names.kind_tags();
+        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
+        let read = !mask.unread && mask.kinds.intersection(tagged) == mask.kinds;
+        if !read || mask.kinds == ObjectKinds::default() {
+            return Err(WeaponDropCause::DefenseTargets);
+        }
+        let tag = |name: &DeclaredName| FilterTag {
+            name: name.clone(),
+            negated: false,
+        };
+        let filters = tags.iter().filter(|(kind, _)| mask.kinds.holds(*kind));
+        let filters = filters.map(|&(kind, name)| {
+            let missile = matches!(
+                kind,
+                ObjectKind::SmallMissile | ObjectKind::BallisticMissile
+            );
+            let projectile = missile.then(|| tag(&names.projectile));
+            FilterData {
+                relations: RelationSet::Enemies,
+                tags: projectile.into_iter().chain([tag(name)]).collect(),
+            }
+        });
+        Ok(filters.collect())
     }
 
     /// Keeps the stat of `bonus`, a weapon's, with what an upgrade adds to it; a bad number for a

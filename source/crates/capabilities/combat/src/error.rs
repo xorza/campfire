@@ -101,6 +101,33 @@ pub enum PulseError {
     Time(#[from] TimeTooLarge),
 }
 
+/// Why a unit type's defenses break a rule of combat (projectiles-that-can-be-shot.md, A type may
+/// defend with a weapon of its own).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum DefenseError {
+    /// A defense of a name of no attack.
+    #[error("`combat.defenses` names {0}, no attack")]
+    NotAttack(DeclaredName),
+    /// A defense of a weapon that fires a projectile, where a defense strikes at once.
+    #[error("`combat.defenses` names {0}, a weapon of a projectile")]
+    Projectile(DeclaredName),
+    /// A defense of a weapon whose speed delays its hit, where a defense strikes at once.
+    #[error("`combat.defenses` names {0}, a weapon whose speed delays its hit")]
+    Slow(DeclaredName),
+    /// A defense of a weapon whose clip refills at a home, which a defense has not.
+    #[error("`combat.defenses` names {0}, a weapon whose clip refills at home")]
+    HomeClip(DeclaredName),
+    /// A defense of no rank of targets, or of a rank of no filter, which selects no unit.
+    #[error("a defense's targets hold at least one rank, and each rank a filter at least")]
+    NoTargets,
+    /// A defense of a scan range below 0.
+    #[error("a defense's scan range is at least 0")]
+    NegativeRange,
+    /// A defense's scan period too large to count in ticks at the match's rate.
+    #[error(transparent)]
+    Time(#[from] TimeTooLarge),
+}
+
 /// Why a unit type's responses break a rule of combat (04-capabilities/combat.md, A type
 /// answers the damage it takes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

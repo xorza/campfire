@@ -5,22 +5,28 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::{Has, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
-use campfire_actions::ShotDamage;
+use campfire_actions::{ActionBook, ShotDamage, Targets};
 use campfire_common::{Tick, Ticks};
 use campfire_declarations::ById;
-use campfire_math::RngStream;
+use campfire_geometry::Placed;
+use campfire_math::{Num, RngStream, Vec3};
+use campfire_script::LivingUnit;
 use campfire_sim::{
     DueIndex, DueUnit, Position, SimComponent, SimRng, StableId, TickClock, TimedKept,
     TimedProcess, TimedRuns,
 };
 use campfire_states::{NotSent, Replication};
 use campfire_stats::UnitStats;
-use campfire_units::{Acting, Dead, Due, Owner, Unfinished, UnitEntity};
+use campfire_units::{Acting, Body, Dead, Due, Owner, Unfinished, UnitEntity, UnitsNear};
 use campfire_values::{ActionId, Allegiance, Rank, Team, UnitType};
 use campfire_visibility::DataKind;
+use campfire_vision::{ByVision, SeenTargets};
 use serde::{Deserialize, Serialize};
 
-use crate::pulses::{Pulse, Pulses};
+use crate::damage::{Damage, DamageCause};
+use crate::defense_scan::{DefenseScan, Track};
+use crate::pass_queue::PassQueue;
+use crate::pulses::{Pulse, PulseAim, Pulses};
 use crate::splash_shot::SplashShot;
 use crate::weapon::Weapon;
 
@@ -28,62 +34,122 @@ use crate::weapon::Weapon;
 /// rolls, so a unit that attacks and pulses in one tick draws two.
 const PULSE_STREAM: RngStream = RngStream::new("combat.pulse");
 
-/// When each pulse of its unit's type fires next, in its type's order, and the shots it fired
-/// since its clip was last full (04-capabilities/combat.md, A type may fire at its place). It
-/// comes with its unit's spawn, its first shots its delays after; its insert hook pushes its unit
-/// into the index of the pulses due, a restore's too. State of the server alone.
+/// When each pulse of its unit's type fires next, in its type's order, the shots it fired since
+/// its clip was last full, and a defense's scans and target (04-capabilities/combat.md, A type
+/// may fire at its place; projectiles-that-can-be-shot.md, A type may defend with a weapon of its
+/// own). It comes with its unit's spawn, its first shots its delays after, a defense's first scan
+/// at once; its insert hook pushes its unit into the index of the pulses due, a restore's too.
+/// State of the server alone.
 #[derive(Component, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[component(on_insert = DueIndex::<Self>::pushed)]
 #[serde(transparent)]
 pub struct PulseTimes(Vec<PulseTime>);
 
-/// A pulse's next shot, and its shots since its clip was last full, 0 for a weapon of no clip.
+/// A pulse's next shot, its shots since its clip was last full, 0 for a weapon of no clip, and,
+/// for a defense alone, its scans and the unit it tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct PulseTime {
     next: Tick,
     fired: u16,
+    track: Option<Track>,
+}
+
+/// Where a pulse strikes: about its unit's place, or at the unit its defense fires at.
+#[derive(Debug, Clone, Copy)]
+enum Struck {
+    Place(Vec3),
+    Unit(LivingUnit),
+}
+
+impl PulseTime {
+    /// The tick it is due at: its next shot, or a defense's next scan, or its next shot when that
+    /// comes first and it tracks a unit, which may be past, as it waits for its unit within range.
+    fn due(&self) -> Tick {
+        match self.track {
+            None => self.next,
+            Some(Track {
+                scan,
+                target: Some(_),
+            }) => scan.min(self.next),
+            Some(Track { scan, target: None }) => scan,
+        }
+    }
+
+    /// Counts a shot of `weapon` at `now`, of a unit of stats `stats`, at `hz` ticks a second: it
+    /// is ready again a period later, its reload when the shot empties its clip, which is then
+    /// full again.
+    fn shot(&mut self, weapon: &Weapon, stats: &[Num], hz: u32, now: Tick) {
+        let rank = Rank::FIRST;
+        let period = weapon.period(stats, rank, Ticks::ZERO, hz);
+        let ready = match weapon.clip(stats, rank) {
+            Some(clip) if self.fired + 1 >= clip.shots.get() => {
+                self.fired = 0;
+                clip.reload
+            }
+            Some(_) => {
+                self.fired += 1;
+                period
+            }
+            None => period,
+        };
+        self.next = now.after(ready);
+    }
 }
 
 impl PulseTimes {
     /// The times of a unit of `pulses` that spawns at `now`: each pulse's first shot its delay
-    /// later.
+    /// later, and each defense's first scan now.
     pub fn start(pulses: &Pulses, now: Tick) -> Self {
         let times = pulses.iter().map(|pulse| PulseTime {
             next: now.after(pulse.delay),
             fired: 0,
+            track: match pulse.aim {
+                PulseAim::Place => None,
+                PulseAim::Defense(_) => Some(Track {
+                    scan: now,
+                    target: None,
+                }),
+            },
         });
         Self(times.collect())
     }
 
-    /// The tick its first pulse fires next.
+    /// The tick its first pulse is due at.
     fn next(&self) -> Option<Tick> {
-        self.0.iter().map(|time| time.next).min()
+        self.0.iter().map(PulseTime::due).min()
     }
 
-    /// Fires each pulse of each unit due, by stable id, then each of its pulses due in its
-    /// type's order: the splash of its weapon about the unit's place, as a hit of no projectile
-    /// struck there, its damage for its unit's stats at the first rank with the roll it draws;
-    /// the pulse is ready again a period later, its reload when the shot empties its clip, which
-    /// is then full again. A unit that died, is unfinished or is out of the world leaves the
-    /// index, which its life, its completion or its return pushes it into again; one of no team
-    /// leaves it for good, as it acts for no allegiance.
+    /// Fires each pulse of each unit due, by stable id, then each of its pulses in its type's
+    /// order: a pulse due, about the unit's place; a defense, at the unit it tracks, as its scan
+    /// chooses it (`DefenseScan::defend`). A shot is the weapon's splash about where it strikes,
+    /// as a hit of no projectile struck there, or a defense's weapon of no splash's damage to its
+    /// target, its damage for its unit's stats at the first rank with the roll it draws; then the
+    /// pulse is ready again (`PulseTime::shot`). A unit that died, is unfinished or is out of the
+    /// world leaves the index, which its life, its completion or its return pushes it into again;
+    /// one of no team leaves it for good, as it acts for no allegiance.
     pub(crate) fn fire(
-        (clock, rng, weapons, pulses): (
+        (clock, rng, (actions, weapons), pulses): (
             TickClock<'_>,
             Res<'_, SimRng>,
-            Res<'_, ById<ActionId, Weapon>>,
+            (Res<'_, ActionBook>, Res<'_, ById<ActionId, Weapon>>),
             Res<'_, ById<UnitType, Pulses>>,
         ),
-        (mut index, mut splashes, mut due): (
+        (mut index, mut splashes, mut queue, mut due): (
             ResMut<'_, DueIndex<Self>>,
             ResMut<'_, Due<SplashShot>>,
+            ResMut<'_, PassQueue>,
             Local<'_, Vec<DueUnit>>,
+        ),
+        (targets, seen, near): (
+            Targets<'_, '_>,
+            SeenTargets<'_, '_, ByVision>,
+            UnitsNear<'_>,
         ),
         mut units: Query<
             '_,
             '_,
             (
-                &Position,
+                (&Position, Option<&Body>),
                 &UnitType,
                 &Team,
                 Option<&Owner>,
@@ -98,7 +164,8 @@ impl PulseTimes {
         due.clear();
         index.take_due(now, &mut due);
         for &DueUnit { id, entity } in &*due {
-            let Ok((position, &unit_type, &team, owner, stats, mut times)) = units.get_mut(entity)
+            let Ok(((position, body), &unit_type, &team, owner, stats, mut times)) =
+                units.get_mut(entity)
             else {
                 continue;
             };
@@ -110,39 +177,72 @@ impl PulseTimes {
                 team,
                 owner: owner.map(|&owner| owner.player_slot()),
             };
+            let scan = DefenseScan {
+                id,
+                team,
+                from: Placed::new(position.get(), Body::shape_of(body)),
+                targets: &targets,
+                seen: &seen,
+                near: &near,
+            };
             let mut rolls = rng.open(PULSE_STREAM, id);
-            for (Pulse { action, .. }, time) in pulses.iter().zip(&mut times.0) {
-                if time.next > now {
-                    continue;
-                }
-                let weapon = weapons.get(action).expect("a pulse's attack has a weapon");
-                let rank = Rank::FIRST;
-                splashes.push(SplashShot {
-                    source: id,
-                    allegiance,
-                    damage: ShotDamage {
-                        action,
-                        rank,
-                        amount: weapon.damage(stats, rank),
-                        outer: weapon.outer_amount(stats, rank),
-                        kind: weapon.kind,
-                        roll: rolls.fraction(),
-                    },
-                    position: position.get(),
-                });
-                let period = weapon.period(stats, rank, Ticks::ZERO, hz);
-                let ready = match weapon.clip(stats, rank) {
-                    Some(clip) if time.fired + 1 >= clip.shots.get() => {
-                        time.fired = 0;
-                        clip.reload
+            for (Pulse { action, aim, .. }, time) in pulses.iter().zip(&mut times.0) {
+                let ready = time.next <= now;
+                let struck = match aim {
+                    PulseAim::Place => ready.then(|| Struck::Place(position.get())),
+                    PulseAim::Defense(defense) => {
+                        let range = actions
+                            .get(*action)
+                            .expect("a defense's attack is in the book")
+                            .values(Rank::FIRST)
+                            .range;
+                        let track = time.track.as_mut().expect("a defense's time tracks");
+                        scan.defend(defense, range, track, ready, now)
+                            .map(Struck::Unit)
                     }
-                    Some(_) => {
-                        time.fired += 1;
-                        period
-                    }
-                    None => period,
                 };
-                time.next = now.after(ready);
+                let Some(struck) = struck else {
+                    continue;
+                };
+                let weapon = weapons.get(*action).expect("a pulse's attack has a weapon");
+                let rank = Rank::FIRST;
+                let damage = ShotDamage {
+                    action: *action,
+                    rank,
+                    amount: weapon.damage(stats, rank),
+                    outer: weapon.outer_amount(stats, rank),
+                    kind: weapon.kind,
+                    roll: rolls.fraction(),
+                };
+                // A pulse's weapon at its place has a splash, by its rule.
+                match (struck, weapon.splash()) {
+                    (Struck::Unit(unit), None) => queue.push_damage(
+                        Damage {
+                            source: Some(id),
+                            target: unit.id,
+                            amount: damage.amount,
+                            kind: damage.kind,
+                            cause: DamageCause::Attack {
+                                roll: damage.roll,
+                                rank,
+                                allegiance,
+                            },
+                            action: Some(*action),
+                            depth: 0,
+                            hit: None,
+                        },
+                        now,
+                    ),
+                    (Struck::Place(position) | Struck::Unit(LivingUnit { position, .. }), _) => {
+                        splashes.push(SplashShot {
+                            source: id,
+                            allegiance,
+                            damage,
+                            position,
+                        });
+                    }
+                }
+                time.shot(weapon, stats, hz, now);
             }
             let next = times.next().expect("a unit of pulse times has a pulse");
             index.push(next, id, entity);
@@ -202,8 +302,9 @@ impl SimComponent for PulseTimes {
     const NAME: &'static str = "combat.pulse_times";
     type Host = UnitEntity;
 
-    // A unit's times are its type's pulses', one each, and each clip's shots stay below its
-    // clip's at the first rank; its decode keeps each tick within the limit.
+    // A unit's times are its type's pulses', one each, each clip's shots stay below its clip's
+    // at the first rank, and a defense's alone tracks; its decode keeps each tick within the
+    // limit.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let pulses = world.get::<UnitType>(entity).and_then(|&unit_type| {
             world
@@ -214,11 +315,13 @@ impl SimComponent for PulseTimes {
             return false;
         };
         let weapons = world.get_resource::<ById<ActionId, Weapon>>();
-        let holds = |(pulse, time): (Pulse, &PulseTime)| {
+        let holds = |(pulse, time): (&Pulse, &PulseTime)| {
             let shots = weapons
                 .and_then(|weapons| weapons.get(pulse.action))
                 .and_then(|weapon| weapon.clip_shots(Rank::FIRST));
-            shots.map_or(time.fired == 0, |shots| time.fired < shots.get())
+            let defends = matches!(pulse.aim, PulseAim::Defense(_));
+            let fired = shots.map_or(time.fired == 0, |shots| time.fired < shots.get());
+            fired && defends == time.track.is_some()
         };
         pulses.len() == self.0.len() && pulses.iter().zip(&self.0).all(holds)
     }

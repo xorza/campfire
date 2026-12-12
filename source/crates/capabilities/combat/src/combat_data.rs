@@ -5,6 +5,7 @@ use campfire_script::{DataSection, DataTable};
 use campfire_values::TagFilterData;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::defense_data::DefenseData;
 use crate::on_death::OnDeath;
 use crate::pulse_data::PulseData;
 use crate::response_data::ResponseData;
@@ -12,8 +13,9 @@ use crate::response_data::ResponseData;
 /// A unit type's `combat` section: it holds the life pool, stays when it dies or despawns, and
 /// takes damage through the mode's armor it names, or through the first of `armors` whose test
 /// its tags pass, whole with none; its unit runs the actions of the kind `death` that `deaths`
-/// names as it dies, fires each attack of `pulses` at its own place, and answers the damage it
-/// takes by `responses`. Its weapons are actions in its slots.
+/// names as it dies, fires each attack of `pulses` at its own place and each of `defenses` at the
+/// unit its scan tracks, and answers the damage it takes by `responses`. Its weapons are actions
+/// in its slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CombatData {
     pub on_death: OnDeath,
@@ -21,6 +23,7 @@ pub struct CombatData {
     pub armors: Vec<TaggedArmorData>,
     pub deaths: Vec<DeclaredName>,
     pub pulses: Vec<PulseData>,
+    pub defenses: Vec<DefenseData>,
     pub responses: Vec<ResponseData>,
 }
 
@@ -48,6 +51,8 @@ pub struct CombatPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pulses: Option<Vec<PulseData>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub defenses: Option<Vec<DefenseData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub responses: Option<Vec<ResponseData>>,
 }
 
@@ -61,6 +66,7 @@ impl Patched for CombatData {
             armors: patch.armors.unwrap_or_default(),
             deaths: patch.deaths.unwrap_or_default(),
             pulses: patch.pulses.unwrap_or_default(),
+            defenses: patch.defenses.unwrap_or_default(),
             responses: patch.responses.unwrap_or_default(),
         })
     }

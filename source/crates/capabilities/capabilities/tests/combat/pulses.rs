@@ -1,5 +1,8 @@
-//! A type's pulses (04-capabilities/combat.md, A type may fire at its place).
+//! A type's pulses (04-capabilities/combat.md, A type may fire at its place) and defenses
+//! (projectiles-that-can-be-shot.md, A type may defend with a weapon of its own).
 
+use campfire_math::Distance;
+use campfire_names::Filters;
 use campfire_units::Unfinished;
 
 use super::*;
@@ -42,16 +45,24 @@ fn place_field(game: &mut Match, pulses: Pulses) -> [StableId; 4] {
     [field, near, ally, far]
 }
 
-/// The ticks from `from` before `until` in which `unit`'s health falls, the match at `from`.
-fn hurt_ticks(game: &mut Match, unit: StableId, from: u64, until: u64) -> Vec<u64> {
-    let mut health = Stats::health(game, unit);
-    let mut ticks = Vec::new();
+/// The ticks from `from` before `until` in which the health of each of `units` falls, the match
+/// at `from`.
+fn hurt_ticks<const N: usize>(
+    game: &mut Match,
+    units: [StableId; N],
+    from: u64,
+    until: u64,
+) -> [Vec<u64>; N] {
+    let mut healths = units.map(|unit| Stats::health(game, unit));
+    let mut ticks = [(); N].map(|()| Vec::new());
     for tick in from..until {
         game.run_until(tick + 1);
-        let now = Stats::health(game, unit);
-        if now != health {
-            ticks.push(tick);
-            health = now;
+        for ((&unit, health), hurt) in units.iter().zip(&mut healths).zip(&mut ticks) {
+            let now = Stats::health(game, unit);
+            if now != *health {
+                hurt.push(tick);
+                *health = now;
+            }
         }
     }
     ticks
@@ -66,9 +77,10 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     let pulse = Pulse {
         action: weapon,
         delay: Ticks::ZERO,
+        aim: PulseAim::Place,
     };
     let [field, near, ally, far] = place_field(&mut game, Pulses::from([pulse]));
-    assert_eq!(hurt_ticks(&mut game, near, 0, 16), [0, 5, 10, 15]);
+    assert_eq!(hurt_ticks(&mut game, [near], 0, 16), [[0, 5, 10, 15]]);
     let healths = [field, near, ally, far].map(|unit| Stats::health(&game, unit));
     assert_eq!(healths, [100, 60, 60, 100]);
 
@@ -84,9 +96,10 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     let pulse = Pulse {
         action: weapon,
         delay: Ticks::new(3),
+        aim: PulseAim::Place,
     };
     let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
-    assert_eq!(hurt_ticks(&mut game, near, 0, 32), [3, 7, 27, 31]);
+    assert_eq!(hurt_ticks(&mut game, [near], 0, 32), [[3, 7, 27, 31]]);
     assert_eq!(Stats::health(&game, field), 100);
 
     // A splash spares a unit of a tag its filter refuses: of `all:!sheltered`, a sheltered enemy
@@ -99,6 +112,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     let pulse = Pulse {
         action: weapon,
         delay: Ticks::ZERO,
+        aim: PulseAim::Place,
     };
     let [_, near, ..] = place_field(&mut game, Pulses::from([pulse]));
     let covered = Spawn::of(sheltered, (0, 0, 2))
@@ -114,9 +128,9 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         |game: &mut Match, [field, near]: [StableId; 2], mark: fn(&mut Match, StableId, bool)| {
             game.run_until(1);
             mark(game, field, true);
-            assert_eq!(hurt_ticks(game, near, 1, 12), Vec::<u64>::new());
+            assert_eq!(hurt_ticks(game, [near], 1, 12), [Vec::<u64>::new()]);
             mark(game, field, false);
-            assert_eq!(hurt_ticks(game, near, 12, 18), [12, 17]);
+            assert_eq!(hurt_ticks(game, [near], 12, 18), [[12, 17]]);
         };
     let dead = |game: &mut Match, field: StableId, holds: bool| {
         if holds {
@@ -140,8 +154,140 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         let pulse = Pulse {
             action: weapon,
             delay: Ticks::ZERO,
+            aim: PulseAim::Place,
         };
         let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
         waits(&mut game, [field, near], mark);
     }
+}
+
+/// A defense of a weapon of 10 damage each 5 ticks within 4 m, whose first rank of targets is an
+/// enemy `missile`, its second an enemy `soldier`, scanning each `scan` ticks within 8 m; and the
+/// types of a missile of 20 health, which stays when it dies, and of a soldier of 100.
+fn defense(game: &mut Match, scan: u64) -> (Pulse, [UnitType; 2]) {
+    let missile = Units::tagged_type(game, &["missile"], &[]);
+    combatant(20, 0, 0, 1, 0)
+        .on_death(OnDeath::Stay)
+        .give(game, missile);
+    let soldier = Units::tagged_type(game, &["soldier"], &[]);
+    dummy().give(game, soldier);
+    let weapon = TestWeapon {
+        rate: Rate::Period {
+            ticks: PerRank::of([Ticks::new(5)]),
+            bonus: None,
+        },
+        damage: WeaponDamage::amount([Num::int(10)]),
+        ..TestWeapon::new(
+            Filter::of_match_relations(game, RelationSet::Enemies),
+            ActionRange::meters(Num::int(4)),
+            Ticks::ZERO,
+        )
+    };
+    let action = Combat::add_weapon(game, weapon);
+    let rank = |text| Filters::from(Filter::of_match(game, text));
+    let defense = Defense {
+        targets: Box::new([rank("enemies:missile"), rank("enemies:soldier")]),
+        scan: Ticks::new(scan),
+        scan_range: Distance::new(Num::int(8)).unwrap(),
+    };
+    let pulse = Pulse {
+        action,
+        delay: Ticks::ZERO,
+        aim: PulseAim::Defense(defense),
+    };
+    (pulse, [missile, soldier])
+}
+
+#[test]
+fn a_defense_fires_at_the_nearest_of_its_first_rank_within_range_whatever_its_unit_does() {
+    // A field of the defense at the origin, which attacks a plain enemy of 200 health 2 m off with
+    // its own weapon of 30 each 5 ticks; enemy missiles 3 m and 4 m off and one 7 m off, past the
+    // range; a soldier 2 m off. Its scan comes at its spawn and not again before tick 100, so
+    // each new target is one a death made it scan for.
+    let mut game = fight_match();
+    let (pulse, [missile, soldier]) = defense(&mut game, 100);
+    let [field, plain] = load_types(&mut game, [fighter(), combatant(200, 0, 0, 1, 0)]);
+    Units::give_type(&mut game, field, Pulses::from([pulse]));
+    let field = Spawn::of(field, (0, 0, 0)).place(&mut game);
+    let enemy = |game: &mut Match, unit_type, at: (i32, i32, i32)| {
+        Spawn::of(unit_type, at).team(Team::new(1)).place(game)
+    };
+    let plain = enemy(&mut game, plain, (0, 0, 2));
+    let near = enemy(&mut game, missile, (-3, 0, 0));
+    let next = enemy(&mut game, missile, (0, 0, -4));
+    let far = enemy(&mut game, missile, (7, 0, 0));
+    let soldier = enemy(&mut game, soldier, (2, 0, 0));
+    Combat::attack(&mut game, field, plain);
+    // The nearest missile within 4 m takes 10 at the spawn and 10 at tick 5, and dies; the
+    // next, 4 m off, at ticks 10 and 15. With no missile left within range, the soldier is
+    // taken over the one 7 m off, as one within range comes first: 10 each 5 ticks from tick
+    // 20. The field's own attack strikes the plain enemy beside it, its windup of 2 ticks after
+    // each start, as it would with no defense.
+    let hurt = hurt_ticks(&mut game, [near, next, far, soldier, plain], 0, 31);
+    let expected: [&[u64]; 5] = [
+        &[0, 5],
+        &[10, 15],
+        &[],
+        &[20, 25, 30],
+        &[2, 7, 12, 17, 22, 27],
+    ];
+    assert_eq!(hurt, expected);
+    let healths = [soldier, plain].map(|unit| Stats::health(&game, unit));
+    assert_eq!(healths, [70, 20]);
+}
+
+#[test]
+fn a_defense_tracks_a_target_beyond_its_range_until_it_comes_within() {
+    // The spawn's scan finds only the missile 7 m off, past the range of 4 m, within the scan's 8:
+    // the defense fires none, but tracks it, and fires as it stands within range, at once, in
+    // the tick it comes 3 m off; its next shot 5 ticks later.
+    let mut game = fight_match();
+    let (pulse, [missile, _]) = defense(&mut game, 100);
+    let [field] = load_types(&mut game, [dummy()]);
+    Units::give_type(&mut game, field, Pulses::from([pulse]));
+    Spawn::of(field, (0, 0, 0)).place(&mut game);
+    let far = Spawn::of(missile, (7, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    assert_eq!(hurt_ticks(&mut game, [far], 0, 7), [Vec::<u64>::new()]);
+    *game.part_mut::<Position>(far) = Position::from((3, 0, 0));
+    assert_eq!(hurt_ticks(&mut game, [far], 7, 13), [[7, 12]]);
+
+    // A target that leaves the range it stood in is scanned for again as the weapon is ready:
+    // the missile 3 m off takes the spawn's shot, then stands 7 m off, so the shot of tick 5 goes
+    // to the one 3.5 m off, though the scan's own time is tick 100.
+    let mut game = fight_match();
+    let (pulse, [missile, _]) = defense(&mut game, 100);
+    let [field] = load_types(&mut game, [dummy()]);
+    Units::give_type(&mut game, field, Pulses::from([pulse]));
+    Spawn::of(field, (0, 0, 0)).place(&mut game);
+    let enemy = |game: &mut Match, at: Vec3| Spawn::of(missile, at).team(Team::new(1)).place(game);
+    let first = enemy(&mut game, Vec3::from((3, 0, 0)));
+    let second = enemy(
+        &mut game,
+        Vec3::new(Num::ZERO, Num::ZERO, Num::int(3) + Num::HALF),
+    );
+    assert_eq!(
+        hurt_ticks(&mut game, [first, second], 0, 1),
+        [vec![0], vec![]]
+    );
+    *game.part_mut::<Position>(first) = Position::from((7, 0, 0));
+    assert_eq!(
+        hurt_ticks(&mut game, [first, second], 1, 11),
+        [vec![], vec![5, 10]]
+    );
+
+    // A missile 10 m off lies past the scan's range: none is tracked, and one that comes within
+    // range is taken only by the next scan, at tick 10.
+    let mut game = fight_match();
+    let (pulse, [missile, _]) = defense(&mut game, 10);
+    let [field] = load_types(&mut game, [dummy()]);
+    Units::give_type(&mut game, field, Pulses::from([pulse]));
+    Spawn::of(field, (0, 0, 0)).place(&mut game);
+    let far = Spawn::of(missile, (10, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    game.run_until(3);
+    *game.part_mut::<Position>(far) = Position::from((3, 0, 0));
+    assert_eq!(hurt_ticks(&mut game, [far], 3, 16), [[10, 15]]);
 }

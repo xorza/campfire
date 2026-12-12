@@ -73,12 +73,19 @@ pub enum WeaponDropCause {
     /// It is a portable structure's, whose slots would pass the 256 a carrier's weapon slots
     /// number, as a carrier of 85 such upgrades or more gives.
     Slots,
-    /// Its holder fires it at its own place, a `FireWeaponUpdate`, and has no life, which a type
-    /// of combat has.
+    /// Its holder fires it by itself, a `FireWeaponUpdate` or a `PointDefenseLaserUpdate`, and has
+    /// no life, which a type of combat has.
     PulseHolder,
     /// Its holder fires it at its own place, and it has no radius, fires a projectile, or refills
     /// its clip at home, so as a pulse it strikes no unit.
     PulseStrike,
+    /// Its holder fires it at what a `PointDefenseLaserUpdate` tracks, and it fires a projectile,
+    /// has a speed or refills its clip at home, so as a defense it strikes no unit at once.
+    DefenseStrike,
+    /// Its holder fires it at what a `PointDefenseLaserUpdate` tracks, whose target kinds hold none
+    /// first, or one the import does not read or no tag says, or whose weapon hits no ground, so
+    /// its scan takes only what is airborne, which no tag says.
+    DefenseTargets,
 }
 
 /// A time the import writes none of is a number of no worth to the engine.

@@ -1,28 +1,50 @@
-use std::iter::Copied;
 use std::slice;
 
 use campfire_actions::ActionBook;
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
+use campfire_math::Distance;
+use campfire_names::{Filters, UnknownName};
+use campfire_units::UnitTypes;
 use campfire_values::{ActionId, Named, TimeTooLarge, UnitType};
 
 use crate::attack_data::ClipRefill;
 use crate::combat_data::CombatData;
-use crate::error::PulseError;
+use crate::defense_data::DefenseData;
+use crate::error::{DefenseError, PulseError};
 use crate::pulse_data::PulseData;
 use crate::weapon::Weapon;
 
-/// The attacks a unit type's unit fires at its own place whenever each is ready, in the order its
-/// `combat.pulses` names them (04-capabilities/combat.md, A type may fire at its place).
+/// The attacks a unit type's unit fires by itself whenever each is ready: in the order its
+/// `combat.pulses` names them, each at its own place, then in the order of its `combat.defenses`,
+/// each at the unit it tracks (04-capabilities/combat.md, A type may fire at its place;
+/// projectiles-that-can-be-shot.md, A type may defend with a weapon of its own).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulses(Box<[Pulse]>);
 
-/// A pulse: its attack, and the ticks from its unit's spawn to its first shot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A pulse: its attack, the ticks from its unit's spawn to its first shot, and what it fires at.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulse {
     pub action: ActionId,
     pub delay: Ticks,
+    pub aim: PulseAim,
+}
+
+/// What a pulse fires at: its unit's place, or, for a defense, the unit its scan tracks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PulseAim {
+    Place,
+    Defense(Defense),
+}
+
+/// A defense as the match runs it: its ranks of targets, the first first, each the filters any of
+/// which selects a unit of it, never empty; the ticks between its scans, one at the least; and
+/// how far from its unit's edge a scan looks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Defense {
+    pub targets: Box<[Filters]>,
+    pub scan: Ticks,
+    pub scan_range: Distance,
 }
 
 impl PerId<UnitType> for Pulses {
@@ -42,8 +64,8 @@ impl<const N: usize> From<[Pulse; N]> for Pulses {
 }
 
 impl<'a> IntoIterator for &'a Pulses {
-    type Item = Pulse;
-    type IntoIter = Copied<slice::Iter<'a, Pulse>>;
+    type Item = &'a Pulse;
+    type IntoIter = slice::Iter<'a, Pulse>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
@@ -51,8 +73,8 @@ impl<'a> IntoIterator for &'a Pulses {
 }
 
 impl Pulses {
-    pub fn iter(&self) -> Copied<slice::Iter<'_, Pulse>> {
-        self.0.iter().copied()
+    pub fn iter(&self) -> slice::Iter<'_, Pulse> {
+        self.0.iter()
     }
 
     pub const fn len(&self) -> usize {
@@ -63,41 +85,86 @@ impl Pulses {
         self.0.is_empty()
     }
 
-    /// The pulses of each unit type that stands with a `combat.pulses`, each an attack of its
-    /// package of a splash and no projectile, whose clip, if any, refills by time; an error for a
-    /// name the package does not have, a weapon that breaks the rule, or a delay past the ticks
-    /// a match counts.
+    /// The pulses of each unit type that stands with a `combat.pulses` or a `combat.defenses`, each
+    /// an attack of its package: a pulse's of a splash and no projectile, a defense's of no
+    /// projectile and no speed, either's clip, if any, refilled by time; a defense's targets of
+    /// the match's tags. An error for a name the package or the match does not have, a weapon or
+    /// targets that break the rule, a delay or a scan past the ticks a match counts, or a scan
+    /// range below 0.
     pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let actions = cx.book::<ActionBook>()?;
         let weapons = cx.book::<ById<ActionId, Weapon>>()?;
+        let tags = cx.fact::<UnitTypes>()?.tags();
         let mut book = ByIdBuilder::default();
         for unit in cx.standing() {
             let Some(data) = unit.data.section::<CombatData>() else {
                 continue;
             };
-            if data.pulses.is_empty() {
+            if data.pulses.is_empty() && data.defenses.is_empty() {
                 continue;
             }
             let at = || BookPlace::UnitType(unit.place());
+            let named = |weapon: &DeclaredName| {
+                let names = actions.names();
+                names.named((unit.package, weapon.as_str())).ok_or_else(|| {
+                    let unknown = UnknownName::new(ActionId::NAMES, weapon);
+                    BookError::unknown(unit.package, at(), unknown)
+                })
+            };
             let pulse = |data: &PulseData| {
                 let PulseData { weapon, delay_ms } = data;
-                let names = actions.names();
-                let action = names
-                    .named((unit.package, weapon.as_str()))
-                    .ok_or_else(|| {
-                        let unknown = UnknownName::new(ActionId::NAMES, weapon);
-                        BookError::unknown(unit.package, at(), unknown)
-                    })?;
+                let action = named(weapon)?;
                 let broken = |problem| BookError::rule(unit.package, at(), problem);
                 if let Some(problem) = Self::problem(weapon, weapons.get(action)) {
                     return Err(broken(problem));
                 }
                 let delay = cx.rate().ticks(*delay_ms).ok_or(TimeTooLarge);
                 let delay = delay.map_err(|time| broken(PulseError::from(time)))?;
-                Ok(Pulse { action, delay })
+                Ok(Pulse {
+                    action,
+                    delay,
+                    aim: PulseAim::Place,
+                })
             };
-            let pulses = data.pulses.iter().map(pulse).collect::<Result<_, _>>()?;
-            book.set(unit.unit_type, pulses);
+            let defense = |data: &DefenseData| {
+                let DefenseData {
+                    weapon,
+                    targets,
+                    scan_ms,
+                    scan_range,
+                } = data;
+                let action = named(weapon)?;
+                let broken = |problem| BookError::rule(unit.package, at(), problem);
+                if let Some(problem) = Self::defense_problem(weapon, weapons.get(action)) {
+                    return Err(broken(problem));
+                }
+                if targets.is_empty() || targets.iter().any(Vec::is_empty) {
+                    return Err(broken(DefenseError::NoTargets));
+                }
+                let targets = targets.iter().map(|rank| {
+                    Filters::resolve(rank, tags)
+                        .map_err(|unknown| BookError::unknown(unit.package, at(), unknown))
+                });
+                let scan = cx.rate().duration(*scan_ms).ok_or(TimeTooLarge);
+                let scan = scan.map_err(|time| broken(DefenseError::from(time)))?;
+                let scan_range = Distance::new(*scan_range)
+                    .ok_or_else(|| broken(DefenseError::NegativeRange))?;
+                Ok(Pulse {
+                    action,
+                    delay: Ticks::ZERO,
+                    aim: PulseAim::Defense(Defense {
+                        targets: targets.collect::<Result<_, _>>()?,
+                        scan,
+                        scan_range,
+                    }),
+                })
+            };
+            let pulses = data.pulses.iter().map(pulse);
+            let defenses = data.defenses.iter().map(defense);
+            book.set(
+                unit.unit_type,
+                pulses.chain(defenses).collect::<Result<_, _>>()?,
+            );
         }
         Ok(book.build())
     }
@@ -117,6 +184,26 @@ impl Pulses {
             Some(PulseError::Projectile(name.clone()))
         } else if home {
             Some(PulseError::HomeClip(name.clone()))
+        } else {
+            None
+        }
+    }
+
+    /// What breaks the rule of a defense of `name`, of `weapon`: a weapon of a projectile, of a
+    /// speed or of a clip that refills at home, or no weapon at all.
+    fn defense_problem(name: &DeclaredName, weapon: Option<&Weapon>) -> Option<DefenseError> {
+        let Some(weapon) = weapon else {
+            return Some(DefenseError::NotAttack(name.clone()));
+        };
+        let home = weapon
+            .clip_rules()
+            .is_some_and(|clips| clips.iter().any(|clip| clip.refill == ClipRefill::Home));
+        if weapon.fires_projectile() {
+            Some(DefenseError::Projectile(name.clone()))
+        } else if weapon.is_slow() {
+            Some(DefenseError::Slow(name.clone()))
+        } else if home {
+            Some(DefenseError::HomeClip(name.clone()))
         } else {
             None
         }

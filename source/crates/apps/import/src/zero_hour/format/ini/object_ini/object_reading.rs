@@ -21,6 +21,7 @@ use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
+use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
@@ -155,6 +156,8 @@ pub(super) enum ReadBlock {
     Flammable,
     /// A `FireWeaponUpdate`, the object's last, whose weapon it fires at its place.
     FireWeapon,
+    /// A `PointDefenseLaserUpdate`, the object's last, whose weapon it fires at what it tracks.
+    PointDefense,
     /// A `StructureCollapseUpdate`, whose object collapses as it dies.
     Collapse,
     /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
@@ -235,6 +238,10 @@ impl OpenObject {
             ModuleClass::FireWeapon => {
                 self.object.fire_weapons.push(IniFireWeapon::default());
                 ReadBlock::FireWeapon
+            }
+            ModuleClass::PointDefense => {
+                self.object.point_defenses.push(IniPointDefense::default());
+                ReadBlock::PointDefense
             }
             ModuleClass::Collapse => {
                 self.object.collapse = Some(IniCollapse::default());
@@ -420,6 +427,7 @@ impl Reading {
             | ReadBlock::Poisoned
             | ReadBlock::Flammable
             | ReadBlock::FireWeapon
+            | ReadBlock::PointDefense
             | ReadBlock::Collapse
             | ReadBlock::ShroudChange
             | ReadBlock::GrantUpgrade
@@ -756,6 +764,14 @@ impl Reading {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let module = open.object.fire_weapons.last_mut();
                 let module = module.expect("a fire weapon block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::PointDefense => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.point_defenses.last_mut();
+                let module = module.expect("a point defense block opened its module");
                 if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }

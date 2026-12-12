@@ -837,6 +837,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         armors: Vec::new(),
         deaths: Vec::new(),
         pulses: Vec::new(),
+        defenses: Vec::new(),
         responses: Vec::new(),
     };
     let lives = Some(all_declared(&["life"]));

@@ -24,15 +24,11 @@ use campfire_combat::StageData;
 use campfire_combat::StreakData;
 use campfire_combat::UnitOffset;
 use campfire_combat::WeaponValue;
-use campfire_math::Num;
 use campfire_projectiles::{
     CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
 };
-use campfire_values::FilterData;
-use campfire_values::FilterTag;
 use campfire_values::PackagePath;
 use campfire_values::Ranked;
-use campfire_values::RelationSet;
 use campfire_values::Scalar;
 use campfire_values::Speed;
 use campfire_values::TagFilterData;
@@ -1797,6 +1793,95 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
             ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::PulseStrike)),
             ImportLoss::Exclusive("Field".to_owned()),
             ImportLoss::Weapon(Dropped::of("Burn", WeaponDropCause::PulseHolder)),
+        ]
+    );
+}
+
+#[test]
+fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
+    // A tank of 100 life whose first module fires a laser at a missile first, else at infantry,
+    // scanning each 500 ms, 15 frames, within 120, its velocity's prediction read as nothing;
+    // whose second fires a gun of a speed, whose hit waits; whose third takes a boat, a kind the
+    // import does not read; whose fourth fires a laser that hits no ground; and whose fifth
+    // names no weapon. A ghost of no body fires the laser too.
+    let defense = |tag: &str, weapon: &str, kinds: &str| {
+        format!(
+            "  Behavior = PointDefenseLaserUpdate {tag}\n    WeaponTemplate = {weapon}\n    \
+             PrimaryTargetTypes = {kinds}\n    ScanRate = 500\n    ScanRange = 120.0\n  End\n"
+        )
+    };
+    let objects = [
+        "Object Tank\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+         InitialHealth = 100\n  End\n  Behavior = PointDefenseLaserUpdate ModuleTag_02\n    \
+         WeaponTemplate = Laser\n    PrimaryTargetTypes = BALLISTIC_MISSILE SMALL_MISSILE\n    \
+         SecondaryTargetTypes = INFANTRY\n    ScanRate = 500\n    ScanRange = 120.0\n    \
+         PredictTargetVelocityFactor = 3.0\n  End\n",
+        &defense("ModuleTag_03", "Gun", "SMALL_MISSILE"),
+        &defense("ModuleTag_04", "Laser", "BOAT"),
+        &defense("ModuleTag_05", "Skyward", "SMALL_MISSILE"),
+        "  Behavior = PointDefenseLaserUpdate ModuleTag_06\n  End\nEnd\nObject Ghost\n",
+        &defense("ModuleTag_01", "Laser", "SMALL_MISSILE"),
+        "End\n",
+    ]
+    .concat();
+    let weapons = "Weapon Laser\n  PrimaryDamage = 100\n  AttackRange = 65\n  \
+        DelayBetweenShots = 1000\n  AntiSmallMissile = Yes\n  LaserName = Beam\nEnd\n\
+        Weapon Gun\n  PrimaryDamage = 5\n  AttackRange = 65\n  WeaponSpeed = 100\n  \
+        DelayBetweenShots = 250\n  AntiSmallMissile = Yes\nEnd\n\
+        Weapon Skyward\n  PrimaryDamage = 5\n  AttackRange = 65\n  AntiGround = No\n  \
+        AntiAirborneVehicle = Yes\n  DelayBetweenShots = 250\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Tank", "Ghost"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let defenses = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores
+            .additions
+            .get(&name)
+            .map(|added| added.defenses.clone())
+    };
+    let filters = |filters: &[&str]| -> Vec<FilterData> {
+        filters
+            .iter()
+            .map(|text| FilterData::parse(text).unwrap())
+            .collect()
+    };
+    assert_eq!(
+        defenses("Tank"),
+        Some(vec![DefenseData {
+            weapon: declared("weapon_laser_defense"),
+            targets: vec![
+                filters(&[
+                    "enemies:projectile:small_missile",
+                    "enemies:projectile:ballistic_missile"
+                ]),
+                filters(&["enemies:infantry"]),
+            ],
+            scan_ms: 500,
+            scan_range: Num::int(120),
+        }])
+    );
+    assert_eq!(defenses("Ghost"), None);
+    // The laser is an attack of no slot's test that hits at once.
+    let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(ids, ["weapon_laser_defense"]);
+    let laser = &import.actions[&declared("weapon_laser_defense")];
+    assert_eq!(laser.keys.when, None);
+    assert_eq!(laser.attack.speed, None);
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Weapon(Dropped::of("Laser", WeaponDropCause::PulseHolder)),
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::DefenseStrike)),
+            ImportLoss::Weapon(Dropped::of("Laser", WeaponDropCause::DefenseTargets)),
+            ImportLoss::Weapon(Dropped::of("Skyward", WeaponDropCause::DefenseTargets)),
         ]
     );
 }

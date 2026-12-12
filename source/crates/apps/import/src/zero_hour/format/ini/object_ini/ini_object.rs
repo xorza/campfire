@@ -19,6 +19,7 @@ use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
+use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
@@ -126,6 +127,8 @@ pub(crate) struct IniObject {
     pub(super) flammable: Option<IniFlammable>,
     /// Its `FireWeaponUpdate`s, in the order it gives them.
     pub(super) fire_weapons: Vec<IniFireWeapon>,
+    /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
+    pub(super) point_defenses: Vec<IniPointDefense>,
 }
 
 /// How an object falls once felled, as a crusher topples it: its `ToppleUpdate` and the slow
@@ -563,6 +566,11 @@ impl IniObject {
     /// Its `FireWeaponUpdate`s, in the order it gives them.
     pub(crate) fn fire_weapons(&self) -> &[IniFireWeapon] {
         &self.fire_weapons
+    }
+
+    /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
+    pub(crate) fn point_defenses(&self) -> &[IniPointDefense] {
+        &self.point_defenses
     }
 
     /// Its `CreateCrateDie`s, in the order it gives them.

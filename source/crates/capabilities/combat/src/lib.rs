@@ -61,6 +61,8 @@ mod damage_pass;
 mod death_action_data;
 mod death_actions;
 mod decay;
+mod defense_data;
+mod defense_scan;
 mod dying;
 mod error;
 mod fired_units;
@@ -124,8 +126,11 @@ pub use crate::damage_pass::{CalcDamage, CalcHeal, DamagePass};
 pub use crate::death_action_data::DeathActionData;
 pub use crate::death_actions::DeathActions;
 pub use crate::decay::Decay;
+pub use crate::defense_data::DefenseData;
 pub use crate::dying::Dying;
-pub use crate::error::{CombatDataError, CombatRefusal, DeathError, PulseError, ResponseError};
+pub use crate::error::{
+    CombatDataError, CombatRefusal, DeathError, DefenseError, PulseError, ResponseError,
+};
 pub use crate::heal::{Heal, HealCause};
 pub use crate::heal_effect_data::HealEffectData;
 pub use crate::heal_handle::HealHandle;
@@ -137,7 +142,7 @@ pub use crate::pass_queue::{PassEntry, PassQueue};
 pub use crate::per_rank::PerRank;
 pub use crate::pulse_data::PulseData;
 pub use crate::pulse_times::PulseTimes;
-pub use crate::pulses::{Pulse, Pulses};
+pub use crate::pulses::{Defense, Pulse, PulseAim, Pulses};
 pub use crate::recent_attack::RecentAttack;
 pub use crate::recent_attackers::RecentAttackers;
 pub use crate::respawn::Respawn;
@@ -239,7 +244,7 @@ impl ModuleSystems for CombatSystems {
 impl Module for Combat {
     const CAPABILITY: Option<Capability> = Some(Capability::Combat);
     const NEEDS: &'static [Capability] = &[Capability::Stats];
-    const USES: &'static [Capability] = &[];
+    const USES: &'static [Capability] = &[Capability::Vision];
     type Systems = CombatSystems;
 
     fn declare<D: Declarations>(d: &mut D) {
@@ -446,20 +451,25 @@ impl Module for Combat {
             Dying::forget_attackers.before(Dying::respawn),
         );
         cx.server(CombatSystems::Despawn, Dying::decay);
-        if direct_splash {
-            cx.server(
+        // A pulse's splash goes off as an attack's of no projectile, in the strike's tick, after
+        // the pulses fire, whose defenses scan the grid: one refresh serves both, as no unit
+        // moves between them.
+        let strike = Striking::strike::<ServerForm>;
+        match (pulses, direct_splash) {
+            (true, true) => cx.server(
                 CombatSystems::Strike,
-                UnitGrid::before_reading(Hits::splash_struck).after(Striking::strike::<ServerForm>),
-            );
-        }
-        // A pulse's splash goes off as an attack's of no projectile, in the strike's tick.
-        if pulses {
-            cx.server(
+                UnitGrid::before_reading((PulseTimes::fire, Hits::splash_struck).chain())
+                    .after(strike),
+            ),
+            (true, false) => cx.server(
                 CombatSystems::Strike,
-                PulseTimes::fire
-                    .after(Striking::strike::<ServerForm>)
-                    .before(Hits::splash_struck),
-            );
+                UnitGrid::before_reading(PulseTimes::fire).after(strike),
+            ),
+            (false, true) => cx.server(
+                CombatSystems::Strike,
+                UnitGrid::before_reading(Hits::splash_struck).after(strike),
+            ),
+            (false, false) => {}
         }
         if barrels {
             cx.server(

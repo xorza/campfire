@@ -41,6 +41,7 @@ pub(crate) mod ini_flammable;
 pub(crate) mod ini_horde;
 pub(crate) mod ini_object;
 pub(crate) mod ini_overcharge;
+pub(crate) mod ini_point_defense;
 pub(crate) mod ini_poisoned;
 pub(crate) mod ini_power;
 pub(crate) mod ini_propaganda;
@@ -224,6 +225,7 @@ impl ObjectFiles {
                 poisoned: None,
                 flammable: None,
                 fire_weapons: Vec::new(),
+                point_defenses: Vec::new(),
             },
             Some(base) => IniObject {
                 id,

@@ -154,6 +154,7 @@ impl ImportedTypes {
             carried: _,
             deaths: _,
             pulses: _,
+            defenses: _,
             responses: _,
             production,
             sell,
