@@ -1360,7 +1360,7 @@ fn a_rider_fires_from_its_container_as_its_fire_lets_it_with_the_containers_modi
     assert_eq!(lives(&game), [500, 425, 500]);
     assert!(game.try_part::<FiringRider>(placed[2].1).is_none());
     // The garrison humvee's rider attacks from it in the last of the 12 ticks, which its
-    // breaks records (stealth.md, A break comes by a contract); the closed one's, which does not
+    // breaks records (04-capabilities/vision.md, A break comes by a contract); the closed one's, which does not
     // fire from it, none.
     let attacking =
         |game: &Match, at: usize| game.part::<BreakTicks>(placed[at].0).riders_attacking();

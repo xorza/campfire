@@ -32,7 +32,7 @@ pub(crate) struct Paint {
 }
 
 /// How much of a model shows: all of it, or half, every other pixel of it, as a unit that hides
-/// draws (stealth.md, A hiding unit draws translucent).
+/// draws (02-engine-core.md, A hiding unit draws translucent).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Opacity {
     #[default]

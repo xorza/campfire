@@ -232,7 +232,7 @@ impl UnitModelsPlugin {
     }
 
     /// Draws the models of each unit whose tags changed at half opacity while it hides, and whole
-    /// once it does not (stealth.md, A hiding unit draws translucent); a model spawned for a new
+    /// once it does not (02-engine-core.md, A hiding unit draws translucent); a model spawned for a new
     /// state takes its unit's opacity as it spawns.
     fn follow_hiding(
         units: Retagged<'_, '_>,

@@ -59,6 +59,7 @@ mod science_play;
 mod sets_play;
 mod skirmish_play;
 mod start_drive;
+mod stealth_play;
 mod supply_play;
 mod transport_play;
 

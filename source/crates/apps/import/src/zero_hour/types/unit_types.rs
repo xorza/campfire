@@ -108,8 +108,8 @@ impl ImportedTypes {
                 if !slots.is_empty() {
                     writer.section(&TypeSlotsData(slots));
                 }
-                if let Some(acquire) = imported.acquire().filter(|_| armed) {
-                    writer.patch::<AcquireData>(acquire);
+                if let Some(acquire) = imported.acquire(added).filter(|_| armed) {
+                    writer.patch::<AcquireData>(&acquire);
                 }
                 if let Some(retaliate) = imported.retaliate().filter(|_| armed) {
                     writer.patch::<RetaliateData>(retaliate);

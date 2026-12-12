@@ -5,7 +5,7 @@
 // its team paint colors it by, and its tint's, in the 15 above, which adds to its light as Zero
 // Hour's drawable tint does; its top bit draws every other pixel of it alone, in a checkerboard,
 // as a hiding unit draws at half opacity with no order among blended meshes and none of its own
-// parts showing through the others (stealth.md, A hiding unit draws translucent).
+// parts showing through the others (02-engine-core.md, A hiding unit draws translucent).
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_bindings::material,

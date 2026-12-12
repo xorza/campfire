@@ -366,6 +366,7 @@ impl ImportedType {
                 Ok::<_, TypeError>(AcquirePatch {
                     scan_ms: Some(scan_ms),
                     targets: scan.attack_buildings.then(|| vec![names.hostiles.clone()]),
+                    requires: (!scan.stealthed).then(|| names.shown.clone()),
                 })
             })
             .transpose()?;
@@ -595,9 +596,16 @@ impl ImportedType {
         }
     }
 
-    /// Its idle scan, which a type of a weapon gives.
-    pub(crate) fn acquire(&self) -> Option<&AcquirePatch> {
-        self.unit()?.acquire.as_ref()
+    /// Its idle scan, which a type of a weapon gives, its requirement that its unit not hide kept
+    /// only for a type `added` gives a stealth (04-capabilities/control.md, A hiding unit scans as its type
+    /// allows).
+    pub(crate) fn acquire(&self, added: &TypeAdditions) -> Option<AcquirePatch> {
+        let acquire = self.unit()?.acquire.as_ref()?;
+        let hides = added.stealth.is_some();
+        Some(AcquirePatch {
+            requires: acquire.requires.clone().filter(|_| hides),
+            ..acquire.clone()
+        })
     }
 
     /// Its `retaliate`, of a type that answers an ally's call.

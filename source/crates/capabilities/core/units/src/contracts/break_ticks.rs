@@ -12,7 +12,7 @@ use crate::kind::unit_entity::UnitEntity;
 /// What a unit of a stealth did, or took, that shows it, which vision reads and the capability
 /// that runs each writes: the last tick it fired a shot and the last a strike took its life, as
 /// combat deals them, and the last tick a rider of it that fires from it had a target to attack,
-/// as interaction finds it (stealth.md, A break comes by a contract).
+/// as interaction finds it (04-capabilities/vision.md, A break comes by a contract).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BreakTicks {
     fired: Option<Tick>,

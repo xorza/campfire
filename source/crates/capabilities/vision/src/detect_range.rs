@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::vision_data::VisionData;
 
 /// How far a unit detects while its tags detect, in meters, where its type names it apart from
-/// its sight (stealth.md, A detector has its own range).
+/// its sight (04-capabilities/vision.md, A detector has its own range).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct DetectRange(Distance);

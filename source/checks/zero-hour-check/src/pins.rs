@@ -672,6 +672,18 @@ pub(crate) struct SalvageSteps {
     pub(crate) fired: [Option<TechnicalWeapon>; 3],
 }
 
+/// The stealth play's steps (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A
+/// `StealthDetectorUpdate` detects): whether Kell hid from the Ranger beside him; whether the
+/// Ranger struck him while he hid; whether America saw him once its drone stood near, as he still
+/// hid; and whether the Ranger then struck him.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StealthSteps {
+    pub(crate) hidden: bool,
+    pub(crate) struck_hidden: bool,
+    pub(crate) detected: bool,
+    pub(crate) struck: bool,
+}
+
 /// A weapon of the Technical the salvage play tells apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TechnicalWeapon {
@@ -910,7 +922,7 @@ pub(crate) struct CrateCounts {
 
 /// How many unit types hide, how many of those once camouflaged, how many detect, and how many
 /// of those within a range of their own; and how many stealths or detectors it drops for each
-/// cause, in the order of `StealthDropCause::ALL` (stealth.md, A `StealthUpdate` is a stealth).
+/// cause, in the order of `StealthDropCause::ALL` (09-zero-hour.md, A `StealthUpdate` is a stealth).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{stealthy} stealthy, {camouflaged} camouflaged, {detectors} detectors, {ranged} ranged, \
@@ -1203,6 +1215,19 @@ impl SetsSteps {
                 Some(RangerWeapon::FlashBang),
                 Some(RangerWeapon::Rifle),
             ],
+        }
+    }
+}
+
+impl StealthSteps {
+    /// The play's measures: Kell hidden, and so not struck, until the drone detects him, then
+    /// seen though he hides, and struck.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            hidden: true,
+            struck_hidden: false,
+            detected: true,
+            struck: true,
         }
     }
 }

@@ -1,5 +1,5 @@
 use campfire_math::Distance;
-use campfire_values::{FilterTag, Speed, TagFilterData};
+use campfire_values::{Speed, TagFilterData};
 use campfire_vision::{StealthBreak, StealthData};
 
 use crate::zero_hour::format::game_float;
@@ -12,8 +12,8 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 
-/// Zero Hour's stealth and detection (stealth.md, A `StealthUpdate` is a stealth; stealth.md,
-/// Camouflage is a tag; stealth.md, A `StealthDetectorUpdate` detects). It gives each type of a
+/// Zero Hour's stealth and detection (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md,
+/// Camouflage is a tag; 09-zero-hour.md, A `StealthDetectorUpdate` detects). It gives each type of a
 /// `StealthUpdate` its `stealth`, and each type of a `StealthDetectorUpdate` the tag `detector` and
 /// its range, as additions, and writes the modules it drops, by their object's name, to the
 /// losses.
@@ -102,10 +102,7 @@ impl StealthImport {
         let requires = if stealth.innate {
             TagFilterData::default()
         } else {
-            TagFilterData::new([FilterTag {
-                name: rules.can_stealth.clone(),
-                negated: false,
-            }])
+            rules.camouflaged.clone()
         };
         Ok(StealthData {
             delay_ms,

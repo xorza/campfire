@@ -74,7 +74,7 @@ impl Striking {
     }
 
     /// Records the tick's shots on each unit of a stealth that fired, on the server, after the
-    /// strikes (stealth.md, A break comes by a contract).
+    /// strikes (04-capabilities/vision.md, A break comes by a contract).
     pub(crate) fn record_fire(
         clock: TickClock<'_>,
         mut fired: ResMut<'_, FiredUnits>,

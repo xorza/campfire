@@ -50,8 +50,8 @@ use crate::pins::{
     FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
     HelicopterSteps, LookCounts, MapCounts, OrdersSteps, PanelCounts, ProducedCounts,
     ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps,
-    SkirmishTicks, SoundCounts, StealthCounts, SuppliedCounts, SupplySteps, TerrainCounts,
-    TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
+    SkirmishTicks, SoundCounts, StealthCounts, StealthSteps, SuppliedCounts, SupplySteps,
+    TerrainCounts, TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
@@ -62,6 +62,7 @@ use crate::science_play::SciencePlay;
 use crate::sets_play::SetsPlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::start_drive::StartDrive;
+use crate::stealth_play::StealthPlay;
 use crate::supply_play::SupplyPlay;
 use crate::transport_play::TransportPlay;
 
@@ -1162,6 +1163,21 @@ impl ImportCheck<'_> {
                 fired = ?salvage.fired,
                 "player 2's Technical killed two ambulances, took their salvage crates, and fired its \
                  cannon, then its rockets"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Stealth, rate)?
+            && let Some(stealth) = StealthPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures.extend(
+                Differs::of(stealth, StealthSteps::expected()).map(CheckFailure::StealthPlay),
+            );
+            info!(
+                hidden = stealth.hidden,
+                struck_hidden = stealth.struck_hidden,
+                detected = stealth.detected,
+                struck = stealth.struck,
+                "player 2's Jarmen Kell hid from player 1's Ranger until its Sentry Drone detected \
+                 him"
             );
         }
         if let Some((played, tools)) = self.played(Play::Base, rate)?

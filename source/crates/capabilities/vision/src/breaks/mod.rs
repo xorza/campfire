@@ -29,7 +29,7 @@ impl Breaks {
     /// The breaks a unit's `progress` holds: `attack` while its attacks aim at a target, as Zero
     /// Hour's `IS_FIRING_WEAPON` holds from the approach on, and `cast` while a cast it was
     /// ordered started, charges or channels, as its `IS_USING_ABILITY` holds from the
-    /// preparation on (stealth.md, The breaks).
+    /// preparation on (04-capabilities/vision.md, The breaks).
     pub fn of_progress(progress: &ActionProgress) -> Self {
         let casts = matches!(
             progress.in_progress(),

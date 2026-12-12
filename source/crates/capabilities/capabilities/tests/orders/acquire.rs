@@ -19,7 +19,9 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{MatchRate, Position, SimComponent, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
-use campfire_units::{Destination, GroundPoint, Life, MoveStep, SeenBy, UnitTypeCore, Units};
+use campfire_units::{
+    Destination, GroundPoint, Life, MoveStep, SeenBy, StatusTags, UnitTypeCore, Units,
+};
 use campfire_values::{Rank, Relation, RelationSet, Team, TeamSet, UnitType};
 use campfire_vision::Vision;
 
@@ -478,4 +480,51 @@ fn an_attack_move_takes_what_its_scan_finds_on_the_way_and_walks_on() {
         &[Order::one(scanner, OrdersDirective::Stop)],
     );
     assert_eq!(state(&scene), (z(11), None, None, AttackMove::None));
+}
+
+/// A scanner whose type requires `!hiding` scans idle only while it does not hide (04-capabilities/control.md, A
+/// hiding unit scans as its type allows): hiding beside an enemy at 2 m, its weapon's reach, its
+/// scans of ticks 0 and 3 take nothing; shown from tick 4, its scan of tick 6 takes the enemy.
+/// One that hides as it attack-moves scans whatever its tags, as the attack-move's own test: it
+/// stops and takes the hostile at (2, 0, 6) in tick 6.
+#[test]
+fn a_hiding_unit_scans_idle_only_as_its_type_allows_and_always_as_it_attack_moves() {
+    let hiding = || StatusTags::from([Vision::HIDING]);
+    let mut scene = Scene::new(&["enemies"], Some(meter()));
+    Orders::require_to_scan(&mut scene.game, scene.scanner, "all:!hiding");
+    let scanner = scene.scanner((0, 0, 0));
+    let enemy = scene.dummy((2, 0, 0), 1);
+    *scene.game.part_mut::<StatusTags>(scanner) = hiding();
+    for _ in 0..4 {
+        scene.tick();
+    }
+    assert_eq!(scene.target(scanner), None);
+    *scene.game.part_mut::<StatusTags>(scanner) = StatusTags::default();
+    for _ in 4..6 {
+        scene.tick();
+    }
+    assert_eq!(scene.target(scanner), None);
+    scene.tick();
+    assert_eq!(scene.target(scanner), Some(enemy));
+
+    let mut scene = Scene::new(&["enemies"], Some(meter()));
+    Orders::require_to_scan(&mut scene.game, scene.scanner, "all:!hiding");
+    let scanner = Spawn::of(scene.scanner, (0, 0, 0))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .place(&mut scene.game);
+    *scene.game.part_mut::<StatusTags>(scanner) = hiding();
+    let hostile = scene.dummy((2, 0, 6), 1);
+    let to = GroundPoint {
+        x: Num::ZERO,
+        z: Num::int(12),
+    };
+    scene.game.step_orders(
+        PlayerSlot::new(0),
+        &[Order::one(scanner, OrdersDirective::AttackMove { to })],
+    );
+    for _ in 1..7 {
+        scene.tick();
+    }
+    assert_eq!(scene.target(scanner), Some(hostile));
 }

@@ -27,7 +27,7 @@ impl Stealths {
     /// for its delay and its tags pass the stealth's, and takes it while one has: a target its
     /// attacks aim at, a cast under way, a step past its stealth's, a rider attacking from it, as
     /// this tick finds them, and a shot of its or a strike on it, in this tick or the last
-    /// (stealth.md, A type may hide; stealth.md, The breaks).
+    /// (04-capabilities/vision.md, A type may hide; 04-capabilities/vision.md, The breaks).
     pub(crate) fn hide(
         (tick, book): (Res<'_, SimTick>, Res<'_, ById<UnitType, Stealth>>),
         mut units: Query<

@@ -3,7 +3,7 @@ use bevy_ecs::resource::Resource;
 use campfire_declarations::{Role, Scratch};
 
 /// The units this tick's strikes fired from, in their order, whose record the server then writes
-/// on each of a stealth (stealth.md, A break comes by a contract). Not state: the record takes it
+/// on each of a stealth (04-capabilities/vision.md, A break comes by a contract). Not state: the record takes it
 /// in the strikes' set.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct FiredUnits(Vec<Entity>);

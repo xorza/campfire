@@ -785,9 +785,11 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         "hostiles:base_defense",
         "hostiles:holding",
     ];
+    // The Crusader hides not, so its scan requires nothing of its tags.
     let acquire = AcquireData {
         scan_ms: 266,
         targets: filters.map(|text| FilterData::parse(text).unwrap()).into(),
+        requires: TagFilterData::default(),
     };
     let scan = |name: &str| unit(name).section::<AcquireData>().cloned();
     assert_eq!(scan("americatankcrusader"), Some(acquire));

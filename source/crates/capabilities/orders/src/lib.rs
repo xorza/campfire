@@ -245,18 +245,20 @@ impl Orders {
 
 #[cfg(feature = "internals")]
 pub mod internals {
+    use std::mem;
+
     use bevy_ecs::world::World;
     use campfire_actions::{ActionProgress, InProgress, SlotTimes};
     use campfire_common::Tick;
     use campfire_declarations::ById;
     use campfire_declarations::internals::BookLoad;
     use campfire_math::{Distance, Num};
-    use campfire_names::{Filters, MatchNames};
+    use campfire_names::{Filter, Filters, MatchNames};
     use campfire_script::ScriptId;
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{MatchRate, StableId};
     use campfire_units::{ScriptBook, UnitTypeCore, Units};
-    use campfire_values::{FilterData, PackagePath, Scalar, ScriptSource, UnitType};
+    use campfire_values::{FilterData, PackagePath, Scalar, ScriptSource, TagFilterData, UnitType};
 
     use crate::Orders;
     use crate::acquire::Acquire;
@@ -299,11 +301,28 @@ pub mod internals {
                 .map(|text| FilterData::parse(text).expect("a test's filter"))
                 .collect();
             let tags = world.resource::<MatchNames>().tags();
+            let every = TagFilterData::default();
             let acquire = Acquire {
                 period: rate.duration(scan_ms).expect("a test's period"),
                 targets: Filters::resolve(&targets, tags).expect("a test's tags"),
+                requires: Filter::resolve(every.filter(), tags).expect("a test's tags"),
             };
             ById::<UnitType, Acquire>::amend(world, |_, book| book.set(unit_type, acquire));
+        }
+
+        /// Makes the idle scan of `unit_type`, which `load_acquire` gave it, require of its unit's
+        /// tags what the filter of `text` does, as its `acquire.requires` would.
+        pub fn require_to_scan(world: &mut World, unit_type: UnitType, text: &str) {
+            let filter = FilterData::parse(text).expect("a test's filter");
+            let requires = Filter::resolve(&filter, world.resource::<MatchNames>().tags());
+            let requires = requires.expect("a test's tags");
+            ById::<UnitType, Acquire>::amend(world, |_, book| {
+                let mut built = mem::take(book).reopen();
+                let mut acquire = built.take(unit_type).expect("a scan of the type");
+                acquire.requires = requires;
+                built.set(unit_type, acquire);
+                *book = built.build();
+            });
         }
 
         /// Gives the match the mode's `[retaliation]`: the aggressors `aggressors` selects, within

@@ -7,6 +7,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Research
 
+- **Game tools.** `game_start` of the client with `local --data target/il21-data … target/zh-check/game`, paths relative to `source/` as its description gives them, ends at once with "the client does not start" and no cause, where the same paths made absolute start the match, and the same relative command in a shell from `source/` starts it too.
 - **Navigation.** America's start dozer on Tournament Desert's base start, at (1004.8, −475.9) by its command center, ordered to repair the barracks at (874.8, −583.6), drives 10 m and arrives short at (995, −495), where no route leaves the buildings round it; ordered to (1007.8, −1243.2) by the map's middle, it stops at (1005, −495), and the dozers its command center trained, at (944.8, −395.9) and (894.8, −395.9), take no goal at all.
 - **Navigation.** Two Crusaders ordered in one tick from America's base start on Tournament Desert to points 40 m or 100 m apart west of the map's middle: the second stops at a cell's center 32 m short of its goal, while ordered alone it stands at its goal.
 - **Orders.** `AttackMove::walk_on` runs on the server alone, while `AttackMove` is sent predicted: a predicting client keeps an attack-move the server ended.

@@ -50,6 +50,8 @@ pub(crate) enum Play {
     /// GLA's Technical kills two of America's ambulances and takes their salvage crates, its weapon
     /// rising with each.
     Salvage,
+    /// GLA's Jarmen Kell hides from America's Ranger until its Sentry Drone detects him.
+    Stealth,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

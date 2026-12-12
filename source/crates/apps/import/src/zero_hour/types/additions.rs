@@ -88,7 +88,7 @@ pub(crate) struct TypeAdditions {
     pub(crate) deaths: Vec<DeclaredName>,
     pub(crate) pickup: Option<PickupData>,
     /// Its `stealth`, the tags it holds beside its kinds', and how far it detects, its sight when
-    /// none (stealth.md, A `StealthUpdate` is a stealth; stealth.md, A `StealthDetectorUpdate`
+    /// none (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A `StealthDetectorUpdate`
     /// detects).
     pub(crate) stealth: Option<StealthData>,
     pub(crate) tags: Vec<DeclaredName>,

@@ -12,7 +12,7 @@ use crate::stealth_data::StealthData;
 
 /// A unit type's stealth as a match runs it, package data and not state: the ticks no break may
 /// hold before its unit hides, the breaks, the farthest a step of the `move` break goes in a tick,
-/// in meters, and the tags its unit holds to hide (stealth.md, A type may hide).
+/// in meters, and the tags its unit holds to hide (04-capabilities/vision.md, A type may hide).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stealth {
     pub delay: Ticks,

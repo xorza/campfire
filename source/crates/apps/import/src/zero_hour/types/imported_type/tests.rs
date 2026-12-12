@@ -1,6 +1,7 @@
 use campfire_codec::Toml;
 use campfire_combat::UnitOffset;
 use campfire_values::{FilterData, TagFilterData};
+use campfire_vision::StealthData;
 
 use super::*;
 use crate::zero_hour::samples::declared;
@@ -760,17 +761,37 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     assert_eq!(places(&["a"], &[&["a"]]), Some("places = []".to_owned()));
     // The gunner scans each 250 ms, ⌈250 × 0.03⌉ = 8 frames, written as ⌊8 × 100 / 3⌋ = 266 ms,
     // for every hostile unit, as it attacks buildings; the idle turret each 2,000 ms, 60 frames,
-    // by default, and for the targets of the rules data's defaults; a `No` scans for none.
+    // by default, and for the targets of the rules data's defaults; a `No` scans for none. The
+    // gunner scans only while it does not hide, the turret of `Stealthed` whatever it is
+    // (04-capabilities/control.md, A hiding unit scans as its type allows).
     let hostiles = FilterData::parse("hostiles").unwrap();
-    let scan = |ms, targets| {
+    let shown = RulesNames::default().shown;
+    let scan = |ms, targets, requires| {
         Some(AcquirePatch {
             scan_ms: Some(ms),
             targets,
+            requires,
         })
     };
-    let scans = |name: &str| of(name).into_unit().acquire;
-    assert_eq!(scans("Gunner"), scan(266, Some(vec![hostiles])));
-    assert_eq!(scans("Idle"), scan(2000, None));
+    let stealth = StealthData {
+        delay_ms: 0,
+        breaks: Vec::new(),
+        speed_max: None,
+        requires: TagFilterData::default(),
+    };
+    let hiding = TypeAdditions {
+        stealth: Some(stealth),
+        ..TypeAdditions::default()
+    };
+    let scans = |name: &str| of(name).acquire(&hiding);
+    assert_eq!(
+        scans("Gunner"),
+        scan(266, Some(vec![hostiles.clone()]), Some(shown))
+    );
+    assert_eq!(scans("Idle"), scan(2000, None, None));
+    // A gunner that does not hide writes no requirement.
+    let shown_gunner = of("Gunner").acquire(&TypeAdditions::default());
+    assert_eq!(shown_gunner, scan(266, Some(vec![hostiles]), None));
     assert_eq!(scans("Fixed"), None);
 }
 

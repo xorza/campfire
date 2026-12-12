@@ -2,7 +2,7 @@ use campfire_common::EnumAll;
 use serde::{Deserialize, Serialize};
 
 /// Why the import drops an object's `StealthUpdate` or its `StealthDetectorUpdate`
-/// (stealth.md, A `StealthUpdate` is a stealth; stealth.md, A `StealthDetectorUpdate` detects).
+/// (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A `StealthDetectorUpdate` detects).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum StealthDropCause {
     /// It stealths only while its player holds a black market, `NO_BLACK_MARKET`.

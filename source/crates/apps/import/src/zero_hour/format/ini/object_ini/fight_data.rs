@@ -41,12 +41,14 @@ pub(crate) struct IniJet {
 }
 
 /// An AI module's idle scan, as `AIUpdateModuleData` reads it: whether `AutoAcquireEnemiesWhenIdle`
-/// holds `YES` and `ATTACK_BUILDINGS`, neither by default, and its `MoodAttackCheckRate` in
-/// milliseconds, 2,000 by default, the 60 frames of `LOGICFRAMES_PER_SECOND * 2`.
+/// holds `YES`, `ATTACK_BUILDINGS` and `Stealthed`, which lets it scan while stealthed, none by
+/// default, and its `MoodAttackCheckRate` in milliseconds, 2,000 by default, the 60 frames of
+/// `LOGICFRAMES_PER_SECOND * 2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct IniScan {
     pub(crate) idle: bool,
     pub(crate) attack_buildings: bool,
+    pub(crate) stealthed: bool,
     pub(crate) check_rate_ms: i32,
 }
 
@@ -183,6 +185,7 @@ impl Default for IniScan {
         Self {
             idle: false,
             attack_buildings: false,
+            stealthed: false,
             check_rate_ms: 2000,
         }
     }
@@ -194,13 +197,15 @@ impl FlagSet for IniScan {
     fn clear(&mut self) {
         self.idle = false;
         self.attack_buildings = false;
+        self.stealthed = false;
     }
 
     fn set(&mut self, name: &str, on: bool) -> bool {
         match name.to_ascii_lowercase().as_str() {
             "yes" => self.idle = on,
             "attack_buildings" => self.attack_buildings = on,
-            "stealthed" | "no" | "notwhileattacking" => {}
+            "stealthed" => self.stealthed = on,
+            "no" | "notwhileattacking" => {}
             _ => return false,
         }
         true

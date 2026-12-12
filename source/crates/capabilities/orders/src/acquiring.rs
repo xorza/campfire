@@ -30,7 +30,8 @@ type Candidate = (u128, StableId);
 
 impl Acquiring {
     /// Scans for each unit due this tick that stands idle, with no destination, nothing under way
-    /// and no attack target, or that attack-moves with nothing under way and no attack target: it
+    /// and no attack target, its tags passing its type's requirement, or that attack-moves with
+    /// nothing under way and no attack target: it
     /// takes as its attack target, from its scan, the nearest unit its team sees, center to center,
     /// that a filter of its type's targets selects and that a weapon of it that selects it reaches,
     /// the lower stable id at one distance, and one that attack-moves stops its walk to attack it;
@@ -117,6 +118,11 @@ impl Acquiring {
                 continue;
             }
             let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
+            // An attack-move scans whatever its unit's tags, as Zero Hour's
+            // `AIAttackMoveToState` takes a target with no veto of a stealthed unit.
+            if !moves && !acquire.requires.selects_tags(holder) {
+                continue;
+            }
             let from = Placed::new(position.get(), Body::shape_of(body));
             let stretch = Stretch {
                 bonuses: bonuses.as_deref(),

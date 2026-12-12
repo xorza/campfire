@@ -85,7 +85,7 @@ pub enum VisionSystems {
     /// A fog that holds no Vision stage's sight, a new or a restored match's, is filled.
     Refill,
     /// Each unit of a stealth hides or shows itself, after the tick's damage, so its tags derive
-    /// before the units are seen (stealth.md, The pass runs in Mode).
+    /// before the units are seen (04-capabilities/vision.md, The pass runs in Mode).
     Hide,
     /// Each team marks what it may see.
     See,
@@ -178,7 +178,7 @@ impl Module for Vision {
 
 impl Vision {
     /// The engine tag of a unit its stealth hides: hidden, so only its own group and a group that
-    /// detects it see it (stealth.md, A hiding unit holds an engine tag).
+    /// detects it see it (04-capabilities/vision.md, A hiding unit holds an engine tag).
     pub const HIDING: EngineTag = EngineTag::new(4, "hiding", TagProperties::NONE.with_hidden());
 }
 

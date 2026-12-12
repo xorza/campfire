@@ -540,7 +540,7 @@ impl Containers {
 
     /// Records on each container of a stealth, which holds its break ticks, the tick a rider that
     /// fires from it aims at a target, as Zero Hour's `RIDERS_ATTACKING` asks of its riders
-    /// (stealth.md, A break comes by a contract).
+    /// (04-capabilities/vision.md, A break comes by a contract).
     pub(crate) fn expose(
         tick: Res<'_, SimTick>,
         index: Res<'_, EntityIndex>,

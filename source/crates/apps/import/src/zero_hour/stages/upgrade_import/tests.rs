@@ -204,7 +204,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     let fires = declared("upgrade_a_fire");
     assert_eq!(fire.effect, ImportedModifier::tagged(&fires));
     assert_eq!(fire.entry.modifier, fires);
-    // A camouflage gives the tag a stealth that is not innate requires (stealth.md, Camouflage is a
+    // A camouflage gives the tag a stealth that is not innate requires (09-zero-hour.md, Camouflage is a
     // tag).
     let camouflage = module(UpgradeEffect::Stealth, &["Upgrade_A"]);
     let camouflage = made(plain, &camouflage, &[]).unwrap();

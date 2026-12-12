@@ -86,9 +86,15 @@ pub(crate) struct RulesNames {
     pub(crate) radar: DeclaredName,
     /// The tag of a unit that may stealth, which a `StealthUpgrade` gives and a stealth of
     /// `InnateStealth = No` requires, and of a detector, of the property `detects`
-    /// (stealth.md, Camouflage is a tag; stealth.md, A `StealthDetectorUpdate` detects).
+    /// (09-zero-hour.md, Camouflage is a tag; 09-zero-hour.md, A `StealthDetectorUpdate` detects).
     pub(crate) can_stealth: DeclaredName,
     pub(crate) detector: DeclaredName,
+    /// The test of a unit that holds `can_stealth`, which a stealth of `InnateStealth = No`
+    /// requires; and of a unit that does not hide, of no engine tag `hiding`, which the idle scan
+    /// of a type that hides requires but of `AutoAcquireEnemiesWhenIdle`'s `Stealthed`
+    /// (04-capabilities/control.md, A hiding unit scans as its type allows).
+    pub(crate) camouflaged: TagFilterData,
+    pub(crate) shown: TagFilterData,
     /// The tags an upgrade module gives its unit as it sets the armor set's or the weapon set's
     /// `PLAYER_UPGRADE` (09-zero-hour.md, Zero Hour's upgrade flags are tags and stats).
     pub(crate) armor_upgrade: DeclaredName,
@@ -255,6 +261,8 @@ impl Default for RulesNames {
             counts_for_victory: name("counts_for_victory"),
             base_defense: name("base_defense"),
             radar: name("radar"),
+            camouflaged: tagged(&name("can_stealth"), false),
+            shown: tagged(&name("hiding"), true),
             can_stealth: name("can_stealth"),
             detector: name("detector"),
             dozer: name("dozer"),
@@ -365,8 +373,13 @@ mod tests {
         ] {
             assert_eq!(*filter, FilterData::parse(text).unwrap(), "{text}");
         }
-        let built = FilterData::parse("all:!constructing").unwrap();
-        assert_eq!(*names.built.filter(), built);
+        for (filter, text) in [
+            (&names.built, "all:!constructing"),
+            (&names.camouflaged, "all:can_stealth"),
+            (&names.shown, "all:!hiding"),
+        ] {
+            assert_eq!(*filter.filter(), FilterData::parse(text).unwrap(), "{text}");
+        }
         // The upgrade's tag is its kind's; a crate's level and a second life are one of both.
         let tag = |kind, condition| names.set_condition(kind, condition).as_str();
         assert_eq!(

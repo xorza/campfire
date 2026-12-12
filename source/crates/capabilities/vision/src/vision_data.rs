@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::sight::Sight;
 
 /// A unit type's `vision` section: how far it sees, in meters, and how far it detects when its
-/// tags detect, its sight when it names none (stealth.md, A detector has its own range).
+/// tags detect, its sight when it names none (04-capabilities/vision.md, A detector has its own range).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct VisionData {
     #[serde(rename = "sight_range")]

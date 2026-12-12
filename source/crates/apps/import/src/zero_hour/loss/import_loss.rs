@@ -108,7 +108,7 @@ pub enum ImportLoss {
     /// name, the import does not convert (09-zero-hour.md, A crate object is a pickup).
     Crate(Dropped<CrateDropCause>),
     /// An object's stealth or detection, by the object's name, the import does not convert
-    /// (stealth.md, A `StealthUpdate` is a stealth).
+    /// (09-zero-hour.md, A `StealthUpdate` is a stealth).
     Stealth(Dropped<StealthDropCause>),
 }
 

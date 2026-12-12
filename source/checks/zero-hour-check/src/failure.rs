@@ -13,8 +13,8 @@ use crate::pins::{
     EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
     HealCounts, HelicopterSteps, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersSteps,
     PanelCounts, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
-    SaleSteps, SalvageSteps, ScienceSteps, SetsSteps, SoundCounts, StealthCounts, SuppliedCounts,
-    SupplySteps, TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
+    SaleSteps, SalvageSteps, ScienceSteps, SetsSteps, SoundCounts, StealthCounts, StealthSteps,
+    SuppliedCounts, SupplySteps, TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -238,6 +238,9 @@ pub(crate) enum CheckFailure {
     /// The salvage play's crates or shots differ from the expected.
     #[display("it played the salvage as {_0}")]
     Salvage(Box<Differs<SalvageSteps>>),
+    /// The stealth play's hiding, detection or strikes differ from the expected.
+    #[display("it played the stealth as {_0}")]
+    StealthPlay(Box<Differs<StealthSteps>>),
     /// The free truck delivered fewer loads than the supply play pins within its limit.
     #[display("the free truck delivered {_0} loads within the limit")]
     NoDelivery(usize),

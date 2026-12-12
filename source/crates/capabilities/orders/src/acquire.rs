@@ -1,7 +1,7 @@
 use campfire_actions::{ActionBook, ActionKind, ActionSlots};
 use campfire_common::Ticks;
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::Filters;
+use campfire_names::{Filter, Filters};
 use campfire_units::UnitTypes;
 use campfire_values::{TimeTooLarge, UnitType};
 
@@ -9,13 +9,15 @@ use crate::acquire_data::AcquireData;
 use crate::error::AcquireError;
 use crate::next_turn::{NextTurn, TurnSpec};
 
-/// A unit type's idle scan as a match runs it: its period in whole ticks, at least one, and the
-/// units it may take as its target (04-capabilities/control.md, An idle unit scans for a target,
-/// as its type declares).
+/// A unit type's idle scan as a match runs it: its period in whole ticks, at least one, the
+/// units it may take as its target, and the tags an idle unit's own pass to scan
+/// (04-capabilities/control.md, An idle unit scans for a target, as its type declares;
+/// 04-capabilities/control.md, A hiding unit scans as its type allows).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Acquire {
     pub(crate) period: Ticks,
     pub(crate) targets: Filters,
+    pub(crate) requires: Filter,
 }
 
 impl Acquire {
@@ -52,9 +54,17 @@ impl Acquire {
             if works {
                 return Err(rule(AcquireError::Works));
             }
-            let targets = Filters::resolve(&data.targets, tags)
-                .map_err(|name| BookError::unknown(unit.package, at(), name))?;
-            book.set(unit.unit_type, Self { period, targets });
+            let unknown = |name| BookError::unknown(unit.package, at(), name);
+            let targets = Filters::resolve(&data.targets, tags).map_err(unknown)?;
+            let requires = Filter::resolve(data.requires.filter(), tags).map_err(unknown)?;
+            book.set(
+                unit.unit_type,
+                Self {
+                    period,
+                    targets,
+                    requires,
+                },
+            );
         }
         Ok(book.build())
     }
