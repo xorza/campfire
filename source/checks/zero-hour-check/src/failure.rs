@@ -13,8 +13,8 @@ use crate::pins::{
     EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
     HealCounts, HelicopterSteps, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersSteps,
     PanelCounts, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
-    SaleSteps, SalvageSteps, ScienceSteps, SetsSteps, SoundCounts, SuppliedCounts, SupplySteps,
-    TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
+    SaleSteps, SalvageSteps, ScienceSteps, SetsSteps, SoundCounts, StealthCounts, SuppliedCounts,
+    SupplySteps, TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -70,6 +70,10 @@ pub(crate) enum CheckFailure {
     /// pinned.
     #[display("it made crates {_0}")]
     Crates(Box<Differs<CrateCounts>>),
+    /// The import's stealths, camouflages, detectors, their ranges and its dropped stealths by
+    /// cause differ from the golden file's.
+    #[display("it made stealths {_0}")]
+    Stealth(Box<Differs<StealthCounts>>),
     /// The import's regenerating, healing and rider-healing types and dropped heals by cause
     /// differ from the pinned.
     #[display("it healed {_0}")]

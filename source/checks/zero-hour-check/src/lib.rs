@@ -150,6 +150,7 @@ fn check(out: &Path, selection: &PlaySelection) -> Result<Vec<CheckFailure>, Che
     check.supply();
     check.contains();
     check.crates();
+    check.stealth();
     check.heals();
     check.effects()?;
     check.panel()?;

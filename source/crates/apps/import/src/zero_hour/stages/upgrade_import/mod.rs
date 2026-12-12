@@ -240,6 +240,11 @@ impl UpgradeImport {
             UpgradeEffect::Radar { .. } => {
                 ("radar".to_owned(), ImportedModifier::tagged(&names.radar))
             }
+            // A camouflage lets its object stealth (stealth.md, Camouflage is a tag).
+            UpgradeEffect::Stealth => (
+                "stealth".to_owned(),
+                ImportedModifier::tagged(&names.can_stealth),
+            ),
             UpgradeEffect::ModelCondition { .. } => {
                 let tag = tag()?;
                 (tag.as_str().to_owned(), ImportedModifier::tagged(&tag))

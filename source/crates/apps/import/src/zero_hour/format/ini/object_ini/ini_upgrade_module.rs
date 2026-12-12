@@ -46,6 +46,8 @@ pub(crate) enum UpgradeEffect {
     ObjectCreation { list: Option<String> },
     /// `PassengersFireUpgrade`: its object's passengers fire from it.
     PassengersFire,
+    /// `StealthUpgrade`: its object may stealth, as it sets `OBJECT_STATUS_CAN_STEALTH`.
+    Stealth,
     /// `AutoHealBehavior`: its object heals itself or the units round it.
     AutoHeal(IniAutoHeal),
     /// `CommandSetUpgrade`: its object takes the command set `set`, its `CommandSet`, none for
@@ -103,6 +105,7 @@ impl IniUpgradeModule {
             },
             UpgradeClass::ObjectCreation => UpgradeEffect::ObjectCreation { list: None },
             UpgradeClass::PassengersFire => UpgradeEffect::PassengersFire,
+            UpgradeClass::Stealth => UpgradeEffect::Stealth,
             UpgradeClass::AutoHeal => UpgradeEffect::AutoHeal(IniAutoHeal::default()),
             UpgradeClass::CommandSet => UpgradeEffect::CommandSet {
                 set: None,
@@ -131,6 +134,7 @@ impl IniUpgradeModule {
             UpgradeEffect::SubObjects { .. } => "SubObjectsUpgrade",
             UpgradeEffect::ObjectCreation { .. } => "ObjectCreationUpgrade",
             UpgradeEffect::PassengersFire => "PassengersFireUpgrade",
+            UpgradeEffect::Stealth => "StealthUpgrade",
             UpgradeEffect::AutoHeal(_) => "AutoHealBehavior",
             UpgradeEffect::CommandSet { .. } => "CommandSetUpgrade",
             UpgradeEffect::Other(class) => class,

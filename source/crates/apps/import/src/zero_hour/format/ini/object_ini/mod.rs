@@ -30,6 +30,7 @@ pub(crate) mod ini_crate_collide;
 pub(crate) mod ini_crate_die;
 pub(crate) mod ini_crate_template;
 pub(crate) mod ini_death;
+pub(crate) mod ini_detector;
 pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
 pub(crate) mod ini_horde;
@@ -40,6 +41,7 @@ pub(crate) mod ini_propaganda;
 pub(crate) mod ini_recoil;
 pub(crate) mod ini_repair;
 pub(crate) mod ini_repair_dock;
+pub(crate) mod ini_stealth;
 pub(crate) mod ini_supply;
 pub(crate) mod ini_upgrade_module;
 pub(crate) mod ini_voices;
@@ -188,6 +190,8 @@ impl ObjectFiles {
                 horde: None,
                 overcharge: None,
                 repair_dock: None,
+                stealth: None,
+                detector: None,
                 repair: None,
                 voices: IniVoices::default(),
                 vision_range: 0.0,

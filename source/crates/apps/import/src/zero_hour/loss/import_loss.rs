@@ -18,6 +18,7 @@ use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
 use crate::zero_hour::loss::skipped_model::SkippedModel;
 use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
+use crate::zero_hour::loss::stealth_drop_cause::StealthDropCause;
 use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;
@@ -106,6 +107,9 @@ pub enum ImportLoss {
     /// An object's crate, or a part of one, or a crate template its death names, by the object's
     /// name, the import does not convert (09-zero-hour.md, A crate object is a pickup).
     Crate(Dropped<CrateDropCause>),
+    /// An object's stealth or detection, by the object's name, the import does not convert
+    /// (stealth.md, A `StealthUpdate` is a stealth).
+    Stealth(Dropped<StealthDropCause>),
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -208,6 +212,12 @@ impl Display for ImportLoss {
             }
             Self::Heal(heal) => write!(f, "an object's heal is not imported: {heal}"),
             Self::Crate(dropped) => write!(f, "a crate is not imported whole: {dropped}"),
+            Self::Stealth(dropped) => {
+                write!(
+                    f,
+                    "an object's stealth or detection is not imported: {dropped}"
+                )
+            }
         }
     }
 }
@@ -238,6 +248,7 @@ dropped_losses!(
     Contain(ContainDropCause),
     Heal(HealDropCause),
     Crate(CrateDropCause),
+    Stealth(StealthDropCause),
 );
 
 impl From<SkippedModel> for ImportLoss {

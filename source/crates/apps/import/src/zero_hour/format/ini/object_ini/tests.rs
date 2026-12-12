@@ -1070,7 +1070,7 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
                 &[]
             ),
             module(
-                UpgradeEffect::Other("StealthUpgrade".to_owned()),
+                UpgradeEffect::Other("LocomotorSetUpgrade".to_owned()),
                 &[armor],
                 false,
                 &[]

@@ -7,7 +7,7 @@ use campfire_common::{DeclaredName, PackageFingerprint};
 use campfire_import::{
     AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, EffectDropCause,
     HealDropCause, PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause,
-    SupplyDropCause, UpgradeDropCause, WeaponDropCause,
+    StealthDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause,
 };
 use campfire_math::Num;
 use campfire_mode::MatchResult;
@@ -906,6 +906,24 @@ pub(crate) struct CrateCounts {
     pub(crate) pickups: usize,
     pub(crate) dying: usize,
     pub(crate) dropped: [usize; CrateDropCause::ALL.len()],
+}
+
+/// How many unit types hide, how many of those once camouflaged, how many detect, and how many
+/// of those within a range of their own; and how many stealths or detectors it drops for each
+/// cause, in the order of `StealthDropCause::ALL` (stealth.md, A `StealthUpdate` is a stealth).
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[display(
+    "{stealthy} stealthy, {camouflaged} camouflaged, {detectors} detectors, {ranged} ranged, \
+     dropped {:?}",
+    dropped
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StealthCounts {
+    pub(crate) stealthy: usize,
+    pub(crate) camouflaged: usize,
+    pub(crate) detectors: usize,
+    pub(crate) ranged: usize,
+    pub(crate) dropped: [usize; StealthDropCause::ALL.len()],
 }
 
 /// How many unit types regenerate as a base's building, while not struck, how many heal

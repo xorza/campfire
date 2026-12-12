@@ -1081,7 +1081,7 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
             ),
             &module(
                 "AmericaTankCrusader",
-                "StealthUpgrade",
+                "LocomotorSetUpgrade",
                 UpgradeDropCause::Effect
             ),
             &module(

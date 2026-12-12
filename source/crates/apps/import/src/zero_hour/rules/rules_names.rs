@@ -84,6 +84,11 @@ pub(crate) struct RulesNames {
     /// The tag of a unit that gives its player a radar, which the minimap shows by
     /// (02-engine-core.md, A minimap by a radar tag).
     pub(crate) radar: DeclaredName,
+    /// The tag of a unit that may stealth, which a `StealthUpgrade` gives and a stealth of
+    /// `InnateStealth = No` requires, and of a detector, of the property `detects`
+    /// (stealth.md, Camouflage is a tag; stealth.md, A `StealthDetectorUpdate` detects).
+    pub(crate) can_stealth: DeclaredName,
+    pub(crate) detector: DeclaredName,
     /// The tags an upgrade module gives its unit as it sets the armor set's or the weapon set's
     /// `PLAYER_UPGRADE` (09-zero-hour.md, Zero Hour's upgrade flags are tags and stats).
     pub(crate) armor_upgrade: DeclaredName,
@@ -250,6 +255,8 @@ impl Default for RulesNames {
             counts_for_victory: name("counts_for_victory"),
             base_defense: name("base_defense"),
             radar: name("radar"),
+            can_stealth: name("can_stealth"),
+            detector: name("detector"),
             dozer: name("dozer"),
             harvester: name("harvester"),
             hero: name("hero"),

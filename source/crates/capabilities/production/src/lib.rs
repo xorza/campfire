@@ -24,7 +24,7 @@ use campfire_units::{
     SpawnCallbacks, SpawnOf, UnitGrid, UnitTypes, UnitsSystems,
 };
 use campfire_values::{ActionId, Block, EngineTag, TagProperties, UnitType};
-use campfire_vision::{ByHolding, ByVision, TeamSight};
+use campfire_vision::{ByHolding, ByVision, TeamSight, VisionSystems};
 
 use crate::docks::Docks;
 use crate::held_places::ProducerPlaces;
@@ -240,7 +240,9 @@ impl ModuleSystems for ProductionSystems {
                 .after(ActionsSystems::HoldAtInputs)
                 .after(StatsSystems::GrantAtInputs),
             Self::Start => SetPlace::stage(SimSystems::Act).after(ActionsSystems::Start),
-            Self::Finish => SetPlace::stage(SimSystems::Mode),
+            // After the stealth's pass, which turns a tag of the units a site's progress turns its
+            // own of.
+            Self::Finish => SetPlace::stage(SimSystems::Mode).after(VisionSystems::Hide),
             Self::Supply => SetPlace::at(UnitsSystems::End),
             Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
             Self::Lead => SetPlace::gap(SimEdgeSystems::After(SimSystems::Mode)),

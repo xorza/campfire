@@ -12,7 +12,8 @@ use campfire_geometry::Grid;
 use campfire_import::{
     AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, EffectDropCause,
     HealDropCause, ImportLoss, Imported, PanelDropCause, PowerDropCause, RoadDropCause,
-    SoundDropCause, StateDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause,
+    SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause, UpgradeDropCause,
+    WeaponDropCause,
 };
 use campfire_interaction::{EnterData, FireData, PickupData, RiderCount, RidesData};
 use campfire_math::{Num, Vec3};
@@ -24,9 +25,9 @@ use campfire_package_format::PackageReader;
 use campfire_production::{DockData, DropOffData, NodeData, RepairData, SellData};
 use campfire_progression::{ModePerksData, TypeTracksData};
 use campfire_stats::{HurtData, ModePoolsData, ModifiersData, UpgradeData, UpgradesData};
-use campfire_units::BoundsData;
+use campfire_units::{BoundsData, TypeTagsData};
 use campfire_values::{PackagePath, Stat};
-use campfire_vision::{GridData, VisionData};
+use campfire_vision::{GridData, StealthData, VisionData};
 use tracing::info;
 
 use crate::attack_play::AttackPlay;
@@ -49,8 +50,8 @@ use crate::pins::{
     FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
     HelicopterSteps, LookCounts, MapCounts, OrdersSteps, PanelCounts, ProducedCounts,
     ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps,
-    SkirmishTicks, SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn,
-    TransportSteps, UpgradeSteps, UpgradedCounts,
+    SkirmishTicks, SoundCounts, StealthCounts, SuppliedCounts, SupplySteps, TerrainCounts,
+    TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
@@ -493,6 +494,39 @@ impl ImportCheck<'_> {
             .extend(Differs::of(crates, expected).map(CheckFailure::Crates));
         self.measured.crates = Some(crates);
         info!(%crates, "the pickups and the types of death actions");
+    }
+
+    /// The types that hide, those of them once camouflaged, the detectors, those of them of a
+    /// range of their own, and the stealths and detectors dropped, by cause.
+    pub(crate) fn stealth(&mut self) {
+        let mut stealth = StealthCounts {
+            stealthy: 0,
+            camouflaged: 0,
+            detectors: 0,
+            ranged: 0,
+            dropped: self.dropped(StealthDropCause::ALL, |loss| match loss {
+                ImportLoss::Stealth(dropped) => Some(dropped.cause),
+                _ => None,
+            }),
+        };
+        let detector = DeclaredName::new("detector").expect("a declared name");
+        for unit in self.packages.content().units.values() {
+            if let Some(hides) = unit.section::<StealthData>() {
+                stealth.stealthy += 1;
+                stealth.camouflaged += usize::from(!hides.requires.filter().tags.is_empty());
+            }
+            let tags = unit.section::<TypeTagsData>();
+            if tags.is_some_and(|tags| tags.0.contains(&detector)) {
+                stealth.detectors += 1;
+                let vision = unit.section::<VisionData>();
+                stealth.ranged += usize::from(vision.is_some_and(|vision| vision.detect.is_some()));
+            }
+        }
+        let expected = self.pinned(|golden| golden.stealth, stealth);
+        self.failures
+            .extend(Differs::of(stealth, expected).map(CheckFailure::Stealth));
+        self.measured.stealth = Some(stealth);
+        info!(%stealth, "the stealths and the detectors");
     }
 
     /// The types that regenerate, that heal by regen, that heal their riders and that heal them

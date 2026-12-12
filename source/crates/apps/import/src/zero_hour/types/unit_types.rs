@@ -159,6 +159,9 @@ impl ImportedTypes {
             enter,
             rides,
             pickup,
+            stealth,
+            tags: _,
+            detect_range: _,
         } = added;
         if let Some(production) = production {
             writer.section(production);
@@ -210,6 +213,9 @@ impl ImportedTypes {
         }
         if let Some(pickup) = pickup {
             writer.section(pickup);
+        }
+        if let Some(stealth) = stealth {
+            writer.section(stealth);
         }
     }
 }

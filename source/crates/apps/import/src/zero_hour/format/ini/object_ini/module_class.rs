@@ -34,6 +34,8 @@ pub(crate) enum ModuleClass {
     Production,
     ProductionExit(ExitClass),
     ParkingPlace,
+    Stealth,
+    StealthDetector,
 }
 
 /// An AI module's class: those whose own fields the import reads, and `Other` for every other
@@ -64,6 +66,7 @@ pub(crate) enum UpgradeClass {
     SubObjects,
     ObjectCreation,
     PassengersFire,
+    Stealth,
     CommandSet,
     AutoHeal,
     Other,
@@ -130,6 +133,9 @@ impl ModuleClass {
             Self::Upgrade(UpgradeClass::PassengersFire),
         ),
         ("commandsetupgrade", Self::Upgrade(UpgradeClass::CommandSet)),
+        ("stealthupgrade", Self::Upgrade(UpgradeClass::Stealth)),
+        ("stealthupdate", Self::Stealth),
+        ("stealthdetectorupdate", Self::StealthDetector),
         ("physicsbehavior", Self::Physics),
         ("lifetimeupdate", Self::Lifetime),
         ("propagandatowerbehavior", Self::PropagandaTower),

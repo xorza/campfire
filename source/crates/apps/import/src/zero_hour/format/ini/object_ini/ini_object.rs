@@ -10,6 +10,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniCo
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
+use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
@@ -18,6 +19,7 @@ use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
+use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
@@ -73,6 +75,10 @@ pub(crate) struct IniObject {
     pub(super) overcharge: Option<IniOvercharge>,
     /// Its `RepairDockUpdate`, none when it has none.
     pub(super) repair_dock: Option<IniRepairDock>,
+    /// Its last `StealthUpdate` and its last `StealthDetectorUpdate`, none when it has none, as
+    /// `Object` keeps its last stealth.
+    pub(super) stealth: Option<IniStealth>,
+    pub(super) detector: Option<IniDetector>,
     /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
     pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
@@ -399,6 +405,16 @@ impl IniObject {
     /// The slot its `LockWeaponCreate` locks it to as it is made; none for an object of none.
     pub(crate) const fn locked_slot(&self) -> Option<WeaponSlot> {
         self.locked_slot
+    }
+
+    /// Its last `StealthUpdate`, none when it has none.
+    pub(crate) const fn stealth(&self) -> Option<&IniStealth> {
+        self.stealth.as_ref()
+    }
+
+    /// Its last `StealthDetectorUpdate`, none when it has none.
+    pub(crate) const fn detector(&self) -> Option<&IniDetector> {
+        self.detector.as_ref()
     }
 
     /// Its `PropagandaTowerBehavior`, none when it has none.

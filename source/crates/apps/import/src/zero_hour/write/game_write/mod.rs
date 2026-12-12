@@ -58,6 +58,7 @@ use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::propaganda_import::PropagandaImport;
 use crate::zero_hour::stages::science_import::{ScienceImport, ScienceSources};
 use crate::zero_hour::stages::skirmish_start::SkirmishStart;
+use crate::zero_hour::stages::stealth_import::StealthImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::ImportNames;
@@ -181,6 +182,7 @@ impl<'r> GameWrite<'r> {
         PropagandaImport::convert(game, &names, &mut stores)?;
         HordeImport::convert(game, &names, &mut stores)?;
         let heals = HealImport::convert(game, &names, &mut stores)?;
+        StealthImport::convert(&game.names, &names, &mut stores);
         let energy = EnergyImport::of(game, &names, &mut stores)?;
         let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
         let crates = crates.convert(game, &names, &veterancy, &mut stores)?;

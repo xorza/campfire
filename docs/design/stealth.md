@@ -33,7 +33,7 @@ What the roadmap's R5 named and this slice leaves: the GPS Scrambler's area come
 
 ### Zero Hour
 
-- **A `StealthUpdate` is a stealth.** Its `StealthDelay` is the delay, its `MoveThresholdSpeed` the most speed, and its `StealthForbiddenConditions` the breaks, `FIRING_PRIMARY`, `FIRING_SECONDARY` and `FIRING_TERTIARY` each `fire`; one of `NO_BLACK_MARKET`, of `DisguisesAsTeam`, of `UseRiderStealth`, of a `RequiredStatus` or a `ForbiddenStatus` is dropped with its cause.
+- **A `StealthUpdate` is a stealth.** Its `StealthDelay` is the delay, 0 when absent, as the game's default of `UINT_MAX` frames wraps the frame it adds to, its `MoveThresholdSpeed` the most speed, and its `StealthForbiddenConditions` the breaks, `FIRING_PRIMARY`, `FIRING_SECONDARY` and `FIRING_TERTIARY` each `fire`; one of `NO_BLACK_MARKET`, of `DisguisesAsTeam`, of `UseRiderStealth`, of a `RequiredStatus` or a `ForbiddenStatus`, or of `GrantedBySpecialPower` is dropped with its cause.
 - **Camouflage is a tag.** An object of `InnateStealth = No` requires the tag `can_stealth`, which each of its `StealthUpgrade`s grants by its upgrade, as the import gives other upgrades' tags.
 - **A `StealthDetectorUpdate` detects.** Its object holds the tag `detector`, of the property `detects`, and its `DetectionRange` is the type's detection range; one of `ExtraRequiredKindOf`, of `InitiallyDisabled`, or of `CanDetectWhileContained` is dropped with its cause.
 
@@ -42,6 +42,7 @@ What the roadmap's R5 named and this slice leaves: the GPS Scrambler's area come
 - **A shot of another slot.** A unit whose stealth breaks on its primary weapon's shot shows itself on any weapon's.
 - **A reveal's wake.** `OrderIdleEnemiesToAttackMeUponReveal` wakes no idle enemy, which attacks the revealed unit as its scan finds it.
 - **A hint.** `HintDetectableConditions` flashes nothing to the enemies.
+- **A detector in a garrison.** A detector detects from a garrison as its riders see from it, where Zero Hour's `CanDetectWhileGarrisoned` is off on every detector.
 
 ## Checks
 
@@ -49,5 +50,5 @@ Each check states exact values, hand-computed in its test.
 
 - **Stealth.** A unit of a stealth of 3 ticks spawns seen by its enemies and hides 3 ticks later; a step past its most, a shot, a strike and a rider's attack each show it, the shot and the strike through the next tick, and it hides 3 ticks after; one of a break it does not list stays hidden; one that lacks a required tag hides 3 ticks after it gains it; an aim and a started cast are the attack's and the cast's breaks.
 - **Detection.** Of a hidden enemy 5.5 m off, a detector that sees 6 m and detects 4 shows nothing, one that detects 9 shows it to its group alone, and one that sees 3 m and detects 9 shows nothing.
-- **Import.** The Jarmen Kell's, the Pathfinder's and the camouflaged Rebel's stealth, the Listening Outpost's detection and range, and each dropped module with its cause.
+- **Import.** A hero's, a scout's, a camouflaged rebel's and an outpost's stealth, the outpost's detection within its range and a jet's within its sight, the camouflage's tag, and each dropped module with its cause.
 - **Zero Hour's check.** A play on Tournament Desert: GLA's Jarmen Kell stands hidden from America's Ranger, which does not fire at it, until a Sentry Drone comes within its detection range, and the Ranger then kills him.

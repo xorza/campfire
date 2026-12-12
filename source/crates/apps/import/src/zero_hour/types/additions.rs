@@ -6,11 +6,13 @@ use campfire_airfields::AirfieldData;
 use campfire_combat::BarrelsData;
 use campfire_common::DeclaredName;
 use campfire_interaction::{EnterData, PickupData, RidesData};
+use campfire_math::Distance;
 use campfire_production::{
     DockData, DropOffData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
 };
 use campfire_progression::{ExperienceData, TypeTracksData};
 use campfire_stats::{UpgradeData, UpgradesData};
+use campfire_vision::StealthData;
 
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::airfield_bones::AirfieldBones;
@@ -85,6 +87,12 @@ pub(crate) struct TypeAdditions {
     /// crate object is a pickup).
     pub(crate) deaths: Vec<DeclaredName>,
     pub(crate) pickup: Option<PickupData>,
+    /// Its `stealth`, the tags it holds beside its kinds', and how far it detects, its sight when
+    /// none (stealth.md, A `StealthUpdate` is a stealth; stealth.md, A `StealthDetectorUpdate`
+    /// detects).
+    pub(crate) stealth: Option<StealthData>,
+    pub(crate) tags: Vec<DeclaredName>,
+    pub(crate) detect_range: Option<Distance>,
 }
 
 impl TypeAdditions {

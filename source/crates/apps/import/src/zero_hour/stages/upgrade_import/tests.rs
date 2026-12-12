@@ -102,7 +102,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
             UpgradeDropCause::BadNumber,
         ),
         (
-            UpgradeEffect::Other("StealthUpgrade".to_owned()),
+            UpgradeEffect::Other("LocomotorSetUpgrade".to_owned()),
             &["Upgrade_A"][..],
             UpgradeDropCause::Effect,
         ),
@@ -204,6 +204,15 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     let fires = declared("upgrade_a_fire");
     assert_eq!(fire.effect, ImportedModifier::tagged(&fires));
     assert_eq!(fire.entry.modifier, fires);
+    // A camouflage gives the tag a stealth that is not innate requires (stealth.md, Camouflage is a
+    // tag).
+    let camouflage = module(UpgradeEffect::Stealth, &["Upgrade_A"]);
+    let camouflage = made(plain, &camouflage, &[]).unwrap();
+    assert_eq!(
+        camouflage.effect,
+        ImportedModifier::tagged(&declared("can_stealth"))
+    );
+    assert_eq!(camouflage.entry.modifier, declared("upgrade_a_stealth"));
     // The rods of an object of an `EnergyBonus` of 8 add 8 to its power beside the tag, of a
     // modifier of that bonus (09-zero-hour.md, The Control Rods give power).
     let rods = module(UpgradeEffect::PowerPlant, &["Upgrade_A"]);
@@ -278,7 +287,7 @@ fn the_upgrades_give_the_mode_each_modifier_once_and_refuse_a_name_taken() {
   TriggeredBy = Upgrade_A
   ConflictsWith = Upgrade_B
  End
-          Behavior = StealthUpgrade M3
+          Behavior = LocomotorSetUpgrade M3
   TriggeredBy = Upgrade_A
  End
 End
@@ -325,7 +334,7 @@ End
         stores.losses.finish(),
         [ImportLoss::UpgradeModule {
             object: "Tank".to_owned(),
-            class: "StealthUpgrade".to_owned(),
+            class: "LocomotorSetUpgrade".to_owned(),
             cause: UpgradeDropCause::Effect,
         }]
     );

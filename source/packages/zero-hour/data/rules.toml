@@ -136,6 +136,13 @@ life = "life"
 # shows by.
 [tags.radar]
 
+# A unit that may stealth, which a `StealthUpgrade` gives and a stealth of `InnateStealth = No`
+# requires, and a detector, of a `StealthDetectorUpdate`, which shows its player hidden enemies.
+[tags.can_stealth]
+
+[tags.detector]
+detects = true
+
 # A unit its player's shortage of power disables, of `KindOf = POWERED`, and a disabled unit, which
 # neither moves, attacks, casts, uses nor produces, as `AIUpdate` runs under no disabling but
 # `HELD` (09-zero-hour.md, A disabled unit is the rules package's).

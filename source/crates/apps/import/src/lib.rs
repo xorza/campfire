@@ -45,6 +45,7 @@ pub use crate::zero_hour::loss::skipped_model::SkipReason;
 pub use crate::zero_hour::loss::skipped_model::SkippedModel;
 pub use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
 pub use crate::zero_hour::loss::state_drop_cause::StateDropCause;
+pub use crate::zero_hour::loss::stealth_drop_cause::StealthDropCause;
 pub use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 pub use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 pub use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;

@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
+use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
@@ -20,6 +21,7 @@ use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
+use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
@@ -134,6 +136,10 @@ pub(super) enum ReadBlock {
     Overcharge,
     /// A `RepairDockUpdate`, whose dock mends.
     RepairDock,
+    /// A `StealthUpdate`, whose object hides.
+    Stealth,
+    /// A `StealthDetectorUpdate`, whose object detects.
+    Detector,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
     GrantUpgrade,
     /// A `LockWeaponCreate`, whose slot the object is made locked to.
@@ -223,6 +229,14 @@ impl OpenObject {
             ModuleClass::RepairDock => {
                 self.object.repair_dock = Some(IniRepairDock::default());
                 ReadBlock::RepairDock
+            }
+            ModuleClass::Stealth => {
+                self.object.stealth = Some(IniStealth::default());
+                ReadBlock::Stealth
+            }
+            ModuleClass::StealthDetector => {
+                self.object.detector = Some(IniDetector::default());
+                ReadBlock::Detector
             }
             ModuleClass::GrantUpgradeCreate => ReadBlock::GrantUpgrade,
             ModuleClass::LockWeaponCreate => {
@@ -353,6 +367,8 @@ impl Reading {
             | ReadBlock::Horde
             | ReadBlock::Overcharge
             | ReadBlock::RepairDock
+            | ReadBlock::Stealth
+            | ReadBlock::Detector
             | ReadBlock::GrantUpgrade
             | ReadBlock::LockWeapon
             | ReadBlock::VeterancyGain
@@ -643,6 +659,22 @@ impl Reading {
                 let dock = open.object.repair_dock.as_mut();
                 let dock = dock.expect("a repair dock's block opened its module");
                 if !dock.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Stealth => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let stealth = open.object.stealth.as_mut();
+                let stealth = stealth.expect("a stealth's block opened its module");
+                if !stealth.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Detector => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let detector = open.object.detector.as_mut();
+                let detector = detector.expect("a detector's block opened its module");
+                if !detector.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

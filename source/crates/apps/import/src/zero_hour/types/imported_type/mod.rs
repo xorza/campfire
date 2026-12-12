@@ -607,8 +607,9 @@ impl ImportedType {
 
     /// Writes each section it gives into `writer`, a unit type's table: whole, or the patch of
     /// what the install gives, with what the stages gave it, `added`: its turret turning and
-    /// pitching about the pivots of the bones its model gives and carrying its weapons, and its
-    /// death actions in its `combat`.
+    /// pitching about the pivots of the bones its model gives and carrying its weapons, its
+    /// death actions in its `combat`, the tags they give beside its kinds', and its detection's
+    /// range in its `vision`.
     pub(crate) fn write(&self, writer: &mut SectionWriter, added: &TypeAdditions) {
         let unit = match self {
             Self::Unit(unit) => unit,
@@ -626,8 +627,17 @@ impl ImportedType {
         if let Some(pools) = &unit.pools {
             writer.section(pools);
         }
-        if let Some(tags) = &unit.tags {
-            writer.section(tags);
+        let mut tags = unit
+            .tags
+            .as_ref()
+            .map_or_else(Vec::new, |tags| tags.0.clone());
+        for tag in &added.tags {
+            if !tags.contains(tag) {
+                tags.push(tag.clone());
+            }
+        }
+        if !tags.is_empty() {
+            writer.section(&TypeTagsData(tags));
         }
         if !unit.stats.is_empty() {
             writer.section(&unit.stats);
@@ -678,7 +688,10 @@ impl ImportedType {
             writer.section(flight);
         }
         if let Some(vision) = &unit.vision {
-            writer.section(vision);
+            writer.section(&VisionData {
+                detect: added.detect_range,
+                ..*vision
+            });
         }
     }
 

@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "ba757b8cd35a49add9e8bf4db9b9acc6b9134193849da300b6fec8848074b8e1"
-rules = "20f2fa3488e53f84e10a563be36ec53d82fe553276f2f7ed495c39ef8a406c52"
+game = "33c0b380c527781982d18b12fceb990e7d6f825b0489a6df38ea3ee398f06961"
+rules = "7f21c0ef4768b1a4ea5fc69085dfd7d788d4858d0b595e618cf8d11749ae37a9"
 
 [map]
 heights = [270, 340]
@@ -66,8 +66,8 @@ powers_dropped = [40, 25, 9, 0, 0, 0, 0]
 
 [upgraded]
 researches = 70
-modules = 768
-dropped = [182, 0, 0, 7, 0, 16, 0, 0, 0]
+modules = 787
+dropped = [163, 0, 0, 7, 0, 16, 0, 0, 0]
 
 [supplied]
 nodes = 4
@@ -87,6 +87,13 @@ dropped = [0, 0, 4, 1, 9, 0, 12, 6, 0, 0, 1, 0, 0, 0, 0, 0, 4]
 pickups = 9
 dying = 153
 dropped = [0, 0, 0, 0, 0, 0, 0, 2, 5, 1, 0, 0, 0, 0]
+
+[stealth]
+stealthy = 97
+camouflaged = 18
+detectors = 64
+ranged = 40
+dropped = [0, 5, 8, 0, 0, 15, 4, 0, 0]
 
 [heals]
 regenerating = 54
@@ -253,12 +260,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 20655
+ended = 16913
 standing = [0, 9]
 ranks = [3, 5]
 perks = [4, 8]
-think_ops = 20823
-stalls = 1408
+think_ops = 20855
+stalls = 299
 
 [base.result]
 Won = 1
@@ -309,13 +316,13 @@ perk_refused = 15
 
 [[base.drops]]
 unread = 0
-untaken = 49
+untaken = 37
 
 [base.drops.unsent]
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 11
+no_target = 8
 no_place = 0
 no_stack = 0
 
@@ -349,10 +356,10 @@ no_sale = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 49
+perk_refused = 37
 
 [base.sight]
-seen = [5411, 8182]
+seen = [5831, 6521]
 explored = [0, 0]
 words = 91
 

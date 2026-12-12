@@ -12,6 +12,7 @@ pub(crate) mod production_import;
 pub(super) mod propaganda_import;
 pub(crate) mod science_import;
 pub(crate) mod skirmish_start;
+pub(super) mod stealth_import;
 pub(crate) mod supply_import;
 pub(crate) mod upgrade_import;
 pub(crate) mod veterancy_import;

@@ -13,7 +13,8 @@ use crate::pins::{
     EffectCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts,
     HelicopterTicks, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersTicks, PanelCounts,
     PowerSteps, ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps, SkirmishTicks,
-    SoundCounts, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks, UpgradedCounts,
+    SoundCounts, StealthCounts, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks,
+    UpgradedCounts,
 };
 
 /// What the check measured of the known version and this importer, each a value no closed form
@@ -42,6 +43,7 @@ pub(crate) struct Golden {
     pub(crate) supplied: SuppliedCounts,
     pub(crate) contained: ContainedCounts,
     pub(crate) crates: CrateCounts,
+    pub(crate) stealth: StealthCounts,
     pub(crate) heals: HealCounts,
     pub(crate) effects: EffectCounts,
     pub(crate) panel: PanelCounts,
@@ -85,6 +87,7 @@ pub(crate) struct Measured {
     pub(crate) supplied: Option<SuppliedCounts>,
     pub(crate) contained: Option<ContainedCounts>,
     pub(crate) crates: Option<CrateCounts>,
+    pub(crate) stealth: Option<StealthCounts>,
     pub(crate) heals: Option<HealCounts>,
     pub(crate) effects: Option<EffectCounts>,
     pub(crate) panel: Option<PanelCounts>,
@@ -166,6 +169,7 @@ impl Measured {
             supplied: self.supplied?,
             contained: self.contained?,
             crates: self.crates?,
+            stealth: self.stealth?,
             heals: self.heals?,
             effects: self.effects?,
             panel: self.panel?,
