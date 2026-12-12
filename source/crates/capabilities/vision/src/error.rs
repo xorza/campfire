@@ -1,5 +1,7 @@
 use campfire_geometry::PolygonError;
+use campfire_names::UnknownName;
 use campfire_units::MapPointError;
+use campfire_values::TimeTooLarge;
 use thiserror::Error;
 
 /// Why the map's vision grid breaks a rule of vision. Packages are untrusted, so each is an
@@ -36,3 +38,13 @@ pub enum VisionDataError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("more reveals under way than a match holds")]
 pub struct TooManyReveals;
+
+/// Why a unit type's `stealth` section does not load into a match: a delay too large to count in
+/// ticks at its rate, or a tag the match does not have.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum StealthDataError {
+    #[error(transparent)]
+    Time(#[from] TimeTooLarge),
+    #[error(transparent)]
+    Unknown(#[from] UnknownName),
+}

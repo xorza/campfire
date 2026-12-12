@@ -35,6 +35,7 @@ pub use crate::bodies::move_step::MoveStep;
 pub use crate::bodies::turn_step::TurnStep;
 pub use crate::contracts::arrived_short::ArrivedShort;
 pub use crate::contracts::at_work::AtWork;
+pub use crate::contracts::break_ticks::BreakTicks;
 pub use crate::contracts::build_target::BuildTarget;
 pub use crate::contracts::damage_hits::{DamageHit, DamageHits};
 pub use crate::contracts::destination::{Destination, WalkGoal};

@@ -318,6 +318,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `flight` | navigation | since 1.0 |
 | `locomotor` | navigation | since 1.0 |
 | `vision` | vision | since 1.0 |
+| `stealth` | vision | since 1.0 |
 | `projectile` | projectiles | since 1.0 |
 | `area` | areas | since 1.0 |
 | `production` | production | since 1.0 |
@@ -597,6 +598,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `sight_range` | vision | since 1.0 |
+| `detect_range` | vision | since 1.0 |
 
 ### An action's `delivery`
 

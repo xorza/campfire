@@ -29,6 +29,7 @@ use crate::attacks::striking::Striking;
 use crate::combat_column::RowReads;
 use crate::combat_event::{OnAttack, OnAttackHit, OnDamageTaken, OnKill, OnTakedown};
 use crate::damage_kind_book::DamageKindBook;
+use crate::fired_units::FiredUnits;
 use crate::held_hits::HeldHits;
 use crate::next_damage::NextDamage;
 use crate::streak_shots::StreakShots;
@@ -61,6 +62,7 @@ mod death_actions;
 mod decay;
 mod dying;
 mod error;
+mod fired_units;
 mod heal;
 mod heal_effect_data;
 mod heal_handle;
@@ -258,6 +260,7 @@ impl Module for Combat {
         d.server_part::<ActionSlots, ShotStreak>();
         d.timed::<ShotStreak>();
         d.scratch::<StreakShots>();
+        d.scratch::<FiredUnits>();
         d.component::<Respawn>();
         d.timed::<Respawn>();
         d.state::<BodyUnit, Respawn>();
@@ -375,6 +378,7 @@ impl Module for Combat {
                     .chain()
                     .run_if(Volley::any),
                 Striking::strike::<ServerForm>,
+                Striking::record_fire,
             )
                 .chain(),
             Striking::strike::<ClientForm>,

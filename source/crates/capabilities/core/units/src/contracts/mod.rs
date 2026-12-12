@@ -2,6 +2,7 @@
 
 pub(crate) mod arrived_short;
 pub(crate) mod at_work;
+pub(crate) mod break_ticks;
 pub(crate) mod build_target;
 pub(crate) mod damage_hits;
 pub(crate) mod destination;

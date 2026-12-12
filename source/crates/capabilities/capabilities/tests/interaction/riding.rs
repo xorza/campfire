@@ -38,15 +38,16 @@ use campfire_script::ScriptFailures;
 use campfire_script::internals::FailedCall;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{
-    Capability, MatchRate, Position, SimComponent, SimWorld, SnapshotError, StableId, UnitDues,
+    Capability, MatchRate, Position, SimComponent, SimTick, SimWorld, SnapshotError, StableId,
+    UnitDues,
 };
 use campfire_stats::ModifierData;
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, Dead, Destination, FiringRider, GroundPoint, Layer, Leaving, Life,
-    Lifespan, MapBook, MoveStep, Owner, RidersCalledOut, SeeingRider, SeenBy, StatId, StatusTags,
-    UnitTypeCore, Units, UnitsWorld,
+    BodyForm, BodyShape, BreakTicks, Dead, Destination, FiringRider, GroundPoint, Layer, Leaving,
+    Life, Lifespan, MapBook, MoveStep, Owner, RidersCalledOut, SeeingRider, SeenBy, StatId,
+    StatusTags, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
     FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, ResourceId, Scalar, Share, Team,
@@ -1339,6 +1340,8 @@ fn a_rider_fires_from_its_container_as_its_fire_lets_it_with_the_containers_modi
     for (at, (&humvee_type, z)) in types.iter().zip([5, 5, 3]).enumerate() {
         let x = i16::try_from(at).unwrap() * 20;
         let humvee = container(&mut game, humvee_type, x, 0, Some(0));
+        // Each holds an breaks, as a container of a stealth does, which vision would give it.
+        game.insert_parts(humvee, BreakTicks::default());
         let rider = gunner(&mut game, &slots, x + 1);
         enter(&mut game, 0, rider, humvee);
         let target = foe(&mut game, i64::from(x) * 2, z);
@@ -1352,9 +1355,17 @@ fn a_rider_fires_from_its_container_as_its_fire_lets_it_with_the_containers_modi
     };
     // The garrison humvee's rider struck 5 times by now, each 10 × 1.5 = 15, from 2.5 m; the
     // open one's foe stands past its reach, and the closed one's rider fires at nothing.
+    let first = game.resource::<SimTick>().start();
     game.steps(12);
     assert_eq!(lives(&game), [500, 425, 500]);
     assert!(game.try_part::<FiringRider>(placed[2].1).is_none());
+    // The garrison humvee's rider attacks from it in the last of the 12 ticks, which its
+    // breaks records (stealth.md, A break comes by a contract); the closed one's, which does not
+    // fire from it, none.
+    let attacking =
+        |game: &Match, at: usize| game.part::<BreakTicks>(placed[at].0).riders_attacking();
+    assert_eq!(attacking(&game, 1), Some(first.after(Ticks::new(11))));
+    assert_eq!(attacking(&game, 2), None);
     // The open humvee drives a meter toward its foe, to 1.5 m off, its rider with it: the rider
     // strikes twice for 10 as it comes.
     let to = GroundPoint::new(Num::ZERO, Num::ONE);

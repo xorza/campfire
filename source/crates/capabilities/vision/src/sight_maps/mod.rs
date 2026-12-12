@@ -20,13 +20,20 @@ pub(crate) struct SightMaps {
     detected: CountedMaps,
 }
 
-/// Whose sight a look counts: its group's, its detection's too when it `detects`, but on none of
-/// the cells its brush hides, `hidden`.
+/// Whose look a look counts: its group's sight or its detection, `map`, but on none of the cells
+/// its brush hides, `hidden`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Looker<'a> {
     pub(crate) group: usize,
-    pub(crate) detects: bool,
+    pub(crate) map: SightMap,
     pub(crate) hidden: Option<Hidden<'a>>,
+}
+
+/// A group's map a look counts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SightMap {
+    Sight,
+    Detection,
 }
 
 impl Looker<'_> {
@@ -34,7 +41,7 @@ impl Looker<'_> {
     pub(crate) const fn reveal(group: usize) -> Self {
         Self {
             group,
-            detects: false,
+            map: SightMap::Sight,
             hidden: None,
         }
     }
@@ -49,15 +56,18 @@ impl SightMaps {
         self.detected.reset(cells, 0);
     }
 
-    /// Counts `looker`'s sight on `cells`, a run that is not empty, once more when it `Gained`
+    /// Counts `looker`'s look on `cells`, a run that is not empty, once more when it `Gained`
     /// them and once less when it `Lost` them.
     #[inline]
     pub(crate) fn look(&mut self, looker: Looker<'_>, cells: Range<usize>, change: RunChange) {
-        self.revealed
-            .count(looker.group, cells.clone(), looker.hidden, change);
-        if looker.detects {
-            let map = self.detection_map(looker.group);
-            self.detected.count(map, cells, looker.hidden, change);
+        match looker.map {
+            SightMap::Sight => self
+                .revealed
+                .count(looker.group, cells, looker.hidden, change),
+            SightMap::Detection => {
+                let map = self.detection_map(looker.group);
+                self.detected.count(map, cells, looker.hidden, change);
+            }
         }
     }
 
@@ -88,13 +98,15 @@ impl SightMaps {
         self.revealed.bits(group)
     }
 
-    /// Whether `group` sees a cell of `cells`, a run: with its sight, or for a unit its tags
-    /// hide, with its detection.
+    /// Whether `group` sees a cell of `cells`, a run: with its sight, and for a unit its tags
+    /// hide, with its detection on the same cell, as a detection shows only what its group sees
+    /// (stealth.md, A detector has its own range).
     pub(crate) fn sees(&self, group: usize, cells: Range<usize>, hidden: bool) -> bool {
         if !hidden {
             return self.revealed.any(group, cells);
         }
-        self.detection[group].is_some_and(|map| self.detected.any(map, cells))
+        self.detection[group]
+            .is_some_and(|map| self.detected.any_of(map, self.revealed.bits(group), cells))
     }
 }
 

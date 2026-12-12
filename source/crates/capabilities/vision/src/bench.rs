@@ -67,7 +67,7 @@ fn fog(c: &mut Criterion) {
                 position,
                 team,
                 range,
-                detects: false,
+                detect: None,
             });
         fog.see(&vision, seers);
         seen.clear();

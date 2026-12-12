@@ -8,12 +8,13 @@ use campfire_declarations::{ById, RoleForm};
 use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut};
 use campfire_sim::{EntityIndex, Position, SimRng, TickClock};
 use campfire_stats::{PoolBook, UnitPools, UnitStats};
-use campfire_units::{Acting, Body, Dead, ForcedMove, MapBook, Owner};
+use campfire_units::{Acting, Body, BreakTicks, Dead, ForcedMove, MapBook, Owner};
 use campfire_values::{ActionId, Allegiance, Motion, TagSet, Team, UnitTags};
 
 use crate::attacks::Attacks;
 use crate::clip_shots::ClipShots;
 use crate::damage::{Damage, DamageCause};
+use crate::fired_units::FiredUnits;
 use crate::held_hits::HeldHits;
 use crate::pass_queue::PassQueue;
 use crate::streak_shots::{FiredShot, StreakShot, StreakShots};
@@ -72,6 +73,21 @@ impl Striking {
         }
     }
 
+    /// Records the tick's shots on each unit of a stealth that fired, on the server, after the
+    /// strikes (stealth.md, A break comes by a contract).
+    pub(crate) fn record_fire(
+        clock: TickClock<'_>,
+        mut fired: ResMut<'_, FiredUnits>,
+        mut units: Query<'_, '_, &mut BreakTicks>,
+    ) {
+        let now = clock.start();
+        for unit in fired.drain() {
+            if let Ok(mut ticks) = units.get_mut(unit) {
+                ticks.fire(now);
+            }
+        }
+    }
+
     /// Delivers each attack whose windup ends this tick, in the order of its attacker's stable id:
     /// it queues the damage of its weapon, its damage stat or its own amount, of its kind, or a
     /// shot when the weapon fires a projectile, which `projectiles` launches, as the load gives
@@ -82,7 +98,8 @@ impl Striking {
     /// player's resources, and it is ready again a period from the attack's start, its own or the
     /// tick rate over its rate stat; a shot that empties its clip makes it ready its reload from
     /// the attack's start instead, its clip full again; the server lists the shot of a streak
-    /// weapon for its unit's streak. A windup whose attacker's tags keep it from attacking, or
+    /// weapon for its unit's streak, and each unit that fired for the record of a stealth's. A windup
+    /// whose attacker's tags keep it from attacking, or
     /// that no longer affords its cost, stops instead, and spends nothing. A
     /// client that predicts the attack only makes the weapon ready again and counts its clip, as
     /// the damage, the launch and the cost come from the server, so it holds no held hits, which
@@ -125,10 +142,11 @@ impl Striking {
             Res<'_, MapBook>,
             Option<ResMut<'_, HeldHits>>,
         ),
-        (mut going, mut indexes, mut streaks): (
+        (mut going, mut indexes, mut streaks, mut fired_units): (
             Local<'_, Vec<GoingOff>>,
             ProgressIndexes<'_>,
             ResMut<'_, StreakShots>,
+            Option<ResMut<'_, FiredUnits>>,
         ),
     ) {
         let now = clock.start();
@@ -205,6 +223,9 @@ impl Striking {
             progress.end(dues);
             if F::PREDICTS {
                 continue;
+            }
+            if let Some(fired_units) = fired_units.as_deref_mut() {
+                fired_units.push(entity);
             }
             if weapon.streak.is_some() {
                 streaks.push(FiredShot {

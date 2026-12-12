@@ -39,6 +39,9 @@ part BodyUnit Altitude
 part BodyUnit FlightGoal
 part BodyUnit HeldPlace
 part UnitEntity Sight
+part UnitEntity DetectRange
+part UnitEntity StealthClock
+part UnitEntity BreakTicks
 part Player ExploredCells
 part BodyUnit TrainQueue
 part BodyUnit Rally
@@ -128,6 +131,8 @@ book navigation NavigationBook
 book navigation WallBook
 book vision ById<UnitType, Sight>
 book vision VisionBook
+book vision ById<UnitType, DetectRange>
+book vision ById<UnitType, Stealth>
 book projectiles ById<UnitType, ProjectileSpec>
 book areas ById<UnitType, AreaSpec>
 book production ById<UnitType, SellSpec>
@@ -220,6 +225,7 @@ engine_tag avatar
 engine_tag dead
 engine_tag air_target
 engine_tag on_wings
+engine_tag hiding
 engine_tag projectile
 engine_tag area
 engine_tag constructing

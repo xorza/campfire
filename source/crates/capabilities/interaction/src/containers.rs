@@ -17,9 +17,9 @@ use campfire_sim::{
 };
 use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
-    Body, Dead, Facing, FiringRider, FlightGoal, LeaveCause, Leaving, Life, MapBook, OpenCellAsk,
-    OpenCellRun, OrderKind, Owner, RidersCalledOut, SeeingRider, SpawnAt, StatusTags, TagBook,
-    UnitOrdered, UnitsWorld, Walk,
+    Body, BreakTicks, Dead, Facing, FiringRider, FlightGoal, LeaveCause, Leaving, Life, MapBook,
+    OpenCellAsk, OpenCellRun, OrderKind, Owner, RidersCalledOut, SeeingRider, SpawnAt, StatusTags,
+    TagBook, UnitOrdered, UnitsWorld, Walk,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -28,7 +28,7 @@ use crate::boarding::Boarding;
 use crate::enter_spec::EnterSpec;
 use crate::fire_point::FirePoint;
 use crate::rider_size::RiderSize;
-use crate::riders::Riders;
+use crate::riders::{Rider, Riders};
 use crate::riding::{RiderParts, Riding, SpawnsInside};
 
 /// The containers' passes: the exits their orders and their falls ask for, the riders they carry,
@@ -534,6 +534,27 @@ impl Containers {
                     action: None,
                     rank: Rank::FIRST,
                 });
+            }
+        }
+    }
+
+    /// Records on each container of a stealth, which holds its break ticks, the tick a rider that
+    /// fires from it aims at a target, as Zero Hour's `RIDERS_ATTACKING` asks of its riders
+    /// (stealth.md, A break comes by a contract).
+    pub(crate) fn expose(
+        tick: Res<'_, SimTick>,
+        index: Res<'_, EntityIndex>,
+        mut containers: Query<'_, '_, (&Riders, &mut BreakTicks), Without<Dead>>,
+        riders: Query<'_, '_, &ActionProgress, (With<FiringRider>, Allow<Disabled>)>,
+    ) {
+        let now = tick.start();
+        for (riders_of, mut ticks) in &mut containers {
+            let attacks = |rider: &Rider| {
+                let progress = index.get(rider.id).and_then(|rider| riders.get(rider).ok());
+                progress.is_some_and(|progress| progress.aimed_at().is_some())
+            };
+            if riders_of.iter().any(attacks) {
+                ticks.rider_attacks(now);
             }
         }
     }

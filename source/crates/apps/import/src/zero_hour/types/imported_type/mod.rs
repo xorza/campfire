@@ -498,7 +498,10 @@ impl ImportedType {
             return Ok(None);
         }
         let sight = Sight::new(num(range)?).expect("a range above 0 is no negative sight");
-        Ok(Some(VisionData { sight }))
+        Ok(Some(VisionData {
+            sight,
+            detect: None,
+        }))
     }
 
     /// The tags of `object`'s kinds that the rules data declares, and a wall's; a radar is its

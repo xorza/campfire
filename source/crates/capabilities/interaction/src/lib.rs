@@ -92,6 +92,8 @@ pub enum InteractionSystems {
     Arm,
     /// After the hits and before the damage: each container holds its modifier on its riders.
     Hold,
+    /// After the strikes: each container of a stealth records a rider that attacks from it.
+    Expose,
     /// After the units died: the riders of each container that fell leave, hurt, and those of
     /// each container whose life fell to its `full` share start to leave.
     Fall,
@@ -124,6 +126,7 @@ impl ModuleSystems for InteractionSystems {
             // Before the tick's damage, so the stats' hold of Resolve takes it beside the other
             // holds, in an order of its own.
             Self::Hold => SetPlace::gap(SimEdgeSystems::After(SimSystems::Hit)),
+            Self::Expose => SetPlace::gap(SimEdgeSystems::After(SimSystems::Hit)),
             // Before the units' stats derive again, so a rider out derives with them.
             Self::Fall => {
                 SetPlace::gap(Self::RESOLVED).before(StatsSystems::Refresh(Self::RESOLVED))
@@ -141,7 +144,7 @@ impl ModuleSystems for InteractionSystems {
 impl Interaction {
     /// The engine tag of a container that holds a rider, which its looks test and a scan's
     /// filter may select (04-capabilities/interaction.md, A container holding riders holds a tag).
-    pub const HOLDING: EngineTag = EngineTag::new(12, "holding", TagProperties::NONE);
+    pub const HOLDING: EngineTag = EngineTag::new(13, "holding", TagProperties::NONE);
 
     /// A unit of a type with a use slot holds one slot of its kind, as it spawns with, which a use
     /// fills: a restored user without one would fill a slot of another kind, or one past its last.
@@ -233,7 +236,8 @@ impl Module for Interaction {
     /// target changed takes the free fire point nearest it; in the gap after Act, each flier a unit
     /// comes to, or a rider of which waits to leave, lands, and climbs once none does; in the gap
     /// after Collide, each container's riders stand where it does, or at their points; in the gap
-    /// after Hit, each container holds its modifier on its riders, which stats hold in Resolve; in
+    /// after Hit, each container holds its modifier on its riders, which stats hold in Resolve, and
+    /// each container of a stealth records a rider that attacks from it; in
     /// the gap after Resolve, the riders of the containers that fell leave, hurt, those of the
     /// containers whose life fell to their `full` share start to leave, the whole riders of the
     /// containers that heal start to leave, and then the riders whose exits came leave. A `use` or
@@ -254,6 +258,7 @@ impl Module for Interaction {
         cx.server(InteractionSystems::Carry, Containers::carry);
         cx.server(InteractionSystems::Arm, Containers::arm);
         cx.server(InteractionSystems::Hold, Containers::hold);
+        cx.server(InteractionSystems::Expose, Containers::expose);
         cx.server(InteractionSystems::Fall, Containers::fall);
         cx.server(InteractionSystems::Heal, Containers::heal_out);
         cx.server(InteractionSystems::Exit, Containers::let_out);

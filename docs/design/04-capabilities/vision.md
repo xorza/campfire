@@ -18,7 +18,7 @@
 
 ## Hidden units
 
-- **Detection as Dota 2's true sight and StarCraft II's detectors.** A hidden unit is seen by its own group and by a group whose detecting unit sees a cell it stands in; detection comes from a type's tag or a modifier.
+- **Detection as Dota 2's true sight and StarCraft II's detectors.** A hidden unit is seen by its own group and by a group that sees a cell it stands in and whose detecting unit detects that cell, within its sight or the detection range its type names (stealth.md, A detector has its own range); detection comes from a type's tag or a modifier.
 
 ## Planned
 

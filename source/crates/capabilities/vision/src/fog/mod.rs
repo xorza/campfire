@@ -11,7 +11,7 @@ use campfire_values::{Relations, Team, TeamSet};
 
 use crate::reveals::Reveals;
 use crate::run_cache::RunCache;
-use crate::sight_maps::{Looker, SightMaps};
+use crate::sight_maps::{Looker, SightMap, SightMaps};
 use crate::vision_grid::VisionGrid;
 use crate::vision_groups::VisionGroups;
 
@@ -27,6 +27,8 @@ pub struct Fog {
     maps: SightMaps,
     /// Each seer's look and its runs, by its slot, as the last stage counted them.
     looks: RunCache<LookKey>,
+    /// Each detecting seer's detection and its runs, by its slot, as the last stage counted them.
+    detections: RunCache<LookKey>,
     /// The runs each counted reveal counted, reveal after reveal, kept until it ends.
     revealed: Vec<Revealed>,
     /// Where each counted reveal's runs end among `revealed`, in the reveals' order: the first
@@ -37,24 +39,23 @@ pub struct Fog {
 }
 
 /// One unit's sight, as a stage takes it: its slot, any number its caller keeps for it, its
-/// place, team and range, and whether its tags detect.
+/// place, team and range, and how far it detects when its tags detect.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Seer {
     pub(crate) slot: usize,
     pub(crate) position: Vec3,
     pub(crate) team: Team,
     pub(crate) range: Num,
-    pub(crate) detects: bool,
+    pub(crate) detect: Option<Num>,
 }
 
-/// What a seer's sight counts: from where, how far, for which group, whether it detects, and the
-/// brush it stands in.
+/// What a seer's sight or detection counts: from where, how far, for which group, and the brush
+/// it stands in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LookKey {
     position: Vec3,
     range: Num,
     group: usize,
-    detects: bool,
     brush: Option<NonZeroU32>,
 }
 
@@ -109,16 +110,17 @@ impl Fog {
         self.groups.rebuild(grid.teams, relations);
         self.maps.reset(grid.grid.cells(), self.groups.count());
         self.looks.clear();
+        self.detections.clear();
         self.revealed.clear();
         self.reveal_ends.clear();
         self.covers.clear();
     }
 
     /// Counts what `seers` see in place of what the last stage's seers and reveals saw: each
-    /// reveals the cells within its range to its group, but the cells of every brush other than
-    /// the one it stands in, and to its group's detection too when it detects. A seer that looks
-    /// as it did costs a compare and a copy of its runs, and one the stage does not see takes its
-    /// sight back.
+    /// reveals the cells within its range to its group, and those within its detection range to
+    /// its group's detection when it detects, but the cells of every brush other than the one it
+    /// stands in. A seer that looks as it did costs a compare and a copy of its runs, and one the
+    /// stage does not see takes its sight back.
     pub(crate) fn see(&mut self, grid: &VisionGrid, seers: impl IntoIterator<Item = Seer>) {
         self.begin_stage();
         for seer in seers {
@@ -130,10 +132,12 @@ impl Fog {
     fn begin_stage(&mut self) {
         self.filled = true;
         self.looks.begin_tick();
+        self.detections.begin_tick();
         self.covers.begin_tick();
     }
 
-    /// Counts `seer`'s look, against the one its slot held.
+    /// Counts `seer`'s sight, and its detection when it detects, each against the one its slot
+    /// held.
     fn sight(&mut self, grid: &VisionGrid, seer: Seer) {
         let stands = grid
             .grid
@@ -143,39 +147,61 @@ impl Fog {
             position: seer.position,
             range: seer.range,
             group: self.groups.of(seer.team),
-            detects: seer.detects,
             brush: grid.brush.brush_of(stands),
         };
-        let runs = self.looks.runs(seer.slot, key, |run| {
+        Self::look(
+            grid,
+            &mut self.looks,
+            &mut self.maps,
+            seer.slot,
+            key,
+            SightMap::Sight,
+        );
+        if let Some(range) = seer.detect {
+            let key = LookKey { range, ..key };
+            let (detections, maps) = (&mut self.detections, &mut self.maps);
+            Self::look(grid, detections, maps, seer.slot, key, SightMap::Detection);
+        }
+    }
+
+    /// Counts the look of `slot`, `key`, on `map`, against the one `cache` held for it.
+    fn look(
+        grid: &VisionGrid,
+        cache: &mut RunCache<LookKey>,
+        maps: &mut SightMaps,
+        slot: usize,
+        key: LookKey,
+        map: SightMap,
+    ) {
+        let runs = cache.runs(slot, key, |run| {
             grid.grid.spans_within(key.position, key.range, run);
         });
-        let maps = &mut self.maps;
         match runs.key_before {
             Some(before) if before == key => {}
-            Some(before)
-                if (before.group, before.detects, before.brush)
-                    == (key.group, key.detects, key.brush) =>
-            {
-                let looker = key.looker(grid);
+            Some(before) if (before.group, before.brush) == (key.group, key.brush) => {
+                let looker = key.looker(grid, map);
                 grid.grid
                     .changed_runs(runs.before, runs.now, |cells, change| {
                         maps.look(looker, cells, change);
                     });
             }
             Some(before) => {
-                maps.look_runs(before.looker(grid), runs.before, RunChange::Lost);
-                maps.look_runs(key.looker(grid), runs.now, RunChange::Gained);
+                maps.look_runs(before.looker(grid, map), runs.before, RunChange::Lost);
+                maps.look_runs(key.looker(grid, map), runs.now, RunChange::Gained);
             }
-            None => maps.look_runs(key.looker(grid), runs.now, RunChange::Gained),
+            None => maps.look_runs(key.looker(grid, map), runs.now, RunChange::Gained),
         }
     }
 
-    /// Takes back the sight of each seer the stage did not see, as one that died or lost its
-    /// sight.
+    /// Takes back the sight and the detection of each seer the stage did not see, as one that
+    /// died, lost its sight or stopped detecting.
     fn end_stage(&mut self, grid: &VisionGrid) {
         let maps = &mut self.maps;
         self.looks.end_tick(|key, runs| {
-            maps.look_runs(key.looker(grid), runs, RunChange::Lost);
+            maps.look_runs(key.looker(grid, SightMap::Sight), runs, RunChange::Lost);
+        });
+        self.detections.end_tick(|key, runs| {
+            maps.look_runs(key.looker(grid, SightMap::Detection), runs, RunChange::Lost);
         });
     }
 
@@ -226,7 +252,7 @@ impl Fog {
 
     /// The teams that see a unit of `team` at `position`, and its cell: its own group's, and
     /// those of each group whose cells hold it, or, for a unit its tags hide, `hidden`, whose
-    /// detection does. A unit with a box, `body`, stands in each cell the box covers, which the
+    /// sight and detection both hold a cell of it. A unit with a box, `body`, stands in each cell the box covers, which the
     /// covers keep for `slot` while it stands where it stood.
     pub(crate) fn seen_by(
         &mut self,
@@ -275,11 +301,11 @@ pub(crate) struct SeenAt {
 }
 
 impl LookKey {
-    /// Whose sight it counts, on `grid`.
-    fn looker(self, grid: &VisionGrid) -> Looker<'_> {
+    /// Whose sight or detection, `map`, it counts, on `grid`.
+    fn looker(self, grid: &VisionGrid, map: SightMap) -> Looker<'_> {
         Looker {
             group: self.group,
-            detects: self.detects,
+            map,
             hidden: grid.brush.hidden_in(self.brush),
         }
     }

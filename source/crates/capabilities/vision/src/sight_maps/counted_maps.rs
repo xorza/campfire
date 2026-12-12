@@ -92,6 +92,18 @@ impl CountedMaps {
         (cells.start / 64..=(cells.end - 1) / 64)
             .any(|word| bits[word] & word_bits(&cells, word) != 0)
     }
+
+    /// Whether `map` holds a cell of `cells`, a run, that `mask`, a bitmap of the same cells, holds
+    /// too, a word at a time.
+    pub(crate) fn any_of(&self, map: usize, mask: &[u64], cells: Range<usize>) -> bool {
+        debug_assert_eq!(mask.len(), self.words, "a bitmap of the same cells");
+        if cells.is_empty() {
+            return false;
+        }
+        let bits = &self.bits[map * self.words..][..self.words];
+        (cells.start / 64..=(cells.end - 1) / 64)
+            .any(|word| bits[word] & mask[word] & word_bits(&cells, word) != 0)
+    }
 }
 
 /// The bits of word `word` that `cells`, a run that is not empty, holds.

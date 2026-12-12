@@ -17,7 +17,7 @@ use campfire_stats::{
     CarriedMut, ModifierBook, ModifierClocks, ModifierEvents, ModifierHooks, Stats, StatsWorld,
     UnitStats,
 };
-use campfire_units::{DamageHit, DamageHits, Deaths, Fallen, Life, StatId, TagEffect};
+use campfire_units::{BreakTicks, DamageHit, DamageHits, Deaths, Fallen, Life, StatId, TagEffect};
 use campfire_values::{Block, DamageKind, NameId, UnitTags, UnitType};
 
 use crate::armor_book::ArmorBook;
@@ -361,7 +361,8 @@ impl DamagePass {
     /// The source is recorded as the target's attacker; when the damage took the target to zero,
     /// the source is its killer if it still exists, and the others that damaged it within the
     /// assist window assisted. A target the damage took life of and left living holds the mode's
-    /// struck modifier anew. A living source heals by its `leech` stat, `attack` for an attack's
+    /// struck modifier anew, and, of a stealth, records the strike (stealth.md, A break comes by a
+    /// contract). A living source heals by its `leech` stat, `attack` for an attack's
     /// damage and `other` for the rest, times the life taken. Each write follows the reads it
     /// needs, which go to `scratch`.
     fn deal(world: &mut World, damage: Damage, scratch: &mut DamageScratch) -> Landed {
@@ -425,6 +426,11 @@ impl DamagePass {
         let struck = world.resource::<CombatBook>().struck;
         if let Some(struck) = struck.filter(|_| taken > Num::ZERO && !killed) {
             Stats::apply(world, damage.target, struck, None);
+        }
+        if taken > Num::ZERO
+            && let Some(mut ticks) = world.get_mut::<BreakTicks>(entity)
+        {
+            ticks.strike(now);
         }
         if let Some(source) = source {
             let target = damage.target;

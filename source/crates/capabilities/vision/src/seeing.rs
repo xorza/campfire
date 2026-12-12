@@ -9,6 +9,7 @@ use campfire_sim::{Position, SimTick};
 use campfire_units::{Body, Dead, MoveStep, SeenBy, Sighted};
 use campfire_values::{Relation, Relations, Team, TeamSet, UnitTags};
 
+use crate::detect_range::DetectRange;
 use crate::explored_cells::ExploredCells;
 use crate::fog::{Fog, SeenAt, Seer};
 use crate::refused_reveals::RefusedReveals;
@@ -33,16 +34,18 @@ type Seers<'w, 's> = Query<
         &'static Team,
         &'static Sight,
         Option<&'static UnitTags>,
+        Option<&'static DetectRange>,
     ),
     (Without<Dead>, Sighted),
 >;
 
 impl Seeing {
     /// Reveals the cells each living unit with a sight sees to its vision group, but the cells of
-    /// every brush other than the one it stands in, and those each such unit whose tags detect sees
-    /// to its group's detection, and each reveal under way its cells, brush included, to its team's
-    /// group, then gives each unit the teams that see it: its own group's, and those of each group
-    /// whose cells hold it, or, for a unit its tags hide, whose detection does; and, on a grid that
+    /// every brush other than the one it stands in, and those within its detection range each
+    /// such unit whose tags detect detects to its group's detection, and each reveal under way its
+    /// cells, brush included, to its team's group, then gives each unit the teams that see it: its
+    /// own group's, and those of each group whose cells hold it, or, for a unit its tags hide,
+    /// whose sight and detection both hold a cell of it; and, on a grid that
     /// says so, a unit that does not walk, of a team another regards as neutral, that team too
     /// where it explored its cell, as Zero Hour draws a neutral immobile object in the fog
     /// (04-capabilities/vision.md, A neutral building stands in the fog). The groups follow the
@@ -190,12 +193,16 @@ impl Seeing {
         }
         let seers = seers
             .iter()
-            .map(|(entity, position, &team, sight, tags)| Seer {
-                slot: entity.index_u32() as usize,
-                position: position.get(),
-                team,
-                range: sight.range(),
-                detects: tags.is_some_and(|tags| tags.properties.detects()),
+            .map(|(entity, position, &team, sight, tags, detect)| {
+                let detects = tags.is_some_and(|tags| tags.properties.detects());
+                let range = sight.range();
+                Seer {
+                    slot: entity.index_u32() as usize,
+                    position: position.get(),
+                    team,
+                    range,
+                    detect: detects.then(|| detect.map_or(range, |detect| detect.get().get())),
+                }
             });
         fog.see(grid, seers);
         reveals(fog);

@@ -1,4 +1,4 @@
-data_version 122
+data_version 123
 actions.player_cooldowns e392c93f37f118db
 actions.progress ca5ef9e50c8a5ccd
 actions.slot_times 64ae3f2de79539cf
@@ -105,6 +105,7 @@ stats.pools 7afa89e615deaaca
 units.accel_step 963d57f3ef8c2a5e
 units.body 6b7ff95bfd4a56ed
 units.body_unit 38f27f78ec03c9db
+units.break_ticks e93d578a20d609fb
 units.dead 38f27f78ec03c9db
 units.destination fde29933ce4db550
 units.facing a90d70522fa19de5
@@ -134,6 +135,8 @@ units.turn_step 7804eda888eebc63
 units.unit 38f27f78ec03c9db
 units.unit_type 2d8b3ae97840b414
 units.variation 2b6b61ddfe1958ed
+vision.detect_range 7fc5a121f41aa355
 vision.explored_cells 4c28a214e2e8b49f
 vision.reveals 590ad77e2a7fa792
 vision.sight 855db72791142132
+vision.stealth_clock 9ba3aeba9e1d40a1

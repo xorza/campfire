@@ -100,7 +100,7 @@ impl Airfields {
     /// runway's end as it takes off: it blocks its walk and its attacks, so its orders wait for
     /// the air.
     pub const HELD: EngineTag = EngineTag::new(
-        11,
+        12,
         "airfield_held",
         TagProperties::NONE
             .with_block(Block::Move)

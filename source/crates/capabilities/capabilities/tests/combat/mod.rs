@@ -37,7 +37,7 @@ use campfire_stats::{
     Pools, StatBook, StatRule, Stats, StatsSystems,
 };
 use campfire_units::internals::Spawn;
-use campfire_units::{BodyForm, BodyShape, Died, Layer, MapSpace, Teleported};
+use campfire_units::{BodyForm, BodyShape, BreakTicks, Died, Layer, MapSpace, Teleported};
 use campfire_units::{
     Dead, Deaths, Fallen, Life, MapBook, Owner, PoolCost, PoolId, SpawnPoint, StatId, UnitTypeCore,
     Units, UnitsWorld,
@@ -93,14 +93,19 @@ fn an_attack_winds_up_and_strikes_each_period() {
         .team(Team::new(1))
         .place(&mut game);
     Combat::attack(&mut game, fighter, dummy);
+    // The fighter holds an breaks, as a unit of a stealth does, which records its shots.
+    game.insert_parts(fighter, BreakTicks::default());
+    let fired = |game: &Match| game.part::<BreakTicks>(fighter).fired();
 
     // In range from tick 0: attacks start in ticks 0, 5, 10 and 15, and strike 2 ticks later,
     // taking 100 to 70, 40, 10 and 0: the dummy despawns in tick 17.
     game.run_until(2);
     assert_eq!(Attack::of(&game, fighter).started(), Some(Tick::new(0)));
     assert_eq!(Stats::health(&game, dummy), 100);
+    assert_eq!(fired(&game), None);
     game.run_until(3);
     assert_eq!(Stats::health(&game, dummy), 70);
+    assert_eq!(fired(&game), Some(Tick::new(2)));
     assert_eq!(Attack::of(&game, fighter).ready_at(), Tick::new(5));
     assert_eq!(Attack::of(&game, fighter).started(), None);
     let attackers = |game: &Match| {
@@ -128,6 +133,7 @@ fn an_attack_winds_up_and_strikes_each_period() {
     assert_eq!((after.0 == before.0, after.1 == before.1), (true, false));
     game.run_until(8);
     assert_eq!(attackers(&game), [attack(fighter, 7)]);
+    assert_eq!(fired(&game), Some(Tick::new(7)));
     game.run_until(17);
     assert_eq!(Stats::health(&game, dummy), 10);
     game.run_until(18);
@@ -1542,6 +1548,12 @@ fn a_damage_that_takes_life_renews_the_struck_modifier_from_no_source() {
         |game: &mut Match, x: i32| Spawn::of(dummy, (x, 0, 0)).team(Team::new(1)).place(game);
     let [hit, healed, spared, killed] = [0, 1, 2, 3].map(|x| spawn(&mut game, x));
     let attacker = Spawn::of(dummy, (4, 0, 0)).place(&mut game);
+    // Each holds an breaks, as a unit of a stealth does, which records a strike that takes its
+    // life.
+    for id in [hit, healed, spared] {
+        game.insert_parts(id, BreakTicks::default());
+    }
+    let struck_at = |game: &Match, id: StableId| game.part::<BreakTicks>(id).struck();
     let until = |game: &Match, id: StableId| {
         let modifiers = game.try_part::<Modifiers>(id)?;
         let instance = modifiers.get(struck, None)?;
@@ -1558,11 +1570,14 @@ fn a_damage_that_takes_life_renews_the_struck_modifier_from_no_source() {
     assert_eq!(until(&game, hit), Some(Some(Tick::new(4))));
     assert_eq!([healed, spared].map(|id| until(&game, id)), [None, None]);
     assert!(game.try_part::<Dead>(killed).is_some());
+    let strikes = [hit, healed, spared].map(|id| struck_at(&game, id));
+    assert_eq!(strikes, [Some(Tick::new(0)), None, None]);
     // A damage from none in tick 2 renews it to the end of tick 5, one instance.
     game.run_until(2);
     Combat::damage(&mut game, None, hit, 10, DamageCause::Effect);
     game.run_until(3);
     assert_eq!(until(&game, hit), Some(Some(Tick::new(6))));
+    assert_eq!(struck_at(&game, hit), Some(Tick::new(2)));
     let carried = game.try_part::<Modifiers>(hit).unwrap();
     assert_eq!(
         carried
