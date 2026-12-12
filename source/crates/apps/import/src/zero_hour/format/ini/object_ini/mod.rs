@@ -26,6 +26,7 @@ pub(crate) mod geometry;
 pub(crate) mod ini_animation;
 pub(crate) mod ini_auto_heal;
 pub(crate) mod ini_build;
+pub(crate) mod ini_collapse;
 pub(crate) mod ini_contain;
 pub(crate) mod ini_crate_collide;
 pub(crate) mod ini_crate_die;
@@ -46,6 +47,7 @@ pub(crate) mod ini_repair_dock;
 pub(crate) mod ini_shroud_change;
 pub(crate) mod ini_stealth;
 pub(crate) mod ini_supply;
+pub(crate) mod ini_topple;
 pub(crate) mod ini_upgrade_module;
 pub(crate) mod ini_voices;
 pub(crate) mod module_class;
@@ -213,7 +215,8 @@ impl ObjectFiles {
                 powers: IniPowers::default(),
                 regenerates: false,
                 crush: IniCrush::default(),
-                topples: false,
+                topple: None,
+                collapse: None,
             },
             Some(base) => IniObject {
                 id,

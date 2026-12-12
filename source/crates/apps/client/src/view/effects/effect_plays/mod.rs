@@ -5,6 +5,7 @@ use campfire_names::MatchNames;
 use campfire_units::TypeOriginBook;
 use campfire_values::{ActionId, NameId, PackageIndex, PackagePath, UnitType};
 
+use crate::view::dying::dying_play::{DyingPlay, TopplePlay};
 use crate::view::effects::chassis_run::ChassisPlay;
 use crate::view::effects::effect_book::{EffectBook, ListId, SoundId, SystemId};
 use crate::view::effects::fall_run::FallPlay;
@@ -23,12 +24,15 @@ pub(crate) struct EffectPlays {
     track_textures: Vec<PackagePath>,
 }
 
-/// What a unit type plays: its death and its fall, its treads and its chassis, and its
-/// projectile's end and trail, each if its look gives one the book holds.
+/// What a unit type plays: its death and its fall, how its drawing moves as it dies and as it is
+/// felled, its treads and its chassis, and its projectile's end and trail, each if its look
+/// gives one the book holds.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TypePlays {
     pub(crate) death: Option<DeathPlays>,
     pub(crate) fall: Option<FallPlay>,
+    pub(crate) dying: Option<DyingPlay>,
+    pub(crate) topple: Option<TopplePlay>,
     pub(crate) tread: Option<TreadPlay>,
     pub(crate) chassis: Option<ChassisPlay>,
     pub(crate) end: Option<ListId>,
@@ -139,6 +143,8 @@ impl EffectPlays {
             let of_type = TypePlays {
                 death: (death != DeathPlays::default()).then_some(death),
                 fall: (look.death.fall.as_ref()).map(|fall| FallPlay::of(fall, book)),
+                dying: look.death.motion.as_ref().map(DyingPlay::of),
+                topple: look.topple.as_ref().map(TopplePlay::of),
                 tread: (tread != TreadPlay::default()).then_some(tread),
                 chassis: look.chassis.as_ref().map(ChassisPlay::of),
                 end: list(&look.end),

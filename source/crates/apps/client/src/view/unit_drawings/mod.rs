@@ -23,6 +23,7 @@ use campfire_units::{Avatar, Body, BodyUnit, Dead, Facing, MoveStep, Variation};
 use campfire_values::{Team, UnitType};
 
 use crate::view::drawing::{Drawing, DrawingOf, Drawn, Undrawn};
+use crate::view::dying::{DyingDrawing, DyingPose};
 use crate::view::effects::chassis_run::Tilts;
 use crate::view::fire_seen::FireSeen;
 use crate::view::float_num::FloatNum;
@@ -35,6 +36,16 @@ use crate::view::map_metric::{self, Lifts};
 use crate::view::match_colors::MatchColors;
 use crate::view::palette::Palette;
 use crate::view::unit_looks::UnitLooks;
+
+/// What a root's glide moves: its glide and its transform, whether it turns as its unit faces,
+/// whether its chassis tilts it, and its dying.
+type GlidedRoot = (
+    &'static Glide,
+    &'static mut Transform,
+    Has<Turns>,
+    Has<Tilts>,
+    Option<&'static DyingDrawing>,
+);
 
 /// Draws each unit: a root on the ground, which glides between the places the sim gives its unit,
 /// and over it its type's models or the figure of its shape, which leans as its unit attacks and
@@ -372,25 +383,35 @@ impl UnitDrawings {
     }
 
     /// Moves each root along its glide, by the fixed clock as it runs now, at any speed of a
-    /// local match.
+    /// local match, and a dying one by its dying's pose from there.
     pub(super) fn glide(
         time: Res<'_, Time>,
         fixed: Res<'_, Time<Fixed>>,
-        mut roots: Query<'_, '_, (&Glide, &mut Transform, Has<Turns>, Has<Tilts>)>,
+        mut roots: Query<'_, '_, GlidedRoot>,
     ) {
+        let now = time.elapsed();
         let clock = FrameClock {
             timestep: fixed.timestep(),
             fraction: fixed.overstep_fraction(),
         };
-        for (glide, mut transform, turns, tilts) in &mut roots {
-            let spot = glide.at(time.elapsed(), clock);
+        for (glide, mut transform, turns, tilts, dying) in &mut roots {
+            let spot = glide.at(now, clock);
+            let pose = dying.map_or(DyingPose::STILL, |dying| dying.pose(now));
+            let point = spot.point + pose.offset;
             // A drawing at rest keeps its transform, unchanged, until it glides again.
-            if transform.translation != spot.point {
-                transform.translation = spot.point;
+            if transform.translation != point {
+                transform.translation = point;
             }
-            let rotation = Quat::from_rotation_y(spot.yaw);
+            // A root that turns none, its figure facing for it, leans by its dying's tilt alone,
+            // as long as it dies; a shot's root its heading turns.
+            let facing = if turns {
+                Quat::from_rotation_y(spot.yaw)
+            } else {
+                Quat::IDENTITY
+            };
+            let rotation = pose.tilt * facing;
             // A root its chassis tilts its chassis turns.
-            if turns && !tilts && transform.rotation != rotation {
+            if (turns || dying.is_some()) && !tilts && transform.rotation != rotation {
                 transform.rotation = rotation;
             }
         }

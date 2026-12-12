@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 use std::fmt::{self, Debug, Formatter};
 
 use campfire_client_files::{
-    ClientUnit, DeathFall, DeathWrecks, FallStage, GroundDeath, SelfSpin, Spiral, Wreck,
-    WreckLaunch, WreckList, WreckSink,
+    ClientUnit, Collapse, DeathFall, DeathMotion, DeathWrecks, FallStage, GroundDeath, ModelSink,
+    SelfSpin, Spiral, ToppleLook, Wreck, WreckLaunch, WreckList, WreckSink,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
-use campfire_values::PackagePath;
+use campfire_values::{PackagePath, Share};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
@@ -18,7 +18,7 @@ use crate::zero_hour::format::ini::locomotor_ini::LocomotorIni;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_fall::{FallKind, IniFall};
-use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::ini_object::{IniFelled, IniObject};
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -41,6 +41,8 @@ pub(crate) struct WreckImport<'a> {
     /// How high above the ground a jet dies on it, as `Thing::isSignificantlyAboveTerrain`
     /// tells: 9 frames squared of the game's gravity.
     ground_height: Num,
+    /// The game's gravity, in metres a second squared, below 0.
+    gravity: f32,
     /// Writes a model as a look's, a model the package lacks to the losses, and gives whether it
     /// draws.
     written: &'a mut dyn FnMut(&str, &mut LossLog) -> Result<bool, ZeroHourError>,
@@ -59,11 +61,14 @@ pub(crate) struct WreckSources<'a> {
     pub(crate) gravity: f32,
 }
 
-/// What an object's death throws: the wrecks of each of its phases, and its fall.
+/// What an object's death throws: the wrecks of each of its phases, and its fall; and how its
+/// drawing moves as it dies and as it is felled.
 #[derive(Debug)]
 struct Thrown {
     wrecks: DeathWrecks,
     fall: Option<DeathFall>,
+    motion: Option<DeathMotion>,
+    topple: Option<ToppleLook>,
 }
 
 /// The game's object a `CreateDebris` makes, whose slow death a resting piece takes.
@@ -113,6 +118,7 @@ impl<'a> WreckImport<'a> {
             locomotors,
             debris,
             ground_height: Self::num(-9.0 * frame).map_err(|_| ZeroHourError::Gravity)?,
+            gravity,
             written,
             converted: BTreeMap::new(),
             losses,
@@ -129,9 +135,16 @@ impl<'a> WreckImport<'a> {
                 continue;
             };
             match self.throw(object) {
-                Ok(Thrown { wrecks, fall }) => {
+                Ok(Thrown {
+                    wrecks,
+                    fall,
+                    motion,
+                    topple,
+                }) => {
                     look.death.wrecks = wrecks;
                     look.death.fall = fall;
+                    look.death.motion = motion;
+                    look.topple = topple;
                 }
                 // A number of one object's wrecks the engine cannot hold drops its wrecks and its
                 // fall alone (09-zero-hour.md, A fault of one object drops its part).
@@ -157,6 +170,8 @@ impl<'a> WreckImport<'a> {
         Ok(Thrown {
             wrecks,
             fall: fall.transpose()?,
+            motion: self.motion(object)?,
+            topple: Self::topple(object)?,
         })
     }
 
@@ -426,6 +441,76 @@ impl<'a> WreckImport<'a> {
     fn seconds(ms: f32) -> Result<Num, EffectDropCause> {
         let frames = game_time::of_duration(ms).map_err(|_| EffectDropCause::Number)?;
         Self::num(frames as f32 / 1000.0)
+    }
+
+    /// How `object`'s drawing moves while its death keeps it: it collapses by its
+    /// `StructureCollapseUpdate`, its drop's speed growing by the game's gravity less its damping
+    /// and its shudder drawn each frame, as `StructureCollapseUpdate::update` steps it; or it
+    /// sinks by its slow death, of one that sinks; none else (crush-and-topple.md, A slow death
+    /// sinks).
+    fn motion(&self, object: &IniObject) -> Result<Option<DeathMotion>, EffectDropCause> {
+        if let Some(collapse) = object.collapse() {
+            let [least, most] = collapse.delay_ms;
+            return Ok(Some(DeathMotion::Collapse(Collapse {
+                delay: [Self::seconds(least)?, Self::seconds(most)?],
+                gravity: Self::num(-self.gravity * (1.0 - collapse.damping))?,
+                shudder: Self::num(collapse.shudder)?,
+                every: Self::num(game_frames::SECONDS)?,
+            })));
+        }
+        let sinks = object.slow_death().filter(|death| death.sink_rate > 0.0);
+        sinks
+            .map(|death| Self::model_sink(death).map(DeathMotion::Sink))
+            .transpose()
+    }
+
+    /// How `object`'s drawing falls once felled, as `ToppleUpdate` steps it: its speed and its
+    /// acceleration, of each metre a second of its feller's speed, its percents of a frame's
+    /// speed made a second's; it lies at π/2 − π/64 and stills once it bounces at under 0.01
+    /// radians a frame (`ANGULAR_LIMIT`, `VELOCITY_BOUNCE_LIMIT`); then it sinks as its slow
+    /// death of `TOPPLED`, if that sinks (crush-and-topple.md, `ToppleUpdate` topples a unit of
+    /// no life).
+    fn topple(object: &IniObject) -> Result<Option<ToppleLook>, EffectDropCause> {
+        let Some(IniFelled { topple, death }) = object.felled() else {
+            return Ok(None);
+        };
+        let bounce = Self::share(topple.bounce)?;
+        let sinks = death.sink_rate > 0.0;
+        Ok(Some(ToppleLook {
+            velocity: Self::num(topple.velocity / 100.0)?,
+            acceleration: Self::num(topple.acceleration / 100.0 * game_frames::PER_SECOND)?,
+            bounce,
+            rest: Self::num(0.01 * game_frames::PER_SECOND)?,
+            angle: Self::num(FRAC_PI_2 - PI / 64.0)?,
+            sink: sinks.then(|| Self::model_sink(death)).transpose()?,
+        }))
+    }
+
+    /// The share `percent` of 100 writes, in billionths, 10⁷ a percent, to the nearest; dropped
+    /// past 0 to 100.
+    fn share(percent: f32) -> Result<Share, EffectDropCause> {
+        if !(0.0..=100.0).contains(&percent) {
+            return Err(EffectDropCause::Number);
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a percent of 0 to 100 is 0 to 10⁹ billionths, which a u32 holds"
+        )]
+        let parts = (f64::from(percent) * 1e7).round() as u32;
+        Share::billionths(parts).ok_or(EffectDropCause::Number)
+    }
+
+    /// How a slow death's drawing sinks: from its `SinkDelay`, up to its `SinkDelayVariance`
+    /// later, at its `SinkRate`.
+    fn model_sink(death: &IniDeath) -> Result<ModelSink, EffectDropCause> {
+        Ok(ModelSink {
+            delay: [
+                Self::seconds(death.sink_delay_ms)?,
+                Self::seconds(death.sink_delay_ms + death.sink_variance_ms)?,
+            ],
+            rate: Self::num(death.sink_rate)?,
+        })
     }
 
     /// `value` of a wreck as a number; dropped for one not finite or past a number.

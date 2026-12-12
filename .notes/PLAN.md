@@ -19,7 +19,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R7. Crush and topple**, as [its proposal](../docs/design/crush-and-topple.md) ends it, in four batches:
-  - [ ] **Batch 3: deaths drawn.** The client's dying look: sink, collapse and fall; the import of `SlowDeathBehavior`'s sink, `StructureCollapseUpdate`, `StructureToppleUpdate` and `ToppleUpdate`'s fall.
   - [ ] **Batch 4: the end.** The Zero Hour check plays a Crusader through Rebels and a palm; the slice's decisions fold.
 - [ ] **R8. Streams, fire and poison**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R9. Projectiles that can be shot**, as [the roadmap](ROADMAP.md) ends it.

@@ -13,6 +13,7 @@ pub(crate) enum ModuleClass {
     BaseRegenerate,
     SquishCollide,
     Topple,
+    Collapse,
     Upgrade(UpgradeClass),
     Physics,
     Lifetime,
@@ -115,6 +116,7 @@ impl ModuleClass {
         ("baseregenerateupdate", Self::BaseRegenerate),
         ("squishcollide", Self::SquishCollide),
         ("toppleupdate", Self::Topple),
+        ("structurecollapseupdate", Self::Collapse),
         ("armorupgrade", Self::Upgrade(UpgradeClass::Armor)),
         ("weaponsetupgrade", Self::Upgrade(UpgradeClass::WeaponSet)),
         (

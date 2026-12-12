@@ -8,7 +8,8 @@ use crate::zero_hour::format::ini::object_ini::module_class::DeathClass;
 /// before it is destroyed, its `DestructionDelay` in milliseconds; its weight among the slow
 /// deaths a death may take, its `ProbabilityModifier`; the effect list an `FXListDie` plays, its
 /// `DeathFX`, empty for none, and none for a slow death; a slow death's phases, and its sink,
-/// `SinkDelay` in milliseconds and `SinkRate` in world units a second; an aircraft's fall; and,
+/// `SinkDelay` and the most `SinkDelayVariance` adds to it in milliseconds and `SinkRate` in world
+/// units a second; an aircraft's fall; and,
 /// each as its last line says, whether its `DeathTypes` hold `NORMAL` and `TOPPLED`, its
 /// `VeterancyLevels` hold `REGULAR`, and its `RequiredStatus` names a status.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,6 +19,7 @@ pub(crate) struct IniDeath {
     pub(crate) effect: Option<String>,
     pub(crate) phases: [DeathPhase; 3],
     pub(crate) sink_delay_ms: f32,
+    pub(crate) sink_variance_ms: f32,
     pub(crate) sink_rate: f32,
     pub(crate) fall: Option<IniFall>,
     normal: bool,
@@ -89,6 +91,7 @@ impl IniDeath {
             effect,
             phases: [DeathPhase::NONE, DeathPhase::NONE, DeathPhase::NONE],
             sink_delay_ms: 0.0,
+            sink_variance_ms: 0.0,
             sink_rate: 0.0,
             fall,
             normal: true,
@@ -120,6 +123,7 @@ impl IniDeath {
         }
         match word {
             "sinkdelay" => self.sink_delay_ms = at.real()?,
+            "sinkdelayvariance" => self.sink_variance_ms = at.real()?,
             "sinkrate" => self.sink_rate = at.real()?,
             "destructiondelay" => self.delay_ms = at.real()?,
             "probabilitymodifier" => self.weight = at.int()?,

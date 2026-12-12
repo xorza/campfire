@@ -268,16 +268,8 @@ impl ImportedType {
             stats.push((Stat::Engine(EngineStat::Acceleration), acceleration));
         }
         let fight = object.fight();
-        let body = fight.body.filter(|body| {
-            matches!(
-                body.kind,
-                BodyKind::Active | BodyKind::Structure | BodyKind::Undead
-            )
-        });
-        let life = body
-            .filter(|body| body.max > 0.0)
-            .map(|body| num(body.max))
-            .transpose()?;
+        let body = fight.living_body();
+        let life = body.map(|body| num(body.max)).transpose()?;
         if let Some(life) = life {
             stats.push((names.life_stat.clone(), StatValue::flat(life)));
         }
@@ -324,11 +316,18 @@ impl ImportedType {
             .transpose()?;
         let armors = (!armors.is_empty()).then_some(armors);
         // A death keeps the object for the delay of the slow death a normal death of it most
-        // likely takes (04-capabilities/combat.md, A death keeps its unit for its animation).
-        let kept = object.slow_death().map(|death| {
-            let ms = game_time::of_duration(death.delay_ms).map_err(|_| TypeError::DeathDelay)?;
-            u32::try_from(ms).map_err(|_| TypeError::DeathDelay)
-        });
+        // likely takes (04-capabilities/combat.md, A death keeps its unit for its animation), or
+        // until its collapse is under the ground (crush-and-topple.md, A collapse keeps its
+        // building until it is under the ground).
+        let collapses = object
+            .collapse()
+            .map(|collapse| collapse.lasts_ms(object.geometry().height, rules.game_data.gravity));
+        let kept = collapses
+            .or_else(|| object.slow_death().map(|death| death.delay_ms))
+            .map(|delay_ms| {
+                let ms = game_time::of_duration(delay_ms).map_err(|_| TypeError::DeathDelay)?;
+                u32::try_from(ms).map_err(|_| TypeError::DeathDelay)
+            });
         let on_death = kept
             .transpose()?
             .and_then(NonZeroU32::new)
@@ -388,10 +387,9 @@ impl ImportedType {
             .transpose()?
             .flatten();
         let topple = object
-            .topple_death()
-            .filter(|_| life.is_none())
-            .map(|death| {
-                let ms = game_time::of_duration(death.delay_ms);
+            .felled()
+            .map(|felled| {
+                let ms = game_time::of_duration(felled.death.delay_ms);
                 let ms = ms.map_err(|_| TypeError::DeathDelay)?;
                 let keep_ms = u32::try_from(ms).map_err(|_| TypeError::DeathDelay)?;
                 Ok::<_, TypeError>(ToppleData { keep_ms })

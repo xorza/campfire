@@ -8,7 +8,7 @@ use bevy::camera::Camera3d;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::hierarchy::Children;
 use bevy::ecs::query::With;
-use bevy::math::Vec3;
+use bevy::math::{Quat, Vec3};
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::MeshMaterial3d;
 use bevy::render::storage::ShaderBuffer;
@@ -22,15 +22,18 @@ use campfire_combat::Decay;
 use campfire_common::Tick;
 use campfire_host::ReceivedTick;
 use campfire_math::Num;
+use campfire_navigation::Toppled;
 use campfire_projectiles::{Flight, Payload, Projectile};
 use campfire_sim::{IdAllocator, MatchRate, Position, Unpredicted};
-use campfire_units::{BodyUnit, Dead, TypeOrigin};
+use campfire_units::{BodyUnit, Dead, Facing, MoveStep, TypeOrigin};
 use campfire_values::{ActionId, DamageKind, Names, Rank, Team, UnitType};
 
 use super::*;
 use crate::test_app;
 use crate::view::ViewPlugin;
 use crate::view::drawing::Drawing;
+use crate::view::dying::DyingDrawing;
+use crate::view::effects::topple_plays::TopplePlaysPlugin;
 use crate::view::fire_seen::{DrawnShot, ShotSeen};
 use crate::view::look_states::LookStatesPlugin;
 use crate::view::unit_looks::look_model::LookNodes;
@@ -112,16 +115,18 @@ fn effects() -> EffectsFile {
     Toml::parse(&text).unwrap()
 }
 
-/// A tank whose cannon fires from its muzzle and shows its flash for 100 ms, a burst, and whose
-/// death plays a blast as it starts and as it ends; and a shell that trails the smoke and ends in
-/// a blast.
+/// A tank whose cannon fires from its muzzle and shows its flash for 100 ms, a burst, whose death
+/// plays a blast as it starts and as it ends and sinks it 2 m/s at once, and which falls once
+/// felled at 0.0625 rad/s² for each m/s of its feller's speed to lie at 1 rad; and a shell that
+/// trails the smoke and ends in a blast.
 const UNITS: &str = r#"
     [units.tank]
     weapons = [["cannon"]]
     draws = [{ states = [
         { sets = [[]], models = [{ model = "tank.glb" }], fire_bones = [{ slot = 0, model = 0, barrels = [{ bone = "muzzle", flash = { node = "flash", ms = 100 } }] }] },
     ] }]
-    death = { start = ["blast"], end = ["blast"] }
+    death = { start = ["blast"], end = ["blast"], motion = { sink = { delay = ["0", "0"], rate = "2" } } }
+    topple = { velocity = "0", acceleration = "0.0625", bounce = 0, rest = "0", angle = "1" }
     [units.shell]
     draws = []
     end = "blast"
@@ -152,7 +157,12 @@ impl Stage {
         app.init_asset::<WorldAsset>();
         app.init_asset::<AnimationClip>();
         app.init_asset::<AnimationGraph>();
-        app.add_plugins((ViewPlugin, LookStatesPlugin, EffectsPlugin));
+        app.add_plugins((
+            ViewPlugin,
+            LookStatesPlugin,
+            EffectsPlugin,
+            TopplePlaysPlugin,
+        ));
         let mut data = ClientLoad::of_looks([Toml::parse::<ClientUnits>(UNITS).unwrap()]);
         data.effects = effects;
         let origins: TypeOriginBook = ["tank", "shell"]
@@ -308,6 +318,16 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
     let at_muzzle = Vec3::new(5.0, 1.0, 0.0);
     assert_eq!(stage.particles(), [Vec3::ZERO, at_muzzle]);
     assert_eq!(stage.app.world().resource::<DeathsUnderWay>().len(), 1);
+    // Its drawing starts to sink as its death starts, and its glide sets it a frame's 2 m/s
+    // down the next frame: 2 × 0.03125 = 0.0625 m.
+    stage.frame();
+    let sunk = stage
+        .app
+        .world()
+        .get::<Transform>(root)
+        .unwrap()
+        .translation;
+    assert_eq!(sunk, Vec3::new(0.0, -0.0625, 0.0));
     // Its unit gone with the state of a tick past its decay: its end plays, and its death is
     // done.
     stage
@@ -373,4 +393,41 @@ fn a_mode_of_no_effects_shows_a_shot_s_flash_and_drops_its_deaths() {
     assert_eq!(world.resource::<SeenShots>().fired().len(), 1);
     assert_eq!(world.resource::<SeenShots>().fired()[0].root, root);
     assert_eq!(world.resource::<SeenDeaths>().0, []);
+}
+
+#[test]
+fn a_felled_drawing_falls_away_from_its_feller_and_stands_again_as_it_lives_again() {
+    let mut stage = Stage::new(Some(effects()));
+    let [unit, root, _, _] = stage.tank();
+    // Felled toward yaw 0 by a unit of a meter's step at the match's 32 ticks a second, it
+    // falls at 0.0625 × 32 = 2 rad/s² from upright: the frame after, it leans
+    // 2 × 0.03125² / 2 = 2⁻¹⁰ rad about -z, its top toward x.
+    let toppled = Toppled {
+        away: Facing::of(Num::ZERO),
+        step: MoveStep::new(Num::ONE).unwrap(),
+        at: Tick::new(1),
+    };
+    stage.app.world_mut().entity_mut(unit).insert(toppled);
+    stage.frame();
+    assert!(stage.app.world().get::<DyingDrawing>(root).is_some());
+    stage.frame();
+    let turned = stage.app.world().get::<Transform>(root).unwrap().rotation;
+    let lean = 2.0_f32.powi(-10);
+    assert_eq!(turned, Quat::from_axis_angle(Vec3::NEG_Z, lean));
+    // A rollback that takes its fall back stands it again.
+    stage.app.world_mut().entity_mut(unit).remove::<Toppled>();
+    stage.frame();
+    stage.frame();
+    assert_eq!(stage.app.world().get::<DyingDrawing>(root), None);
+    assert_eq!(
+        stage.app.world().get::<Transform>(root).unwrap().rotation,
+        Quat::IDENTITY
+    );
+    // A death that sinks it ends as it lives again.
+    stage.app.world_mut().entity_mut(unit).insert(Dead);
+    stage.frame();
+    assert!(stage.app.world().get::<DyingDrawing>(root).is_some());
+    stage.app.world_mut().entity_mut(unit).remove::<Dead>();
+    stage.frame();
+    assert_eq!(stage.app.world().get::<DyingDrawing>(root), None);
 }

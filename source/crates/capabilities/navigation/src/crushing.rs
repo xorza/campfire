@@ -1,7 +1,7 @@
 use std::ops::ControlFlow;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
+use bevy_ecs::query::Without;
 use bevy_ecs::system::{Local, Query, Res, SystemState};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionTarget, Targets, UnslottedCast};
@@ -31,10 +31,10 @@ type Drive = (
             &'static Team,
             &'static UnitType,
             &'static Body,
-            (&'static Facing, &'static Destination),
+            (&'static Facing, &'static Destination, &'static MoveStep),
             (Option<&'static UnitTags>, Option<&'static Owner>),
         ),
-        (With<MoveStep>, Without<Dead>),
+        Without<Dead>,
     >,
     Query<
         'static,
@@ -67,11 +67,12 @@ pub(crate) struct Crush {
     package: PackageIndex,
 }
 
-/// A fall the tick found: the crusher, the unit of a type that topples it drives over, its
-/// entity, the way it falls, away from the crusher, and its topple.
+/// A fall the tick found: the crusher and its move step, the unit of a type that topples it
+/// drives over, its entity, the way it falls, away from the crusher, and its topple.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Fall {
     crusher: StableId,
+    step: MoveStep,
     felled: StableId,
     entity: Entity,
     away: Facing,
@@ -102,8 +103,15 @@ impl Crushing {
         let read = drive.get(world);
         let (crushers, others, targets, near, (specs, topples, actions)) =
             read.expect("a match of crushers holds their books");
-        for (&id, position, &team, &unit_type, body, (&facing, destination), (tags, owner)) in
-            &crushers
+        for (
+            &id,
+            position,
+            &team,
+            &unit_type,
+            body,
+            (&facing, destination, &step),
+            (tags, owner),
+        ) in &crushers
         {
             let Some(spec) = specs.get(unit_type) else {
                 continue;
@@ -143,6 +151,7 @@ impl Crushing {
                         let away = Facing::along([other.x - at.x, other.z - at.z]);
                         falls.push(Fall {
                             crusher: id,
+                            step,
                             felled: near.id,
                             entity: near.key,
                             away: away.expect("a unit ahead lies away from its crusher"),
@@ -171,6 +180,7 @@ impl Crushing {
                 let lies = Lifespan::until(now.after(fall.topple.lies(rate)));
                 let toppled = Toppled {
                     away: fall.away,
+                    step: fall.step,
                     at: now,
                 };
                 world.entity_mut(fall.entity).insert((toppled, lies));

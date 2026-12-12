@@ -23,13 +23,16 @@ Its plan is `.notes/PLAN.md`'s R7; its facts are [Zero Hour's crush and topple](
 
 ### Deaths drawn
 
-- **A dying look may sink, collapse or fall.** A look's `dying` says how its unit's model moves while its death keeps it: `sink`, at a rate from a delay; `collapse`, at a growing speed from a delay, shuddering; or `fall`, about the axis across the way its `Toppled` holds, or away from its killer, at a growing speed to lying flat, as Zero Hour's `SlowDeathBehavior` sinks, `StructureCollapseUpdate` collapses and `StructureToppleUpdate` and `ToppleUpdate` fall; the client derives each from the death's tick and the look's numbers alone (02-engine-core.md, A wreck is the client's). Refused: the sim's motion of a dead unit, which no rule reads.
+- **A dying look may sink, collapse or fall.** A look's death `dying` moves its unit's drawing while its death keeps it, a `sink` at a rate from a delay drawn in a range, or a `collapse` whose drop's speed grows from such a delay as it shudders, and a look's `topple` lays a felled unit's drawing about the level axis across its `Toppled` way, its speed and acceleration in proportion to its feller's, bouncing to rest, then sinks it, as Zero Hour's `SlowDeathBehavior` sinks, `StructureCollapseUpdate` collapses and `ToppleUpdate` fells; the client derives each from the moment it saw the death or the fall and the look's numbers alone, and the drawing's glide adds it to the spot it stands on (02-engine-core.md, A wreck is the client's). Refused: the sim's motion of a dead unit, which no rule reads; a drawing torn off its unit as an aircraft's fall is, which would leave the look's states its unit's condition gives.
+- **A fall's curve is closed between its bounces.** Between two bounces a fall's angle is a parabola of its time, and each bounce's start is found in closed form, so a frame rate never changes where a tree lies. Refused: the original's step each logic frame, which the client's frames do not match.
+- **The client's part of a capability is its own module.** The fall of a felled drawing reads navigation's `Toppled` in a client module that joins a mode of navigation, as combat's keeps do a mode of combat (02-engine-core.md, A client module list).
 
 ### Zero Hour
 
 - **The levels become tags.** Each type of a `CrushableLevel` below 4 holds the tags `crushable_<n>` for each level `n` above its own to 4, and each type of a `CrusherLevel` above 0 crushes `enemies:crushable_<level>`, its own level's tag, so a crusher of 2 crushes a soldier of 0 and a palm of 1 but not a vehicle of 2, as `canCrushOrSquish` tests the levels, and a `SquishCollide` holds every such tag, as any crusher squishes it; its action deals the game's `CRUSH` damage of `HUGE_DAMAGE_AMOUNT`, as both the squish and the crush do.
 - **`ToppleUpdate` topples a unit of no life.** A type of a `ToppleUpdate` and of no life topples for the `DestructionDelay` of its `SlowDeathBehavior` of `TOPPLED`, as the original's trees and palms; a type of life, as a street lamp, or of no such slow death, stands. Its look falls at its `InitialVelocityPercent` and `InitialAccelPercent` of the crusher's speed and bounces at its `BounceVelocityPercent`; its `SlowDeathBehavior` of `TOPPLED` keeps it.
-- **A slow death sinks.** A kept death's look sinks at its `SlowDeathBehavior`'s `SinkRate` from its `SinkDelay`, collapses by a `StructureCollapseUpdate`, or falls by a `StructureToppleUpdate`.
+- **A collapse keeps its building until it is under the ground.** A type of a `StructureCollapseUpdate` keeps its dead from its longest delay until its geometry's height has dropped at the game's gravity less its damping, as the original collapses it until its top is under the ground, then goes. Refused: a keep for ever, as the original leaves its post-collapse rubble, a model condition the import does not draw.
+- **A slow death sinks.** A kept death's look sinks at its normal slow death's `SinkRate` from its `SinkDelay` plus a draw of its `SinkDelayVariance`, or, of a `StructureCollapseUpdate`, collapses from its delays at the game's gravity less its `CollapseDamping`, shuddering by its `MaxShudder` each logic frame; a felled tree's look falls at its `ToppleUpdate`'s percents of its feller's speed made a second's, lies at `ANGULAR_LIMIT` and stills below `VELOCITY_BOUNCE_LIMIT`, as `ToppleUpdate::update` steps it.
 
 ## Losses
 
@@ -38,6 +41,11 @@ Its plan is `.notes/PLAN.md`'s R7; its facts are [Zero Hour's crush and topple](
 - **A hijacker's crush.** A soldier that hijacks or places a charge on a crusher is crushed as any other.
 - **An unmanned crusher** crushes as a manned one.
 - **A tree's stump** is not created as it falls.
+- **A tower's topple.** A `StructureToppleUpdate`'s tower, which falls away from its killer, sinks as its slow death, if that sinks: the client knows no killer.
+- **A fall's speed.** A tree falls at its feller's full move step, where the original takes the speed it drives at.
+- **A death seen late.** A unit that enters the client's sight dead starts its sink or its collapse there, as if it died then.
+- **A collapse's rubble.** A collapsed building goes once it is under the ground, where the original leaves its rubble standing.
+- **A collapse's bursts.** The effects and the creation lists a collapse bursts as it drops play not.
 - **A topple point.** A crusher fells a tree once its center lies within its body, where the original's fall starts at the first overlap of the two.
 - **A prop of life stands.** A street lamp, a sign or a fence, which has life and a `ToppleUpdate`, is not felled.
 - **A structure's crush.** A falling tower crushes nothing under it.

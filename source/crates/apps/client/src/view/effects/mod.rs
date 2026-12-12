@@ -53,6 +53,7 @@ pub(crate) mod particle_quads;
 pub(crate) mod particle_run;
 pub(crate) mod seen_deaths;
 pub(crate) mod step_clock;
+pub(crate) mod topple_plays;
 pub(crate) mod track_run;
 pub(crate) mod tread_run;
 pub(crate) mod wreck_run;

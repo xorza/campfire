@@ -273,6 +273,18 @@ const fn percent(percent: f32) -> f32 {
 }
 
 impl FightData {
+    /// Its body of life: an active, a structure or an undead one of more than 0 health; none
+    /// of another kind, which keeps its object alive by rules of its own (09-zero-hour.md, Life
+    /// is the original's).
+    pub(crate) fn living_body(&self) -> Option<&IniBody> {
+        let body = self.body.as_ref()?;
+        let kind = matches!(
+            body.kind,
+            BodyKind::Active | BodyKind::Structure | BodyKind::Undead
+        );
+        (kind && body.max > 0.0).then_some(body)
+    }
+
     /// The block a line of an object's own block of `word` and `tokens` opens, of those combat
     /// reads that are no behavior module's, once it began it; none for another line. `Body` opens
     /// with its module's name, `WeaponSet` and `ArmorSet` alone on their line.

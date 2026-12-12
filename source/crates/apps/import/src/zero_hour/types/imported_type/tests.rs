@@ -1008,6 +1008,28 @@ Object Post
     DestructionDelay = 20000
   End
 End
+Object House
+  Body = StructureBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  GeometryHeight = 225.0
+  Behavior = SlowDeathBehavior ModuleTag_03
+    DestructionDelay = 3000
+  End
+  Behavior = StructureCollapseUpdate ModuleTag_04
+    MinCollapseDelay = 500
+    MaxCollapseDelay = 1000
+    CollapseDamping = 0.5
+  End
+End
+Object Shack
+  Body = StructureBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  Behavior = SlowDeathBehavior ModuleTag_03
+    DestructionDelay = 3000
+  End
+End
 "]));
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
@@ -1044,4 +1066,17 @@ End
     assert_eq!(topple("Lamp"), None);
     assert_eq!(topple("Post"), None);
     assert_eq!(topple("Ranger"), None);
+    // A collapse keeps its house from its longest delay, 1,000 ms, until its 225 high are under
+    // the ground at the game's gravity of 900 a second squared less its damping of 0.5, 450:
+    // √(2 × 225 / 450) = 1 s more, 2,000 ms, past its slow death's 3,000; a shack of none keeps
+    // its slow death's.
+    let kept = |name: &str| {
+        let combat = of(name).unwrap().into_unit().combat.unwrap();
+        combat.on_death.unwrap()
+    };
+    let ms = |ms| OnDeath::Keep {
+        ms: NonZeroU32::new(ms).unwrap(),
+    };
+    assert_eq!(kept("House"), ms(2000));
+    assert_eq!(kept("Shack"), ms(3000));
 }

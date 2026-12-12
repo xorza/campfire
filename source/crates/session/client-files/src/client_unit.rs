@@ -7,11 +7,13 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::chassis::Chassis;
 use crate::client_model::{ClientModel, ModelTop};
 use crate::death_fall::DeathFall;
+use crate::death_motion::DeathMotion;
 use crate::panel_icon::PanelIcon;
 use crate::panel_place::{PanelPlaces, PanelUpgrade};
 use crate::set_match::SetMatch;
 use crate::state_animation::{AnimationMode, StateAnimation};
 use crate::state_set::StateSet;
+use crate::topple_look::ToppleLook;
 use crate::tread_look::TreadLook;
 use crate::wreck::{Wreck, WreckList};
 
@@ -47,6 +49,10 @@ pub struct ClientUnit {
     /// phases).
     #[serde(default, skip_serializing_if = "DeathLook::is_empty")]
     pub death: DeathLook,
+    /// How its unit's drawing falls once felled, of a type that topples (crush-and-topple.md, A
+    /// dying look may sink, collapse or fall).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topple: Option<ToppleLook>,
     /// The effect a projectile of its type plays where it ends, and the particle system it
     /// carries as it flies, each by its name in the effects file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -129,8 +135,10 @@ impl UnitVoices {
 /// What a unit of a type plays as it dies, each effect by its name in the effects file: as it dies,
 /// at the middle of the time its type keeps it dead, and as it goes, as Zero Hour's slow death
 /// plays an FX list in its `INITIAL`, `MIDPOINT` and `FINAL` phases (02-engine-core.md, A death
-/// plays its phases); the wrecks each phase throws; and an aircraft's fall (02-engine-core.md, A
-/// death names its wrecks by phase; 02-engine-core.md, An aircraft's death falls as a wreck).
+/// plays its phases); the wrecks each phase throws; an aircraft's fall (02-engine-core.md, A
+/// death names its wrecks by phase; 02-engine-core.md, An aircraft's death falls as a wreck); and
+/// how its drawing moves while its death keeps it (crush-and-topple.md, A dying look may sink,
+/// collapse or fall).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeathLook {
@@ -144,6 +152,8 @@ pub struct DeathLook {
     pub wrecks: DeathWrecks,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fall: Option<DeathFall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<DeathMotion>,
 }
 
 /// The wrecks each phase of a death throws, of each a list drawn at random.
@@ -166,6 +176,7 @@ impl DeathLook {
         end: Vec::new(),
         wrecks: DeathWrecks::NONE,
         fall: None,
+        motion: None,
     };
 
     /// Whether it plays nothing.
@@ -175,6 +186,7 @@ impl DeathLook {
             && self.end.is_empty()
             && self.wrecks.is_empty()
             && self.fall.is_none()
+            && self.motion.is_none()
     }
 }
 
@@ -328,6 +340,7 @@ impl ClientUnit {
             turret_pitch: None,
             weapons: Vec::new(),
             death: DeathLook::NONE,
+            topple: None,
             end: None,
             trail: None,
             tread: TreadLook {
@@ -361,6 +374,7 @@ impl ClientUnit {
             turret_pitch: _,
             weapons: _,
             death,
+            topple: _,
             end: _,
             trail: _,
             tread: _,
@@ -388,6 +402,7 @@ impl ClientUnit {
             end: _,
             wrecks: DeathWrecks { start, middle, end },
             fall: _,
+            motion: _,
         } = death;
         for WreckList(wrecks) in start.iter().chain(middle).chain(end) {
             for wreck in wrecks {

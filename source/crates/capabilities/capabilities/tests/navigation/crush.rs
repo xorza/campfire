@@ -16,7 +16,7 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, MatchRate, Position, SimTick, SimWorld, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
-use campfire_units::{BodyForm, BodyShape, Facing, Layer, Lifespan, UnitTypeCore, Units};
+use campfire_units::{BodyForm, BodyShape, Facing, Layer, Lifespan, MoveStep, UnitTypeCore, Units};
 use campfire_values::{FilterData, PackageIndex, PackagePath, Team, TypeScope};
 
 /// The crush's hook: the unit it drives over takes 1 of damage, so a test counts the crushes.
@@ -155,8 +155,9 @@ fn a_crusher_fells_a_unit_that_topples_away_from_it_once_and_it_lies_its_time() 
     let at = game.now();
     game.steps(3);
     let away = Facing::of(Num::ZERO);
-    assert_eq!(*game.part::<Toppled>(felled), Toppled { away, at });
-    assert_eq!(*game.part::<Toppled>(between), Toppled { away, at });
+    let step = MoveStep::new(Num::ONE).unwrap();
+    assert_eq!(*game.part::<Toppled>(felled), Toppled { away, step, at });
+    assert_eq!(*game.part::<Toppled>(between), Toppled { away, step, at });
     assert_eq!(game.try_part::<Toppled>(friend), None);
     assert_eq!(game.part::<Position>(crusher).get(), Vec3::from((6, 0, 0)));
     // It lies 1,000 ms, a second's ticks at the match's rate, past the most a frame runs: its

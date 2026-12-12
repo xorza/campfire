@@ -9,7 +9,8 @@ use campfire_host::ReceivedTick;
 use campfire_sim::{MatchRate, Unpredicted};
 use campfire_units::Dead;
 
-use crate::view::drawing::{TearOff, Undrawn};
+use crate::view::drawing::{Drawing, TearOff, Undrawn};
+use crate::view::dying::DyingDrawing;
 use crate::view::effects::drawing_follows::DrawingFollows;
 use crate::view::effects::effect_book::EffectBook;
 use crate::view::effects::effect_plays::EffectPlays;
@@ -58,23 +59,28 @@ type DeathRuns<'w> = (
 type DeathScratch<'s> = (Local<'s, Vec<Entity>>, Local<'s, Vec<TearOff>>);
 
 impl EffectsPlugin {
-    /// Gives a unit that lives again its drawing back, in a match of no effects too.
+    /// Gives a unit that lives again its drawing back, standing, in a match of no effects too.
     pub(super) fn redraw_revived(
         mut revived: RemovedComponents<'_, '_, Dead>,
-        units: Query<'_, '_, Has<Dead>, Allow<Unpredicted>>,
+        units: Query<'_, '_, (Has<Dead>, Option<&Drawing>), Allow<Unpredicted>>,
         mut commands: Commands<'_, '_>,
     ) {
         for unit in revived.read() {
-            if units.get(unit) == Ok(false) {
-                commands.entity(unit).remove::<Undrawn>();
+            let Ok((false, drawing)) = units.get(unit) else {
+                continue;
+            };
+            commands.entity(unit).remove::<Undrawn>();
+            if let Some(drawing) = drawing {
+                commands.entity(drawing.root()).try_remove::<DyingDrawing>();
             }
         }
     }
 
     /// Tears each aircraft's drawing off its unit as its death starts and falls it, playing its
     /// fall's start, or plays a jet's ground death on the ground (02-engine-core.md, An aircraft's
-    /// death falls as a wreck). Plays each unit type's death in its phases (02-engine-core.md, A
-    /// death plays its phases): its start where its unit's drawing stood as the unit died, the
+    /// death falls as a wreck). Starts the dying motion of each drawing whose type's look gives
+    /// one, from now (crush-and-topple.md, A dying look may sink, collapse or fall). Plays each
+    /// unit type's death in its phases (02-engine-core.md, A death plays its phases): its start where its unit's drawing stood as the unit died, the
     /// unit despawned since or not; its middle at the middle of the time its type keeps it dead,
     /// and its end as it decays, each where its drawing stands then, or stood last; a unit that
     /// leaves the client's sight first plays no more of it (04-capabilities/combat.md, A death's
@@ -99,11 +105,14 @@ impl EffectsPlugin {
             timestep: fixed.timestep(),
             fraction: fixed.overstep_fraction(),
         };
-        let mut spawn = |scene: &_, place| spawns.spawn(scene, place);
         for death in deaths.played(&back, |unit| units.contains(unit)) {
             let Some(plays) = plays.of_type(death.unit_type) else {
                 continue;
             };
+            if let Some(dying) = plays.dying {
+                let dying = dying.start(death.root, now);
+                spawns.commands.entity(death.root).try_insert(dying);
+            }
             if let (Some(fall), Ok(glide)) = (&plays.fall, glides.get(death.root)) {
                 let from = FallFrom {
                     root: death.root,
@@ -123,7 +132,9 @@ impl EffectsPlugin {
                     FallStart::OnGround(moment) => moment,
                 };
                 run.play_one(&book, &moment.lists, death.place, &ground);
-                wrecks.throw_one(&moment.wrecks, death.place, &ground, &mut spawn);
+                wrecks.throw_one(&moment.wrecks, death.place, &ground, |scene, place| {
+                    spawns.spawn(scene, place)
+                });
             }
             let Some(plays) = &plays.death else {
                 continue;
@@ -132,7 +143,9 @@ impl EffectsPlugin {
                 run.play(&book, list, death.place, &ground);
                 follows.follow_last(&run, death.root, death.place);
             }
-            wrecks.throw_one(&plays.wrecks[0], death.place, &ground, &mut spawn);
+            wrecks.throw_one(&plays.wrecks[0], death.place, &ground, |scene, place| {
+                spawns.spawn(scene, place)
+            });
             let [_, middle_wrecks, end_wrecks] = &plays.wrecks;
             let later = !(plays.middle.is_empty() && middle_wrecks.is_empty());
             if !later && plays.end.is_empty() && end_wrecks.is_empty() {
@@ -167,7 +180,9 @@ impl EffectsPlugin {
             for &list in lists {
                 run.play(&book, list, way.death.place, &ground);
             }
-            wrecks.throw_one(throws, way.death.place, &ground, &mut spawn);
+            wrecks.throw_one(throws, way.death.place, &ground, |scene, place| {
+                spawns.spawn(scene, place)
+            });
             stays
         });
         for tear in torn.drain(..) {

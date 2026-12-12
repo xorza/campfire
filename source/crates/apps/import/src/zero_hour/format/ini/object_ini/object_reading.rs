@@ -9,6 +9,7 @@ use crate::zero_hour::format::ini::object_ini::draw_module::{
 use crate::zero_hour::format::ini::object_ini::fight_data::{FightBlock, IniMissile, IniShell};
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
+use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
@@ -24,6 +25,7 @@ use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
+use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
@@ -141,6 +143,10 @@ pub(super) enum ReadBlock {
     Stealth,
     /// A `StealthDetectorUpdate`, whose object detects.
     Detector,
+    /// A `ToppleUpdate`, whose object a crusher fells.
+    Topple,
+    /// A `StructureCollapseUpdate`, whose object collapses as it dies.
+    Collapse,
     /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
     ShroudChange,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
@@ -205,8 +211,12 @@ impl OpenObject {
                 return None;
             }
             ModuleClass::Topple => {
-                self.object.topples = true;
-                return None;
+                self.object.topple = Some(IniTopple::default());
+                ReadBlock::Topple
+            }
+            ModuleClass::Collapse => {
+                self.object.collapse = Some(IniCollapse::default());
+                ReadBlock::Collapse
             }
             ModuleClass::Upgrade(class) => {
                 self.object
@@ -384,6 +394,8 @@ impl Reading {
             | ReadBlock::RepairDock
             | ReadBlock::Stealth
             | ReadBlock::Detector
+            | ReadBlock::Topple
+            | ReadBlock::Collapse
             | ReadBlock::ShroudChange
             | ReadBlock::GrantUpgrade
             | ReadBlock::LockWeapon
@@ -683,6 +695,22 @@ impl Reading {
                 let stealth = open.object.stealth.as_mut();
                 let stealth = stealth.expect("a stealth's block opened its module");
                 if !stealth.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Topple => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let topple = open.object.topple.as_mut();
+                let topple = topple.expect("a topple's block opened its module");
+                if !topple.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Collapse => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let collapse = open.object.collapse.as_mut();
+                let collapse = collapse.expect("a collapse's block opened its module");
+                if !collapse.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

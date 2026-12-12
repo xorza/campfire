@@ -6,6 +6,7 @@ use crate::zero_hour::format::ini::object_ini::fight_data::FightData;
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
+use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniContain};
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
@@ -23,6 +24,7 @@ use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
+use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
@@ -114,8 +116,16 @@ pub(crate) struct IniObject {
     /// Whether it has a `BaseRegenerateUpdate`.
     pub(super) regenerates: bool,
     pub(super) crush: IniCrush,
-    /// Whether it has a `ToppleUpdate`.
-    pub(super) topples: bool,
+    pub(super) topple: Option<IniTopple>,
+    pub(super) collapse: Option<IniCollapse>,
+}
+
+/// How an object falls once felled, as a crusher topples it: its `ToppleUpdate` and the slow
+/// death of `TOPPLED` that keeps it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct IniFelled<'a> {
+    pub(crate) topple: &'a IniTopple,
+    pub(crate) death: &'a IniDeath,
 }
 
 /// An object's `RadarPriority` (`RadarPriorityNames`): none set, `INVALID`; one the radar draws
@@ -228,14 +238,25 @@ impl IniObject {
         applies.rev().max_by_key(|death| death.weight)
     }
 
-    /// The slow death its fall's death by toppling most likely takes, as `slow_death` chooses
-    /// one of a normal death; none of no `ToppleUpdate`, or of no slow death of `TOPPLED`.
-    pub(crate) fn topple_death(&self) -> Option<&IniDeath> {
+    /// How it falls once felled, of an object of a `ToppleUpdate` and of no life, with the slow
+    /// death its death by toppling most likely takes, as `slow_death` chooses one of a normal
+    /// death; none of no slow death of `TOPPLED` (crush-and-topple.md, `ToppleUpdate` topples a
+    /// unit of no life).
+    pub(crate) fn felled(&self) -> Option<IniFelled<'_>> {
+        let topple = self.topple.as_ref()?;
+        if self.fight.living_body().is_some() {
+            return None;
+        }
         let applies = self.deaths.iter().filter(|death| {
             death.effect.is_none() && death.fall.is_none() && death.applies_toppled()
         });
-        let death = applies.rev().max_by_key(|death| death.weight);
-        death.filter(|_| self.topples)
+        let death = applies.rev().max_by_key(|death| death.weight)?;
+        Some(IniFelled { topple, death })
+    }
+
+    /// Its `StructureCollapseUpdate`, none of none.
+    pub(crate) const fn collapse(&self) -> Option<&IniCollapse> {
+        self.collapse.as_ref()
     }
 
     /// The fall a normal death of it takes, its first aircraft's slow death that applies; none
