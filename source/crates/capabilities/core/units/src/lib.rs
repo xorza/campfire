@@ -66,7 +66,7 @@ pub use crate::contracts::walk_pace::{PacedWalk, WalkPace};
 pub use crate::error::{
     GroundError, GroundLoadError, MapPointError, NegativeStep, TypesError, UnitTypeError,
 };
-pub use crate::index::deaths::{DeathView, DeathViews, Deaths, Fallen};
+pub use crate::index::deaths::{DeathRecord, DeathView, DeathViews, Deaths, Fallen};
 pub use crate::index::died::Died;
 pub use crate::index::due::Due;
 pub use crate::index::living_spawns::LivingSpawns;

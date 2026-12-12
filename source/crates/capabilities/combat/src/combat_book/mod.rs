@@ -28,6 +28,8 @@ pub struct CombatBook {
     pub(crate) assist_window: Option<Ticks>,
     pub(crate) attackers_kept: Option<Ticks>,
     pub(crate) struck: Option<ModifierId>,
+    /// How many death kinds the mode names, which a restored damage's kind is below.
+    pub(crate) death_kinds: usize,
 }
 
 impl CombatBook {
@@ -47,6 +49,7 @@ impl CombatBook {
             assist_window: rules.assist_window_ms.map(|ms| rate.window(ms)),
             attackers_kept: rules.attackers_ms.map(|ms| rate.window(ms)),
             struck: None,
+            death_kinds: rules.death_kinds.len(),
         })
     }
 }

@@ -41,7 +41,7 @@ regen = "life_regen"
 regen_share = "life_regen_share"
 
 # The game's damage types, as its INI names them, in lower case, in the order of its
-# `DamageType`, and the pool a damage takes.
+# `DamageType`, its death types, and the pool a damage takes.
 [combat]
 damage_kinds = [
     "explosion",
@@ -82,6 +82,31 @@ damage_kinds = [
     "microwave",
     "kill_garrisoned",
     "status",
+]
+# The game's death types, as its INI names them, in lower case, in the order of its
+# `DeathType`: a damage that names none kills by `normal`.
+death_kinds = [
+    "normal",
+    "none",
+    "crushed",
+    "burned",
+    "exploded",
+    "poisoned",
+    "toppled",
+    "flooded",
+    "suicided",
+    "lasered",
+    "detonated",
+    "splatted",
+    "poisoned_beta",
+    "extra_2",
+    "extra_3",
+    "extra_4",
+    "extra_5",
+    "extra_6",
+    "extra_7",
+    "extra_8",
+    "poisoned_gamma",
 ]
 life = "life"
 

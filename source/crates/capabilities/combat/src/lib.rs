@@ -22,7 +22,7 @@ use campfire_stats::{LifePool, ModifierAppliers, StatsSystems, TypePools};
 use campfire_units::{
     BodyUnit, DamageHits, Dead, Deaths, Due, Life, SpawnPoint, UnitEntity, UnitGrid, UnitsSystems,
 };
-use campfire_values::{ActionId, DamageKind, UnitType};
+use campfire_values::{ActionId, DamageKind, DeathKind, UnitType};
 
 use crate::attacks::choosing::Choosing;
 use crate::attacks::hits::Hits;
@@ -72,6 +72,7 @@ mod decay;
 mod defense_data;
 mod defense_scan;
 mod defense_shots;
+mod detonate_effect_data;
 mod dying;
 mod error;
 mod fired_units;
@@ -146,9 +147,11 @@ pub use crate::death_actions::DeathActions;
 pub use crate::decay::Decay;
 pub use crate::defense_data::DefenseData;
 pub use crate::defense_shots::{DefenseShot, DefenseShots};
+pub use crate::detonate_effect_data::DetonateEffectData;
 pub use crate::dying::Dying;
 pub use crate::error::{
-    CombatDataError, CombatRefusal, DeathError, DefenseError, PulseError, ResponseError,
+    CombatDataError, CombatRefusal, DeathError, DefenseError, DetonateError, PulseError,
+    ResponseError,
 };
 pub use crate::heal::{Heal, HealCause};
 pub use crate::heal_effect_data::HealEffectData;
@@ -350,6 +353,7 @@ impl Module for Combat {
         d.mode_events::<UnansweredDeaths>(EventPhase::Losses);
         d.calls::<Weighers>();
         d.names::<DamageKind>(Self::damage_kinds);
+        d.names::<DeathKind>(Self::death_kinds);
         d.book::<DamageKindBook>(DamageKindBook::build);
         d.fact::<LifePool>(Self::life_pool);
         d.book::<CombatBook>(CombatBook::build);
@@ -366,6 +370,8 @@ impl Module for Combat {
         d.rule(Self::deaths_rule);
         d.listed::<DamageEffectData>();
         d.listed::<AttackEffectData>();
+        d.listed::<DetonateEffectData>();
+        d.rule(DetonateEffectData::rule);
         d.listed::<HealEffectData>();
         d.require::<Respawn, Dead>();
         d.require::<Decay, Dead>();
@@ -476,8 +482,10 @@ impl Module for Combat {
         cx.add(CombatSystems::Choose, Choosing::choose_weapons);
         cx.add(CombatSystems::Attack, Starts::start_attacks);
         cx.add(CombatSystems::Respawn, Dying::respawn);
-        // A slow weapon's hits land, a splash's as it reads the grid, before the deliveries'.
-        if slow {
+        // A slow weapon's hits land, a splash's as it reads the grid, before the deliveries', as
+        // a detonation's, whose weapon splashes at once (demolitions-and-mines.md, A detonation
+        // is an effect).
+        if slow || direct_splash {
             cx.server(
                 CombatSystems::Hits,
                 UnitGrid::before_reading((Hits::land_held, Hits::take_hits).chain()),

@@ -36,7 +36,7 @@ use campfire_store::internals::TestDir;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Dead, Deaths, StatusTags, Units};
 use campfire_units::{GroundPoint, Life, MoveStep, Owner, UnitTypeBook};
-use campfire_values::{NameId, PackageIndex, PerkId, Rank, Team, TrackId, UnitType};
+use campfire_values::{DeathKind, NameId, PackageIndex, PerkId, Rank, Team, TrackId, UnitType};
 
 /// The walker's learning and progress as a tick left them: the ranks of its basic abilities and
 /// its ultimate, its points, its experience and its level.
@@ -427,7 +427,9 @@ fn a_kill_gives_its_killer_the_victims_experience_and_an_allys_kill_gives_none()
             Some(walker),
             victim,
             100_000,
-            DamageCause::Effect,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
         );
         fixed.step();
         Progress::of(fixed, walker).xp
@@ -474,7 +476,9 @@ fn a_share_s_filters_leave_a_death_out_and_two_shares_each_give() {
             Some(walker),
             enemy,
             100_000,
-            DamageCause::Effect,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
         );
         fixed.step();
         Progress::of(&fixed, walker).xp
@@ -589,7 +593,9 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
         Some(walker),
         enemy,
         100_000,
-        DamageCause::Effect,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
     );
     fixed.step();
     assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 2, drilled));

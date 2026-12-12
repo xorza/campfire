@@ -64,6 +64,11 @@ impl ScriptCall {
         self.sequence().chance(probability)
     }
 
+    /// A fraction at least 0 and less than 1, as an attack's roll is drawn.
+    pub fn fraction(&mut self) -> Num {
+        self.sequence().fraction()
+    }
+
     /// An index into `len` entries, each as likely.
     pub fn pick(&mut self, len: NonZeroUsize) -> usize {
         self.sequence().pick(len)

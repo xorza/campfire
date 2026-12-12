@@ -1,4 +1,4 @@
-data_version 137
+data_version 138
 actions.player_cooldowns e392c93f37f118db
 actions.progress faf2b4e83eecdf70
 actions.slot_times 64ae3f2de79539cf
@@ -12,10 +12,10 @@ combat.barrel_turns 130bbc25e5957965
 combat.clip_shots 121b28f318bff088
 combat.decay c7e7ff63db8ef8ec
 combat.defense_shots c0a280882e9c1229
-combat.held_hits 5c5809160703ac9d
+combat.held_hits 7ec852824d263281
 combat.in_second_life 38f27f78ec03c9db
 combat.kept 38f27f78ec03c9db
-combat.next_damage fc06260262f7fc0f
+combat.next_damage 055c3b2206955a85
 combat.pulse_times da1ed8f5b71fca37
 combat.recent_attackers 2d636b06899c6163
 combat.respawn b5032795d09dab8f

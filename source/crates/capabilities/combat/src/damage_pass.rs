@@ -17,8 +17,10 @@ use campfire_stats::{
     CarriedMut, ModifierBook, ModifierClocks, ModifierEvents, ModifierHooks, Stats, StatsWorld,
     UnitStats,
 };
-use campfire_units::{BreakTicks, DamageHit, DamageHits, Deaths, Fallen, Life, StatId, TagEffect};
-use campfire_values::{Block, DamageKind, NameId, UnitTags, UnitType};
+use campfire_units::{
+    BreakTicks, DamageHit, DamageHits, DeathRecord, Deaths, Fallen, Life, StatId, TagEffect,
+};
+use campfire_values::{ActionId, Block, DamageKind, DeathKind, NameId, UnitTags, UnitType};
 
 use crate::armor_book::ArmorBook;
 use crate::combat_book::CombatBook;
@@ -34,6 +36,7 @@ use crate::recent_attack::RecentAttack;
 use crate::recent_attackers::RecentAttackers;
 use crate::response_limits::{HeardDamage, ResponseLimits};
 use crate::second_life::SecondLife;
+use crate::weapon::Weapon;
 use crate::weighers::{Weigh, Weighers};
 
 /// The tick's damage pass: the queue of damage and heals, dealt in order, with the combat events
@@ -473,9 +476,15 @@ impl DamagePass {
                 .map(|attack| attack.source);
             scratch.assisters.clear();
             scratch.assisters.extend(assisters);
-            let fallen = Fallen::of(world.entity(entity));
+            let record = DeathRecord {
+                fallen: Fallen::of(world.entity(entity)),
+                killer: source,
+                kind: world
+                    .get_resource::<ById<ActionId, Weapon>>()
+                    .map_or(DeathKind::FIRST, |weapons| damage.death(weapons)),
+            };
             let mut deaths = world.resource_mut::<Deaths>();
-            deaths.push(fallen, source, scratch.assisters.iter().copied())
+            deaths.push(record, scratch.assisters.iter().copied())
         });
         if let Some((id, entity)) =
             source.and_then(|id| Self::living(world, id).map(|entity| (id, entity)))

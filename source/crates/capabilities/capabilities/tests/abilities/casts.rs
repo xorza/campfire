@@ -267,6 +267,7 @@ fn a_listed_move_knocks_back_and_dashes_as_the_calls_do_and_the_dash_delivers_th
     let damage = Arc::new(DamageEffectData {
         amount: int(1),
         kind: DeclaredName::new("true").unwrap(),
+        death: None,
     });
     let lunge = ActionData {
         keys: ActionKeys {

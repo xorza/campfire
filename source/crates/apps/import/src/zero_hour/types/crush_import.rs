@@ -8,6 +8,7 @@ use campfire_values::{FilterData, FilterTag, Number, RelationSet};
 
 use crate::zero_hour::error::TypeError;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::types::damage_effect::DamageEffect;
@@ -76,7 +77,11 @@ impl CrushImport {
     fn action() -> TomlTable {
         let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
         let mut table = keys.table(&CrushActionData {});
-        let effect = DamageEffect::new(Number::from(Self::HUGE_DAMAGE), DamageType::Crush);
+        let effect = DamageEffect::new(
+            Number::from(Self::HUGE_DAMAGE),
+            DamageType::Crush,
+            DeathType::Crushed,
+        );
         table.insert("on_resolve".to_owned(), effect.list());
         table
     }

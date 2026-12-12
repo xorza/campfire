@@ -1,6 +1,6 @@
 //! Each flaw a package can have fails the load of the MOBA packages with its own problem.
 use campfire_actions::{ActionField, ActionProblem, PipelineField};
-use campfire_combat::{CombatDataError, DeathError};
+use campfire_combat::{CombatDataError, DeathError, DetonateError};
 use campfire_common::DeclaredName;
 use campfire_mode::{ModeDataError, ModeError};
 use campfire_names::Filter;
@@ -9,7 +9,7 @@ use campfire_package::{LoadProblem, Place, ScriptProblem};
 use campfire_projectiles::{DecoysError, ProjectileError};
 use campfire_test_packages::Edit;
 use campfire_units::{StatId, TypesError};
-use campfire_values::{ActionId, DamageKind, ModifierId, Named, Param, UnitType};
+use campfire_values::{ActionId, DamageKind, DeathKind, ModifierId, Named, Param, UnitType};
 use campfire_vision::VisionDataError;
 
 use crate::flaws::{Flaw, fails_each};
@@ -25,6 +25,18 @@ use crate::mode_package::{
 
 /// A death action that aims at nothing.
 const DROP: &str = "\n[actions.drop]\nkind = \"death\"\ntargeting = \"none\"\n";
+
+/// `DROP` run by a death of the kind `burned`, which the mode does not name.
+const DROP_BURNED: &str =
+    "\n[actions.drop]\nkind = \"death\"\ntargeting = \"none\"\ndeaths = [\"burned\"]\n";
+
+/// `DROP` detonating `fizzle`, which names no action, about its unit.
+const DROP_FIZZLE: &str = "\n[actions.drop]\nkind = \"death\"\ntargeting = \"none\"\n\
+                           on_resolve = [{ detonate = { weapon = \"fizzle\" }, to = \"source\" }]\n";
+
+/// `DROP` detonating the tower's attack about its unit.
+const DROP_TOWER: &str = "\n[actions.drop]\nkind = \"death\"\ntargeting = \"none\"\n\
+                          on_resolve = [{ detonate = { weapon = \"tower_attack\" }, to = \"source\" }]\n";
 
 /// Flaws of a weapon, a place on the map, an AI, the visibility, the names the release plans,
 /// a cooldown cut, a hold, a stat change and the loops of stats.
@@ -151,6 +163,56 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         MODE,
         |problem| rule_at(problem, &entry("actions", "drop"), &DeathError::Aims),
     ),
+    // A weapon's and a death action's death kinds are the mode's, and a detonation's weapon an
+    // attack of its package of a splash and no projectile (demolitions-and-mines.md, A death
+    // has a kind; demolitions-and-mines.md, A death action may test the kind;
+    // demolitions-and-mines.md, A detonation is an effect).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set("actions.tower_attack.death_kind", r#""burned""#),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: DeathKind::NAMES, at: Place::Entry { table: "actions", name: action }, name: kind } if action == "tower_attack" && kind == "burned"),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Append(DROP_BURNED),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: DeathKind::NAMES, at: Place::Entry { table: "actions", name: action }, name: kind } if action == "drop" && kind == "burned"),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Append(DROP_FIZZLE),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: ActionId::NAMES, at: Place::Entry { table: "actions", name: action }, name: weapon } if action == "drop" && weapon == "fizzle"),
+    ),
+    Flaw::of(MODE_DATA, Edit::Append(DROP_TOWER), MODE, |problem| {
+        let name = DeclaredName::new("tower_attack").unwrap();
+        rule_at(
+            problem,
+            &entry("actions", "drop"),
+            &DetonateError::NoSplash(name),
+        )
+    }),
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Append(DROP_TOWER),
+        also: &[(
+            MODE_DATA,
+            Edit::Set(
+                "actions.tower_attack.splash",
+                r#"{ radius = "1.0", affects = "enemies" }"#,
+            ),
+        )],
+        package: MODE,
+        refused: |problem| {
+            let name = DeclaredName::new("tower_attack").unwrap();
+            rule_at(
+                problem,
+                &entry("actions", "drop"),
+                &DetonateError::Projectile(name),
+            )
+        },
+    },
     Flaw::of(SPELLS, Edit::Append(DROP), "player-spells", |problem| {
         let name = DeclaredName::new("drop").unwrap();
         rule_at(problem, &entry("actions", "drop"), &DeathError::Named(name))

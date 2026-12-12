@@ -18,6 +18,8 @@ use campfire_runner::BotInputDrop;
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
 
+use crate::cause_counts::CauseCounts;
+
 /// The map the check plays.
 pub(crate) const MAP: &str = "tournament_desert";
 
@@ -127,7 +129,7 @@ pub(crate) struct RoadCounts {
     pub(crate) ys: usize,
     pub(crate) hs: usize,
     pub(crate) joins: usize,
-    pub(crate) dropped: [usize; RoadDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ RoadDropCause::ALL.len() }>,
 }
 
 /// How many unit types' looks have a draw of more than one state, and client objects' looks night
@@ -154,8 +156,8 @@ pub(crate) struct LookCounts {
     pub(crate) night: usize,
     pub(crate) snowy: usize,
     pub(crate) animations: usize,
-    pub(crate) dropped_animations: [usize; AnimationDropCause::ALL.len()],
-    pub(crate) dropped_states: [usize; StateDropCause::ALL.len()],
+    pub(crate) dropped_animations: CauseCounts<{ AnimationDropCause::ALL.len() }>,
+    pub(crate) dropped_states: CauseCounts<{ StateDropCause::ALL.len() }>,
 }
 
 /// The animations the Ranger's look plays, by their files' names: as it stands, holding no
@@ -928,7 +930,7 @@ pub(crate) struct SkirmishTicks {
 #[serde(deny_unknown_fields)]
 pub(crate) struct FoughtCounts {
     pub(crate) weapons: usize,
-    pub(crate) dropped: [usize; WeaponDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ WeaponDropCause::ALL.len() }>,
     pub(crate) armors: usize,
     pub(crate) kinds: usize,
     pub(crate) unliving: usize,
@@ -944,7 +946,7 @@ pub(crate) struct FoughtCounts {
     pub(crate) assisting: usize,
     pub(crate) unassisting: usize,
     pub(crate) decoying: usize,
-    pub(crate) undecoyed: [usize; DecoyDropCause::ALL.len()],
+    pub(crate) undecoyed: CauseCounts<{ DecoyDropCause::ALL.len() }>,
 }
 
 /// How many unit types the import makes movers of each appearance, treads, two legs, four wheels
@@ -981,7 +983,7 @@ pub(crate) struct SuppliedCounts {
     pub(crate) drop_offs: usize,
     pub(crate) gathers: usize,
     pub(crate) hacks: usize,
-    pub(crate) dropped: [usize; SupplyDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ SupplyDropCause::ALL.len() }>,
 }
 
 /// How many unit types the import makes transports, of an `enter` that counts its riders' sizes,
@@ -1000,7 +1002,7 @@ pub(crate) struct ContainedCounts {
     pub(crate) garrisons: usize,
     pub(crate) fire_points: usize,
     pub(crate) riders: usize,
-    pub(crate) dropped: [usize; ContainDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ ContainDropCause::ALL.len() }>,
 }
 
 /// How many unit types are pickups and how many run death actions; and how many crates, crate
@@ -1012,7 +1014,7 @@ pub(crate) struct ContainedCounts {
 pub(crate) struct CrateCounts {
     pub(crate) pickups: usize,
     pub(crate) dying: usize,
-    pub(crate) dropped: [usize; CrateDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ CrateDropCause::ALL.len() }>,
 }
 
 /// How many unit types hide, how many of those once camouflaged, how many detect, and how many of
@@ -1030,7 +1032,7 @@ pub(crate) struct StealthCounts {
     pub(crate) camouflaged: usize,
     pub(crate) detectors: usize,
     pub(crate) ranged: usize,
-    pub(crate) dropped: [usize; StealthDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ StealthDropCause::ALL.len() }>,
 }
 
 /// How many unit types regenerate as a base's building, while not struck, how many heal
@@ -1056,7 +1058,7 @@ pub(crate) struct HealCounts {
     pub(crate) searching: usize,
     pub(crate) docking: usize,
     pub(crate) pointed: usize,
-    pub(crate) dropped: [usize; HealDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ HealDropCause::ALL.len() }>,
 }
 
 /// How many particle systems and effect lists the import converts, how many textures the systems
@@ -1081,7 +1083,7 @@ pub(crate) struct EffectCounts {
     pub(crate) ends: usize,
     pub(crate) deaths: usize,
     pub(crate) bones: usize,
-    pub(crate) dropped: [usize; EffectDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ EffectDropCause::ALL.len() }>,
 }
 
 /// How many actions the import gives an icon and a key, how many unit looks place buttons on
@@ -1101,7 +1103,7 @@ pub(crate) struct PanelCounts {
     pub(crate) panels: usize,
     pub(crate) places: usize,
     pub(crate) commands: usize,
-    pub(crate) dropped: [usize; PanelDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ PanelDropCause::ALL.len() }>,
 }
 
 /// How many sounds the import converts, how many effect lists, actions' fires and looks name
@@ -1123,7 +1125,7 @@ pub(crate) struct SoundCounts {
     pub(crate) files: usize,
     pub(crate) tracks: usize,
     pub(crate) playlists: usize,
-    pub(crate) dropped: [usize; SoundDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ SoundDropCause::ALL.len() }>,
 }
 
 /// How many trains and builds the import converts from every command set, how many unit types it
@@ -1142,9 +1144,9 @@ pub(crate) struct ProducedCounts {
     pub(crate) trains: usize,
     pub(crate) builds: usize,
     pub(crate) sells: usize,
-    pub(crate) dropped: [usize; ButtonDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ ButtonDropCause::ALL.len() }>,
     pub(crate) casts: usize,
-    pub(crate) powers_dropped: [usize; PowerDropCause::ALL.len()],
+    pub(crate) powers_dropped: CauseCounts<{ PowerDropCause::ALL.len() }>,
 }
 
 /// How many researches the import converts from every command set, how many upgrade modules its
@@ -1156,7 +1158,7 @@ pub(crate) struct ProducedCounts {
 pub(crate) struct UpgradedCounts {
     pub(crate) researches: usize,
     pub(crate) modules: usize,
-    pub(crate) dropped: [usize; UpgradeDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ UpgradeDropCause::ALL.len() }>,
 }
 
 /// How many ground quads, overlays, decal triangles, texture copies and border wraps a terrain

@@ -5,7 +5,7 @@ use bevy_ecs::world::EntityRef;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_declarations::{Report, Role};
 use campfire_sim::StableId;
-use campfire_values::{TagSet, Team, UnitTags};
+use campfire_values::{DeathKind, TagSet, Team, UnitTags};
 
 use crate::kind::avatar::Avatar;
 use crate::kind::owner::Owner;
@@ -28,9 +28,17 @@ pub struct Deaths {
 
 #[derive(Debug, Clone)]
 struct Death {
-    fallen: Fallen,
-    killer: Option<StableId>,
+    record: DeathRecord,
     assisters: Range<usize>,
+}
+
+/// A death to record: the unit that fell, the unit that dealt its last damage, if any, and the
+/// kind of its death (demolitions-and-mines.md, A death has a kind).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeathRecord {
+    pub fallen: Fallen,
+    pub killer: Option<StableId>,
+    pub kind: DeathKind,
 }
 
 /// A unit that died, as it was when it died: its team, the player who owned it, if any, whether
@@ -65,6 +73,7 @@ impl Fallen {
 pub struct DeathView<'a> {
     pub fallen: Fallen,
     pub killer: Option<StableId>,
+    pub kind: DeathKind,
     pub assisters: &'a [StableId],
 }
 
@@ -77,19 +86,16 @@ impl Deaths {
         self.killed.clear();
     }
 
-    /// Records that `fallen` died, dealt its last damage by `killer` if any, with `assisters`:
-    /// the death's place in the record.
+    /// Records `record`'s death, with `assisters`: the death's place in the record.
     pub fn push(
         &mut self,
-        fallen: Fallen,
-        killer: Option<StableId>,
+        record: DeathRecord,
         assisters: impl IntoIterator<Item = StableId>,
     ) -> usize {
         let start = self.assisters.len();
         self.assisters.extend(assisters);
         self.entries.push(Death {
-            fallen,
-            killer,
+            record,
             assisters: start..self.assisters.len(),
         });
         self.entries.len() - 1
@@ -97,11 +103,12 @@ impl Deaths {
 
     /// The death at `at` in the record.
     pub fn get(&self, at: usize) -> DeathView<'_> {
-        let death = &self.entries[at];
+        let Death { record, assisters } = &self.entries[at];
         DeathView {
-            fallen: death.fallen,
-            killer: death.killer,
-            assisters: &self.assisters[death.assisters.clone()],
+            fallen: record.fallen,
+            killer: record.killer,
+            kind: record.kind,
+            assisters: &self.assisters[assisters.clone()],
         }
     }
 
@@ -110,7 +117,7 @@ impl Deaths {
     pub fn index_killed(&mut self) {
         debug_assert!(self.killed.is_empty(), "the kills are indexed once a tick");
         self.killed
-            .extend(self.entries.iter().map(|death| death.fallen.id));
+            .extend(self.entries.iter().map(|death| death.record.fallen.id));
         self.killed.sort_unstable();
     }
 
@@ -194,14 +201,19 @@ mod tests {
             avatar: false,
             tags: TagSet::NONE,
         };
+        let record = |at: usize| DeathRecord {
+            fallen: fallen(at),
+            killer: None,
+            kind: DeathKind::FIRST,
+        };
         let mut deaths = Deaths::default();
         deaths.clear(Tick::new(1));
         // Killed out of id order: 5, 2, 9.
         for id in [5, 2, 9] {
-            deaths.push(fallen(id), None, []);
+            deaths.push(record(id), []);
         }
         deaths.index_killed();
-        deaths.push(fallen(7), None, []);
+        deaths.push(record(7), []);
         let found = [1, 2, 5, 7, 9].map(|id| deaths.killed(unit(id)));
         assert_eq!(found, [false, true, true, false, true]);
         // Four deaths, the order they came in, by a loop over the record as by `iter`.

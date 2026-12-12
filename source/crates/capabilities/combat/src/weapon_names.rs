@@ -9,8 +9,8 @@ use campfire_sim::MatchRate;
 use campfire_stats::{ModifierBook, StatBook};
 use campfire_units::StatId;
 use campfire_values::{
-    DamageKind, ModifierId, NameKind, Named, Names, Number, Rank, Ranked, Scalar, Stat, Tag,
-    TimeTooLarge,
+    DamageKind, DeathKind, ModifierId, NameKind, Named, Names, Number, Rank, Ranked, Scalar, Stat,
+    Tag, TimeTooLarge,
 };
 
 use crate::attack_data::{AttackData, SplashData, StreakData, WeaponValue};
@@ -23,7 +23,8 @@ use crate::weapon::{
 };
 
 /// What an attack's weapon resolves by: its action as the load holds it and as the book holds
-/// it, the match's rate, and the names of the match's stats, damage kinds, tags and modifiers.
+/// it, the match's rate, and the names of the match's stats, damage kinds, death kinds, tags and
+/// modifiers.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WeaponNames<'c> {
     pub(crate) loaded: LoadedAction<'c>,
@@ -31,6 +32,7 @@ pub(crate) struct WeaponNames<'c> {
     pub(crate) tick_rate: MatchRate,
     pub(crate) stats: Option<&'c StatBook>,
     pub(crate) kinds: Option<&'c Names<DamageKind>>,
+    pub(crate) deaths: Option<&'c Names<DeathKind>>,
     pub(crate) tags: &'c TagNames,
     pub(crate) modifiers: Option<&'c ModifierBook>,
 }
@@ -81,6 +83,13 @@ impl WeaponNames<'_> {
             .kinds
             .and_then(|kinds| kinds.named(data.damage_kind.as_str()));
         let kind = kind.ok_or_else(|| self.unknown(DamageKind::NAMES, &data.damage_kind))?;
+        let death = match &data.death_kind {
+            None => DeathKind::FIRST,
+            Some(name) => {
+                let death = self.deaths.and_then(|deaths| deaths.named(name.as_str()));
+                death.ok_or_else(|| self.unknown(DeathKind::NAMES, name))?
+            }
+        };
         let clip = data.clip.as_ref().map(|clip| {
             self.at_ranks(|rank| {
                 let whole = |ranked: &Ranked<Number>| self.loaded.data.whole_at(rank, ranked);
@@ -132,6 +141,7 @@ impl WeaponNames<'_> {
             rate,
             damage,
             kind,
+            death,
             delivery,
             splash: splash.transpose()?,
             prefers: data
@@ -279,7 +289,7 @@ pub(crate) mod internals {
     use campfire_names::MatchNames;
     use campfire_sim::MatchRate;
     use campfire_stats::{ModifierBook, StatBook};
-    use campfire_values::{ActionId, DamageKind, PackageIndex};
+    use campfire_values::{ActionId, DamageKind, DeathKind, PackageIndex};
 
     use crate::Combat;
     use crate::attack_data::AttackData;
@@ -311,6 +321,7 @@ pub(crate) mod internals {
                 tick_rate: *world.resource::<MatchRate>(),
                 stats: world.get_resource::<StatBook>(),
                 kinds: world.resource::<MatchNames>().table::<DamageKind>(),
+                deaths: world.resource::<MatchNames>().table::<DeathKind>(),
                 tags: world.resource::<MatchNames>().tags(),
                 modifiers: world.get_resource::<ModifierBook>(),
             };

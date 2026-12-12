@@ -17,7 +17,7 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, StableId};
 use campfire_units::internals::Spawn;
 use campfire_units::{Destination, Life, UnitTypeCore, Units};
-use campfire_values::{FilterData, Rank, Team, UnitType};
+use campfire_values::{DeathKind, FilterData, Rank, Team, UnitType};
 
 use crate::combatant;
 use crate::orders::{armed, meter, orders_match};
@@ -119,7 +119,9 @@ fn a_damaged_unit_calls_its_idle_allies_within_the_radius_that_may_hit_its_aggre
             Some(source),
             target,
             amount,
-            DamageCause::Effect,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
         );
     }
     scene.game.step_with(&[]);

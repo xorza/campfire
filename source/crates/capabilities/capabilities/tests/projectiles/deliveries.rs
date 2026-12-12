@@ -314,6 +314,7 @@ fn fan_of_frost() -> ActionData {
                 Arc::new(DamageEffectData {
                     amount: param("damage"),
                     kind: DeclaredName::new("physical").unwrap(),
+                    death: None,
                 }),
                 EffectTo::Reached,
             ),

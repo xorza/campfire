@@ -17,6 +17,8 @@ pub(crate) enum ModuleClass {
     Poisoned,
     Flammable,
     FireWeapon,
+    /// A `FireWeaponWhenDeadBehavior`, whose weapon its object fires as it dies.
+    DeathWeapon,
     PointDefense,
     SpecialAbility,
     Assist,
@@ -136,6 +138,7 @@ impl ModuleClass {
         ("poisonedbehavior", Self::Poisoned),
         ("flammableupdate", Self::Flammable),
         ("fireweaponupdate", Self::FireWeapon),
+        ("fireweaponwhendeadbehavior", Self::DeathWeapon),
         ("pointdefenselaserupdate", Self::PointDefense),
         ("specialabilityupdate", Self::SpecialAbility),
         ("assistedtargetingupdate", Self::Assist),

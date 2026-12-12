@@ -18,6 +18,7 @@ use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::SetConditions;
@@ -26,6 +27,7 @@ use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::looks::portable_structure;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
@@ -37,11 +39,13 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
+use crate::zero_hour::stages::combat_import::death_fire::DeathFire;
 use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::carried_look::CarriedLook;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::imported_type::ImportedType;
+use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::types::set_choice::SetChoice;
 use crate::zero_hour::types::slot_lock::SlotLock;
 use crate::zero_hour::types::stores::Stores;
@@ -49,6 +53,7 @@ use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
 pub(crate) mod converted_shot;
 pub(crate) mod converted_weapon;
+pub(crate) mod death_fire;
 pub(crate) mod imported_weapon;
 pub(crate) mod object_fire;
 mod set_weapon;
@@ -60,9 +65,10 @@ pub(crate) mod weapon_poison;
 use crate::zero_hour::stages::combat_import::converted_weapon::{
     ConvertedWeapon, DamageBonus, FiredProjectile,
 };
-use crate::zero_hour::stages::combat_import::imported_weapon::ImportedWeapon;
+use crate::zero_hour::stages::combat_import::imported_weapon::{ImportedWeapon, WeaponSpawn};
 use crate::zero_hour::stages::combat_import::object_fire::{FireError, ObjectFire};
 use crate::zero_hour::stages::combat_import::set_weapon::SetWeapon;
+use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::combat_import::weapon_key::{CarriedWeapons, WeaponForm, WeaponKey};
 
 /// Zero Hour's combat (04-capabilities/combat.md, Armor by damage kind; 09-zero-hour.md, Life is
@@ -86,6 +92,11 @@ pub(crate) struct CombatImport {
     pub(crate) actions: BTreeMap<DeclaredName, ImportedWeapon>,
     /// The actions of the poisons' and the burnings' intervals, by their ids.
     pub(crate) intervals: BTreeMap<DeclaredName, TomlTable>,
+    /// The death actions of the types' death weapons, by their ids.
+    pub(crate) deaths: BTreeMap<DeclaredName, TomlTable>,
+    /// The upgrades the death weapons' tests name, and the tags their holders hold while they
+    /// hold them.
+    needed: NeededUpgrades,
     /// The game's weapon each action converts, by the action.
     sources: BTreeMap<DeclaredName, String>,
     /// The bone of its unit's model each defense's beam starts at, its weapon's `LaserBoneName`
@@ -101,6 +112,33 @@ pub(crate) struct CombatImport {
     pub(crate) bonuses: BTreeMap<Stat, Number>,
     pub(crate) armors: BTreeMap<DeclaredName, BTreeMap<DeclaredName, ArmorShare>>,
     projectile_looks: Vec<ProjectileLook>,
+}
+
+/// A type whose object fires weapons as it dies: its name, its object, whether it lives, and the
+/// rules its weapons are of.
+#[derive(Debug, Clone, Copy)]
+struct DeathsOf<'a, 'r> {
+    unit: &'a TypeName,
+    object: &'r IniObject,
+    lives: bool,
+    rules: &'r ZeroHourRules,
+}
+
+/// What a weapon its holder fires as it dies does at its place: its attack, none for one that
+/// strikes no unit, and the spawns of the objects it creates.
+#[derive(Debug)]
+struct DeathShot<'r> {
+    attack: Option<ConvertedWeapon<'r>>,
+    spawns: Vec<WeaponSpawn>,
+}
+
+/// A weapon its holder fires at its own place: the game's weapon, how its holder holds it, and the
+/// cause the import drops it for when it would strike no unit there.
+#[derive(Debug, Clone, Copy)]
+struct AtPlace<'a> {
+    weapon: &'a str,
+    form: WeaponForm<'a>,
+    strike: WeaponDropCause,
 }
 
 /// A projectile type named for one of the ways its object is fired, and the object whose look it
@@ -242,6 +280,15 @@ impl CombatImport {
                     Err(cause) => losses.drop(Dropped::of(weapon, cause)),
                 }
             }
+            // A type's death weapons, its `FireWeaponWhenDeadBehavior`s' and its slow deaths', each
+            // a death action (demolitions-and-mines.md, A death weapon is a death action).
+            let holder = DeathsOf {
+                unit: type_name,
+                object,
+                lives: typed.life().is_some(),
+                rules,
+            };
+            import.death_fires(holder, &mut fired, (additions, modifiers, losses))?;
             // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
             // (09-zero-hour.md, The import converts a mob). A portable structure an upgrade makes
             // inside it adds its starting set, of the slots past its own, armed by the upgrade's
@@ -411,6 +458,9 @@ impl CombatImport {
                 }
             }
         }
+        for (from, name, modifier) in import.needed.take_modifiers() {
+            modifiers.insert(from, name, modifier)?;
+        }
         import.armors = armors;
         import.name_projectiles(fired, names, rules)?;
         import.target_designated(rules, modifiers)?;
@@ -534,17 +584,189 @@ impl CombatImport {
         if !lives {
             return Err(WeaponDropCause::PulseHolder);
         }
+        let delay_ms = game_time::of_duration(module.delay_ms)?;
+        let at_place = AtPlace {
+            weapon,
+            form: WeaponForm::Pulse,
+            strike: WeaponDropCause::PulseStrike,
+        };
+        Ok((self.at_place(at_place, rules)?, delay_ms))
+    }
+
+    /// The weapon `at_place` fires at its holder's place, of `rules`, its attack converted once
+    /// for every holder; why the import drops the weapon, when it does not convert, or its
+    /// `strike` when it would strike no unit at its holder's place: a weapon of no splash, of a
+    /// projectile, or whose clip refills at home (04-capabilities/combat.md, A type may fire at its
+    /// place).
+    fn at_place<'r>(
+        &mut self,
+        at_place: AtPlace<'_>,
+        rules: &'r ZeroHourRules,
+    ) -> Result<ConvertedWeapon<'r>, WeaponDropCause> {
+        let AtPlace {
+            weapon,
+            form,
+            strike,
+        } = at_place;
         let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
-        let key = WeaponKey::new(weapon, WeaponForm::Pulse, None);
+        let key = WeaponKey::new(weapon, form, None);
         let converted = ConvertedWeapon::of(&key, ini, rules)?;
         let attack = &converted.weapon.attack;
         let home = (attack.clip.as_ref()).is_some_and(|clip| clip.refill == ClipRefill::Home);
         if attack.splash.is_none() || converted.fired.is_some() || home {
-            return Err(WeaponDropCause::PulseStrike);
+            return Err(strike);
         }
-        let delay_ms = game_time::of_duration(module.delay_ms)?;
         self.take_bonus(converted.bonus.as_ref())?;
-        Ok((converted, delay_ms))
+        Ok(converted)
+    }
+
+    /// The attack of `weapon`, of `rules`, its holder fires at its place as it dies, and the spawns
+    /// of the objects it creates there as it fires: no attack for a weapon of no projectile whose
+    /// radii deal nothing, so strike no unit; why the import drops the weapon, when it does not
+    /// convert, or it neither strikes nor creates.
+    fn death_shot<'r>(
+        &mut self,
+        weapon: &str,
+        rules: &'r ZeroHourRules,
+    ) -> Result<DeathShot<'r>, WeaponDropCause> {
+        let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
+        let spawns = WeaponEnd::fired_spawns(ini, rules)?;
+        let primary = ini.radius > 0.0 && ini.damage != 0.0;
+        let secondary = ini.secondary_radius > 0.0 && ini.secondary_damage != 0.0;
+        if ini.projectile.is_none() && !primary && !secondary {
+            return if spawns.is_empty() {
+                Err(WeaponDropCause::DeathStrike)
+            } else {
+                Ok(DeathShot {
+                    attack: None,
+                    spawns,
+                })
+            };
+        }
+        let at_place = AtPlace {
+            weapon,
+            form: WeaponForm::Death,
+            strike: WeaponDropCause::DeathStrike,
+        };
+        Ok(DeathShot {
+            attack: Some(self.at_place(at_place, rules)?),
+            spawns,
+        })
+    }
+
+    /// Gives `holder`'s type a death action of each weapon its object fires as it dies, in
+    /// `additions`, each weapon's attack kept as `insert` keeps it, of its projectile in `fired`
+    /// and its modifiers in `modifiers`: each `FireWeaponWhenDeadBehavior`'s, in its modules'
+    /// order, of its deaths, under a test of the tags of its upgrades, each trigger's held but
+    /// for one that starts active, none of its conflicts', and of a structure no construction, as
+    /// `onDie` tests them; then the weapons of each slow death, the first of each phase, of its
+    /// deaths, but of one a death draws among others. A module that is never active, or of no
+    /// death, fires nothing; `losses` takes each weapon the import drops. An error for a name past the most a
+    /// name holds (demolitions-and-mines.md, A death weapon is a death action).
+    fn death_fires<'r>(
+        &mut self,
+        holder: DeathsOf<'_, 'r>,
+        fired: &mut BTreeMap<DeclaredName, FiredProjectile<'r>>,
+        (additions, modifiers, losses): (&mut Additions, &mut ModeModifiers, &mut LossLog),
+    ) -> Result<(), ZeroHourError> {
+        let DeathsOf {
+            unit,
+            object,
+            lives,
+            rules,
+        } = holder;
+        // Each weapon, the deaths it fires on, and its test, or why the import drops it.
+        let mut planned = Vec::new();
+        for module in object.death_weapons() {
+            let Some(weapon) = module.weapon.as_deref() else {
+                continue;
+            };
+            if !module.starts_active && module.triggers.is_empty() || module.deaths.is_empty() {
+                continue;
+            }
+            let test = if !module.regular || module.status {
+                Err(WeaponDropCause::DeathCondition)
+            } else if module.triggers.len() > 1 && !module.all {
+                Err(WeaponDropCause::DeathTriggers)
+            } else {
+                let triggers = (!module.starts_active).then_some(&module.triggers);
+                let triggers = triggers.into_iter().flatten().map(|name| (name, false));
+                let conflicts = module.conflicts.iter().map(|name| (name, true));
+                let mut tags = Vec::new();
+                for (upgrade, negated) in triggers.chain(conflicts) {
+                    let name = self.needed.held(additions, unit, upgrade)?;
+                    tags.push(FilterTag { name, negated });
+                }
+                // A structure under construction fires none.
+                if object.kinds().holds(ObjectKind::Structure) {
+                    tags.push(FilterTag {
+                        name: rules.names.constructing.clone(),
+                        negated: true,
+                    });
+                }
+                Ok((!tags.is_empty()).then(|| TagFilterData::new(tags)))
+            };
+            planned.push((weapon, module.deaths, test));
+        }
+        let slow_deaths = object.slow_deaths();
+        for (at, death) in slow_deaths.clone().enumerate() {
+            if death.deaths.is_empty() {
+                continue;
+            }
+            // `SlowDeathBehavior::onDie` draws one of the slow deaths that apply by their weights.
+            let mut others = slow_deaths
+                .clone()
+                .enumerate()
+                .filter(|&(other, _)| other != at);
+            let drawn = others.any(|(_, other)| {
+                other.applies_unconditioned() && other.deaths.overlaps(death.deaths)
+            });
+            let test = if !death.applies_unconditioned() {
+                Err(WeaponDropCause::DeathCondition)
+            } else if drawn {
+                Err(WeaponDropCause::DeathChoice)
+            } else {
+                Ok(None)
+            };
+            for phase in &death.phases {
+                let Some((first, drawn)) = phase.weapons.split_first() else {
+                    continue;
+                };
+                for weapon in drawn {
+                    losses.drop(Dropped::of(weapon, WeaponDropCause::DeathDraw));
+                }
+                planned.push((first.as_str(), death.deaths, test.clone()));
+            }
+        }
+        let mut fires = Vec::new();
+        for (weapon, deaths, test) in planned {
+            let converted = (if lives {
+                test
+            } else {
+                Err(WeaponDropCause::DeathHolder)
+            })
+            .and_then(|when| Ok((self.death_shot(weapon, rules)?, when)));
+            match converted {
+                Ok((DeathShot { attack, spawns }, when)) => {
+                    let strike = attack
+                        .map(|attack| self.insert(attack, weapon, fired, (modifiers, &rules.names)))
+                        .transpose()?;
+                    fires.push(DeathFire {
+                        strike,
+                        spawns,
+                        deaths,
+                        when,
+                    });
+                }
+                Err(cause) => losses.drop(Dropped::of(weapon, cause)),
+            }
+        }
+        for (at, fire) in fires.iter().enumerate() {
+            let id = ImportName::object(object).suffixed(&format!("death_{}", at + 1))?;
+            self.deaths.insert(id.clone(), fire.table());
+            additions.type_mut(unit).deaths.push(id);
+        }
+        Ok(())
     }
 
     /// The weapon `weapon` of `module`, a `PointDefenseLaserUpdate` of a type that `lives` or not,

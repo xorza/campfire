@@ -41,6 +41,9 @@ pub struct AttackData {
     /// container's modifier holds on its riders).
     pub range_bonus: Option<BonusData>,
     pub damage_kind: DeclaredName,
+    /// The kind of the death it deals, the mode's first when none (demolitions-and-mines.md, A
+    /// death has a kind).
+    pub death_kind: Option<DeclaredName>,
     /// The tags of the targets it is chosen for above every weapon that does not prefer them
     /// (04-capabilities/combat.md, An attack may prefer its targets).
     pub prefers: Option<TagFilterData>,
@@ -92,6 +95,7 @@ impl<'de> Deserialize<'de> for AttackData {
             damage_bonus: Option<BonusData>,
             range_bonus: Option<BonusData>,
             damage_kind: DeclaredName,
+            death_kind: Option<DeclaredName>,
             prefers: Option<TagFilterData>,
             amount: Option<Ranked<Number>>,
             period_ms: Option<Ranked<Number>>,
@@ -134,6 +138,7 @@ impl<'de> Deserialize<'de> for AttackData {
             damage_bonus: fields.damage_bonus,
             range_bonus: fields.range_bonus,
             damage_kind: fields.damage_kind,
+            death_kind: fields.death_kind,
             prefers: fields.prefers,
             clip: fields.clip,
             splash: fields.splash,
@@ -162,6 +167,9 @@ impl Serialize for AttackData {
             map.serialize_entry("damage_bonus", stat)?;
         }
         map.serialize_entry("damage_kind", &self.damage_kind)?;
+        if let Some(death) = &self.death_kind {
+            map.serialize_entry("death_kind", death)?;
+        }
         if let Some(prefers) = &self.prefers {
             map.serialize_entry("prefers", prefers)?;
         }

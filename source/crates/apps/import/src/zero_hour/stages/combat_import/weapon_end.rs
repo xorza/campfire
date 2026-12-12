@@ -12,89 +12,123 @@ use crate::zero_hour::types::import_team::ImportTeam;
 
 /// The objects a weapon's projectile leaves where it detonates, its `ProjectileDetonationOCL`'s,
 /// each a spawn of its attack's end on the neutral team, as Zero Hour creates them where its
-/// projectile detonates (`Weapon::privateFireWeapon`; 04-capabilities/combat.md, A weapon's end
-/// may run a list; 09-zero-hour.md, A field is no player's).
+/// projectile detonates, and those a weapon its holder fires as it dies creates at its holder's
+/// place as it fires, its `FireOCL`'s, each a spawn of the death's action
+/// (`Weapon::privateFireWeapon`; 04-capabilities/combat.md, A weapon's end may run a list;
+/// 09-zero-hour.md, A field is no player's; demolitions-and-mines.md, A death weapon is a death
+/// action).
 #[derive(Debug)]
 pub(crate) struct WeaponEnd;
 
 impl WeaponEnd {
     /// Plans the unit type of each object the end of a weapon of `rules` creates, of every weapon
-    /// whose end converts, as the crates plan theirs, so a weapon's spawn names a type whoever
-    /// wields it. An error for a type's name another object took.
+    /// whose end converts, and of each object a weapon an object fires as it dies creates as it
+    /// fires, as the crates plan theirs, so a weapon's spawn names a type whoever wields it. An
+    /// error for a type's name another object took.
     pub(crate) fn plan<'r>(
         rules: &'r ZeroHourRules,
         names: &mut ProductionNames<'r>,
     ) -> Result<(), ZeroHourError> {
-        for weapon in rules.weapons.weapons().values() {
-            let Ok(objects) = Self::objects(weapon, rules) else {
-                continue;
-            };
-            for object in objects {
-                let planned = PlannedType::of(object, rules)
-                    .expect("an end's object converts, as `objects` checks");
-                names.admit(planned).map_err(NameError::from)?;
-            }
+        let ends = rules.weapons.weapons().values();
+        let ends = ends.filter(|weapon| weapon.fire_list.is_none());
+        let ends = ends.filter_map(|weapon| Self::objects(weapon, rules).ok());
+        let deaths = rules.objects.objects().flat_map(IniObject::fired_at_death);
+        let deaths = deaths.filter_map(|weapon| rules.weapons.get(weapon));
+        let fired = deaths.filter_map(|weapon| Self::fired_objects(weapon, rules).ok());
+        for object in ends.chain(fired).flatten() {
+            let planned =
+                PlannedType::of(object, rules).expect("a spawn's object converts, as it checks");
+            names.admit(planned).map_err(NameError::from)?;
         }
         Ok(())
     }
 
     /// The spawns of the end of `weapon`, by `rules`: none for a weapon of no projectile or of no
-    /// list of its detonation; why the import drops the weapon, when it creates objects as it
-    /// fires, or its detonation's list creates what no spawn does.
+    /// list of its detonation; why the import drops the weapon, when its detonation's list creates
+    /// what no spawn does.
     pub(super) fn spawns(
         weapon: &IniWeapon,
         rules: &ZeroHourRules,
     ) -> Result<Vec<WeaponSpawn>, WeaponDropCause> {
-        let objects = Self::objects(weapon, rules)?;
-        objects
+        Self::objects(weapon, rules)?
             .into_iter()
-            .map(|object| {
-                let life_ms = object
-                    .lifetime_ms()
-                    .map(|[least, most]| {
-                        Ok::<_, WeaponDropCause>([
-                            game_time::of_duration(least)?,
-                            game_time::of_duration(most)?,
-                        ])
-                    })
-                    .transpose()?;
-                let name = TypeName::of(object).expect("an end's object names its type");
-                Ok(WeaponSpawn {
-                    unit_type: name.declared().clone(),
-                    team: ImportTeam::Neutral.name(),
-                    life_ms,
-                })
-            })
+            .map(Self::spawn)
             .collect()
     }
 
+    /// The spawns of the objects `weapon` creates at its holder's place as it fires, by `rules`:
+    /// none for a weapon of no `FireOCL`; `FireObjects` when its list creates what no spawn
+    /// does.
+    pub(super) fn fired_spawns(
+        weapon: &IniWeapon,
+        rules: &ZeroHourRules,
+    ) -> Result<Vec<WeaponSpawn>, WeaponDropCause> {
+        Self::fired_objects(weapon, rules)?
+            .into_iter()
+            .map(Self::spawn)
+            .collect()
+    }
+
+    /// The spawn of `object` on the neutral team, of its life; `BadNumber` for a life of no time.
+    fn spawn(object: &IniObject) -> Result<WeaponSpawn, WeaponDropCause> {
+        let life_ms = object
+            .lifetime_ms()
+            .map(|[least, most]| {
+                Ok::<_, WeaponDropCause>([
+                    game_time::of_duration(least)?,
+                    game_time::of_duration(most)?,
+                ])
+            })
+            .transpose()?;
+        let name = TypeName::of(object).expect("a spawn's object names its type");
+        Ok(WeaponSpawn {
+            unit_type: name.declared().clone(),
+            team: ImportTeam::Neutral.name(),
+            life_ms,
+        })
+    }
+
     /// The objects the end of `weapon` creates, each of a unit type: none for a weapon of no
-    /// projectile, whose list Zero Hour never runs, or of no list; `FireObjects` for a weapon of a
-    /// `FireOCL`, which creates its objects at its attacker as it fires, and `DetonationObjects`
-    /// for a list no file defines, or of a nugget past one object made on the ground beneath where
-    /// it detonates, or of an object of no unit type.
+    /// projectile, whose list Zero Hour never runs, or of no list; `DetonationObjects` for a list
+    /// no file defines, or of a nugget past one object made on the ground beneath where it
+    /// detonates, or of an object of no unit type.
     fn objects<'r>(
         weapon: &IniWeapon,
         rules: &'r ZeroHourRules,
     ) -> Result<Vec<&'r IniObject>, WeaponDropCause> {
-        if weapon.fire_list.is_some() {
-            return Err(WeaponDropCause::FireObjects);
-        }
         let (Some(_), Some(list)) = (&weapon.projectile, &weapon.detonation_list) else {
             return Ok(Vec::new());
         };
-        let nuggets = rules.creation_lists.lists().get(list);
-        let nuggets = nuggets.ok_or(WeaponDropCause::DetonationObjects)?;
+        Self::listed(list, rules).ok_or(WeaponDropCause::DetonationObjects)
+    }
+
+    /// The objects `weapon` creates at its holder's place as it fires, each of a unit type: none
+    /// for a weapon of no `FireOCL`; `FireObjects` for a list no file defines, or of a nugget past
+    /// one object made on the ground beneath its holder, or of an object of no unit type.
+    fn fired_objects<'r>(
+        weapon: &IniWeapon,
+        rules: &'r ZeroHourRules,
+    ) -> Result<Vec<&'r IniObject>, WeaponDropCause> {
+        let Some(list) = &weapon.fire_list else {
+            return Ok(Vec::new());
+        };
+        Self::listed(list, rules).ok_or(WeaponDropCause::FireObjects)
+    }
+
+    /// The objects the creation list `list` of `rules` makes, each of a unit type and made alone
+    /// on the ground where the list runs; none when the list is of no file, or one of its nuggets
+    /// makes another.
+    fn listed<'r>(list: &str, rules: &'r ZeroHourRules) -> Option<Vec<&'r IniObject>> {
+        let nuggets = rules.creation_lists.lists().get(list)?;
         nuggets
             .iter()
             .map(|nugget| {
                 let CreationNugget::Objects(creation) = nugget else {
-                    return Err(WeaponDropCause::DetonationObjects);
+                    return None;
                 };
-                let object = Self::placed(creation)
+                Self::placed(creation)
                     .and_then(|name| rules.objects.named(name))
-                    .filter(|&object| PlannedType::of(object, rules).is_ok());
-                object.ok_or(WeaponDropCause::DetonationObjects)
+                    .filter(|&object| PlannedType::of(object, rules).is_ok())
             })
             .collect()
     }

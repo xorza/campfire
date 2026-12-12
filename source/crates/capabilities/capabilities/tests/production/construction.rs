@@ -15,7 +15,7 @@ use campfire_units::{
     BuildTarget, Deaths, GroundPoint, Leader, Life, Lifespan, LivingSpawns, MapBook, SeenBy,
     SpawnOf, StatId, UnitsWorld, Wall,
 };
-use campfire_values::{RelationSet, Share, Stat, TeamSet};
+use campfire_values::{DeathKind, RelationSet, Share, Stat, TeamSet};
 use campfire_vision::{ByVision, Sight, Vision};
 
 use super::*;
@@ -703,7 +703,15 @@ fn a_leader_stands_at_its_spawns_centre_passes_them_its_orders_and_dies_with_the
     game.drain_life(back[1]);
     game.step();
     assert_eq!(living(&game), [back[2]]);
-    Combat::damage(&mut game, Some(killer), back[2], 10, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        Some(killer),
+        back[2],
+        10,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.step();
     let deaths = game.resource::<Deaths>();
     let mob_death = deaths.iter().find(|death| death.fallen.id == leader);

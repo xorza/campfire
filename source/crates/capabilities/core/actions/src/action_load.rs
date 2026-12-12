@@ -1,8 +1,10 @@
+use std::sync::Arc;
+
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookCx, BookError, BookPlace, Fact, Section};
 use campfire_names::{KindNames, TagNames, UnknownName};
 use campfire_units::{ScriptBook, StatId, UnitTypes};
-use campfire_values::{ActionId, Named, PackageIndex, Param};
+use campfire_values::{ActionId, Named, Names, PackageIndex, Param};
 
 use crate::action_book::{ActionBook, ActionBookBuilder, PackageAction};
 use crate::action_data::ActionData;
@@ -25,7 +27,7 @@ pub struct ActionLoad {
 impl Fact for ActionLoad {}
 
 /// An `ActionLoad` as the load fills it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct ActionLoading {
     book: ActionBookBuilder,
     effects: EffectListBuilder,
@@ -36,26 +38,38 @@ impl ActionLoad {
     /// it, but a rules package's, which no match loads; an error for a name the match does not
     /// have, or an action that breaks a rule.
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
-        let names = LoadNames::of(cx)?;
+        let mut names = LoadNames::of(cx)?;
         let ranks = cx.fact::<ActionRanks>()?;
-        let mut load = ActionLoading::default();
-        for (index, package) in cx.packages() {
-            let actions = package.content.get::<ActionsData>().into_iter();
-            for (id, data) in actions.flat_map(|actions| &actions.0) {
-                let Some(ranks) = ranks.of(index, id.as_str()) else {
-                    continue;
-                };
-                load.action(
-                    cx,
-                    &names,
-                    Loaded {
-                        index,
-                        id,
-                        data,
-                        ranks,
-                    },
-                )?;
-            }
+        // Each action's id is its name's, given before any loads, so an effect list resolves an
+        // action of its package that loads after its own.
+        let loaded = || {
+            cx.packages().flat_map(|(index, package)| {
+                let actions = package.content.get::<ActionsData>().into_iter();
+                actions
+                    .flat_map(|actions| &actions.0)
+                    .filter_map(move |(id, data)| {
+                        let ranks = ranks.of(index, id.as_str())?;
+                        Some(Loaded {
+                            index,
+                            id,
+                            data,
+                            ranks,
+                        })
+                    })
+            })
+        };
+        let mut action_names = Names::default();
+        for Loaded { index, id, .. } in loaded() {
+            action_names.add((index, id.as_str()));
+        }
+        let action_names = Arc::new(action_names);
+        names.tables.set(Arc::clone(&action_names));
+        let mut load = ActionLoading {
+            book: ActionBookBuilder::named(action_names),
+            effects: EffectListBuilder::default(),
+        };
+        for action in loaded() {
+            load.action(cx, &names, action)?;
         }
         Ok(Self {
             book: load.book.build(),

@@ -403,7 +403,7 @@ impl CratePlan<'_> {
                 }
             }
             if !deaths.is_empty() {
-                stores.additions.type_mut(name).deaths = deaths;
+                stores.additions.type_mut(name).deaths.extend(deaths);
             }
         }
         Ok(import)
@@ -472,7 +472,7 @@ impl CratePlan<'_> {
             when,
             ..ActionKeys::new(targeting)
         };
-        let mut table = keys.table(&DeathActionData {});
+        let mut table = keys.table(&DeathActionData::default());
         let on_resolve = [CrateEffect::on_source(spawn)];
         table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
         let action = ImportName::latin(name).id("crate")?;

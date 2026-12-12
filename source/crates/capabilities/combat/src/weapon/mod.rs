@@ -5,7 +5,9 @@ use campfire_declarations::PerId;
 use campfire_geometry::Volume;
 use campfire_math::{Distance, Num, Rounding, SinCos, Vec3};
 use campfire_units::StatId;
-use campfire_values::{ActionId, DamageKind, ModifierId, NameId, Rank, Speed, Tag, TagSet};
+use campfire_values::{
+    ActionId, DamageKind, DeathKind, ModifierId, NameId, Rank, Speed, Tag, TagSet,
+};
 
 use campfire_names::Filter;
 use serde::{Deserialize, Serialize};
@@ -26,6 +28,8 @@ pub struct Weapon {
     pub(crate) rate: Rate,
     pub(crate) damage: WeaponDamage,
     pub kind: DamageKind,
+    /// The kind of the deaths it deals (demolitions-and-mines.md, A death has a kind).
+    pub(crate) death: DeathKind,
     pub(crate) delivery: WeaponDelivery,
     pub(crate) splash: Option<Splash>,
     pub(crate) prefers: Option<Filter>,
@@ -472,7 +476,7 @@ pub(crate) mod internals {
     use campfire_players::ResourceAmount;
     use campfire_stats::{StatRule, Stats};
     use campfire_units::{PoolCost, StatId};
-    use campfire_values::{ActionId, DamageKind, ModifierId, Speed, Stat, UnitType};
+    use campfire_values::{ActionId, DamageKind, DeathKind, ModifierId, Speed, Stat, UnitType};
 
     use crate::Combat;
     use crate::attack_data::PreAttackEach;
@@ -675,6 +679,7 @@ pub(crate) mod internals {
                         rate: weapon.rate,
                         damage: weapon.damage,
                         kind: weapon.kind,
+                        death: DeathKind::FIRST,
                         delivery,
                         splash: weapon.splash,
                         prefers: weapon.prefers,

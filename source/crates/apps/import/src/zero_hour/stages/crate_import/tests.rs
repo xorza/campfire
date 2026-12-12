@@ -130,6 +130,11 @@ fn converted(track: Option<&str>) -> (CrateImport, Stores) {
     }
     let mut names = names.into_production();
     let mut stores = Stores::default();
+    // The death action of the technical's death weapon, which combat gave it first.
+    let technical = stores.additions.type_mut(&TypeName::named("technical"));
+    technical
+        .deaths
+        .push(DeclaredName::new("technical_death_1").unwrap());
     let plan = CrateImport::plan(&rules, &mut names, &mut stores.losses).unwrap();
     let names = names.into_projectiles();
     let levels = Thresholds::new([Num::int(100)]).unwrap();
@@ -266,7 +271,7 @@ fn a_crate_object_is_a_pickup_and_a_crate_template_a_death_action() {
     );
     assert_eq!(pickup("units").1, "takers = \"all:infantry:!structure\"\n");
     // The technical drops the salvage crate, the elite's money crate and the promotion's level
-    // crate, each once.
+    // crate, each once, after its death weapon's death action.
     let deaths = |additions: &Additions| {
         let deaths = &additions.get(&TypeName::named("technical")).unwrap().deaths;
         deaths
@@ -276,7 +281,12 @@ fn a_crate_object_is_a_pickup_and_a_crate_template_a_death_action() {
     };
     assert_eq!(
         deaths(&additions),
-        ["crate_salvagecratedata", "crate_elite", "crate_promotion"]
+        [
+            "technical_death_1",
+            "crate_salvagecratedata",
+            "crate_elite",
+            "crate_promotion"
+        ]
     );
     // The salvage's levels give their tags; the GLA's science is the one the crates test.
     assert_eq!(
@@ -336,6 +346,6 @@ fn a_crate_object_is_a_pickup_and_a_crate_template_a_death_action() {
     );
     assert_eq!(
         deaths(&stores.additions),
-        ["crate_salvagecratedata", "crate_elite"]
+        ["technical_death_1", "crate_salvagecratedata", "crate_elite"]
     );
 }

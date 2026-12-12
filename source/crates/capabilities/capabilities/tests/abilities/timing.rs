@@ -299,6 +299,7 @@ fn on_interrupt(ctx, caster, target) {
             does: Arc::new(DamageEffectData {
                 amount: int(1),
                 kind: DeclaredName::new("true").unwrap(),
+                death: None,
             }),
             to: EffectTo::Reached,
         }],

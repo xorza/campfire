@@ -83,6 +83,21 @@ pub enum DeathError {
     Aims,
 }
 
+/// Why an action's detonation breaks a rule of combat (demolitions-and-mines.md, A detonation is
+/// an effect).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum DetonateError {
+    /// A detonation of a name of no attack of its package.
+    #[error("`detonate` names {0}, no attack")]
+    NotAttack(DeclaredName),
+    /// A detonation of a weapon of no splash, which strikes no unit at its place.
+    #[error("`detonate` names {0}, a weapon of no splash")]
+    NoSplash(DeclaredName),
+    /// A detonation of a weapon that fires a projectile, where a detonation goes off at once.
+    #[error("`detonate` names {0}, a weapon of a projectile")]
+    Projectile(DeclaredName),
+}
+
 /// Why a unit type's pulses break a rule of combat (04-capabilities/combat.md, A type may fire at
 /// its place).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

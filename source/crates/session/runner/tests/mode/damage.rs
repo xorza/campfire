@@ -8,7 +8,7 @@ use campfire_common::Tick;
 use campfire_script::CapabilityRefusal;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_stats::Applier;
-use campfire_values::Allegiance;
+use campfire_values::{Allegiance, DeathKind};
 
 use super::*;
 
@@ -72,7 +72,9 @@ fn the_3v3s_calc_damage_weighs_each_hit_exactly() {
         exposed,
         100,
         "true",
-        DamageCause::Effect,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
     );
     // An attack of 100 physical from no source, its roll 0: no bonus and no crit chance, 100 ×
     // 1.5 = 150.
@@ -127,7 +129,16 @@ fn armor_takes_its_share_of_a_kind_before_calc_damage_weighs_it() {
     let taken = |game: &mut Match, unit, kind| {
         let life = |game: &Match| game.part::<Life>(unit).current();
         let before = life(game);
-        Mode::damage_of_kind(game, None, unit, 10, kind, DamageCause::Effect);
+        Mode::damage_of_kind(
+            game,
+            None,
+            unit,
+            10,
+            kind,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
+        );
         Mode::tick_inputs(game, &[]);
         assert!(Mode::failures(game).is_empty());
         before - life(game)
@@ -266,7 +277,9 @@ fn calc_heal(ctx, h) {
             target,
             10,
             kind,
-            DamageCause::Effect,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
         );
     }
     Mode::tick_inputs(&mut game, &[]);

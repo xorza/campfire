@@ -15,6 +15,7 @@ use campfire_values::{
 
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::object_ini::fight_data::IniGarrisonKill;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
@@ -128,6 +129,11 @@ impl<'a> ConvertedWeapon<'a> {
             ),
             None => None,
         };
+        // A `FireOCL` creates its objects at its attacker as it fires, which only a weapon fired
+        // as its holder dies converts, as its death action's spawns.
+        if weapon.fire_list.is_some() && !key.fires_at_death() {
+            return Err(WeaponDropCause::FireObjects);
+        }
         let spawns = WeaponEnd::spawns(weapon, rules)?;
         let splashes = weapon.radius > 0.0 || weapon.secondary_radius > 0.0;
         // A radius of no projectile goes off about its target, its attacker its source, which
@@ -161,12 +167,14 @@ impl<'a> ConvertedWeapon<'a> {
             return Err(WeaponDropCause::NoTarget);
         }
         // `SUICIDE` kills the blast's source: of a projectile, the projectile, which detonates as it
-        // goes off, so it changes nothing; of no projectile, its attacker (`dealDamageInternal`).
-        if weapon.affects.suicide && object.is_none() {
+        // goes off, so it changes nothing; of no projectile, its attacker (`dealDamageInternal`),
+        // but for one fired as it dies.
+        if weapon.affects.suicide && object.is_none() && !key.fires_at_death() {
             return Err(WeaponDropCause::Suicide);
         }
-        // A pulse goes off at its holder's place whatever its target, as one dealt there.
-        if weapon.at_self && !key.is_pulse() {
+        // A pulse or a death's weapon goes off at its holder's place whatever its target, as one
+        // dealt there.
+        if weapon.at_self && !key.fires_at_place() {
             return Err(WeaponDropCause::AtSelf);
         }
         let stages = Self::stages(weapon, &base, &rules.names)?;
@@ -175,8 +183,10 @@ impl<'a> ConvertedWeapon<'a> {
         }
         let bonus = Self::damage_bonus(weapon.upgrade.damage())?;
         // Each shot of a clip of one empties it, so no shot waits for its delay, and its period is
-        // its reload (09-zero-hour.md, A clip of one shot is a clip).
+        // its reload (09-zero-hour.md, A clip of one shot is a clip); a weapon fired as its holder
+        // dies fires once, so its period is a frame, the least.
         let period = match weapon.delay {
+            _ if key.fires_at_death() => 1,
             _ if weapon.clip_size == 1 => weapon.clip_reload_ms,
             ShotDelay::Fixed(delay) => delay,
             ShotDelay::Random => return Err(WeaponDropCause::RandomDelay),
@@ -311,8 +321,8 @@ impl<'a> ConvertedWeapon<'a> {
             Some(_) => Num::ZERO,
             None => number(weapon.damage)?,
         };
-        let poison =
-            (rules.poison).and_then(|profile| WeaponPoison::of(damage_kind, amount, profile));
+        let poison = (rules.poison)
+            .and_then(|profile| WeaponPoison::of(damage_kind, amount, weapon.death_type, profile));
         let damage = Ranked::One(Number::Value(Scalar::Decimal(amount)));
         let meters = number(weapon.range)?;
         let range = RangeField::Range(ActionRange::meters(meters));
@@ -362,6 +372,10 @@ impl<'a> ConvertedWeapon<'a> {
                     damage_bonus: Some(Self::damage_bonus_stats(&rules.names, bonus.as_ref())),
                     range_bonus: Some(Self::range_bonus(&rules.names)),
                     damage_kind: damage_kind.kind(),
+                    // A kill of its first death type, `NORMAL`, names none
+                    // (demolitions-and-mines.md, A death has a kind).
+                    death_kind: (weapon.death_type != DeathType::Normal)
+                        .then(|| weapon.death_type.kind()),
                     prefers: key.prefers(&rules.names),
                     clip,
                     splash,

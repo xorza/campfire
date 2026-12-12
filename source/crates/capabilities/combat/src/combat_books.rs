@@ -5,13 +5,16 @@ use campfire_actions::{
     ActionBook, ActionData, ActionKind, ActionsData, LoadedAction, RangeBonus, Targeting,
     TypeSlotsData,
 };
+use campfire_common::DeclaredName;
 use campfire_declarations::{
     BookCx, BookError, BookPlace, ById, ByIdBuilder, NamesListError, Section, SourceKind,
 };
 use campfire_names::UnknownName;
 use campfire_stats::{LifePool, ModifierBook, StatBook, TypePoolsData, UnitStartError};
 use campfire_units::{PoolId, UnitTypes};
-use campfire_values::{ActionId, DamageKind, Names, NamesError, PackageIndex, UnitType};
+use campfire_values::{
+    ActionId, DamageKind, DeathKind, NameId, Names, NamesError, PackageIndex, UnitType,
+};
 
 use crate::Combat;
 use crate::attack_data::AttackData;
@@ -116,9 +119,24 @@ impl Combat {
     /// The names of the mode's damage kinds; an error for a name twice, or past the most kinds a
     /// match holds.
     pub(crate) fn damage_kinds(cx: &BookCx<'_>) -> Result<Arc<Names<DamageKind>>, BookError> {
+        let data = cx.mode_section::<ModeCombatData>();
+        Self::kind_names(data.into_iter().flat_map(|data| &data.damage_kinds))
+    }
+
+    /// The names of the mode's death kinds; an error for a name twice, or past the most kinds a
+    /// match holds (demolitions-and-mines.md, A death has a kind).
+    pub(crate) fn death_kinds(cx: &BookCx<'_>) -> Result<Arc<Names<DeathKind>>, BookError> {
+        let data = cx.mode_section::<ModeCombatData>();
+        Self::kind_names(data.into_iter().flat_map(|data| &data.death_kinds))
+    }
+
+    /// The names `listed` gives, in its order; an error for a name twice, or past the most a
+    /// match holds.
+    fn kind_names<'a, T: NameId<Scope = ()>>(
+        listed: impl IntoIterator<Item = &'a DeclaredName>,
+    ) -> Result<Arc<Names<T>>, BookError> {
         let mut names = Names::default();
-        let data = cx.mode_section::<ModeCombatData>().into_iter();
-        for name in data.flat_map(|data| &data.damage_kinds) {
+        for name in listed {
             names.try_add(name.as_str()).map_err(|error| {
                 let error = match error {
                     NamesError::Full => NamesListError::TooMany,
@@ -201,6 +219,7 @@ impl WeaponNames<'_> {
         let actions = cx.book::<ActionBook>()?;
         let stats = cx.book_if::<StatBook>()?;
         let kinds = cx.names_if::<DamageKind>()?.map(|kinds| &**kinds);
+        let deaths = cx.names_if::<DeathKind>()?.map(|deaths| &**deaths);
         let tags = cx.fact::<UnitTypes>()?.tags();
         let modifiers = cx.book_if::<ModifierBook>()?;
         for loaded in LoadedAction::all(cx)? {
@@ -215,6 +234,7 @@ impl WeaponNames<'_> {
                 tick_rate: cx.rate(),
                 stats,
                 kinds,
+                deaths,
                 tags,
                 modifiers,
             };

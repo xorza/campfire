@@ -396,6 +396,7 @@ impl ModeImport<'_> {
         let crates = crates.actions.iter().map(|(id, table)| (id, table.clone()));
         let crush = crush.actions.iter().map(|(id, table)| (id, table.clone()));
         let intervals = (combat.intervals.iter()).map(|(id, table)| (id, table.clone()));
+        let deaths = (combat.deaths.iter()).map(|(id, table)| (id, table.clone()));
         let actions = merged_actions(
             weapons
                 .chain(trains)
@@ -404,7 +405,8 @@ impl ModeImport<'_> {
                 .chain(entries)
                 .chain(crates)
                 .chain(crush)
-                .chain(intervals),
+                .chain(intervals)
+                .chain(deaths),
         );
         if !actions.is_empty() {
             writer.value::<ActionsData>(TomlValue::of(&actions));

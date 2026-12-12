@@ -104,6 +104,7 @@ fn stat_attack() -> AttackData {
         damage: WeaponValue::Stat(Stat::named("attack_damage").unwrap()),
         damage_bonus: None,
         damage_kind: DeclaredName::new("physical").unwrap(),
+        death_kind: None,
         prefers: None,
         clip: None,
         splash: None,
@@ -315,6 +316,7 @@ fn sapper(ranged: bool) -> ActionData {
                 Arc::new(DamageEffectData {
                     amount: param("bite"),
                     kind: DeclaredName::new("true").unwrap(),
+                    death: None,
                 }),
                 EffectTo::Reached,
             ),

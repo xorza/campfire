@@ -15,6 +15,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
+use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
@@ -161,6 +162,8 @@ pub(super) enum ReadBlock {
     Flammable,
     /// A `FireWeaponUpdate`, the object's last, whose weapon it fires at its place.
     FireWeapon,
+    /// A `FireWeaponWhenDeadBehavior`, the object's last, whose weapon it fires as it dies.
+    DeathWeapon,
     /// A `PointDefenseLaserUpdate`, the object's last, whose weapon it fires at what it tracks.
     PointDefense,
     /// A `SpecialAbilityUpdate`, whose power its object runs at a target.
@@ -251,6 +254,10 @@ impl OpenObject {
             ModuleClass::FireWeapon => {
                 self.object.fire_weapons.push(IniFireWeapon::default());
                 ReadBlock::FireWeapon
+            }
+            ModuleClass::DeathWeapon => {
+                self.object.death_weapons.push(IniDeathWeapon::default());
+                ReadBlock::DeathWeapon
             }
             ModuleClass::PointDefense => {
                 self.object.point_defenses.push(IniPointDefense::default());
@@ -456,6 +463,7 @@ impl Reading {
             | ReadBlock::Poisoned
             | ReadBlock::Flammable
             | ReadBlock::FireWeapon
+            | ReadBlock::DeathWeapon
             | ReadBlock::PointDefense
             | ReadBlock::SpecialAbility
             | ReadBlock::Sabotage
@@ -802,6 +810,14 @@ impl Reading {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let module = open.object.fire_weapons.last_mut();
                 let module = module.expect("a fire weapon block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::DeathWeapon => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.death_weapons.last_mut();
+                let module = module.expect("a death weapon block opened its module");
                 if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }

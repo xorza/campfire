@@ -3,6 +3,7 @@ use std::sync::Arc;
 use campfire_actions::{
     ActionKind, KindSection, KindSections, KindTakes, ListedSpec, PipelineField, Takes,
 };
+use campfire_common::DeclaredName;
 use campfire_declarations::Listed;
 use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
@@ -10,16 +11,16 @@ use campfire_sim::Capability;
 use campfire_values::{Number, Ranked};
 use serde::{Deserialize, Serialize};
 
-/// The section of an action of kind `death`, which its unit's type runs as the unit dies: it has
-/// no field of its own. It sits in no slot, so it takes a script, params and the `on_resolve`
-/// list alone (04-capabilities/combat.md, A death action tests its unit and its killer).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The section of an action of kind `death`, which its unit's type runs as the unit dies: the
+/// death kinds it runs for, `deaths`, every kind when empty. It sits in no slot, so it takes a
+/// script, params and the `on_resolve` list alone (04-capabilities/combat.md, A death action
+/// tests its unit and its killer; demolitions-and-mines.md, A death action may test the kind).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[expect(
-    clippy::empty_structs_with_brackets,
-    reason = "serde reads a struct of braces from a table, and a unit struct from no value"
-)]
-pub struct DeathActionData {}
+pub struct DeathActionData {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deaths: Vec<DeclaredName>,
+}
 
 impl KindSection for DeathActionData {
     fn kind(&self) -> ActionKind {

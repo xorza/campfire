@@ -79,6 +79,23 @@ pub enum WeaponDropCause {
     /// Its holder fires it at its own place, and it has no radius, fires a projectile, or refills
     /// its clip at home, so as a pulse it strikes no unit.
     PulseStrike,
+    /// Its holder fires it as it dies, and has no life to die of.
+    DeathHolder,
+    /// Its holder fires it at its own place as it dies, and it has no radius, fires a projectile,
+    /// or refills its clip at home, so it strikes no unit.
+    DeathStrike,
+    /// Its holder fires it as it dies under a status or at a level, a `RequiredStatus`, an
+    /// `ExemptStatus` or `VeterancyLevels` without `REGULAR`, which no test of its tags says.
+    DeathCondition,
+    /// Its holder fires it as it dies once any one of several upgrades makes its module active,
+    /// which a test of tags, all of which hold, does not say.
+    DeathTriggers,
+    /// A phase of its holder's slow death draws one of its weapons, where the import fires the
+    /// first.
+    DeathDraw,
+    /// Its holder's slow death is one of several a death of one type draws from by their weights,
+    /// so it fires only when drawn.
+    DeathChoice,
     /// Its holder fires it at what a `PointDefenseLaserUpdate` tracks, and it fires a projectile,
     /// has a speed or refills its clip at home, so as a defense it strikes no unit at once.
     DefenseStrike,

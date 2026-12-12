@@ -1,6 +1,6 @@
 use campfire_log::internals::round_trip;
 use campfire_sim::IdAllocator;
-use campfire_values::TagSet;
+use campfire_values::{DeathKind, TagSet};
 
 use super::*;
 
@@ -47,6 +47,7 @@ fn a_death_logs_its_unit_as_it_fell_and_its_killer() {
     let death = DeathView {
         fallen,
         killer: Some(killer),
+        kind: DeathKind::FIRST,
         assisters: &[],
     };
     assert_eq!(

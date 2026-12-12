@@ -22,6 +22,9 @@ use crate::target_modifier_data::TargetModifierData;
 pub struct ModeCombatData {
     /// The kinds of damage its scripts deal and its `calc_damage` weighs.
     pub damage_kinds: Vec<DeclaredName>,
+    /// The kinds a death may be of, the first a damage's that names none
+    /// (demolitions-and-mines.md, A death has a kind).
+    pub death_kinds: Vec<DeclaredName>,
     /// How long after damage a unit counts as having assisted a kill.
     pub assist_window_ms: Option<u64>,
     /// How long a unit remembers who struck it, at least the assist window; for as long as the
@@ -50,6 +53,8 @@ pub struct ModeCombatPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub damage_kinds: Option<Vec<DeclaredName>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub death_kinds: Option<Vec<DeclaredName>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub assist_window_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attackers_ms: Option<u64>,
@@ -73,6 +78,7 @@ impl Patched for ModeCombatData {
     fn from_patch(patch: ModeCombatPatch) -> Result<Self, PatchError> {
         Ok(Self {
             damage_kinds: patch.damage_kinds.unwrap_or_default(),
+            death_kinds: patch.death_kinds.unwrap_or_default(),
             assist_window_ms: patch.assist_window_ms,
             attackers_ms: patch.attackers_ms,
             life: patch.life,

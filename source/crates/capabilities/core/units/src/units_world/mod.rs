@@ -1,11 +1,11 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{Mut, World};
 use campfire_sim::{SimWorld, StableId};
-use campfire_values::{Allegiance, Relations, Team};
+use campfire_values::{Allegiance, DeathKind, Relations, Team};
 
 use crate::contracts::leave_callbacks::{LeaveCallbacks, LeaveCause};
 use crate::contracts::life::{self, Life};
-use crate::index::deaths::{Deaths, Fallen};
+use crate::index::deaths::{DeathRecord, Deaths, Fallen};
 use crate::index::died::Died;
 use crate::kind::dead::Dead;
 use crate::kind::owner::Owner;
@@ -101,8 +101,12 @@ impl UnitsWorld for World {
         if self.get::<Dead>(entity).is_some() {
             return;
         }
-        let fallen = Fallen::of(self.entity(entity));
-        self.resource_mut::<Deaths>().push(fallen, killer, []);
+        let record = DeathRecord {
+            fallen: Fallen::of(self.entity(entity)),
+            killer,
+            kind: DeathKind::FIRST,
+        };
+        self.resource_mut::<Deaths>().push(record, []);
         self.entity_mut(entity).insert(Dead);
         self.trigger(Died { id: unit });
     }

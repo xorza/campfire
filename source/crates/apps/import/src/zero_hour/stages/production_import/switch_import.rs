@@ -10,13 +10,13 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::stages::production_cx::ProductionCx;
-use crate::zero_hour::stages::production_import::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::stages::production_import::power_import::MadePower;
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
 use crate::zero_hour::types::import_names::NamedObject;
+use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
 /// The switches production converts, each action made once, and what they give the mode as the

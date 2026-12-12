@@ -19,7 +19,7 @@ use campfire_sim::Position;
 use campfire_sim::SnapshotError;
 use campfire_stats::Stats;
 use campfire_units::{FlightGoal, ForcedMove, ForcedStep, Lifespan, Unfinished, UnitsWorld};
-use campfire_values::{DamageKind, FilterData};
+use campfire_values::{DamageKind, DeathKind, FilterData};
 
 use super::*;
 
@@ -1041,7 +1041,15 @@ fn an_airfield_heals_the_jets_that_rest_at_it_and_kills_them_as_it_ends() {
             panic!("two jets made: {jets:?}");
         };
         assert_eq!(Stats::health(&game, first), life);
-        Combat::damage(&mut game, None, first, 9, DamageCause::Effect);
+        Combat::damage(
+            &mut game,
+            None,
+            first,
+            9,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
+        );
         *game.part_mut::<Destination>(second) = Destination::to(Some(Vec3::from((80, 0, 0))));
         let mut healths = Vec::new();
         for _ in 1..=7 {

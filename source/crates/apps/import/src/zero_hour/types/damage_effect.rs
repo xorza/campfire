@@ -4,9 +4,10 @@ use campfire_values::Number;
 use serde::Serialize;
 
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::death_type::DeathType;
 
-/// A listed damage as the mode's data writes it, `damage = { amount, kind }`, at the unit its
-/// action reached.
+/// A listed damage as the mode's data writes it, `damage = { amount, kind, death }`, at the unit
+/// its action reached, of no `death` for a kill of `NORMAL`, the mode's first death kind.
 #[derive(Debug, Serialize)]
 pub(crate) struct DamageEffect {
     damage: Damage,
@@ -16,15 +17,18 @@ pub(crate) struct DamageEffect {
 struct Damage {
     amount: Number,
     kind: DeclaredName,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    death: Option<DeclaredName>,
 }
 
 impl DamageEffect {
-    /// The damage of `amount` of `kind`.
-    pub(crate) fn new(amount: Number, kind: DamageType) -> Self {
+    /// The damage of `amount` of `kind`, which kills by `death`.
+    pub(crate) fn new(amount: Number, kind: DamageType, death: DeathType) -> Self {
         Self {
             damage: Damage {
                 amount,
                 kind: kind.kind(),
+                death: (death != DeathType::Normal).then(|| death.kind()),
             },
         }
     }

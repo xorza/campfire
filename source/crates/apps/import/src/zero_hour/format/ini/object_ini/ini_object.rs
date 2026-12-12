@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollid
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
+use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
@@ -132,6 +133,7 @@ pub(crate) struct IniObject {
     pub(super) flammable: Option<IniFlammable>,
     /// Its `FireWeaponUpdate`s, in the order it gives them.
     pub(super) fire_weapons: Vec<IniFireWeapon>,
+    pub(super) death_weapons: Vec<IniDeathWeapon>,
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
     pub(super) point_defenses: Vec<IniPointDefense>,
     /// Its `SpecialAbilityUpdate`s, in the order it gives them.
@@ -271,6 +273,20 @@ impl IniObject {
             .iter()
             .filter(|death| death.effect.is_none() && death.fall.is_none() && death.applies());
         applies.rev().max_by_key(|death| death.weight)
+    }
+
+    /// The names of the weapons it fires as it dies: each `FireWeaponWhenDeadBehavior`'s, then
+    /// each of its slow deaths' phases'.
+    pub(crate) fn fired_at_death(&self) -> impl Iterator<Item = &str> {
+        let modules = self.death_weapons.iter();
+        let modules = modules.filter_map(|module| module.weapon.as_deref());
+        let phases = self.slow_deaths().flat_map(|death| &death.phases);
+        modules.chain(phases.flat_map(|phase| phase.weapons.iter().map(String::as_str)))
+    }
+
+    /// Its slow deaths, an aircraft's falls among them, in the order it gives them.
+    pub(crate) fn slow_deaths(&self) -> impl Iterator<Item = &IniDeath> + Clone {
+        self.deaths.iter().filter(|death| death.effect.is_none())
     }
 
     /// Its `PoisonedBehavior`, of an object a poison hurts over time.
@@ -585,6 +601,11 @@ impl IniObject {
     /// Its `FireWeaponUpdate`s, in the order it gives them.
     pub(crate) fn fire_weapons(&self) -> &[IniFireWeapon] {
         &self.fire_weapons
+    }
+
+    /// Its `FireWeaponWhenDeadBehavior`s, in the order it gives them.
+    pub(crate) fn death_weapons(&self) -> &[IniDeathWeapon] {
+        &self.death_weapons
     }
 
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.

@@ -34,6 +34,7 @@ use tracing::info;
 use crate::attack_play::AttackPlay;
 use crate::base_play::BasePlay;
 use crate::capture_play::CapturePlay;
+use crate::cause_counts::CauseCounts;
 use crate::combat_play::CombatPlay;
 use crate::crush_play::CrushPlay;
 use crate::decal_ground::DecalGround;
@@ -208,7 +209,19 @@ impl ImportCheck<'_> {
             .get(self.map)
             .copied()
             .unwrap_or_default();
-        let mut roads = RoadCounts {
+        let mut dropped = [0; RoadDropCause::ALL.len()];
+        for loss in &self.imported.losses {
+            if let ImportLoss::Road { map, dropped: road } = loss
+                && map == self.map
+            {
+                info!("{loss}");
+                let at = RoadDropCause::ALL
+                    .iter()
+                    .position(|&cause| cause == road.cause);
+                dropped[at.expect("`ALL` holds every cause")] += road.count;
+            }
+        }
+        let roads = RoadCounts {
             segments: pieces.segments,
             curves: pieces.curves,
             miters: pieces.miters,
@@ -217,19 +230,8 @@ impl ImportCheck<'_> {
             ys: pieces.ys,
             hs: pieces.hs,
             joins: pieces.joins,
-            dropped: [0; RoadDropCause::ALL.len()],
+            dropped: dropped.into(),
         };
-        for loss in &self.imported.losses {
-            if let ImportLoss::Road { map, dropped } = loss
-                && map == self.map
-            {
-                info!("{loss}");
-                let at = RoadDropCause::ALL
-                    .iter()
-                    .position(|&cause| cause == dropped.cause);
-                roads.dropped[at.expect("`ALL` holds every cause")] += dropped.count;
-            }
-        }
         let expected = self.pinned(|golden| golden.roads, roads);
         self.failures
             .extend(Differs::of(roads, expected).map(CheckFailure::Roads));
@@ -301,14 +303,18 @@ impl ImportCheck<'_> {
                 ImportLoss::Animation(animation) => Some(animation.cause),
                 _ => None,
             }),
-            dropped_states: StateDropCause::ALL.map(|cause| {
-                let losses = self.imported.losses.iter();
-                let states = losses.filter_map(|loss| match loss {
-                    ImportLoss::States(dropped) if dropped.cause == cause => Some(dropped.states),
-                    _ => None,
-                });
-                states.sum()
-            }),
+            dropped_states: StateDropCause::ALL
+                .map(|cause| {
+                    let losses = self.imported.losses.iter();
+                    let states = losses.filter_map(|loss| match loss {
+                        ImportLoss::States(dropped) if dropped.cause == cause => {
+                            Some(dropped.states)
+                        }
+                        _ => None,
+                    });
+                    states.sum()
+                })
+                .into(),
         };
         for other in &self.imported.maps {
             let held: MapConditions = client_file(files, &MapConditions::path(other))?;
@@ -1363,7 +1369,7 @@ impl ImportCheck<'_> {
         &self,
         all: [C; N],
         kind: fn(&ImportLoss) -> Option<C>,
-    ) -> [usize; N] {
+    ) -> CauseCounts<N> {
         let mut counts = [0; N];
         for loss in &self.imported.losses {
             if let Some(cause) = kind(loss) {
@@ -1372,7 +1378,7 @@ impl ImportCheck<'_> {
                 counts[at.expect("a cause's `ALL` holds it")] += 1;
             }
         }
-        counts
+        counts.into()
     }
 
     /// How many actions of `kind` the mode holds.

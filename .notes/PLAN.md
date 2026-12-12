@@ -22,7 +22,15 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R11. Demolitions and mines**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R11. Demolitions and mines**, as [its proposal](../docs/design/demolitions-and-mines.md) ends it, in 9 batches:
+  - [ ] **Batch 2: suicide.** An attack's `suicide`, a splash's `at_source` and `spares_kin`; the import's `SUICIDE`, `DamageDealtAtSelfPosition` and `NOT_SIMILAR`, so the Terrorist and the Bomb Truck blow themselves up. Combat and the import.
+  - [ ] **Batch 3: car bombs.** The Terrorist's use of a vehicle of a `CARBOMB` set. The import alone, on R10's use.
+  - [ ] **Batch 4: charges.** A spawn's `stick`, the stuck unit's pass and its host's death; Burton's timed and remote charges, the detonate button and the Tank Hunter's TNT. Units, actions and the import.
+  - [ ] **Batch 5: booby traps.** A trap's trigger by its host's entry, capture, charge and death; the Rebel's booby trap. Interaction and the import.
+  - [ ] **Batch 6: demo traps.** A defense that spends its unit and the trap's modes. Combat and the import.
+  - [ ] **Batch 7: mines.** A type's `mine`, its life as its mines, its regeneration and drain, a detection of mines alone and a dozer's clearing; `GenerateMinefieldBehavior` at an upgrade and a death. Interaction, vision and the import.
+  - [ ] **Batch 8: the disguise.** A disguise's hiding and its look to the others; the Bomb Truck's disguise. Vision, the client and the import.
+  - [ ] **Batch 9: the end.** The Zero Hour check plays a death weapon, a Terrorist, a charge and a mine; the slice's decisions fold.
 - [ ] **R12. Pilots, prone and deploy**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R13. Drones and slaves**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R14. Containers left**, as [the roadmap](ROADMAP.md) ends it.
@@ -49,6 +57,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R11 Batch 1: death kinds and death weapons.** A death weapon's `FireOCL` converts too, as its death action's spawns of the fields it leaves, as R8 left it to this slice; a death weapon fires once, so it needs no delay and its `SUICIDE` changes nothing; a structure's death weapon tests that it is no site, as `onDie` skips a building under construction; and the crates' death actions now follow the death weapons' where they replaced them. Action ids are named before the actions load, so an effect list names an action of its package.
 - **R10 Batch 7: the end.** The capture play's Ranger takes the free oil derrick nearest America's start, not China's barracks, whose base would kill it in its 23 s windup; the Black Lotus's steal plays from America's standard start, whose dozer builds the power plant and the supply center she robs, as a base start's defenses kill her before she reaches it; and the Hijacker is the stealth general's, as only that general's base trains one. The slice ended with no run of the client: another program held the GPU's memory, so the client could not start.
 - **R10 Batch 4: hijack and pilot.** Split in two, the hijack and the pilot, as the pilot needed a capture of a named team, a use its object's tags open and a right click that uses by any selected unit. Kell's pilot rifle is a cast of its weapon's numbers, not an attack whose `on_hit` unmans, as no order fires one slot's weapon once; the other `FIRE_WEAPON` buttons drop.
 - **R9 Batch 9: the end.** The shield play found that the books of the types' stats, pools, armors and deaths read the standing types alone, so no projectile of the import had life in a match and no defense fired; they read every type now. The play's target is a Crusader, not a medic, which drives off to heal, and the Paladin's laser downs every missile of the volley, not one of two, as it fires once a second, as the hunter does.
@@ -69,7 +78,6 @@ What several slices need and the engine lacks, found by reading the slices' *Tak
 
 - **Objects a list creates.** A death's actions and a weapon's end list what they leave (04-capabilities/combat.md, A death runs its type's death actions; 04-capabilities/combat.md, A weapon's end may run a list), but no object of gameplay comes of a power or an upgrade (09-zero-hour.md, Wrecks; 09-zero-hour.md, A supply drop zone's crates are lost). R11's mines, R12's ejected pilots, R16's to R18's powers, R20's holes, R27's deaths.
 - **Conditions as tags.** Of the original's object statuses and weapon set conditions only a few are tags: garrisoned, prone, detected, hijacked and each kind of disabled are not. R3, R10, R12, R15, R18.
-- **Abilities of phases.** A unit's power that walks to its target, prepares, acts and packs, `SpecialAbilityUpdate`, has no counterpart. R10's captures and hacks, R11's charges, R18's powers.
 - **Deliveries from the map's edge.** No unit enters from the map's edge to deliver and leave. R16's strikes, R18's drops, R20's supply drop.
 - **Layers of the ground.** A walker walks one ground. R19's bridges, R21's pathfinder.
 

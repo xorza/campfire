@@ -10,7 +10,9 @@ fn burn(game: &mut Match, source: StableId, target: StableId, amount: i64, kind:
         target,
         amount: Num::int(amount),
         kind: DamageKind::new(kind),
-        cause: DamageCause::Effect,
+        cause: DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
         action: None,
         depth: 0,
         hit: None,

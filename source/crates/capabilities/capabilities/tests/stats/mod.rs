@@ -25,8 +25,8 @@ use campfire_units::{
     UnitTypeCore, Units,
 };
 use campfire_values::{
-    Block, DamageKind, ModifierId, NameId, PackageIndex, Share, Tag, TagProperties, TagSet, Team,
-    TypeScope, UnitTags, UnitType,
+    Block, DamageKind, DeathKind, ModifierId, NameId, PackageIndex, Share, Tag, TagProperties,
+    TagSet, Team, TypeScope, UnitTags, UnitType,
 };
 use campfire_values::{
     EngineStat, FilterData, Number, Param, ParamRef, Rank, Ranked, Scalar, Scaling, Stat,
@@ -665,7 +665,15 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
     // refresh; the second, whose kind kills through, dies.
     for unit in [twice, once] {
         let target = id(&game, unit);
-        Combat::damage(&mut game, None, target, 150, DamageCause::Effect);
+        Combat::damage(
+            &mut game,
+            None,
+            target,
+            150,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
+        );
     }
     game.step();
     assert_eq!(life(&game, twice), (Num::int(150), Num::int(150)));
@@ -678,7 +686,15 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
     Release::restore_into(&game, &mut restored);
     // Its second life ends as any life does: 150 kills it.
     let target = id(&game, twice);
-    Combat::damage(&mut game, None, target, 150, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        None,
+        target,
+        150,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.step();
     assert!(game.get::<Dead>(twice).is_some());
     // A unit already at no life dies, and no damage starts its second life.
@@ -686,7 +702,15 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
     game.step();
     game.get_mut::<Life>(twice).unwrap().take(Num::int(100));
     let target = id(&game, twice);
-    Combat::damage(&mut game, None, target, 10, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        None,
+        target,
+        10,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.step();
     assert!(game.get::<Dead>(twice).is_some());
     assert!(game.get::<InSecondLife>(twice).is_none());
@@ -695,8 +719,24 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
     let (mut game, [twice, _]) = second_life_match();
     game.step();
     let target = id(&game, twice);
-    Combat::damage(&mut game, None, target, 150, DamageCause::Effect);
-    Combat::damage(&mut game, None, target, 100, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        None,
+        target,
+        150,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
+    Combat::damage(
+        &mut game,
+        None,
+        target,
+        100,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.step();
     assert!(game.get::<Dead>(twice).is_some());
 }

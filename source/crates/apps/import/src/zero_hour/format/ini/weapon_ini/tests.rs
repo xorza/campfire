@@ -32,6 +32,7 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
             upgrade: UpgradeBonus::default(),
             min_range: 0.0,
             damage_type: DamageType::SmallArms,
+            death_type: DeathType::Normal,
             delay: ShotDelay::Fixed(100),
             clip_size: 3,
             clip_reload_ms: 700,
@@ -64,6 +65,8 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
         (Some("TankCannonFire"), 80)
     );
     assert_eq!((cannon.pitch, cannon.aim_delta), ([-15.0, 15.0], 30.0));
+    // Its death type, of either case, where the rifle's is the default.
+    assert_eq!(cannon.death_type, DeathType::Exploded);
     let collides = CollideMask {
         walls: true,
         ..CollideMask::DEFAULT

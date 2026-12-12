@@ -1,10 +1,14 @@
 use bevy_ecs::world::World;
 use campfire_actions::ActionBook;
+use campfire_declarations::ById;
 use campfire_math::Num;
 use campfire_names::MatchNames;
 use campfire_sim::StableId;
-use campfire_values::{ActionId, Allegiance, DamageKind, Hit, Rank};
+use campfire_values::{ActionId, Allegiance, DamageKind, DeathKind, Hit, NameId, Rank};
 use serde::{Deserialize, Serialize};
+
+use crate::combat_book::CombatBook;
+use crate::weapon::Weapon;
 
 /// A damage the pass deals: from its source, none from a modifier the mode applied, to its
 /// target, its amount before `calc_damage`, its kind, what dealt it, the ability whose cast,
@@ -23,7 +27,8 @@ pub struct Damage {
 }
 
 /// What dealt a damage: an attack, with the roll it drew as its windup ended; an extra attack,
-/// from `ctx.attack_hit`, which draws none; an ability's or modifier's effect; or the upkeep of a
+/// from `ctx.attack_hit`, which draws none; an ability's or modifier's effect, with the kind of
+/// death it deals; or the upkeep of a
 /// capability above combat, as an airfield's toll on a unit it cannot take in. An attack names
 /// the rank of its weapon's slot, at which the weapon's `on_hit` list reads its params, and its
 /// attacker's allegiance as it struck, which the list acts for once the attacker is gone.
@@ -38,7 +43,9 @@ pub enum DamageCause {
         rank: Rank,
         allegiance: Allegiance,
     },
-    Effect,
+    Effect {
+        death: DeathKind,
+    },
     Upkeep,
 }
 
@@ -57,11 +64,34 @@ impl Damage {
         let book = world.resource::<ActionBook>();
         let names = world.get_resource::<MatchNames>();
         let allegiance = self.cause.weapon_hit().map(|hit| hit.allegiance);
+        let deaths = world.resource::<CombatBook>().death_kinds;
+        let death = match self.cause {
+            DamageCause::Effect { death } => death,
+            DamageCause::Attack { .. } | DamageCause::ExtraAttack { .. } | DamageCause::Upkeep => {
+                DeathKind::FIRST
+            }
+        };
         self.action.is_none_or(|action| book.get(action).is_some())
+            && (death == DeathKind::FIRST || death.index() < deaths)
             && names.is_some_and(|names| {
                 names.has_damage_kind(self.kind)
                     && allegiance.is_none_or(|allegiance| names.has_allegiance(allegiance))
             })
+    }
+}
+
+impl Damage {
+    /// The kind of the death it deals, by `weapons`: an attack's, its weapon's, an effect's, its
+    /// own, and the upkeep's, the first (demolitions-and-mines.md, A death has a kind).
+    pub(crate) fn death(&self, weapons: &ById<ActionId, Weapon>) -> DeathKind {
+        match self.cause {
+            DamageCause::Attack { .. } | DamageCause::ExtraAttack { .. } => self
+                .action
+                .and_then(|action| weapons.get(action))
+                .map_or(DeathKind::FIRST, |weapon| weapon.death),
+            DamageCause::Effect { death } => death,
+            DamageCause::Upkeep => DeathKind::FIRST,
+        }
     }
 }
 
@@ -76,7 +106,7 @@ impl DamageCause {
     pub const fn roll(self) -> Option<Num> {
         match self {
             Self::Attack { roll, .. } => Some(roll),
-            Self::ExtraAttack { .. } | Self::Effect | Self::Upkeep => None,
+            Self::ExtraAttack { .. } | Self::Effect { .. } | Self::Upkeep => None,
         }
     }
 
@@ -87,7 +117,7 @@ impl DamageCause {
                 rank, allegiance, ..
             }
             | Self::ExtraAttack { rank, allegiance } => Some(WeaponHit { rank, allegiance }),
-            Self::Effect | Self::Upkeep => None,
+            Self::Effect { .. } | Self::Upkeep => None,
         }
     }
 }

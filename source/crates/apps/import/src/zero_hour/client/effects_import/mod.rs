@@ -279,9 +279,6 @@ impl EffectsImport {
                 if phase.effects.len() > 1 {
                     losses.drop(Dropped::of(name, EffectDropCause::DeathChoice));
                 }
-                if phase.weapons > 0 {
-                    losses.drop(Dropped::of(name, EffectDropCause::DeathWeapon));
-                }
             }
             let mut tread = TreadLook::default();
             for draw in object.draws() {

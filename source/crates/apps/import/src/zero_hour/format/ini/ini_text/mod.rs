@@ -423,6 +423,41 @@ impl<'a> IniLine<'a> {
         self.listed_at(1, names)
     }
 
+    /// Its list of the flags `names` names, as `INI::parseDeathTypeFlags` and
+    /// `INI::parseVeterancyLevelFlags` read it, a bit by each name's place: from all of them,
+    /// `ALL` all, `NONE` none, `+` one more and `-` one less, each name of either case; any other
+    /// token fails the read.
+    pub(crate) fn flags_from_all(&self, names: &[&str]) -> Result<u32, IniError> {
+        debug_assert!(names.len() < 32);
+        let all = (1 << names.len()) - 1;
+        let mut flags = all;
+        for &token in &self.tokens[1..] {
+            if token.eq_ignore_ascii_case("all") {
+                flags = all;
+                continue;
+            }
+            if token.eq_ignore_ascii_case("none") {
+                flags = 0;
+                continue;
+            }
+            let (set, name) = match token.split_at_checked(1) {
+                Some(("+", name)) => (true, name),
+                Some(("-", name)) => (false, name),
+                _ => return Err(IniError::NotListed { line: self.number }),
+            };
+            let at = names
+                .iter()
+                .position(|known| name.eq_ignore_ascii_case(known));
+            let at = at.ok_or(IniError::NotListed { line: self.number })?;
+            if set {
+                flags |= 1 << at;
+            } else {
+                flags &= !(1 << at);
+            }
+        }
+        Ok(flags)
+    }
+
     /// Its token at `at` as one of `names`, as `listed` reads its value.
     pub(crate) fn listed_at<T: Copy>(&self, at: usize, names: &[(&str, T)]) -> Result<T, IniError> {
         let line = self.number;

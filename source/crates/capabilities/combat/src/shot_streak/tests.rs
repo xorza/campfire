@@ -1,7 +1,7 @@
 use campfire_declarations::ByIdBuilder;
 use campfire_math::Num;
 use campfire_sim::{IdAllocator, StableId};
-use campfire_values::DamageKind;
+use campfire_values::{DamageKind, DeathKind};
 
 use super::*;
 use crate::weapon::{Rate, WeaponDamage, WeaponDelivery};
@@ -210,6 +210,7 @@ fn the_modifier_is_the_stages_or_the_falls() {
         rate: Rate::period([Ticks::new(4)]),
         damage: WeaponDamage::amount([Num::ONE]),
         kind: DamageKind::new(0),
+        death: DeathKind::FIRST,
         delivery: WeaponDelivery::AtOnce,
         splash: None,
         prefers: None,

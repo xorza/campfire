@@ -836,12 +836,8 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         }
     );
     assert!(units[&declared("rock")].death.is_empty());
-    let tank_losses = [
-        EffectDropCause::DeathChoice,
-        EffectDropCause::DeathWeapon,
-        EffectDropCause::NoSystem,
-    ]
-    .map(|cause| dropped("Tank", cause));
+    let tank_losses = [EffectDropCause::DeathChoice, EffectDropCause::NoSystem]
+        .map(|cause| dropped("Tank", cause));
     let mut expected = vec![dropped("Jet", EffectDropCause::FallPhase)];
     expected.extend(tank_losses);
     let mut seen = losses.losses()[before..].to_vec();

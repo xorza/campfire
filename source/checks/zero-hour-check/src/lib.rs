@@ -33,6 +33,7 @@ mod base_play;
 #[cfg(feature = "internals")]
 pub mod bench;
 mod capture_play;
+mod cause_counts;
 mod combat_play;
 mod command_line;
 mod crush_play;

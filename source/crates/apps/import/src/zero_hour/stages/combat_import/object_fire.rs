@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::game_time;
@@ -142,7 +143,7 @@ impl ObjectFire {
         let (id, list) = match (self.damage, self.burned_ms) {
             (Some(damage), _) => {
                 let amount = Number::from(i64::from(damage.amount));
-                let effect = DamageEffect::new(amount, DamageType::Flame);
+                let effect = DamageEffect::new(amount, DamageType::Flame, DeathType::Burned);
                 (Self::burn_id(damage.amount), effect.list())
             }
             (None, Some(_)) => {

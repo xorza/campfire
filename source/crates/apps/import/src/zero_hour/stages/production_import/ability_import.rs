@@ -26,7 +26,6 @@ use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ability_cast::{
     AbilityCast, AbilityEffect, AbilityKind, EffectCase, Persistence, Spending,
 };
-use crate::zero_hour::stages::production_import::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::stages::production_import::power_import::MadePower;
 use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
@@ -36,6 +35,7 @@ use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::NamedObject;
 use crate::zero_hour::types::import_team::ImportTeam;
+use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
 
 /// The special abilities production converts to casts of their units, each action made once, and
 /// whether one of them hacks, whose modifier it gives the mode as the walk ends.

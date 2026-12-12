@@ -113,7 +113,7 @@ impl ImportedWeapon {
 impl WeaponSpawn {
     /// Its effect as data writes it, `{ spawn = { unit_type, team, duration_ms, duration_ms_max } }`,
     /// its life's most only past its least.
-    fn effect(&self) -> SpawnEffect<'_> {
+    pub(super) fn effect(&self) -> SpawnEffect<'_> {
         let ms = |ms: u64| i64::try_from(ms).expect("a life of frames fits an i64");
         SpawnEffect {
             spawn: Spawn {
@@ -131,7 +131,7 @@ impl WeaponSpawn {
 
 /// A spawn's effect as data writes it.
 #[derive(Debug, Serialize)]
-struct SpawnEffect<'a> {
+pub(super) struct SpawnEffect<'a> {
     spawn: Spawn<'a>,
 }
 

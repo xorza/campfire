@@ -35,6 +35,7 @@ pub(crate) mod ini_crate_die;
 pub(crate) mod ini_crate_template;
 pub(crate) mod ini_crush;
 pub(crate) mod ini_death;
+pub(crate) mod ini_death_weapon;
 pub(crate) mod ini_detector;
 pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
@@ -231,6 +232,7 @@ impl ObjectFiles {
                 poisoned: None,
                 flammable: None,
                 fire_weapons: Vec::new(),
+                death_weapons: Vec::new(),
                 point_defenses: Vec::new(),
                 special_abilities: Vec::new(),
                 sabotages: Vec::new(),

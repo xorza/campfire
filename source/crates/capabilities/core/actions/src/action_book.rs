@@ -39,11 +39,12 @@ struct NamedRun {
     ids: Range<usize>,
 }
 
-/// An `ActionBook` as the load fills it, action by action.
+/// An `ActionBook` as the load fills it, action by action, each action's name in its package
+/// held from the start, as an effect list resolves an action it names before that loads.
 #[derive(Debug, Default)]
 pub(crate) struct ActionBookBuilder {
     actions: Vec<Action>,
-    names: Names<ActionId>,
+    names: Arc<Names<ActionId>>,
 }
 
 /// An action of a package to load: its package, its name there, its data, its compiled script
@@ -58,8 +59,17 @@ pub struct PackageAction<'d> {
 }
 
 impl ActionBookBuilder {
-    /// Loads `action`, whose parts the load resolved, as the next action of the book: its hooks
-    /// those `scripts` defines for its script, which its data names exactly when it has one.
+    /// The builder of the actions `names` names, by their ids, none loaded yet.
+    pub(crate) const fn named(names: Arc<Names<ActionId>>) -> Self {
+        Self {
+            actions: Vec::new(),
+            names,
+        }
+    }
+
+    /// Loads `action`, whose parts the load resolved, as the next action of the book, of the id
+    /// its name has: its hooks those `scripts` defines for its script, which its data names
+    /// exactly when it has one.
     pub(crate) fn load(&mut self, scripts: &ScriptBook, action: PackageAction<'_>) -> ActionId {
         let PackageAction {
             package,
@@ -83,7 +93,13 @@ impl ActionBookBuilder {
             "an action has a script exactly when its data names one"
         );
         let hooks = scripts.defines(script, ScriptRole::Action);
-        let id = self.names.add((package, name));
+        let id = self.names.named((package, name));
+        let id = id.expect("the builder names each action it loads");
+        assert_eq!(
+            id.index(),
+            self.actions.len(),
+            "actions load in the order of their ids"
+        );
         self.actions.push(Action {
             package,
             kind: data.kind(),
@@ -122,7 +138,7 @@ impl ActionBookBuilder {
             .collect();
         ActionBook(Arc::new(ActionTable {
             actions: self.actions.into_boxed_slice(),
-            names: Arc::new(self.names),
+            names: self.names,
             named,
             named_ids,
         }))
@@ -206,13 +222,14 @@ pub(crate) mod internals {
             let table = Arc::unwrap_or_clone(mem::take(&mut self.0));
             ActionBookBuilder {
                 actions: table.actions.into_vec(),
-                names: Arc::unwrap_or_clone(table.names),
+                names: table.names,
             }
         }
 
         /// Loads `action` as the next action of a built book, as `ActionBookBuilder::load` does.
         pub fn load(&mut self, scripts: &ScriptBook, action: PackageAction<'_>) -> ActionId {
             let mut book = self.reopen();
+            Arc::make_mut(&mut book.names).add((action.package, action.name));
             let id = book.load(scripts, action);
             *self = book.build();
             id
@@ -222,7 +239,7 @@ pub(crate) mod internals {
         /// action before it has that name, as a test adds several of one kind; its id.
         pub fn push(&mut self, name: &str, action: Action) -> ActionId {
             let mut book = self.reopen();
-            let names = &mut book.names;
+            let names = Arc::make_mut(&mut book.names);
             let id = names.try_add((action.package, name)).unwrap_or_else(|_| {
                 let placed = format!("{name} {}", names.len());
                 names.add((action.package, placed.as_str()))

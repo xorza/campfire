@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniLine, IniText};
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
@@ -57,6 +58,8 @@ pub(crate) struct IniWeapon {
     pub(crate) upgrade: UpgradeBonus,
     pub(crate) min_range: f32,
     pub(crate) damage_type: DamageType,
+    /// The death its damage kills by, its `DeathType`, `NORMAL` by default.
+    pub(crate) death_type: DeathType,
     pub(crate) delay: ShotDelay,
     pub(crate) clip_size: i32,
     pub(crate) clip_reload_ms: i32,
@@ -209,6 +212,7 @@ impl Default for IniWeapon {
             upgrade: UpgradeBonus::default(),
             min_range: 0.0,
             damage_type: DamageType::Explosion,
+            death_type: DeathType::Normal,
             delay: ShotDelay::default(),
             clip_size: 0,
             clip_reload_ms: 0,
@@ -310,6 +314,7 @@ impl IniWeapon {
                 self.damage_type =
                     DamageType::of(at.value()?).ok_or(IniError::NotListed { line: at.number })?;
             }
+            "deathtype" => self.death_type = DeathType::read(at)?,
             "delaybetweenshots" => {
                 let value = at.value()?;
                 self.delay = if value.to_ascii_lowercase().starts_with("min") {
@@ -529,6 +534,7 @@ Weapon TankCannon\r
   MaxTargetPitch = 15\r
   AcceptableAimDelta = 30\r
   DamageType = ARMOR_PIERCING\r
+  DeathType = exploded\r
   WeaponSpeed = 400\r
   DelayBetweenShots = 2000\r
   ProjectileObject = TankShell\r

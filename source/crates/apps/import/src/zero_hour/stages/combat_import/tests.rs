@@ -34,6 +34,7 @@ use campfire_values::Speed;
 
 use super::*;
 use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::locomotor_ini::samples;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
@@ -42,9 +43,7 @@ use crate::zero_hour::format::ini::weapon_ini::{AntiProjectiles, RadiusAffects};
 use crate::zero_hour::looks::object_flight::samples::shell_projectile;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::samples::{declared, every_rate};
-use crate::zero_hour::stages::combat_import::imported_weapon::{
-    GarrisonClear, ModifierHit, WeaponSpawn,
-};
+use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, ModifierHit};
 use crate::zero_hour::stages::combat_import::weapon_designation::WeaponDesignation;
 use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 use crate::zero_hour::types::carried_look::CarriedParts;
@@ -205,6 +204,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             damage_bonus: Some(fixed_damage()),
             range_bonus: Some(garrison_range()),
             damage_kind: DamageType::SmallArms.kind(),
+            death_kind: None,
             prefers: None,
             clip: Some(ClipData {
                 shots: own(3),
@@ -246,6 +246,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
                 damage_bonus: Some(fixed_damage()),
                 range_bonus: Some(garrison_range()),
                 damage_kind: DamageType::ArmorPiercing.kind(),
+                death_kind: Some(DeathType::Exploded.kind()),
                 prefers: None,
                 clip: None,
                 splash: SplashData::new(Num::int(5), RelationSet::All.into(), true),
@@ -697,9 +698,10 @@ const POISONED: &str = "Object Rebel\n  Behavior = PoisonedBehavior ModuleTag_01
 /// Weapons of `POISON`: a toxin gun of 12.5, a missile of 10 that also clears a garrison, a
 /// sprayer of none; and a rifle of 5 of another kind.
 const POISON_WEAPONS: &str = "Weapon ToxinGun\n  PrimaryDamage = 12.5\n  DamageType = POISON\n  \
-    AttackRange = 75\n  DelayBetweenShots = 100\nEnd\n\
-    Weapon ToxinFlasher\n  PrimaryDamage = 10\n  DamageType = POISON\n  AttackRange = 75\n  \
-    DelayBetweenShots = 100\n  ProjectileObject = Flasher\nEnd\n\
+    DeathType = POISONED\n  AttackRange = 75\n  DelayBetweenShots = 100\nEnd\n\
+    Weapon ToxinFlasher\n  PrimaryDamage = 10\n  DamageType = POISON\n  \
+    DeathType = POISONED_BETA\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Flasher\nEnd\n\
     Weapon Dry\n  PrimaryDamage = 0\n  DamageType = POISON\n  AttackRange = 75\n  \
     DelayBetweenShots = 100\nEnd\n\
     Weapon Rifle\n  PrimaryDamage = 5\n  DamageType = SMALL_ARMS\n  AttackRange = 75\n  \
@@ -723,7 +725,13 @@ fn a_poison_weapons_hit_poisons_a_poisonable_unit_whose_modifier_casts_its_amoun
             duration_ms: 3000,
         }
     );
-    let twelve = WeaponPoison::of(DamageType::Poison, "12.5".parse().unwrap(), profile).unwrap();
+    let poison = |kind, amount, death| WeaponPoison::of(kind, amount, death, profile);
+    let twelve = poison(
+        DamageType::Poison,
+        "12.5".parse().unwrap(),
+        DeathType::Poisoned,
+    )
+    .unwrap();
     assert_eq!(
         twelve.modifier(),
         ImportedModifier {
@@ -735,19 +743,38 @@ fn a_poison_weapons_hit_poisons_a_poisonable_unit_whose_modifier_casts_its_amoun
     );
     assert_eq!(twelve.modifier_id(), declared("poisoned_12_5"));
     // Its action deals its amount of `POISON` at the unit it reaches, which its armor takes as
-    // it took the hit.
+    // it took the hit, and kills by `POISONED`.
     assert_eq!(
         Toml::write(&twelve.action()),
         "kind = \"interval\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n[on_resolve.damage]\n\
-         amount = \"12.5\"\nkind = \"poison\"\n"
+         amount = \"12.5\"\ndeath = \"poisoned\"\nkind = \"poison\"\n"
+    );
+    // A poison of the hit of another death type kills by it, its names apart.
+    let beta = poison(
+        DamageType::Poison,
+        "12.5".parse().unwrap(),
+        DeathType::PoisonedBeta,
+    );
+    let beta = beta.unwrap();
+    assert_eq!(
+        [beta.modifier_id(), beta.action_id()],
+        [
+            declared("poisoned_12_5_poisoned_beta"),
+            declared("poison_12_5_poisoned_beta")
+        ]
+    );
+    assert_eq!(
+        Toml::write(&beta.action()),
+        "kind = \"interval\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n[on_resolve.damage]\n\
+         amount = \"12.5\"\ndeath = \"poisoned_beta\"\nkind = \"poison\"\n"
     );
     // A poison of no damage, or a damage of another kind, poisons nothing.
     assert_eq!(
-        WeaponPoison::of(DamageType::Poison, Num::ZERO, profile),
+        poison(DamageType::Poison, Num::ZERO, DeathType::Poisoned),
         None
     );
     assert_eq!(
-        WeaponPoison::of(DamageType::SmallArms, Num::int(5), profile),
+        poison(DamageType::SmallArms, Num::int(5), DeathType::Poisoned),
         None
     );
     let of = |name: &str| converted(&ini, &rules, name).unwrap();
@@ -776,15 +803,16 @@ fn a_poison_weapons_hit_poisons_a_poisonable_unit_whose_modifier_casts_its_amoun
         )
     };
     assert_eq!(on_hit(&gun.weapon), poisons("poisoned_12_5"));
-    // A poison missile that clears a garrison holds both, the clear first.
+    // A poison missile that clears a garrison holds both, the clear first; its poison kills by its
+    // `POISONED_BETA`.
     let flasher = of("ToxinFlasher").weapon;
-    assert_eq!(flasher.mark, Some(hit("10")));
+    assert_eq!(flasher.mark, Some(hit("10_poisoned_beta")));
     let clears = "[[on_hit]]\n\n[[on_hit.first]]\nwhen = \"all:clearable\"\n\n\
                   [[on_hit.first.then]]\n\n[on_hit.first.then.clear]\ncount = 3\n\
                   riders = \"all:infantry:!hero\"\n\n";
     assert_eq!(
         on_hit(&flasher),
-        format!("{clears}{}", poisons("poisoned_10"))
+        format!("{clears}{}", poisons("poisoned_10_poisoned_beta"))
     );
     for name in ["Dry", "Rifle"] {
         let converted = of(name);
@@ -2045,6 +2073,191 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
 }
 
 #[test]
+fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
+    // A bomber of 100 life whose death modules fire a blast: the first from its start, on each
+    // death but a crush; the second once it holds both of two upgrades and not a third; the third
+    // once it holds either of two; the fourth from its start, under a status, which a later
+    // `NONE` keeps; the fifth never,
+    // of no trigger; the sixth fires a gun of no radius; the seventh a toxin of a radius that
+    // leaves a poison field as it fires, of no delay, which kills its source, dead already; the
+    // eighth a seed that only leaves the field; the ninth a pair of fields, which no spawn makes;
+    // the tenth the blast on no death, so never; the eleventh the gun past the first level.
+    // Its first slow death, on a burn, fires the blast or the gun at its start; its second and
+    // third, on an explosion, draw between them, the second firing the blast. A ghost of no body
+    // fires the blast too, and so does a reactor, a structure.
+    let module = |tag: &str, weapon: &str, lines: &str| {
+        format!(
+            "  Behavior = FireWeaponWhenDeadBehavior {tag}\n    DeathWeapon = {weapon}\n{lines}  \
+             End\n"
+        )
+    };
+    let objects = [
+        "Object Bomber\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+         InitialHealth = 100\n  End\n",
+        &module(
+            "ModuleTag_02",
+            "Blast",
+            "    StartsActive = Yes\n    DeathTypes = ALL -CRUSHED\n",
+        ),
+        &module(
+            "ModuleTag_03",
+            "Blast",
+            "    TriggeredBy = Upgrade_A Upgrade_B\n    RequiresAllTriggers = Yes\n    \
+             ConflictsWith = Upgrade_C\n",
+        ),
+        &module(
+            "ModuleTag_04",
+            "Blast",
+            "    TriggeredBy = Upgrade_A Upgrade_B\n",
+        ),
+        &module(
+            "ModuleTag_05",
+            "Blast",
+            "    StartsActive = Yes\n    RequiredStatus = IS_CARBOMB\n    ExemptStatus = NONE\n",
+        ),
+        &module("ModuleTag_06", "Blast", ""),
+        &module("ModuleTag_07", "Gun", "    StartsActive = Yes\n"),
+        &module("ModuleTag_11", "Toxin", "    StartsActive = Yes\n"),
+        &module("ModuleTag_12", "Seed", "    StartsActive = Yes\n"),
+        &module("ModuleTag_13", "Pair", "    StartsActive = Yes\n"),
+        &module(
+            "ModuleTag_14",
+            "Blast",
+            "    StartsActive = Yes\n    DeathTypes = NONE\n",
+        ),
+        &module(
+            "ModuleTag_15",
+            "Gun",
+            "    StartsActive = Yes\n    VeterancyLevels = ALL -REGULAR\n",
+        ),
+        "  Behavior = SlowDeathBehavior ModuleTag_08\n    DeathTypes = NONE +BURNED\n    \
+         Weapon = INITIAL Blast\n    Weapon = INITIAL Gun\n  End\n\
+           Behavior = SlowDeathBehavior ModuleTag_09\n    DeathTypes = NONE +EXPLODED\n    \
+         Weapon = FINAL Blast\n  End\n\
+           Behavior = SlowDeathBehavior ModuleTag_10\n    DeathTypes = NONE +EXPLODED\n  End\n\
+         End\nObject Ghost\n",
+        &module("ModuleTag_01", "Blast", "    StartsActive = Yes\n"),
+        "End\nObject Reactor\n  KindOf = STRUCTURE\n  Body = ActiveBody ModuleTag_01\n    \
+         MaxHealth = 100\n    InitialHealth = 100\n  End\n",
+        &module("ModuleTag_02", "Blast", "    StartsActive = Yes\n"),
+        "End\n",
+    ]
+    .concat();
+    let weapons = "Weapon Blast\n  PrimaryDamage = 50\n  PrimaryDamageRadius = 20\n  \
+        RadiusDamageAffects = ALLIES ENEMIES NEUTRALS\n  AttackRange = 10\n  \
+        DelayBetweenShots = 250\nEnd\n\
+        Weapon Gun\n  PrimaryDamage = 5\n  AttackRange = 15\n  DelayBetweenShots = 250\nEnd\n\
+        Weapon Toxin\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  \
+        RadiusDamageAffects = ENEMIES SUICIDE\n  AttackRange = 10\n  FireOCL = OCL_Poison\nEnd\n\
+        Weapon Seed\n  FireOCL = OCL_Poison\nEnd\n\
+        Weapon Pair\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  AttackRange = 10\n  \
+        DelayBetweenShots = 250\n  FireOCL = OCL_Pair\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects, MISSILES]));
+    rules.creation_lists.read(MISSILE_LISTS.as_bytes()).unwrap();
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Bomber", "Ghost", "Reactor"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let added = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores
+            .additions
+            .get(&name)
+            .map(|added| added.deaths.clone())
+    };
+    let deaths = (1..=5).map(|at| declared(&format!("bomber_death_{at}")));
+    let deaths: Vec<DeclaredName> = deaths.collect();
+    assert_eq!(added("Bomber"), Some(deaths));
+    assert_eq!(added("Ghost"), None);
+    // The blast is one attack of no slot's test, splashing about its holder, its own unit spared;
+    // the toxin another, which fires once, so of a frame's period, 33 ms.
+    let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(ids, ["weapon_blast_death", "weapon_toxin_death"]);
+    let toxin = &import.actions[&declared("weapon_toxin_death")];
+    assert_eq!(
+        toxin.attack.rate,
+        WeaponValue::Own(ConvertedWeapon::own(33))
+    );
+    let blast = &import.actions[&declared("weapon_blast_death")];
+    assert_eq!(blast.keys.when, None);
+    assert_eq!(
+        blast.attack.splash,
+        SplashData::new(Num::int(20), RelationSet::All.into(), true)
+    );
+    // Each death action detonates it about its unit: the first on the 20 kinds but `crushed`,
+    // the second under the upgrades' tags, the third on a burn alone.
+    let table = |id: &str| Toml::write(&import.deaths[&declared(id)]);
+    let detonates = "\n\n[[on_resolve]]\nto = \"source\"\n\n[on_resolve.detonate]\n\
+                     weapon = \"weapon_blast_death\"\n";
+    let kinds: Vec<String> = DeathType::ALL
+        .into_iter()
+        .filter(|&death| death != DeathType::Crushed)
+        .map(|death| format!("\"{}\"", death.kind()))
+        .collect();
+    assert_eq!(kinds.len(), 20);
+    assert_eq!(
+        table("bomber_death_1"),
+        format!(
+            "deaths = [{}]\nkind = \"death\"\ntargeting = \"none\"{detonates}",
+            kinds.join(", ")
+        )
+    );
+    assert_eq!(
+        table("bomber_death_2"),
+        format!(
+            "kind = \"death\"\ntargeting = \"none\"\n\
+             when = \"all:upgrade_a_held:upgrade_b_held:!upgrade_c_held\"{detonates}"
+        )
+    );
+    // The toxin's detonates it and then spawns the field at its unit, of no player, for 1 s to
+    // 2 s; the seed's only spawns it.
+    let field = "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.spawn]\nduration_ms = 1000\n\
+                 duration_ms_max = 2000\nteam = \"neutral\"\nunit_type = \"poisonfield\"\n";
+    assert_eq!(
+        table("bomber_death_3"),
+        format!(
+            "kind = \"death\"\ntargeting = \"none\"\n\n[[on_resolve]]\nto = \"source\"\n\n\
+             [on_resolve.detonate]\nweapon = \"weapon_toxin_death\"\n\n{field}"
+        )
+    );
+    assert_eq!(
+        table("bomber_death_4"),
+        format!("kind = \"death\"\ntargeting = \"none\"\n\n{field}")
+    );
+    // The reactor's fires but under construction, as `onDie` tests its status.
+    assert_eq!(
+        table("reactor_death_1"),
+        format!("kind = \"death\"\ntargeting = \"none\"\nwhen = \"all:!constructing\"{detonates}")
+    );
+    assert_eq!(
+        table("bomber_death_5"),
+        format!("deaths = [\"burned\"]\nkind = \"death\"\ntargeting = \"none\"{detonates}")
+    );
+    // The bomber holds each upgrade's tag while it or its player holds the upgrade.
+    let bomber = TypeName::new(&ImportName::latin("Bomber")).unwrap();
+    let upgrades = stores.additions.get(&bomber).unwrap().upgrades.clone();
+    assert_eq!(upgrades.unwrap().0.len(), 3);
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::DeathDraw)),
+            ImportLoss::Weapon(Dropped::of("Blast", WeaponDropCause::DeathTriggers)),
+            ImportLoss::Weapon(Dropped::of("Blast", WeaponDropCause::DeathCondition)),
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::DeathStrike)),
+            ImportLoss::Weapon(Dropped::of("Pair", WeaponDropCause::FireObjects)),
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::DeathCondition)),
+            ImportLoss::Weapon(Dropped::of("Blast", WeaponDropCause::DeathChoice)),
+            ImportLoss::Weapon(Dropped::of("Blast", WeaponDropCause::DeathHolder)),
+        ]
+    );
+}
+
+#[test]
 fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
     // A tank of 100 life whose first module fires a laser at a missile first, else at infantry,
     // scanning each 500 ms, 15 frames, within 120, its velocity's prediction read as nothing;
@@ -2271,13 +2484,18 @@ fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
         *modifiers.of("burned"),
         ImportedModifier::tagged(&declared("burned"))
     );
-    // `burn_5` deals 5 of `FLAME` at the burning unit, and `burn_out` burns it out.
+    // `burn_5` deals 5 of `FLAME` at the burning unit, which kills by `BURNED`, and `burn_out`
+    // burns it out.
     let actions: Vec<(&str, String)> = (import.intervals.iter())
         .map(|(id, table)| (id.as_str(), Toml::write(table)))
         .collect();
     let at_unit = "kind = \"interval\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n";
-    let burn =
-        |amount| format!("{at_unit}[on_resolve.damage]\namount = {amount}\nkind = \"flame\"\n");
+    let burn = |amount| {
+        format!(
+            "{at_unit}[on_resolve.damage]\namount = {amount}\ndeath = \"burned\"\n\
+             kind = \"flame\"\n"
+        )
+    };
     assert_eq!(
         actions,
         [

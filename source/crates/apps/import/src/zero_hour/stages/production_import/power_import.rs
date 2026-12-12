@@ -21,7 +21,6 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
-use crate::zero_hour::stages::production_import::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::ping_scan::PingScan;
 use crate::zero_hour::stages::production_import::power_cast::{
@@ -32,6 +31,7 @@ use crate::zero_hour::stages::production_import::{
 };
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::NamedObject;
+use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
 
 /// The special powers and the overcharges production converts, each action made once: what the
 /// perks of the powers' sciences give for them, by the perks' names, the stats of their heals,

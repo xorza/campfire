@@ -31,8 +31,6 @@ pub enum EffectDropCause {
     /// An object's slow death names a phase's FX lists past its first, of which the game draws
     /// one at random and the import takes the first.
     DeathChoice,
-    /// An object's slow death fires a weapon in a phase.
-    DeathWeapon,
     /// A death names an object creation list no list holds.
     NoCreationList,
     /// A creation list makes an object of gameplay, no hulk.

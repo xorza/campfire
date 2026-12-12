@@ -17,7 +17,7 @@ use campfire_sim::StableId;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Body, Dead, Life, Owner, StatusTags, Units, UnitsWorld, Variation};
-use campfire_values::{DamageKind, TagSet, UnitType};
+use campfire_values::{DamageKind, DeathKind, TagSet, UnitType};
 
 /// The units of the type `name` that player `player_slot` owns, by stable id.
 fn owned(world: &World, name: &str, player_slot: u32) -> Vec<StableId> {
@@ -60,7 +60,15 @@ fn one(fixed: &FixedMatch, name: &str, player_slot: u32) -> StableId {
 /// Deals each of `centers` its whole life, 10, and runs a tick.
 fn destroy(fixed: &mut FixedMatch, centers: &[StableId]) {
     for &center in centers {
-        Combat::damage(fixed.game_mut(), None, center, 10, DamageCause::Effect);
+        Combat::damage(
+            fixed.game_mut(),
+            None,
+            center,
+            10,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
+        );
     }
     fixed.step();
 }
@@ -299,7 +307,9 @@ fn a_kill_pays_its_killers_player_its_share_of_the_victims_cost_rounded_up() {
         Some(dozer),
         center,
         10,
-        DamageCause::Effect,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
     );
     fixed.step();
     let moneys = |fixed: &FixedMatch| [0, 1, 2].map(|slot| money(fixed.game(), slot));
@@ -312,7 +322,9 @@ fn a_kill_pays_its_killers_player_its_share_of_the_victims_cost_rounded_up() {
         Some(dozer),
         center,
         10,
-        DamageCause::Effect,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
     );
     fixed.step();
     assert_eq!(moneys(&fixed), [351, 100, 100]);
@@ -360,7 +372,9 @@ fn a_kill_of_a_site_under_construction_pays_no_bounty_by_the_victim_filter() {
             Some(dozer),
             center,
             10,
-            DamageCause::Effect,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
         );
         fixed.step();
         money(fixed.game(), 0)

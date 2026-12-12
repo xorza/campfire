@@ -30,7 +30,6 @@ use crate::zero_hour::stages::production_import::ability_cast::AbilityCast;
 use crate::zero_hour::stages::production_import::ability_import::{AbilityAt, AbilityImport};
 use crate::zero_hour::stages::production_import::button_plan::{ButtonPlan, Making};
 use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
-use crate::zero_hour::stages::production_import::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
@@ -39,6 +38,7 @@ use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
 use crate::zero_hour::stages::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
 use crate::zero_hour::types::import_names::NamedObject;
+use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::types::upgrade_tag;
 
 /// Zero Hour's trains, builds and researches (09-zero-hour.md, Every command set's trains and
@@ -694,7 +694,6 @@ mod ability_import;
 mod button_plan;
 pub(crate) mod exit_points;
 pub(crate) mod faction_base;
-mod needed_upgrades;
 mod overcharge_toggle;
 mod ping_scan;
 pub(crate) mod power_cast;

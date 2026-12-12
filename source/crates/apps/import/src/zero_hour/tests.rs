@@ -60,6 +60,7 @@ use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
 use crate::zero_hour::format::ini::command_button_ini::samples::COMMAND_BUTTONS;
 use crate::zero_hour::format::ini::command_set_ini::samples::COMMAND_SETS;
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::ini::game_data_ini::TerrainDraw;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
@@ -524,6 +525,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         damage_bonus: Some(fixed_damage.clone()),
         range_bonus: Some(garrison_range.clone()),
         damage_kind: declared("small_arms"),
+        death_kind: None,
         prefers: None,
         clip: Some(ClipData {
             shots: one(3),
@@ -550,7 +552,8 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
             .tags,
     ));
     // The crusader's cannon fires its shell, of 60 armor-piercing damage within 5 m of where it
-    // ends, to all but its own unit, which scatters 10 m at infantry, within 15° of level.
+    // ends, to all but its own unit, which scatters 10 m at infantry, within 15° of level, and kills
+    // by `EXPLODED`.
     let cannon = AttackData {
         rate: WeaponValue::Own(one(2000)),
         rate_bonus: Some(every_rate()),
@@ -558,6 +561,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         damage_bonus: Some(fixed_damage),
         range_bonus: Some(garrison_range.clone()),
         damage_kind: declared("armor_piercing"),
+        death_kind: Some(declared("exploded")),
         prefers: None,
         clip: None,
         splash: SplashData::new(Num::int(5), RelationSet::All.into(), true),
@@ -589,6 +593,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         ]),
         range_bonus: Some(garrison_range),
         damage_kind: declared("explosion"),
+        death_kind: None,
         prefers: None,
         clip: None,
         splash: None,
@@ -616,6 +621,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
             RulesNames::default().garrison_damage,
         ]),
         damage_kind: declared("flame"),
+        death_kind: None,
         splash: SplashData::new(Num::int(5), RelationSet::All.into(), true),
         speed: None,
         ..bolt_attack
@@ -731,6 +737,13 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     assert_eq!(
         [&combat.damage_kinds[0], &combat.damage_kinds[37]],
         [&declared("explosion"), &declared("status")]
+    );
+    // Its 21 death types, in its order, each as its `DeathType` names its kind.
+    let deaths: Vec<DeclaredName> = DeathType::ALL.into_iter().map(DeathType::kind).collect();
+    assert_eq!(combat.death_kinds, deaths);
+    assert_eq!(
+        [&combat.death_kinds[0], &combat.death_kinds[20]],
+        [&declared("normal"), &declared("poisoned_gamma")]
     );
     assert_eq!(combat.life, Some(declared("life")));
     let share = |share: Num| ArmorShare::new(share).unwrap();

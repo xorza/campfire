@@ -188,6 +188,7 @@ fn true_of(amount: Number) -> Arc<dyn ListedEffect> {
     Arc::new(DamageEffectData {
         amount,
         kind: DeclaredName::new("true").unwrap(),
+        death: None,
     })
 }
 

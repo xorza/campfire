@@ -12,25 +12,29 @@ use campfire_script::{
 };
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, StableId};
-use campfire_values::{DamageKind, Number};
+use campfire_values::{DamageKind, DeathKind, Number};
 use serde::Deserialize;
 
 use crate::combat_effect::CombatEffect;
 use crate::error::CombatRefusal;
 
-/// `damage = { amount, kind }`: `amount` of `kind` damage, which joins the damage pass.
+/// `damage = { amount, kind, death }`: `amount` of `kind` damage, which joins the damage pass,
+/// and kills of the death kind `death`, the mode's first when none (demolitions-and-mines.md, A
+/// death has a kind).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DamageEffectData {
     pub amount: Number,
     pub kind: DeclaredName,
+    pub death: Option<DeclaredName>,
 }
 
-/// A listed damage, its kind resolved.
+/// A listed damage, its kinds resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DamageEffectSpec {
     amount: Amount,
     kind: DamageKind,
+    death: DeathKind,
 }
 
 impl Listed for DamageEffectData {
@@ -85,6 +89,7 @@ fn deal(
         unit: target.id,
         amount,
         kind,
+        death: DeathKind::FIRST,
         source,
     })
 }
@@ -123,9 +128,14 @@ impl ListedEffect for DamageEffectData {
     }
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+        let death = match &self.death {
+            None => DeathKind::FIRST,
+            Some(death) => cx.names().named::<DeathKind>(death.as_str())?,
+        };
         Ok(Arc::new(DamageEffectSpec {
             amount: cx.amount(&self.amount)?,
             kind: cx.names().named::<DamageKind>(self.kind.as_str())?,
+            death,
         }))
     }
 }
@@ -136,6 +146,7 @@ impl ListedSpec for DamageEffectSpec {
             unit: at.unit(frame),
             amount: self.amount.number(frame),
             kind: self.kind,
+            death: self.death,
             source: None,
         });
         Ok(())

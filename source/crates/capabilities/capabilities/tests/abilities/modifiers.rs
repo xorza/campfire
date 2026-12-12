@@ -37,8 +37,8 @@ use campfire_stats::{
 use campfire_units::internals::Spawn;
 use campfire_units::{Dead, Life, Owner, TagData, UnitTypeCore, Units};
 use campfire_values::{
-    Block, DamageKind, FilterData, ModifierId, PackageIndex, Rank, Ranked, Team, TrackId,
-    TypeScope, UnitTags,
+    Block, DamageKind, DeathKind, FilterData, ModifierId, PackageIndex, Rank, Ranked, Team,
+    TrackId, TypeScope, UnitTags,
 };
 
 use crate::abilities::{
@@ -523,6 +523,7 @@ fn true_damage() -> Arc<dyn ListedEffect> {
     Arc::new(DamageEffectData {
         amount: param("damage"),
         kind: DeclaredName::new("true").unwrap(),
+        death: None,
     })
 }
 
@@ -795,6 +796,7 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
     let damage = DamageEffectData {
         amount: int(2),
         kind: DeclaredName::new("true").unwrap(),
+        death: None,
     };
     let data = ActionData {
         section: Arc::new(IntervalActionData::default()),
@@ -905,7 +907,9 @@ fn on_damage_taken(ctx, m, d) {
             target: echoer,
             amount: Num::int(10),
             kind: DamageKind::new(2),
-            cause: DamageCause::Effect,
+            cause: DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
             action: None,
             depth: 0,
             hit: None,
@@ -949,7 +953,9 @@ fn on_damage_taken(ctx, m, d) {
                 target: carrier,
                 amount: Num::int(amount),
                 kind: DamageKind::new(kind),
-                cause: DamageCause::Effect,
+                cause: DamageCause::Effect {
+                    death: DeathKind::FIRST,
+                },
                 action: None,
                 depth: 0,
                 hit: None,

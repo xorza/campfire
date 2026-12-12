@@ -42,12 +42,12 @@ use campfire_units::{
     Dead, Deaths, Fallen, Life, MapBook, Owner, PoolCost, PoolId, SpawnPoint, StatId, UnitTypeCore,
     Units, UnitsWorld,
 };
-use campfire_values::TagSet;
 use campfire_values::{
     ActionId, Allegiance, Block, DamageKind, FilterData, ModifierId, NameId, Names, Number,
     PackageIndex, Rank, Relation, RelationSet, ResourceId, Scalar, Stat, Team, TypeScope, UnitTags,
     UnitType, VisionShare,
 };
+use campfire_values::{DeathKind, TagSet};
 
 use crate::combatant;
 
@@ -1472,8 +1472,24 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
     // Queued from b, then a, then none: none's 30 goes first, 100 to 70, then a's 60, to 10, then
     // b's 60, to 0. b killed it, and a, which damaged it this tick, assisted.
     Combat::damage(&mut game, Some(b), target, 60, ATTACK);
-    Combat::damage(&mut game, Some(a), target, 60, DamageCause::Effect);
-    Combat::damage(&mut game, None, target, 30, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        Some(a),
+        target,
+        60,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
+    Combat::damage(
+        &mut game,
+        None,
+        target,
+        30,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.run_until(1);
     assert_eq!(Stats::health(&game, target), 0);
     let deaths = game.resource::<Deaths>();
@@ -1502,8 +1518,24 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
         .place(&mut game);
     Units::set_blocks(&mut game, guarded, &[Block::Target, Block::Damage]);
     Units::set_blocks(&mut game, hidden, &[Block::Target]);
-    Combat::damage(&mut game, Some(c), guarded, 10, DamageCause::Effect);
-    Combat::damage(&mut game, Some(c), hidden, 10, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        Some(c),
+        guarded,
+        10,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
+    Combat::damage(
+        &mut game,
+        Some(c),
+        hidden,
+        10,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.run_until(3);
     assert_eq!(
         (Stats::health(&game, guarded), Stats::health(&game, hidden)),
@@ -1574,7 +1606,15 @@ fn a_damage_that_takes_life_renews_the_struck_modifier_from_no_source() {
     assert_eq!(strikes, [Some(Tick::new(0)), None, None]);
     // A damage from none in tick 2 renews it to the end of tick 5, one instance.
     game.run_until(2);
-    Combat::damage(&mut game, None, hit, 10, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        None,
+        hit,
+        10,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.run_until(3);
     assert_eq!(until(&game, hit), Some(Some(Tick::new(6))));
     assert_eq!(struck_at(&game, hit), Some(Tick::new(2)));
@@ -1615,7 +1655,9 @@ fn damage_after_the_pass_waits_for_the_next_and_a_life_at_zero_acts_no_more() {
             target,
             amount: Num::int(30),
             kind: DamageKind::new(0),
-            cause: DamageCause::Effect,
+            cause: DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
             action: None,
             depth: 0,
             hit: None,
@@ -1722,7 +1764,15 @@ fn shields_absorb_soonest_end_first_and_vamps_heal_from_health_taken() {
     // An attack of 100: the last shield's 95, then 5 off health, which life steals 5 × 0.5,
     // halved: 1.25. Then a spell of 40, all off health: 40 × 0.25, halved, 5. 40 + 1.25 + 5.
     Combat::damage(&mut game, Some(source), target, 100, ATTACK);
-    Combat::damage(&mut game, Some(source), target, 40, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        Some(source),
+        target,
+        40,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.run_until(2);
     assert_eq!(shields(&game), []);
     assert_eq!(game.part::<Life>(target).current(), Num::int(55));
@@ -1745,7 +1795,15 @@ fn shields_absorb_soonest_end_first_and_vamps_heal_from_health_taken() {
         .place(&mut game);
     assert!(source < foe);
     game.part_mut::<Life>(source).take(Num::int(90));
-    Combat::damage(&mut game, Some(foe), source, 12, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        Some(foe),
+        source,
+        12,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     Combat::damage(&mut game, Some(source), target, 20, ATTACK);
     game.run_until(3);
     assert_eq!(game.part::<Life>(source).current(), Num::int(3));

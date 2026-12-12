@@ -112,7 +112,7 @@ pub(crate) mod internals {
 mod tests {
     use campfire_math::Num;
     use campfire_sim::IdAllocator;
-    use campfire_values::DamageKind;
+    use campfire_values::{DamageKind, DeathKind};
 
     use super::*;
     use crate::damage::DamageCause;
@@ -127,7 +127,9 @@ mod tests {
             target,
             amount: Num::int(amount),
             kind: DamageKind::new(0),
-            cause: DamageCause::Effect,
+            cause: DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
             action: None,
             depth: 0,
             hit: None,

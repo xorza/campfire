@@ -21,6 +21,7 @@ fn own(periods: [u64; 2], amounts: [i64; 2]) -> Weapon {
         rate: Rate::period(periods.map(Ticks::new)),
         damage: WeaponDamage::amount(amounts.map(Num::int)),
         kind: DamageKind::new(0),
+        death: DeathKind::FIRST,
         delivery: WeaponDelivery::AtOnce,
         splash: None,
         prefers: None,
