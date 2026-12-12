@@ -29,7 +29,7 @@ What the roadmap's R5 named and this slice leaves: the GPS Scrambler's area come
 
 ### The client
 
-- **A hiding unit draws translucent.** A unit that holds `hiding` draws at half opacity to every player who sees it, its own and its detectors', as OpenRA draws a cloaked actor at `CloakedAlpha` 0.55. Zero Hour's pulse from `FriendlyOpacityMin` to `FriendlyOpacityMax`, and its heat vision of a detected object, are losses.
+- **A hiding unit draws translucent.** A unit that holds `hiding` draws at half opacity to every player who sees it, its own and its detectors', as OpenRA draws a cloaked actor at `CloakedAlpha` 0.55: every other pixel of it, in a checkerboard, by a bit of its meshes' tag, as Godot's `DISTANCE_FADE_PIXEL_DITHER` fades a material that stays opaque. Refused: a blended copy of each of its materials, which Bevy's transparent phase orders by mesh, so a model's parts would show through one another and blend in the wrong order with the effects around it. Zero Hour's pulse from `FriendlyOpacityMin` to `FriendlyOpacityMax`, and its heat vision of a detected object, are losses.
 
 ### Zero Hour
 

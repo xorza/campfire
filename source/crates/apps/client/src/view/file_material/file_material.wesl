@@ -1,8 +1,11 @@
 // A model's material: the standard material's color, lit unless it says it is unlit, as Bevy's
 // own shader draws it, and not drawn where its alpha is below its cutoff, as an alpha test is; its
-// blend and depth write are its pipeline's; and darkened by the match's fog. Its mesh's tag names two places in the match's colors,
-// each from 1, 0 for none: its team's, in its low 16 bits, which its team paint colors it by, and
-// its tint's, in its high 16, which adds to its light as Zero Hour's drawable tint does.
+// blend and depth write are its pipeline's; and darkened by the match's fog. Its mesh's tag names
+// two places in the match's colors, each from 1, 0 for none: its team's, in its low 16 bits, which
+// its team paint colors it by, and its tint's, in the 15 above, which adds to its light as Zero
+// Hour's drawable tint does; its top bit draws every other pixel of it alone, in a checkerboard,
+// as a hiding unit draws at half opacity with no order among blended meshes and none of its own
+// parts showing through the others (stealth.md, A hiding unit draws translucent).
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_bindings::material,
@@ -26,6 +29,7 @@ struct FileBlend {
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var<storage, read> fog_frame: array<vec4<f32>>;
 
 const TINT: u32 = 1u;
+const HALF: u32 = 0x80000000u;
 const HUE_MASK: u32 = 2u;
 // Below this, half a step of 8 bits under one, a texel's alpha marks its team's hue.
 const MASKED: f32 = 1.0 - 0.5 / 255.0;
@@ -78,8 +82,12 @@ fn hue_shift(color: vec3<f32>, team: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
-    var pbr_input = pbr_input_from_standard_material(in, is_front);
     let tag = get_tag(in.instance_index);
+    let pixel = vec2<u32>(in.position.xy);
+    if (tag & HALF) != 0u && ((pixel.x ^ pixel.y) & 1u) != 0u {
+        discard;
+    }
+    var pbr_input = pbr_input_from_standard_material(in, is_front);
     let team_place = tag & 0xffffu;
     var base = pbr_input.material.base_color;
     // A hue mask's texture alpha is its team's mask, under the material's opacity, which is its
@@ -111,7 +119,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     } else {
         out.color = pbr_input.material.base_color;
     }
-    let tint_place = tag >> 16u;
+    let tint_place = (tag >> 16u) & 0x7fffu;
     if tint_place != 0u {
         let tint = colors[tint_place - 1u].rgb;
         // A tint below 0 darkens, as a disabled object's, down to black at most.

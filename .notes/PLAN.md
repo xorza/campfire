@@ -16,8 +16,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R5. Stealth and detection**, as [its proposal](../docs/design/stealth.md) ends it, in three batches left:
-  - [ ] **Batch 2: a hidden unit drawn translucent.** The client's looks of a unit whose tags hide.
+- [ ] **R5. Stealth and detection**, as [its proposal](../docs/design/stealth.md) ends it, in two batches left:
   - [ ] **Batch 3: the import of stealth.** `StealthUpdate`, `StealthUpgrade` and `StealthDetectorUpdate` to stealths, the tags `can_stealth` and `detector` and detection ranges, with the dropped modules counted by the Zero Hour check.
   - [ ] **Batch 4: the end.** The Zero Hour check plays a hidden hero and a detector; the slice's decisions fold.
 - [ ] **R6. Line of sight and reveals**, as [the roadmap](ROADMAP.md) ends it.

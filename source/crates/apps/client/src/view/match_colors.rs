@@ -6,7 +6,8 @@ use bevy::ecs::system::{Res, ResMut};
 use bevy::mesh::MeshTag;
 use bevy::render::storage::ShaderBuffer;
 use campfire_client_files::{TagMark, TeamColors};
-use campfire_values::Team;
+use campfire_values::{TagSet, Team};
+use campfire_vision::Vision;
 
 use crate::view::float_num::FloatNum;
 
@@ -21,11 +22,22 @@ pub(crate) struct MatchColors {
     marks: Vec<[f32; 3]>,
 }
 
-/// How a model is painted: by its unit's team, none for a model of no unit's, and by its tint.
+/// How a model is painted: by its unit's team, none for a model of no unit's, by its tint, and
+/// how much of it shows.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Paint {
     pub(crate) team: Option<Team>,
     pub(crate) tint: Option<Tint>,
+    pub(crate) opacity: Opacity,
+}
+
+/// How much of a model shows: all of it, or half, every other pixel of it, as a unit that hides
+/// draws (stealth.md, A hiding unit draws translucent).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Opacity {
+    #[default]
+    Full,
+    Half,
 }
 
 /// A tint over a whole model, which adds to its light: red over a build that may not stand there,
@@ -45,6 +57,9 @@ impl MatchColors {
     /// The steps of a mark's fade, as Zero Hour's tint envelope steps its fade by its frames, 30
     /// in a second.
     pub(crate) const FADE_STEPS: u8 = 30;
+
+    /// The bit of a mesh's tag that draws it at half opacity, above the tint's place.
+    const HALF: u32 = 1 << 31;
 
     /// The colors of `teams` and of the tints of `marks`.
     pub(crate) fn new(teams: TeamColors, marks: &[TagMark]) -> Self {
@@ -97,8 +112,16 @@ impl MatchColors {
             ),
             "a tint of a mark the match holds"
         );
+        debug_assert!(
+            tint < 1 << 15,
+            "a tint's place below the bit of half opacity"
+        );
         let tag = u32::try_from(team | (tint << 16)).expect("at most 256 colors and the tints");
-        MeshTag::new(tag)
+        let half = match paint.opacity {
+            Opacity::Full => 0,
+            Opacity::Half => Self::HALF,
+        };
+        MeshTag::new(tag | half)
     }
 
     /// The colors of every team, in their places' order.
@@ -111,11 +134,23 @@ impl MatchColors {
 }
 
 impl Paint {
-    /// The paint of a model of a unit of `team`, of no tint.
-    pub(crate) const fn of(team: Team) -> Self {
+    /// The paint of a model of a unit of `team` that holds `tags`, of no tint.
+    pub(crate) const fn of(team: Team, tags: TagSet) -> Self {
         Self {
             team: Some(team),
             tint: None,
+            opacity: Opacity::of(tags),
+        }
+    }
+}
+
+impl Opacity {
+    /// How much shows of a unit that holds `tags`: half while it hides.
+    pub(crate) const fn of(tags: TagSet) -> Self {
+        if tags.contains(Vision::HIDING.tag()) {
+            Self::Half
+        } else {
+            Self::Full
         }
     }
 }
@@ -150,6 +185,7 @@ mod tests {
                 .tag(Paint {
                     team: team.map(Team::new),
                     tint,
+                    opacity: Opacity::Full,
                 })
                 .value
         };
@@ -158,6 +194,28 @@ mod tests {
         assert_eq!(tag(Some(3), None), 2);
         assert_eq!(tag(Some(3), Some(Tint::Blocked)), 2 | (3 << 16));
         assert_eq!(tag(None, Some(Tint::Blocked)), 3 << 16);
+        // Half opacity is the top bit, beside the team's and the tint's places.
+        let half = |team: Option<u8>, tint| {
+            let opacity = Opacity::Half;
+            let team = team.map(Team::new);
+            colors
+                .tag(Paint {
+                    team,
+                    tint,
+                    opacity,
+                })
+                .value
+        };
+        assert_eq!(half(None, None), 1 << 31);
+        assert_eq!(
+            half(Some(3), Some(Tint::Blocked)),
+            2 | (3 << 16) | (1 << 31)
+        );
+        assert_eq!(Opacity::of(TagSet::default()), Opacity::Full);
+        assert_eq!(
+            Opacity::of(TagSet::from([Vision::HIDING.tag()])),
+            Opacity::Half
+        );
         // The buffer's colors, in linear light: sRGB's full red and blue are full, and the tint
         // red.
         assert_eq!(
@@ -184,7 +242,14 @@ mod tests {
         );
         let tag = |step| {
             let tint = Some(Tint::Mark { mark: 0, step });
-            colors.tag(Paint { team: None, tint }).value
+            let opacity = Opacity::Full;
+            colors
+                .tag(Paint {
+                    team: None,
+                    tint,
+                    opacity,
+                })
+                .value
         };
         assert_eq!(tag(0), 4 << 16);
         assert_eq!(tag(29), 33 << 16);

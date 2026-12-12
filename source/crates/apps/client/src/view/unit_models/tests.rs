@@ -19,7 +19,8 @@ use campfire_client_files::{
 use campfire_math::Num;
 use campfire_store::InputFile;
 use campfire_units::HeightGrid;
-use campfire_values::PackagePath;
+use campfire_values::{PackagePath, TagSet};
+use campfire_vision::Vision;
 
 use super::*;
 use crate::test_app;
@@ -49,21 +50,29 @@ const MATERIALS: &str = r#"{"asset":{"version":"2.0","generator":"campfire-impor
 "CAMPFIRE_material_extras":{"blend":{"mode":"add"},"depth_write":false,"depth_bias":2}}}]}"#;
 
 #[test]
-fn a_model_s_meshes_take_its_paint_s_tag_and_follow_its_unit_s_team() {
+fn a_model_s_meshes_take_its_paint_s_tag_and_follow_its_unit_s_team_and_hiding() {
     // Red for team 0 and blue for team 1: a model of team 0's unit tags its mesh, two levels
     // down, with the first place, 1, and leaves a node of no mesh untagged; its unit moved to
-    // team 1, the second place.
+    // team 1, the second place; hiding, the top bit too, and shown again, that bit alone gone.
     let mut app = App::new();
     let teams = TeamColors::new(vec![[255, 0, 0], [0, 0, 255]]).unwrap();
     app.insert_resource(MatchColors::new(teams, &[]));
     app.add_systems(
         Update,
-        (UnitModelsPlugin::follow_teams, UnitModelsPlugin::repaint).chain(),
+        (
+            UnitModelsPlugin::follow_teams,
+            UnitModelsPlugin::follow_hiding,
+            UnitModelsPlugin::repaint,
+        )
+            .chain(),
     );
     let world = app.world_mut();
-    let unit = world.spawn(Team::new(0)).id();
+    let unit = world.spawn((Team::new(0), UnitTags::default())).id();
     let root = world.spawn(DrawingOf(unit)).id();
-    let model = world.spawn((Paint::of(Team::new(0)), ChildOf(root))).id();
+    let shown = TagSet::default();
+    let model = world
+        .spawn((Paint::of(Team::new(0), shown), ChildOf(root)))
+        .id();
     let node = world.spawn(ChildOf(model)).id();
     let mesh = world
         .spawn((Mesh3d::default(), MeshTag::new(0), ChildOf(node)))
@@ -76,8 +85,23 @@ fn a_model_s_meshes_take_its_paint_s_tag_and_follow_its_unit_s_team() {
     assert_eq!(tag(&app, mesh), Some(2));
     assert_eq!(
         app.world().get::<Paint>(model),
-        Some(&Paint::of(Team::new(1)))
+        Some(&Paint::of(Team::new(1), shown))
     );
+    let hiding = TagSet::from([Vision::HIDING.tag()]);
+    let tags = |tags| UnitTags {
+        tags,
+        ..UnitTags::default()
+    };
+    app.world_mut().entity_mut(unit).insert(tags(hiding));
+    app.update();
+    assert_eq!(tag(&app, mesh), Some(2 | (1 << 31)));
+    assert_eq!(
+        app.world().get::<Paint>(model).map(|paint| paint.opacity),
+        Some(Opacity::Half)
+    );
+    app.world_mut().entity_mut(unit).insert(tags(shown));
+    app.update();
+    assert_eq!(tag(&app, mesh), Some(2));
 }
 
 /// An app of Bevy's glTF loader and the import's extras, of `text` at `model.gltf`.
@@ -356,7 +380,7 @@ fn a_model_that_replaces_another_shows_as_it_is_dressed_and_a_new_state_hides_ag
     let before = tables(&app);
     app.world_mut()
         .entity_mut(after)
-        .insert(Paint::of(Team::new(0)));
+        .insert(Paint::of(Team::new(0), TagSet::default()));
     app.update();
     assert_eq!(tags(&app), [Some(1); 4]);
     assert_eq!(tables(&app), before);

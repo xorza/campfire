@@ -435,7 +435,7 @@ impl LookStatesPlugin {
             } = &mut *states;
             let mut cx = ShowCx {
                 root,
-                paint: Paint::of(team),
+                paint: Paint::of(team, tags.tags),
                 held,
                 lacks: lacked_rounds,
                 dice,
@@ -591,7 +591,7 @@ impl LookStatesPlugin {
             *rising = site.is_some() || sale.is_ok();
             let mut cx = ShowCx {
                 root,
-                paint: Paint::of(team),
+                paint: Paint::of(team, tags.tags),
                 held,
                 lacks,
                 dice,
