@@ -2,6 +2,7 @@ use bevy_ecs::system::{Local, Res, ResMut};
 use campfire_actions::Reached;
 use campfire_declarations::ById;
 use campfire_deliveries::{AttackShot, Delivered, DeliveredPayload, DeliveryQueue};
+use campfire_geometry::Shape;
 use campfire_sim::SimTick;
 use campfire_units::Due;
 use campfire_values::ActionId;
@@ -87,6 +88,7 @@ impl Hits {
                 allegiance,
                 damage,
                 position: hit.position,
+                shape: Shape::POINT,
                 kin: None,
             };
             let weapon = weapons.get(damage.action);

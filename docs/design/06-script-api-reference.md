@@ -449,6 +449,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `cost` | core | since 1.0 |
 | `windup_ms` | core | since 1.0 |
 | `clamp_to_range` | core | since 1.0 |
+| `trips` | core | since 1.0 |
 | `toggle` | core | since 1.0 |
 | `channel` | core | since 1.0 |
 | `hold` | core | since 1.0 |

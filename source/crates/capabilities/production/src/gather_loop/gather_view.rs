@@ -146,7 +146,10 @@ impl GatherView<'_, '_> {
         let action_slot = slots.slot(slot)?;
         let action = self.book.get(action_slot.action?)?;
         let spec = *self.gathers.get(action_slot.action?)?;
-        let Aim::Unit(filter) = &action.aim else {
+        let Aim::Unit {
+            filters: filter, ..
+        } = &action.aim
+        else {
             return None;
         };
         let rank = action_slot.rank?;
@@ -175,10 +178,16 @@ impl GatherView<'_, '_> {
         let Some(action) = slots.slot(slot).and_then(|held| held.action) else {
             return false;
         };
-        let (Some(spec), Some(Aim::Unit(filter))) = (
+        let (
+            Some(spec),
+            Some(Aim::Unit {
+                filters: filter, ..
+            }),
+        ) = (
             self.gathers.get(action),
             self.book.get(action).map(|action| &action.aim),
-        ) else {
+        )
+        else {
             return false;
         };
         let relations = self.relations.get();

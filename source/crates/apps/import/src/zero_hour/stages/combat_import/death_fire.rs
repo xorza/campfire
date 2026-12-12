@@ -11,13 +11,16 @@ use crate::zero_hour::stages::combat_import::imported_weapon::WeaponSpawn;
 /// A weapon its type fires at its place as it dies: the action of its attack, none for one that
 /// strikes no unit, the spawns of the objects it creates there, the deaths it fires on, and the
 /// test of its unit's tags it fires under, none for none, as a `FireWeaponWhenDeadBehavior` tests
-/// its upgrades (demolitions-and-mines.md, A death weapon is a death action).
+/// its upgrades, and whether it goes off past its host's body, as a booby trap's does
+/// (demolitions-and-mines.md, A death weapon is a death action; demolitions-and-mines.md, A booby
+/// trap goes off as its building is used).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DeathFire {
     pub(crate) strike: Option<DeclaredName>,
     pub(crate) spawns: Vec<WeaponSpawn>,
     pub(crate) deaths: DeathTypes,
     pub(crate) when: Option<TagFilterData>,
+    pub(crate) past_host: bool,
 }
 
 /// A listed effect of a death action, `{ <effect>, to = "source" }`, about the dead unit.
@@ -28,7 +31,7 @@ struct AtSource<T> {
     to: &'static str,
 }
 
-/// A detonation's effect as data writes it, `{ detonate = { weapon } }`.
+/// A detonation's effect as data writes it, `{ detonate = { weapon, past_host } }`.
 #[derive(Debug, Serialize)]
 struct Detonation<'a> {
     detonate: Detonate<'a>,
@@ -37,6 +40,17 @@ struct Detonation<'a> {
 #[derive(Debug, Serialize)]
 struct Detonate<'a> {
     weapon: &'a DeclaredName,
+    #[serde(skip_serializing_if = "is_false")]
+    past_host: bool,
+}
+
+/// Whether `on` is false, as a flag of no default is left out.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's `skip_serializing_if` passes the field by reference"
+)]
+const fn is_false(on: &bool) -> bool {
+    !*on
 }
 
 impl DeathFire {
@@ -58,7 +72,10 @@ impl DeathFire {
         let mut listed: Vec<TomlValue> = Vec::with_capacity(1 + self.spawns.len());
         if let Some(weapon) = &self.strike {
             let detonate = Detonation {
-                detonate: Detonate { weapon },
+                detonate: Detonate {
+                    weapon,
+                    past_host: self.past_host,
+                },
             };
             listed.push(TomlValue::of(&Self::at_source(detonate)));
         }

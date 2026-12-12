@@ -3,6 +3,7 @@ use campfire_actions::{ActionKeys, ActionRange, ChannelData, RangeField, Targeti
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseActionData;
+use campfire_units::Stick;
 use campfire_values::{Number, Ranked, TagFilterData, TextId};
 use serde::Serialize;
 
@@ -90,11 +91,13 @@ pub(crate) enum AbilityEffect {
     /// Its unit's attack target, which its unit attacks holding the modifier `modifier`, its
     /// slot's lock (09-zero-hour.md, A laser lock is an assist of the unit's own).
     Attack { modifier: DeclaredName },
-    /// A unit of `unit_type` stuck to it, of its unit's side, tethered to its unit unless the
-    /// charges outlive their maker, and dying after `life_ms`, a draw between its least and most,
-    /// when it has one (demolitions-and-mines.md, A charge is a unit stuck to its target).
+    /// A unit of `unit_type` stuck to it as `stick` says, of its unit's side, tethered to its unit
+    /// unless the charges outlive their maker, and dying after `life_ms`, a draw between its
+    /// least and most, when it has one (demolitions-and-mines.md, A charge is a unit stuck to its
+    /// target; demolitions-and-mines.md, A booby trap goes off as its building is used).
     Plant {
         unit_type: DeclaredName,
+        stick: Stick,
         life_ms: Option<[u64; 2]>,
         tethered: bool,
     },
@@ -176,7 +179,7 @@ enum Effect<'a> {
         duration_ms_max: Option<u64>,
         #[serde(skip_serializing_if = "is_false")]
         dies: bool,
-        stick: bool,
+        stick: Stick,
         #[serde(skip_serializing_if = "is_false")]
         tethered: bool,
     },
@@ -202,6 +205,14 @@ struct Case<'a> {
 }
 
 impl AbilityEffect {
+    /// Whether it sets off the traps on its target in its place: a capture's, a car bomb's
+    /// among them, and a plant's, as `SpecialAbilityUpdate` and `ConvertToCarBombCrateCollide`
+    /// call `checkAndDetonateBoobyTrap` (demolitions-and-mines.md, A booby trap goes off as its
+    /// building is used).
+    const fn trips(&self) -> bool {
+        matches!(self, Self::Capture { .. } | Self::Plant { .. })
+    }
+
     /// Its effects at the unit the list reached.
     fn list(&self) -> Vec<Listed<'_>> {
         let at = |effect| Listed { effect, to: None };
@@ -251,6 +262,7 @@ impl AbilityEffect {
             Self::Attack { modifier } => Effect::Attack { modifier },
             Self::Plant {
                 unit_type,
+                stick,
                 life_ms,
                 tethered,
             } => Effect::Spawn {
@@ -258,7 +270,7 @@ impl AbilityEffect {
                 duration_ms: life_ms.map(|[least, _]| least),
                 duration_ms_max: life_ms.and_then(|[least, most]| (most > least).then_some(most)),
                 dies: life_ms.is_some(),
-                stick: true,
+                stick: *stick,
                 tethered: *tethered,
             },
             Self::Detonate { unit_type } => {
@@ -298,6 +310,7 @@ impl AbilityCast {
             cooldown_ms: ms(u64::from(self.reload_ms)),
             channel,
             when,
+            trips: self.effect.trips(),
             ..ActionKeys::new(self.targeting.clone())
         }
     }

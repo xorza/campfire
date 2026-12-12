@@ -44,6 +44,7 @@ impl KindSection for UseActionData {
                     PipelineField::Script,
                     PipelineField::Cost,
                     PipelineField::WindupMs,
+                    PipelineField::Trips,
                     PipelineField::Channel,
                     PipelineField::Hold,
                     PipelineField::Params,

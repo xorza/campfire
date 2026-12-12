@@ -23,7 +23,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R11. Demolitions and mines**, as [its proposal](../docs/design/demolitions-and-mines.md) ends it, in 9 batches:
-  - [ ] **Batch 5: booby traps.** A trap's trigger by its host's entry, capture, charge and death; the Rebel's booby trap. Interaction and the import.
   - [ ] **Batch 6: demo traps.** A defense that spends its unit and the trap's modes. Combat and the import.
   - [ ] **Batch 7: mines.** A type's `mine`, its life as its mines, its regeneration and drain, a detection of mines alone and a dozer's clearing; `GenerateMinefieldBehavior` at an upgrade and a death. Interaction, vision and the import.
   - [ ] **Batch 8: the disguise.** A disguise's hiding and its look to the others; the Bomb Truck's disguise. Vision, the client and the import.
@@ -54,6 +53,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R11 Batch 5: booby traps.** The trip is an action's `trips`, not every cast at the building, as the original's hack, steal and sabotage pass a booby trap by; it sets the trap off in the act's place, which goes back to its order, as the original lets the act go on only while both live and an entry made first would hide its unit from the blast; and a trap's blast counts from its building's edge, a detonation's `past_host`, where the original adds the building's bounding circle.
 - **R11 Batch 4: charges.** A charge's `HighlanderBody` is read as life under its invulnerable armor, not as no life: the engine's death actions are combat's, which holds only a unit that can die, so a charge must die to detonate, and its tag `charge` keeps every attack off it. A timed death, `TimedDeath`, joined the units' state beside `Lifespan`, as a timed charge dies where a summon leaves; the tie to the maker is `Tethered`, its effect `kill_tethered`, as the host's journal already holds a `Bound`; and the TNT's targets are the original's: a structure or a vehicle that is no aircraft.
 - **R11 Batch 3: car bombs.** The car bomb is the Terrorist's cast, as the hijack is, not a use of the vehicle's: a type holds one use, which the crew takes on every vehicle, and the game gives the car bomb as the Terrorist's `CONVERT_TO_CARBOMB` button; the capture effect of the import takes an optional team and modifier, which the pilot's shot and the car bomb share.
 - **R11 Batch 2: suicide.** A suicide is an amount the data names, dealt through its unit's armor, not a kill past any life, as the game's `attemptDamage` passes armor and `Num` holds no infinite damage; an attack of no splash that spends its unit strikes no target, as the game's weapon of no radius returns; a suicide converts with a period of one frame, as its unit fires it once, which takes the Terrorist's and the car bombs' delay of 0 off the drops; and a suicide's radius about its target stays a drop.

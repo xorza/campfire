@@ -607,7 +607,7 @@ impl ImportedType {
             (object.clearable(), &names.clearable),
             (object.poisoned().is_some(), &names.poisonable),
             (object.car_bombable(), &names.car_bombable),
-            (object.sticky(), &names.charge),
+            (object.sticky().is_some(), &names.charge),
         ];
         let tags: Vec<DeclaredName> = [victory]
             .into_iter()

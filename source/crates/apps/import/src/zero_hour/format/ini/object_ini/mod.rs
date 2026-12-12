@@ -57,6 +57,7 @@ pub(crate) mod ini_sabotage;
 pub(crate) mod ini_shroud_change;
 pub(crate) mod ini_special_ability;
 pub(crate) mod ini_stealth;
+pub(crate) mod ini_sticky_bomb;
 pub(crate) mod ini_stream_draw;
 pub(crate) mod ini_supply;
 pub(crate) mod ini_topple;
@@ -226,7 +227,7 @@ impl ObjectFiles {
                 experience: IniExperience::default(),
                 powers: IniPowers::default(),
                 regenerates: false,
-                sticky: false,
+                sticky: None,
                 crush: IniCrush::default(),
                 topple: None,
                 collapse: None,

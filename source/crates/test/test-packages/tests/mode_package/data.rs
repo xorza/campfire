@@ -740,7 +740,7 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         CINDER,
         Edit::Set(
             "actions.attack.on_hit",
-            r#"[{ land = { area = "eruption", on_end = [{ spawn = { unit_type = "melee_creep", stick = true } }] } }]"#,
+            r#"[{ land = { area = "eruption", on_end = [{ spawn = { unit_type = "melee_creep", stick = "rider" } }] } }]"#,
         ),
         "hero-cinder",
         |problem| {

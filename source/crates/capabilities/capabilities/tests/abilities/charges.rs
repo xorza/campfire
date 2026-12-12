@@ -4,8 +4,8 @@ use bevy_ecs::query::Without;
 
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionData, ActionSlots, ActionTarget, EffectTo, KillTetheredEffectData, ProgressDues,
-    SlotKind, SpawnEffectData, Targeting, TimedSlots,
+    ActionData, ActionKeys, ActionSlots, ActionTarget, EffectTo, KillTetheredEffectData,
+    ProgressDues, SlotKind, SpawnEffectData, Targeting, TimedSlots,
 };
 use campfire_capabilities::Match;
 use campfire_capabilities::internals::*;
@@ -14,21 +14,22 @@ use campfire_math::Vec3;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_units::internals::Spawn;
-use campfire_units::{Dead, Deaths, Owner, Stuck, Tethered, UnitsWorld};
+use campfire_units::{Dead, Deaths, Owner, Stick, Stuck, Tethered, UnitsWorld};
 use campfire_values::{FilterData, Rank, Team};
 
 use crate::abilities::{abilities_match, effect, int};
 
-/// A cast at any unit whose resolve spawns a combatant on its target: stuck to it, tethered to the
-/// caster under `tethered`, and dying 100 ms, 3 ticks, after it spawns under `timed`.
-fn plant(tethered: bool, timed: bool) -> ActionData {
+/// A cast at any unit whose resolve spawns a combatant on its target: stuck to it as `stick`
+/// says, tethered to the caster under `tethered`, and dying 100 ms, 3 ticks, after it spawns
+/// under `timed`.
+fn plant(stick: Stick, tethered: bool, timed: bool) -> ActionData {
     let spawn = SpawnEffectData {
         unit_type: DeclaredName::new("combatant").unwrap(),
         team: None,
         duration_ms: timed.then(|| int(100)),
         duration_ms_max: None,
         dies: timed,
-        stick: true,
+        stick: Some(stick),
         tethered,
     };
     ActionData {
@@ -92,8 +93,8 @@ fn cast_slot(game: &mut Match, caster: StableId, slot: u8, target: ActionTarget)
 #[test]
 fn a_stuck_spawn_follows_its_host_dies_at_its_time_and_leaves_with_its_host() {
     let mut game = abilities_match();
-    let timed = Abilities::load_weapon(&mut game, "timed", &plant(false, true));
-    let stay = Abilities::load_weapon(&mut game, "stay", &plant(false, false));
+    let timed = Abilities::load_weapon(&mut game, "timed", &plant(Stick::Rider, false, true));
+    let stay = Abilities::load_weapon(&mut game, "stay", &plant(Stick::Rider, false, false));
     let caster = Abilities::caster(&mut game, timed, 1);
     let host = Spawn::named(&game, "combatant", (1, 0, 0))
         .team(Team::new(1))
@@ -142,7 +143,7 @@ fn a_stuck_spawn_follows_its_host_dies_at_its_time_and_leaves_with_its_host() {
 #[test]
 fn a_detonation_kills_its_casters_bound_spawns_and_its_casters_death_takes_them() {
     let mut game = abilities_match();
-    let remote = Abilities::load_weapon(&mut game, "remote", &plant(true, false));
+    let remote = Abilities::load_weapon(&mut game, "remote", &plant(Stick::Rider, true, false));
     let blow = Abilities::load_weapon(&mut game, "detonate", &detonate());
     let slots = TimedSlots::new(ActionSlots::new([
         (remote, SlotKind::new(0), Rank::new(1)),
@@ -194,5 +195,79 @@ fn a_detonation_kills_its_casters_bound_spawns_and_its_casters_death_takes_them(
     assert!(dead(&game, other));
     assert_eq!(game.entity_of(kept), None);
     assert_eq!(died(&game), [other]);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+/// Player 0's caster sets a trap on an ally of its team. A cast that trips, of an enemy caster of
+/// team 1, at the ally sets the trap off in its place: the trap dies in that tick's deaths, and
+/// the cast stuck nothing, as it went back to its order, which resolves in the next tick, the trap
+/// gone. A cast of an enemy that does not trip, and one that trips of a caster of the trap's team,
+/// resolve and leave the trap be (demolitions-and-mines.md, A booby trap goes off as its building
+/// is used). Then a second trap dies in the tick after its host's death, while the riders on the
+/// host leave with no death as that death ends its tick.
+#[test]
+fn a_trap_goes_off_as_an_unfriendly_cast_trips_at_its_host_and_dies_after_its_host() {
+    let mut game = abilities_match();
+    let trap = Abilities::load_weapon(&mut game, "trap", &plant(Stick::Trap, false, false));
+    let ride = Abilities::load_weapon(&mut game, "ride", &plant(Stick::Rider, false, false));
+    let tripping = ActionData {
+        keys: ActionKeys {
+            trips: true,
+            ..plant(Stick::Rider, false, false).keys
+        },
+        ..plant(Stick::Rider, false, false)
+    };
+    let trip = Abilities::load_weapon(&mut game, "trip", &tripping);
+    let caster = |game: &mut Match, action, team| {
+        Spawn::named(game, "caster", Vec3::ZERO)
+            .team(Team::new(team))
+            .parts(Abilities::caster_parts(action, 1))
+            .place(game)
+    };
+    let setter = caster(&mut game, trap, 0);
+    let [friend, enemy] = [0, 1].map(|team| caster(&mut game, trip, team));
+    let rider = caster(&mut game, ride, 1);
+    let host = Spawn::named(&game, "combatant", (1, 0, 0)).place(&mut game);
+    game.step();
+    Abilities::cast(&mut game, setter, ActionTarget::Unit(host));
+    let [set] = stuck_to(&mut game, host)[..] else {
+        panic!("one trap on its host");
+    };
+    Abilities::casts(
+        &mut game,
+        &[
+            (rider, ActionTarget::Unit(host)),
+            (friend, ActionTarget::Unit(host)),
+        ],
+    );
+    let riders = stuck_to(&mut game, host);
+    assert_eq!(riders.len(), 3);
+    assert!(riders.contains(&set));
+    assert!(died(&game).is_empty());
+
+    Abilities::cast(&mut game, enemy, ActionTarget::Unit(host));
+    assert!(dead(&game, set));
+    assert_eq!(died(&game), [set]);
+    assert_eq!(stuck_to(&mut game, host).len(), 2);
+    game.step();
+    assert_eq!(stuck_to(&mut game, host).len(), 3);
+
+    Abilities::cast(&mut game, setter, ActionTarget::Unit(host));
+    let traps: Vec<_> = stuck_to(&mut game, host)
+        .into_iter()
+        .filter(|&id| game.get::<Stuck>(game.unit_entity(id)).unwrap().stick() == Stick::Trap)
+        .collect();
+    let [second] = traps[..] else {
+        panic!("one living trap on its host");
+    };
+    game.drain_life(host);
+    game.step();
+    assert!(dead(&game, host));
+    assert_eq!(died(&game), [host]);
+    assert!(!dead(&game, second));
+    assert_eq!(stuck_to(&mut game, host), [second]);
+    game.step();
+    assert!(dead(&game, second));
+    assert_eq!(died(&game), [second]);
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }

@@ -51,6 +51,10 @@ pub struct ActionKeys {
     /// A target beyond range is moved in, instead of the caster walking.
     #[serde(default, skip_serializing_if = "is_off")]
     pub clamp_to_range: bool,
+    /// As it resolves at a unit not friendly to a trap on it, the trap goes off in its place
+    /// (demolitions-and-mines.md, A booby trap goes off as its building is used).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub trips: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toggle: Option<Toggle>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -112,6 +116,7 @@ impl ActionKeys {
             cost: BTreeMap::new(),
             windup_ms: None,
             clamp_to_range: false,
+            trips: false,
             toggle: None,
             channel: None,
             hold: None,

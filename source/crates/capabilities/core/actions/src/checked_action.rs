@@ -89,7 +89,7 @@ impl CheckedAction<'_> {
         let map = targets.map();
         let from = Body::volume(body, from, map);
         let to = match (&self.action.aim, self.target) {
-            (Aim::Unit(_), ActionTarget::Unit(target)) => targets.volume_of(target),
+            (Aim::Unit { .. }, ActionTarget::Unit(target)) => targets.volume_of(target),
             (Aim::Point { .. }, ActionTarget::Point(at)) => Some(Body::volume(None, at, map)),
             _ => return RangeFit::Within,
         };
@@ -108,7 +108,7 @@ impl CheckedAction<'_> {
         targets: &Targets<'_, '_>,
     ) -> Option<Vec3> {
         let to = match (&self.action.aim, self.target) {
-            (Aim::Unit(_), ActionTarget::Unit(target)) => {
+            (Aim::Unit { .. }, ActionTarget::Unit(target)) => {
                 let unit = targets.target(target)?;
                 Placed::new(unit.position, unit.shape)
             }

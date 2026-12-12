@@ -9,6 +9,7 @@ use campfire_production::{
     DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
 };
 use campfire_stats::{UpgradeData, UpgradesData};
+use campfire_units::Stick;
 use campfire_values::{FilterData, FilterTag, RelationSet, Scalar, Stat, TagFilterData};
 
 use super::*;
@@ -1330,9 +1331,10 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
     // not outlive him, after an unpack of 5500 ms, within touch, 0 m, on an enemy or a neutral
     // building or vehicle; its button of no target detonates them at once, as it skips its unpack
     // with no target. His timed charge plants one of a 20000 ms life that dies at its end, not
-    // tethered, as they outlive him. A hunter's TNT, ready again after 7500 ms, plants one of 10000
-    // ms within 5 m, on no aircraft; a detonation of a timed charge drops its button, and so does
-    // a charge of no object a file defines.
+    // tethered, as they outlive him. A hunter's TNT, ready again after 7500 ms, plants one of
+    // 10000 ms within 5 m, on no aircraft, and a rebel's booby trap, a trap, on an allied or a
+    // neutral building within 5 m; each trips the traps on its target. A detonation of a timed
+    // charge drops its button, and so does a charge of no object a file defines.
     const OBJECTS: &str = "\
         Object Colonel\n CommandSet = ColonelSet\n\
          Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Remote\n\
@@ -1346,7 +1348,12 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
         Object Hunter\n CommandSet = HunterSet\n\
          Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Tnt\n\
           StartAbilityRange = 5.0\n  SpecialObject = Sticky\n\
+          SpecialObjectsPersistWhenOwnerDies = Yes\n End\n\
+         Behavior = SpecialAbilityUpdate M2\n  SpecialPowerTemplate = Trap\n\
+          StartAbilityRange = 5.0\n  SpecialObject = Booby\n\
           SpecialObjectsPersistWhenOwnerDies = Yes\n End\nEnd\n\
+        Object Booby\n Body = HighlanderBody B\n  MaxHealth = 1.0\n End\n\
+         Behavior = StickyBombUpdate S\n  GeometryBasedDamageWeapon = BoobyBlast\n End\nEnd\n\
         Object RemoteBomb\n Body = HighlanderBody B\n  MaxHealth = 1.0\n End\n\
          Behavior = StickyBombUpdate S\n End\nEnd\n\
         Object TimedBomb\n Body = HighlanderBody B\n  MaxHealth = 1.0\n End\n\
@@ -1358,7 +1365,7 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
     const SETS: &str = "\
         CommandSet ColonelSet\n 1 = Command_Remote\n 2 = Command_Detonate\n\
          3 = Command_Timed\n 4 = Command_TimedBlow\n 5 = Command_Lost\nEnd\n\
-        CommandSet HunterSet\n 1 = Command_Tnt\nEnd\n";
+        CommandSet HunterSet\n 1 = Command_Tnt\n 2 = Command_Trap\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Remote\n Command = SPECIAL_POWER\n SpecialPower = Remote\n\
          Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n\
@@ -1369,12 +1376,15 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
         CommandButton Command_Lost\n Command = SPECIAL_POWER\n SpecialPower = Lost\n\
          Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n\
         CommandButton Command_Tnt\n Command = SPECIAL_POWER\n SpecialPower = Tnt\n\
-         Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n";
+         Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n\
+        CommandButton Command_Trap\n Command = SPECIAL_POWER\n SpecialPower = Trap\n\
+         Options = NEED_TARGET_NEUTRAL_OBJECT NEED_TARGET_ALLY_OBJECT\nEnd\n";
     const POWERS: &str = "\
         SpecialPower Remote\n Enum = SPECIAL_REMOTE_CHARGES\nEnd\n\
         SpecialPower Timed\n Enum = SPECIAL_TIMED_CHARGES\nEnd\n\
         SpecialPower Lost\n Enum = SPECIAL_TIMED_CHARGES\nEnd\n\
-        SpecialPower Tnt\n Enum = SPECIAL_TANKHUNTER_TNT_ATTACK\n ReloadTime = 7500\nEnd\n";
+        SpecialPower Tnt\n Enum = SPECIAL_TANKHUNTER_TNT_ATTACK\n ReloadTime = 7500\nEnd\n\
+        SpecialPower Trap\n Enum = SPECIAL_BOOBY_TRAP\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
@@ -1399,9 +1409,12 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
     };
     let plant = |unit_type: &str, life_ms: Option<[u64; 2]>, tethered| AbilityEffect::Plant {
         unit_type: declared(unit_type),
+        stick: Stick::Rider,
         life_ms,
         tethered,
     };
+    let buildings = ["allies:structure", "neutrals:structure"];
+    let buildings = buildings.map(|filter| FilterData::parse(filter).unwrap());
     let cast = |targeting, range, windup_ms, reload_ms, effect| AbilityCast {
         targeting,
         range,
@@ -1450,6 +1463,21 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
                 plant("sticky", Some([10_000; 2]), false),
             ),
         ),
+        (
+            "booby_trap_hunter",
+            cast(
+                Targeting::Unit(buildings.into()),
+                ActionRange::meters(Num::int(5)),
+                0,
+                0,
+                AbilityEffect::Plant {
+                    unit_type: declared("booby"),
+                    stick: Stick::Trap,
+                    life_ms: None,
+                    tethered: false,
+                },
+            ),
+        ),
     ];
     for (id, cast) in made {
         let id = declared(id);
@@ -1473,9 +1501,14 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
     );
     let table = |id: &str| Toml::write(&produced.import.actions[&declared(id)].table());
     let remote = table("remote_charge_colonel");
-    let line = "[on_resolve.spawn]\nstick = true\ntethered = true\nunit_type = \"remotebomb\"";
-    assert!(remote.contains(line), "{line} of {remote}");
+    for line in [
+        "trips = true",
+        "[on_resolve.spawn]\nstick = \"rider\"\ntethered = true\nunit_type = \"remotebomb\"",
+    ] {
+        assert!(remote.contains(line), "{line} of {remote}");
+    }
     let detonate = table("detonate_colonel");
+    assert!(!detonate.contains("trips"), "{detonate}");
     for line in [
         "targeting = \"none\"",
         "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.kill_tethered]\nunit_type = \"remotebomb\"",
@@ -1483,8 +1516,11 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
         assert!(detonate.contains(line), "{line} of {detonate}");
     }
     let timed = table("timed_charge_colonel");
-    let line = "[on_resolve.spawn]\ndies = true\nduration_ms = 20000\nstick = true\nunit_type = \"timedbomb\"";
+    let line = "[on_resolve.spawn]\ndies = true\nduration_ms = 20000\nstick = \"rider\"\nunit_type = \"timedbomb\"";
     assert!(timed.contains(line), "{line} of {timed}");
+    let trap = table("booby_trap_hunter");
+    let line = "[on_resolve.spawn]\nstick = \"trap\"\nunit_type = \"booby\"";
+    assert!(trap.contains(line), "{line} of {trap}");
     let dropped = produced.stores.losses.dropped(|loss| match loss {
         ImportLoss::Power(dropped) => Some(dropped),
         _ => None,

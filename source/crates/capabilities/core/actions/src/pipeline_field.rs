@@ -13,6 +13,7 @@ pub enum PipelineField {
     Cost,
     WindupMs,
     ClampToRange,
+    Trips,
     Toggle,
     Channel,
     Hold,

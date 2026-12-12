@@ -5,6 +5,7 @@ use campfire_actions::{
     ProgressIndexes, Purse, Shot, ShotDamage, Shots, SlotCommit, SlotTimes,
 };
 use campfire_declarations::{ById, RoleForm};
+use campfire_geometry::Shape;
 use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut};
 use campfire_sim::{EntityIndex, Position, SimRng, TickClock};
 use campfire_stats::{PoolBook, UnitPools, UnitStats};
@@ -338,6 +339,7 @@ impl Striking {
                             roll,
                         },
                         position,
+                        shape: Shape::POINT,
                         kin: weapon.kin(unit_type.copied()),
                     })),
                     // A suicide of no splash strikes its unit alone.

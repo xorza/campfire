@@ -214,13 +214,17 @@ impl ActionAt<'_, '_> {
     }
 
     /// Its kind: the pipeline's fields its section takes, and the capabilities its section
-    /// needs. A clamp only of an aim at a point, and a hold only of a toggle or a channel.
+    /// needs. A clamp only of an aim at a point, a trip only of an aim at a unit, and a hold only
+    /// of a toggle or a channel.
     fn kind(self, action: &ActionData) -> Result<(), BookError> {
         if let Some(field) = action.misused() {
             return Err(self.problem(ActionProblem::KindField(field)));
         }
         if action.keys.clamp_to_range && action.keys.targeting != Targeting::Point {
             return Err(self.problem(ActionProblem::ClampAims));
+        }
+        if action.keys.trips && !matches!(action.keys.targeting, Targeting::Unit(_)) {
+            return Err(self.problem(ActionProblem::TripAims));
         }
         if action.keys.hold.is_some()
             && action.keys.toggle.is_none()

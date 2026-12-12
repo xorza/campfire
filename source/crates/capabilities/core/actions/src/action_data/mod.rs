@@ -604,6 +604,7 @@ impl ActionData {
             PipelineField::Cost => !keys.cost.is_empty(),
             PipelineField::WindupMs => keys.windup_ms.is_some(),
             PipelineField::ClampToRange => keys.clamp_to_range,
+            PipelineField::Trips => keys.trips,
             PipelineField::Toggle => keys.toggle.is_some(),
             PipelineField::Channel => keys.channel.is_some(),
             PipelineField::Hold => keys.hold.is_some(),

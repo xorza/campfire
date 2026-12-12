@@ -16,7 +16,7 @@ impl CastTakes {
     /// What an action that aims as `aim` says takes; nothing for no action.
     pub(crate) const fn of(aim: Option<&Aim>) -> Self {
         match aim {
-            Some(Aim::Unit(_)) => Self::Unit,
+            Some(Aim::Unit { .. }) => Self::Unit,
             Some(Aim::Point { .. } | Aim::Direction) => Self::Point,
             Some(Aim::None) | None => Self::Nothing,
         }

@@ -57,7 +57,7 @@ pub use crate::contracts::pool_purse::{PoolPayer, PoolPurse};
 pub use crate::contracts::riders_called_out::RidersCalledOut;
 pub use crate::contracts::seen_by::SeenBy;
 pub use crate::contracts::stat_id::StatId;
-pub use crate::contracts::stuck::Stuck;
+pub use crate::contracts::stuck::{Stick, Stuck};
 pub use crate::contracts::teleported::Teleported;
 pub use crate::contracts::tethered::Tethered;
 pub use crate::contracts::timed_death::TimedDeath;
@@ -72,6 +72,7 @@ pub use crate::error::{
 pub use crate::index::deaths::{DeathRecord, DeathView, DeathViews, Deaths, Fallen};
 pub use crate::index::died::Died;
 pub use crate::index::due::Due;
+pub use crate::index::host_traps::HostTraps;
 pub use crate::index::living_spawns::LivingSpawns;
 pub use crate::index::player_units::{Commanded, HeldPlayerUnits, PlayerUnits};
 pub use crate::index::unit_grid::{GridBuild, GridUnits, UnitGrid, UnitsNear};

@@ -8,7 +8,7 @@ use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ShotDamage, Targets};
 use campfire_common::{Tick, Ticks};
 use campfire_declarations::ById;
-use campfire_geometry::Placed;
+use campfire_geometry::{Placed, Shape};
 use campfire_math::{Num, RngStream, Vec3};
 use campfire_script::LivingUnit;
 use campfire_sim::{
@@ -261,6 +261,7 @@ impl PulseTimes {
                             allegiance,
                             damage,
                             position: at,
+                            shape: Shape::POINT,
                             kin: weapon.kin(Some(unit_type)),
                         });
                     }

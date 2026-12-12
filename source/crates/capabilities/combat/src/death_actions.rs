@@ -164,7 +164,9 @@ impl DeathActions {
                 continue;
             }
             let reached = match &data.aim {
-                Aim::Unit(filter) => {
+                Aim::Unit {
+                    filters: filter, ..
+                } => {
                     let view = ctx.view();
                     let Some(row) = killer.and_then(|killer| view.row(killer)) else {
                         continue;

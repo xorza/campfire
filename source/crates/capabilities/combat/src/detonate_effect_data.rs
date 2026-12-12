@@ -16,20 +16,26 @@ use crate::combat_effect::CombatEffect;
 use crate::error::DetonateError;
 use crate::weapon::Weapon;
 
-/// `detonate = { weapon }`: sets off the splash of the attack `weapon` of the action's package
-/// about the place of the unit it applies to, from the acting unit, as a pulse's shot at its
-/// place goes off, so a death action fires its unit's death weapon at its last place
-/// (demolitions-and-mines.md, A detonation is an effect).
+/// `detonate = { weapon, past_host }`: sets off the splash of the attack `weapon` of the action's
+/// package about the place of the unit it applies to, from the acting unit, as a pulse's shot at
+/// its place goes off, so a death action fires its unit's death weapon at its last place
+/// (demolitions-and-mines.md, A detonation is an effect); under `past_host`, about the body of
+/// the host that unit is stuck to, its rings counting from the body's edge, as Zero Hour's booby
+/// trap adds its building's bounding circle to its weapon's radii (demolitions-and-mines.md, A
+/// booby trap goes off as its building is used).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DetonateEffectData {
     pub weapon: DeclaredName,
+    #[serde(default)]
+    pub past_host: bool,
 }
 
 /// A listed detonation, its weapon resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DetonateEffectSpec {
     weapon: ActionId,
+    past_host: bool,
 }
 
 impl Listed for DetonateEffectData {
@@ -127,7 +133,10 @@ impl ListedEffect for DetonateEffectData {
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
         let names = cx.names();
         let weapon = names.named::<ActionId>((names.package(), self.weapon.as_str()))?;
-        Ok(Arc::new(DetonateEffectSpec { weapon }))
+        Ok(Arc::new(DetonateEffectSpec {
+            weapon,
+            past_host: self.past_host,
+        }))
     }
 }
 
@@ -142,6 +151,7 @@ impl ListedSpec for DetonateEffectSpec {
             unit: at.unit(frame),
             weapon: self.weapon,
             roll,
+            past_host: self.past_host,
         });
         Ok(())
     }

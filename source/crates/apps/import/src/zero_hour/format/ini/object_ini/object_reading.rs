@@ -34,6 +34,7 @@ use crate::zero_hour::format::ini::object_ini::ini_sabotage::IniSabotage;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
+use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
@@ -175,6 +176,8 @@ pub(super) enum ReadBlock {
     Convert,
     /// An `AssistedTargetingUpdate`, whose object answers its allies' calls for help.
     Assist,
+    /// A `StickyBombUpdate`, which holds its object to its target.
+    StickyBomb,
     /// A `StructureCollapseUpdate`, whose object collapses as it dies.
     Collapse,
     /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
@@ -237,8 +240,8 @@ impl OpenObject {
                 return None;
             }
             ModuleClass::StickyBomb => {
-                self.object.sticky = true;
-                return None;
+                self.object.sticky = Some(IniStickyBomb::default());
+                ReadBlock::StickyBomb
             }
             ModuleClass::SquishCollide => {
                 self.object.crush.squishes = true;
@@ -474,6 +477,7 @@ impl Reading {
             | ReadBlock::Sabotage
             | ReadBlock::Convert
             | ReadBlock::Assist
+            | ReadBlock::StickyBomb
             | ReadBlock::Collapse
             | ReadBlock::ShroudChange
             | ReadBlock::GrantUpgrade
@@ -856,6 +860,14 @@ impl Reading {
                 let module = open.object.converts.last_mut();
                 let module = module.expect("a convert's block opened its module");
                 if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::StickyBomb => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let sticky = open.object.sticky.as_mut();
+                let sticky = sticky.expect("a sticky bomb's block opened its module");
+                if !sticky.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

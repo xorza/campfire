@@ -62,7 +62,13 @@ pub enum Aim {
         clamp: bool,
     },
     Direction,
-    Unit(Filters),
+    /// A unit its filters select, whose traps not friendly to the caster go off in the action's
+    /// place under `trips` (demolitions-and-mines.md, A booby trap goes off as its building is
+    /// used).
+    Unit {
+        filters: Filters,
+        trips: bool,
+    },
 }
 
 impl Action {
@@ -136,12 +142,22 @@ impl Action {
             (Aim::Point { .. } | Aim::Direction, ActionTarget::Point(at)) => {
                 Some(ActionTarget::Point(at))
             }
-            (Aim::Unit(filter), ActionTarget::Unit(id)) => unit(id)
+            (
+                Aim::Unit {
+                    filters: filter, ..
+                },
+                ActionTarget::Unit(id),
+            ) => unit(id)
                 .is_some_and(|(relation, tags)| filter.selects(relation, tags))
                 .then_some(ActionTarget::Unit(id)),
             // An attack at the ground (04-capabilities/combat.md, A forced attack regards its
             // target as an enemy).
-            (Aim::Unit(filter), ActionTarget::Point(at)) if self.kind == ActionKind::Attack => {
+            (
+                Aim::Unit {
+                    filters: filter, ..
+                },
+                ActionTarget::Point(at),
+            ) if self.kind == ActionKind::Attack => {
                 let (relation, tags) = AttackAim::GROUND;
                 filter
                     .selects(relation, tags)
@@ -155,7 +171,12 @@ impl Action {
     /// unit; `None` for another kind.
     pub(crate) const fn weapon_filter(&self) -> Option<&Filters> {
         match (self.kind, &self.aim) {
-            (ActionKind::Attack, Aim::Unit(filter)) => Some(filter),
+            (
+                ActionKind::Attack,
+                Aim::Unit {
+                    filters: filter, ..
+                },
+            ) => Some(filter),
             _ => None,
         }
     }

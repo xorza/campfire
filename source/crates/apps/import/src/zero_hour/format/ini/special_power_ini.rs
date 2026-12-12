@@ -49,6 +49,9 @@ pub(crate) enum SpecialPowerKind {
     /// `SPECIAL_TANKHUNTER_TNT_ATTACK`: its unit places its special object on the building or the
     /// ground vehicle it targets.
     TankHunterTnt,
+    /// `SPECIAL_BOOBY_TRAP`: its unit places its special object on the allied or neutral building
+    /// it targets.
+    BoobyTrap,
     /// Any other.
     #[default]
     Other,
@@ -56,7 +59,7 @@ pub(crate) enum SpecialPowerKind {
 
 impl SpecialPowerKind {
     /// Each kind the import converts by its names.
-    const NAMED: [(&'static str, Self); 9] = [
+    const NAMED: [(&'static str, Self); 10] = [
         ("SPECIAL_INFANTRY_CAPTURE_BUILDING", Self::CaptureBuilding),
         ("SPECIAL_BLACKLOTUS_CAPTURE_BUILDING", Self::CaptureBuilding),
         ("SPECIAL_HACKER_DISABLE_BUILDING", Self::DisableBuilding),
@@ -72,6 +75,7 @@ impl SpecialPowerKind {
         ("SPECIAL_REMOTE_CHARGES", Self::RemoteCharges),
         ("SPECIAL_TIMED_CHARGES", Self::TimedCharges),
         ("SPECIAL_TANKHUNTER_TNT_ATTACK", Self::TankHunterTnt),
+        ("SPECIAL_BOOBY_TRAP", Self::BoobyTrap),
     ];
 
     /// The weapon slot it locks while its unit attacks its target, as `triggerAbilityEffect`
@@ -86,6 +90,7 @@ impl SpecialPowerKind {
             | Self::RemoteCharges
             | Self::TimedCharges
             | Self::TankHunterTnt
+            | Self::BoobyTrap
             | Self::Other => None,
         }
     }

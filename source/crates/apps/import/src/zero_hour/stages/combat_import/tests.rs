@@ -2117,7 +2117,8 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
     // the tenth the blast on no death, so never; the eleventh the gun past the first level.
     // Its first slow death, on a burn, fires the blast or the gun at its start; its second and
     // third, on an explosion, draw between them, the second firing the blast. A ghost of no body
-    // fires the blast too, and so does a reactor, a structure.
+    // fires the blast too, and so does a reactor, a structure, and a booby trap, of a highlander
+    // body, whose sticky bomb deals it past its host's body.
     let module = |tag: &str, weapon: &str, lines: &str| {
         format!(
             "  Behavior = FireWeaponWhenDeadBehavior {tag}\n    DeathWeapon = {weapon}\n{lines}  \
@@ -2173,7 +2174,9 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
         "End\nObject Reactor\n  KindOf = STRUCTURE\n  Body = ActiveBody ModuleTag_01\n    \
          MaxHealth = 100\n    InitialHealth = 100\n  End\n",
         &module("ModuleTag_02", "Blast", "    StartsActive = Yes\n"),
-        "End\n",
+        "End\nObject Trap\n  Body = HighlanderBody ModuleTag_01\n    MaxHealth = 1\n    \
+         InitialHealth = 1\n  End\n  Behavior = StickyBombUpdate ModuleTag_02\n    \
+         GeometryBasedDamageWeapon = Blast\n  End\nEnd\n",
     ]
     .concat();
     let weapons = "Weapon Blast\n  PrimaryDamage = 50\n  PrimaryDamageRadius = 20\n  \
@@ -2189,7 +2192,7 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
     rules.creation_lists.read(MISSILE_LISTS.as_bytes()).unwrap();
     rules.weapons.read(weapons.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Bomber", "Ghost", "Reactor"] {
+    for object in ["Bomber", "Ghost", "Reactor", "Trap"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -2207,6 +2210,7 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
     let deaths: Vec<DeclaredName> = deaths.collect();
     assert_eq!(added("Bomber"), Some(deaths));
     assert_eq!(added("Ghost"), None);
+    assert_eq!(added("Trap"), Some(vec![declared("trap_death_1")]));
     // The blast is one attack of no slot's test, splashing about its holder, its own unit spared;
     // the toxin another, which fires once, so of a frame's period, 33 ms.
     let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
@@ -2270,6 +2274,11 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
     assert_eq!(
         table("bomber_death_5"),
         format!("deaths = [\"burned\"]\nkind = \"death\"\ntargeting = \"none\"{detonates}")
+    );
+    assert_eq!(
+        table("trap_death_1"),
+        "kind = \"death\"\ntargeting = \"none\"\n\n[[on_resolve]]\nto = \"source\"\n\n\
+         [on_resolve.detonate]\npast_host = true\nweapon = \"weapon_blast_death\"\n"
     );
     // The bomber holds each upgrade's tag while it or its player holds the upgrade.
     let bomber = TypeName::new(&ImportName::latin("Bomber")).unwrap();

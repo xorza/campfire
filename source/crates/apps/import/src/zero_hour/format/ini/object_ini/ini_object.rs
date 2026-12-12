@@ -33,6 +33,7 @@ use crate::zero_hour::format::ini::object_ini::ini_sabotage::IniSabotage;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
+use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
@@ -127,8 +128,8 @@ pub(crate) struct IniObject {
     pub(super) powers: IniPowers,
     /// Whether it has a `BaseRegenerateUpdate`.
     pub(super) regenerates: bool,
-    /// Whether a `StickyBombUpdate` holds it to its target: a charge.
-    pub(super) sticky: bool,
+    /// Its `StickyBombUpdate`, which holds it to its target: a charge's or a trap's.
+    pub(super) sticky: Option<IniStickyBomb>,
     pub(super) crush: IniCrush,
     pub(super) topple: Option<IniTopple>,
     pub(super) collapse: Option<IniCollapse>,
@@ -263,16 +264,20 @@ impl IniObject {
         &self.fight
     }
 
-    /// Whether a `StickyBombUpdate` holds it to its target: a charge.
-    pub(crate) const fn sticky(&self) -> bool {
-        self.sticky
+    /// Its `StickyBombUpdate`, which holds it to its target: a charge's or a trap's.
+    pub(crate) const fn sticky(&self) -> Option<&IniStickyBomb> {
+        self.sticky.as_ref()
     }
 
     /// Its body of life, its fight's, or of a charge its highlander body, as no damage takes a
     /// charge below 1 and its time or its detonation alone kills it (demolitions-and-mines.md, A
     /// charge is a unit stuck to its target).
     pub(crate) fn living_body(&self) -> Option<&IniBody> {
-        let charge = || self.fight.highlander_body().filter(|_| self.sticky);
+        let charge = || {
+            self.fight
+                .highlander_body()
+                .filter(|_| self.sticky.is_some())
+        };
         self.fight.living_body().or_else(charge)
     }
 

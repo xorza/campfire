@@ -17,6 +17,7 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
@@ -660,9 +661,11 @@ impl CombatImport {
     /// order, of its deaths, under a test of the tags of its upgrades, each trigger's held but
     /// for one that starts active, none of its conflicts', and of a structure no construction, as
     /// `onDie` tests them; then the weapons of each slow death, the first of each phase, of its
-    /// deaths, but of one a death draws among others. A module that is never active, or of no
-    /// death, fires nothing; `losses` takes each weapon the import drops. An error for a name past the most a
-    /// name holds (demolitions-and-mines.md, A death weapon is a death action).
+    /// deaths, but of one a death draws among others; then a booby trap's
+    /// `GeometryBasedDamageWeapon`, of every death, past its host's body. A module that is never
+    /// active, or of no death, fires nothing; `losses` takes each weapon the import drops. An
+    /// error for a name past the most a name holds (demolitions-and-mines.md, A death weapon is a
+    /// death action; demolitions-and-mines.md, A booby trap goes off as its building is used).
     fn death_fires<'r>(
         &mut self,
         holder: DeathsOf<'_, 'r>,
@@ -706,7 +709,7 @@ impl CombatImport {
                 }
                 Ok((!tags.is_empty()).then(|| TagFilterData::new(tags)))
             };
-            planned.push((weapon, module.deaths, test));
+            planned.push((weapon, module.deaths, test, false));
         }
         let slow_deaths = object.slow_deaths();
         for (at, death) in slow_deaths.clone().enumerate() {
@@ -735,11 +738,18 @@ impl CombatImport {
                 for weapon in drawn {
                     losses.drop(Dropped::of(weapon, WeaponDropCause::DeathDraw));
                 }
-                planned.push((first.as_str(), death.deaths, test.clone()));
+                planned.push((first.as_str(), death.deaths, test.clone(), false));
             }
         }
+        // A booby trap's weapon goes off past its host's body as it dies, of any death.
+        let geometry = object
+            .sticky()
+            .and_then(|sticky| sticky.geometry_weapon.as_deref());
+        if let Some(weapon) = geometry {
+            planned.push((weapon, DeathTypes::ALL, Ok(None), true));
+        }
         let mut fires = Vec::new();
-        for (weapon, deaths, test) in planned {
+        for (weapon, deaths, test, past_host) in planned {
             let converted = (if lives {
                 test
             } else {
@@ -756,6 +766,7 @@ impl CombatImport {
                         spawns,
                         deaths,
                         when,
+                        past_host,
                     });
                 }
                 Err(cause) => losses.drop(Dropped::of(weapon, cause)),
@@ -770,9 +781,10 @@ impl CombatImport {
     }
 
     /// The weapon `weapon` of `module`, a `PointDefenseLaserUpdate` of a type that `lives` or not,
-    /// converted, and its defense of the converted weapon's action: its targets of its primary kinds, then of its secondary kinds where it names any,
-    /// each kind an enemy of its tag, of a missile's a projectile too, and its scan. A cause for a
-    /// type of no life, a weapon that cannot strike at once, or kinds of no tag.
+    /// converted, and its defense of the converted weapon's action: its targets of its primary
+    /// kinds, then of its secondary kinds where it names any, each kind an enemy of its tag, of a
+    /// missile's a projectile too, and its scan. A cause for a type of no life, a weapon that
+    /// cannot strike at once, or kinds of no tag.
     fn defense<'r>(
         &mut self,
         module: &IniPointDefense,
@@ -866,10 +878,11 @@ impl CombatImport {
     }
 
     /// Names the projectile type of each of `fired`, by its action, in `names`, of the life its
-    /// object gives in `rules`, and delivers it from its action: an object's own name when every action that fires it fires it alike, else
-    /// the object's name and a number for each way it is fired, from 1 in the order of the
-    /// actions' names, which takes the object's look (09-zero-hour.md, The import converts shells,
-    /// splash, scatter, pitch, turrets and slow weapons).
+    /// object gives in `rules`, and delivers it from its action: an object's own name when every
+    /// action that fires it fires it alike, else the object's name and a number for each way it is
+    /// fired, from 1 in the order of the actions' names, which takes the object's look
+    /// (09-zero-hour.md, The import converts shells, splash, scatter, pitch, turrets and slow
+    /// weapons).
     fn name_projectiles<'r>(
         &mut self,
         fired: BTreeMap<DeclaredName, FiredProjectile<'r>>,

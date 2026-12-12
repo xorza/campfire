@@ -2,10 +2,11 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, QueryState, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
+use campfire_common::Ticks;
 use campfire_sim::{DueIndex, DueUnit, EntityIndex, Keyed, Ordered, Position, SimTick, StableId};
 
 use crate::contracts::lifespan::Lifespan;
-use crate::contracts::stuck::Stuck;
+use crate::contracts::stuck::{Stick, Stuck};
 use crate::contracts::tethered::Tethered;
 use crate::contracts::timed_death::TimedDeath;
 use crate::kind::dead::Dead;
@@ -93,35 +94,64 @@ impl UnitTicks {
         world.remove_units(&ended);
     }
 
-    /// Removes, as the tick ends, each living unit stuck to a host or tethered to a maker that died
-    /// or left, with no death, as Zero Hour destroys a sticky bomb whose target is gone and the
-    /// special objects of an owner that dies (demolitions-and-mines.md, A charge is a unit stuck
-    /// to its target; demolitions-and-mines.md, A remote charge waits for its maker). It visits
-    /// the tied units alone, as few as their makers' casts left, in buffers it keeps, and hands
-    /// the batch to the removal in stable-id order.
+    /// Ends, as the tick ends, each living unit stuck to a host or tethered to a maker that died
+    /// or left: a trap whose host died dies in the next tick's Resolve stage, unless its death
+    /// comes sooner, so its death actions run while its host's body stands, as Zero Hour's
+    /// `onDie` sets off a booby trap; every other leaves with no death, as Zero Hour destroys a
+    /// sticky bomb whose target is gone and the special objects of an owner that dies
+    /// (demolitions-and-mines.md, A charge is a unit stuck to its target;
+    /// demolitions-and-mines.md, A remote charge waits for its maker; demolitions-and-mines.md, A
+    /// booby trap goes off as its building is used). It visits the tied units alone, as few as
+    /// their makers' casts left, in buffers it keeps, and hands the leaving to the removal in
+    /// stable-id order.
     pub(super) fn leave_ties(
         world: &mut World,
-        units: &mut QueryState<
-            (Entity, &StableId, Option<&Stuck>, Option<&Tethered>),
-            (Or<(With<Stuck>, With<Tethered>)>, Without<Dead>),
-        >,
-        (mut order, mut gone): (Local<'_, Ordered>, Local<'_, Vec<Entity>>),
+        units: &mut QueryState<TiedUnit<'_>, (Or<(With<Stuck>, With<Tethered>)>, Without<Dead>)>,
+        (mut order, mut gone, mut dying): (
+            Local<'_, Ordered>,
+            Local<'_, Vec<Entity>>,
+            Local<'_, Vec<Entity>>,
+        ),
     ) {
+        let next = world.resource::<SimTick>().start().after(Ticks::new(1));
         let index = world.resource::<EntityIndex>();
-        let lost = |id: StableId| {
-            index
-                .get(id)
-                .is_none_or(|entity| world.entity(entity).contains::<Dead>())
+        let at = |id: StableId| {
+            let entity = index.get(id)?;
+            Some(world.entity(entity).contains::<Dead>())
         };
+        dying.clear();
         let tied = units
             .iter(world)
-            .filter_map(|(entity, &id, stuck, tethered)| {
-                let host = stuck.is_some_and(|stuck| lost(stuck.host()));
-                let maker = tethered.is_some_and(|tethered| lost(tethered.maker()));
-                (host || maker).then_some(Keyed { id, entity })
+            .filter_map(|(entity, &id, stuck, tethered, death)| {
+                let host = stuck.map(|stuck| (stuck.stick(), at(stuck.host())));
+                let maker = tethered.is_some_and(|tethered| at(tethered.maker()) != Some(false));
+                match host {
+                    _ if maker => {}
+                    Some((Stick::Trap, Some(true))) => {
+                        if death.is_none_or(|death| death.tick() > next) {
+                            dying.push(entity);
+                        }
+                        return None;
+                    }
+                    Some((_, None | Some(true))) => {}
+                    Some((_, Some(false))) | None => return None,
+                }
+                Some(Keyed { id, entity })
             });
         gone.clear();
         gone.extend(order.sort(tied).iter().map(|keyed| keyed.entity));
+        for &entity in &*dying {
+            world.entity_mut(entity).insert(TimedDeath::at(next));
+        }
         world.remove_units(&gone);
     }
 }
+
+/// A tied unit as its pass reads it: its host's tie, its maker's and its timed death.
+type TiedUnit<'w> = (
+    Entity,
+    &'w StableId,
+    Option<&'w Stuck>,
+    Option<&'w Tethered>,
+    Option<&'w TimedDeath>,
+);

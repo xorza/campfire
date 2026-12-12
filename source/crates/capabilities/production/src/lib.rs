@@ -763,7 +763,10 @@ pub mod internals {
         ) -> ActionId {
             let action = TestAction::new(
                 ActionKind::Gather,
-                Aim::Unit(Filters::from([aim])),
+                Aim::Unit {
+                    filters: Filters::from([aim]),
+                    trips: false,
+                },
                 ActionRange::meters(range),
                 time,
             );

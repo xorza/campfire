@@ -727,6 +727,20 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // Only a unit aim trips a trap (demolitions-and-mines.md, A booby trap goes off as its
+    // building is used).
+    Flaw::of(
+        "moba/spells/data/loadout.toml",
+        Edit::Set("actions.haste.trips", "true"),
+        "player-spells",
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "haste"),
+                &ActionProblem::TripAims,
+            )
+        },
+    ),
     // A stat change names one operation; a scaling param scales with declared stats alone.
     Flaw::of(
         "moba/spells/data/loadout.toml",

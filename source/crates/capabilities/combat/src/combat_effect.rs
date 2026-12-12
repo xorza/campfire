@@ -4,11 +4,12 @@ use campfire_actions::{
 };
 use campfire_common::Ticks;
 use campfire_declarations::ById;
+use campfire_geometry::Shape;
 use campfire_math::Num;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, Position, SimTick, SimWorld, StableId};
 use campfire_stats::UnitStats;
-use campfire_units::{Dead, Owner, UnitsWorld};
+use campfire_units::{Body, Dead, Owner, Stuck, UnitsWorld};
 use campfire_values::{
     ActionId, Allegiance, DamageKind, DeathKind, ModifierId, Rank, TagSet, Team, UnitTags, UnitType,
 };
@@ -33,6 +34,7 @@ pub(crate) enum CombatEffect {
         unit: StableId,
         weapon: ActionId,
         roll: Num,
+        past_host: bool,
     },
     /// `amount` of `kind` damage to `unit` from `source`, else from the acting unit, which joins
     /// the damage pass and kills of the death kind `death`.
@@ -129,7 +131,12 @@ impl Effect for CombatEffect {
                 let at = frame.now().after(ticks);
                 world.entity_mut(entity).insert(Respawn { at });
             }
-            Self::Detonate { unit, weapon, roll } => {
+            Self::Detonate {
+                unit,
+                weapon,
+                roll,
+                past_host,
+            } => {
                 let source = source.expect("an action's list runs for its acting unit");
                 let allegiance = frame.allegiance();
                 let allegiance =
@@ -142,9 +149,18 @@ impl Effect for CombatEffect {
                 let shot = weapons
                     .get(weapon)
                     .expect("a detonation's weapon is an attack");
-                // A splash at its source goes off about the acting unit.
+                // A splash at its source goes off about the acting unit, and one past its host
+                // about its unit's host's body, while that stands.
                 let at_source = shot.splash().is_some_and(|splash| splash.at_source);
-                let about = if at_source { acting } else { entity };
+                let host = past_host
+                    .then(|| world.get::<Stuck>(entity))
+                    .flatten()
+                    .and_then(|stuck| index.get(stuck.host()));
+                let (about, shape) = match host {
+                    _ if at_source => (acting, Shape::POINT),
+                    Some(host) => (host, Body::shape_of(world.get::<Body>(host))),
+                    None => (entity, Shape::POINT),
+                };
                 let position = world
                     .get::<Position>(about)
                     .expect("a unit has a position")
@@ -166,6 +182,7 @@ impl Effect for CombatEffect {
                         roll,
                     },
                     position,
+                    shape,
                     kin: shot.kin(world.get::<UnitType>(acting).copied()),
                 };
                 let cause = DamageCause::Attack {

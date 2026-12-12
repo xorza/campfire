@@ -47,6 +47,9 @@ pub enum ActionProblem {
     /// It clamps its aim to its range, and aims at other than a point.
     #[error("only a point aim clamps to the range")]
     ClampAims,
+    /// It trips the traps on its target, and aims at other than a unit.
+    #[error("only a unit aim trips a trap")]
+    TripAims,
     /// It holds a modifier, and has no toggle or channel to hold it while.
     #[error("a hold needs a toggle or a channel")]
     HoldAlone,

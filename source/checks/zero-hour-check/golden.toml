@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "adbbc3f100e7ed783eb1b99be8722dac871600cc79ddb88cd60a79b7cafc6eda"
+game = "a8f301f5d506c8deb42454316db1cfd84b57dd2cb8d2c298a687499a40a6d15e"
 rules = "964dff9c8218727d40ecf4cd91a2e7de751565cfc1d0de5327a268ca060f0e24"
 
 [map]
@@ -15,7 +15,7 @@ object_looks = 22
 markers = 28
 walls = 286
 grid = [68, 85]
-seers = 580
+seers = 581
 trainable = 236
 untrainable = 0
 perks = 73
@@ -41,7 +41,7 @@ dropped = [0, 0, 0, 0, 0]
 
 [looks]
 varied = 905
-empty = 173
+empty = 174
 states = 17264
 untested = 190
 night = 15
@@ -61,12 +61,12 @@ trains = 245
 builds = 160
 sells = 173
 dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0]
-casts = 155
-powers_dropped = [19, 25, 7, 0, 0, 0, 0, 0, 4, 0, 27, 0, 1, 0, 0, 0, 11, 0]
+casts = 159
+powers_dropped = [19, 25, 7, 0, 0, 0, 0, 0, 3, 0, 27, 0, 1, 0, 0, 0, 11, 0]
 
 [upgraded]
 researches = 70
-modules = 880
+modules = 884
 dropped = [163, 0, 0, 7, 0, 16, 0, 0, 0]
 
 [supplied]
@@ -85,11 +85,11 @@ dropped = [0, 0, 4, 1, 9, 0, 12, 6, 0, 0, 1, 0, 0, 0, 0, 0, 4]
 
 [crates]
 pickups = 9
-dying = 225
+dying = 226
 dropped = [0, 0, 0, 0, 0, 0, 0, 2, 5, 1, 0, 0, 0, 0]
 
 [stealth]
-stealthy = 99
+stealthy = 100
 camouflaged = 18
 detectors = 66
 ranged = 40
@@ -119,10 +119,10 @@ bones = 1916
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 9, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 622
-keys = 622
+icons = 626
+keys = 626
 panels = 544
-places = 2817
+places = 2821
 commands = 8
 dropped = [1, 4, 2, 0, 0, 4, 61, 2, 5, 0]
 
@@ -137,7 +137,7 @@ playlists = 13
 dropped = [3, 8, 0, 3, 35, 0, 7, 12, 176, 0]
 
 [fought]
-weapons = 239
+weapons = 240
 dropped = [0, 0, 0, 0, 2, 3, 0, 3, 0, 0, 2, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 30, 0, 2, 0, 0, 4, 8, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38

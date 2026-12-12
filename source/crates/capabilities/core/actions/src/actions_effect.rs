@@ -17,7 +17,7 @@ pub(crate) enum ActionsEffect {
     Spawn {
         at: SpawnAt,
         life: Option<SpawnEnd>,
-        stuck: Option<StableId>,
+        stuck: Option<Stuck>,
         tethered: Option<StableId>,
     },
     /// `unit` leaves the match as the tick ends, with no death, unless it is dead or its life
@@ -57,7 +57,7 @@ impl Effect for ActionsEffect {
                 tethered,
             } => {
                 let ties = Ties {
-                    stuck: stuck.map(Stuck::to),
+                    stuck,
                     tethered: tethered.map(Tethered::to),
                 };
                 match life {

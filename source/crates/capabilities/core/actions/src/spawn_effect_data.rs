@@ -7,7 +7,7 @@ use campfire_math::Num;
 use campfire_script::{ApiBuilder, CallError, Frame, ScriptCall, View};
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, MatchRate};
-use campfire_units::{CollisionData, SpawnAt};
+use campfire_units::{CollisionData, SpawnAt, Stick, Stuck};
 use campfire_values::{Allegiance, Named, Number, Team, TypeScope, UnitType};
 use serde::Deserialize;
 
@@ -28,8 +28,10 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 /// despawning `duration_ms` after it spawns when that is given, or a draw from it to
 /// `duration_ms_max`, or dying then under `dies` (04-capabilities/actions.md, A spawn may name its
 /// team; 04-capabilities/actions.md, A spawn's life may be drawn; demolitions-and-mines.md, A timed
-/// charge is a spawn's life). Under `stick` it stands on the unit the effect applies to and leaves
-/// as that unit dies (demolitions-and-mines.md, A charge is a unit stuck to its target); under
+/// charge is a spawn's life). Under `stick` it stands on the unit the effect applies to, a rider
+/// that leaves as that unit dies or a trap that dies with it and goes off as a unit not friendly
+/// to it acts on it (demolitions-and-mines.md, A charge is a unit stuck to its target;
+/// demolitions-and-mines.md, A booby trap goes off as its building is used); under
 /// `tethered` it leaves as the acting unit dies, and its `kill_tethered` kills it
 /// (demolitions-and-mines.md, A remote charge waits for its maker).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -42,7 +44,7 @@ pub struct SpawnEffectData {
     #[serde(default)]
     pub dies: bool,
     #[serde(default)]
-    pub stick: bool,
+    pub stick: Option<Stick>,
     #[serde(default)]
     pub tethered: bool,
 }
@@ -53,7 +55,7 @@ struct SpawnEffectSpec {
     unit_type: UnitType,
     team: Option<Team>,
     life: Option<SpawnLife>,
-    stick: bool,
+    stick: Option<Stick>,
     tethered: bool,
 }
 
@@ -140,7 +142,7 @@ impl ListedEffect for SpawnEffectData {
 
     // A stuck spawn stands on a unit.
     fn takes_point(&self) -> bool {
-        !self.stick
+        self.stick.is_none()
     }
 
     fn rule(&self, cx: &dyn EffectRuleCx) -> Result<(), BookError> {
@@ -229,7 +231,7 @@ impl ListedSpec for SpawnEffectSpec {
             angle: Num::ZERO,
             variation: None,
         };
-        let stuck = self.stick.then(|| at.unit(frame));
+        let stuck = self.stick.map(|stick| Stuck::to(at.unit(frame), stick));
         let life = self.life.map(|life| life.end(frame, view.rate()));
         frame.queue(ActionsEffect::Spawn {
             at: spawn,

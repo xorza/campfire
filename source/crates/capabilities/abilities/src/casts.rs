@@ -9,24 +9,30 @@ use bevy_ecs::query::{Has, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::{Mut, World};
 use campfire_actions::{
-    ActionBook, ActionCall, ActionKind, ActionProgress, ActionSlots, ActionTarget, CastSpends,
-    Caster, CheckRank, CheckedAction, Cooldowns, DueCast, EffectListBook, InProgress, ListCall,
-    ListHook, ListsOf, OnResolve, OrderPhase, PlayerCooldowns, ProgressDues, ProgressIndexes,
-    RangeFit, ResolveKind, ResolvedCast, SlotCommit, SlotTimes, StartChecked, StartFrom, Targets,
-    UseGroup,
+    ActionBook, ActionCall, ActionKind, ActionProgress, ActionSlot, ActionSlots, ActionTarget, Aim,
+    CastSpends, Caster, CheckRank, CheckedAction, Cooldowns, DueCast, EffectListBook, InProgress,
+    ListCall, ListHook, ListsOf, OnResolve, OrderPhase, PlayerCooldowns, ProgressDues,
+    ProgressIndexes, RangeFit, ResolveKind, ResolvedCast, SlotCommit, SlotTimes, StartChecked,
+    StartFrom, Targets, UseGroup,
 };
 use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_deliveries::{Deliverers, Delivering, Launcher};
 use campfire_math::{Num, RngStream, Rounding, Vec3};
-use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut, PlayersCall, PlayersWorld};
+use campfire_players::{
+    OnMatch, PlayerResources, PlayerRows, PlayerRowsMut, PlayersCall, PlayersWorld,
+};
 use campfire_script::{
     ActionCast, Answered, CallError, CallStart, Ctx, ScriptBatch, ScriptId, ScriptValue,
     ScriptsWorld, Unit,
 };
 use campfire_sim::{DueUnit, Keyed, Ordered, Position, SimRng, SimTick, StableId, TickClock};
 use campfire_stats::{PoolBook, StatsWorld, UnitPools, UnitPoolsReadOnly};
-use campfire_units::{Body, Dead, Due, ForcedMove, Life, Owner, PoolPayer, Walk, WalkItem};
-use campfire_values::{ActionId, Allegiance, DashDelivery, Motion, Rank, Team, UnitTags};
+use campfire_units::{
+    Body, Dead, Due, ForcedMove, HostTraps, Life, Owner, PoolPayer, Walk, WalkItem,
+};
+use campfire_values::{
+    ActionId, Allegiance, DashDelivery, Motion, Rank, Relation, Relations, Team, UnitTags,
+};
 
 use crate::Abilities;
 use crate::cast_reads::{CastAt, CastReads};
@@ -63,6 +69,7 @@ pub(crate) struct DueCaster {
     forced: Has<ForcedMove>,
     used: Option<&'static UseGroup>,
     life: Option<&'static Life>,
+    team: &'static Team,
 }
 
 /// The stream a cast's spread windup draws from, once for each unit that starts a cast in a tick.
@@ -285,13 +292,16 @@ impl Casts {
 
     /// Collects the casts due this tick, in the order of their caster's stable id, for
     /// `resolve_casts`, from the index of the resolves. A due cast whose caster's tags keep it
-    /// from casting, or that lives no more, goes back to its order instead.
+    /// from casting, or that lives no more, goes back to its order instead, and so does one
+    /// that trips at a unit a trap not friendly to its caster is stuck to, whose trap goes off
+    /// in its place (demolitions-and-mines.md, A booby trap goes off as its building is used).
     pub(super) fn collect_casts(
         (tick, book): (Res<'_, SimTick>, Res<'_, ActionBook>),
         mut casters: Query<'_, '_, DueCaster, Without<Dead>>,
         mut indexes: ProgressIndexes<'_>,
         (mut order, mut taken): (Local<'_, Ordered>, Local<'_, Vec<DueUnit>>),
         mut due: ResMut<'_, Due<CastDue>>,
+        (mut traps, relations): (HostTraps<'_, '_>, OnMatch<'_, '_, Relations>),
     ) {
         let now = tick.start();
         taken.clear();
@@ -312,12 +322,35 @@ impl Casts {
             let motion = Motion::of(caster.forced);
             let lives = campfire_units::lives(false, caster.life);
             let of = Caster::of(caster.tags, motion, caster.used);
-            let kept = CastReads::kept_from(of, lives, Some(slot), &book);
+            let kept = CastReads::kept_from(of, lives, Some(slot), &book)
+                || Self::trips(&book, slot, underway, now).is_some_and(|host| {
+                    let team = *caster.team;
+                    let friendly = |trap| relations.get().between(trap, team) == Relation::Friendly;
+                    traps.trip(host, now, friendly)
+                });
             if kept {
                 caster.progress.interrupt(&mut indexes.of(id, entity));
             }
             !kept
         });
+    }
+
+    /// The unit the due cast `underway` of `slot` sets off the traps of as it resolves at `now`:
+    /// its target, when its action trips; none for another.
+    fn trips(
+        book: &ActionBook,
+        slot: ActionSlot,
+        underway: InProgress,
+        now: Tick,
+    ) -> Option<StableId> {
+        let action = book.get(slot.action?)?;
+        let Aim::Unit { trips: true, .. } = action.aim else {
+            return None;
+        };
+        match underway.cast_due(now)?.call.aim.target {
+            ActionTarget::Unit(host) => Some(host),
+            ActionTarget::Point(_) | ActionTarget::None => None,
+        }
     }
 
     /// Resolves the casts `collect_casts` found due, in its order. Their calls share one snapshot

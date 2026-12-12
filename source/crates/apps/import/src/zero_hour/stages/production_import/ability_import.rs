@@ -5,6 +5,7 @@ use campfire_actions::{ActionRange, Targeting};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseData;
 use campfire_math::Distance;
+use campfire_units::Stick;
 use campfire_values::{FilterData, FilterTag, RelationSet, TagFilterData};
 
 use crate::zero_hour::format::game_float;
@@ -131,10 +132,21 @@ impl AbilityImport {
                 let attack = AbilityEffect::Attack { modifier };
                 ("laser_lock", vec![names.laser_locked.clone()], attack)
             }
-            SpecialPowerKind::RemoteCharges
-            | SpecialPowerKind::TimedCharges
-            | SpecialPowerKind::TankHunterTnt => {
-                return self.charge(cx, needed, producer, named, at, power.kind, power.reload_ms);
+            SpecialPowerKind::RemoteCharges => {
+                let kind = ChargeKind::Remote;
+                return self.charge(cx, needed, producer, named, at, kind, power.reload_ms);
+            }
+            SpecialPowerKind::TimedCharges => {
+                let kind = ChargeKind::Timed;
+                return self.charge(cx, needed, producer, named, at, kind, power.reload_ms);
+            }
+            SpecialPowerKind::TankHunterTnt => {
+                let kind = ChargeKind::Tnt;
+                return self.charge(cx, needed, producer, named, at, kind, power.reload_ms);
+            }
+            SpecialPowerKind::BoobyTrap => {
+                let kind = ChargeKind::BoobyTrap;
+                return self.charge(cx, needed, producer, named, at, kind, power.reload_ms);
             }
             SpecialPowerKind::Other => return Err(PowerDropCause::Ability),
         };
@@ -179,7 +191,7 @@ impl AbilityImport {
         producer: &NamedObject<'r>,
         named: NamedButton<'_>,
         at: AbilityAt<'_>,
-        kind: SpecialPowerKind,
+        kind: ChargeKind,
         reload_ms: u32,
     ) -> Result<MadePower<'r>, PowerDropCause> {
         let rules = cx.rules;
@@ -198,7 +210,7 @@ impl AbilityImport {
         let ms = |ms| game_time::of_ms(ms).map_err(|_| PowerDropCause::AbilityNumber);
         let relations = named.button.options.relations();
         let (id, cast) = if relations.is_empty() {
-            if kind != SpecialPowerKind::RemoteCharges {
+            if kind != ChargeKind::Remote {
                 return Err(PowerDropCause::Charge);
             }
             let unpack_ms = if module.skip_pack_untargeted {
@@ -224,20 +236,11 @@ impl AbilityImport {
             });
             let plant = AbilityEffect::Plant {
                 unit_type,
+                stick: kind.stick(),
                 life_ms: life_ms.transpose()?,
                 tethered: !module.objects_outlive_owner,
             };
-            let tag = |name: &DeclaredName, negated| FilterTag {
-                name: name.clone(),
-                negated,
-            };
-            let vehicle = match kind {
-                SpecialPowerKind::TankHunterTnt => {
-                    vec![tag(&names.vehicle, false), tag(&names.aircraft, true)]
-                }
-                _ => vec![tag(&names.vehicle, false)],
-            };
-            let kinds = [vec![tag(&names.structure, false)], vehicle];
+            let kinds = kind.targets(names);
             let targets = relations.iter().flat_map(|&relations| {
                 kinds.iter().map(move |tags| FilterData {
                     relations,
@@ -245,12 +248,7 @@ impl AbilityImport {
                 })
             });
             let cast = Self::cast(module, reload_ms, plant, targets.collect())?;
-            let id = match kind {
-                SpecialPowerKind::RemoteCharges => "remote_charge",
-                SpecialPowerKind::TimedCharges => "timed_charge",
-                _ => "tnt",
-            };
-            (id, cast)
+            (kind.id(), cast)
         };
         let id = producer.name.id(id).map_err(|_| PowerDropCause::LongName)?;
         let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
@@ -798,5 +796,58 @@ impl AbilityImport {
             .chain(unmanned)
             .chain(car_bomb)
             .chain(locks)
+    }
+}
+
+/// The kind of a power that places its special object on its target, by its `Enum`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChargeKind {
+    /// `SPECIAL_REMOTE_CHARGES`, which of no target detonates the charges.
+    Remote,
+    /// `SPECIAL_TIMED_CHARGES`.
+    Timed,
+    /// `SPECIAL_TANKHUNTER_TNT_ATTACK`.
+    Tnt,
+    /// `SPECIAL_BOOBY_TRAP`.
+    BoobyTrap,
+}
+
+impl ChargeKind {
+    /// The tags of each kind of unit it targets, as `canDoSpecialPowerAtObject` tests them: a
+    /// building, or a vehicle, of no aircraft for the TNT; a building alone for a booby trap.
+    fn targets(self, names: &RulesNames) -> Vec<Vec<FilterTag>> {
+        let tag = |name: &DeclaredName, negated| FilterTag {
+            name: name.clone(),
+            negated,
+        };
+        let structure = vec![tag(&names.structure, false)];
+        match self {
+            Self::Remote | Self::Timed => vec![structure, vec![tag(&names.vehicle, false)]],
+            Self::Tnt => {
+                let vehicle = vec![tag(&names.vehicle, false), tag(&names.aircraft, true)];
+                vec![structure, vehicle]
+            }
+            Self::BoobyTrap => vec![structure],
+        }
+    }
+
+    /// How its object sticks to its target: a trap's, a booby trap's, which goes off as its
+    /// building dies or is used, else a rider's (demolitions-and-mines.md, A booby trap goes off
+    /// as its building is used).
+    const fn stick(self) -> Stick {
+        match self {
+            Self::Remote | Self::Timed | Self::Tnt => Stick::Rider,
+            Self::BoobyTrap => Stick::Trap,
+        }
+    }
+
+    /// The id its plant's action is named by, after its unit's name.
+    const fn id(self) -> &'static str {
+        match self {
+            Self::Remote => "remote_charge",
+            Self::Timed => "timed_charge",
+            Self::Tnt => "tnt",
+            Self::BoobyTrap => "booby_trap",
+        }
     }
 }

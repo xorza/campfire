@@ -684,7 +684,10 @@ pub(crate) mod internals {
                 resource_cost: weapon.resource_cost,
                 ..TestAction::new(
                     ActionKind::Attack,
-                    Aim::Unit(weapon.aim),
+                    Aim::Unit {
+                        filters: weapon.aim,
+                        trips: false,
+                    },
                     weapon.range,
                     weapon.windup,
                 )
