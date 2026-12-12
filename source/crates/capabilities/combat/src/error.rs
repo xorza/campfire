@@ -80,6 +80,27 @@ pub enum DeathError {
     Aims,
 }
 
+/// Why a unit type's pulses break a rule of combat (streams-fire-and-poison.md, A type may fire at
+/// its place).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum PulseError {
+    /// A pulse of a name of no attack.
+    #[error("`combat.pulses` names {0}, no attack")]
+    NotAttack(DeclaredName),
+    /// A pulse of a weapon of no splash, which strikes no unit at its place.
+    #[error("`combat.pulses` names {0}, a weapon of no splash")]
+    NoSplash(DeclaredName),
+    /// A pulse of a weapon that fires a projectile, where a pulse strikes at once.
+    #[error("`combat.pulses` names {0}, a weapon of a projectile")]
+    Projectile(DeclaredName),
+    /// A pulse of a weapon whose clip refills at a home, which a pulse has not.
+    #[error("`combat.pulses` names {0}, a weapon whose clip refills at home")]
+    HomeClip(DeclaredName),
+    /// A pulse's delay too large to count in ticks at the match's rate.
+    #[error(transparent)]
+    Time(#[from] TimeTooLarge),
+}
+
 /// Why the combat capability refused a script call: a script gave it a value it does not take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll)]
 pub enum CombatRefusal {

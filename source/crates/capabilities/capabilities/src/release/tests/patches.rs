@@ -56,6 +56,7 @@ fn each_patch_reads_back_through_its_sections_reader() {
         armor: Some(name("plate")),
         armors: vec![heavy],
         deaths: vec![name("drop")],
+        pulses: Vec::new(),
     };
     assert_eq!(tank.section::<CombatData>(), Some(&combat));
     let turret = TurretData::new(Num::int(180), Num::int(2), name("weapon"));

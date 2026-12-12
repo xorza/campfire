@@ -151,7 +151,8 @@ impl<'a> ConvertedWeapon<'a> {
         if weapon.affects.suicide {
             return Err(WeaponDropCause::Suicide);
         }
-        if weapon.at_self {
+        // A pulse goes off at its holder's place whatever its target, as one dealt there.
+        if weapon.at_self && !key.is_pulse() {
             return Err(WeaponDropCause::AtSelf);
         }
         let stages = Self::stages(weapon, &base, &rules.names)?;

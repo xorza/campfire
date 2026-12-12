@@ -846,15 +846,17 @@ pub(crate) struct SkirmishTicks {
 /// cause, in the order of `WeaponDropCause::ALL`, how many armors and damage kinds it writes, and
 /// how many unit types' objects it gives no life, or a life that starts below its most, how many
 /// live twice (04-capabilities/combat.md, A type may live twice), how many weapons prefer a
-/// target, how many lose the preference of a kind of no tag, and how many unit
-/// types answer an ally's call (09-zero-hour.md, The import converts what the choice and the
+/// target, how many lose the preference of a kind of no tag, how many unit
+/// types answer an ally's call, how many fire pulses at their place and how many of those
+/// pulses fire on while their object attacks (streams-fire-and-poison.md, A type may fire at
+/// its place; 09-zero-hour.md, The import converts what the choice and the
 /// answer read; 09-zero-hour.md,
 /// Life is the original's; 09-zero-hour.md, A weapon converts when it hits one
 /// target at once; 09-zero-hour.md, The import converts shells, splash, scatter, pitch, turrets and
 /// slow weapons).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{weapons} weapons, dropped {:?}, {armors} armors, {kinds} damage kinds, {unliving} unliving, {wounded} wounded, {second_lives} of a second life, {preferring} preferring, {unpreferred} unpreferred, {retaliating} retaliating",
+    "{weapons} weapons, dropped {:?}, {armors} armors, {kinds} damage kinds, {unliving} unliving, {wounded} wounded, {second_lives} of a second life, {preferring} preferring, {unpreferred} unpreferred, {retaliating} retaliating, {pulsing} pulsing, {exclusive} exclusive",
     dropped
 )]
 #[serde(deny_unknown_fields)]
@@ -869,6 +871,8 @@ pub(crate) struct FoughtCounts {
     pub(crate) preferring: usize,
     pub(crate) unpreferred: usize,
     pub(crate) retaliating: usize,
+    pub(crate) pulsing: usize,
+    pub(crate) exclusive: usize,
 }
 
 /// How many unit types the import makes movers of each appearance, treads, two legs, four wheels

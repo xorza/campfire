@@ -725,6 +725,11 @@ impl ImportCheck<'_> {
             retaliating: (self.packages.content().units.values())
                 .filter(|unit| unit.section::<RetaliateData>().is_some())
                 .count(),
+            pulsing: (self.packages.content().units.values())
+                .filter_map(|unit| unit.section::<CombatData>())
+                .filter(|combat| !combat.pulses.is_empty())
+                .count(),
+            exclusive: count(|loss| matches!(loss, ImportLoss::Exclusive(_))),
         };
         let expected = self.pinned(|golden| golden.fought, fought);
         self.failures

@@ -36,6 +36,7 @@ pub(crate) mod ini_death;
 pub(crate) mod ini_detector;
 pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
+pub(crate) mod ini_fire_weapon;
 pub(crate) mod ini_horde;
 pub(crate) mod ini_object;
 pub(crate) mod ini_overcharge;
@@ -220,6 +221,7 @@ impl ObjectFiles {
                 topple: None,
                 collapse: None,
                 poisoned: None,
+                fire_weapons: Vec::new(),
             },
             Some(base) => IniObject {
                 id,

@@ -153,6 +153,7 @@ impl ImportedTypes {
             fire_points: _,
             carried: _,
             deaths: _,
+            pulses: _,
             production,
             sell,
             repair,

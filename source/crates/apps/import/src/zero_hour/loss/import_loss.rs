@@ -70,6 +70,10 @@ pub enum ImportLoss {
     /// An object whose body starts below its most life, by its name, which the engine starts
     /// full.
     Wounded(String),
+    /// An object's `FireWeaponUpdate` of an `ExclusiveWeaponDelay`, by the object's name, whose
+    /// pulse fires on while its object attacks (streams-fire-and-poison.md, A type may fire at
+    /// its place).
+    Exclusive(String),
     /// A weapon whose `PreferredAgainst` names a kind of no tag, by its name, which prefers no
     /// target (09-zero-hour.md, The import converts what the choice and the answer read).
     Unpreferred(String),
@@ -178,6 +182,11 @@ impl Display for ImportLoss {
                 f,
                 "an object's body starts below its most life, which the engine starts full: \
                  {object}"
+            ),
+            Self::Exclusive(object) => write!(
+                f,
+                "an object's pulse holds its fire after its own shots, which the engine's fires \
+                 on: {object}"
             ),
             Self::Unpreferred(weapon) => write!(
                 f,

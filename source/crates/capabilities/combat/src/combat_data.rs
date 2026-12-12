@@ -6,17 +6,20 @@ use campfire_values::TagFilterData;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::on_death::OnDeath;
+use crate::pulse_data::PulseData;
 
 /// A unit type's `combat` section: it holds the life pool, stays when it dies or despawns, and
 /// takes damage through the mode's armor it names, or through the first of `armors` whose test
 /// its tags pass, whole with none; its unit runs the actions of the kind `death` that `deaths`
-/// names as it dies. Its weapons are actions in its slots.
+/// names as it dies, and fires each attack of `pulses` at its own place. Its weapons are actions
+/// in its slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CombatData {
     pub on_death: OnDeath,
     pub armor: Option<DeclaredName>,
     pub armors: Vec<TaggedArmorData>,
     pub deaths: Vec<DeclaredName>,
+    pub pulses: Vec<PulseData>,
 }
 
 /// An armor of the mode's a unit takes damage through while its tags pass `when`
@@ -40,6 +43,8 @@ pub struct CombatPatch {
     pub armors: Option<Vec<TaggedArmorData>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deaths: Option<Vec<DeclaredName>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pulses: Option<Vec<PulseData>>,
 }
 
 impl Patched for CombatData {
@@ -51,6 +56,7 @@ impl Patched for CombatData {
             armor: patch.armor,
             armors: patch.armors.unwrap_or_default(),
             deaths: patch.deaths.unwrap_or_default(),
+            pulses: patch.pulses.unwrap_or_default(),
         })
     }
 }

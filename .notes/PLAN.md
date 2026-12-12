@@ -20,8 +20,7 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R8. Streams, fire and poison**, as [its proposal](../docs/design/streams-fire-and-poison.md) ends it, in six batches:
-  - [ ] **Batch 3: pulses.** Combat's `pulses` of a type; the import of `FireWeaponUpdate`. Its splash of an attack of no projectile came first, a commit of its own.
-  - [ ] **Batch 4: objects a weapon leaves.** Combat's `on_end` of an attack; the import of `ProjectileDetonationOCL` and `FireOCL`, their creation lists as spawns, and the fields they create with their lifetimes and pulses. After batch 3, as a field is a type of pulses.
+  - [ ] **Batch 4: objects a weapon leaves.** Combat's `on_end` of an attack; the import of `ProjectileDetonationOCL` and `FireOCL`, their creation lists as spawns, and the fields they create with their lifetimes and pulses, and a splash that spares the airborne, `NOT_AIRBORNE`, which drops every field's weapon and the Microwave Tank's emitter.
   - [ ] **Batch 5: fire.** Combat's `responses`; the import of `FlammableUpdate` as a response, its aflame and burned modifiers, `FireSpreadUpdate` and `FireWeaponCollide`, and the fire wall; the client's aflame look.
   - [ ] **Batch 6: the end.** The Zero Hour check plays a Toxin Tractor against Rangers and a Scud's field; the slice's decisions fold.
 - [ ] **R9. Projectiles that can be shot**, as [the roadmap](ROADMAP.md) ends it.

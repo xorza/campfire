@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_client_files::ClientUnit;
 use campfire_codec::TomlTable;
-use campfire_combat::{ArmorShare, BarrelData, BarrelsData};
+use campfire_combat::{ArmorShare, BarrelData, BarrelsData, ClipRefill, PulseData};
 use campfire_common::DeclaredName;
 use campfire_projectiles::ProjectileDeliveryData;
 use campfire_values::{Number, Stat};
@@ -12,6 +12,7 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::set_condition::SetConditions;
 use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, WeaponIni};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
@@ -20,8 +21,9 @@ use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
-use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
+use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierSource};
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
@@ -161,6 +163,27 @@ impl CombatImport {
                 }
                 _ => {}
             }
+            // A type's pulses, in its modules' order (streams-fire-and-poison.md, A type may fire at
+            // its place). A module of no weapon fires nothing.
+            for module in object.fire_weapons() {
+                let Some(weapon) = module.weapon.as_deref() else {
+                    continue;
+                };
+                match import.pulse(module, weapon, typed.life().is_some(), rules) {
+                    Ok((converted, delay_ms)) => {
+                        if module.exclusive_ms > 0.0 {
+                            losses.drop(ImportLoss::Exclusive(object.name.clone()));
+                        }
+                        let id = import.insert(converted, weapon, &mut fired, modifiers)?;
+                        let pulse = PulseData {
+                            weapon: id,
+                            delay_ms,
+                        };
+                        additions.type_mut(type_name).pulses.push(pulse);
+                    }
+                    Err(cause) => losses.drop(Dropped::of(weapon, cause)),
+                }
+            }
             // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
             // (09-zero-hour.md, The import converts a mob). A portable structure an upgrade makes
             // inside it adds its starting set, of the slots past its own, armed by the upgrade's
@@ -261,45 +284,10 @@ impl CombatImport {
                     });
                 match converted {
                     Ok(converted) => {
-                        let id = converted.id;
                         if preferred.is_some_and(|kinds| kinds.other) {
                             losses.drop(ImportLoss::Unpreferred(weapon.to_owned()));
                         }
-                        // One key converts to one action. Two keys give one id where their names
-                        // differ only in what a name drops, as their case, which the import
-                        // refuses unless they convert alike.
-                        match import.actions.entry(id.clone()) {
-                            Entry::Occupied(held) => {
-                                let alike = match (fired.get(&id), &converted.fired) {
-                                    (Some(held), Some(fired)) => held.alike(fired),
-                                    (held, fired) => held.is_none() && fired.is_none(),
-                                };
-                                if *held.get() != converted.weapon || !alike {
-                                    let clash = NameClash {
-                                        space: NameSpace::Weapon,
-                                        first: import.sources[&id].clone(),
-                                        second: weapon.to_owned(),
-                                    };
-                                    return Err(NameError::from(clash).into());
-                                }
-                            }
-                            Entry::Vacant(new) => {
-                                new.insert(converted.weapon);
-                                import.sources.insert(id.clone(), weapon.to_owned());
-                                if let Some(projectile) = converted.fired {
-                                    fired.insert(id.clone(), projectile);
-                                }
-                                for (name, stage) in converted.modifiers {
-                                    modifiers.insert(ModifierSource::WeaponStage, name, stage)?;
-                                }
-                                if let Some(poison) = converted.poison {
-                                    let name = poison.modifier_id();
-                                    let modifier = poison.modifier();
-                                    modifiers.insert(ModifierSource::Poison, name, modifier)?;
-                                    (import.poisons).insert(poison.action_id(), poison.action());
-                                }
-                            }
-                        }
+                        let id = import.insert(converted, weapon, &mut fired, modifiers)?;
                         let added = additions.type_mut(type_name);
                         let slots = &mut added.weapon_slots;
                         let place = offset + slot.index();
@@ -324,6 +312,79 @@ impl CombatImport {
         import.armors = armors;
         import.name_projectiles(fired, names)?;
         Ok(import)
+    }
+
+    /// Keeps the action of `converted`, of the game's `weapon`, its projectile in `fired`, and
+    /// the modifiers of its stages and of its poison in `modifiers`: its id. One key converts to
+    /// one action; two keys give one id where their names differ only in what a name drops, as
+    /// their case, which the import refuses unless they convert alike.
+    fn insert<'r>(
+        &mut self,
+        converted: ConvertedWeapon<'r>,
+        weapon: &str,
+        fired: &mut BTreeMap<DeclaredName, FiredProjectile<'r>>,
+        modifiers: &mut ModeModifiers,
+    ) -> Result<DeclaredName, ZeroHourError> {
+        let id = converted.id;
+        match self.actions.entry(id.clone()) {
+            Entry::Occupied(held) => {
+                let alike = match (fired.get(&id), &converted.fired) {
+                    (Some(held), Some(fired)) => held.alike(fired),
+                    (held, fired) => held.is_none() && fired.is_none(),
+                };
+                if *held.get() != converted.weapon || !alike {
+                    let clash = NameClash {
+                        space: NameSpace::Weapon,
+                        first: self.sources[&id].clone(),
+                        second: weapon.to_owned(),
+                    };
+                    return Err(NameError::from(clash).into());
+                }
+            }
+            Entry::Vacant(new) => {
+                new.insert(converted.weapon);
+                self.sources.insert(id.clone(), weapon.to_owned());
+                if let Some(projectile) = converted.fired {
+                    fired.insert(id.clone(), projectile);
+                }
+                for (name, stage) in converted.modifiers {
+                    modifiers.insert(ModifierSource::WeaponStage, name, stage)?;
+                }
+                if let Some(poison) = converted.poison {
+                    let name = poison.modifier_id();
+                    modifiers.insert(ModifierSource::Poison, name, poison.modifier())?;
+                    self.poisons.insert(poison.action_id(), poison.action());
+                }
+            }
+        }
+        Ok(id)
+    }
+
+    /// The pulse of `module`, a `FireWeaponUpdate` of an object of `rules` whose type `lives`:
+    /// its weapon's attack, converted once for every holder, with its delay; why the import drops
+    /// the weapon, when its holder has no life, it does not convert, or it would strike no unit at
+    /// its holder's place (streams-fire-and-poison.md, A type may fire at its place).
+    fn pulse<'r>(
+        &mut self,
+        module: &IniFireWeapon,
+        weapon: &str,
+        lives: bool,
+        rules: &'r ZeroHourRules,
+    ) -> Result<(ConvertedWeapon<'r>, u64), WeaponDropCause> {
+        if !lives {
+            return Err(WeaponDropCause::PulseHolder);
+        }
+        let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
+        let key = WeaponKey::new(weapon, WeaponForm::Pulse, None);
+        let converted = ConvertedWeapon::of(&key, ini, rules)?;
+        let attack = &converted.weapon.attack;
+        let home = (attack.clip.as_ref()).is_some_and(|clip| clip.refill == ClipRefill::Home);
+        if attack.splash.is_none() || converted.fired.is_some() || home {
+            return Err(WeaponDropCause::PulseStrike);
+        }
+        let delay_ms = game_time::of_duration(module.delay_ms)?;
+        self.take_bonus(converted.bonus.as_ref())?;
+        Ok((converted, delay_ms))
     }
 
     /// Keeps the stat of `bonus`, a weapon's, with what an upgrade adds to it; a bad number for a

@@ -15,7 +15,7 @@ use campfire_declarations::{
 };
 use campfire_math::RngStream;
 use campfire_script::{ApiVersion, EventPhase, Status};
-use campfire_sim::{Capability, SimSystems};
+use campfire_sim::{Capability, SimSystems, SimTick};
 use campfire_stats::{LifePool, ModifierAppliers, StatsSystems, TypePools};
 use campfire_units::{
     BodyUnit, DamageHits, Dead, Deaths, Due, Life, SpawnPoint, UnitGrid, UnitsSystems,
@@ -75,6 +75,9 @@ mod next_damage;
 mod on_death;
 mod pass_queue;
 mod per_rank;
+mod pulse_data;
+mod pulse_times;
+mod pulses;
 mod recent_attack;
 mod recent_attackers;
 mod respawn;
@@ -119,7 +122,7 @@ pub use crate::death_action_data::DeathActionData;
 pub use crate::death_actions::DeathActions;
 pub use crate::decay::Decay;
 pub use crate::dying::Dying;
-pub use crate::error::{CombatDataError, CombatRefusal, DeathError};
+pub use crate::error::{CombatDataError, CombatRefusal, DeathError, PulseError};
 pub use crate::heal::{Heal, HealCause};
 pub use crate::heal_effect_data::HealEffectData;
 pub use crate::heal_handle::HealHandle;
@@ -129,6 +132,9 @@ pub use crate::mode_combat_data::{LeechData, ModeCombatData, ModeCombatPatch};
 pub use crate::on_death::OnDeath;
 pub use crate::pass_queue::{PassEntry, PassQueue};
 pub use crate::per_rank::PerRank;
+pub use crate::pulse_data::PulseData;
+pub use crate::pulse_times::PulseTimes;
+pub use crate::pulses::{Pulse, Pulses};
 pub use crate::recent_attack::RecentAttack;
 pub use crate::recent_attackers::RecentAttackers;
 pub use crate::respawn::Respawn;
@@ -316,6 +322,18 @@ impl Module for Combat {
         d.book::<ById<UnitType, SecondLife>>(SecondLife::book);
         d.component::<InSecondLife>();
         d.part::<BodyUnit, Life>(|at| at.of_type::<Life>().copied());
+        d.book::<ById<UnitType, Pulses>>(Pulses::book);
+        d.component::<PulseTimes>();
+        d.timed::<PulseTimes>();
+        d.observer(PulseTimes::revived);
+        d.observer(PulseTimes::finished);
+        // A unit of a type of pulses fires them from its spawn on, on a server, as the tick it
+        // spawns in counts their delays.
+        d.part::<BodyUnit, PulseTimes>(|at| {
+            let now = at.world().get_resource::<SimTick>()?.start();
+            at.of_type::<Pulses>()
+                .map(|pulses| PulseTimes::start(pulses, now))
+        });
         // A unit that can die keeps who struck it, for its death's assisters.
         d.part::<BodyUnit, RecentAttackers>(|at| {
             at.of_type::<OnDeath>().map(|_| RecentAttackers::default())
@@ -349,6 +367,9 @@ impl Module for Combat {
                 .values()
                 .any(|weapon| weapon.splash().is_some() && !weapon.fires_projectile())
         });
+        let pulses = cx
+            .book::<ById<UnitType, Pulses>>()
+            .is_some_and(|pulses| !pulses.is_empty());
         let barrels = cx
             .book::<ById<UnitType, Barrels>>()
             .is_some_and(|barrels| !barrels.is_empty());
@@ -415,6 +436,15 @@ impl Module for Combat {
             cx.server(
                 CombatSystems::Strike,
                 UnitGrid::before_reading(Hits::splash_struck).after(Striking::strike::<ServerForm>),
+            );
+        }
+        // A pulse's splash goes off as an attack's of no projectile, in the strike's tick.
+        if pulses {
+            cx.server(
+                CombatSystems::Strike,
+                PulseTimes::fire
+                    .after(Striking::strike::<ServerForm>)
+                    .before(Hits::splash_struck),
             );
         }
         if barrels {

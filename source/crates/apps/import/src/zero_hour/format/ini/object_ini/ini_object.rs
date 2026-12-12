@@ -15,6 +15,7 @@ use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
+use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
@@ -121,6 +122,8 @@ pub(crate) struct IniObject {
     pub(super) topple: Option<IniTopple>,
     pub(super) collapse: Option<IniCollapse>,
     pub(super) poisoned: Option<IniPoisoned>,
+    /// Its `FireWeaponUpdate`s, in the order it gives them.
+    pub(super) fire_weapons: Vec<IniFireWeapon>,
 }
 
 /// How an object falls once felled, as a crusher topples it: its `ToppleUpdate` and the slow
@@ -548,6 +551,11 @@ impl IniObject {
     /// Its crate collide modules, in the order it gives them.
     pub(crate) fn crate_collides(&self) -> &[IniCrateCollide] {
         &self.crate_collides
+    }
+
+    /// Its `FireWeaponUpdate`s, in the order it gives them.
+    pub(crate) fn fire_weapons(&self) -> &[IniFireWeapon] {
+        &self.fire_weapons
     }
 
     /// Its `CreateCrateDie`s, in the order it gives them.

@@ -12,7 +12,6 @@ use campfire_codec::Toml;
 use campfire_combat::AttackData;
 use campfire_combat::BonusData;
 use campfire_combat::ClipData;
-use campfire_combat::ClipRefill;
 use campfire_combat::FallData;
 use campfire_combat::OuterData;
 use campfire_combat::PitchData;
@@ -1621,4 +1620,78 @@ fn a_portable_structure_whose_slots_pass_its_carriers_drops_its_weapons() {
         _ => None,
     });
     assert_eq!(dropped, [("Flak", WeaponDropCause::Slots)]);
+}
+
+#[test]
+fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
+    // A field of 100 life whose first module fires a burn of 5 within 10 from 1,010 ms on, ⌈30.3⌉
+    // = 31 frames, 1,033 ms; whose second fires a gun of no radius; whose third fires an emitter
+    // dealt at its own place, held after its field's own shots; and whose fourth names no weapon.
+    // A ghost of no body fires the burn too.
+    let objects = "Object Field\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+        InitialHealth = 100\n  End\n  \
+        Behavior = FireWeaponUpdate ModuleTag_02\n    Weapon = Burn\n    InitialDelay = 1010\n  \
+        End\n  Behavior = FireWeaponUpdate ModuleTag_03\n    Weapon = Gun\n  End\n  \
+        Behavior = FireWeaponUpdate ModuleTag_04\n    Weapon = Emitter\n    \
+        ExclusiveWeaponDelay = 1000\n  End\n  Behavior = FireWeaponUpdate ModuleTag_05\n  End\n\
+        End\nObject Ghost\n  Behavior = FireWeaponUpdate ModuleTag_01\n    Weapon = Burn\n  \
+        End\nEnd\n";
+    let weapons = "Weapon Burn\n  PrimaryDamage = 5\n  PrimaryDamageRadius = 10\n  \
+        RadiusDamageAffects = ALLIES ENEMIES NEUTRALS\n  AttackRange = 15\n  \
+        DelayBetweenShots = 250\nEnd\n\
+        Weapon Gun\n  PrimaryDamage = 5\n  AttackRange = 15\n  DelayBetweenShots = 250\nEnd\n\
+        Weapon Emitter\n  PrimaryDamage = 8\n  PrimaryDamageRadius = 100\n  \
+        DamageDealtAtSelfPosition = Yes\n  RadiusDamageAffects = ENEMIES\n  AttackRange = 100\n  \
+        DelayBetweenShots = 250\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[objects]));
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Field", "Ghost"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let pulses = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores
+            .additions
+            .get(&name)
+            .map(|added| added.pulses.clone())
+    };
+    let pulse = |weapon: &str, delay_ms| PulseData {
+        weapon: declared(weapon),
+        delay_ms,
+    };
+    assert_eq!(
+        pulses("Field"),
+        Some(vec![
+            pulse("weapon_burn_pulse", 1033),
+            pulse("weapon_emitter_pulse", 0)
+        ])
+    );
+    assert_eq!(pulses("Ghost"), None);
+    // Each is an attack of no slot's test, splashing about its holder, its own unit spared.
+    let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(ids, ["weapon_burn_pulse", "weapon_emitter_pulse"]);
+    let burn = &import.actions[&declared("weapon_burn_pulse")];
+    assert_eq!(burn.keys.when, None);
+    assert_eq!(
+        burn.attack.splash,
+        SplashData::new(Num::int(10), RelationSet::All, true)
+    );
+    let emitter = &import.actions[&declared("weapon_emitter_pulse")];
+    assert_eq!(
+        emitter.attack.splash,
+        SplashData::new(Num::int(100), RelationSet::Hostiles, true)
+    );
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::PulseStrike)),
+            ImportLoss::Exclusive("Field".to_owned()),
+            ImportLoss::Weapon(Dropped::of("Burn", WeaponDropCause::PulseHolder)),
+        ]
+    );
 }

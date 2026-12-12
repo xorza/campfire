@@ -27,6 +27,7 @@ part BodyUnit Experience
 part BodyUnit Points
 part BodyUnit TurretAim
 part BodyUnit Life
+part BodyUnit PulseTimes
 part BodyUnit RecentAttackers
 part BodyUnit Route
 part BodyUnit Progress
@@ -121,6 +122,7 @@ book combat ById<UnitType, Life>
 book combat ById<UnitType, OnDeath>
 book combat ArmorBook
 book combat ById<UnitType, SecondLife>
+book combat ById<UnitType, Pulses>
 book navigation ById<UnitType, Walker>
 book navigation WalkerBook
 book navigation ById<UnitType, UnitNavigationData>
@@ -185,6 +187,8 @@ observer OrderSteps::forget_gone
 observer Level::raise
 observer Aiming::revived
 observer HeldHits::drop_died
+observer PulseTimes::revived
+observer PulseTimes::finished
 observer UnitTracker<StaticBodies>::aged
 observer UnitTracker<StaticBodies>::disabled
 observer UnitTracker<StaticBodies>::enabled

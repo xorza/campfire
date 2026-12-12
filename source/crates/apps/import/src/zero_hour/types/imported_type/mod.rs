@@ -337,6 +337,7 @@ impl ImportedType {
             armor,
             armors,
             deaths: None,
+            pulses: None,
         });
         // A turret that turns no weapon, or does not turn, aims nothing the engine's turret aims.
         let turret = fight
@@ -699,6 +700,9 @@ impl ImportedType {
         let mut combat = unit.combat.clone();
         if !added.deaths.is_empty() {
             combat.get_or_insert_default().deaths = Some(added.deaths.clone());
+        }
+        if !added.pulses.is_empty() {
+            combat.get_or_insert_default().pulses = Some(added.pulses.clone());
         }
         if let Some(combat) = &combat {
             writer.patch::<CombatData>(combat);

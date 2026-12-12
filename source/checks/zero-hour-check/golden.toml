@@ -138,7 +138,7 @@ dropped = [2, 7, 0, 2, 34, 0, 7, 11, 172, 0]
 
 [fought]
 weapons = 160
-dropped = [0, 0, 0, 0, 2, 17, 1, 2, 4, 0, 2, 1, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 34, 0]
+dropped = [0, 0, 0, 0, 2, 17, 1, 2, 5, 0, 2, 1, 0, 0, 0, 0, 0, 1, 5, 0, 3, 1, 34, 0, 0, 0]
 armors = 53
 kinds = 38
 unliving = 22
@@ -147,6 +147,8 @@ second_lives = 4
 preferring = 8
 unpreferred = 10
 retaliating = 193
+pulsing = 0
+exclusive = 0
 
 [driven]
 movers = [65, 145, 158, 9]

@@ -578,6 +578,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `armor` | combat | since 1.0 |
 | `armors` | combat | since 1.0 |
 | `deaths` | combat | since 1.0 |
+| `pulses` | combat | since 1.0 |
 
 ### A unit type's `turret`
 
