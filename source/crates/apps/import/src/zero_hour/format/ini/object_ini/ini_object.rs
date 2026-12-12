@@ -28,6 +28,7 @@ use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
+use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
@@ -131,6 +132,8 @@ pub(crate) struct IniObject {
     pub(super) fire_weapons: Vec<IniFireWeapon>,
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
     pub(super) point_defenses: Vec<IniPointDefense>,
+    /// Its `SpecialAbilityUpdate`s, in the order it gives them.
+    pub(super) special_abilities: Vec<IniSpecialAbility>,
     /// Its `AssistedTargetingUpdate`, if it has one.
     pub(super) assist: Option<IniAssist>,
 }
@@ -580,6 +583,13 @@ impl IniObject {
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
     pub(crate) fn point_defenses(&self) -> &[IniPointDefense] {
         &self.point_defenses
+    }
+
+    /// Its first `SpecialAbilityUpdate` of the power `power`, of its case; none for no such
+    /// module.
+    pub(crate) fn special_ability(&self, power: &str) -> Option<&IniSpecialAbility> {
+        let mut abilities = self.special_abilities.iter();
+        abilities.find(|ability| ability.power.as_deref() == Some(power))
     }
 
     /// Its `AssistedTargetingUpdate`, if it has one.

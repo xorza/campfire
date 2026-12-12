@@ -69,6 +69,7 @@ Its plan is `.notes/PLAN.md`'s R10. Its facts are [Zero Hour's capture, hack and
 - **A capture's flash and sounds.** A building being captured does not flash its capturer's color, and no ability plays its sounds or its binary stream.
 - **A hijacker inside.** A hijacker is spent as it takes a vehicle and does not come out as the vehicle dies; the vehicle keeps its own vision, and neither unit takes the other's veterancy.
 - **A bike's rider.** A pilot sniper's shot at a bike makes it unmanned as any vehicle, where the original kills a standing bike's rider and a moving bike.
+- **A capture of a container that holds riders.** A capture refuses any container that holds riders, where the original refuses only a garrison and lets a transport's riders out as it changes side (`TransportContain::onCapture`).
 - **Booby traps and charges.** A capture triggers no booby trap, which R11 holds.
 
 ## Checks

@@ -10,14 +10,36 @@ pub(crate) struct SpecialPowerIni {
     powers: BTreeMap<String, IniSpecialPower>,
 }
 
-/// What the import reads of a power: the milliseconds it takes to be ready again, `ReloadTime`, 0
-/// by default; the science its player needs for it, `RequiredScience`, none by default or of
-/// `NONE`; and whether its player keeps one timer for it, `SharedSyncedTimer`, no by default.
+/// What the import reads of a power: what it does, its `Enum`; the milliseconds it takes to be
+/// ready again, `ReloadTime`, 0 by default; the science its player needs for it,
+/// `RequiredScience`, none by default or of `NONE`; and whether its player keeps one timer for
+/// it, `SharedSyncedTimer`, no by default.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct IniSpecialPower {
+    pub(crate) kind: SpecialPowerKind,
     pub(crate) reload_ms: u32,
     pub(crate) science: Option<String>,
     pub(crate) shared: bool,
+}
+
+/// A power's `Enum`, of those whose effect a `SpecialAbilityUpdate` triggers that the import
+/// converts (`SpecialAbilityUpdate::triggerAbilityEffect`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum SpecialPowerKind {
+    /// `SPECIAL_INFANTRY_CAPTURE_BUILDING` and `SPECIAL_BLACKLOTUS_CAPTURE_BUILDING`: its unit
+    /// captures the building it targets.
+    CaptureBuilding,
+    /// Any other.
+    #[default]
+    Other,
+}
+
+impl SpecialPowerKind {
+    /// Each kind the import converts by its names.
+    const NAMED: [(&'static str, Self); 2] = [
+        ("SPECIAL_INFANTRY_CAPTURE_BUILDING", Self::CaptureBuilding),
+        ("SPECIAL_BLACKLOTUS_CAPTURE_BUILDING", Self::CaptureBuilding),
+    ];
 }
 
 impl SpecialPowerIni {
@@ -32,6 +54,10 @@ impl SpecialPowerIni {
             let power = self.powers.entry(block.name()?.to_owned()).or_default();
             for line in &block.fields {
                 match line.word() {
+                    "enum" => {
+                        let named = &SpecialPowerKind::NAMED;
+                        power.kind = line.listed_or(named, SpecialPowerKind::Other)?;
+                    }
                     "reloadtime" => {
                         power.reload_ms = u32::try_from(line.int()?)
                             .map_err(|_| IniError::Range { line: line.number })?;
@@ -71,12 +97,13 @@ mod tests {
     use crate::zero_hour::format::ini::special_power_ini::samples::SPECIAL_POWERS;
 
     #[test]
-    fn a_power_takes_its_reload_its_science_and_its_shared_timer() {
+    fn a_power_takes_its_kind_its_reload_its_science_and_its_shared_timer() {
         let mut ini = SpecialPowerIni::default();
         ini.read(SPECIAL_POWERS.as_bytes()).unwrap();
         assert_eq!(
             ini.named("SuperweaponEmergencyRepair"),
             Some(&IniSpecialPower {
+                kind: SpecialPowerKind::Other,
                 reload_ms: 240_000,
                 science: Some("SCIENCE_EmergencyRepair1".to_owned()),
                 shared: true,
@@ -86,6 +113,12 @@ mod tests {
             .unwrap();
         let power = ini.named("SuperweaponEmergencyRepair").unwrap();
         assert_eq!((power.reload_ms, &power.science), (240_000, &None));
+        let captures = b"SpecialPower A\n Enum = SPECIAL_INFANTRY_CAPTURE_BUILDING\nEnd\n\
+            SpecialPower B\n Enum = special_blacklotus_capture_building\nEnd\n";
+        ini.read(captures).unwrap();
+        let kind = |name| ini.named(name).unwrap().kind;
+        assert_eq!(kind("A"), SpecialPowerKind::CaptureBuilding);
+        assert_eq!(kind("B"), SpecialPowerKind::CaptureBuilding);
         let wrong = b"SpecialPower A\n ReloadTime = -1\nEnd\n";
         assert_eq!(
             SpecialPowerIni::default().read(wrong),

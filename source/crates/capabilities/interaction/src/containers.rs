@@ -713,6 +713,22 @@ impl Containers {
         world.change_side(entity, from.owner.map(Owner::new), from.team);
     }
 
+    /// Gives the unit of `entity` the side of `side`, unless it holds it or is a container of
+    /// `capture`, which takes its riders' side alone, as Zero Hour's capture of a garrison lets
+    /// its riders out and leaves its side (capture-hack-and-sabotage.md, A capture is an effect).
+    pub(crate) fn capture(world: &mut World, entity: Entity, side: Allegiance) {
+        let unit = world.entity(entity);
+        let held = Allegiance {
+            team: *unit.get::<Team>().expect("a unit has a team"),
+            owner: unit.get::<Owner>().map(|owner| owner.player_slot()),
+        };
+        let frees = Self::spec(world, entity).is_some_and(|spec| spec.capture);
+        if held == side || frees {
+            return;
+        }
+        world.change_side(entity, side.owner.map(Owner::new), side.team);
+    }
+
     /// The observer of a container's riders called out as its sale starts, on the server, which
     /// keeps the exits' index: each leaves at its exit time (04-capabilities/interaction.md, A sold
     /// container lets its riders out).

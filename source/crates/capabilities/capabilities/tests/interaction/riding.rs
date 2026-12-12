@@ -20,8 +20,9 @@ use campfire_declarations::ByIdBuilder;
 use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
-    Boarding, ClearEffectData, EnterActionData, EnterSpec, FirePoint, FireSpec, HeldFrom,
-    Interaction, Rider, RiderCount, RiderPayload, RiderSize, Riders, Riding, UseSlot, Using,
+    Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, FirePoint, FireSpec,
+    HeldFrom, Interaction, Rider, RiderCount, RiderPayload, RiderSize, Riders, Riding, UseSlot,
+    Using,
 };
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters};
@@ -50,8 +51,8 @@ use campfire_units::{
     StatusTags, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
-    FilterData, FilterTag, ModifierId, Number, PackageIndex, Rank, Ranked, ResourceId, Scalar,
-    Share, TagFilterData, Team, TeamSet, TypeScope, UnitType,
+    ActionId, FilterData, FilterTag, ModifierId, Number, PackageIndex, PackagePath, Rank, Ranked,
+    ResourceId, Scalar, Share, TagFilterData, Team, TeamSet, TypeScope, UnitType,
 };
 
 use crate::halves;
@@ -1251,6 +1252,65 @@ fn a_clear_kills_up_to_its_count_of_the_riders_it_selects_in_their_order() {
     assert_eq!(riders(&game, humvee), [crawler]);
     assert!(holding(&game, humvee));
     assert_eq!(Stats::health(&game, crawler), 500);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
+    // Player 0's caster, on team 0, casts `capture` at player 1's humvee on team 1: the humvee
+    // takes player 0 and team 0, and a second cast changes nothing. A cast at a bunker of no
+    // player on team 2 leaves it so, as a free building takes its riders' side alone. A script's
+    // `ctx.capture(target, caster)` at player 1's second humvee does as the list does.
+    let (mut game, rides) = Rides::load();
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let keys = ActionKeys {
+        range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+            Num::int(10),
+        )))),
+        ..ActionData::of(unit(), CastData::default()).keys
+    };
+    let listed = ActionData {
+        keys: keys.clone(),
+        on_resolve: vec![EffectData {
+            does: Arc::new(CaptureEffectData {}),
+            to: EffectTo::Reached,
+        }],
+        ..ActionData::of(unit(), CastData::default())
+    };
+    let listed = Abilities::load_weapon(&mut game, "capture", &listed);
+    let scripted = ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("seize.rhai").unwrap()),
+            ..keys
+        },
+        ..ActionData::of(unit(), CastData::default())
+    };
+    let seize = "fn on_resolve(ctx, caster, target) { ctx.capture(target, caster); }";
+    let scripted = Abilities::load(&mut game, "seize", &scripted, seize);
+    let side = |game: &Match, unit: StableId| {
+        let owner = game.try_part::<Owner>(unit);
+        let owner = owner.map(|owner| owner.player_slot().get());
+        (owner, game.part::<Team>(unit).get())
+    };
+    let caster = |game: &mut Match, action: ActionId| {
+        Spawn::named(game, "caster", (-3, 0, 0))
+            .team(Team::new(0))
+            .parts(Abilities::caster_parts(action, 1))
+            .place(game)
+    };
+    let (capturer, seizer) = (caster(&mut game, listed), caster(&mut game, scripted));
+    let humvee = container(&mut game, rides.humvee, 0, 1, Some(1));
+    let bunker = container(&mut game, rides.bunker, 2, 2, None);
+    let second = container(&mut game, rides.humvee, 4, 1, Some(1));
+    Abilities::cast(&mut game, capturer, ActionTarget::Unit(humvee));
+    assert_eq!(side(&game, humvee), (Some(0), 0));
+    Abilities::cast(&mut game, capturer, ActionTarget::Unit(humvee));
+    assert_eq!(side(&game, humvee), (Some(0), 0));
+    Abilities::cast(&mut game, capturer, ActionTarget::Unit(bunker));
+    assert_eq!(side(&game, bunker), (None, 2));
+    assert_eq!(side(&game, second), (Some(1), 1));
+    Abilities::cast(&mut game, seizer, ActionTarget::Unit(second));
+    assert_eq!(side(&game, second), (Some(0), 0));
     assert_eq!(failed(&mut game), []);
 }
 

@@ -26,6 +26,7 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::combat_import::CombatImport;
+use crate::zero_hour::stages::production_import::ability_cast::AbilityEffect;
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
 use crate::zero_hour::stages::production_import::power_cast::{
@@ -1102,6 +1103,97 @@ fn a_switch_is_a_cast_of_its_unit_that_locks_its_slot_and_tests_the_upgrade_it_n
         _ => None,
     });
     assert_eq!(dropped, [("Command_Trap", ButtonDropCause::NoSlot)]);
+}
+
+#[test]
+fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_preparation() {
+    // A ranger whose capture needs an upgrade: within 5 m, of an unpack of 3000 ms and a
+    // preparation of 20000, each a whole count of frames, so a windup of 23000, its power's
+    // `ReloadTime` of 15000 its cooldown, and its pack of 2000 lost. A lotus's hack, an effect the
+    // import does not convert, and a capture of an unpack below 0 drop their buttons.
+    const OBJECTS: &str = "\
+        Object Ranger\n CommandSet = RangerSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = RangerCapture\n\
+          StartAbilityRange = 5.0\n  UnpackTime = 3000\n  PreparationTime = 20000\n\
+          PackTime = 2000\n End\nEnd\n\
+        Object Lotus\n CommandSet = LotusSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = LotusHack\n End\n\
+         Behavior = SpecialAbilityUpdate M2\n  SpecialPowerTemplate = LotusCapture\n\
+          UnpackTime = -1\n End\nEnd\n";
+    const SETS: &str = "\
+        CommandSet RangerSet\n 1 = Command_Capture\nEnd\n\
+        CommandSet LotusSet\n 1 = Command_Hack\n 2 = Command_Seize\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Capture\n Command = SPECIAL_POWER\n SpecialPower = RangerCapture\n\
+         Options = NEED_TARGET_ENEMY_OBJECT NEED_UPGRADE\n Upgrade = Upgrade_Capture\nEnd\n\
+        CommandButton Command_Hack\n Command = SPECIAL_POWER\n SpecialPower = LotusHack\nEnd\n\
+        CommandButton Command_Seize\n Command = SPECIAL_POWER\n SpecialPower = LotusCapture\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower RangerCapture\n Enum = SPECIAL_INFANTRY_CAPTURE_BUILDING\n\
+         ReloadTime = 15000\nEnd\n\
+        SpecialPower LotusHack\n Enum = SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK\nEnd\n\
+        SpecialPower LotusCapture\n Enum = SPECIAL_BLACKLOTUS_CAPTURE_BUILDING\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Ranger", "Lotus"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let id = declared("capture_ranger");
+    let commands = produced
+        .stores
+        .additions
+        .commands(&TypeName::named("ranger"));
+    assert_eq!(commands, std::slice::from_ref(&id));
+    let lotus = produced
+        .stores
+        .additions
+        .commands(&TypeName::named("lotus"));
+    assert!(lotus.is_empty(), "{lotus:?}");
+    let cast = AbilityCast {
+        targets: rules.names.captured.to_vec(),
+        range: ActionRange::meters(Num::int(5)),
+        windup_ms: 23_000,
+        reload_ms: 15_000,
+        effect: AbilityEffect::Capture,
+    };
+    let held = Some(TagFilterData::new([FilterTag {
+        name: declared("upgrade_capture_held"),
+        negated: false,
+    }]));
+    let expected = ImportedAction {
+        keys: cast.keys(held, &action_message(&id)),
+        made: MadeSection::Ability(cast),
+    };
+    let action = &produced.import.actions[&id];
+    assert_eq!(*action, expected);
+    let table = Toml::write(&action.table());
+    for line in [
+        "windup_ms = 23000",
+        "cooldown_ms = 15000",
+        "range = \"5\"",
+        "when = \"all:upgrade_capture_held\"",
+        "[on_resolve.capture]",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    assert!(!table.contains("cooldown_holder"), "{table}");
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Hack", PowerDropCause::Ability),
+            ("Command_Seize", PowerDropCause::AbilityNumber),
+            ("Ranger", PowerDropCause::AbilityPack),
+        ]
+    );
 }
 
 #[test]

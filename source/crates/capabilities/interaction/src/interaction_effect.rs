@@ -2,6 +2,7 @@ use bevy_ecs::world::World;
 use campfire_names::Filter;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, StableId};
+use campfire_values::Allegiance;
 
 use crate::containers::Containers;
 use crate::riders::Riders;
@@ -19,6 +20,9 @@ pub(crate) enum InteractionEffect {
         count: u32,
         riders: Filter,
     },
+    /// `unit` takes `side`, unless it holds it or is a container that takes its riders' side
+    /// (capture-hack-and-sabotage.md, A capture is an effect).
+    Capture { unit: StableId, side: Allegiance },
 }
 
 impl Effect for InteractionEffect {
@@ -43,6 +47,11 @@ impl Effect for InteractionEffect {
                 let container = world.resource::<EntityIndex>().get(container);
                 if let Some(container) = container {
                     Containers::clear(world, container, count, riders);
+                }
+            }
+            Self::Capture { unit, side } => {
+                if let Some(unit) = world.resource::<EntityIndex>().get(unit) {
+                    Containers::capture(world, unit, side);
                 }
             }
         }

@@ -25,4 +25,13 @@ pub enum PowerDropCause {
     /// Its building's module of the power holds other lists than the module the power was made
     /// of, its first producer's, whose one action and shared cooldown it would cast.
     OtherLists,
+    /// Its producer runs its power by a `SpecialAbilityUpdate` whose effect, of the power's
+    /// `Enum`, the import does not convert.
+    Ability,
+    /// Its producer's `SpecialAbilityUpdate` of it starts below 0 meters off, or takes a time
+    /// below 0 or past what the game counts.
+    AbilityNumber,
+    /// Its unit packs after its ability triggers once, a wait its cast does not hold
+    /// (capture-hack-and-sabotage.md, The pack is the channel's wind-down).
+    AbilityPack,
 }

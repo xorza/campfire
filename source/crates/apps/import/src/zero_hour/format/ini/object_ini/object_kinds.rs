@@ -20,7 +20,8 @@ pub(crate) struct ObjectKinds(u64);
 /// ally's call (09-zero-hour.md, The import converts what the choice and the answer read), and an
 /// object whose attack needs a line of sight, which the immobile do not test (09-zero-hour.md,
 /// `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line); a hulk;
-/// an object a capture puts on the radar; the kinds a container's masks name, and a garrison that
+/// an object a capture puts on the radar, and one no capture takes
+/// (capture-hack-and-sabotage.md, The import takes what a capture may target by tags); the kinds a container's masks name, and a garrison that
 /// holds riders until it dies (04-capabilities/interaction.md, A container says who rides); an
 /// object its player's shortage of power disables (09-zero-hour.md, A disabled unit is the rules
 /// package's); the faction structures, `KINDOFMASK_FS`, the base defense among them, which a human
@@ -48,6 +49,7 @@ pub(crate) enum ObjectKind {
     CannotRetaliate,
     Hulk,
     Capturable,
+    ImmuneToCapture,
     HugeVehicle,
     Dozer,
     Parachutable,

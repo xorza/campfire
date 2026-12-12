@@ -90,6 +90,12 @@ pub(crate) struct RulesNames {
     pub(crate) salvager: DeclaredName,
     pub(crate) weapon_salvager: DeclaredName,
     pub(crate) armor_salvager: DeclaredName,
+    /// The tags of a structure a capture takes from the neutrals, of `KindOf = CAPTURABLE`, and of
+    /// one no capture takes, of `IMMUNE_TO_CAPTURE`; and what a capture targets
+    /// (capture-hack-and-sabotage.md, The import takes what a capture may target by tags).
+    pub(crate) capturable: DeclaredName,
+    pub(crate) immune_to_capture: DeclaredName,
+    pub(crate) captured: [FilterData; 2],
     /// The tag of shrubbery, of `KindOf = SHRUBBERY`.
     pub(crate) shrubbery: DeclaredName,
     /// The engine's tag of a projectile, which a filter selects only when it names it, and the
@@ -202,7 +208,7 @@ pub(crate) struct RulesNames {
 impl RulesNames {
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 19] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 21] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -221,6 +227,8 @@ impl RulesNames {
             (ObjectKind::WeaponSalvager, &self.weapon_salvager),
             (ObjectKind::ArmorSalvager, &self.armor_salvager),
             (ObjectKind::Shrubbery, &self.shrubbery),
+            (ObjectKind::Capturable, &self.capturable),
+            (ObjectKind::ImmuneToCapture, &self.immune_to_capture),
             (ObjectKind::SmallMissile, &self.small_missile),
             (ObjectKind::BallisticMissile, &self.ballistic_missile),
         ]
@@ -325,6 +333,13 @@ impl Default for RulesNames {
             weapon_salvager: name("weapon_salvager"),
             armor_salvager: name("armor_salvager"),
             shrubbery: shrubbery.clone(),
+            capturable: name("capturable"),
+            immune_to_capture: name("immune_to_capture"),
+            captured: [
+                "hostiles:structure:!immune_to_capture:!constructing:!holding",
+                "neutrals:structure:capturable:!immune_to_capture:!constructing:!holding",
+            ]
+            .map(|text| FilterData::parse(text).expect("a filter the import gives")),
             projectile: name("projectile"),
             small_missile: name("small_missile"),
             ballistic_missile: name("ballistic_missile"),

@@ -20,6 +20,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `can_choose` | `(player: Player, choice: text, value: text)`, `choice` a choice | mode | core | since 1.0 | whether `player` may choose `value` of `choice`: no other player chose it in a unique choice |
 | `can_start` | `(unit: Unit, action: text)` | bot | orders | since 1.0 | whether `unit`, the bot's own, may start the train or the build of its slot that holds the action `action`, of any package, as the think began, as the order's own checks find it; a build's place its order finds |
 | `cancel_timer` | `(name: text)`, `name` a timer | mode | core | since 1.0 | ends every timer of `name` the call's script set, those the call set before among them |
+| `capture` | `(unit: Unit, by: Unit)` | every role of the sim | interaction | since 1.0 | gives `unit` the side of `by`, its player and team; nothing to a unit of that side, or to a container that takes its riders' side |
 | `carry` | read | mode | core | planned | the carry the session loaded, which the mode writes for the next session |
 | `chance` | `(p: Num)` | every role of the sim | core | since 1.0 | true with probability `p`, from 0 to 1, from the secret stream |
 | `charged` | read | action | abilities | since 1.0 | the share of its most a charged action charged, from 0 to 1 |
@@ -423,6 +424,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `move` | navigation | since 1.0 |
 | `land` | areas | since 1.0 |
 | `clear` | interaction | since 1.0 |
+| `capture` | interaction | since 1.0 |
 | `resource` | core | since 1.0 |
 
 ### An action, `[actions.<id>]`

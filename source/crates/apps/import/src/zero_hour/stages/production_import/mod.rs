@@ -25,6 +25,8 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::stages::panel_import::PanelButtons;
 use crate::zero_hour::stages::production_cx::ProductionCx;
+use crate::zero_hour::stages::production_import::ability_cast::AbilityCast;
+use crate::zero_hour::stages::production_import::ability_import::{AbilityAt, AbilityImport};
 use crate::zero_hour::stages::production_import::button_plan::{ButtonPlan, Making};
 use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
 use crate::zero_hour::stages::production_import::needed_upgrades::NeededUpgrades;
@@ -66,6 +68,8 @@ pub(crate) struct ProductionImport {
     pub(crate) powers: PowerImport,
     /// The switches it converts to casts.
     switches: SwitchImport,
+    /// The special abilities it converts to casts.
+    abilities: AbilityImport,
     /// The upgrades its buttons need, and the tags their producers hold for them.
     needed: NeededUpgrades,
 }
@@ -104,6 +108,7 @@ enum MadeSection {
     Cast(PowerCast),
     Toggle,
     Switch(SwitchCast),
+    Ability(AbilityCast),
 }
 
 impl ImportedAction {
@@ -116,6 +121,7 @@ impl ImportedAction {
             MadeSection::Cast(cast) => cast.table(&self.keys),
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
             MadeSection::Switch(switch) => switch.table(&self.keys),
+            MadeSection::Ability(ability) => ability.table(&self.keys),
         }
     }
 
@@ -127,7 +133,8 @@ impl ImportedAction {
             | MadeSection::Build(_)
             | MadeSection::Cast(_)
             | MadeSection::Toggle
-            | MadeSection::Switch(_) => None,
+            | MadeSection::Switch(_)
+            | MadeSection::Ability(_) => None,
         }
     }
 }
@@ -340,7 +347,15 @@ impl ProductionImport {
                 });
             }
             ButtonCommand::SpecialPower => {
-                let made = self.powers.power(cx, &mut self.needed, producer, named);
+                let power = button.power.as_deref();
+                let ability = power.and_then(|power| {
+                    let module = producer.object.special_ability(power)?;
+                    Some(AbilityAt { power, module })
+                });
+                let made = match ability {
+                    Some(at) => (self.abilities).ability(cx, &mut self.needed, producer, named, at),
+                    None => self.powers.power(cx, &mut self.needed, producer, named),
+                };
                 return Ok(
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );
@@ -640,6 +655,8 @@ impl ProductionImport {
     }
 }
 
+mod ability_cast;
+mod ability_import;
 mod button_plan;
 pub(crate) mod exit_points;
 pub(crate) mod faction_base;

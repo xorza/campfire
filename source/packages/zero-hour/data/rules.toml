@@ -113,6 +113,12 @@ life = "life"
 
 [tags.no_garrison]
 
+# A structure a capture takes from the neutrals, of `KindOf = CAPTURABLE`, and one no capture
+# takes, of `IMMUNE_TO_CAPTURE`.
+[tags.capturable]
+
+[tags.immune_to_capture]
+
 # A garrison a missile's garrison kill clears, of a `GarrisonContain` not
 # `ImmuneToClearBuildingAttacks`.
 [tags.clearable]
