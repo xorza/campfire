@@ -233,6 +233,12 @@ impl Targets<'_, '_> {
         self.living_at(self.index.get(unit)?)
     }
 
+    /// The unit type of `entity`, a unit the targets hold, when it has one.
+    pub fn unit_type_at(&self, entity: Entity) -> Option<UnitType> {
+        let (_, _, _, (_, unit_type, _), _, _) = self.units.get(entity).ok()?;
+        unit_type.copied()
+    }
+
     /// The unit of `entity`, when a living unit with the life pool, whose tags may block it as a
     /// target: one an area reaches.
     pub fn living_at(&self, entity: Entity) -> Option<LivingUnit> {

@@ -23,7 +23,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R11. Demolitions and mines**, as [its proposal](../docs/design/demolitions-and-mines.md) ends it, in 9 batches:
-  - [ ] **Batch 2: suicide.** An attack's `suicide`, a splash's `at_source` and `spares_kin`; the import's `SUICIDE`, `DamageDealtAtSelfPosition` and `NOT_SIMILAR`, so the Terrorist and the Bomb Truck blow themselves up. Combat and the import.
   - [ ] **Batch 3: car bombs.** The Terrorist's use of a vehicle of a `CARBOMB` set. The import alone, on R10's use.
   - [ ] **Batch 4: charges.** A spawn's `stick`, the stuck unit's pass and its host's death; Burton's timed and remote charges, the detonate button and the Tank Hunter's TNT. Units, actions and the import.
   - [ ] **Batch 5: booby traps.** A trap's trigger by its host's entry, capture, charge and death; the Rebel's booby trap. Interaction and the import.
@@ -57,6 +56,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R11 Batch 2: suicide.** A suicide is an amount the data names, dealt through its unit's armor, not a kill past any life, as the game's `attemptDamage` passes armor and `Num` holds no infinite damage; an attack of no splash that spends its unit strikes no target, as the game's weapon of no radius returns; a suicide converts with a period of one frame, as its unit fires it once, which takes the Terrorist's and the car bombs' delay of 0 off the drops; and a suicide's radius about its target stays a drop.
 - **R11 Batch 1: death kinds and death weapons.** A death weapon's `FireOCL` converts too, as its death action's spawns of the fields it leaves, as R8 left it to this slice; a death weapon fires once, so it needs no delay and its `SUICIDE` changes nothing; a structure's death weapon tests that it is no site, as `onDie` skips a building under construction; and the crates' death actions now follow the death weapons' where they replaced them. Action ids are named before the actions load, so an effect list names an action of its package.
 - **R10 Batch 7: the end.** The capture play's Ranger takes the free oil derrick nearest America's start, not China's barracks, whose base would kill it in its 23 s windup; the Black Lotus's steal plays from America's standard start, whose dozer builds the power plant and the supply center she robs, as a base start's defenses kill her before she reaches it; and the Hijacker is the stealth general's, as only that general's base trains one. The slice ended with no run of the client: another program held the GPU's memory, so the client could not start.
 - **R10 Batch 4: hijack and pilot.** Split in two, the hijack and the pilot, as the pilot needed a capture of a named team, a use its object's tags open and a right click that uses by any selected unit. Kell's pilot rifle is a cast of its weapon's numbers, not an attack whose `on_hit` unmans, as no order fires one slot's weapon once; the other `FIRE_WEAPON` buttons drop.

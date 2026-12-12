@@ -6,7 +6,7 @@ use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_sim::StableId;
 use campfire_units::UnitsNear;
-use campfire_values::{ActionId, Hit};
+use campfire_values::{ActionId, Hit, Relation};
 
 use crate::pass_queue::PassQueue;
 use crate::splash_shot::SplashShot;
@@ -37,7 +37,8 @@ impl SplashScan<'_, '_> {
     }
 
     /// Queues for the pass of `now` the damage of `shot`'s splash, reached by `hit`: to each
-    /// living unit of the relations it affects, to its source when it spares none, whose volume
+    /// living unit of the relations it affects, but its source's allies of its type that it
+    /// spares as its kin, to its source when it spares none, whose volume
     /// lies within its radius of its position's point in space, by stable id, then its outer
     /// ring's amount to each such unit beyond its radius and within the ring's, by stable id
     /// (04-capabilities/combat.md, An attack may splash; 04-capabilities/combat.md, A splash may
@@ -69,7 +70,11 @@ impl SplashScan<'_, '_> {
                     !splash.spares_source
                 } else {
                     let relation = targets.relation(shot.allegiance.team, unit.team);
-                    splash.affects.selects(relation, unit.tags)
+                    let kin = shot.kin.is_some_and(|kin| {
+                        relation == Relation::Friendly
+                            && targets.unit_type_at(body.key) == Some(kin)
+                    });
+                    !kin && splash.affects.selects(relation, unit.tags)
                 };
                 let ring = targets.volume_at(body.key).and_then(|volume| {
                     if volume.reaches(point, inner) {

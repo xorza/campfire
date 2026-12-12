@@ -22,6 +22,10 @@ struct Damage {
 }
 
 impl DamageEffect {
+    /// `HUGE_DAMAGE_AMOUNT`, the damage of a crush, a squish and a suicide, which passes any life
+    /// an armor lets it reach.
+    pub(crate) const HUGE: i64 = 999_999;
+
     /// The damage of `amount` of `kind`, which kills by `death`.
     pub(crate) fn new(amount: Number, kind: DamageType, death: DeathType) -> Self {
         Self {

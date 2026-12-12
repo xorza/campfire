@@ -357,6 +357,40 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
     assert!(speeds(&error.problem), "{error:?}");
     // A weapon of no projectile splashes about its target.
     assert!(set(&[("actions.wolf_attack.splash", splash.1)]).is_ok());
+    // A weapon of no projectile may splash about its source, spare its kin and spend its unit;
+    // a homing bolt does none, and a suicide deals more than 0.
+    let at_source = r#"{ radius = "2", affects = "all", at_source = true }"#;
+    let kin = r#"{ radius = "2", affects = "all", spares_kin = true }"#;
+    assert!(set(&[("actions.wolf_attack.splash", at_source)]).is_ok());
+    assert!(set(&[("actions.wolf_attack.splash", kin)]).is_ok());
+    assert!(set(&[("actions.wolf_attack.suicide", r#""1000""#)]).is_ok());
+    let refused_at = |action: &str, edit: (&'static str, &'static str), rule: &CombatDataError| {
+        let error = set(&[edit]).unwrap_err();
+        rule_at(&error.problem, &entry("actions", action), rule)
+    };
+    let at_attacker = &CombatDataError::AtAttacker;
+    let tower = "tower_attack";
+    assert!(refused_at(
+        tower,
+        ("actions.tower_attack.splash", at_source),
+        at_attacker
+    ));
+    assert!(refused_at(
+        tower,
+        ("actions.tower_attack.splash", kin),
+        at_attacker
+    ));
+    assert!(refused_at(
+        tower,
+        ("actions.tower_attack.suicide", r#""1000""#),
+        at_attacker
+    ));
+    let suicide = &CombatDataError::Suicide;
+    assert!(refused_at(
+        "wolf_attack",
+        ("actions.wolf_attack.suicide", r#""0""#),
+        suicide
+    ));
     // An outer ring deals a number at least 0.
     let negative = (
         "actions.tower_attack.splash",

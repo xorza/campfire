@@ -34,6 +34,7 @@ use crate::zero_hour::stages::combat_import::weapon_designation::WeaponDesignati
 use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::combat_import::weapon_key::WeaponKey;
 use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
+use crate::zero_hour::types::damage_effect::DamageEffect;
 
 /// A weapon the import converts, as one action: the action's id, which its key gives, the
 /// projectile it fires, if it fires one, the modifiers of its stages of continuous fire, by their
@@ -137,19 +138,35 @@ impl<'a> ConvertedWeapon<'a> {
         let spawns = WeaponEnd::spawns(weapon, rules)?;
         let splashes = weapon.radius > 0.0 || weapon.secondary_radius > 0.0;
         // A radius of no projectile goes off about its target, its attacker its source, which
-        // `NOT_SIMILAR` spares the allies of the attacker's own type of (`dealDamageInternal`),
-        // a set no filter names.
-        let similar = weapon.affects.not_similar && weapon.affects.allies;
-        if splashes && object.is_none() && similar {
-            return Err(WeaponDropCause::Similar);
-        }
+        // `NOT_SIMILAR` spares the allies of the attacker's own type of (`dealDamageInternal`;
+        // demolitions-and-mines.md, A splash may spare its kin).
+        let spares_kin = weapon.affects.not_similar && weapon.affects.allies && object.is_none();
         let scatters = weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0;
         if scatters && object.is_none() {
             return Err(WeaponDropCause::Scatter);
         }
-        let affects = splashes
-            .then(|| Self::affects(weapon.affects, &rules.names).ok_or(WeaponDropCause::Affects))
-            .transpose()?;
+        // `SUICIDE` deals the blast's source `HUGE_DAMAGE_AMOUNT` of its kind and its death
+        // type: of a projectile, the projectile, which detonates as it goes off, so it changes
+        // nothing; of no projectile, its attacker (`dealDamageInternal`), but for one fired as it
+        // dies, dead already (demolitions-and-mines.md, An attack may spend its unit).
+        let suicide = (weapon.affects.suicide && object.is_none() && !key.fires_at_death())
+            .then(|| Num::int(DamageEffect::HUGE));
+        // A radius dealt at its attacker's place goes off about it, which a pulse's or a death's
+        // does already (demolitions-and-mines.md, A splash may go off at its source).
+        let at_source = weapon.at_self && object.is_none() && !key.fires_at_place();
+        let about_attacker = weapon.at_self || key.fires_at_place();
+        // A suicide's radius about its target reaches its attacker only as it stands within it.
+        if suicide.is_some() && splashes && !about_attacker {
+            return Err(WeaponDropCause::Suicide);
+        }
+        // A suicide stands for its radius's damage to its attacker, so a radius that affects no
+        // other unit is no splash.
+        let relations = weapon.affects.allies || weapon.affects.enemies || weapon.affects.neutrals;
+        let affects = match Self::affects(weapon.affects, &rules.names) {
+            _ if !splashes || (suicide.is_some() && !relations) => None,
+            Some(affects) => Some(affects),
+            None => return Err(WeaponDropCause::Affects),
+        };
         // A weapon's anti flags pick its targets: on the ground, the units that are no air
         // target, in the air, those that are (09-zero-hour.md, A weapon's anti flags are its
         // targets), and the projectiles it is anti- (09-zero-hour.md, A projectile's kind is a
@@ -166,17 +183,6 @@ impl<'a> ConvertedWeapon<'a> {
         if targets.is_empty() {
             return Err(WeaponDropCause::NoTarget);
         }
-        // `SUICIDE` kills the blast's source: of a projectile, the projectile, which detonates as it
-        // goes off, so it changes nothing; of no projectile, its attacker (`dealDamageInternal`),
-        // but for one fired as it dies.
-        if weapon.affects.suicide && object.is_none() && !key.fires_at_death() {
-            return Err(WeaponDropCause::Suicide);
-        }
-        // A pulse or a death's weapon goes off at its holder's place whatever its target, as one
-        // dealt there.
-        if weapon.at_self && !key.fires_at_place() {
-            return Err(WeaponDropCause::AtSelf);
-        }
         let stages = Self::stages(weapon, &base, &rules.names)?;
         if weapon.upgrade.changes_other_fields() {
             return Err(WeaponDropCause::UpgradeBonus);
@@ -184,9 +190,9 @@ impl<'a> ConvertedWeapon<'a> {
         let bonus = Self::damage_bonus(weapon.upgrade.damage())?;
         // Each shot of a clip of one empties it, so no shot waits for its delay, and its period is
         // its reload (09-zero-hour.md, A clip of one shot is a clip); a weapon fired as its holder
-        // dies fires once, so its period is a frame, the least.
+        // dies, or one that spends it, fires once, so its period is a frame, the least.
         let period = match weapon.delay {
-            _ if key.fires_at_death() => 1,
+            _ if key.fires_at_death() || suicide.is_some() => 1,
             _ if weapon.clip_size == 1 => weapon.clip_reload_ms,
             ShotDelay::Fixed(delay) => delay,
             ShotDelay::Random => return Err(WeaponDropCause::RandomDelay),
@@ -252,8 +258,19 @@ impl<'a> ConvertedWeapon<'a> {
         let splash = match affects {
             Some(affects) => {
                 let radius = number(weapon.radius)?;
-                let splash = SplashData::new(radius, affects, !weapon.affects.source)
+                let spares_source = !weapon.affects.source || suicide.is_some();
+                let splash = SplashData::new(radius, affects, spares_source)
                     .ok_or(WeaponDropCause::BadNumber)?;
+                let splash = if at_source {
+                    splash.at_source()
+                } else {
+                    splash
+                };
+                let splash = if spares_kin {
+                    splash.sparing_kin()
+                } else {
+                    splash
+                };
                 if weapon.secondary_radius > weapon.radius {
                     let amount = Number::Value(Scalar::Decimal(number(weapon.secondary_damage)?));
                     let outer =
@@ -386,6 +403,7 @@ impl<'a> ConvertedWeapon<'a> {
                     pre_attack,
                     aim_deg,
                     assist,
+                    suicide,
                 },
                 delivery: None,
                 clear,

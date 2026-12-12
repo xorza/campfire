@@ -227,8 +227,12 @@ impl PulseTimes {
                     kind: weapon.kind,
                     roll: rolls.fraction(),
                 };
-                // A pulse's weapon at its place has a splash, by its rule.
                 match (struck, weapon.splash()) {
+                    (Struck::Place(_), None) => {
+                        unreachable!("a pulse's weapon at its place has a splash, by its rule")
+                    }
+                    // A suicide of no splash strikes its unit alone.
+                    (Struck::Unit(_), None) if weapon.suicide.is_some() => {}
                     (Struck::Unit(unit), None) => queue.push_damage(
                         Damage {
                             source: Some(id),
@@ -246,14 +250,28 @@ impl PulseTimes {
                         },
                         now,
                     ),
-                    (Struck::Place(position) | Struck::Unit(LivingUnit { position, .. }), _) => {
+                    (
+                        Struck::Place(at) | Struck::Unit(LivingUnit { position: at, .. }),
+                        Some(splash),
+                    ) => {
+                        // A splash at its source goes off about its holder, whatever it struck.
+                        let at = if splash.at_source { position.get() } else { at };
                         splashes.push(SplashShot {
                             source: id,
                             allegiance,
                             damage,
-                            position,
+                            position: at,
+                            kin: weapon.kin(Some(unit_type)),
                         });
                     }
+                }
+                let cause = DamageCause::Attack {
+                    roll: damage.roll,
+                    rank,
+                    allegiance,
+                };
+                if let Some(suicide) = Damage::suicide(weapon, id, *action, cause) {
+                    queue.push_damage(suicide, now);
                 }
                 time.shot(weapon, stats, hz, now);
             }

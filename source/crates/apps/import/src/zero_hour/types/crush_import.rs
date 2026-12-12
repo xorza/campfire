@@ -21,9 +21,6 @@ pub(crate) struct CrushImport {
 }
 
 impl CrushImport {
-    /// `HUGE_DAMAGE_AMOUNT`, the damage of a crush and of a squish.
-    const HUGE_DAMAGE: i64 = 999_999;
-
     /// The crush of a game whose types crush: its action.
     pub(crate) fn held() -> Self {
         Self {
@@ -72,13 +69,13 @@ impl CrushImport {
         }))
     }
 
-    /// The table of the action `action_id` names: at the unit it drives over, `HUGE_DAMAGE` of
+    /// The table of the action `action_id` names: at the unit it drives over, `DamageEffect::HUGE` of
     /// `CRUSH`, as both a crush and a squish deal.
     fn action() -> TomlTable {
         let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
         let mut table = keys.table(&CrushActionData {});
         let effect = DamageEffect::new(
-            Number::from(Self::HUGE_DAMAGE),
+            Number::from(DamageEffect::HUGE),
             DamageType::Crush,
             DeathType::Crushed,
         );

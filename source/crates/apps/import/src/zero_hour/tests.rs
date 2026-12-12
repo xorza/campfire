@@ -540,6 +540,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         pre_attack: None,
         aim_deg: least,
         assist: None,
+        suicide: None,
     };
     let mut rifle = ActionData::of(enemies.clone(), rifle);
     rifle.keys.range = meters(100);
@@ -575,6 +576,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         pre_attack: None,
         aim_deg: Some(Num::int(30)),
         assist: None,
+        suicide: None,
     };
     let mut cannon = ActionData::of(enemies.clone(), cannon);
     cannon.keys.range = meters(150);
@@ -604,6 +606,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         pre_attack: None,
         aim_deg: least,
         assist: None,
+        suicide: None,
     };
     let bolt_attack = bolt.clone();
     let mut bolt = ActionData::of(enemies.clone(), bolt);

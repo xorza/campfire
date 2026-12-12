@@ -89,7 +89,7 @@ pub(crate) mod internals {
     /// A test unit's weapon: it aims at enemies within `range`, winds up `windup`, may attack
     /// again `period` after an attack's start, deals `damage`, fires a projectile of the type
     /// `projectile` when given, and keeps off, needs a clear line, splashes, scatters, bounds its
-    /// pitch and flies its hit at a speed as given.
+    /// pitch, flies its hit at a speed and spends its unit as given.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct Arms {
         range: Num,
@@ -105,6 +105,7 @@ pub(crate) mod internals {
         speed: Option<Speed>,
         aim: Option<Num>,
         targets: Option<&'static [&'static str]>,
+        suicide: Option<Num>,
     }
 
     /// A test unit's combat values: the life pool it starts with, whether it stays when it dies,
@@ -133,6 +134,7 @@ pub(crate) mod internals {
                 speed: None,
                 aim: None,
                 targets: None,
+                suicide: None,
             }
         }
 
@@ -157,6 +159,7 @@ pub(crate) mod internals {
                 pitch: self.pitch.map(|[low, high]| Pitch::of(low, high)),
                 speed: self.speed,
                 aim_deg: self.aim,
+                suicide: self.suicide,
                 min_range: self.min_range.map(|meters| Distance::new(meters).unwrap()),
                 clear_line: self.clear_line.map(|meters| Distance::new(meters).unwrap()),
                 ..TestWeapon::new(
@@ -324,6 +327,19 @@ pub(crate) mod internals {
             Self {
                 arms: Some(Arms {
                     speed: Speed::new(speed),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon dealing it `amount` as its hit lands.
+        #[must_use]
+        pub fn suiciding(self, amount: Num) -> Self {
+            let arms = self.arms.expect("a suiciding unit is armed");
+            Self {
+                arms: Some(Arms {
+                    suicide: Some(amount),
                     ..arms
                 }),
                 ..self

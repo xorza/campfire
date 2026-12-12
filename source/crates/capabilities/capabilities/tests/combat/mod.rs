@@ -1968,5 +1968,6 @@ mod pulses;
 mod responses;
 mod slow_weapons;
 mod streaks;
+mod suicides;
 mod turrets;
 mod wings;

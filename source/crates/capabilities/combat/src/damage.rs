@@ -81,6 +81,27 @@ impl Damage {
 }
 
 impl Damage {
+    /// The damage of `weapon`'s suicide to `source`, its attacker, as its hit of the action
+    /// `action` lands, of `cause`: of its kind, and of its death kind as an attack's damage, when
+    /// it spends its unit (demolitions-and-mines.md, An attack may spend its unit).
+    pub(crate) fn suicide(
+        weapon: &Weapon,
+        source: StableId,
+        action: ActionId,
+        cause: DamageCause,
+    ) -> Option<Self> {
+        Some(Self {
+            source: Some(source),
+            target: source,
+            amount: weapon.suicide?,
+            kind: weapon.kind,
+            cause,
+            action: Some(action),
+            depth: 0,
+            hit: None,
+        })
+    }
+
     /// The kind of the death it deals, by `weapons`: an attack's, its weapon's, an effect's, its
     /// own, and the upkeep's, the first (demolitions-and-mines.md, A death has a kind).
     pub(crate) fn death(&self, weapons: &ById<ActionId, Weapon>) -> DeathKind {

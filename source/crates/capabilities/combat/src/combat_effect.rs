@@ -10,7 +10,7 @@ use campfire_sim::{EntityIndex, Position, SimTick, SimWorld, StableId};
 use campfire_stats::UnitStats;
 use campfire_units::{Dead, Owner, UnitsWorld};
 use campfire_values::{
-    ActionId, Allegiance, DamageKind, DeathKind, ModifierId, Rank, TagSet, Team, UnitTags,
+    ActionId, Allegiance, DamageKind, DeathKind, ModifierId, Rank, TagSet, Team, UnitTags, UnitType,
 };
 
 use crate::armed::Armed;
@@ -138,20 +138,23 @@ impl Effect for CombatEffect {
                 let (Some(entity), Some(acting)) = (index.get(unit), index.get(source)) else {
                     return;
                 };
+                let weapons = world.resource::<ById<ActionId, Weapon>>();
+                let shot = weapons
+                    .get(weapon)
+                    .expect("a detonation's weapon is an attack");
+                // A splash at its source goes off about the acting unit.
+                let at_source = shot.splash().is_some_and(|splash| splash.at_source);
+                let about = if at_source { acting } else { entity };
                 let position = world
-                    .get::<Position>(entity)
+                    .get::<Position>(about)
                     .expect("a unit has a position")
                     .get();
                 let stats = world
                     .get::<UnitStats>(acting)
                     .map_or(&[][..], UnitStats::values);
-                let weapons = world.resource::<ById<ActionId, Weapon>>();
-                let shot = weapons
-                    .get(weapon)
-                    .expect("a detonation's weapon is an attack");
                 // A detonation fires its weapon at its first rank, as a pulse does.
                 let rank = Rank::FIRST;
-                let shot = SplashShot {
+                let splash = SplashShot {
                     source,
                     allegiance,
                     damage: ShotDamage {
@@ -163,11 +166,20 @@ impl Effect for CombatEffect {
                         roll,
                     },
                     position,
+                    kin: shot.kin(world.get::<UnitType>(acting).copied()),
                 };
+                let cause = DamageCause::Attack {
+                    roll,
+                    rank,
+                    allegiance,
+                };
+                let suicide = Damage::suicide(shot, source, weapon, cause);
                 let now = world.resource::<SimTick>().start();
-                world
-                    .resource_mut::<HeldHits>()
-                    .hold(now, HeldStrike::Splash(shot));
+                let mut held = world.resource_mut::<HeldHits>();
+                held.hold(now, HeldStrike::Splash(splash));
+                if let Some(suicide) = suicide {
+                    held.hold(now, HeldStrike::Unit(suicide));
+                }
             }
             Self::AttackHit { unit: target } => {
                 let index = world.resource::<EntityIndex>();

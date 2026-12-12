@@ -2,20 +2,23 @@ use bevy_ecs::world::World;
 use campfire_actions::ShotDamage;
 use campfire_math::{Num, Vec3};
 use campfire_sim::StableId;
-use campfire_values::{Allegiance, Hit};
+use campfire_values::{Allegiance, Hit, UnitType};
 use serde::{Deserialize, Serialize};
 
 use crate::damage::{Damage, DamageCause};
 
 /// A splash that goes off: its attacker, the attacker's allegiance as it struck, the damage its
-/// shot carries, and the position it goes off about, a projectile's end or the place a hit of no
-/// projectile struck (04-capabilities/combat.md, An attack may splash).
+/// shot carries, the position it goes off about, a projectile's end, the place a hit of no
+/// projectile struck or its attacker's, and the attacker's type, whose allies of it a splash that
+/// spares its kin spares, none for one that spares none (04-capabilities/combat.md, An attack may
+/// splash; demolitions-and-mines.md, A splash may spare its kin).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SplashShot {
     pub(crate) source: StableId,
     pub(crate) allegiance: Allegiance,
     pub(crate) damage: ShotDamage,
     pub(crate) position: Vec3,
+    pub(crate) kin: Option<UnitType>,
 }
 
 impl SplashShot {

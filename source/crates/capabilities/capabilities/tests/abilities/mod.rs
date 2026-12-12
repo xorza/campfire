@@ -115,6 +115,7 @@ fn stat_attack() -> AttackData {
         pre_attack: None,
         aim_deg: None,
         assist: None,
+        suicide: None,
     }
 }
 

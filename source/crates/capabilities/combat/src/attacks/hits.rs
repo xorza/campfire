@@ -87,6 +87,7 @@ impl Hits {
                 allegiance,
                 damage,
                 position: hit.position,
+                kin: None,
             };
             let weapon = weapons.get(damage.action);
             match (reach, weapon.and_then(Weapon::splash)) {

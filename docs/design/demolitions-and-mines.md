@@ -24,9 +24,10 @@ Its plan is `.notes/PLAN.md`'s R11. Its facts are [Zero Hour's demolitions and m
 
 ### Suicide
 
-- **An attack may spend its unit.** An attack's `suicide = true` kills its unit as its hit lands, of the attack's death kind, past any life, as a weapon of `SUICIDE` deals its source `HUGE_DAMAGE_AMOUNT`. Refused: a splash that names its source, which a weapon of no radius could not say.
-- **A splash may go off at its source.** A splash's `at_source = true` deals its rings about the attacker's place as its hit lands, as `DamageDealtAtSelfPosition` does.
+- **An attack may spend its unit.** An attack's `suicide` deals its unit that amount of the attack's kind and death kind, through its armor, as its hit lands, and an attack of no splash then strikes its unit alone, as a weapon of `SUICIDE` deals its source `HUGE_DAMAGE_AMOUNT` through `attemptDamage` and, of no radius, returns. The data names the amount, the import Zero Hour's 999,999. Refused: a kill past any armor, which the game does not make; an engine constant, which `Num` arithmetic would overflow on; a splash that names its source, which a weapon of no radius could not say.
+- **A splash may go off at its source.** A splash's `at_source = true` deals its rings about the attacker's place as its hit lands, whatever its target, as `DamageDealtAtSelfPosition` does; a projectile's goes off where it ends, its own place, already.
 - **A splash may spare its kin.** A splash's `spares_kin = true` passes over its source's allies of its source's type, as `NOT_SIMILAR` does, so a group of Terrorists does not blow up in a chain. Refused: the drop of `NOT_SIMILAR`, which the chain would make a loss of the Terrorist's play.
+- **A suicide fires once.** A weapon of `SUICIDE` converts with a period of one frame, as a death weapon does, since its unit fires it once, and its radius spares its source, whose suicide stands for its damage there, so a radius that affects its source alone, the Terrorist's, is no splash. A suicide's radius about its target, which reaches its attacker only as it stands within it, drops by its cause.
 - **A car bomb is a use.** A vehicle of a `CARBOMB` weapon set is used by a Terrorist within touch, as the pilot's death leaves a vehicle to infantry (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry): the use captures the vehicle for him, gives it the modifier `car_bomb`, whose tag holds its car bomb set, and removes him.
 
 ### Charges

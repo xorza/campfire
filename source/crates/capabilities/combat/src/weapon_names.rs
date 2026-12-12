@@ -156,6 +156,7 @@ impl WeaponNames<'_> {
             pre_attack: pre_attack.transpose()?,
             aim: data.aim_deg,
             assist: data.assist.map(|assist| assist.range),
+            suicide: data.suicide,
         })
     }
 
@@ -188,6 +189,8 @@ impl WeaponNames<'_> {
             affects: Filter::resolve(&data.affects, self.tags)
                 .map_err(|name| self.loaded.unknown(name))?,
             spares_source: data.spares_source,
+            at_source: data.at_source,
+            spares_kin: data.spares_kin,
             outer: outer.transpose()?,
         })
     }
@@ -235,6 +238,14 @@ impl WeaponNames<'_> {
             Err(CombatDataError::Delivery)
         } else if data.scatter.is_some() && !aim.is_some_and(DeliveryAim::flies_to_point) {
             Err(CombatDataError::Scatter)
+        } else if delivery.is_some()
+            && (data.suicide.is_some()
+                || (data.splash.as_ref())
+                    .is_some_and(|splash| splash.at_source || splash.spares_kin))
+        {
+            Err(CombatDataError::AtAttacker)
+        } else if data.suicide.is_some_and(|suicide| suicide <= Num::ZERO) {
+            Err(CombatDataError::Suicide)
         } else if data.damage.own().is_none()
             && data
                 .splash

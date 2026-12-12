@@ -9,7 +9,7 @@ use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut};
 use campfire_sim::{EntityIndex, Position, SimRng, TickClock};
 use campfire_stats::{PoolBook, UnitPools, UnitStats};
 use campfire_units::{Acting, Body, BreakTicks, Dead, Due, ForcedMove, MapBook, Owner};
-use campfire_values::{ActionId, Allegiance, Motion, TagSet, Team, UnitTags};
+use campfire_values::{ActionId, Allegiance, Motion, TagSet, Team, UnitTags, UnitType};
 
 use crate::attacks::Attacks;
 use crate::clip_shots::ClipShots;
@@ -132,7 +132,7 @@ impl Striking {
                 Option<&UnitTags>,
                 Has<ForcedMove>,
                 Option<&Owner>,
-                (&mut ClipShots, Option<&Body>, &Team),
+                (&mut ClipShots, Option<&Body>, &Team, Option<&UnitType>),
             ),
             (Without<Dead>, Acting),
         >,
@@ -169,7 +169,7 @@ impl Striking {
                 tags,
                 forced,
                 owner,
-                (mut clips, body, &team),
+                (mut clips, body, &team, unit_type),
             )) = attackers.get_mut(entity)
             else {
                 // Only a death or a despawn takes an attacker out of reach: a living one that
@@ -303,12 +303,28 @@ impl Striking {
                         .and_then(|unit| aims.get(unit).ok())
                         .map(|(position, _, body)| (position.get(), body)),
                 };
-                // A slow weapon's hit lands later, as far from its target as it shot.
-                let delay = struck.and_then(|(position, aimed_body)| {
-                    let at = Body::center(aimed_body, position, &map);
-                    let distance = (at - Body::center(body, from.get(), &map)).length();
-                    weapon.delay(distance, clock.rate().hz().get())
-                });
+                // A slow weapon's hit lands later, as far from its target as it shot; a splash at
+                // its source goes off about its attacker at once, whatever its target
+                // (demolitions-and-mines.md, A splash may go off at its source).
+                let at_source = weapon.splash().is_some_and(|splash| splash.at_source);
+                let delay = struck
+                    .filter(|_| !at_source)
+                    .and_then(|(position, aimed_body)| {
+                        let at = Body::center(aimed_body, position, &map);
+                        let distance = (at - Body::center(body, from.get(), &map)).length();
+                        weapon.delay(distance, clock.rate().hz().get())
+                    });
+                let struck = if at_source {
+                    Some((from.get(), None))
+                } else {
+                    struck
+                };
+                let cause = DamageCause::Attack {
+                    roll,
+                    rank,
+                    allegiance,
+                };
+                let suicide = Damage::suicide(weapon, source, action, cause);
                 let strike = match (weapon.splash(), struck, target.unit()) {
                     (Some(_), Some((position, _)), _) => Some(HeldStrike::Splash(SplashShot {
                         source,
@@ -322,34 +338,40 @@ impl Striking {
                             roll,
                         },
                         position,
+                        kin: weapon.kin(unit_type.copied()),
                     })),
-                    (None, _, Some(target)) => Some(HeldStrike::Unit(Damage {
-                        source: Some(source),
-                        target,
-                        amount,
-                        kind: weapon.kind,
-                        cause: DamageCause::Attack {
-                            roll,
-                            rank,
-                            allegiance,
-                        },
-                        action: Some(action),
-                        depth: 0,
-                        hit: None,
-                    })),
-                    (Some(_), None, _) | (None, _, None) => None,
+                    // A suicide of no splash strikes its unit alone.
+                    (None, _, Some(target)) if suicide.is_none() => {
+                        Some(HeldStrike::Unit(Damage {
+                            source: Some(source),
+                            target,
+                            amount,
+                            kind: weapon.kind,
+                            cause,
+                            action: Some(action),
+                            depth: 0,
+                            hit: None,
+                        }))
+                    }
+                    (Some(_), None, _) | (None, _, _) => None,
                 };
-                match (strike, delay) {
-                    (Some(strike), Some(delay)) => held
-                        .as_mut()
-                        .expect("a server's match, which strikes, holds its held hits")
-                        .hold(now.after(delay), strike),
-                    (Some(HeldStrike::Unit(damage)), None) => queue.push_damage(damage, now),
-                    (Some(HeldStrike::Splash(shot)), None) => splashes
-                        .as_mut()
-                        .expect("a server's match of a splash of no projectile holds its splashes")
-                        .push(shot),
-                    (None, _) => {}
+                // A suicide spends its attacker as its hit lands, whether or not it strikes a unit
+                // (demolitions-and-mines.md, An attack may spend its unit).
+                let strikes = strike.into_iter().chain(suicide.map(HeldStrike::Unit));
+                for strike in strikes {
+                    match (strike, delay) {
+                        (strike, Some(delay)) => held
+                            .as_mut()
+                            .expect("a server's match, which strikes, holds its held hits")
+                            .hold(now.after(delay), strike),
+                        (HeldStrike::Unit(damage), None) => queue.push_damage(damage, now),
+                        (HeldStrike::Splash(shot), None) => splashes
+                            .as_mut()
+                            .expect(
+                                "a server's match of a splash of no projectile holds its splashes",
+                            )
+                            .push(shot),
+                    }
                 }
             }
             let mut held = resources.of_mut(owner);

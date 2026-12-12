@@ -27,9 +27,6 @@ pub enum WeaponDropCause {
     DetonationObjects,
     /// It creates objects at its attacker as it fires, a `FireOCL`, as a death weapon's field.
     FireObjects,
-    /// Its radius of no projectile spares the allies of its attacker's own type, `NOT_SIMILAR`
-    /// beside `ALLIES`, a set no filter names.
-    Similar,
     /// It aims within a `ScatterRadius`, or a `ScatterRadiusVsInfantry` at infantry, with no
     /// projectile, which alone flies to a point it scatters to.
     Scatter,
@@ -40,10 +37,9 @@ pub enum WeaponDropCause {
     /// It may hit neither the ground nor a vehicle in the air, `AntiGround = No` and no
     /// `AntiAirborneVehicle`.
     NoTarget,
-    /// It kills its own unit, `RadiusDamageAffects` of `SUICIDE` with no projectile.
+    /// It kills its own unit as its unit stands within its radius about its target, `SUICIDE`
+    /// of a radius of no projectile not dealt at its unit's place.
     Suicide,
-    /// It deals its damage at its own place, `DamageDealtAtSelfPosition`.
-    AtSelf,
     /// Its continuous fire's stages change a field other than its rate of fire, or coast for no
     /// time.
     ContinuousFire,

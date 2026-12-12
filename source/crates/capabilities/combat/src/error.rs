@@ -43,6 +43,16 @@ pub enum CombatDataError {
     /// A scatter, and no projectile delivery that flies to a point for it to aim.
     #[error("a scatter aims a projectile of its delivery that flies to a point")]
     Scatter,
+    /// A splash at its source's place, one that spares its source's kin, or a suicide, each of
+    /// a hit at once, beside a delivery, whose splash goes off where its projectile ends
+    /// (demolitions-and-mines.md, An attack may spend its unit).
+    #[error(
+        "a splash at its source, a splash that spares its kin and a suicide fire no projectile"
+    )]
+    AtAttacker,
+    /// A suicide's damage not above 0.
+    #[error("a suicide deals its unit a damage above 0")]
+    Suicide,
     /// A speed, which delays the hit of a weapon of no delivery, and a delivery.
     #[error("a speed delays the hit of a weapon of no delivery")]
     Speed,

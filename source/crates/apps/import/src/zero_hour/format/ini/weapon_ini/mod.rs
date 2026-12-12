@@ -658,8 +658,32 @@ Weapon Blast\r
   RadiusDamageAffects = ALLIES ENEMIES SUICIDE\r
   DelayBetweenShots = 1000\r
 End\r
+Weapon Terrorist\r
+  PrimaryDamage = 999999\r
+  PrimaryDamageRadius = 1\r
+  AttackRange = 1\r
+  DamageDealtAtSelfPosition = Yes\r
+  RadiusDamageAffects = SELF SUICIDE\r
+  DelayBetweenShots = 0\r
+End\r
+Weapon CarBomb\r
+  PrimaryDamage = 700\r
+  PrimaryDamageRadius = 20\r
+  AttackRange = 5\r
+  DamageDealtAtSelfPosition = Yes\r
+  RadiusDamageAffects = SELF SUICIDE ALLIES ENEMIES NEUTRALS NOT_SIMILAR\r
+  DelayBetweenShots = 0\r
+End\r
+Weapon Shelled\r
+  PrimaryDamage = 50\r
+  PrimaryDamageRadius = 10\r
+  AttackRange = 30\r
+  RadiusDamageAffects = SUICIDE ENEMIES NEUTRALS\r
+  DelayBetweenShots = 1000\r
+End\r
 Weapon Pulse\r
   PrimaryDamage = 50\r
+  PrimaryDamageRadius = 10\r
   AttackRange = 30\r
   DamageDealtAtSelfPosition = Yes\r
   DelayBetweenShots = 1000\r

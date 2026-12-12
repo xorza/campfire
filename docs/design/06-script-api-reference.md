@@ -481,6 +481,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `pre_attack` | combat | since 1.0 |
 | `aim_deg` | combat | since 1.0 |
 | `assist` | combat | since 1.0 |
+| `suicide` | combat | since 1.0 |
 | `unit_type` | production | since 1.0 |
 | `requires` | production | since 1.0 |
 | `at_place` | production | since 1.0 |

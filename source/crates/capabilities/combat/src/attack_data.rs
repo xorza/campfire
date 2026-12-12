@@ -62,6 +62,10 @@ pub struct AttackData {
     /// Its call for help as it fires at a unit (04-capabilities/combat.md, An attack may ask
     /// for help).
     pub assist: Option<AssistData>,
+    /// The damage its unit takes, of its kind and its death kind, as its hit lands, a suicide's,
+    /// in place of its hit's own when it has no splash (demolitions-and-mines.md, An attack may
+    /// spend its unit).
+    pub suicide: Option<Num>,
 }
 
 /// Where a value of a weapon comes from, as its data gives it: a stat of its attacker, or its own
@@ -108,6 +112,7 @@ impl<'de> Deserialize<'de> for AttackData {
             pre_attack: Option<PreAttackData>,
             aim_deg: Option<Num>,
             assist: Option<AssistData>,
+            suicide: Option<Num>,
         }
         let fields = Fields::deserialize(deserializer)?;
         if fields
@@ -149,6 +154,7 @@ impl<'de> Deserialize<'de> for AttackData {
             pre_attack: fields.pre_attack,
             aim_deg: fields.aim_deg,
             assist: fields.assist,
+            suicide: fields.suicide,
         })
     }
 }
@@ -209,6 +215,9 @@ impl Serialize for AttackData {
         }
         if let Some(assist) = &self.assist {
             map.serialize_entry("assist", assist)?;
+        }
+        if let Some(suicide) = &self.suicide {
+            map.serialize_entry("suicide", suicide)?;
         }
         map.end()
     }
@@ -362,14 +371,21 @@ pub struct StageData {
 }
 
 /// A weapon's `splash` (04-capabilities/combat.md, An attack may splash): where its projectile
-/// ends, its damage to each living unit of the relations `affects` names whose volume lies
-/// within `radius` meters, and to its source unless `spares_source`; and, with `outer`, its
-/// outer ring's amount to each such unit beyond `radius` and within the ring's.
+/// ends, or about its source with `at_source`, its damage to each living unit of the relations
+/// `affects` names whose volume lies within `radius` meters, but its source's allies of its
+/// source's type with `spares_kin`, and to its source unless `spares_source`; and, with `outer`,
+/// its outer ring's amount to each such unit beyond `radius` and within the ring's
+/// (demolitions-and-mines.md, A splash may go off at its source; demolitions-and-mines.md, A
+/// splash may spare its kin).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SplashData {
     pub(crate) radius: Num,
     pub(crate) affects: FilterData,
     pub(crate) spares_source: bool,
+    #[serde(skip_serializing_if = "<&bool as std::ops::Not>::not")]
+    pub(crate) at_source: bool,
+    #[serde(skip_serializing_if = "<&bool as std::ops::Not>::not")]
+    pub(crate) spares_kin: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) outer: Option<OuterData>,
 }
@@ -412,8 +428,28 @@ impl SplashData {
             radius,
             affects,
             spares_source,
+            at_source: false,
+            spares_kin: false,
             outer: None,
         })
+    }
+
+    /// The same splash about its source's place.
+    #[must_use]
+    pub fn at_source(self) -> Self {
+        Self {
+            at_source: true,
+            ..self
+        }
+    }
+
+    /// The same splash sparing its source's allies of its source's type.
+    #[must_use]
+    pub fn sparing_kin(self) -> Self {
+        Self {
+            spares_kin: true,
+            ..self
+        }
     }
 
     /// The same splash with the outer ring `outer`; `None` for a ring not past its radius or past
@@ -465,12 +501,21 @@ impl<'de> Deserialize<'de> for SplashData {
             radius: Num,
             affects: FilterData,
             spares_source: Option<bool>,
+            #[serde(default)]
+            at_source: bool,
+            #[serde(default)]
+            spares_kin: bool,
             outer: Option<OuterData>,
         }
         let fields = Fields::deserialize(deserializer)?;
         let spares_source = fields.spares_source.unwrap_or(true);
         let splash = Self::new(fields.radius, fields.affects, spares_source)
             .ok_or_else(|| D::Error::custom("a splash's radius is from 0 to 2,048 m"))?;
+        let splash = Self {
+            at_source: fields.at_source,
+            spares_kin: fields.spares_kin,
+            ..splash
+        };
         match fields.outer {
             None => Ok(splash),
             Some(outer) => splash.with_outer(outer).ok_or_else(|| {

@@ -137,7 +137,7 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     Weapon NoReload\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ClipSize = 1\nEnd\n\
     Weapon Kin\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  \
-    RadiusDamageAffects = ALLIES ENEMIES NOT_SIMILAR\n  AttackRange = 75\n  \
+    RadiusDamageAffects = ALLIES ENEMIES NEUTRALS NOT_SIMILAR\n  AttackRange = 75\n  \
     DelayBetweenShots = 100\nEnd\n\
     Weapon Scatterer\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Pair\nEnd\n\
@@ -219,6 +219,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             pre_attack: None,
             aim_deg: Some(ConvertedWeapon::least_aim()),
             assist: None,
+            suicide: None,
         },
         delivery: None,
         clear: None,
@@ -260,6 +261,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
                 pre_attack: None,
                 aim_deg: Some(Num::int(30)),
                 assist: None,
+                suicide: None,
             },
             delivery: None,
             clear: None,
@@ -392,8 +394,34 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     let refill = |name| weapon(name).map(|weapon| weapon.attack.clip.map(|clip| clip.refill));
     assert_eq!(refill("JetMissile"), Ok(Some(ClipRefill::Home)));
     assert_eq!(refill("RangerRifle"), Ok(Some(ClipRefill::Time)));
-    assert_eq!(weapon("Blast"), Err(WeaponDropCause::Suicide));
-    assert_eq!(weapon("Pulse"), Err(WeaponDropCause::AtSelf));
+    // A suicide of no projectile deals its attacker `HUGE_DAMAGE_AMOUNT`, 999,999, and fires
+    // once, so its period is a frame, 33 ms, not its delay of 1,000; a radius dealt at its
+    // attacker's place goes off about it.
+    let blast = weapon("Blast").unwrap().attack;
+    assert_eq!(blast.suicide, Some(Num::int(999_999)));
+    assert_eq!(blast.rate, WeaponValue::Own(ConvertedWeapon::own(33)));
+    assert_eq!(blast.splash, None);
+    // The terrorist's radius affects only itself, which its suicide stands for, so it has no
+    // splash; the car bomb's spares its attacker, whose suicide stands for its damage there, and
+    // its attacker's kin; a suicide about its target drops, as it reaches its attacker only as
+    // it stands within it.
+    let terrorist = weapon("Terrorist").unwrap().attack;
+    assert_eq!(terrorist.suicide, Some(Num::int(999_999)));
+    assert_eq!(terrorist.splash, None);
+    let car_bomb = weapon("CarBomb").unwrap().attack;
+    assert_eq!(car_bomb.suicide, Some(Num::int(999_999)));
+    assert_eq!(
+        Toml::write(&car_bomb.splash.unwrap()),
+        "radius = \"20\"\naffects = \"all\"\nspares_source = true\nat_source = true\n\
+         spares_kin = true\n"
+    );
+    assert_eq!(weapon("Shelled"), Err(WeaponDropCause::Suicide));
+    assert_eq!(weapon("RangerRifle").unwrap().attack.suicide, None);
+    let splash = |name| Toml::write(&weapon(name).unwrap().attack.splash.unwrap());
+    assert_eq!(
+        splash("Pulse"),
+        "radius = \"10\"\naffects = \"all\"\nspares_source = true\nat_source = true\n"
+    );
     // The minigun's 250 ms are ⌈7.5⌉ = 8 frames, 266 ms; past 1 and 5 shots in a row, its
     // stages add 2 − 1 = 1 and 3 − 1 = 2 to its rate of fire, each a modifier named for it that
     // gives its stage's tag, and its coast is 2,000 ms; its fall, a modifier that gives the fall's
@@ -655,6 +683,12 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         riders: tags(&[("infantry", false), ("hero", true)]),
     };
     assert_eq!(of("Flasher").unwrap().weapon.clear, Some(clear));
+    // A radius of no projectile that spares the attacker's similar allies spares its kin.
+    let kin = Toml::write(&of("Kin").unwrap().weapon.attack.splash.unwrap());
+    assert_eq!(
+        kin,
+        "radius = \"5\"\naffects = \"all\"\nspares_source = true\nspares_kin = true\n"
+    );
     // Each other drops by its own cause.
     let dropped = |name: &str| of(name).map(|converted| converted.weapon).err();
     for (name, cause) in [
@@ -667,7 +701,6 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         ("Walker", WeaponDropCause::NoFlight),
         ("Close", WeaponDropCause::MinRange),
         ("NoReload", WeaponDropCause::NoDelay),
-        ("Kin", WeaponDropCause::Similar),
     ] {
         assert_eq!(dropped(name), Some(cause), "{name}");
     }

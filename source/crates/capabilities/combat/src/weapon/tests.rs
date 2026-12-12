@@ -31,6 +31,7 @@ fn own(periods: [u64; 2], amounts: [i64; 2]) -> Weapon {
         pre_attack: None,
         aim: None,
         assist: None,
+        suicide: None,
     }
 }
 

@@ -6,7 +6,7 @@ use campfire_geometry::Volume;
 use campfire_math::{Distance, Num, Rounding, SinCos, Vec3};
 use campfire_units::StatId;
 use campfire_values::{
-    ActionId, DamageKind, DeathKind, ModifierId, NameId, Rank, Speed, Tag, TagSet,
+    ActionId, DamageKind, DeathKind, ModifierId, NameId, Rank, Speed, Tag, TagSet, UnitType,
 };
 
 use campfire_names::Filter;
@@ -41,6 +41,9 @@ pub struct Weapon {
     /// The meters about its attacker's center within which a shot of it at a unit calls for help
     /// (04-capabilities/combat.md, An attack may ask for help).
     pub(crate) assist: Option<Distance>,
+    /// The damage its unit takes as its hit lands, a suicide's, in place of its hit's own when it
+    /// has no splash (demolitions-and-mines.md, An attack may spend its unit).
+    pub(crate) suicide: Option<Num>,
 }
 
 /// A weapon's pre-attack as the match runs it (04-capabilities/combat.md, A pre-attack): its
@@ -55,11 +58,16 @@ pub struct PreAttackRule {
 /// where its projectile ends, or about its target as a hit of no projectile lands, its damage to
 /// each living unit `affects` selects, by its relation and its tags, whose volume lies within
 /// `radius` meters, and to its source unless `spares_source`; and its outer ring, if it has one.
+/// With `at_source`, it goes off about its source's place as its hit lands, and with
+/// `spares_kin`, it spares its source's allies of its source's type (demolitions-and-mines.md, A
+/// splash may go off at its source; demolitions-and-mines.md, A splash may spare its kin).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Splash {
     pub(crate) radius: Distance,
     pub(crate) affects: Filter,
     pub(crate) spares_source: bool,
+    pub(crate) at_source: bool,
+    pub(crate) spares_kin: bool,
     pub(crate) outer: Option<OuterRing>,
 }
 
@@ -298,6 +306,13 @@ impl Weapon {
         self.splash.as_ref()
     }
 
+    /// The type whose allies of it its splash spares as its source's kin, `source`'s, when its
+    /// splash spares them (demolitions-and-mines.md, A splash may spare its kin).
+    pub(crate) fn kin(&self, source: Option<UnitType>) -> Option<UnitType> {
+        self.splash.as_ref().filter(|splash| splash.spares_kin)?;
+        source
+    }
+
     /// Its projectile's scatter, if it has one.
     pub const fn scatter(&self) -> Option<&Scatter> {
         match &self.delivery {
@@ -525,8 +540,28 @@ pub(crate) mod internals {
                 radius,
                 affects,
                 spares_source,
+                at_source: false,
+                spares_kin: false,
                 outer: None,
             })
+        }
+
+        /// The same splash about its source's place.
+        #[must_use]
+        pub fn at_source(self) -> Self {
+            Self {
+                at_source: true,
+                ..self
+            }
+        }
+
+        /// The same splash sparing its source's allies of its source's type.
+        #[must_use]
+        pub fn sparing_kin(self) -> Self {
+            Self {
+                spares_kin: true,
+                ..self
+            }
         }
 
         /// The same splash with an outer ring of `radius` dealing `amounts` at each rank; `None`
@@ -603,6 +638,7 @@ pub(crate) mod internals {
         pub pre_attack: Option<PreAttackRule>,
         pub aim_deg: Option<Num>,
         pub assist: Option<Distance>,
+        pub suicide: Option<Num>,
     }
 
     impl TestWeapon {
@@ -632,6 +668,7 @@ pub(crate) mod internals {
                 pre_attack: None,
                 aim_deg: None,
                 assist: None,
+                suicide: None,
             }
         }
     }
@@ -689,6 +726,7 @@ pub(crate) mod internals {
                         pre_attack: weapon.pre_attack,
                         aim: weapon.aim_deg,
                         assist: weapon.assist,
+                        suicide: weapon.suicide,
                     },
                 );
             });
