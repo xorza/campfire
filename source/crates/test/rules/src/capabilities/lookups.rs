@@ -15,7 +15,7 @@ const BOTS: &str = "crates/session/bots";
 /// arguments or none, as each lookup of an id by its name is spelled, a table's `named` the most. Each runs in a script call, which resolves the names it is
 /// given once, as its arguments' types take them, in the load, which resolves the packages' names
 /// once, or as a bot starts. The test fails when a lookup appears and when one listed here is gone.
-const LOOKUPS: [(&str, &str); 118] = [
+const LOOKUPS: [(&str, &str); 119] = [
     // The load, each module's books by their builders.
     ("actions/action_load.rs", "named"),
     ("actions/action_names.rs", "named"),
@@ -36,6 +36,7 @@ const LOOKUPS: [(&str, &str); 118] = [
     ("areas/land_effect_data.rs", "named"),
     ("books/load_names.rs", "named"),
     ("combat/armor_book.rs", "named"),
+    ("combat/assists.rs", "named"),
     ("combat/barrels/mod.rs", "named"),
     ("combat/combat_book/mod.rs", "named"),
     ("combat/combat_books.rs", "named"),

@@ -13,6 +13,7 @@ pub(crate) mod model_bones;
 pub(crate) mod mover_import;
 pub(crate) mod second_life_import;
 pub(crate) mod set_choice;
+pub(crate) mod slot_lock;
 pub(crate) mod stores;
 pub(crate) mod unit_types;
 pub(crate) mod upgrade_tag;

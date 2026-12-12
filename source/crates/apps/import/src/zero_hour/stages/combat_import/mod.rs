@@ -1,10 +1,12 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU8;
 
 use campfire_client_files::{ClientUnit, FireBarrel, FireBone, LookDraw};
 use campfire_codec::TomlTable;
 use campfire_combat::{
-    ArmorShare, BarrelData, BarrelsData, ClipRefill, DefenseData, PulseData, TargetModifierData,
+    ArmorShare, AssistsData, BarrelData, BarrelsData, ClipRefill, DefenseData, PulseData,
+    TargetModifierData,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -40,8 +42,9 @@ use crate::zero_hour::types::carried_look::CarriedLook;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::imported_type::ImportedType;
 use crate::zero_hour::types::set_choice::SetChoice;
+use crate::zero_hour::types::slot_lock::SlotLock;
 use crate::zero_hour::types::stores::Stores;
-use crate::zero_hour::types::weapon_switch::{SlotLock, WeaponSwitch};
+use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
 pub(crate) mod converted_shot;
 pub(crate) mod converted_weapon;
@@ -285,6 +288,23 @@ impl CombatImport {
                 }
                 sources.push((gated, Some(carried), structure));
             }
+            // A type that answers calls for help fires its assisting slot alone while it assists,
+            // as a switch's lock (projectiles-that-can-be-shot.md, An attack may ask for help).
+            let assist = object
+                .assist()
+                .filter(|_| typed.life().is_some() && !typed.leads());
+            let assist = assist.and_then(|assist| {
+                let shots = u8::try_from(assist.shots).ok().and_then(NonZeroU8::new);
+                // Its slot holds a weapon of its own set, and no switch locks its slots.
+                let armed = sources.first().is_some_and(|(gated, carried, _)| {
+                    carried.is_none() && gated.iter().any(|weapon| weapon.slot == assist.slot)
+                });
+                let shots = shots.filter(|_| switch.is_none() && armed);
+                if shots.is_none() {
+                    losses.drop(ImportLoss::Unassisting(object.name.clone()));
+                }
+                Some((assist.slot, shots?))
+            });
             let gated = sources
                 .iter()
                 .enumerate()
@@ -308,9 +328,12 @@ impl CombatImport {
             {
                 // A switched type's own weapon fires by its slot's lock, whatever chooses it
                 // (09-zero-hour.md, A lock is a tag of a slot).
-                let lock = switch
-                    .filter(|_| carried.is_none())
-                    .map(|switch| switch.lock(slot));
+                let lock = carried.is_none().then(|| match (switch, assist) {
+                    (Some(switch), _) => Some(switch.lock(slot)),
+                    (None, Some((assisting, _))) => Some(SlotLock::assisting(assisting, slot)),
+                    (None, None) => None,
+                });
+                let lock = lock.flatten();
                 if locked && lock.is_none() {
                     losses.drop(Dropped::of(weapon, WeaponDropCause::Locked));
                     continue;
@@ -365,6 +388,23 @@ impl CombatImport {
                         }
                     }
                     Err(cause) => losses.drop(Dropped::of(weapon, cause)),
+                }
+            }
+            // An assist answers by its slot's weapon, held while its slot's lock is, which none is
+            // of a slot that converted none.
+            if let Some((slot, shots)) = assist {
+                let added = additions.type_mut(type_name);
+                let armed = added.weapon_slots.get(slot.index());
+                if armed.is_some_and(|weapons| !weapons.is_empty()) {
+                    let lock = rules.names.weapon_lock(slot).clone();
+                    let modifier = ImportedModifier::tagged(&lock);
+                    modifiers.insert(ModifierSource::WeaponLock, lock.clone(), modifier)?;
+                    added.assists = Some(AssistsData {
+                        shots,
+                        modifier: Some(lock),
+                    });
+                } else {
+                    losses.drop(ImportLoss::Unassisting(object.name.clone()));
                 }
             }
         }

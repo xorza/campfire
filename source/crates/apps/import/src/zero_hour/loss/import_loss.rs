@@ -78,6 +78,11 @@ pub enum ImportLoss {
     /// object's name, which flame sets aflame no more (04-capabilities/combat.md, A type answers
     /// the damage it takes).
     Unflammable(String),
+    /// An object's `AssistedTargetingUpdate` of a clip the engine does not hold, of a type that
+    /// switches its weapons too, or whose slot holds no weapon the import converts, by the object's
+    /// name, which answers no call for help (projectiles-that-can-be-shot.md, An attack may ask
+    /// for help).
+    Unassisting(String),
     /// A weapon whose `PreferredAgainst` names a kind of no tag, by its name, which prefers no
     /// target (09-zero-hour.md, The import converts what the choice and the answer read).
     Unpreferred(String),
@@ -196,6 +201,11 @@ impl Display for ImportLoss {
                 f,
                 "an object burns by a number the engine does not hold, so it does not burn: \
                  {object}"
+            ),
+            Self::Unassisting(object) => write!(
+                f,
+                "an object answers calls for help by a clip or a slot the engine does not hold, \
+                 so it answers none: {object}"
             ),
             Self::Unpreferred(weapon) => write!(
                 f,

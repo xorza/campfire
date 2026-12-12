@@ -7,6 +7,7 @@ use campfire_actions::RangeField;
 use campfire_actions::Targeting;
 use campfire_client_files::{ClientModel, ClipRounds, LookVariation, ModelScale};
 use campfire_codec::Toml;
+use campfire_combat::AssistData;
 use campfire_combat::AttackData;
 use campfire_combat::BonusData;
 use campfire_combat::ClipData;
@@ -22,6 +23,7 @@ use campfire_combat::StageData;
 use campfire_combat::StreakData;
 use campfire_combat::UnitOffset;
 use campfire_combat::WeaponValue;
+use campfire_math::Distance;
 use campfire_projectiles::{
     CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData, SteerDataBuilder,
 };
@@ -216,6 +218,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             streak: None,
             pre_attack: None,
             aim_deg: Some(ConvertedWeapon::least_aim()),
+            assist: None,
         },
         delivery: None,
         clear: None,
@@ -255,6 +258,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
                 streak: None,
                 pre_attack: None,
                 aim_deg: Some(Num::int(30)),
+                assist: None,
             },
             delivery: None,
             clear: None,
@@ -1255,6 +1259,125 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
         _ => None,
     });
     assert_eq!(dropped, [("Assist", WeaponDropCause::Locked)]);
+}
+
+/// Batteries that answer calls for help: one whose assisting slot holds a weapon of no source,
+/// one whose slot holds none, and one whose slot's weapon the game does not define.
+const ASSISTING: &str = "Object Battery
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 10
+    InitialHealth = 10
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Missile
+    Weapon = SECONDARY Assist
+    Weapon = TERTIARY Flak
+    AutoChooseSources = SECONDARY NONE
+  End
+  Behavior = AssistedTargetingUpdate ModuleTag_02
+    AssistingClipSize = 4
+    AssistingWeaponSlot = SECONDARY
+    LaserFromAssisted = Beam
+  End
+End
+Object Gunless
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 10
+    InitialHealth = 10
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Missile
+  End
+  Behavior = AssistedTargetingUpdate ModuleTag_02
+    AssistingWeaponSlot = SECONDARY
+  End
+End
+Object Broken
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 10
+    InitialHealth = 10
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Missile
+    Weapon = SECONDARY Missing
+  End
+  Behavior = AssistedTargetingUpdate ModuleTag_02
+    AssistingWeaponSlot = SECONDARY
+  End
+End
+";
+
+#[test]
+fn an_assisting_type_fires_its_slot_alone_under_its_lock_and_a_weapon_of_a_range_calls_it() {
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[ASSISTING]));
+    let weapons = "Weapon Missile\n  PrimaryDamage = 5\n  AttackRange = 300\n  \
+        RequestAssistRange = 200\n  DelayBetweenShots = 100\nEnd\n\
+        Weapon Assist\n  PrimaryDamage = 5\n  AttackRange = 450\n  DelayBetweenShots = 250\nEnd\n\
+        Weapon Flak\n  PrimaryDamage = 5\n  AttackRange = 300\n  DelayBetweenShots = 100\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Battery", "Gunless", "Broken"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    // The battery's assisting slot fires while it holds its lock, the others while it does not,
+    // and the missile calls for help within its 200 (projectiles-that-can-be-shot.md, An attack
+    // may ask for help).
+    let held = |unit: &str| {
+        let added = stores.additions.get(&TypeName::named(unit)).unwrap();
+        let weapons = added.weapons.iter().map(DeclaredName::as_str);
+        (weapons.collect::<Vec<_>>(), added.assists.clone())
+    };
+    let lock = declared("weapon_lock_secondary");
+    assert_eq!(
+        held("battery"),
+        (
+            vec![
+                "weapon_missile_if_nls",
+                "weapon_assist_if_ls",
+                "weapon_flak_if_nls"
+            ],
+            Some(AssistsData {
+                shots: NonZeroU8::new(4).unwrap(),
+                modifier: Some(lock.clone()),
+            })
+        )
+    );
+    let assist = |id: &str| import.actions[&declared(id)].attack.assist;
+    let range = Distance::new(Num::int(200)).unwrap();
+    assert_eq!(
+        [
+            "weapon_missile_if_nls",
+            "weapon_assist_if_ls",
+            "weapon_missile"
+        ]
+        .map(assist),
+        [Some(AssistData { range }), None, Some(AssistData { range })]
+    );
+    assert!(import.arms(&declared("battery")));
+    assert_eq!(
+        *stores.modifiers.of("weapon_lock_secondary"),
+        ImportedModifier::tagged(&lock)
+    );
+    // The gunless battery's slot holds no weapon, so it answers none, and neither does the broken
+    // one, whose slot's weapon drops, its other weapons locked to no lock it holds; no weapon drops
+    // as locked.
+    assert_eq!(held("gunless"), (vec!["weapon_missile"], None));
+    assert_eq!(held("broken"), (vec!["weapon_missile_if_nls"], None));
+    assert_eq!(
+        stores.losses.losses(),
+        [
+            ImportLoss::Weapon(Dropped::of("Missing", WeaponDropCause::NoWeapon)),
+            ImportLoss::Unassisting("Broken".to_owned()),
+            ImportLoss::Unassisting("Gunless".to_owned()),
+        ]
+    );
 }
 
 #[test]

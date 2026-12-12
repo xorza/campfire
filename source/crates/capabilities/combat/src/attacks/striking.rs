@@ -229,6 +229,7 @@ impl Striking {
             if let Some(fired_units) = fired_units.as_deref_mut() {
                 fired_units.push(FiredUnit {
                     unit: entity,
+                    action,
                     target,
                 });
             }

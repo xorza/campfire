@@ -20,8 +20,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in three batches left:
-  - [ ] **Batch 7: assists.** Combat's `assist` and `assists`; the import of `RequestAssistRange` and `AssistedTargetingUpdate`, which keeps the 29 assisted weapons it drops as `Locked`.
+- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in two batches left:
   - [ ] **Batch 8: decoys.** Combat's `decoys` and the projectiles' turn to a decoy; the import of `CountermeasuresBehavior` and its flare.
   - [ ] **Batch 9: the end.** The Zero Hour check plays an Avenger and a Paladin against a Tank Hunter's missiles; the slice's decisions fold.
 - [ ] **R10. Capture, hack and sabotage**, as [the roadmap](ROADMAP.md) ends it.
@@ -57,6 +56,7 @@ What the user plays to review a slice that ended without them, in the client; no
 - **R8 Batch 4: objects a weapon leaves.** Only an attack of a projectile takes `on_end`, as Zero Hour's `FireOCL` creates its objects at the attacker as it fires, a death weapon's or a power's, so it waits for R11's `FireWeaponWhenDeadBehavior` and drops meanwhile; the spare of the airborne is a splash's filter of tags, not a flag; a projectile's `SUICIDE`, which kills the detonating projectile alone, converts, so the Nuke Cannon's field comes too.
 - **R8 Batch 5: fire.** A response answers no unit that holds one of its modifiers, in place of a tag filter `when`, which reads a modifier's tags only at the stats' refresh; the trees' spread and touch wait for a `HighlanderBody`'s life and the fire wall for a `FIRE_WEAPON` button and a `LIKE_EXISTING` disposition, which the issue log holds, as no slice of the plan takes them.
 - **R9 Batch 5: a missile's flight.** A steer falls as its fuel runs out alone, not as its target is lost, as Zero Hour's `airborneTargetGone` destroys a missile with no detonation and no fall; the fall's gravity is the steer's `fall_gravity`, as the engine holds no match's gravity; the coast is inert, as the original's missile is armed at its ignition.
+- **R9 Batch 7: assists.** A type's assist names no weapon: it holds a modifier while it assists, the lock tag of its slot as a switch's, so the choice of weapon stays the tags'. Of the 34 weapons dropped as `Locked`, 3 were assists, not 29: the import keeps the Patriot's, and the laser and superweapon generals' still drop, by their scatter and their detonation's objects, so their batteries lose their assist; the other 31 are fired by buttons, a later slice's.
 - **R9 Batch 6: designation.** A unit's target gains are set by a server system after the strike, from the strike's list of units that fired, now with their targets, as a predicting client's strike may read no server part; the streak's and the gains' grants go through one trait of a part that decides a hold, `PartHold`, in one order.
 - **Model meshes and Selection and camera: the ends.** Their decisions folded and their documents went with no run of the client: another program held the GPU's memory, so the client could not start; their checks stay in To play.
 

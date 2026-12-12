@@ -7,7 +7,7 @@ use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::types::set_choice::SetTest;
-use crate::zero_hour::types::weapon_switch::SlotLock;
+use crate::zero_hour::types::slot_lock::SlotLock;
 
 /// All that decides a weapon's action but the weapon's own numbers (09-zero-hour.md, A weapon
 /// action's id holds all that decides it): the weapon's name, the form its holder holds it in,

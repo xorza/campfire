@@ -218,6 +218,7 @@ fn the_modifier_is_the_stages_or_the_falls() {
         streak: Some(gattling.clone()),
         pre_attack: None,
         aim: None,
+        assist: None,
     };
     let mut weapons = ByIdBuilder::default();
     weapons.set(ActionId::new(0), weapon);

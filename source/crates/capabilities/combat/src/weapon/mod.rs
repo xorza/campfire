@@ -34,6 +34,9 @@ pub struct Weapon {
     pub streak: Option<Streak>,
     pub(crate) pre_attack: Option<PreAttackRule>,
     pub(crate) aim: Option<Num>,
+    /// The meters about its attacker's center within which a shot of it at a unit calls for help
+    /// (projectiles-that-can-be-shot.md, An attack may ask for help).
+    pub(crate) assist: Option<Distance>,
 }
 
 /// A weapon's pre-attack as the match runs it (04-capabilities/combat.md, A pre-attack): its
@@ -595,6 +598,7 @@ pub(crate) mod internals {
         pub streak: Option<Streak>,
         pub pre_attack: Option<PreAttackRule>,
         pub aim_deg: Option<Num>,
+        pub assist: Option<Distance>,
     }
 
     impl TestWeapon {
@@ -623,6 +627,7 @@ pub(crate) mod internals {
                 streak: None,
                 pre_attack: None,
                 aim_deg: None,
+                assist: None,
             }
         }
     }
@@ -678,6 +683,7 @@ pub(crate) mod internals {
                         streak: weapon.streak,
                         pre_attack: weapon.pre_attack,
                         aim: weapon.aim_deg,
+                        assist: weapon.assist,
                     },
                 );
             });

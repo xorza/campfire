@@ -38,7 +38,8 @@ Its plan is `.notes/PLAN.md`'s R9; its facts are [Zero Hour's projectiles that c
 
 ### Assists
 
-- **An attack may ask for help.** An attack's `assist = { range }` asks, as it fires at a unit, each unit of its player within the range whose type takes `combat.assists = { weapon, shots }`, that lives, is done and whose weapon is ready, to fire that weapon at the unit for its shots, as Zero Hour's `RequestAssistRange` and `AssistedTargetingUpdate` do; the assistant's attack is an attack of its own aim, which the assist sets. Refused: an order the engine issues for the player, which its log would not hold.
+- **An attack may ask for help.** An attack's `assist = { range }`, as it fires at an enemy, calls each living unit of its attacker's player and type, of a type of `combat.assists = { shots, modifier }`, whose center lies within the range of its attacker's on the ground plane and that is free, its tags letting it attack, no attack in its windup and its chosen weapon ready; each takes the enemy as its attack target, of the source `Assist`, which it chases as an order's and drops with its last shot, and holds the modifier meanwhile, by a hold of its own, as Zero Hour's `Weapon::processRequestAssistance` calls each `AssistedTargetingUpdate` that `isFreeToAssist`, of an equivalent template, and `assistAttack` attacks for `AssistingClipSize` shots. Refused: an order the engine issues for the player, which its log would not hold; a weapon the assist names, which needs a choice of weapon beside the tags', where the modifier's tag, as a switch's lock, makes the choice of weapon the tags' alone.
+- **An assist is a lock of its slot.** The import converts an `AssistedTargetingUpdate` to `combat.assists`, of its clip and the lock modifier of its `AssistingWeaponSlot`, and locks the type's weapons as a switch does, its slot's to the lock and the others to its absence, so the slot's weapon that no source chooses converts, as `setWeaponLock(LOCKED_TEMPORARILY)` fires it alone; a type that also switches, or whose slot holds no weapon, loses its assist. Refused: a lock the engine holds per slot, which the tags already say.
 
 ### Countermeasures
 
@@ -49,6 +50,7 @@ Its plan is `.notes/PLAN.md`'s R9; its facts are [Zero Hour's projectiles that c
 - **Flares stand.** A flare stands where it was thrown and does not fly from its aircraft.
 - **A missile's death.** A missile shot down shows no disintegration.
 - **A designation's time.** A designated unit holds its mark for the designator's whole time, where the original cuts the time by the share of `STATUS` its armor takes, so a unit whose armor takes 80 % goes unmarked one frame in each six.
+- **An assist's beams.** The beams `LaserFromAssisted` and `LaserToTarget` draw from the caller to its assistant and from the assistant to its target are not drawn.
 - **A beam's ends.** A beam plays no particle system at its start or its end, where the original's `LaserUpdate` plays its `MuzzleParticleSystem` and `TargetParticleSystem`; it does not punch through the place of a target that goes, by its `PunchThroughScalar`; a curved beam, of an `ArcHeight`, and one tiled by its length, of a positive `TilingScalar`, are dropped, each counted.
 
 ## Checks

@@ -8,7 +8,7 @@ use campfire_sim::{EntityIndex, SimComponent};
 use campfire_states::{NotSent, Replication};
 use campfire_stats::Hold;
 use campfire_units::{Dead, UnitEntity};
-use campfire_values::{ModifierId, TagSet, UnitTags};
+use campfire_values::{ModifierId, TagSet, UnitTags, UnitType};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
@@ -40,7 +40,7 @@ impl TargetGains {
         targets: Query<'_, '_, Option<&UnitTags>, Without<Dead>>,
         mut units: Query<'_, '_, &mut Self>,
     ) {
-        for &FiredUnit { unit, target } in fired.iter() {
+        for &FiredUnit { unit, target, .. } in fired.iter() {
             let aimed = target.unit().and_then(|target| index.get(target));
             let tags = aimed.and_then(|target| targets.get(target).ok());
             let tags = tags.map(|tags| tags.map_or_else(TagSet::default, |tags| tags.tags));
@@ -69,7 +69,7 @@ impl PartHold for TargetGains {
     const HOLD: Hold = Hold::Target;
     type Book = TargetModifierBook;
 
-    fn wanted(&self, book: &TargetModifierBook, wanted: &mut Vec<ModifierId>) {
+    fn wanted(&self, book: &TargetModifierBook, _: UnitType, wanted: &mut Vec<ModifierId>) {
         let places = (0..book.len()).filter(|&at| self.0 & (1 << at) != 0);
         wanted.extend(places.map(|at| book.modifier(at)));
     }

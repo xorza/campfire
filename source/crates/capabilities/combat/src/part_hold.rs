@@ -7,19 +7,19 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_sim::{Removals, StableId};
 use campfire_stats::{GrantFrom, Grants, Hold, Modifiers};
 use campfire_units::Dead;
-use campfire_values::ModifierId;
+use campfire_values::{ModifierId, UnitType};
 
-/// A part of a unit whose value alone decides the modifiers its unit holds from itself under one
-/// hold while it lives, as a shot streak decides its stage's (04-capabilities/stats.md, Passives
-/// by one pass).
+/// A part of a unit whose value alone, by its unit's type, decides the modifiers its unit holds
+/// from itself under one hold while it lives, as a shot streak decides its stage's
+/// (04-capabilities/stats.md, Passives by one pass).
 pub(crate) trait PartHold: Component + Sized {
     /// The hold its modifiers are held by, which no other part pushes.
     const HOLD: Hold;
     /// The book its value reads its modifiers by.
     type Book: Resource;
 
-    /// Pushes the modifiers it wants of `book` to `wanted`.
-    fn wanted(&self, book: &Self::Book, wanted: &mut Vec<ModifierId>);
+    /// Pushes the modifiers it wants of `book`, on a unit of `unit_type`, to `wanted`.
+    fn wanted(&self, book: &Self::Book, unit_type: UnitType, wanted: &mut Vec<ModifierId>);
 
     /// Pushes the grants that make each unit hold exactly the modifiers its part wants under the
     /// part's hold, from itself at rank 1, while it lives, and none else. What a unit wants
@@ -36,6 +36,7 @@ pub(crate) trait PartHold: Component + Sized {
                 Entity,
                 &StableId,
                 Ref<'_, Self>,
+                &UnitType,
                 Has<Dead>,
                 Ref<'_, Modifiers>,
             ),
@@ -46,14 +47,14 @@ pub(crate) trait PartHold: Component + Sized {
         lived.clear();
         lived.extend(revived.read());
         lived.sort_unstable();
-        for (entity, &id, part, dead, modifiers) in &units {
+        for (entity, &id, part, &unit_type, dead, modifiers) in &units {
             let changed = part.is_changed() || modifiers.is_changed();
             if !(changed || lived.binary_search(&entity).is_ok()) {
                 continue;
             }
             wanted.clear();
             if !dead {
-                part.wanted(&book, &mut wanted);
+                part.wanted(&book, unit_type, &mut wanted);
             }
             grants.of(entity, id).hold_exactly(
                 Self::HOLD,

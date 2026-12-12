@@ -9,7 +9,7 @@ use campfire_sim::{DueIndex, DueUnit, SimComponent, SimTick, TimedKept, TimedPro
 use campfire_states::{NotSent, Replication};
 use campfire_stats::{Hold, ModifierAppliers, Way};
 use campfire_units::UnitEntity;
-use campfire_values::{ActionId, ModifierId};
+use campfire_values::{ActionId, ModifierId, UnitType};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
@@ -230,7 +230,7 @@ impl PartHold for ShotStreak {
     type Book = ById<ActionId, Weapon>;
 
     /// Its stage's or its fall's modifier, while it holds one.
-    fn wanted(&self, weapons: &ById<ActionId, Weapon>, wanted: &mut Vec<ModifierId>) {
+    fn wanted(&self, weapons: &ById<ActionId, Weapon>, _: UnitType, wanted: &mut Vec<ModifierId>) {
         wanted.extend(self.modifier(weapons));
     }
 }

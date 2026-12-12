@@ -5,6 +5,7 @@ use campfire_script::{DataSection, DataTable};
 use campfire_values::TagFilterData;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::assists_data::AssistsData;
 use crate::defense_data::DefenseData;
 use crate::on_death::OnDeath;
 use crate::pulse_data::PulseData;
@@ -14,8 +15,8 @@ use crate::response_data::ResponseData;
 /// takes damage through the mode's armor it names, or through the first of `armors` whose test
 /// its tags pass, whole with none; its unit runs the actions of the kind `death` that `deaths`
 /// names as it dies, fires each attack of `pulses` at its own place and each of `defenses` at the
-/// unit its scan tracks, and answers the damage it takes by `responses`. Its weapons are actions
-/// in its slots.
+/// unit its scan tracks, answers the damage it takes by `responses`, and its allies' calls for
+/// help by `assists`. Its weapons are actions in its slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CombatData {
     pub on_death: OnDeath,
@@ -25,6 +26,7 @@ pub struct CombatData {
     pub pulses: Vec<PulseData>,
     pub defenses: Vec<DefenseData>,
     pub responses: Vec<ResponseData>,
+    pub assists: Option<AssistsData>,
 }
 
 /// An armor of the mode's a unit takes damage through while its tags pass `when`
@@ -54,6 +56,8 @@ pub struct CombatPatch {
     pub defenses: Option<Vec<DefenseData>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub responses: Option<Vec<ResponseData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assists: Option<AssistsData>,
 }
 
 impl Patched for CombatData {
@@ -68,6 +72,7 @@ impl Patched for CombatData {
             pulses: patch.pulses.unwrap_or_default(),
             defenses: patch.defenses.unwrap_or_default(),
             responses: patch.responses.unwrap_or_default(),
+            assists: patch.assists,
         })
     }
 }

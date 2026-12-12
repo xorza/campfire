@@ -113,6 +113,7 @@ fn stat_attack() -> AttackData {
         streak: None,
         pre_attack: None,
         aim_deg: None,
+        assist: None,
     }
 }
 

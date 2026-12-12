@@ -29,9 +29,9 @@ pub enum Ends {
 /// it while it holds the modifier and its `affects` selects the carrier; its carrier's shot
 /// streak, which its stage keeps; an item its carrier carries; its carrier's type's upgrade,
 /// which keeps it while its triggers are met; its carrier's level on a track, which keeps it
-/// while the carrier is at that level; or the target its carrier fired at last, whose tags keep
-/// it. Every hold from one source of
-/// one modifier is one hold: which of them holds it changes nothing.
+/// while the carrier is at that level; the target its carrier fired at last, whose tags keep it;
+/// or its carrier's assist, which keeps it while the carrier assists. Every hold from one source
+/// of one modifier is one hold: which of them holds it changes nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll)]
 pub enum Hold {
     Passive,
@@ -44,6 +44,7 @@ pub enum Hold {
     Upgrade,
     Level,
     Target,
+    Assist,
 }
 
 impl Hold {
@@ -251,12 +252,14 @@ mod tests {
             .union(HoldSet::of(Hold::Item))
             .union(HoldSet::of(Hold::Upgrade))
             .union(HoldSet::of(Hold::Level))
-            .union(HoldSet::of(Hold::Target));
-        // Ten holds, bits 0 to 9; a bit past them, 10, decodes to nothing.
-        assert_eq!(all.0, 0b11_1111_1111);
+            .union(HoldSet::of(Hold::Target))
+            .union(HoldSet::of(Hold::Assist));
+        // Eleven holds, bits 0 to 10; a bit past them, 11, decodes to nothing.
+        assert_eq!(all.0, 0b111_1111_1111);
         let decode = |bits: u16| Binary::decode::<HoldSet>(&Binary::encode(&bits)).ok();
-        assert_eq!(decode(0b11_1111_1111), Some(all));
+        assert_eq!(decode(0b111_1111_1111), Some(all));
         assert_eq!(decode(0b10_0000_0000), Some(HoldSet::of(Hold::Target)));
-        assert_eq!(decode(0b100_0000_0000), None);
+        assert_eq!(decode(0b100_0000_0000), Some(HoldSet::of(Hold::Assist)));
+        assert_eq!(decode(0b1000_0000_0000), None);
     }
 }

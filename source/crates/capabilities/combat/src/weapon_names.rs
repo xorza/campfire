@@ -145,6 +145,7 @@ impl WeaponNames<'_> {
             streak: streak.transpose()?,
             pre_attack: pre_attack.transpose()?,
             aim: data.aim_deg,
+            assist: data.assist.map(|assist| assist.range),
         })
     }
 

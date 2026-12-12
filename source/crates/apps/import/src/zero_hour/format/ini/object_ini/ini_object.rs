@@ -4,6 +4,7 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
 use crate::zero_hour::format::ini::object_ini::fight_data::FightData;
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
+use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
@@ -130,6 +131,8 @@ pub(crate) struct IniObject {
     pub(super) fire_weapons: Vec<IniFireWeapon>,
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
     pub(super) point_defenses: Vec<IniPointDefense>,
+    /// Its `AssistedTargetingUpdate`, if it has one.
+    pub(super) assist: Option<IniAssist>,
 }
 
 /// How an object falls once felled, as a crusher topples it: its `ToppleUpdate` and the slow
@@ -577,6 +580,11 @@ impl IniObject {
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
     pub(crate) fn point_defenses(&self) -> &[IniPointDefense] {
         &self.point_defenses
+    }
+
+    /// Its `AssistedTargetingUpdate`, if it has one.
+    pub(crate) const fn assist(&self) -> Option<IniAssist> {
+        self.assist
     }
 
     /// Its `CreateCrateDie`s, in the order it gives them.

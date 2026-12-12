@@ -736,6 +736,11 @@ impl ImportCheck<'_> {
                 .filter(|combat| !combat.responses.is_empty())
                 .count(),
             unflammable: count(|loss| matches!(loss, ImportLoss::Unflammable(_))),
+            assisting: (self.packages.content().units.values())
+                .filter_map(|unit| unit.section::<CombatData>())
+                .filter(|combat| combat.assists.is_some())
+                .count(),
+            unassisting: count(|loss| matches!(loss, ImportLoss::Unassisting(_))),
         };
         let expected = self.pinned(|golden| golden.fought, fought);
         self.failures

@@ -3,11 +3,11 @@ use std::num::NonZeroU32;
 
 use campfire_actions::{ActionKeys, ActionRange, RangeField, Targeting};
 use campfire_combat::{
-    AttackData, BonusData, ClipData, ClipRefill, FallData, OuterData, PitchData, PreAttackData,
-    PreAttackEach, ScatterData, SplashData, StageData, StreakData, WeaponValue,
+    AssistData, AttackData, BonusData, ClipData, ClipRefill, FallData, OuterData, PitchData,
+    PreAttackData, PreAttackEach, ScatterData, SplashData, StageData, StreakData, WeaponValue,
 };
 use campfire_common::DeclaredName;
-use campfire_math::{Num, Rounding};
+use campfire_math::{Distance, Num, Rounding};
 use campfire_projectiles::ProjectileData;
 use campfire_values::{
     FilterData, FilterTag, Number, Ranked, RelationSet, Scalar, Speed, Stat, TagFilterData,
@@ -316,6 +316,15 @@ impl<'a> ConvertedWeapon<'a> {
         let damage = Ranked::One(Number::Value(Scalar::Decimal(amount)));
         let meters = number(weapon.range)?;
         let range = RangeField::Range(ActionRange::meters(meters));
+        // A shot at an object calls its object's kind about it for help
+        // (projectiles-that-can-be-shot.md, An attack may ask for help).
+        let assist = if weapon.assist_range > 0.0 {
+            let range = number(weapon.assist_range)?;
+            let range = Distance::new(range).ok_or(WeaponDropCause::BadNumber)?;
+            Some(AssistData { range })
+        } else {
+            None
+        };
         let min_range = if weapon.min_range > 0.0 {
             let min = number(weapon.min_range)?;
             if min >= meters {
@@ -362,6 +371,7 @@ impl<'a> ConvertedWeapon<'a> {
                     streak: stages.as_ref().map(|stages| stages.streak.clone()),
                     pre_attack,
                     aim_deg,
+                    assist,
                 },
                 delivery: None,
                 clear,

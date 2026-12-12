@@ -2,6 +2,7 @@ use campfire_values::TagFilterData;
 
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::rules::rules_names::RulesNames;
 
 /// A Ranger of a lock of its `SECONDARY` and a switch of its set, a Cannon of a switch and no
 /// lock, a Rifleman of no switch, and a Trap whose switch names no slot.
@@ -76,4 +77,31 @@ fn a_type_switches_by_a_button_of_its_set_from_its_locked_slot_or_its_primary() 
             "_lt".to_owned()
         )
     );
+    // An assist that locks the secondary fires it while its lock is held, and each other slot
+    // while it is not.
+    let assisted = |slot| {
+        let lock = SlotLock::assisting(WeaponSlot::Secondary, slot);
+        let tags = TagFilterData::new(lock.tags(&names)).filter().to_string();
+        let mut codes = String::new();
+        lock.push_codes(&mut codes);
+        (lock.holds_at_start(), tags, codes)
+    };
+    assert_eq!(
+        assisted(WeaponSlot::Secondary),
+        (
+            false,
+            "all:weapon_lock_secondary".to_owned(),
+            "_ls".to_owned()
+        )
+    );
+    for slot in [WeaponSlot::Primary, WeaponSlot::Tertiary] {
+        assert_eq!(
+            assisted(slot),
+            (
+                true,
+                "all:!weapon_lock_secondary".to_owned(),
+                "_nls".to_owned()
+            )
+        );
+    }
 }

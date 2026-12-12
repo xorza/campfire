@@ -24,6 +24,7 @@ pub(crate) mod draw_module;
 pub(crate) mod fight_data;
 pub(crate) mod geometry;
 pub(crate) mod ini_animation;
+pub(crate) mod ini_assist;
 pub(crate) mod ini_auto_heal;
 pub(crate) mod ini_build;
 pub(crate) mod ini_collapse;
@@ -227,6 +228,7 @@ impl ObjectFiles {
                 flammable: None,
                 fire_weapons: Vec::new(),
                 point_defenses: Vec::new(),
+                assist: None,
             },
             Some(base) => IniObject {
                 id,

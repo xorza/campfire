@@ -16,6 +16,7 @@ use serde::de::Error;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::assist_data::AssistData;
 use crate::bonus_stats::BonusData;
 
 /// The section of an action of kind `attack`, a weapon: where its rate and its damage come from,
@@ -55,6 +56,9 @@ pub struct AttackData {
     /// The degrees from its target's bearing within which its attacker, turning toward it, starts
     /// it, when no turret carries it (04-capabilities/combat.md, An attacker aims its body).
     pub aim_deg: Option<Num>,
+    /// Its call for help as it fires at a unit (projectiles-that-can-be-shot.md, An attack may ask
+    /// for help).
+    pub assist: Option<AssistData>,
 }
 
 /// Where a value of a weapon comes from, as its data gives it: a stat of its attacker, or its own
@@ -99,6 +103,7 @@ impl<'de> Deserialize<'de> for AttackData {
             streak: Option<StreakData>,
             pre_attack: Option<PreAttackData>,
             aim_deg: Option<Num>,
+            assist: Option<AssistData>,
         }
         let fields = Fields::deserialize(deserializer)?;
         if fields
@@ -138,6 +143,7 @@ impl<'de> Deserialize<'de> for AttackData {
             streak: fields.streak,
             pre_attack: fields.pre_attack,
             aim_deg: fields.aim_deg,
+            assist: fields.assist,
         })
     }
 }
@@ -192,6 +198,9 @@ impl Serialize for AttackData {
         }
         if let Some(aim) = &self.aim_deg {
             map.serialize_entry("aim_deg", aim)?;
+        }
+        if let Some(assist) = &self.assist {
+            map.serialize_entry("assist", assist)?;
         }
         map.end()
     }

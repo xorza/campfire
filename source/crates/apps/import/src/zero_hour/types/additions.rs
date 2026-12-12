@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::{Iter, IterMut};
 
 use campfire_airfields::AirfieldData;
-use campfire_combat::{BarrelsData, DefenseData, PulseData, ResponseData};
+use campfire_combat::{AssistsData, BarrelsData, DefenseData, PulseData, ResponseData};
 use campfire_common::DeclaredName;
 use campfire_interaction::{EnterData, PickupData, RidesData};
 use campfire_math::Distance;
@@ -95,6 +95,9 @@ pub(crate) struct TypeAdditions {
     /// How its unit answers the damage it takes, its `combat.responses` (04-capabilities/combat.md,
     /// A type answers the damage it takes).
     pub(crate) responses: Vec<ResponseData>,
+    /// How its unit answers its allies' calls for help, its `combat.assists`
+    /// (projectiles-that-can-be-shot.md, An attack may ask for help).
+    pub(crate) assists: Option<AssistsData>,
     pub(crate) pickup: Option<PickupData>,
     /// Its `stealth`, the tags it holds beside its kinds', and how far it detects, its sight when
     /// none (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A `StealthDetectorUpdate`

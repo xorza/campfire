@@ -51,8 +51,8 @@ pub enum ModifierSource {
     Heal,
     #[display("a horde")]
     Horde,
-    #[display("a switch")]
-    Switch,
+    #[display("a weapon's lock")]
+    WeaponLock,
     #[display("a button's upgrade")]
     NeededUpgrade,
     #[display("a crate")]

@@ -783,7 +783,7 @@ impl ActionProgress {
             });
         let returns = self.target_source().is_none_or(|source| match source {
             TargetSource::Retaliation { from, .. } => from.within_bound(),
-            TargetSource::Order | TargetSource::Scan => true,
+            TargetSource::Order | TargetSource::Scan | TargetSource::Assist { .. } => true,
         });
         let aimed = self.aim.is_none_or(|aim| aim.aim().within_bound());
         let places = self.underway.is_none_or(InProgress::check)

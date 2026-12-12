@@ -830,6 +830,16 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // An assist's modifier its type's package does not declare fails.
+    Flaw::of(
+        UNITS,
+        Edit::Set(
+            "units.inhibitor.combat.assists",
+            r#"{ shots = 2, modifier = "frenzied" }"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: ModifierId::NAMES, name, .. } if name == "frenzied"),
+    ),
     // An armor of a damage kind the mode does not declare, or a unit type of an armor the mode
     // does not declare, fails.
     Flaw::of(

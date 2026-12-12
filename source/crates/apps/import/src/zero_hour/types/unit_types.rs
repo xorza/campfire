@@ -156,6 +156,7 @@ impl ImportedTypes {
             pulses: _,
             defenses: _,
             responses: _,
+            assists: _,
             production,
             sell,
             repair,

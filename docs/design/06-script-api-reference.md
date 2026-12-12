@@ -469,6 +469,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `streak` | combat | since 1.0 |
 | `pre_attack` | combat | since 1.0 |
 | `aim_deg` | combat | since 1.0 |
+| `assist` | combat | since 1.0 |
 | `unit_type` | production | since 1.0 |
 | `requires` | production | since 1.0 |
 | `at_place` | production | since 1.0 |
@@ -582,6 +583,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `pulses` | combat | since 1.0 |
 | `defenses` | combat | since 1.0 |
 | `responses` | combat | since 1.0 |
+| `assists` | combat | since 1.0 |
 
 ### A unit type's `turret`
 

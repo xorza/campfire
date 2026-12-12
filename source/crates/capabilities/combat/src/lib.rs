@@ -7,7 +7,9 @@
 )]
 
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
-use campfire_actions::{Action, ActionBook, ActionSlots, ActionsSystems, RangeBonus, TurretMount};
+use campfire_actions::{
+    Action, ActionBook, ActionProgress, ActionSlots, ActionsSystems, RangeBonus, TurretMount,
+};
 use campfire_common::EnumAll;
 use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, NameSets, ServerForm,
@@ -41,6 +43,9 @@ use crate::volley::{GoingOff, Volley};
 mod armed;
 mod armor;
 mod armor_book;
+mod assist_data;
+mod assists;
+mod assists_data;
 mod attack_data;
 mod attacks;
 mod barrel_turns;
@@ -111,6 +116,9 @@ mod wielded;
 
 pub use crate::armor::{Armor, ArmorId, ArmorShare};
 pub use crate::armor_book::ArmorBook;
+pub use crate::assist_data::AssistData;
+pub use crate::assists::Assists;
+pub use crate::assists_data::AssistsData;
 pub use crate::attack_data::{
     AttackData, ClipData, ClipRefill, FallData, OuterData, PitchData, PreAttackData, PreAttackEach,
     ScatterData, SplashData, StageData, StreakData, WeaponValue,
@@ -192,9 +200,13 @@ pub enum CombatSystems {
     /// Dead units whose respawn is due come back, before any input of the tick can reach
     /// them.
     Respawn,
-    /// The streaks whose coast ended lose their stage, and the units whose streak or target gains
-    /// changed, or that lived again, push their grants, before the grant pass of Inputs.
-    HoldAtInputs,
+    /// The streaks whose coast ended lose their stage, and the units whose streak changed, or
+    /// that lived again, push their grants, before the grant pass of Inputs.
+    StreakAtInputs,
+    /// Then those whose target gains changed.
+    GainsAtInputs,
+    /// Then, after the orders, those whose assist began or ended.
+    AssistAtInputs,
     /// Before the chase: each attacker chooses its weapon against its attack target.
     Choose,
     /// Attacks start, and targets that are gone are dropped.
@@ -208,9 +220,13 @@ pub enum CombatSystems {
     Strike,
     /// The tick's damage is dealt.
     Damage,
-    /// The units whose streak or target gains changed as they struck push their grants, before the
-    /// grant pass of Resolve.
-    HoldAtResolve,
+    /// The units whose streak changed as they struck push their grants, before the grant pass of
+    /// Resolve.
+    StreakAtResolve,
+    /// Then those whose target gains changed.
+    GainsAtResolve,
+    /// Then those whose assist began or ended.
+    AssistAtResolve,
     /// Units at zero life die.
     Die,
     /// Once the dead died, each unit in its second life holds its type's modifier, before stats
@@ -230,8 +246,15 @@ impl ModuleSystems for CombatSystems {
     fn place(self) -> SetPlace {
         match self {
             Self::Respawn => SetPlace::at(UnitsSystems::Begin),
-            Self::HoldAtInputs => SetPlace::stage(SimSystems::Inputs)
+            Self::StreakAtInputs => SetPlace::stage(SimSystems::Inputs)
                 .after(UnitsSystems::Begin)
+                .before(ActionsSystems::HoldAtInputs),
+            Self::GainsAtInputs => SetPlace::stage(SimSystems::Inputs)
+                .after(Self::StreakAtInputs)
+                .before(ActionsSystems::HoldAtInputs),
+            Self::AssistAtInputs => SetPlace::stage(SimSystems::Inputs)
+                .after(Self::GainsAtInputs)
+                .after(ActionsSystems::Order)
                 .before(ActionsSystems::HoldAtInputs),
             Self::Choose => SetPlace::stage(SimSystems::Act).before(ActionsSystems::Chase),
             Self::Attack => SetPlace::at(ActionsSystems::WindUp),
@@ -239,7 +262,13 @@ impl ModuleSystems for CombatSystems {
             Self::Pay => SetPlace::at(ActionsSystems::Pay),
             Self::Strike => SetPlace::at(ActionsSystems::Strike),
             Self::Damage => SetPlace::stage(SimSystems::Resolve).before(ActionsSystems::Resolve),
-            Self::HoldAtResolve => SetPlace::at(ActionsSystems::Resolve),
+            Self::StreakAtResolve => SetPlace::at(ActionsSystems::Resolve),
+            Self::GainsAtResolve => {
+                SetPlace::at(ActionsSystems::Resolve).after(Self::StreakAtResolve)
+            }
+            Self::AssistAtResolve => {
+                SetPlace::at(ActionsSystems::Resolve).after(Self::GainsAtResolve)
+            }
             Self::Die => (SetPlace::stage(SimSystems::Resolve).after(StatsSystems::GrantAtResolve))
                 .before(StatsSystems::ClearDead),
             Self::SecondLives => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
@@ -295,6 +324,8 @@ impl Module for Combat {
         // And it holds what its last target's tags gave it, which a client never holds.
         d.server_part::<ActionSlots, TargetGains>();
         d.book::<TargetModifierBook>(TargetModifierBook::build);
+        d.book::<ById<UnitType, Assists>>(Assists::book);
+        d.extend::<ModifierAppliers>(Assists::applied_ways);
         d.scratch::<FiredUnits>();
         d.component::<Respawn>();
         d.timed::<Respawn>();
@@ -418,6 +449,9 @@ impl Module for Combat {
         let target_gains = cx
             .book::<TargetModifierBook>()
             .is_some_and(|targets| !targets.is_empty());
+        let assists = cx
+            .book::<ById<UnitType, Assists>>()
+            .is_some_and(|assists| !assists.is_empty());
         let actions = cx.book::<ActionBook>();
         let toggles = actions.is_some_and(|book| book.iter().any(Action::toggles_per_attack));
         let deaths = cx
@@ -511,30 +545,29 @@ impl Module for Combat {
                     .before(Striking::record_fire),
             );
         }
-        // Both holds push grants, the streak's first, in one order every run.
-        match (streaks, target_gains) {
-            (true, true) => {
-                cx.server(
-                    CombatSystems::HoldAtInputs,
-                    (ShotStreak::coast, ShotStreak::want, TargetGains::want).chain(),
-                );
-                cx.server(
-                    CombatSystems::HoldAtResolve,
-                    (ShotStreak::want, TargetGains::want).chain(),
-                );
-            }
-            (true, false) => {
-                cx.server(
-                    CombatSystems::HoldAtInputs,
-                    (ShotStreak::coast, ShotStreak::want).chain(),
-                );
-                cx.server(CombatSystems::HoldAtResolve, ShotStreak::want);
-            }
-            (false, true) => {
-                cx.server(CombatSystems::HoldAtInputs, TargetGains::want);
-                cx.server(CombatSystems::HoldAtResolve, TargetGains::want);
-            }
-            (false, false) => {}
+        // Each part's grants push in its own set, so the parts push in one order every run.
+        if streaks {
+            cx.server(
+                CombatSystems::StreakAtInputs,
+                (ShotStreak::coast, ShotStreak::want).chain(),
+            );
+            cx.server(CombatSystems::StreakAtResolve, ShotStreak::want);
+        }
+        if target_gains {
+            cx.server(CombatSystems::GainsAtInputs, TargetGains::want);
+            cx.server(CombatSystems::GainsAtResolve, TargetGains::want);
+        }
+        if assists {
+            cx.server(
+                CombatSystems::Strike,
+                UnitGrid::before_reading(Assists::call)
+                    .after(strike)
+                    .after(PulseTimes::fire)
+                    .after(Hits::splash_struck)
+                    .before(Striking::record_fire),
+            );
+            cx.server(CombatSystems::AssistAtInputs, ActionProgress::want);
+            cx.server(CombatSystems::AssistAtResolve, ActionProgress::want);
         }
     }
 }

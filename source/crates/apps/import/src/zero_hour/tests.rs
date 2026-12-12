@@ -537,6 +537,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         streak: None,
         pre_attack: None,
         aim_deg: least,
+        assist: None,
     };
     let mut rifle = ActionData::of(enemies.clone(), rifle);
     rifle.keys.range = meters(100);
@@ -569,6 +570,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         streak: None,
         pre_attack: None,
         aim_deg: Some(Num::int(30)),
+        assist: None,
     };
     let mut cannon = ActionData::of(enemies.clone(), cannon);
     cannon.keys.range = meters(150);
@@ -596,6 +598,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         streak: None,
         pre_attack: None,
         aim_deg: least,
+        assist: None,
     };
     let bolt_attack = bolt.clone();
     let mut bolt = ActionData::of(enemies.clone(), bolt);
@@ -839,6 +842,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         pulses: Vec::new(),
         defenses: Vec::new(),
         responses: Vec::new(),
+        assists: None,
     };
     let lives = Some(all_declared(&["life"]));
     // The ranger's slow death keeps it 1001 ms, ⌈1001 · 0.03⌉ = 31 of the game's frames, 1033 ms.

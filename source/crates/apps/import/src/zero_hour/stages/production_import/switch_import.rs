@@ -84,7 +84,7 @@ impl SwitchImport {
         locks.into_iter().map(|slot| {
             let tag = names.weapon_lock(slot).clone();
             let modifier = ImportedModifier::tagged(&tag);
-            (ModifierSource::Switch, tag, modifier)
+            (ModifierSource::WeaponLock, tag, modifier)
         })
     }
 }

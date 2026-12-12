@@ -1,3 +1,5 @@
+use core::num::NonZeroU8;
+
 use campfire_common::Tick;
 use campfire_math::Vec3;
 use campfire_sim::StableId;
@@ -16,14 +18,17 @@ pub struct AttackTarget {
 }
 
 /// What gave a unit its attack target: an order, which it chases; its idle scan, which it
-/// drops once no weapon of it reaches the target; or an ally's call to retaliate, which it chases
+/// drops once no weapon of it reaches the target; an ally's call to retaliate, which it chases
 /// to its leash from where it stood, `from`, until the tick `until`, and then walks back
-/// (04-capabilities/control.md, A retaliation's target is chased to its leash).
+/// (04-capabilities/control.md, A retaliation's target is chased to its leash); or a unit's call
+/// for help, which it chases as an order's and drops once it fired its `shots` left at it
+/// (projectiles-that-can-be-shot.md, An attack may ask for help).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TargetSource {
     Order,
     Scan,
     Retaliation { from: Vec3, until: Tick },
+    Assist { shots: NonZeroU8 },
 }
 
 impl AttackTarget {
@@ -41,6 +46,14 @@ impl AttackTarget {
         Self {
             aim: AttackAim::Enemy(unit),
             source: TargetSource::Retaliation { from, until },
+        }
+    }
+
+    /// The enemy `unit`, as a unit's call for help names it, for `shots` shots.
+    pub const fn assisted(unit: StableId, shots: NonZeroU8) -> Self {
+        Self {
+            aim: AttackAim::Enemy(unit),
+            source: TargetSource::Assist { shots },
         }
     }
 

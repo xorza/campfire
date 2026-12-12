@@ -44,6 +44,9 @@ pub(crate) struct IniWeapon {
     /// Whether its `DamageStatusType` is `FAERIE_FIRE`, the status a damage of `STATUS` sets on
     /// its victim for its amount in milliseconds (`ActiveBody::attemptDamage`).
     pub(crate) faerie_fire: bool,
+    /// Its `RequestAssistRange`: how far about its object each shot at an object calls the
+    /// object's own kind for help, none at 0 (`Weapon::processRequestAssistance`).
+    pub(crate) assist_range: f32,
     pub(crate) anti_ground: bool,
     pub(crate) anti_air: bool,
     pub(crate) anti_projectiles: AntiProjectiles,
@@ -195,6 +198,7 @@ impl Default for IniWeapon {
             laser: None,
             laser_bone: None,
             faerie_fire: false,
+            assist_range: 0.0,
             anti_ground: true,
             anti_air: false,
             anti_projectiles: AntiProjectiles::NONE,
@@ -288,6 +292,7 @@ impl IniWeapon {
             "damagestatustype" => {
                 self.faerie_fire = at.value()?.eq_ignore_ascii_case("FAERIE_FIRE");
             }
+            "requestassistrange" => self.assist_range = at.real()?,
             "antiground" => self.anti_ground = at.yes()?,
             "antiairbornevehicle" => self.anti_air = at.yes()?,
             "antismallmissile" => self.anti_projectiles.small_missile = at.yes()?,
