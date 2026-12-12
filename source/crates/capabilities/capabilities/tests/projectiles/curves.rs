@@ -1,6 +1,8 @@
 use campfire_actions::ShotDamage;
+use campfire_capabilities::internals::FilterFixtures;
 use campfire_combat::{SCATTER_STREAM, Splash};
 use campfire_math::SinCos;
+use campfire_names::Filter;
 use campfire_units::{CellSplit, Ground, HeightGrid, MapSpace};
 use campfire_values::{DamageKind, RelationSet};
 
@@ -381,7 +383,12 @@ fn a_shell_at_the_ground_lands_at_its_point_and_splashes_there() {
     // its shell ends there in tick 5, as at the target, and its splash of 2 m at the enemies
     // deals the target and an enemy 1.5 m from it 30 each, as no hit of its own lands; the aim
     // holds after the shot (04-capabilities/combat.md, A shot at the ground lands at its point).
-    let splash = Splash::new(Num::int(2), RelationSet::Enemies, true).unwrap();
+    let splash = Splash::new(
+        Num::int(2),
+        Filter::of_release_relations(RelationSet::Enemies),
+        true,
+    )
+    .unwrap();
     let mut near = None;
     let mut shot = Shot::new(
         |armed| armed.splashing(splash),
@@ -408,7 +415,12 @@ fn a_shells_splash_damages_the_units_of_its_relations_within_its_radius_once_eac
     // 5. An enemy whose body's edge lies 1.5 m from it takes the damage, and so does one exactly
     // 2 m away, by the one reach rule; one a bit past 2 m does not, nor an ally within it; the
     // target takes it once, its hit dealing nothing of its own.
-    let splash = Splash::new(Num::int(2), RelationSet::Enemies, true).unwrap();
+    let splash = Splash::new(
+        Num::int(2),
+        Filter::of_release_relations(RelationSet::Enemies),
+        true,
+    )
+    .unwrap();
     let mut near = Vec::new();
     let mut shot = Shot::new(
         |armed| armed.splashing(splash),
@@ -440,7 +452,12 @@ fn a_shells_splash_damages_the_units_of_its_relations_within_its_radius_once_eac
     // At the allies, 9 m wide, sparing no source: the shooter, a point 8 m away, takes it, and
     // the target, an enemy, does not; sparing its source, the shooter takes nothing.
     let run = |spares_source| {
-        let splash = Splash::new(Num::int(9), RelationSet::Allies, spares_source).unwrap();
+        let splash = Splash::new(
+            Num::int(9),
+            Filter::of_release_relations(RelationSet::Allies),
+            spares_source,
+        )
+        .unwrap();
         let mut shot = Shot::new(|armed| armed.splashing(splash), |_, _| {});
         shot.through(5);
         [shot.shooter, shot.target].map(|id| Stats::health(&shot.game, id))
@@ -453,7 +470,12 @@ fn a_shells_splash_damages_the_units_of_its_relations_within_its_radius_once_eac
     // one a bit past 4 m nothing. Of a splash of 0 m in the same ring, the target, whose volume
     // holds the end, takes the 30, and the others within the ring its 10.
     let ringed = |radius: Num| {
-        let splash = Splash::new(radius, RelationSet::Enemies, true).unwrap();
+        let splash = Splash::new(
+            radius,
+            Filter::of_release_relations(RelationSet::Enemies),
+            true,
+        )
+        .unwrap();
         let splash = splash
             .with_outer(Num::int(4), Box::new([Num::int(10)]))
             .unwrap();
@@ -491,7 +513,12 @@ fn a_flight_that_meets_a_unit_ends_at_the_center_of_its_volume() {
     // splash measures from the unit's center, (8, 20, 0): the unit takes the 30, and so do one
     // 4 m beside it in the air and one whose edge lies exactly 5 m from the center; one a bit
     // past that takes nothing, nor one on the ground under it, 20 m away.
-    let splash = Splash::new(Num::int(5), RelationSet::Enemies, true).unwrap();
+    let splash = Splash::new(
+        Num::int(5),
+        Filter::of_release_relations(RelationSet::Enemies),
+        true,
+    )
+    .unwrap();
     let mut near = Vec::new();
     let mut shot = Shot::of(
         &projectile(true, Num::ZERO, None, false),
@@ -527,7 +554,12 @@ fn a_flight_that_meets_a_unit_ends_at_the_center_of_its_volume() {
     // and 3 × 0.04 × 0.8 × 4 + 3 × 0.2 × 0.64 × 4 up. Its sphere of 2 m meets the target's body
     // there, √(0.408² + 1.92²) = 1.963 m from its edge, which is past the splash's 1 m, and the
     // target it met takes the 30 all the same.
-    let splash = Splash::new(Num::ONE, RelationSet::Enemies, true).unwrap();
+    let splash = Splash::new(
+        Num::ONE,
+        Filter::of_release_relations(RelationSet::Enemies),
+        true,
+    )
+    .unwrap();
     let wide = shell(30, Num::int(4), 0, None);
     let mut shot = Shot::of(&wide, |armed| armed.splashing(splash), |_, _| {});
     shot.through(10);

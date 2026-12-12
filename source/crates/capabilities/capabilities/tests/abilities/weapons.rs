@@ -18,7 +18,7 @@ use campfire_projectiles::{ProjectileData, ProjectileFlightData, Projectiles, St
 use campfire_script::internals::FailedCall;
 use campfire_script::{ApiError, FailureKind, ScriptLimits};
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{Capability, SimWorld, StableId};
+use campfire_sim::{Capability, Position, SimWorld, StableId};
 use campfire_stats::{ModifierData, StatBook, StatRule, StatValue, Stats, StatsData};
 use campfire_units::internals::Spawn;
 use campfire_units::{Life, UnitTypeCore, Units, UnitsWorld};
@@ -351,6 +351,58 @@ fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
         .collect::<Vec<_>>();
     assert_eq!(spawned.len(), 1);
     assert_eq!(game.allegiance_of(spawned[0]), Some(allegiance));
+}
+
+/// A ranged weapon's `on_end` spawns a fighter where its bolt ends, of the attacker's allegiance:
+/// the bolt, launched as the windup of no ticks ends in tick 0, flies 1 m a tick from tick 1 and
+/// ends on its target 4 m out in tick 4, at the target's place, so the fighter spawns there then
+/// and not before (streams-fire-and-poison.md, A weapon's end may run a list;
+/// streams-fire-and-poison.md, An end reaches its point).
+#[test]
+fn a_weapons_end_spawns_where_its_projectile_ends() {
+    let (mut game, fighter) = weapon_match();
+    let spawn: Arc<dyn ListedEffect> = Arc::new(SpawnEffectData {
+        unit_type: DeclaredName::new("fighter").unwrap(),
+        team: None,
+        duration_ms: None,
+        duration_ms_max: None,
+    });
+    let cannon = ActionData {
+        on_end: vec![effect(spawn, EffectTo::Reached)],
+        ..sapper(true)
+    };
+    let weapon = Abilities::load_weapon(&mut game, "cannon", &cannon);
+    let attacker = Spawn::of(fighter, Vec3::ZERO)
+        .parts(TimedSlots::new(ActionSlots::new([(
+            weapon,
+            SlotKind::new(0),
+            Rank::new(1),
+        )])))
+        .place(&mut game);
+    let target = Spawn::named(&game, "combatant", (4, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    ProgressDues::change_unit(&mut game, attacker, |progress, dues| {
+        progress.set_attack_target(Some(AttackTarget::ordered(AttackAim::Enemy(target))), dues);
+    });
+    let spawned = |game: &mut Match| {
+        let mut fighters = game.query::<(&StableId, &UnitType, &Position)>();
+        fighters
+            .iter(game)
+            .filter(|&(&id, &unit_type, _)| unit_type == fighter && id != attacker)
+            .map(|(&id, _, position)| (id, position.get()))
+            .collect::<Vec<_>>()
+    };
+    game.steps(4);
+    assert_eq!(spawned(&mut game), []);
+    game.step();
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+    let ended = spawned(&mut game);
+    assert_eq!(
+        ended.iter().map(|&(_, at)| at).collect::<Vec<_>>(),
+        [Vec3::from((4, 0, 0))]
+    );
+    assert_eq!(game.allegiance_of(ended[0].0), game.allegiance_of(attacker));
 }
 
 #[test]

@@ -4,10 +4,10 @@ use campfire_units::Unfinished;
 
 use super::*;
 
-/// A weapon of 10 damage each `period` ticks, splashing 3 m to every relation but its own unit,
-/// its clip `clip`.
-fn pulse_weapon(game: &mut Match, period: u64, clip: Option<ClipRule>) -> ActionId {
-    let splash = Splash::new(Num::int(3), RelationSet::All, true).unwrap();
+/// A weapon of 10 damage each `period` ticks, splashing 3 m to every unit `affects` selects but
+/// its own, its clip `clip`.
+fn pulse_weapon(game: &mut Match, period: u64, clip: Option<ClipRule>, affects: &str) -> ActionId {
+    let splash = Splash::new(Num::int(3), Filter::of_match(game, affects), true).unwrap();
     let weapon = TestWeapon {
         rate: Rate::Period {
             ticks: PerRank::of([Ticks::new(period)]),
@@ -62,7 +62,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     // A pulse of a 5-tick period from its spawn on fires in ticks 0, 5, 10 and 15, 10 to each unit
     // within 3 m but its own, the ally too, and not to the enemy 6 m away.
     let mut game = fight_match();
-    let weapon = pulse_weapon(&mut game, 5, None);
+    let weapon = pulse_weapon(&mut game, 5, None, "all");
     let pulse = Pulse {
         action: weapon,
         delay: Ticks::ZERO,
@@ -80,7 +80,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         reload: Ticks::new(20),
         refill: ClipRefill::Time,
     };
-    let weapon = pulse_weapon(&mut game, 4, Some(clip));
+    let weapon = pulse_weapon(&mut game, 4, Some(clip), "all");
     let pulse = Pulse {
         action: weapon,
         delay: Ticks::new(3),
@@ -88,6 +88,25 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
     assert_eq!(hurt_ticks(&mut game, near, 0, 32), [3, 7, 27, 31]);
     assert_eq!(Stats::health(&game, field), 100);
+
+    // A splash spares a unit of a tag its filter refuses: of `all:!sheltered`, a sheltered enemy
+    // 2 m off keeps its 100 as the plain one takes 10 a shot (streams-fire-and-poison.md, A splash
+    // may spare by its tags).
+    let mut game = fight_match();
+    let sheltered = Units::tagged_type(&mut game, &["sheltered"], &[]);
+    dummy().give(&mut game, sheltered);
+    let weapon = pulse_weapon(&mut game, 5, None, "all:!sheltered");
+    let pulse = Pulse {
+        action: weapon,
+        delay: Ticks::ZERO,
+    };
+    let [_, near, ..] = place_field(&mut game, Pulses::from([pulse]));
+    let covered = Spawn::of(sheltered, (0, 0, 2))
+        .team(Team::new(1))
+        .place(&mut game);
+    game.run_until(6);
+    let healths = [near, covered].map(|unit| Stats::health(&game, unit));
+    assert_eq!(healths, [80, 100]);
 
     // A dead field fires none until it lives again, nor an unfinished one until it is finished,
     // then at once, as its next shot is past.
@@ -117,7 +136,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     };
     for mark in [dead, unfinished] {
         let mut game = fight_match();
-        let weapon = pulse_weapon(&mut game, 5, None);
+        let weapon = pulse_weapon(&mut game, 5, None, "all");
         let pulse = Pulse {
             action: weapon,
             delay: Ticks::ZERO,

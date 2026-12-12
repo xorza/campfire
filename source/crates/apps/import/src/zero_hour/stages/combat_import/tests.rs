@@ -48,7 +48,9 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::samples::{declared, every_rate};
-use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, PoisonHit};
+use crate::zero_hour::stages::combat_import::imported_weapon::{
+    GarrisonClear, PoisonHit, WeaponSpawn,
+};
 use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 use crate::zero_hour::types::carried_look::CarriedParts;
 use crate::zero_hour::types::import_names::ImportNames;
@@ -63,7 +65,10 @@ const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n
 /// 200 u straight and dives within 200 u of its point; a missile that ignites late, one of no fuel
 /// limit, one that flies a frame, one that bursts as its fuel ends, one that kills 3 of a
 /// garrison's infantry but heroes, one that kills of a kind no tag says, and one that walks.
-const MISSILES: &str = "Object Missile\n  Behavior = MissileAIUpdate ModuleTag_01\n    \
+const MISSILES: &str = "Object PoisonField\n  Body = ActiveBody ModuleTag_01\n    \
+    MaxHealth = 100\n    InitialHealth = 100\n  End\n  Behavior = LifetimeUpdate ModuleTag_02\n    \
+    MinLifetime = 1000\n    MaxLifetime = 2000\n  End\nEnd\n\
+    Object Missile\n  Behavior = MissileAIUpdate ModuleTag_01\n    \
     TryToFollowTarget = Yes\n    FuelLifetime = 1250\n    InitialVelocity = 150\n    \
     DistanceToTravelBeforeTurning = 20\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\n  \
     Geometry = Sphere\n  GeometryMajorRadius = 1.0\nEnd\n\
@@ -99,7 +104,10 @@ const LOCOMOTORS: &str = "Locomotor MissileLocomotor\n  Speed = 225\n  Accelerat
 /// Scud's of an outer ring of 100 dealing 50 and a minimum range of 200; a torch that sprays a
 /// stream; a poisoner whose missile leaves a poison field; a buggy's that scatters 10 m; one of
 /// each missile that drops; one whose minimum range is its range; clips of one shot, of no delay,
-/// of a random delay, and of no reload; and a radius of no projectile that spares its own type.
+/// of a random delay, and of no reload; a radius of no projectile that spares its own type; a
+/// missile that leaves a pair of fields, one whose list no file defines, a weapon that leaves a
+/// field as it fires, one that names a detonation's list but fires no projectile, and a missile
+/// whose blast kills itself and hurts its attacker.
 const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     PrimaryDamageRadius = 5\n  AttackRange = 175\n  MinimumAttackRange = 5\n  \
     DelayBetweenShots = 1000\n  ProjectileObject = Missile\nEnd\n\
@@ -136,7 +144,25 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     ClipSize = 1\nEnd\n\
     Weapon Kin\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  \
     RadiusDamageAffects = ALLIES ENEMIES NOT_SIMILAR\n  AttackRange = 75\n  \
-    DelayBetweenShots = 100\nEnd\n";
+    DelayBetweenShots = 100\nEnd\n\
+    Weapon Scatterer\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Pair\nEnd\n\
+    Weapon Lost\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Lost\nEnd\n\
+    Weapon Firer\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    FireOCL = OCL_Poison\nEnd\n\
+    Weapon Shell\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileDetonationOCL = OCL_Poison\nEnd\n\
+    Weapon Nuker\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  AttackRange = 75\n  \
+    DelayBetweenShots = 100\n  ProjectileObject = Missile\n  \
+    RadiusDamageAffects = SUICIDE SELF ENEMIES\nEnd\n";
+
+/// The creation lists of the missiles' detonations: a poison field on the ground, and a pair of
+/// fields.
+const MISSILE_LISTS: &str = "ObjectCreationList OCL_Poison\n  CreateObject\n    \
+    ObjectNames = PoisonField\n    Disposition = ON_GROUND_ALIGNED\n  End\nEnd\n\
+    ObjectCreationList OCL_Pair\n  CreateObject\n    ObjectNames = PoisonField\n    Count = 2\n  \
+    End\nEnd\n";
 
 /// The weapon `name` of `ini` as a type holds it in every set, of no preference.
 fn converted<'a>(
@@ -201,6 +227,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         delivery: None,
         clear: None,
         poison: None,
+        spawns: Vec::new(),
     };
     assert_eq!(weapon("RangerRifle"), Ok(rifle.clone()));
     assert!(of("RangerRifle").unwrap().fired.is_none());
@@ -225,7 +252,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
                 damage_kind: DamageType::ArmorPiercing.kind(),
                 prefers: None,
                 clip: None,
-                splash: SplashData::new(Num::int(5), RelationSet::All, true),
+                splash: SplashData::new(Num::int(5), RelationSet::All.into(), true),
                 scatter: ScatterData::new(
                     Num::ZERO,
                     [(RulesNames::default().infantry, Num::int(10))].into()
@@ -239,6 +266,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             delivery: None,
             clear: None,
             poison: None,
+            spawns: Vec::new(),
         }
     );
     let shell = cannon.fired.unwrap();
@@ -255,10 +283,10 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     // on the shrubbery its mask names, every unit of the tag.
     assert_eq!(
         weapon("Flamer").map(|flamer| flamer.attack.splash),
-        Ok(SplashData::new(Num::int(5), RelationSet::All, true))
+        Ok(SplashData::new(Num::int(5), RelationSet::All.into(), true))
     );
     let ring = OuterData::new(Num::int(4), decimal(5));
-    let shotgun = SplashData::new(Num::ZERO, RelationSet::All, true).unwrap();
+    let shotgun = SplashData::new(Num::ZERO, RelationSet::All.into(), true).unwrap();
     assert_eq!(
         weapon("Shotgun").map(|shotgun| shotgun.attack.splash),
         Ok(shotgun.with_outer(ring))
@@ -266,7 +294,11 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     assert_eq!(weapon("Gatling"), Err(WeaponDropCause::Scatter));
     assert_eq!(
         weapon("Lobber").map(|lobber| lobber.attack.splash),
-        Ok(SplashData::new(Num::int(10), RelationSet::Hostiles, true))
+        Ok(SplashData::new(
+            Num::int(10),
+            RelationSet::Hostiles.into(),
+            true
+        ))
     );
     let popper = of("Popper").unwrap().fired.unwrap().projectile;
     let structures_and_shrubs = ["enemies:structure", "all:shrubbery"]
@@ -387,9 +419,25 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES]))
     };
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    rules.creation_lists.read(MISSILE_LISTS.as_bytes()).unwrap();
     let of = |name: &str| converted(&ini, &rules, name);
     let int = |value: i64| Num::int(value);
     let decimal = |value: i64| Ranked::One(Number::Value(Scalar::Decimal(Num::int(value))));
+    // The poisoner's missile leaves a field where it ends, on the neutral team, living from
+    // 1,000 ms, 30 frames, to 2,000 ms, 60 frames (streams-fire-and-poison.md, A weapon's end may
+    // run a list); a list of no projectile runs never, so leaves nothing.
+    let field = WeaponSpawn {
+        unit_type: DeclaredName::new("poisonfield").unwrap(),
+        team: DeclaredName::new("neutral").unwrap(),
+        life_ms: Some([1000, 2000]),
+    };
+    assert_eq!(of("Poisoner").unwrap().weapon.spawns, [field]);
+    assert_eq!(of("Shell").unwrap().weapon.spawns, []);
+    // A missile's `SUICIDE` kills the missile, which detonates as it does, so it converts, and its
+    // `SELF` reaches its attacker, the producer of its missile, which its blast spares unless it
+    // names `SELF` (`dealDamageInternal`).
+    let nuker = SplashData::new(int(5), RelationSet::Hostiles.into(), false);
+    assert_eq!(of("Nuker").unwrap().weapon.attack.splash, nuker);
     // The Tank Hunter's missile: its locomotor's 225 u/s, 675 u/s² and 100 °/s, its own launch of
     // 150 u/s and straight run of 20 u, the default lock of 75 u, half that at a point, its
     // 1,250 ms of fuel, ⌈37.5⌉ =
@@ -417,7 +465,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     assert_eq!(hunter.weapon.keys.min_range, Some(decimal(5)));
     assert_eq!(
         hunter.weapon.attack.splash,
-        SplashData::new(int(5), RelationSet::All, true)
+        SplashData::new(int(5), RelationSet::All.into(), true)
     );
     // The Scud's: at its point, which it locks on within half its 75 u, cruising 120 u up until
     // within 200 u,
@@ -440,7 +488,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     };
     assert_eq!(scud.fired.unwrap().projectile, point);
     let ring = OuterData::new(int(100), decimal(50));
-    let splash = SplashData::new(int(50), RelationSet::All, true)
+    let splash = SplashData::new(int(50), RelationSet::All.into(), true)
         .unwrap()
         .with_outer(ring);
     assert_eq!(scud.weapon.attack.splash, splash);
@@ -488,7 +536,9 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     // Each other drops by its own cause.
     let dropped = |name: &str| of(name).map(|converted| converted.weapon).err();
     for (name, cause) in [
-        ("Poisoner", WeaponDropCause::DetonationObjects),
+        ("Scatterer", WeaponDropCause::DetonationObjects),
+        ("Lost", WeaponDropCause::DetonationObjects),
+        ("Firer", WeaponDropCause::FireObjects),
         ("Endless", WeaponDropCause::NoFuel),
         ("Puffer", WeaponDropCause::Sprayer),
         ("Blinder", WeaponDropCause::GarrisonKill),
@@ -709,8 +759,9 @@ fn a_pitch_bound_reads_within_a_quarter_turn_and_a_radius_its_relations() {
         assert_eq!(pitch(bound), Err(WeaponDropCause::BadNumber), "{bound}");
     }
     // Each player a team of its own: all three relations are all, enemies and neutrals the
-    // engine's enemies, and one alone its own set; two others, none, or a radius that spares
-    // the airborne, none; one that spares a projectile's own kind, its relations.
+    // engine's enemies, and one alone its own set; two others, none; one that spares a
+    // projectile's own kind, its relations; one that spares the airborne, its relations of no
+    // air target.
     let affects = |allies, enemies, neutrals| RadiusAffects {
         allies,
         enemies,
@@ -735,20 +786,21 @@ fn a_pitch_bound_reads_within_a_quarter_turn_and_a_radius_its_relations() {
             ..affects(true, true, true)
         },
     ]
-    .map(ConvertedWeapon::relations);
+    .map(|affects| ConvertedWeapon::affects(affects, &RulesNames::default()));
+    let filter = |text| Some(FilterData::parse(text).unwrap());
     assert_eq!(
         relations,
         [
-            Some(RelationSet::All),
-            Some(RelationSet::Enemies),
-            Some(RelationSet::Hostiles),
-            Some(RelationSet::Neutrals),
-            Some(RelationSet::Allies),
+            filter("all"),
+            filter("enemies"),
+            filter("hostiles"),
+            filter("neutrals"),
+            filter("allies"),
             None,
             None,
             None,
-            Some(RelationSet::All),
-            None,
+            filter("all"),
+            filter("all:!air_target"),
         ]
     );
 }
@@ -1679,12 +1731,12 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
     assert_eq!(burn.keys.when, None);
     assert_eq!(
         burn.attack.splash,
-        SplashData::new(Num::int(10), RelationSet::All, true)
+        SplashData::new(Num::int(10), RelationSet::All.into(), true)
     );
     let emitter = &import.actions[&declared("weapon_emitter_pulse")];
     assert_eq!(
         emitter.attack.splash,
-        SplashData::new(Num::int(100), RelationSet::Hostiles, true)
+        SplashData::new(Num::int(100), RelationSet::Hostiles.into(), true)
     );
     assert_eq!(
         stores.losses.finish(),

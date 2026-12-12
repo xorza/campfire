@@ -21,24 +21,26 @@ pub enum WeaponDropCause {
     GarrisonKill,
     /// Its missile's fuel lasts for ever, a `FuelLifetime` of 0.
     NoFuel,
-    /// Its projectile creates objects where it detonates, a `ProjectileDetonationOCL`, as a
-    /// poison field.
+    /// Its projectile creates objects where it detonates, a `ProjectileDetonationOCL`, that no
+    /// spawn makes: of a list no file defines, of a nugget past one object made on the ground,
+    /// or of an object of no unit type.
     DetonationObjects,
+    /// It creates objects at its attacker as it fires, a `FireOCL`, as a death weapon's field.
+    FireObjects,
     /// Its radius of no projectile spares the allies of its attacker's own type, `NOT_SIMILAR`
     /// beside `ALLIES`, a set no filter names.
     Similar,
     /// It aims within a `ScatterRadius`, or a `ScatterRadiusVsInfantry` at infantry, with no
     /// projectile, which alone flies to a point it scatters to.
     Scatter,
-    /// Its radius spares the airborne, `NOT_AIRBORNE`, or damages a set of relations no filter
-    /// names.
+    /// Its radius damages a set of relations no filter names.
     Affects,
     /// Its shell detonates on projectiles or missiles, which are no units of the engine's.
     Collides,
     /// It may hit neither the ground nor a vehicle in the air, `AntiGround = No` and no
     /// `AntiAirborneVehicle`.
     NoTarget,
-    /// It kills its own unit, `RadiusDamageAffects` of `SUICIDE`.
+    /// It kills its own unit, `RadiusDamageAffects` of `SUICIDE` with no projectile.
     Suicide,
     /// It deals its damage at its own place, `DamageDealtAtSelfPosition`.
     AtSelf,

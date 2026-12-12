@@ -11,7 +11,7 @@ use campfire_math::Num;
 use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
-use campfire_values::{Number, Ranked, RelationSet, Speed, Stat, TagFilterData};
+use campfire_values::{FilterData, Number, Ranked, Speed, Stat, TagFilterData};
 use serde::de::Error;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -220,6 +220,7 @@ impl KindSection for AttackData {
                     PipelineField::Delivery,
                     PipelineField::Params,
                     PipelineField::OnHit,
+                    PipelineField::OnEnd,
                 ],
             )
     }
@@ -350,7 +351,7 @@ pub struct StageData {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SplashData {
     pub(crate) radius: Num,
-    pub(crate) affects: RelationSet,
+    pub(crate) affects: FilterData,
     pub(crate) spares_source: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) outer: Option<OuterData>,
@@ -385,10 +386,11 @@ pub struct PitchData {
 }
 
 impl SplashData {
-    /// A splash of `radius` to the units of `affects`, and to its source unless `spares_source`;
-    /// `None` for a radius below 0 or past `MAX_BOUND`. A radius of 0 reaches the unit whose
-    /// volume holds its point alone, as Zero Hour's rocket buggy's of no primary radius does.
-    pub fn new(radius: Num, affects: RelationSet, spares_source: bool) -> Option<Self> {
+    /// A splash of `radius` to the units `affects` selects, by their relations and their tags, and
+    /// to its source unless `spares_source`; `None` for a radius below 0 or past `MAX_BOUND`. A
+    /// radius of 0 reaches the unit whose volume holds its point alone, as Zero Hour's rocket
+    /// buggy's of no primary radius does.
+    pub fn new(radius: Num, affects: FilterData, spares_source: bool) -> Option<Self> {
         (Num::ZERO..=MAX_BOUND).contains(&radius).then_some(Self {
             radius,
             affects,
@@ -444,7 +446,7 @@ impl<'de> Deserialize<'de> for SplashData {
         #[serde(deny_unknown_fields)]
         struct Fields {
             radius: Num,
-            affects: RelationSet,
+            affects: FilterData,
             spares_source: Option<bool>,
             outer: Option<OuterData>,
         }

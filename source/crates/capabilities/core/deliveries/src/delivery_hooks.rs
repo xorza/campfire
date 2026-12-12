@@ -4,11 +4,12 @@ use bevy_ecs::world::World;
 use campfire_actions::{
     ActionBook, ActionTarget, EffectListBook, ListCall, ListHook, ListsOf, OnEnd, OnHit, Reached,
 };
-use campfire_script::{ActionCast, CallStart, ScriptValue, ScriptsWorld};
+use campfire_script::{ActionCast, CallStart, ScriptBatch, ScriptValue, ScriptsWorld};
 use campfire_sim::{SimTick, StableId};
 use campfire_units::{HitHandle, UnitsWorld};
+use campfire_values::Hit;
 
-use crate::delivered::{Delivered, DeliveredPayload};
+use crate::delivered::{AttackShot, Delivered, DeliveredPayload};
 use crate::delivery_queue::DeliveryQueue;
 
 /// The hooks of the tick's delivery hits and ends, and the despawn of the delivery units that
@@ -48,10 +49,13 @@ impl DeliveryHooks {
     /// Runs the hooks of `due`, in order: each with its action's params at its rank, its caster,
     /// `()` once gone, its target, `()` for an end, and its hit, from its caster's player's budget,
     /// or the think budget, for the delivery unit's allegiance, its caster's as it launched, or a
-    /// dash's caster's. The action's list for the hook queues first, to the unit reached; a hook
+    /// dash's caster's. The action's list for the hook queues first, to the unit a hit reached or
+    /// at the point an end reached (streams-fire-and-poison.md, An end reaches its point); a hook
     /// its action's script does not define does not run, and its list applies alone. A launch's
-    /// area runs its launch's list alone, and no hook. A failed call changes nothing, its list
-    /// included, and is recorded.
+    /// area runs its launch's list alone, and no hook. An attack's shot runs its weapon's `on_end`
+    /// alone, from its attacker, as it fired, as the damage pass runs its `on_hit` with its
+    /// damage (streams-fire-and-poison.md, A weapon's end may run a list). A failed call changes
+    /// nothing, its list included, and is recorded.
     fn run_hooks(world: &mut World, due: &[Delivered]) {
         if due.is_empty() {
             return;
@@ -59,17 +63,27 @@ impl DeliveryHooks {
         let now = world.resource::<SimTick>().start();
         world.script_batch(|batch| {
             let ctx = batch.ctx().clone();
-            for delivered in due {
-                let Delivered {
-                    payload: DeliveredPayload::Action(by),
-                    reach,
-                    hit,
-                } = *delivered
-                else {
-                    continue;
+            for &Delivered {
+                payload,
+                reach,
+                hit,
+            } in due
+            {
+                let reached = match reach {
+                    Reached::Hit(unit) => ActionTarget::Unit(unit),
+                    Reached::End => ActionTarget::Point(hit.position),
                 };
-                let reached = reach.hook();
-                let hook = ListHook::from(reached).hook();
+                let list = ListHook::from(reach.hook());
+                let hook = list.hook();
+                let by = match payload {
+                    DeliveredPayload::Action(by) => by,
+                    DeliveredPayload::Attack(shot) => {
+                        if list == ListHook::OnEnd {
+                            Self::run_shot_end(batch, shot, hit);
+                        }
+                        continue;
+                    }
+                };
                 let book = batch.world().resource::<ActionBook>();
                 let action = book
                     .get(by.action)
@@ -78,8 +92,8 @@ impl DeliveryHooks {
                 let package = action.package;
                 let lists = batch.world().resource::<EffectListBook>();
                 let of = match by.launch {
-                    Some(launch) => ListsOf::Launch(launch, reached),
-                    None => ListsOf::Action(by.action, ListHook::from(reached)),
+                    Some(launch) => ListsOf::Launch(launch, reach.hook()),
+                    None => ListsOf::Action(by.action, list),
                 };
                 if script.is_none() && lists.of(of).is_empty() {
                     continue;
@@ -106,7 +120,6 @@ impl DeliveryHooks {
                     ..CallStart::cast(cast, now)
                 };
                 batch.answer(start, hook, Some(by.source), |batch| {
-                    let reached = reach.unit().map_or(ActionTarget::None, ActionTarget::Unit);
                     let call = ListCall { of, reached };
                     EffectListBook::queue(batch.world(), call, &ctx)?;
                     let Some(script) = script else {
@@ -125,6 +138,44 @@ impl DeliveryHooks {
                     }
                 });
             }
+        });
+    }
+
+    /// Runs the `on_end` list of the weapon of `shot`, an attack's shot that ended as `hit` says,
+    /// at its point: from its attacker, of its allegiance as it fired, at its weapon's rank, from
+    /// its player's budget; a weapon of no such list runs nothing.
+    fn run_shot_end(batch: &mut ScriptBatch<'_>, shot: AttackShot, hit: Hit) {
+        let AttackShot {
+            source,
+            allegiance,
+            damage,
+        } = shot;
+        let of = ListsOf::Action(damage.action, ListHook::OnEnd);
+        let world = batch.world();
+        if world.resource::<EffectListBook>().of(of).is_empty() {
+            return;
+        }
+        let package = world
+            .resource::<ActionBook>()
+            .get(damage.action)
+            .expect("a shot's weapon is in the book")
+            .package;
+        let cast = ActionCast {
+            action: damage.action,
+            rank: damage.rank,
+            caster: source,
+            allegiance,
+            package,
+        };
+        let start = CallStart {
+            hit: Some(hit),
+            payer: allegiance.owner,
+            ..CallStart::cast(cast, world.resource::<SimTick>().start())
+        };
+        let ctx = batch.ctx().clone();
+        let reached = ActionTarget::Point(hit.position);
+        batch.answer(start, ListHook::OnEnd.hook(), Some(source), |batch| {
+            EffectListBook::queue(batch.world(), ListCall { of, reached }, &ctx)
         });
     }
 }

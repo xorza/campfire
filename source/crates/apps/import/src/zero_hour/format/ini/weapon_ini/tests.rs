@@ -36,7 +36,8 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
             pre_attack_type: PrefireType::Shot,
             projectile: None,
             stream: None,
-            detonation_objects: false,
+            detonation_list: None,
+            fire_list: None,
             fire_fx: None,
             detonation_fx: None,
             exhaust: None,
@@ -86,22 +87,25 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
         other.read(b"Weapon W\n  PreAttackType = PER_TURN\nEnd\n"),
         Err(IniError::NotListed { line: 2 })
     );
-    // A secondary damage, a stream's name and the objects of a detonation are read; a name of
-    // `None` names no stream.
+    // A secondary damage, a stream's name and the lists of a detonation and of a firing are
+    // read; a name of `None` names no stream and no list.
     let mut extra = WeaponIni::default();
     let text = "Weapon W\n  SecondaryDamage = 2.5\n  ProjectileStreamName = Stream\n  \
-                ProjectileDetonationOCL = OCL_Field\nEnd\nWeapon V\n  ProjectileStreamName = None\nEnd\n";
+                ProjectileDetonationOCL = OCL_Field\n  FireOCL = OCL_Fired\nEnd\nWeapon V\n  \
+                ProjectileStreamName = None\n  ProjectileDetonationOCL = None\nEnd\n";
     extra.read(text.as_bytes()).unwrap();
     let sprayed = extra.get("W").unwrap();
     assert_eq!(
         (
             sprayed.secondary_damage,
             sprayed.stream.as_deref(),
-            sprayed.detonation_objects
+            sprayed.detonation_list.as_deref(),
+            sprayed.fire_list.as_deref()
         ),
-        (2.5, Some("Stream"), true)
+        (2.5, Some("Stream"), Some("OCL_Field"), Some("OCL_Fired"))
     );
-    assert_eq!(extra.get("V").unwrap().stream, None);
+    let plain = extra.get("V").unwrap();
+    assert_eq!((&plain.stream, &plain.detonation_list), (&None, &None));
     assert!(ini.get("rangerrifle").is_none());
     // `SUICIDE` is held by a list of it, or added by `+`, and gone after `NONE`, a list
     // without it, or `-`.

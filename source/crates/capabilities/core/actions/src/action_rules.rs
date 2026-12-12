@@ -245,12 +245,17 @@ impl ActionAt<'_, '_> {
         Ok(())
     }
 
-    /// Its effect lists: a hit's or an end's list only of an action that delivers, or of an
-    /// attack, which reaches its target at once; and each list as `effect_list` checks it.
+    /// Its effect lists: a hit's list only of an action that delivers, or of an attack, which
+    /// reaches its target at once, and an end's only of one that delivers, whose delivery ends
+    /// somewhere; and each list as `effect_list` checks it.
     fn effects(self, action: &ActionData) -> Result<(), BookError> {
         for (list, effects) in action.effect_lists() {
-            let delivers = action.delivery.is_some() || action.kind() == ActionKind::Attack;
-            if !effects.is_empty() && list != ListHook::OnResolve && !delivers {
+            let delivers = match list {
+                ListHook::OnResolve => true,
+                ListHook::OnHit => action.delivery.is_some() || action.kind() == ActionKind::Attack,
+                ListHook::OnEnd => action.delivery.is_some(),
+            };
+            if !effects.is_empty() && !delivers {
                 let rule = EffectRule::NoDelivery;
                 return Err(self.problem(ActionProblem::Effect { list, rule }));
             }
@@ -266,7 +271,7 @@ impl ActionAt<'_, '_> {
 
     /// The list `effects`, which runs before `list` and reaches a unit when `reaches`: each effect
     /// of a capability the mode declares, to a unit the list reaches, unless it takes the point an
-    /// `on_resolve` aimed at a point reached, and each effect's own rules.
+    /// `on_resolve` aimed at a point or an end reached, and each effect's own rules.
     fn effect_list(
         self,
         action: &ActionData,
@@ -274,12 +279,17 @@ impl ActionAt<'_, '_> {
         effects: &[EffectData],
         reaches: bool,
     ) -> Result<(), BookError> {
-        // An `on_resolve` aimed at a point reaches no unit, and a spawn there takes the point.
-        let aims_point = list == ListHook::OnResolve
-            && matches!(
+        // An `on_resolve` aimed at a point reaches no unit, nor does an end, which reaches the
+        // point its delivery ended at, and a spawn there takes the point
+        // (streams-fire-and-poison.md, An end reaches its point).
+        let aims_point = match list {
+            ListHook::OnResolve => matches!(
                 action.keys.targeting,
                 Targeting::Point | Targeting::Direction
-            );
+            ),
+            ListHook::OnHit => false,
+            ListHook::OnEnd => true,
+        };
         let cx = ListRules {
             at: self,
             action,

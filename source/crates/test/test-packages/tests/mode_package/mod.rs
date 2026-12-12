@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use campfire_actions::{
-    ActionProblem, EffectData, EffectTo, LaunchLists, ListedEffect, PipelineField,
+    ActionProblem, EffectData, EffectRule, EffectTo, LaunchLists, ListHook, ListedEffect,
 };
 use campfire_areas::LandEffectData;
 use campfire_capabilities::Release;
@@ -493,7 +493,7 @@ fn biting(list: &str) -> String {
 }
 
 #[test]
-fn a_weapon_takes_params_and_an_on_hit_list_and_refuses_an_on_end_list() {
+fn a_weapon_takes_params_and_an_on_hit_list_and_an_on_end_list_only_of_a_projectile() {
     let base = moba::tree();
     // A weapon's `on_hit` follows its attack, which reaches its target at once with no delivery.
     let on_hit = biting("on_hit");
@@ -501,15 +501,17 @@ fn a_weapon_takes_params_and_an_on_hit_list_and_refuses_an_on_end_list() {
     let packages = load(&edited(&base, [(MODE_DATA, edit)])).unwrap();
     let weapon = &packages.content().actions()["melee_creep_attack"];
     assert_eq!((weapon.on_hit.len(), weapon.keys.params.len()), (1, 1));
+    // Its `on_end` runs where its projectile ends, so a melee attack's ends nowhere
+    // (streams-fire-and-poison.md, A weapon's end may run a list).
     let on_end = biting("on_end");
     let edit = Edit::Replace(MELEE_END, &on_end);
     let error = load(&edited(&base, [(MODE_DATA, edit)])).unwrap_err();
     let refused = |problem: &LoadProblem| {
-        rule_at(
-            problem,
-            &entry("actions", "melee_creep_attack"),
-            &ActionProblem::KindField(PipelineField::OnEnd),
-        )
+        let effect = ActionProblem::Effect {
+            list: ListHook::OnEnd,
+            rule: EffectRule::NoDelivery,
+        };
+        rule_at(problem, &entry("actions", "melee_creep_attack"), &effect)
     };
     assert!(refused(&error.problem), "{error:?}");
     // Cinder's bolt launches an eruption, an area type of her own package, where it hits.

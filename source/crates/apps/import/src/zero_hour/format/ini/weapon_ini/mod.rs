@@ -59,9 +59,11 @@ pub(crate) struct IniWeapon {
     /// The object that draws its projectiles as a stream, its `ProjectileStreamName`, none for
     /// `NONE`.
     pub(crate) stream: Option<String>,
-    /// It names a `ProjectileDetonationOCL`, the objects its projectile creates where it
-    /// detonates.
-    pub(crate) detonation_objects: bool,
+    /// The object creation lists it runs: its `ProjectileDetonationOCL`, where its projectile
+    /// detonates, and its `FireOCL`, at its attacker as it fires (`Weapon::privateFireWeapon`);
+    /// each none for `NONE`.
+    pub(crate) detonation_list: Option<String>,
+    pub(crate) fire_list: Option<String>,
     /// The effect list it plays as it fires, its `FireFX`; the one where its projectile
     /// detonates or its shot of no projectile strikes, its `ProjectileDetonationFX`; and the
     /// particle system its projectile carries, its `ProjectileExhaust`; each none for `NONE`.
@@ -181,7 +183,8 @@ impl Default for IniWeapon {
             pre_attack_type: PrefireType::Shot,
             projectile: None,
             stream: None,
-            detonation_objects: false,
+            detonation_list: None,
+            fire_list: None,
             fire_fx: None,
             detonation_fx: None,
             fire_sound: None,
@@ -284,7 +287,8 @@ impl IniWeapon {
             }
             "projectileobject" => self.projectile = named()?,
             "projectilestreamname" => self.stream = named()?,
-            "projectiledetonationocl" => self.detonation_objects = named()?.is_some(),
+            "projectiledetonationocl" => self.detonation_list = named()?,
+            "fireocl" => self.fire_list = named()?,
             "firefx" => self.fire_fx = named()?,
             "projectiledetonationfx" => self.detonation_fx = named()?,
             "projectileexhaust" => self.exhaust = named()?,

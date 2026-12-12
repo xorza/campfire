@@ -64,6 +64,16 @@ impl FilterData {
     }
 }
 
+/// The filter of `relations` and no tag.
+impl From<RelationSet> for FilterData {
+    fn from(relations: RelationSet) -> Self {
+        Self {
+            relations,
+            tags: Vec::new(),
+        }
+    }
+}
+
 impl<'de> Deserialize<'de> for FilterData {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;

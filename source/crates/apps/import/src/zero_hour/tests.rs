@@ -559,7 +559,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         damage_kind: declared("armor_piercing"),
         prefers: None,
         clip: None,
-        splash: SplashData::new(Num::int(5), RelationSet::All, true),
+        splash: SplashData::new(Num::int(5), RelationSet::All.into(), true),
         scatter: ScatterData::new(
             Num::ZERO,
             BTreeMap::from([(declared("infantry"), Num::int(10))]),
@@ -613,7 +613,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
             RulesNames::default().garrison_damage,
         ]),
         damage_kind: declared("flame"),
-        splash: SplashData::new(Num::int(5), RelationSet::All, true),
+        splash: SplashData::new(Num::int(5), RelationSet::All.into(), true),
         speed: None,
         ..bolt_attack
     };

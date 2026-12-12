@@ -97,7 +97,12 @@ fn a_splash_of_no_projectile_goes_off_about_its_target_as_its_hit_lands() {
     // A gunner of 30 within 8 m, its splash 2 m wide at the enemies, at a target 6 m along `x`;
     // an enemy 1 m beside the target, an enemy 5 m beside it, and an ally 1 m beside it.
     let splashing = |speed: Option<i64>| {
-        let splash = Splash::new(Num::int(2), RelationSet::Enemies, true).unwrap();
+        let splash = Splash::new(
+            Num::int(2),
+            Filter::of_release_relations(RelationSet::Enemies),
+            true,
+        )
+        .unwrap();
         let gunner = combatant(100, 8, 2, 5, 30).splashing(splash);
         let gunner = match speed {
             Some(speed) => gunner.slow(Num::int(speed)),

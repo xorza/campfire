@@ -40,6 +40,7 @@ pub(crate) mod converted_shot;
 pub(crate) mod converted_weapon;
 pub(crate) mod imported_weapon;
 mod set_weapon;
+pub(crate) mod weapon_end;
 mod weapon_key;
 pub(crate) mod weapon_poison;
 

@@ -9,7 +9,9 @@ use campfire_combat::{
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
 use campfire_projectiles::ProjectileData;
-use campfire_values::{FilterTag, Number, Ranked, RelationSet, Scalar, Speed, Stat, TagFilterData};
+use campfire_values::{
+    FilterData, FilterTag, Number, Ranked, RelationSet, Scalar, Speed, Stat, TagFilterData,
+};
 
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
@@ -25,6 +27,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, ImportedWeapon};
+use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::combat_import::weapon_key::WeaponKey;
 use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 
@@ -121,9 +124,7 @@ impl<'a> ConvertedWeapon<'a> {
             ),
             None => None,
         };
-        if weapon.detonation_objects {
-            return Err(WeaponDropCause::DetonationObjects);
-        }
+        let spawns = WeaponEnd::spawns(weapon, rules)?;
         let splashes = weapon.radius > 0.0 || weapon.secondary_radius > 0.0;
         // A radius of no projectile goes off about its target, its attacker its source, which
         // `NOT_SIMILAR` spares the allies of the attacker's own type of (`dealDamageInternal`),
@@ -137,7 +138,7 @@ impl<'a> ConvertedWeapon<'a> {
             return Err(WeaponDropCause::Scatter);
         }
         let affects = splashes
-            .then(|| Self::relations(weapon.affects).ok_or(WeaponDropCause::Affects))
+            .then(|| Self::affects(weapon.affects, &rules.names).ok_or(WeaponDropCause::Affects))
             .transpose()?;
         // A weapon's anti flags pick its targets: on the ground, the units that are no air
         // target, in the air, those that are (09-zero-hour.md, A weapon's anti flags are its
@@ -148,7 +149,9 @@ impl<'a> ConvertedWeapon<'a> {
             (false, true) => &rules.names.enemies_in_air,
             (false, false) => return Err(WeaponDropCause::NoTarget),
         };
-        if weapon.affects.suicide {
+        // `SUICIDE` kills the blast's source: of a projectile, the projectile, which detonates as it
+        // goes off, so it changes nothing; of no projectile, its attacker (`dealDamageInternal`).
+        if weapon.affects.suicide && object.is_none() {
             return Err(WeaponDropCause::Suicide);
         }
         // A pulse goes off at its holder's place whatever its target, as one dealt there.
@@ -338,6 +341,7 @@ impl<'a> ConvertedWeapon<'a> {
                 delivery: None,
                 clear,
                 poison: poison.map(|poison| poison.hit(&rules.names)),
+                spawns,
             },
             poison,
             fired,
@@ -533,23 +537,29 @@ impl<'a> ConvertedWeapon<'a> {
         Ranked::One(Number::from(value))
     }
 
-    /// The relations of `affects`, a splash's, as a splash's filter names them, each player a team
-    /// of its own: of `ALLIES`, `ENEMIES` and `NEUTRALS` all, enemies and neutrals, or one alone;
-    /// none for another set, and for a radius that spares the airborne. `NOT_SIMILAR` of a
-    /// projectile's changes nothing: a projectile is its blast's source, so it spares only allied
-    /// projectiles of its type, which take no damage (09-zero-hour.md, `NOT_SIMILAR` of a
-    /// projectile's blast converts to nothing).
-    pub(super) const fn relations(affects: RadiusAffects) -> Option<RelationSet> {
-        if affects.not_airborne {
-            return None;
-        }
-        match (affects.allies, affects.enemies, affects.neutrals) {
-            (true, true, true) => Some(RelationSet::All),
-            (false, true, true) => Some(RelationSet::Enemies),
-            (false, true, false) => Some(RelationSet::Hostiles),
-            (false, false, true) => Some(RelationSet::Neutrals),
-            (true, false, false) => Some(RelationSet::Allies),
-            _ => None,
-        }
+    /// The filter of `affects`, a splash's, by the tags of `names`, each player a team of its own:
+    /// of `ALLIES`, `ENEMIES` and `NEUTRALS` all, enemies and neutrals, or one alone, and of no
+    /// air target when it spares the airborne, `NOT_AIRBORNE`, as `dealDamageInternal` skips an
+    /// `isAirborneTarget` (streams-fire-and-poison.md, A splash may spare by its tags); none for
+    /// another set. `NOT_SIMILAR` of a projectile's changes nothing: a projectile is its blast's
+    /// source, so it spares only allied projectiles of its type, which take no damage
+    /// (09-zero-hour.md, `NOT_SIMILAR` of a projectile's blast converts to nothing).
+    pub(super) fn affects(affects: RadiusAffects, names: &RulesNames) -> Option<FilterData> {
+        let relations = match (affects.allies, affects.enemies, affects.neutrals) {
+            (true, true, true) => RelationSet::All,
+            (false, true, true) => RelationSet::Enemies,
+            (false, true, false) => RelationSet::Hostiles,
+            (false, false, true) => RelationSet::Neutrals,
+            (true, false, false) => RelationSet::Allies,
+            _ => return None,
+        };
+        let grounded = affects.not_airborne.then(|| FilterTag {
+            name: names.air_target.clone(),
+            negated: true,
+        });
+        Some(FilterData {
+            relations,
+            tags: grounded.into_iter().collect(),
+        })
     }
 }

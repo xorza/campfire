@@ -47,6 +47,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
+use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::contain_import::ContainImport;
 use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
@@ -169,6 +170,7 @@ impl<'r> GameWrite<'r> {
         };
         let production = ProductionImport::of(cx)?;
         let crates = CrateImport::plan(game, &mut names, &mut stores.losses)?;
+        WeaponEnd::plan(game, &mut names)?;
         let panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
         self.write_keys(&panel)?;
         let mut names = names.into_projectiles();

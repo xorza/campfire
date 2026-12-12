@@ -5,9 +5,7 @@ use campfire_declarations::PerId;
 use campfire_geometry::Volume;
 use campfire_math::{Distance, Num, Rounding, SinCos, Vec3};
 use campfire_units::StatId;
-use campfire_values::{
-    ActionId, DamageKind, ModifierId, NameId, Rank, RelationSet, Speed, Tag, TagSet,
-};
+use campfire_values::{ActionId, DamageKind, ModifierId, NameId, Rank, Speed, Tag, TagSet};
 
 use campfire_names::Filter;
 use serde::{Deserialize, Serialize};
@@ -48,12 +46,12 @@ pub struct PreAttackRule {
 
 /// A weapon's splash as the match runs it (04-capabilities/combat.md, An attack may splash):
 /// where its projectile ends, or about its target as a hit of no projectile lands, its damage to
-/// each living unit of the relations `affects` names whose volume lies within `radius` meters, and
-/// to its source unless `spares_source`; and its outer ring, if it has one.
+/// each living unit `affects` selects, by its relation and its tags, whose volume lies within
+/// `radius` meters, and to its source unless `spares_source`; and its outer ring, if it has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Splash {
     pub(crate) radius: Distance,
-    pub(crate) affects: RelationSet,
+    pub(crate) affects: Filter,
     pub(crate) spares_source: bool,
     pub(crate) outer: Option<OuterRing>,
 }
@@ -471,7 +469,7 @@ pub(crate) mod internals {
     use campfire_players::ResourceAmount;
     use campfire_stats::{StatRule, Stats};
     use campfire_units::{PoolCost, StatId};
-    use campfire_values::{ActionId, DamageKind, ModifierId, RelationSet, Speed, Stat, UnitType};
+    use campfire_values::{ActionId, DamageKind, ModifierId, Speed, Stat, UnitType};
 
     use crate::Combat;
     use crate::attack_data::PreAttackEach;
@@ -512,9 +510,9 @@ pub(crate) mod internals {
     }
 
     impl Splash {
-        /// A splash of `radius` to the units of `affects`, and to its source unless
+        /// A splash of `radius` to the units `affects` selects, and to its source unless
         /// `spares_source`; `None` for a radius below 0 or past `MAX_BOUND`.
-        pub fn new(radius: Num, affects: RelationSet, spares_source: bool) -> Option<Self> {
+        pub fn new(radius: Num, affects: Filter, spares_source: bool) -> Option<Self> {
             let radius = Distance::new(radius).filter(|radius| radius.get() <= MAX_BOUND)?;
             Some(Self {
                 radius,

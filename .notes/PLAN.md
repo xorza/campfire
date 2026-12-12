@@ -20,7 +20,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R8. Streams, fire and poison**, as [its proposal](../docs/design/streams-fire-and-poison.md) ends it, in six batches:
-  - [ ] **Batch 4: objects a weapon leaves.** Combat's `on_end` of an attack; the import of `ProjectileDetonationOCL` and `FireOCL`, their creation lists as spawns, and the fields they create with their lifetimes and pulses, and a splash that spares the airborne, `NOT_AIRBORNE`, which drops every field's weapon and the Microwave Tank's emitter.
   - [ ] **Batch 5: fire.** Combat's `responses`; the import of `FlammableUpdate` as a response, its aflame and burned modifiers, `FireSpreadUpdate` and `FireWeaponCollide`, and the fire wall; the client's aflame look.
   - [ ] **Batch 6: the end.** The Zero Hour check plays a Toxin Tractor against Rangers and a Scud's field; the slice's decisions fold.
 - [ ] **R9. Projectiles that can be shot**, as [the roadmap](ROADMAP.md) ends it.
@@ -54,6 +53,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 - **R8 Batch 2: damage over time.** A modifier's interval casts an action of the `interval` kind in place of a list of its own, as the actions already hold every list; poison needs no response, so combat's `responses` moved to the fire batch, the one that needs a limit.
 - **R8 Batch 3: splash and pulses.** The splash of an attack of no projectile went first, a commit of its own, as it alone touches the weapons units wield; the pulses stay the batch.
+- **R8 Batch 4: objects a weapon leaves.** Only an attack of a projectile takes `on_end`, as Zero Hour's `FireOCL` creates its objects at the attacker as it fires, a death weapon's or a power's, so it waits for R11's `FireWeaponWhenDeadBehavior` and drops meanwhile; the spare of the airborne is a splash's filter of tags, not a flag; a projectile's `SUICIDE`, which kills the detonating projectile alone, converts, so the Nuke Cannon's field comes too.
 - **Model meshes and Selection and camera: the ends.** Their decisions folded and their documents went with no run of the client: another program held the GPU's memory, so the client could not start; their checks stay in To play.
 
 ## Shared mechanisms

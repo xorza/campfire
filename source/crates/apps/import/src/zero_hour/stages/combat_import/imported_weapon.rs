@@ -22,6 +22,18 @@ pub(crate) struct ImportedWeapon {
     pub(crate) clear: Option<GarrisonClear>,
     /// The poison its hit leaves, when it poisons.
     pub(crate) poison: Option<PoisonHit>,
+    /// The units its projectile's end spawns, in their order.
+    pub(crate) spawns: Vec<WeaponSpawn>,
+}
+
+/// A unit a weapon's end spawns, `spawn` of its `on_end` (streams-fire-and-poison.md, A weapon's
+/// end may run a list): of the type `unit_type`, on the team `team`, and despawning after a life
+/// drawn from the least to the most of `life_ms`, when it has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WeaponSpawn {
+    pub(crate) unit_type: DeclaredName,
+    pub(crate) team: DeclaredName,
+    pub(crate) life_ms: Option<[u64; 2]>,
 }
 
 /// The poison a weapon's hit leaves on a unit of `victims`' tags: the modifier `modifier`, from
@@ -43,8 +55,9 @@ pub(crate) struct GarrisonClear {
 }
 
 impl ImportedWeapon {
-    /// Its table under `[actions]`, with its `on_hit` of its clear and its poison: each the first
-    /// of one case, which runs at a unit its filter selects.
+    /// Its table under `[actions]`, with its `on_hit` of its clear and its poison, each the first
+    /// of one case, which runs at a unit its filter selects, and its `on_end` of its spawns, at the
+    /// point its projectile ended.
     pub(crate) fn table(&self) -> TomlTable {
         #[derive(Debug, Serialize)]
         struct First<'a> {
@@ -91,6 +104,46 @@ impl ImportedWeapon {
         if !on_hit.is_empty() {
             table.insert("on_hit".to_owned(), TomlValue::of(&on_hit));
         }
+        if !self.spawns.is_empty() {
+            let on_end: Vec<_> = self.spawns.iter().map(WeaponSpawn::effect).collect();
+            table.insert("on_end".to_owned(), TomlValue::of(&on_end));
+        }
         table
     }
+}
+
+impl WeaponSpawn {
+    /// Its effect as data writes it, `{ spawn = { unit_type, team, duration_ms, duration_ms_max } }`,
+    /// its life's most only past its least.
+    fn effect(&self) -> SpawnEffect<'_> {
+        let ms = |ms: u64| i64::try_from(ms).expect("a life of frames fits an i64");
+        SpawnEffect {
+            spawn: Spawn {
+                unit_type: &self.unit_type,
+                team: &self.team,
+                duration_ms: self.life_ms.map(|[least, _]| ms(least)),
+                duration_ms_max: self
+                    .life_ms
+                    .filter(|[least, most]| most > least)
+                    .map(|[_, most]| ms(most)),
+            },
+        }
+    }
+}
+
+/// A spawn's effect as data writes it.
+#[derive(Debug, Serialize)]
+struct SpawnEffect<'a> {
+    spawn: Spawn<'a>,
+}
+
+/// A spawn's fields as data writes them.
+#[derive(Debug, Serialize)]
+struct Spawn<'a> {
+    unit_type: &'a DeclaredName,
+    team: &'a DeclaredName,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms_max: Option<i64>,
 }

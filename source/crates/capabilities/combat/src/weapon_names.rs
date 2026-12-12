@@ -174,7 +174,8 @@ impl WeaponNames<'_> {
         });
         Ok(Splash {
             radius: Distance::new(data.radius).expect("a splash's data holds a radius from 0"),
-            affects: data.affects,
+            affects: Filter::resolve(&data.affects, self.tags)
+                .map_err(|name| self.loaded.unknown(name))?,
             spares_source: data.spares_source,
             outer: outer.transpose()?,
         })

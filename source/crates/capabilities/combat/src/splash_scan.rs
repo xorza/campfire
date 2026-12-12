@@ -69,7 +69,7 @@ impl SplashScan<'_, '_> {
                     !splash.spares_source
                 } else {
                     let relation = targets.relation(shot.allegiance.team, unit.team);
-                    splash.affects.selects(relation)
+                    splash.affects.selects(relation, unit.tags)
                 };
                 let ring = targets.volume_at(body.key).and_then(|volume| {
                     if volume.reaches(point, inner) {

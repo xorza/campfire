@@ -1,6 +1,8 @@
 use std::str::FromStr;
 
 use campfire_geometry::Placed;
+use campfire_names::TagNames;
+use campfire_values::RelationSet;
 
 use super::*;
 
@@ -168,9 +170,13 @@ fn a_damage_bonus_scales_its_amount_and_its_outer_ring_rounded_once() {
     // 7.5 and 3; at −1 or below, a factor of 0: 0 and 0; at one bit, 2⁻²⁴, 10 × (1 + 2⁻²⁴) is
     // 10 + 10 × 2⁻²⁴, ten bits more. With no bonus, or a stat the unit lacks, the weapon deals
     // its own amounts.
-    let splash = Splash::new(Num::ONE, RelationSet::Enemies, true)
-        .and_then(|splash| splash.with_outer(Num::int(3), [Num::int(4), Num::int(4)]))
-        .unwrap();
+    let splash = Splash::new(
+        Num::ONE,
+        Filter::of_relations(RelationSet::Enemies, &TagNames::default()),
+        true,
+    )
+    .and_then(|splash| splash.with_outer(Num::int(3), [Num::int(4), Num::int(4)]))
+    .unwrap();
     let plain = Weapon {
         splash: Some(splash),
         ..own([1, 1], [10, 10])

@@ -160,6 +160,9 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, A weapon's anti flags are its targets).
     pub(crate) enemies_in_air: FilterData,
     pub(crate) enemies_on_ground: FilterData,
+    /// The tag of a unit in the air, which a weapon's anti flags and a radius that spares the
+    /// airborne test.
+    pub(crate) air_target: DeclaredName,
     /// Every unit of a team the unit's own regards as friendly.
     pub(crate) allies: FilterData,
     /// Every unit but a structure of a team the unit's own regards as friendly.
@@ -319,6 +322,7 @@ impl Default for RulesNames {
             enemies: filter(RelationSet::Enemies, None),
             enemies_in_air: filter(RelationSet::Enemies, Some((&air_target, false))),
             enemies_on_ground: filter(RelationSet::Enemies, Some((&air_target, true))),
+            air_target: air_target.clone(),
             allies: filter(RelationSet::Allies, None),
             allied_units: filter(RelationSet::Allies, Some((&structure, true))),
             no_structures: filter(RelationSet::All, Some((&structure, true))),
