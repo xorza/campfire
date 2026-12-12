@@ -21,6 +21,10 @@ pub enum EffectRule {
     /// reads a scaling param.
     #[error("a duration of no whole milliseconds")]
     Duration,
+    /// A count, as a resource's amount, that is no whole number within a `u32` at every rank, or
+    /// that reads a scaling param.
+    #[error("a count of no whole number")]
+    Count,
     /// A list of a delivery's hit or end on an action that delivers nothing, which never runs.
     #[error("the action delivers nothing to hit or end")]
     NoDelivery,

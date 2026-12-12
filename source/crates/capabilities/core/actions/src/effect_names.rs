@@ -1,29 +1,32 @@
 use std::collections::BTreeMap;
 
 use campfire_common::DeclaredName;
-use campfire_names::{KindNames, UnknownName};
-use campfire_values::{NameId, NameKey, Named, PackageIndex, Param};
+use campfire_names::{Filter, KindNames, TagNames, UnknownName};
+use campfire_values::{FilterData, NameId, NameKey, Named, PackageIndex, Param};
 
-/// The match's ids of the names an action's effect lists give, by the match's name tables, and
-/// the action's params by their places: what an action's lists resolve their names by, in the
-/// load or in a match's world; an error for a name the match does not have.
+/// The match's ids of the names an action's effect lists give, by the match's name tables and its
+/// tags, and the action's params by their places: what an action's lists resolve their names by,
+/// in the load or in a match's world; an error for a name the match does not have.
 #[derive(Debug, Clone, Copy)]
 pub struct EffectNames<'a> {
     tables: &'a KindNames,
+    tags: &'a TagNames,
     /// The action's params, by name.
     params: &'a BTreeMap<DeclaredName, Param>,
     package: PackageIndex,
 }
 
 impl<'a> EffectNames<'a> {
-    /// The names of the lists of an action of `package` with `params`, by `tables`.
+    /// The names of the lists of an action of `package` with `params`, by `tables` and `tags`.
     pub const fn new(
         tables: &'a KindNames,
+        tags: &'a TagNames,
         params: &'a BTreeMap<DeclaredName, Param>,
         package: PackageIndex,
     ) -> Self {
         Self {
             tables,
+            tags,
             params,
             package,
         }
@@ -49,5 +52,10 @@ impl<'a> EffectNames<'a> {
     ) -> Result<I, UnknownName> {
         let id = self.tables.named::<I>(key);
         id.ok_or_else(|| UnknownName::new(I::NAMES, key.text()))
+    }
+
+    /// The filter `filter` gives, its tags resolved.
+    pub fn filter(&self, filter: &FilterData) -> Result<Filter, UnknownName> {
+        Filter::resolve(filter, self.tags)
     }
 }

@@ -99,6 +99,11 @@ impl LaunchLists {
     /// The keys of the lists in an effect's table.
     pub const KEYS: [&'static str; 2] = ["on_hit", "on_end"];
 
+    /// The effects of its lists, `on_hit`'s and then `on_end`'s.
+    pub fn effects(&self) -> impl Iterator<Item = &EffectData> {
+        self.on_hit.iter().chain(&self.on_end)
+    }
+
     /// The lists `table` holds, taken out of it, each read with the release's `readers`: none
     /// for a list it does not hold.
     pub fn take(table: &mut TomlTable, readers: &SectionReaders) -> Result<Self, TomlError> {
@@ -131,12 +136,16 @@ impl ListedEffect for PlannedEffectData {
         Vec::new()
     }
 
+    fn counts(&self) -> Vec<&Number> {
+        Vec::new()
+    }
+
     fn modifier(&self) -> Option<&DeclaredName> {
         None
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        None
+    fn held(&self) -> Vec<&EffectData> {
+        Vec::new()
     }
 
     fn takes_point(&self) -> bool {

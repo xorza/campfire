@@ -9,7 +9,7 @@ use campfire_common::EnumAll;
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_sim::{Breach, Capability, EntityIndex, SimEdgeSystems, SimSystems, StableId};
 use campfire_stats::StatsSystems;
-use campfire_units::{BodyUnit, LeaveCallbacks, SpawnCallbacks};
+use campfire_units::{BodyUnit, LeaveCallbacks, SpawnCallbacks, UnitEntity, UnitGrid};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
 use crate::containers::Containers;
@@ -27,6 +27,10 @@ mod interaction_api;
 mod interaction_books;
 mod interaction_effect;
 mod interaction_rules;
+mod pickup;
+mod pickup_action_data;
+mod pickup_data;
+mod pickup_spec;
 mod rider_size;
 mod riders;
 mod rides_data;
@@ -43,9 +47,13 @@ pub use crate::boarding::Boarding;
 pub use crate::enter_action_data::EnterActionData;
 pub use crate::enter_data::{EnterData, FireData, PayloadData, RiderCount};
 pub use crate::enter_spec::{EnterSpec, FireSpec, RiderPayload};
-pub use crate::error::{EnterError, UseError};
+pub use crate::error::{EnterError, PickupError, UseError};
 pub use crate::fire_point::FirePoint;
 pub use crate::interaction_api::InteractionApi;
+pub use crate::pickup::Pickup;
+pub use crate::pickup_action_data::PickupActionData;
+pub use crate::pickup_data::PickupData;
+pub use crate::pickup_spec::PickupSpec;
 pub use crate::rider_size::RiderSize;
 pub use crate::riders::{HeldFrom, Rider, Riders};
 pub use crate::rides_data::RidesData;
@@ -76,6 +84,9 @@ pub enum InteractionSystems {
     /// After the units moved: each container's riders stand where it does, or at their fire
     /// points.
     Carry,
+    /// After the containers' riders stood and armed: each pickup goes to the first unit that
+    /// touches it.
+    Pickup,
     /// After the units' stats derived again from the moves: each rider of a container whose tags
     /// changed fires from it while they pass its fire's tags.
     Arm,
@@ -104,6 +115,9 @@ impl ModuleSystems for InteractionSystems {
             Self::Aim => SetPlace::gap(SimEdgeSystems::After(SimSystems::Think)),
             Self::Land => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
             Self::Carry => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide)),
+            Self::Pickup => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide))
+                .after(Self::Carry)
+                .after(Self::Arm),
             Self::Arm => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide)).after(
                 StatsSystems::Refresh(SimEdgeSystems::After(SimSystems::Collide)),
             ),
@@ -180,14 +194,17 @@ impl Module for Interaction {
     fn declare<D: Declarations>(d: &mut D) {
         d.listed::<UseActionData>();
         d.listed::<EnterActionData>();
+        d.listed::<PickupActionData>();
         d.section::<UseData>();
         d.section::<UsesData>();
         d.section::<EnterData>();
         d.section::<RidesData>();
+        d.section::<PickupData>();
         d.book::<ById<UnitType, UseSpec>>(UseSpec::book);
         d.book::<ById<UnitType, UseSlot>>(UseSlot::book);
         d.book::<ById<UnitType, EnterSpec>>(EnterSpec::book);
         d.book::<ById<UnitType, RiderSize>>(RiderSize::book);
+        d.book::<ById<UnitType, PickupSpec>>(PickupSpec::book);
         d.engine_tags(&[Self::HOLDING]);
         d.component::<Riding>();
         d.state::<BodyUnit, Riding>();
@@ -195,6 +212,8 @@ impl Module for Interaction {
         d.component::<Riders>();
         d.timed::<Riders>();
         d.part::<BodyUnit, Riders>(|at| at.of_type::<EnterSpec>().map(|_| Riders::default()));
+        d.component::<Pickup>();
+        d.part::<UnitEntity, Pickup>(|at| at.of_type::<PickupSpec>().map(|_| Pickup));
         d.component::<Boarding>();
         d.part::<BodyUnit, Boarding>(|at| at.of_type::<EnterSpec>().map(|_| Boarding::default()));
         d.callback::<SpawnCallbacks>(Capability::Interaction, Containers::fill);
@@ -204,6 +223,7 @@ impl Module for Interaction {
         d.extend::<ById<UnitType, ActionSlots>>(Self::use_slots);
         d.extend::<SlotClaims>(Self::claim_slots);
         d.rule(Self::rule);
+        d.rule(Self::pickups_rule);
         d.check::<ActionSlots>(Self::users_hold_their_slot);
         d.api(InteractionApi::register);
         d.observer(UseOrders::ordered);
@@ -216,9 +236,19 @@ impl Module for Interaction {
     /// after Hit, each container holds its modifier on its riders, which stats hold in Resolve; in
     /// the gap after Resolve, the riders of the containers that fell leave, hurt, those of the
     /// containers whose life fell to their `full` share start to leave, the whole riders of the
-    /// containers that heal start to leave, and then the riders whose exits came leave. A `use` or an `enter` order fills a use slot as it is given, and the
-    /// abilities' casts run it.
+    /// containers that heal start to leave, and then the riders whose exits came leave. A `use` or
+    /// an `enter` order fills a use slot as it is given, and the abilities' casts run it. In a
+    /// match of pickups, each goes to the first unit that touches it, after the riders stood.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
+        let pickups = cx
+            .book::<ById<UnitType, PickupSpec>>()
+            .is_some_and(|pickups| !pickups.is_empty());
+        if pickups {
+            cx.server(
+                InteractionSystems::Pickup,
+                UnitGrid::before_reading(Pickup::take),
+            );
+        }
         cx.server(InteractionSystems::Aim, Containers::aim);
         cx.server(InteractionSystems::Land, Containers::land);
         cx.server(InteractionSystems::Carry, Containers::carry);

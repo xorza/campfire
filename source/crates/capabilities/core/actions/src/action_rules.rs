@@ -346,4 +346,9 @@ impl EffectRuleCx for ListRules<'_, '_> {
         at.effect_list(action, ListHook::OnHit, &lists.on_hit, true)?;
         at.effect_list(action, ListHook::OnEnd, &lists.on_end, false)
     }
+
+    fn applied(&self, effects: &[EffectData]) -> Result<(), BookError> {
+        self.at
+            .effect_list(self.action, self.list, effects, self.reaches)
+    }
 }

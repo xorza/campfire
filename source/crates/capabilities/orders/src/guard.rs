@@ -11,6 +11,8 @@ use campfire_units::{Dead, UnitEntity};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
+use crate::guard_book::GuardBook;
+
 /// The guard a unit with an idle scan keeps, a part of it from its spawn: none, or its post until
 /// another order (04-capabilities/control.md, A guard is a standing order at a point).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,9 +117,12 @@ impl SimComponent for Guard {
     const NAME: &'static str = "orders.guard";
     type Host = UnitEntity;
 
-    // Its point lies within the world's bound, as a place does.
-    fn check(&self, _: &World, _: Entity) -> bool {
-        self.0.is_none_or(|post| post.at.within_bound())
+    // Its point lies within the world's bound, as a place does, in a mode that keeps guards.
+    fn check(&self, world: &World, _: Entity) -> bool {
+        let guards = world
+            .get_resource::<GuardBook>()
+            .is_some_and(|book| book.0.is_some());
+        self.0.is_none_or(|post| guards && post.at.within_bound())
     }
 }
 

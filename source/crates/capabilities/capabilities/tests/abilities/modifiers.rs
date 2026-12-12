@@ -20,6 +20,7 @@ use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
 use campfire_progression::{
     Experience, Progression, ProgressionRefusal, Thresholds, TrackData, TrackSet, XpEffectData,
+    XpGives,
 };
 use campfire_projectiles::{
     ProjectileData, ProjectileDeliveryData, ProjectileFlightData, Projectiles, StraightData,
@@ -511,7 +512,7 @@ fn with_valor(more: &[Capability]) -> (Match, TrackId) {
 fn valor_xp() -> Arc<dyn ListedEffect> {
     Arc::new(XpEffectData {
         track: DeclaredName::new("valor").unwrap(),
-        amount: int(10),
+        gives: XpGives::Amount(int(10)),
     })
 }
 

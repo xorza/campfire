@@ -4,7 +4,7 @@ use campfire_actions::{EffectData, EffectTo, LaunchLists, ListedEffect};
 use campfire_areas::LandEffectData;
 use campfire_codec::{Toml, TomlTable};
 use campfire_combat::HealEffectData;
-use campfire_progression::XpEffectData;
+use campfire_progression::{XpEffectData, XpGives};
 use campfire_values::{Number, Scalar};
 
 use super::*;
@@ -48,7 +48,7 @@ fn a_package_reads_its_unit_types_and_its_sections_and_no_other_key() {
     let heal: Arc<dyn ListedEffect> = Arc::new(HealEffectData { amount: one() });
     let xp: Arc<dyn ListedEffect> = Arc::new(XpEffectData {
         track: name("valor"),
-        amount: one(),
+        gives: XpGives::Amount(one()),
     });
     let launch: Arc<dyn ListedEffect> = Arc::new(LandEffectData {
         area: name("blast"),
@@ -75,7 +75,7 @@ fn a_package_reads_its_unit_types_and_its_sections_and_no_other_key() {
         ]
     );
     // Exactly one effect's key, of a module or planned, at every depth.
-    let unknown = "unknown field `bogus`, expected one of `spawn`, `modifier`, `purge`, `restore`, `xp`, `damage`, `heal`, `move`, `land`, `loot`, `noise`, `to`";
+    let unknown = "unknown field `bogus`, expected one of `spawn`, `first`, `modifier`, `purge`, `restore`, `xp`, `damage`, `heal`, `move`, `land`, `resource`, `loot`, `noise`, `to`";
     for (list, message) in [
         ("[{}]", "exactly one effect"),
         (r#"[{ to = "source" }]"#, "exactly one effect"),

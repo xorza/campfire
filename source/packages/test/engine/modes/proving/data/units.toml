@@ -62,9 +62,11 @@ collision = { box = ["2.4", "1.2"] }
 tags = ["ward", "stealthed"]
 vision = { sight_range = "4.0" }
 
-# A coin a death drops, of the camps, which lies 2 to 3 s.
+# A coin a death drops, of the camps, which lies 2 to 3 s, and which a player's unit that comes
+# within 2 m takes.
 [units.coin]
 tags = ["coin"]
+pickup = { action = "take_coin", radius = "2.0" }
 
 [units.tower_bolt]
 projectile = { speed = "12", homing = true }

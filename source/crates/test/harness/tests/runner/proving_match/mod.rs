@@ -65,6 +65,8 @@ struct Seen {
     /// The coins, in the order they first stood after a tick: each its id, that tick, its place,
     /// its team, the tick its life ends, and the last tick it stood after.
     coins: Vec<Coin>,
+    /// Each hero's level after each tick that changed it, from its first.
+    levels: Vec<(u64, StableId, u32)>,
 }
 
 /// A coin a creep's death dropped, as the match showed it.
@@ -158,6 +160,13 @@ fn look(fixed: &FixedMatch, tick: u64, seen: &mut Seen) {
         seen.projectiles += usize::from(unit.contains::<Projectile>());
         seen.areas += usize::from(unit.contains::<Area>());
         let hero = unit.contains::<Experience>();
+        if let Some(level) = unit.get::<Level>().filter(|_| hero) {
+            let id = *unit.get::<StableId>().unwrap();
+            let last = seen.levels.iter().rev().find(|&&(_, of, _)| of == id);
+            if last.is_none_or(|&(_, _, last)| last != level.get()) {
+                seen.levels.push((tick, id, level.get()));
+            }
+        }
         if hero
             && unit
                 .get::<Modifiers>()
@@ -352,14 +361,14 @@ mod scripted_match {
         // As tick sums: of the projectiles in flight, the areas laid and the heroes modified.
         assert_eq!(
             [seen.projectiles, seen.areas, seen.modified_heroes],
-            [251, 76, 654]
+            [185, 76, 654]
         );
-        // Deaths that act: each creep a tower killed, 3 of the 10 creeps that died, dropped a coin
+        // Deaths that act: each creep a tower killed, 1 of the 10 creeps that died, dropped a coin
         // of the camps where it died, in the tick it died, and the creeps creeps killed dropped
         // none; the boulder the lancer felled in tick 282 dropped one too, by an action that aims
         // at nothing, which no creep passes the `when` of. Each coin lay a life drawn from 2000 to
-        // 3000 ms, 40 to 60 ticks at 20 a second, and went as the tick before its end ended, as
-        // the ward does; the coin of tick 564 stood past the match's last tick, 599.
+        // 3000 ms, 40 to 60 ticks at 20 a second, to go as the tick before its end ended, as the
+        // ward does.
         let dropped: Vec<(u64, Vec3)> = seen
             .coins
             .iter()
@@ -367,21 +376,33 @@ mod scripted_match {
             .collect();
         assert_eq!(dropped, seen.drops);
         let ticks: Vec<u64> = dropped.iter().map(|&(tick, _)| tick).collect();
-        assert_eq!(ticks, [178, 282, 491, 564]);
+        assert_eq!(ticks, [178, 282]);
         assert_eq!(seen.creep_deaths, 10);
-        for coin in &seen.coins {
-            assert_eq!(coin.team, Team::new(2));
-            let life = coin.ends.get() - coin.first;
-            assert!((40..=60).contains(&life), "{coin:?}");
-            assert_eq!(coin.last, (coin.ends.get() - 2).min(599), "{coin:?}");
-        }
+        assert!(seen.coins.iter().all(|coin| coin.team == Team::new(2)));
         let lives: Vec<u64> = seen
             .coins
             .iter()
             .map(|coin| coin.ends.get() - coin.first)
             .collect();
-        assert_eq!(lives, [44, 56, 58, 58]);
-        // Progression: each hero gained levels from the kills near it, each to 2.
+        assert_eq!(lives, [44, 56]);
+        // Pickups: the sage, of a player, came within 2 m of the first coin in tick 179, and took
+        // it, so it last stood after tick 178, 42 ticks short of its end; the list's `first` gave
+        // her, an avatar, its first case, a level by `xp.levels`, and the script's `add_levels`
+        // one more, so she went from level 1 to 3 in that tick: 1 + 1 + 1. No unit of a player
+        // came near the boulder's coin, which lay its life and went as tick 336, 338 - 2, ended.
+        let lasts: Vec<u64> = seen.coins.iter().map(|coin| coin.last).collect();
+        assert_eq!(lasts, [178, 336]);
+        let sage_type = Units::type_named(world, "hero-sage").unwrap();
+        let (sage, _) = (world.resource::<EntityIndex>().iter())
+            .find(|&(_, entity)| world.entity(entity).get::<UnitType>() == Some(&sage_type))
+            .unwrap();
+        let sage_levels: Vec<(u64, u32)> = (seen.levels.iter())
+            .filter(|&&(_, id, _)| id == sage)
+            .map(|&(tick, _, level)| (tick, level))
+            .collect();
+        assert_eq!(sage_levels, [(0, 1), (179, 3)]);
+        // Progression: the lancer gained a level from the kills near it, to 2, and the sage two by
+        // the coin, to 3.
         let levels: Vec<u32> = world
             .resource::<EntityIndex>()
             .iter()
@@ -391,7 +412,7 @@ mod scripted_match {
                     .then(|| unit.get::<Level>().unwrap().get())
             })
             .collect();
-        assert_eq!(levels, [2, 2]);
+        assert_eq!(levels, [2, 3]);
         // Navigation: the boulder, a static body, fell.
         let boulder_type = Units::type_named(world, "boulder").unwrap();
         let boulder = world

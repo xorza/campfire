@@ -102,6 +102,7 @@ mod player_states;
 mod players_data;
 mod region_data;
 mod relation_data;
+mod resource_effect_data;
 mod result_handle;
 mod roster;
 mod save_asked;
@@ -163,6 +164,7 @@ pub use crate::player_state::{PlayerAudience, PlayerState};
 pub use crate::players_data::PlayersData;
 pub use crate::region_data::RegionData;
 pub use crate::relation_data::RelationData;
+pub use crate::resource_effect_data::ResourceEffectData;
 pub use crate::saves_data::{SaveBy, SavesData};
 pub use crate::team_data::TeamData;
 pub use crate::team_manifest::TeamManifest;
@@ -270,6 +272,7 @@ impl Module for Mode {
             let start = at.world().resource::<BountyBook>().start();
             start.map(BountyShare)
         });
+        d.listed::<ResourceEffectData>();
         d.api(ModeApi::register);
         d.hook::<OnMatchStart>(Status::Runs(ApiVersion::FIRST));
         d.hook::<OnInput>(Status::Runs(ApiVersion::FIRST));

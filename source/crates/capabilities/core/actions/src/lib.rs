@@ -58,6 +58,7 @@ mod effect_list_book;
 mod effect_names;
 mod error;
 mod fan;
+mod first_effect_data;
 mod holds;
 mod in_progress;
 mod kind_section;
@@ -92,6 +93,7 @@ mod targeting;
 mod targets;
 mod turret_mount;
 mod type_slots_data;
+mod unslotted_cast;
 
 pub use crate::action::{Action, Aim, Passive};
 pub use crate::action_book::{ActionBook, PackageAction};
@@ -137,16 +139,19 @@ pub use crate::cut::Cut;
 pub use crate::delivery::{Delivery, DeliveryAim, DeliveryAims};
 pub use crate::delivery_section::{DeliverySection, DeliverySections};
 pub use crate::dyn_eq::DynEq;
-pub use crate::effect_list_book::{EffectListBook, EffectSpec, ListCall};
+pub use crate::effect_list_book::{EffectListBook, ListCall};
 pub use crate::effect_names::EffectNames;
 pub use crate::error::{ActionError, ActionField, ActionProblem, SlotError, SlotKindsError};
 pub use crate::fan::Fan;
+pub use crate::first_effect_data::{FirstCaseData, FirstEffectData};
 pub use crate::in_progress::{InProgress, OrderPhase};
 pub use crate::kind_section::{KindSection, KindSections};
 pub use crate::kind_takes::{KindTakes, Takes};
 pub use crate::launch_id::LaunchId;
 pub use crate::list_hook::{ListHook, OnEnd, OnHit, OnResolve};
+pub use crate::listed_effect::applied_list::AppliedList;
 pub use crate::listed_effect::effect_data::{EffectData, LaunchLists};
+pub use crate::listed_effect::effect_spec::EffectSpec;
 pub use crate::listed_effect::error::{EffectError, EffectRule};
 pub use crate::listed_effect::listed_spec::{EffectTo, ListedAt, ListedSpec};
 pub use crate::listed_effect::{
@@ -179,6 +184,7 @@ pub use crate::targeting::Targeting;
 pub use crate::targets::{AimedTarget, Targets};
 pub use crate::turret_mount::TurretMount;
 pub use crate::type_slots_data::TypeSlotsData;
+pub use crate::unslotted_cast::UnslottedCast;
 
 /// The core's actions: every action a match loads, and the slots units hold them in.
 #[derive(Debug)]
@@ -297,6 +303,7 @@ impl Module for Actions {
         d.book::<SlotKindBook>(SlotKindBook::build);
         d.names::<SlotKind>(SlotKindBook::name_table);
         d.listed::<SpawnEffectData>();
+        d.listed::<FirstEffectData>();
         d.column::<ActionsColumn, RowReads>(ActionsColumn::fill_row);
         d.api(ActionsApi::register);
         d.book::<ById<UnitType, ActionSlots>>(ActionSlots::book);
@@ -501,8 +508,9 @@ pub mod internals {
             package: PackageIndex,
             data: &ActionData,
         ) {
-            let tables = world.resource::<MatchNames>().tables();
-            let names = EffectNames::new(tables, &data.keys.params, package);
+            let match_names = world.resource::<MatchNames>();
+            let (tables, tags) = (match_names.tables(), match_names.tags());
+            let names = EffectNames::new(tables, tags, &data.keys.params, package);
             let lists = world
                 .resource::<EffectListBook>()
                 .pushed(action, data, names);

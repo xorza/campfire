@@ -187,6 +187,6 @@ impl<'c> LoadNames<'c> {
         action: &'n ActionData,
         package: PackageIndex,
     ) -> EffectNames<'n> {
-        EffectNames::new(&self.tables, &action.keys.params, package)
+        EffectNames::new(&self.tables, self.tags, &action.keys.params, package)
     }
 }

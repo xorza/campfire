@@ -194,7 +194,7 @@ fn is_busy(game: &Match, user: StableId) -> bool {
     game.part::<ActionProgress>(user).in_progress().is_some()
 }
 
-fn failed(game: &mut Match) -> Vec<FailedCall> {
+pub(crate) fn failed(game: &mut Match) -> Vec<FailedCall> {
     game.resource_mut::<ScriptFailures>().take_calls()
 }
 
@@ -399,4 +399,5 @@ fn a_second_use_of_one_object_keeps_its_slot_and_a_use_of_another_fills_it_afres
     assert_eq!(failed(&mut game), []);
 }
 
+mod pickups;
 mod riding;

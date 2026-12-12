@@ -22,6 +22,12 @@ pub(crate) enum ProgressionEffect {
         track: TrackId,
         amount: Num,
     },
+    /// The experience for `levels` levels more, none past the last, on a track the unit has.
+    AddLevels {
+        id: StableId,
+        track: TrackId,
+        levels: u32,
+    },
     /// A perk of the mode for a player, with no point and no requirement.
     GrantPerk { player: PlayerSlot, perk: PerkId },
 }
@@ -43,13 +49,29 @@ impl ProgressionEffect {
         }
         Ok(Self::AddXp { id, track, amount })
     }
+
+    /// `levels` levels to `id` on `track`, which `ctx.add_levels` and a listed `xp` of levels
+    /// queue alike: refused when `levels` is no count from 0 within a `u32`, or when `view` holds
+    /// no unit `id` with the track.
+    pub(crate) fn add_levels(
+        view: &View,
+        id: StableId,
+        track: TrackId,
+        levels: i64,
+    ) -> Result<Self, ProgressionRefusal> {
+        let levels = u32::try_from(levels).map_err(|_| ProgressionRefusal::Levels)?;
+        if !ProgressionColumn::has(view, id, track) {
+            return Err(ProgressionRefusal::NoTrack);
+        }
+        Ok(Self::AddLevels { id, track, levels })
+    }
 }
 
 impl Effect for ProgressionEffect {
     const KIND: EffectKind = EffectKind::Change;
 
-    /// Applies the effect: experience raises its track's level, and each level reached joins the
-    /// tick's level-ups. A level reached on the `level` track gives the unit a point for each
+    /// Applies the effect: experience, or that of levels, raises its track's level, and each level
+    /// reached joins the tick's level-ups. A level reached on the `level` track gives the unit a point for each
     /// level, and raises the unit's level, which stats owns. A perk granted gives its player its
     /// modifier; one it has already changes nothing.
     fn apply(self, world: &mut World, _: &mut Frame) {
@@ -57,6 +79,10 @@ impl Effect for ProgressionEffect {
             Self::AddXp { id, track, amount } => {
                 let entity = world.entity_of(id).expect("a unit given experience exists");
                 LevelUps::grant(world, entity, id, track, amount);
+            }
+            Self::AddLevels { id, track, levels } => {
+                let entity = world.entity_of(id).expect("a unit given levels exists");
+                LevelUps::grant_levels(world, entity, id, track, levels);
             }
             Self::GrantPerk { player, perk } => {
                 let modifier = world.resource::<PerkBook>().modifier(perk);

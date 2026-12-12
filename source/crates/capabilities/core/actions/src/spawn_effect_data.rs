@@ -16,7 +16,7 @@ use crate::actions_effect::ActionsEffect;
 use crate::amount::Amount;
 use crate::listed_effect::EffectResolveCx;
 use crate::listed_effect::EffectRuleCx;
-use crate::listed_effect::effect_data::LaunchLists;
+use crate::listed_effect::effect_data::EffectData;
 use crate::listed_effect::error::{EffectError, EffectRule};
 use crate::listed_effect::listed_spec::EffectTo;
 use crate::listed_effect::listed_spec::{ListedAt, ListedSpec};
@@ -102,12 +102,16 @@ impl ListedEffect for SpawnEffectData {
             .collect()
     }
 
+    fn counts(&self) -> Vec<&Number> {
+        Vec::new()
+    }
+
     fn modifier(&self) -> Option<&DeclaredName> {
         None
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        None
+    fn held(&self) -> Vec<&EffectData> {
+        Vec::new()
     }
 
     fn takes_point(&self) -> bool {

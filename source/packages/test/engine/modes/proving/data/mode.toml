@@ -123,6 +123,17 @@ targeting = "none"
 when = "all:structure"
 on_resolve = [{ spawn = { unit_type = "coin", team = "camps", duration_ms = 2000, duration_ms_max = 3000 }, to = "source" }]
 
+# A unit that takes a coin: a hero gains a level, and one more by the script; any other unit, half
+# the time, 10 to 20 gold for its player.
+[actions.take_coin]
+kind = "pickup"
+script = "scripts/take_coin.rhai"
+targeting = "all:coin"
+on_resolve = [{ first = [
+    { when = "all:avatar", then = [{ xp = { track = "level", levels = 1 }, to = "source" }] },
+    { chance = "0.5", then = [{ resource = { name = "gold", amount = 10, amount_max = 20 }, to = "source" }] },
+], to = "source" }]
+
 # A barracks trains a guard for 100 gold in 1.5 s.
 [actions.train_guard]
 name = "action-train-guard"

@@ -171,10 +171,10 @@ impl ActionData {
         Ok(())
     }
 
-    /// Whether `duration`, a duration of one of its effects, is whole milliseconds within a
-    /// `u32` at every rank, and reads no scaling param, whose value only a call knows.
-    pub(crate) fn whole_ms(&self, duration: &Number) -> bool {
-        let values = match duration {
+    /// Whether `number`, a duration or a count of one of its effects, is whole within a `u32` at
+    /// every rank, and reads no scaling param, whose value only a call knows.
+    pub(crate) fn is_whole(&self, number: &Number) -> bool {
+        let values = match number {
             Number::Value(value) => slice::from_ref(value),
             Number::Param(reference) => match self.keys.params.get(&reference.param) {
                 Some(Param::Ranked(ranked)) => ranked.values(),
@@ -182,7 +182,8 @@ impl ActionData {
                 None => &[],
             },
         };
-        let whole = |value: &Scalar| matches!(value, Scalar::Int(ms) if u32::try_from(*ms).is_ok());
+        let whole =
+            |value: &Scalar| matches!(value, Scalar::Int(int) if u32::try_from(*int).is_ok());
         values.iter().all(whole)
     }
 
@@ -499,9 +500,7 @@ impl ActionData {
             .chain(&self.on_end)
             .collect();
         while let Some(effect) = open.pop() {
-            if let Some(lists) = effect.does.lists() {
-                open.extend(lists.on_hit.iter().chain(&lists.on_end));
-            }
+            open.extend(effect.does.held());
             found.push(effect);
         }
         found.into_iter()

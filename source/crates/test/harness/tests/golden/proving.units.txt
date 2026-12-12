@@ -17,22 +17,23 @@ slot 1: 100
 tick 300
 #0 tower team 0 at -9, 0, -3 pool0=1200
 #1 tower team 1 at 9, 0, 3 pool0=1200
-#3 hero-lancer team 0 slot 0 at -2.8787703, 0, 1.2648001 pool0=175.99999666 pool1=70
+#3 hero-lancer team 0 slot 0 at -3.240146, 0, 1.3062354 pool0=175.99999666 pool1=70
 #4 barracks team 0 slot 0 at -15, 0, -7 pool0=800
 #5 barracks team 0 slot 0 at -12, 0, -7 pool0=800
-#6 hero-sage team 1 slot 1 at 4, 0, 4 pool0=650 pool1=200
+#6 hero-sage team 1 slot 1 at 4, 0, 4 pool0=780 pool1=200
 #7 barracks team 1 slot 1 at 14, 0, 7 pool0=800
-#9 creep team 0 at -2.97788304, 0, 0.36857766 pool0=200
-#11 creep team 1 at -2.1277032, 0, 2.75 pool0=180
+#9 creep team 0 at -2.63554376, 0, 0.47205377 pool0=200
+#10 creep team 1 at -2.01049006, 0, 1.9270313 pool0=0 dead
+#11 creep team 1 at -2.1277032, 0, 2.75 pool0=200
 #12 guard team 0 slot 0 at -15.65, 0, -8.25 pool0=300
 #13 guard team 1 slot 1 at 13.75, 0, 5.75 pool0=300
 #26 guard team 0 slot 0 at -14.85, 0, -8.25 pool0=300
-#28 creep team 0 at -1.9622889, 0, 1.03308505 pool0=200
-#29 creep team 0 at -3.26415896, 0, 2.2349748 pool0=200
-#30 creep team 1 at 0.9393814, 0, -0.577973 pool0=200
-#31 creep team 1 at 0.8357985, 0, -1.27026683 pool0=200
-#45 coin team 2 at 1, 0, -2
-#46 ward team 0 slot 0 at 12, 0, 9
-slot 0: 225
+#28 creep team 0 at -1.9861559, 0, 0.73338795 pool0=200
+#29 creep team 0 at -3.57721394, 0, 2.3666917 pool0=200
+#30 creep team 1 at 0.8850067, 0, -0.7109216 pool0=200
+#31 creep team 1 at 0.76815164, 0, -1.4010991 pool0=200
+#46 coin team 2 at 1, 0, -2
+#47 ward team 0 slot 0 at 12, 0, 9
+slot 0: 200
 slot 1: 300
 

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use campfire_actions::{
-    Amount, EffectError, EffectResolveCx, EffectRuleCx, LaunchLists, ListedAt, ListedEffect,
+    Amount, EffectData, EffectError, EffectResolveCx, EffectRuleCx, ListedAt, ListedEffect,
     ListedEffects, ListedSpec,
 };
 use campfire_common::DeclaredName;
@@ -13,23 +13,73 @@ use campfire_script::{
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
 use campfire_values::{Number, TrackId};
-use serde::Deserialize;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer};
 
 use crate::progression_effect::ProgressionEffect;
 
-/// `xp = { track, amount }`: experience on a track the unit has.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// `xp = { track, amount }`: experience on a track the unit has; or `xp = { track, levels }`,
+/// the experience its type needs for that many levels more on the track, none past its last
+/// (crates.md, A level is an effect).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XpEffectData {
     pub track: DeclaredName,
-    pub amount: Number,
+    pub gives: XpGives,
+}
+
+/// What an `xp` gives: an amount of experience, or levels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum XpGives {
+    Amount(Number),
+    Levels(Number),
 }
 
 /// A listed experience, its track resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct XpEffectSpec {
     track: TrackId,
-    amount: Amount,
+    gives: XpGivesSpec,
+}
+
+/// What a listed experience gives, its params resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum XpGivesSpec {
+    Amount(Amount),
+    Levels(Amount),
+}
+
+/// Data is untrusted, so an `xp` of both an `amount` and `levels`, or of neither, fails to read.
+impl<'de> Deserialize<'de> for XpEffectData {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            track: DeclaredName,
+            amount: Option<Number>,
+            levels: Option<Number>,
+        }
+        let fields = Fields::deserialize(deserializer)?;
+        let gives = match (fields.amount, fields.levels) {
+            (Some(amount), None) => XpGives::Amount(amount),
+            (None, Some(levels)) => XpGives::Levels(levels),
+            _ => {
+                let problem = "an `xp` gives an `amount` or `levels`, one";
+                return Err(D::Error::custom(problem));
+            }
+        };
+        Ok(Self {
+            track: fields.track,
+            gives,
+        })
+    }
+}
+
+impl XpGives {
+    const fn number(&self) -> &Number {
+        match self {
+            Self::Amount(number) | Self::Levels(number) => number,
+        }
+    }
 }
 
 impl Listed for XpEffectData {
@@ -56,6 +106,18 @@ impl Listed for XpEffectData {
                 ctx.queue(effect.map_err(CapabilityRefusal::fail)?)
             },
         );
+        let add_levels = MemberDecl::call(
+            "add_levels",
+            &[&["unit", "track", "levels"]],
+            "gives `unit` the experience its type needs for `levels` levels more on `track`, one of its unit type's, none past the track's last",
+        );
+        api.call(
+            add_levels,
+            |ctx: &mut Ctx, unit: Unit, track: TrackId, levels: i64| {
+                let effect = ProgressionEffect::add_levels(ctx.view(), unit.id, track, levels);
+                ctx.queue(effect.map_err(CapabilityRefusal::fail)?)
+            },
+        );
     }
 }
 
@@ -65,19 +127,26 @@ impl ListedEffect for XpEffectData {
     }
 
     fn numbers(&self) -> Vec<&Number> {
-        vec![&self.amount]
+        vec![self.gives.number()]
     }
 
     fn durations(&self) -> Vec<&Number> {
         Vec::new()
     }
 
+    fn counts(&self) -> Vec<&Number> {
+        match &self.gives {
+            XpGives::Amount(_) => Vec::new(),
+            XpGives::Levels(levels) => vec![levels],
+        }
+    }
+
     fn modifier(&self) -> Option<&DeclaredName> {
         None
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        None
+    fn held(&self) -> Vec<&EffectData> {
+        Vec::new()
     }
 
     fn takes_point(&self) -> bool {
@@ -89,19 +158,32 @@ impl ListedEffect for XpEffectData {
     }
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+        let gives = match &self.gives {
+            XpGives::Amount(amount) => XpGivesSpec::Amount(cx.amount(amount)?),
+            XpGives::Levels(levels) => XpGivesSpec::Levels(cx.amount(levels)?),
+        };
         Ok(Arc::new(XpEffectSpec {
             track: cx.names().named::<TrackId>(self.track.as_str())?,
-            amount: cx.amount(&self.amount)?,
+            gives,
         }))
     }
 }
 
 impl ListedSpec for XpEffectSpec {
     /// A unit `view` does not hold, or that does not have the track, fails the call, as
-    /// `ctx.add_xp` does.
+    /// `ctx.add_xp` and `ctx.add_levels` do.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let amount = self.amount.number(frame);
-        let effect = ProgressionEffect::add_xp(view, at.unit(frame), self.track, amount);
+        let id = at.unit(frame);
+        let effect = match self.gives {
+            XpGivesSpec::Amount(amount) => {
+                ProgressionEffect::add_xp(view, id, self.track, amount.number(frame))
+            }
+            XpGivesSpec::Levels(levels) => {
+                let levels = levels.number(frame).to_int();
+                let levels = levels.expect("the load holds a count whole");
+                ProgressionEffect::add_levels(view, id, self.track, levels)
+            }
+        };
         frame.queue(effect.map_err(|refusal| CallError::Api(refusal.refused()))?);
         Ok(())
     }

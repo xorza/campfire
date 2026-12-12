@@ -71,7 +71,7 @@ pub use crate::tracks::track_data::{Thresholds, TrackData, TrackHolder, TrackThr
 pub use crate::tracks::track_set::TrackSet;
 pub use crate::tracks::type_tracks::TypeTracks;
 pub use crate::tracks::type_tracks_data::{StartData, TypeTrackData, TypeTracksData};
-pub use crate::xp_effect_data::XpEffectData;
+pub use crate::xp_effect_data::{XpEffectData, XpGives};
 
 /// The `progression` capability: experience on tracks, the levels it reaches, the ranks units
 /// learn for the points their levels give, and the perks players learn for theirs.

@@ -16,11 +16,12 @@ use crate::launch_id::LaunchId;
 use crate::list_hook::ListHook;
 use crate::listed_effect::EffectResolveCx;
 use crate::listed_effect::ListedEffect;
+use crate::listed_effect::applied_list::AppliedList;
 use crate::listed_effect::effect_data::EffectData;
 use crate::listed_effect::effect_data::LaunchLists;
+use crate::listed_effect::effect_spec::EffectSpec;
 use crate::listed_effect::error::{EffectError, EffectRule};
 use crate::listed_effect::listed_spec::EffectTo;
-use crate::listed_effect::listed_spec::{ListedAt, ListedSpec};
 use crate::lists_of::ListsOf;
 
 /// The effect lists of each action, their names resolved as the action loaded: one buffer, by
@@ -45,13 +46,6 @@ pub(crate) struct EffectListBuilder {
     effects: Vec<EffectSpec>,
     runs: Vec<[Range<u32>; 3]>,
     launches: Vec<[Range<u32>; 2]>,
-}
-
-/// An effect of a list: what it does, its module's own, and to whom.
-#[derive(Debug, Clone)]
-pub struct EffectSpec {
-    pub(crate) does: Arc<dyn ListedSpec>,
-    pub(crate) to: EffectTo,
 }
 
 /// The list a call runs: the list of `of` that runs before its `hook`, and what it reached.
@@ -127,8 +121,22 @@ impl EffectListBuilder {
         list: &[EffectData],
         names: EffectNames<'_>,
     ) -> Result<Range<u32>, EffectError> {
-        let resolved: Vec<EffectSpec> = list
-            .iter()
+        let resolved = self.resolve(data, hook, list, names)?;
+        let start = position(self.effects.len());
+        self.effects.extend(resolved);
+        Ok(start..position(self.effects.len()))
+    }
+
+    /// `list`, the action `data`'s list `hook` or one an effect of it holds, each effect's numbers
+    /// checked and its names resolved by `names`, as the lists it holds join the book.
+    fn resolve(
+        &mut self,
+        data: &ActionData,
+        hook: ListHook,
+        list: &[EffectData],
+        names: EffectNames<'_>,
+    ) -> Result<Vec<EffectSpec>, EffectError> {
+        list.iter()
             .map(|effect| {
                 Self::holds(data, hook, &*effect.does)?;
                 let mut cx = ListResolve {
@@ -142,14 +150,12 @@ impl EffectListBuilder {
                     to: effect.to,
                 })
             })
-            .collect::<Result<_, EffectError>>()?;
-        let start = position(self.effects.len());
-        self.effects.extend(resolved);
-        Ok(start..position(self.effects.len()))
+            .collect()
     }
 
     /// Whether the numbers of `does`, an effect of the action `data`'s list `hook`, hold their
-    /// rules: its durations whole milliseconds, then each number a sim number at least 0.
+    /// rules: its durations whole milliseconds, its counts whole, then each number a sim number at
+    /// least 0.
     fn holds(
         data: &ActionData,
         hook: ListHook,
@@ -159,9 +165,12 @@ impl EffectListBuilder {
         if does
             .durations()
             .into_iter()
-            .any(|duration| !data.whole_ms(duration))
+            .any(|duration| !data.is_whole(duration))
         {
             return Err(broken(EffectRule::Duration));
+        }
+        if does.counts().into_iter().any(|count| !data.is_whole(count)) {
+            return Err(broken(EffectRule::Count));
         }
         for number in does.numbers() {
             data.number_rule(number).map_err(broken)?;
@@ -202,15 +211,12 @@ impl EffectListBook {
     pub fn queue(world: &World, call: ListCall, ctx: &Ctx) -> Result<(), CallError> {
         let ListCall { of, reached } = call;
         let mut held = ctx.frame();
-        let (frame, view) = (&mut *held, ctx.view());
-        for listed in world.resource::<Self>().of(of) {
-            let at = ListedAt {
-                to: listed.to,
-                reached,
-            };
-            listed.does.queue(at, frame, view)?;
-        }
-        Ok(())
+        EffectSpec::queue_all(
+            world.resource::<Self>().of(of),
+            reached,
+            &mut held,
+            ctx.view(),
+        )
     }
 }
 
@@ -235,6 +241,13 @@ impl EffectResolveCx for ListResolve<'_> {
 
     fn launch(&mut self, lists: &LaunchLists) -> Result<LaunchId, EffectError> {
         self.book.launch(self.data, lists, self.names)
+    }
+
+    fn applied(&mut self, effects: &[EffectData]) -> Result<AppliedList, EffectError> {
+        let list = self
+            .book
+            .resolve(self.data, self.hook, effects, self.names)?;
+        Ok(AppliedList(list.into()))
     }
 }
 

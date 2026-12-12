@@ -1,12 +1,10 @@
 use bevy_ecs::system::Local;
 use bevy_ecs::world::World;
-use campfire_actions::{
-    ActionBook, ActionTarget, Aim, EffectListBook, ListCall, ListHook, ListsOf, OnResolve,
-};
+use campfire_actions::{ActionBook, ActionTarget, Aim, UnslottedCast};
 use campfire_common::{DeclaredName, Tick};
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
 use campfire_names::UnknownName;
-use campfire_script::{ActionCast, CallStart, Ctx, ScriptBatch, ScriptsWorld};
+use campfire_script::{ActionCast, Ctx, ScriptBatch, ScriptsWorld};
 use campfire_sim::{EntityIndex, SimTick, StableId};
 use campfire_units::{Deaths, Fallen};
 use campfire_values::{ActionId, Allegiance, Named, Rank, UnitType};
@@ -128,39 +126,14 @@ impl DeathActions {
                     unreachable!("the load lets a death action aim at a unit or at nothing")
                 }
             };
-            let package = data.package;
-            let script = data.hook(ListHook::OnResolve.hook());
             let cast = ActionCast {
                 action,
                 rank: Rank::FIRST,
                 caster: fallen.id,
                 allegiance,
-                package,
+                package: data.package,
             };
-            let start = CallStart::cast(cast, now);
-            batch.answer(
-                start,
-                ListHook::OnResolve.hook(),
-                Some(fallen.id),
-                |batch| {
-                    let call = ListCall {
-                        of: ListsOf::Action(action, ListHook::OnResolve),
-                        reached,
-                    };
-                    EffectListBook::queue(batch.world(), call, ctx)?;
-                    let Some(script) = script else {
-                        return Ok(());
-                    };
-                    let view = ctx.view();
-                    let caster = view
-                        .unit(fallen.id)
-                        .expect("the view holds a unit that died");
-                    let target = view.unit_value(reached.unit());
-                    batch
-                        .call::<OnResolve>(script, (ctx.clone(), caster, target))
-                        .map(drop)
-                },
-            );
+            UnslottedCast { cast, reached, now }.run(batch, ctx);
         }
     }
 }

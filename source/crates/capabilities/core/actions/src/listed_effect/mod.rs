@@ -14,11 +14,14 @@ use crate::dyn_eq::DynEq;
 use crate::effect_names::EffectNames;
 use crate::launch_id::LaunchId;
 use crate::list_hook::ListHook;
-use crate::listed_effect::effect_data::LaunchLists;
+use crate::listed_effect::applied_list::AppliedList;
+use crate::listed_effect::effect_data::{EffectData, LaunchLists};
 use crate::listed_effect::error::{EffectError, EffectRule};
 use crate::listed_effect::listed_spec::ListedSpec;
 
+pub(crate) mod applied_list;
 pub(crate) mod effect_data;
+pub(crate) mod effect_spec;
 pub(crate) mod error;
 pub(crate) mod listed_spec;
 
@@ -26,7 +29,8 @@ pub(crate) mod listed_spec;
 /// key: what the core reads of it to check its action, and its resolve. No type of the core lists
 /// the effects (04-capabilities/actions.md, Each capability registers its effects).
 pub trait ListedEffect: DynEq + Any + Debug + Send + Sync {
-    /// The capability the mode declares for the effect to run; none for an effect of the core.
+    /// The capability the mode declares for the effect to run; none for an effect of a module
+    /// every match runs, the core's or the mode's.
     fn needs(&self) -> Option<Capability>;
 
     /// The numbers it gives, for the checks of its action's params.
@@ -35,11 +39,15 @@ pub trait ListedEffect: DynEq + Any + Debug + Send + Sync {
     /// Its numbers that count milliseconds, which the load holds whole.
     fn durations(&self) -> Vec<&Number>;
 
+    /// Its numbers that count whole things, as a resource's amount, which the load holds whole.
+    fn counts(&self) -> Vec<&Number>;
+
     /// The modifier of its package it applies, if it applies one.
     fn modifier(&self) -> Option<&DeclaredName>;
 
-    /// The lists it holds, as a launch holds its own.
-    fn lists(&self) -> Option<&LaunchLists>;
+    /// The effects of the lists it holds, which its launch runs or it queues as it applies, for
+    /// the checks of its action's numbers and modifiers.
+    fn held(&self) -> Vec<&EffectData>;
 
     /// Whether it applies at the point its list reached, in a list that reaches no unit.
     fn takes_point(&self) -> bool;
@@ -94,6 +102,10 @@ pub trait EffectRuleCx {
     /// The rules of `lists`, which the effect holds: its `on_hit` reaches a unit, and its
     /// `on_end` does not.
     fn lists(&self, lists: &LaunchLists) -> Result<(), BookError>;
+
+    /// The rules of `effects`, a list the effect holds and queues as it applies, which reaches
+    /// what the effect's own list reaches.
+    fn applied(&self, effects: &[EffectData]) -> Result<(), BookError>;
 }
 
 /// The place of an action whose effect breaks a rule: its package and its entry.
@@ -124,6 +136,10 @@ pub trait EffectResolveCx {
 
     /// The launch of `lists`, which join the book, each resolved as its action's lists are.
     fn launch(&mut self, lists: &LaunchLists) -> Result<LaunchId, EffectError>;
+
+    /// `effects`, a list the effect holds and queues as it applies, resolved as the effect's own
+    /// list is.
+    fn applied(&mut self, effects: &[EffectData]) -> Result<AppliedList, EffectError>;
 }
 
 impl dyn EffectResolveCx + '_ {

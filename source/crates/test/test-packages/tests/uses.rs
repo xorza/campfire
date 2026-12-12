@@ -4,7 +4,7 @@ use campfire_actions::{
     ActionBook, ActionProblem, EffectListBook, ListHook, ListsOf, PipelineField, SlotError,
     SlotKind,
 };
-use campfire_interaction::{EnterError, UseError};
+use campfire_interaction::{EnterError, PickupError, UseError};
 use campfire_items::ItemsDataError;
 use campfire_names::Filter;
 use campfire_package::{LoadError, LoadProblem, ModePackages, Place};
@@ -15,6 +15,7 @@ use campfire_values::{ActionId, Named, PackageIndex};
 
 use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
+use crate::mode_package::read_fails;
 use crate::module_rules::{entry, rule_at};
 use crate::{fountain, moba, name};
 
@@ -304,6 +305,110 @@ fn every_flaw_of_the_uses_fails_the_load_with_its_own_problem() {
     with(&uses, &[]).unwrap();
     with(&uses, &[(HUSK, Edit::Set("inventory.slots", "250"))]).unwrap();
     fails_each(&FLAWS, |edits| with(&uses, edits));
+}
+
+/// The 3v3's uses, a grab of the mode, a pickup's action, and the fountain a pickup of 1 m that
+/// a grab takes.
+const PICKUPS: [(&str, Edit<'static>); 2] = [
+    (
+        MODE_DATA,
+        Edit::Set("actions.grab", r#"{ kind = "pickup", targeting = "all" }"#),
+    ),
+    (
+        UNITS,
+        Edit::Set(
+            "units.fountain.pickup",
+            r#"{ action = "grab", radius = "1.0" }"#,
+        ),
+    ),
+];
+
+const PICKUP_FLAWS: [Flaw; 7] = [
+    // A pickup names an action of its package of the `pickup` kind, which runs from no slot at
+    // once, so it takes no range, and aims at a unit (crates.md, The taker acts).
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set("units.fountain.pickup.action", r#""harden""#),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            rule_at(
+                problem,
+                &fountain(),
+                &PickupError::NotPickup(name("harden")),
+            )
+        },
+    },
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set("units.fountain.pickup.action", r#""snatch""#),
+        also: &[],
+        package: MODE,
+        refused: |problem| matches!(problem, LoadProblem::Unknown { at, of: ActionId::NAMES, name } if *at == fountain() && name == "snatch"),
+    },
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Set("actions.grab.range", r#""2.0""#),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            let field = ActionProblem::KindField(PipelineField::Range);
+            rule_at(problem, &entry("actions", "grab"), &field)
+        },
+    },
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Set("actions.grab.targeting", r#""none""#),
+        also: &[],
+        package: MODE,
+        refused: |problem| rule_at(problem, &entry("actions", "grab"), &PickupError::Aims),
+    },
+    // Only a pickup section names a pickup's action: no unit type's slots and no loadout entry.
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set("units.wolf.slots.weapon", r#"["wolf_attack", "grab"]"#),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            rule_at(
+                problem,
+                &Place::UnitType(name("wolf")),
+                &PickupError::Named(name("grab")),
+            )
+        },
+    },
+    Flaw {
+        file: SPELLS,
+        edit: Edit::Set(
+            "actions.snatch",
+            r#"{ name = "action-blink", kind = "pickup", targeting = "all" }"#,
+        ),
+        also: &[],
+        package: "player-spells",
+        refused: |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "snatch"),
+                &PickupError::Named(name("snatch")),
+            )
+        },
+    },
+    // A pickup's radius is a distance, not negative.
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set("units.fountain.pickup.radius", r#""-1.0""#),
+        also: &[],
+        package: MODE,
+        refused: |problem| read_fails(problem, "data/units.toml", "a distance is a number from 0"),
+    },
+];
+
+#[test]
+fn every_flaw_of_the_pickups_fails_the_load_with_its_own_problem() {
+    let mut pickups = uses_tree();
+    pickups.edit_all(PICKUPS.iter().copied());
+    with(&pickups, &[]).unwrap();
+    fails_each(&PICKUP_FLAWS, |edits| with(&pickups, edits));
 }
 
 /// The 3v3's uses, a boarding of the mode, an entry of 1 m, the fountain a container of 2 that

@@ -43,3 +43,19 @@ pub enum EnterError {
     #[error("it rides, and has no use slot to enter by")]
     RidesWithoutUses,
 }
+
+/// Why a pickup, a `pickup` section or the data that names a pickup's action breaks a rule of
+/// interaction. Packages are untrusted, so each is an expected failure.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum PickupError {
+    /// A pickup's action that aims at something but a unit its filter selects.
+    #[error("a pickup's action aims at a unit its filter selects")]
+    Aims,
+    /// A `pickup` section names an action of another kind.
+    #[error("its pickup names action {0}, which is not of the `pickup` kind")]
+    NotPickup(DeclaredName),
+    /// Data other than a `pickup` section names a pickup's action: a unit type's slots or a
+    /// loadout.
+    #[error("names action {0}, a pickup's, which only a `pickup` section names")]
+    Named(DeclaredName),
+}

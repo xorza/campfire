@@ -7,6 +7,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | Name | Form | Roles | Capability | Status | What it is |
 | --- | --- | --- | --- | --- | --- |
 | `add_charge` | `(unit: Unit, action: text)`, `action` an action | every role of the sim | abilities | since 1.0 | gives `unit`'s ability `action`, of the script's package, a charge, up to its most |
+| `add_levels` | `(unit: Unit, track: text, levels: int)`, `track` a track | every role of the sim | progression | since 1.0 | gives `unit` the experience its type needs for `levels` levels more on `track`, one of its unit type's, none past the track's last |
 | `add_modifier` | `(unit: Unit, id: text)` or `(unit: Unit, id: text, duration_ms: ms)`, `id` a modifier | every role of the sim | stats | since 1.0 | applies the modifier `id` of the script's package to `unit` from the acting unit, with the call's action at its rank, which gives each param the modifier reads and does not declare, and returns its handle |
 | `add_player_modifier` | `(player: Player, id: text)`, `id` a modifier | every role of the sim | stats | since 1.0 | gives `player` the modifier `id` of the script's package, which every living unit it owns that the modifier's `affects` selects holds from no source and with no action, so the modifier declares each param it reads |
 | `add_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | every role of the sim | core | since 1.0 | adds `amount`, at least 0, of the player resource `name`, one the mode declares, to `player` |
@@ -335,6 +336,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `uses` | interaction | since 1.0 |
 | `enter` | interaction | since 1.0 |
 | `rides` | interaction | since 1.0 |
+| `pickup` | interaction | since 1.0 |
 | `orders` | orders | since 1.0 |
 | `acquire` | orders | since 1.0 |
 | `retaliate` | orders | since 1.0 |
@@ -404,6 +406,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `spawn` | core | since 1.0 |
+| `first` | core | since 1.0 |
 | `to` | core | since 1.0 |
 | `loot` | core | planned |
 | `noise` | core | planned |
@@ -415,6 +418,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `heal` | combat | since 1.0 |
 | `move` | navigation | since 1.0 |
 | `land` | areas | since 1.0 |
+| `resource` | core | since 1.0 |
 
 ### An action, `[actions.<id>]`
 
@@ -536,6 +540,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `gather` | production | since 1.0 |
 | `use` | interaction | since 1.0 |
 | `enter` | interaction | since 1.0 |
+| `pickup` | interaction | since 1.0 |
 
 ### The mode's `[combat]`
 

@@ -405,16 +405,6 @@ impl ModeApi {
         )
         .call(
             MemberDecl::call(
-                "add_resource",
-                &[&["player", "name", "amount"]],
-                "adds `amount`, at least 0, of the player resource `name`, one the mode declares, to `player`",
-            ),
-            |ctx: &mut Ctx, player: PlayerSlot, resource: ResourceId, amount: i64| {
-                Self::add_resource(ctx, player, resource, amount)
-            },
-        )
-        .call(
-            MemberDecl::call(
                 "take_resource",
                 &[&["player", "name", "amount"]],
                 "takes `amount`, at least 0, of the player resource `name` from `player`, which must hold it",
@@ -963,23 +953,6 @@ impl ModeApi {
         );
     }
 
-    /// Adds `amount` of `resource` to player `player_slot`'s; a negative amount, or a sum past an
-    /// integer, fails the call.
-    fn add_resource(
-        ctx: &Ctx,
-        player_slot: PlayerSlot,
-        resource: ResourceId,
-        amount: i64,
-    ) -> Checked<()> {
-        if amount < 0 {
-            return Err(ModeRefusal::NegativeAmount.fail().into());
-        }
-        let mut frame = ctx.write()?;
-        Self::resources_mut(&mut frame, player_slot)
-            .add(resource, amount)
-            .ok_or_else(|| ModeRefusal::ResourceOverflow.fail().into())
-    }
-
     /// Takes `amount` of `resource` from player `player_slot`'s; a negative amount, or more than
     /// the player holds, fails the call.
     fn take_resource(
@@ -1003,7 +976,10 @@ impl ModeApi {
     }
 
     /// Player `player_slot`'s resources, for the call to change.
-    fn resources_mut(frame: &mut Frame, player_slot: PlayerSlot) -> &mut PlayerResources {
+    pub(crate) fn resources_mut(
+        frame: &mut Frame,
+        player_slot: PlayerSlot,
+    ) -> &mut PlayerResources {
         frame
             .extension_mut::<PlayersCall>()
             .expect("every call holds the players'")

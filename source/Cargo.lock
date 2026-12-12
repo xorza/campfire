@@ -2572,6 +2572,7 @@ dependencies = [
  "campfire-actions",
  "campfire-common",
  "campfire-declarations",
+ "campfire-geometry",
  "campfire-interaction",
  "campfire-math",
  "campfire-names",

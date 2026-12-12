@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use campfire_actions::{
-    EffectError, EffectResolveCx, EffectRuleCx, LaunchId, LaunchLists, ListedAt, ListedEffect,
-    ListedEffects, ListedSpec,
+    EffectData, EffectError, EffectResolveCx, EffectRuleCx, LaunchId, LaunchLists, ListedAt,
+    ListedEffect, ListedEffects, ListedSpec,
 };
 use campfire_codec::{TomlError, TomlTable, TomlValue};
 use campfire_common::DeclaredName;
@@ -83,12 +83,16 @@ impl ListedEffect for LandEffectData {
         Vec::new()
     }
 
+    fn counts(&self) -> Vec<&Number> {
+        Vec::new()
+    }
+
     fn modifier(&self) -> Option<&DeclaredName> {
         None
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        Some(&self.lists)
+    fn held(&self) -> Vec<&EffectData> {
+        self.lists.effects().collect()
     }
 
     fn takes_point(&self) -> bool {

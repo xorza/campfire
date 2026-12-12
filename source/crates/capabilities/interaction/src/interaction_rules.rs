@@ -8,7 +8,8 @@ use campfire_values::{PackageIndex, TypeScope};
 
 use crate::Interaction;
 use crate::enter_data::{EnterData, FireData};
-use crate::error::{EnterError, UseError};
+use crate::error::{EnterError, PickupError, UseError};
+use crate::pickup_data::PickupData;
 use crate::rides_data::RidesData;
 use crate::use_data::UseData;
 use crate::uses_data::UsesData;
@@ -108,6 +109,54 @@ impl Interaction {
                     (_, true, true) => BookError::rule(package, at, EnterError::Named(id.clone())),
                 };
                 return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    /// The rule of the pickups: each `pickup` section names an action of its package of the
+    /// `pickup` kind; no unit type's slots and no loadout name one, as it runs only as its taker
+    /// touches its pickup; and each aims at a unit its filter selects, its pickup. A name the
+    /// package does not have is the books' problem (crates.md, The taker acts).
+    pub(crate) fn pickups_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
+        let kind = |package, id| {
+            let actions = cx.package(package).content.get::<ActionsData>();
+            let action = actions.and_then(|actions| actions.0.get(id));
+            action.map(ActionData::kind)
+        };
+        for unit in cx.types() {
+            let at = || BookPlace::UnitType(unit.place());
+            if let Some(pickup) = unit.data.section::<PickupData>() {
+                let kind = kind(unit.package, &pickup.action);
+                if kind.is_some_and(|kind| kind != ActionKind::Pickup) {
+                    let problem = PickupError::NotPickup(pickup.action.clone());
+                    return Err(BookError::rule(unit.package, at(), problem));
+                }
+            }
+            let slots = unit.data.section::<TypeSlotsData>().into_iter();
+            for id in slots.flat_map(|slots| slots.0.values()).flatten() {
+                if kind(unit.package, id) == Some(ActionKind::Pickup) {
+                    let problem = PickupError::Named(id.clone());
+                    return Err(BookError::rule(unit.package, at(), problem));
+                }
+            }
+        }
+        for (package, source) in cx.packages() {
+            let actions = source.content.get::<ActionsData>().into_iter();
+            let pickups = actions
+                .flat_map(|actions| &actions.0)
+                .filter(|(_, action)| action.kind() == ActionKind::Pickup);
+            for (id, action) in pickups {
+                let at = BookPlace::Entry {
+                    table: ActionsData::KEY,
+                    name: id.clone(),
+                };
+                if matches!(source.kind, SourceKind::Loadout) {
+                    return Err(BookError::rule(package, at, PickupError::Named(id.clone())));
+                }
+                if !matches!(action.keys.targeting, Targeting::Unit(_)) {
+                    return Err(BookError::rule(package, at, PickupError::Aims));
+                }
             }
         }
         Ok(())

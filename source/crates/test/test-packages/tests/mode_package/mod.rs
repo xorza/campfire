@@ -138,7 +138,7 @@ fn manifest_fails(problem: &LoadProblem, message: &str) -> bool {
 
 /// Whether `problem` is the file at `file` failing to read with a message that starts with
 /// `message`.
-fn read_fails(problem: &LoadProblem, file: &str, message: &str) -> bool {
+pub(crate) fn read_fails(problem: &LoadProblem, file: &str, message: &str) -> bool {
     matches!(problem, LoadProblem::Content(ContentError::Data { path, error })
         if path.to_string() == file && error.message().starts_with(message))
 }

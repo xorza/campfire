@@ -723,6 +723,122 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         MODE,
         |problem| matches!(problem, LoadProblem::Unknown { of: Team::NAMES, name, .. } if name == "greens"),
     ),
+    // A resource's amounts and the levels an `xp` gives are whole counts, from 0, of an int
+    // param or none, and the lists of a `first`'s cases keep each rule their effects hold; an
+    // `xp` gives an amount or levels, one, and a case of a `first` has its `then`
+    // (crates.md, A resource is an effect; crates.md, A level is an effect;
+    // crates.md, The first case that holds).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ resource = { name = "gold", amount = "1.5" } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::Count,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ resource = { name = "gold", amount = 10, amount_max = -1 } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::Count,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ xp = { track = "level", levels = "0.5" } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::Count,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ first = [{ chance = "0.5", then = [{ resource = { name = "gold", amount = -1 } }] }] }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::Count,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ xp = { track = "level", amount = 10, levels = 1 } }]"#,
+        ),
+        MODE,
+        |problem| {
+            read_fails(
+                problem,
+                "data/mode.toml",
+                "an `xp` gives an `amount` or `levels`",
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ xp = { track = "level" } }]"#,
+        ),
+        MODE,
+        |problem| {
+            read_fails(
+                problem,
+                "data/mode.toml",
+                "an `xp` gives an `amount` or `levels`",
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ first = [{ chance = "0.5" }] }]"#,
+        ),
+        MODE,
+        |problem| read_fails(problem, "data/mode.toml", "missing field `then`"),
+    ),
     // A move is a dash's `to` and `speed`, or a knock back's `from`, `distance` and whole `ms`;
     // its other unit, as its own, is one its list reaches.
     Flaw::of(

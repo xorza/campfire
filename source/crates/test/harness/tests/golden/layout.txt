@@ -1,4 +1,4 @@
-data_version 121
+data_version 122
 actions.player_cooldowns e392c93f37f118db
 actions.progress ca5ef9e50c8a5ccd
 actions.slot_times 64ae3f2de79539cf
@@ -22,6 +22,7 @@ combat.turret_aim fa45bc37a1eb10aa
 combat.unanswered_deaths 3c226b7314e31a07
 deliveries.dash_delivering 776ca8dc66220523
 interaction.boarding f67a6a926dd45792
+interaction.pickup 38f27f78ec03c9db
 interaction.riders e8944d3263d35340
 interaction.riding 6ff2625efa5dd9ea
 items.inventory 8652b58008c7aed2

@@ -18,6 +18,7 @@ use crate::player_experience::PlayerExperience;
 use crate::player_points::PlayerPoints;
 use crate::points::Points;
 use crate::tracks::track_book::TrackBook;
+use crate::tracks::track_data::TrackThresholds;
 use crate::tracks::type_tracks::{TrackStart, TypeTracks};
 
 /// The levels units reached, in the order reached, whose `on_level_up` has yet to run. The Mode
@@ -48,14 +49,7 @@ impl LevelUps {
     ) {
         let book = world.resource::<TrackBook>().clone();
         let types = world.get_resource::<ById<UnitType, TypeTracks>>().cloned();
-        let tracks = types
-            .as_ref()
-            .zip(world.get::<UnitType>(entity))
-            .and_then(|(types, &unit_type)| types.get(unit_type));
-        let thresholds = tracks.map_or_else(
-            || book.thresholds(track),
-            |tracks| tracks.thresholds(track, &book),
-        );
+        let thresholds = Self::thresholds(&book, types.as_ref(), world, entity, track);
         let raised = world
             .get_mut::<Experience>(entity)
             .expect("a unit given experience has tracks")
@@ -83,6 +77,49 @@ impl LevelUps {
         level_ups
             .0
             .extend(reached.map(|level| LevelUp { id, track, level }));
+    }
+}
+
+impl LevelUps {
+    /// Gives the unit `id`, of `entity`, the experience it needs on `track`, which it has, for
+    /// `levels` levels more, none past the track's last, as `grant` gives experience
+    /// (crates.md, A level is an effect).
+    pub(crate) fn grant_levels(
+        world: &mut World,
+        entity: Entity,
+        id: StableId,
+        track: TrackId,
+        levels: u32,
+    ) {
+        let book = world.resource::<TrackBook>().clone();
+        let types = world.get_resource::<ById<UnitType, TypeTracks>>().cloned();
+        let thresholds = Self::thresholds(&book, types.as_ref(), world, entity, track);
+        let held = world
+            .get::<Experience>(entity)
+            .and_then(|held| held.get(track));
+        let held = held.expect("a unit given levels has the track");
+        let amount = thresholds.raise(held.level, held.xp, levels);
+        if amount > Num::ZERO {
+            Self::grant(world, entity, id, track, amount);
+        }
+    }
+
+    /// The thresholds of `track` for the unit of `entity`: its type's own, by `types`, or the
+    /// track's in `book`.
+    fn thresholds<'a>(
+        book: &'a TrackBook,
+        types: Option<&'a ById<UnitType, TypeTracks>>,
+        world: &World,
+        entity: Entity,
+        track: TrackId,
+    ) -> TrackThresholds<'a> {
+        let tracks = types
+            .zip(world.get::<UnitType>(entity))
+            .and_then(|(types, &unit_type)| types.get(unit_type));
+        tracks.map_or_else(
+            || book.thresholds(track),
+            |tracks| tracks.thresholds(track, book),
+        )
     }
 }
 

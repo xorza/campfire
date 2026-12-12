@@ -108,6 +108,8 @@ pub enum ExperienceError {
 pub enum ProgressionRefusal {
     /// A negative amount of experience.
     NegativeXp,
+    /// A negative count of levels, or one past a `u32`.
+    Levels,
     /// Experience on a track the unit does not have.
     NoTrack,
     /// A read of the points of a player of no track of points.
@@ -121,6 +123,7 @@ impl CapabilityRefusal for ProgressionRefusal {
     fn message(self) -> &'static str {
         match self {
             Self::NegativeXp => "experience is negative",
+            Self::Levels => "levels are no count from 0",
             Self::NoTrack => "the unit does not have the track",
             Self::NoPoints => "the player has no track of points",
         }

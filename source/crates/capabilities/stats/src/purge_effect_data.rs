@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use campfire_actions::{
-    EffectError, EffectResolveCx, EffectRule, EffectRuleCx, LaunchLists, ListedAt, ListedEffect,
+    EffectData, EffectError, EffectResolveCx, EffectRule, EffectRuleCx, ListedAt, ListedEffect,
     ListedEffects, ListedSpec,
 };
 use campfire_common::DeclaredName;
@@ -60,12 +60,16 @@ impl ListedEffect for PurgeEffectData {
         Vec::new()
     }
 
+    fn counts(&self) -> Vec<&Number> {
+        Vec::new()
+    }
+
     fn modifier(&self) -> Option<&DeclaredName> {
         None
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        None
+    fn held(&self) -> Vec<&EffectData> {
+        Vec::new()
     }
 
     fn takes_point(&self) -> bool {

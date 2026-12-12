@@ -107,6 +107,16 @@ impl<'a> TrackThresholds<'a> {
         let met = self.0.partition_point(|&threshold| threshold <= xp);
         Level::new(u32::try_from(met + 1).expect("levels fit u32")).expect("a level from 1")
     }
+
+    /// The experience a unit at `level` with `xp` needs for `levels` levels more, or for the last
+    /// level when that is fewer: none at the last, or when it holds that much already.
+    pub fn raise(self, level: Level, xp: Num, levels: u32) -> Num {
+        let last = u32::try_from(self.0.len() + 1).expect("levels fit u32");
+        let to = level.get().saturating_add(levels).min(last);
+        let to = Level::new(to).expect("a level from 1");
+        self.of_level(to)
+            .map_or(Num::ZERO, |needed| (needed - xp).max(Num::ZERO))
+    }
 }
 
 /// As data writes it: its thresholds in order.
