@@ -17,7 +17,11 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R6. Line of sight and reveals**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R6. Line of sight and reveals**, as [its proposal](../docs/design/sight-lines.md) ends it, in four batches:
+  - [ ] **Batch 1: a clear line.** The ground's line walk in `units`, `clear_line` of an action in `actions`' reach, and its import from `ATTACK_NEEDS_LINE_OF_SIGHT`. It comes first, as the check's play reads it.
+  - [ ] **Batch 2: sight by cells and a shown type.** Vision's grid `looks` and a type's `shown`, and their import.
+  - [ ] **Batch 3: scans.** An area's `sight` in `areas` and `vision`, and the import of the pings' powers.
+  - [ ] **Batch 4: the end.** The Zero Hour check plays a Crusader's line over a ridge; the slice's decisions fold.
 - [ ] **R7. Crush and topple**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R8. Streams, fire and poison**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R9. Projectiles that can be shot**, as [the roadmap](ROADMAP.md) ends it.
@@ -56,7 +60,7 @@ What the user plays to review a slice that ended without them, in the client; no
 What several slices need and the engine lacks, found by reading the slices' *Takes* against the code on 11 December 2026. The first slice that needs one designs it for every slice listed, which its proposal names; the entry goes when it is built.
 
 - **Objects a list creates.** A death's actions list what it leaves (04-capabilities/combat.md, A death runs its type's death actions), but no object of gameplay comes of a detonation, a power or an upgrade (09-zero-hour.md, Wrecks; 09-zero-hour.md, A supply drop zone's crates are lost). R8's fields and fires, R11's mines, R12's ejected pilots, R16's to R18's powers, R20's holes, R27's deaths.
-- **Conditions as tags.** Of the original's object statuses and weapon set conditions only a few are tags: garrisoned, prone, stealthed, detected, hijacked and each kind of disabled are not. R3, R5, R10, R12, R15, R18.
+- **Conditions as tags.** Of the original's object statuses and weapon set conditions only a few are tags: garrisoned, prone, detected, hijacked and each kind of disabled are not. R3, R10, R12, R15, R18.
 - **Abilities of phases.** A unit's power that walks to its target, prepares, acts and packs, `SpecialAbilityUpdate`, has no counterpart. R10's captures and hacks, R11's charges, R18's powers.
 - **Deliveries from the map's edge.** No unit enters from the map's edge to deliver and leave. R16's strikes, R18's drops, R20's supply drop.
 - **Layers of the ground.** A walker walks one ground. R19's bridges, R21's pathfinder.

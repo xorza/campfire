@@ -87,7 +87,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - sight starts at the seer's cell;
     - an object revealed to all shows to every player;
     - the scans and spy objects reveal their areas.
-  - *Takes:* the losses *Line of sight* and *Shroud and minimap*; `SpyVisionUpdate`, `DynamicShroudClearingRangeUpdate`, `ActiveShroudUpgrade`.
+  - *Takes:* the losses *Line of sight* and *Shroud and minimap*; `DynamicShroudClearingRangeUpdate`'s pings, `ShroudRevealToAllRange`. `SpyVisionUpdate` goes to R18 and the Spy Drone and `VisionObject` to the objects a list creates, as [its proposal](../docs/design/sight-lines.md) says; `ActiveShroudUpgrade` is on no object.
 - **R7. Crush and topple.**
   - *End:*
     - a tank crushes infantry and cars;
@@ -179,7 +179,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
   - *Takes:* `ParticleUplinkCannonUpdate`, `NeutronMissileUpdate`, `NeutronBlastBehavior`, `NeutronMissileSlowDeathBehavior`, `MissileLauncherBuildingUpdate`, `SpecialPowerCompletionDie`, the public timers of the loss *Veterancy and generals*.
 - **R18. The other powers.**
   - *End:* every remaining power works, each with its cursor of its radius:
-    - Spy Satellite and Spy Drone;
+    - the Spy Drone, and the CIA's intelligence and China's satellite hacks;
     - Cash Hack and Cash Bounty;
     - Leaflet Drop;
     - Frenzy;
@@ -190,7 +190,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - Cleanup Area;
     - Defector;
     - the Rebel ambush.
-  - *Takes:* `SpyVisionSpecialPower`, `GrantStealthBehavior`, `WeaponBonusUpdate`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `DefectorSpecialPower`, `DemoralizeSpecialPower`, `FireWeaponPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
+  - *Takes:* `SpyVisionSpecialPower`, `SpyVisionUpdate`, `GrantStealthBehavior`, `WeaponBonusUpdate`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `DefectorSpecialPower`, `DemoralizeSpecialPower`, `FireWeaponPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
 
 ## Phase 4: the map
 
