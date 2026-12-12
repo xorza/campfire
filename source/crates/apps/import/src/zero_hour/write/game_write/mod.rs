@@ -50,6 +50,7 @@ use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::contain_import::ContainImport;
 use crate::zero_hour::stages::crate_import::CrateImport;
+use crate::zero_hour::stages::decoy_import::DecoyImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
 use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::horde_import::HordeImport;
@@ -175,6 +176,7 @@ impl<'r> GameWrite<'r> {
         self.write_keys(&panel)?;
         let mut names = names.into_projectiles();
         let combat = CombatImport::of(game, &mut names, &mut stores)?;
+        DecoyImport::convert(game, &mut names, &mut stores)?;
         let sources = UpgradeSources {
             rules: game,
             production: &production,

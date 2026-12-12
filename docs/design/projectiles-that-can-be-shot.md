@@ -43,11 +43,15 @@ Its plan is `.notes/PLAN.md`'s R9; its facts are [Zero Hour's projectiles that c
 
 ### Countermeasures
 
-- **A type may throw decoys.** A type's `combat.decoys = { when, unit, volley, volleys, every_ms, chance, delay_ms }`, while its unit holds `when` and stands airborne, throws `volley` units of `unit` each `every_ms` for `volleys` once a projectile is fired at it; each steered projectile fired at it draws on the stream once, below `chance`, to turn after `delay_ms` toward the nearest of its last volley, as Zero Hour's `CountermeasuresBehavior`; its volleys refill as a clip that refills at home. Refused: a decoy each missile chooses for itself, which the original does not do.
+- **A type may throw decoys.** A unit type's `decoys`, a section of the projectiles: each projectile launched tracking its unit, of a type its `fools` selects, while the unit holds `when` and has a decoy left or one of its last volley lives, draws once before its launch, on a stream of its source, below `chance` to turn `delay_ms` after toward the nearest living decoy of the last volley, and delivers nothing from then; the first draw while none lives and none is due throws a volley `latency_ms` after, then one each `every_ms` while the unit holds `throw_when`, `volleys` in all, refilled `reload_ms` after the last or as its airfield takes the unit back, as Zero Hour's `CountermeasuresBehavior` reports each missile, launches its volleys and reloads, and `JetOrHeliTaxiState` reloads a parked jet's. Refused: combat's, which cannot write a projectile; a draw as the projectile spawns, which a restore would draw again; a decoy each missile chooses for itself, which the original does not do.
+- **The import throws flares as decoys.** A `CountermeasuresBehavior` converts to `decoys` that fool a `SMALL_MISSILE`, are thrown while their unit is an air target, as `isAirborneTarget` gates the volleys, and draw while the unit holds the tag of the module's first trigger, which its upgrade module gives as a sub-objects upgrade's does; its flare becomes a type of its tags alone, living its `LifetimeUpdate`'s one time. Refused: the flare's locomotor and physics, as a decoy stands where it is thrown.
 
 ## Losses
 
-- **Flares stand.** A flare stands where it was thrown and does not fly from its aircraft.
+- **Flares stand.** A flare stands where it was thrown and does not fly from its aircraft, by no `VolleyArcAngle` or `VolleyVelocityFactor`.
+- **A decoyed missile's end.** A missile drawn off ends on its decoy with no blast drawn, where the original detonates it harmlessly with its effects.
+- **A supersonic target.** A target flying supersonic draws missiles off as any other, where the original's `Weapon` reports no missile fired at a jet of its supersonic locomotor.
+- **Flares alive.** A missile draws while a decoy of its target's last volley lives or one is left to throw, where the original counts every flare of its target alive.
 - **A missile's death.** A missile shot down shows no disintegration.
 - **A designation's time.** A designated unit holds its mark for the designator's whole time, where the original cuts the time by the share of `STATUS` its armor takes, so a unit whose armor takes 80 % goes unmarked one frame in each six.
 - **An assist's beams.** The beams `LaserFromAssisted` and `LaserToTarget` draw from the caller to its assistant and from the assistant to its target are not drawn.
@@ -63,6 +67,6 @@ Each check states exact values, hand-computed in its test.
 - **Ignition and fall.** A steer of an ignition of 3 ticks coasts at its launch speed for 3 ticks, striking nothing, then thrusts; one that falls stands at each point its fall computes and strikes the unit it meets, and one of no fall ends where its fuel runs out.
 - **Designation.** An attacker of the target modifier fires at a designated target at its faster rate and at another at its own.
 - **Assist.** A unit firing at a unit draws one assistant within range to fire at it for its shots, and none beyond it.
-- **Decoys.** A projectile drawn to a decoy turns toward it after its delay and ends on it.
+- **Decoys.** A missile drawn to a decoy turns after its delay toward the nearest of the last volley and strikes nothing; the volleys come at their times, stop once spent or once their unit's tags fail, and refill after their reload or as an airfield's jet starts its reload.
 - **Import.** The Patriot missile converts with its life, armor and tags, the Paladin's defense with its targets, the Avenger's designator with its modifier, the Patriot's assist, and the aircraft's decoys.
 - **Zero Hour's check.** A play on Tournament Desert: America's Avenger shoots down every missile of a GLA Tank Hunter's volley, and a Paladin's laser one of two.

@@ -5,9 +5,9 @@ use campfire_bots::OrderUnsent;
 use campfire_client_files::{ClientUnits, StateAnimation};
 use campfire_common::{DeclaredName, PackageFingerprint};
 use campfire_import::{
-    AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, EffectDropCause,
-    HealDropCause, PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause,
-    StealthDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause,
+    AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, DecoyDropCause,
+    EffectDropCause, HealDropCause, PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause,
+    StateDropCause, StealthDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause,
 };
 use campfire_math::Num;
 use campfire_mode::MatchResult;
@@ -868,8 +868,10 @@ pub(crate) struct SkirmishTicks {
 /// target, how many lose the preference of a kind of no tag, how many unit
 /// types answer an ally's call, how many fire pulses at their place and how many of those
 /// pulses fire on while their object attacks, how many flame sets aflame and how many burn by no
-/// number the engine holds, and how many answer calls for help and how many lose their answer
-/// (projectiles-that-can-be-shot.md, An attack may ask for help; 04-capabilities/combat.md, A
+/// number the engine holds, how many answer calls for help and how many lose their answer, and
+/// how many throw decoys and how many countermeasures it drops for each cause, in the order of
+/// `DecoyDropCause::ALL` (projectiles-that-can-be-shot.md, An attack may ask for help;
+/// projectiles-that-can-be-shot.md, A type may throw decoys; 04-capabilities/combat.md, A
 /// type may fire at its place;
 /// 04-capabilities/combat.md, A type answers the damage it takes; 09-zero-hour.md, The import
 /// converts what the choice and the answer read; 09-zero-hour.md, Life is the original's;
@@ -877,8 +879,9 @@ pub(crate) struct SkirmishTicks {
 /// converts shells, splash, scatter, pitch, turrets and slow weapons).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{weapons} weapons, dropped {:?}, {armors} armors, {kinds} damage kinds, {unliving} unliving, {wounded} wounded, {second_lives} of a second life, {preferring} preferring, {unpreferred} unpreferred, {retaliating} retaliating, {pulsing} pulsing, {exclusive} exclusive, {flammable} flammable, {unflammable} unflammable, {assisting} assisting, {unassisting} unassisting",
-    dropped
+    "{weapons} weapons, dropped {:?}, {armors} armors, {kinds} damage kinds, {unliving} unliving, {wounded} wounded, {second_lives} of a second life, {preferring} preferring, {unpreferred} unpreferred, {retaliating} retaliating, {pulsing} pulsing, {exclusive} exclusive, {flammable} flammable, {unflammable} unflammable, {assisting} assisting, {unassisting} unassisting, {decoying} decoying, undecoyed {:?}",
+    dropped,
+    undecoyed
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FoughtCounts {
@@ -898,6 +901,8 @@ pub(crate) struct FoughtCounts {
     pub(crate) unflammable: usize,
     pub(crate) assisting: usize,
     pub(crate) unassisting: usize,
+    pub(crate) decoying: usize,
+    pub(crate) undecoyed: [usize; DecoyDropCause::ALL.len()],
 }
 
 /// How many unit types the import makes movers of each appearance, treads, two legs, four wheels

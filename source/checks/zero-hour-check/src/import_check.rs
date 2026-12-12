@@ -10,10 +10,10 @@ use campfire_combat::{AttackData, CombatData, ModeCombatData, SecondLifeData};
 use campfire_common::{DeclaredName, MapName};
 use campfire_geometry::Grid;
 use campfire_import::{
-    AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, EffectDropCause,
-    HealDropCause, ImportLoss, Imported, PanelDropCause, PowerDropCause, RoadDropCause,
-    SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause, UpgradeDropCause,
-    WeaponDropCause,
+    AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, DecoyDropCause,
+    EffectDropCause, HealDropCause, ImportLoss, Imported, PanelDropCause, PowerDropCause,
+    RoadDropCause, SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause,
+    UpgradeDropCause, WeaponDropCause,
 };
 use campfire_interaction::{EnterData, FireData, PickupData, RiderCount, RidesData};
 use campfire_math::{Num, Vec3};
@@ -24,6 +24,7 @@ use campfire_package::{ModePackages, ModeRead};
 use campfire_package_format::PackageReader;
 use campfire_production::{DockData, DropOffData, NodeData, RepairData, SellData};
 use campfire_progression::{ModePerksData, TypeTracksData};
+use campfire_projectiles::DecoysData;
 use campfire_stats::{HurtData, ModePoolsData, ModifiersData, UpgradeData, UpgradesData};
 use campfire_units::{BoundsData, TypeTagsData};
 use campfire_values::{PackagePath, Stat};
@@ -741,6 +742,13 @@ impl ImportCheck<'_> {
                 .filter(|combat| combat.assists.is_some())
                 .count(),
             unassisting: count(|loss| matches!(loss, ImportLoss::Unassisting(_))),
+            decoying: (self.packages.content().units.values())
+                .filter(|unit| unit.section::<DecoysData>().is_some())
+                .count(),
+            undecoyed: self.dropped(DecoyDropCause::ALL, |loss| match loss {
+                ImportLoss::Decoys(dropped) => Some(dropped.cause),
+                _ => None,
+            }),
         };
         let expected = self.pinned(|golden| golden.fought, fought);
         self.failures

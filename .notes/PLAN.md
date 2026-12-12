@@ -20,8 +20,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in two batches left:
-  - [ ] **Batch 8: decoys.** Combat's `decoys` and the projectiles' turn to a decoy; the import of `CountermeasuresBehavior` and its flare.
+- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in one batch left:
   - [ ] **Batch 9: the end.** The Zero Hour check plays an Avenger and a Paladin against a Tank Hunter's missiles; the slice's decisions fold.
 - [ ] **R10. Capture, hack and sabotage**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R11. Demolitions and mines**, as [the roadmap](ROADMAP.md) ends it.
@@ -50,6 +49,8 @@ What the user plays to review a slice that ended without them, in the client; no
 - [ ] **R34. Saves and replays**, as [the roadmap](ROADMAP.md) ends it.
 
 ## Changed
+
+- **R9 Batch 8: decoys.** The decoys are the projectiles' section, not combat's, as only the projectiles write a projectile; they reload after a time of their own as well as at home, which the Comanche's `ReloadTime` needs; a jet's refill at its place is a server system of the airfields, as decoys are the server's alone and the sortie's step is predicted.
 
 - **R8 Batch 2: damage over time.** A modifier's interval casts an action of the `interval` kind in place of a list of its own, as the actions already hold every list; poison needs no response, so combat's `responses` moved to the fire batch, the one that needs a limit.
 - **R8 Batch 3: splash and pulses.** The splash of an attack of no projectile went first, a commit of its own, as it alone touches the weapons units wield; the pulses stay the batch.

@@ -1,4 +1,4 @@
-data_version 134
+data_version 135
 actions.player_cooldowns e392c93f37f118db
 actions.progress 0a664ca794e791bc
 actions.slot_times 64ae3f2de79539cf
@@ -95,6 +95,8 @@ progression.player_experience d3acf4ded6b24480
 progression.player_perks 88a6e0bea1ab1c37
 progression.player_points 772551969f62e458
 progression.points 9f0daa2a9c452ec0
+projectiles.decoyed 97b72190063fe2e3
+projectiles.decoys 061235f43d6fed7f
 projectiles.flight_state d02336f4a5e1e863
 projectiles.projectile d99b1252d5655ee9
 projectiles.struck_units 45b6e05cc8be8dbe

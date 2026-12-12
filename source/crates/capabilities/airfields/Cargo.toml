@@ -16,6 +16,7 @@ internals = [
     "campfire-names/internals",
     "campfire-navigation/internals",
     "campfire-production/internals",
+    "campfire-projectiles/internals",
     "campfire-script/internals",
     "campfire-sim/internals",
     "campfire-states/internals",
@@ -32,6 +33,7 @@ campfire-declarations.workspace = true
 campfire-math.workspace = true
 campfire-navigation.workspace = true
 campfire-production.workspace = true
+campfire-projectiles.workspace = true
 campfire-script.workspace = true
 campfire-sim.workspace = true
 campfire-states.workspace = true

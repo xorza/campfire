@@ -29,6 +29,7 @@ pub(crate) mod ini_auto_heal;
 pub(crate) mod ini_build;
 pub(crate) mod ini_collapse;
 pub(crate) mod ini_contain;
+pub(crate) mod ini_countermeasures;
 pub(crate) mod ini_crate_collide;
 pub(crate) mod ini_crate_die;
 pub(crate) mod ini_crate_template;

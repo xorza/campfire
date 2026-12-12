@@ -11,6 +11,7 @@ use campfire_sim::{Keyed, Ordered, Position, StableId};
 use campfire_units::{BodyUnit, Dead, Died, Owner, Teleported, UnitsNear};
 use campfire_values::{Team, UnitType};
 
+use crate::decoyed::Decoyed;
 use crate::flight_state::FlightState;
 use crate::flights::{Aloft, TickFlights};
 use crate::homers::Homers;
@@ -32,7 +33,7 @@ type FlightReads<'w, 's> = (
             &'static Projectile,
             &'static mut FlightState,
             &'static UnitType,
-            (&'static Team, Option<&'static Owner>),
+            (&'static Team, Option<&'static Owner>, &'static Decoyed),
         ),
         Flown,
     >,
@@ -110,9 +111,10 @@ impl Flying {
             .iter()
             .map(|(entity, &id, ..)| Keyed { id, entity });
         for &Keyed { id, entity } in order.sort(aloft) {
-            let (_, _, &started, projectile, mut state, &unit_type, (&team, owner)) = projectiles
-                .get_mut(entity)
-                .expect("a projectile in the order");
+            let (_, _, &started, projectile, mut state, &unit_type, (&team, owner, decoyed)) =
+                projectiles
+                    .get_mut(entity)
+                    .expect("a projectile in the order");
             let mut position = started;
             let aloft = Aloft {
                 id,
@@ -123,6 +125,7 @@ impl Flying {
                     .expect("a projectile's type has a spec"),
                 position: &mut position,
                 projectile,
+                harmless: decoyed.turned(),
             };
             let by = aloft.strikes_by();
             if flights.fly(&targets, aloft, &mut state) {

@@ -6,7 +6,7 @@
     reason = "a Bevy query names its data and its filters in one type"
 )]
 
-use bevy_ecs::schedule::SystemSet;
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::world::World;
 use campfire_actions::{
     ActionBook, ActionRange, ActionTarget, ActionsSystems, Aim, Delivery, DeliveryAims,
@@ -17,13 +17,18 @@ use campfire_deliveries::{Deliverers, Delivering, Launcher};
 use campfire_geometry::Bounds;
 use campfire_math::{Num, Vec3};
 use campfire_sim::{Capability, Position, SimWorld, StableId};
-use campfire_units::{Body, MapBook, UnitGrid, UnitTypes};
+use campfire_units::{Body, BodyUnit, MapBook, UnitGrid, UnitTypes};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
+use crate::decoy_spec::DecoySpec;
 use crate::homers::Homers;
 use crate::projectile::LaunchAim;
 
 mod curve;
+mod decoy_spec;
+mod decoyed;
+mod decoys;
+mod decoys_data;
 mod error;
 mod flight_state;
 mod flights;
@@ -42,8 +47,11 @@ mod projectiles_api;
 mod projectiles_effect;
 mod struck_units;
 
+pub use crate::decoyed::Decoyed;
+pub use crate::decoys::Decoys;
+pub use crate::decoys_data::DecoysData;
 pub use crate::error::{
-    ProjectileDataError, ProjectileDeliveryError, ProjectileError, ProjectilesRefusal,
+    DecoysError, ProjectileDataError, ProjectileDeliveryError, ProjectileError, ProjectilesRefusal,
 };
 pub use crate::flight_state::{CurveState, FlightState, HomingState, LineState, SteeredState};
 pub use crate::flying::Flying;
@@ -71,6 +79,9 @@ pub struct Projectiles;
 /// The steps of `projectiles`.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]
 pub enum ProjectilesSystems {
+    /// The volleys of decoys due are thrown, and the projectiles they drew turn, before the
+    /// projectiles fly.
+    Decoy,
     /// Projectiles fly a step, and their hits and ends run their actions' hooks.
     Fly,
     /// The ranged attacks and the actions that fire take their shots.
@@ -83,11 +94,12 @@ impl ModuleSystems for ProjectilesSystems {
     const ALL: &'static [Self] = &Self::ALL;
 
     fn place(self) -> SetPlace {
-        SetPlace::at(match self {
-            Self::Fly => ActionsSystems::Travel,
-            Self::TakeShots => ActionsSystems::Fire,
-            Self::Launch => ActionsSystems::Launch,
-        })
+        match self {
+            Self::Decoy => SetPlace::at(ActionsSystems::Travel).before(Self::Fly),
+            Self::Fly => SetPlace::at(ActionsSystems::Travel),
+            Self::TakeShots => SetPlace::at(ActionsSystems::Fire),
+            Self::Launch => SetPlace::at(ActionsSystems::Launch),
+        }
     }
 }
 
@@ -107,6 +119,16 @@ impl Module for Projectiles {
         d.scratch::<ProjectileLaunches>();
         d.callback::<Deliverers>(Capability::Projectiles, Self::deliver);
         d.require::<Projectile, FlightState>();
+        // A unit of a type of decoys holds them from its spawn, and each projectile holds whether
+        // they drew it (projectiles-that-can-be-shot.md, A type may throw decoys).
+        d.section::<DecoysData>();
+        d.book::<ById<UnitType, DecoySpec>>(DecoySpec::book);
+        d.component::<Decoys>();
+        d.timed::<Decoys>();
+        d.part::<BodyUnit, Decoys>(|at| at.of_type::<DecoySpec>().map(|_| Decoys::default()));
+        d.component::<Decoyed>();
+        d.timed::<Decoyed>();
+        d.require::<Projectile, Decoyed>();
         d.observer(Flying::lose_teleported);
         d.observer(Flying::lose_died);
         d.extend::<UnitTypes>(|cx, types| {
@@ -129,6 +151,19 @@ impl Module for Projectiles {
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.server(ProjectilesSystems::TakeShots, Launching::take_shots);
         cx.server(ProjectilesSystems::Launch, Launching::launch);
+        let decoys = cx
+            .book::<ById<UnitType, DecoySpec>>()
+            .is_some_and(|decoys| !decoys.is_empty());
+        if decoys {
+            cx.server(
+                ProjectilesSystems::Launch,
+                Decoys::draw.before(Launching::launch),
+            );
+            cx.server(
+                ProjectilesSystems::Decoy,
+                (Decoys::throw, Decoyed::turn).chain(),
+            );
+        }
         cx.server(
             ProjectilesSystems::Fly,
             UnitGrid::before_reading(Flying::fly),
@@ -271,6 +306,7 @@ impl Projectiles {
             unit_type,
             flight,
             payload: LaunchPayload::Action { by, cast },
+            decoyed: None,
         }));
         debug_assert!(
             id.is_none() || launches.len() == before + 1,
@@ -292,6 +328,8 @@ pub mod internals {
     use campfire_values::{ActionId, DamageKind, Rank, UnitType};
 
     use crate::Projectiles;
+    use crate::decoy_spec::DecoySpec;
+    use crate::decoys_data::DecoysData;
     use crate::projectile::{Flight, LaunchAim, Payload, Projectile};
     use crate::projectile_data::ProjectileData;
     use crate::projectile_launches::{Launch, LaunchPayload, ProjectileLaunches};
@@ -307,6 +345,21 @@ pub mod internals {
             let spec = ProjectileSpec::of(data, tags, rate)
                 .expect("a test's projectile hits tags its match has");
             ById::<UnitType, ProjectileSpec>::amend(world, |_, book| book.set(unit_type, spec));
+        }
+
+        /// Gives `unit_type` the decoys of `data`, of the decoy type `decoy`, its filters naming
+        /// tags of the match's, its times in ticks of the match's rate.
+        pub fn give_decoys(
+            world: &mut World,
+            unit_type: UnitType,
+            decoy: UnitType,
+            data: &DecoysData,
+        ) {
+            let rate = *world.resource::<MatchRate>();
+            let tags = world.resource::<UnitTypeBook>().tags();
+            let spec = DecoySpec::of(data, decoy, tags, rate)
+                .expect("a test's decoys name tags its match has");
+            Units::give_type(world, unit_type, spec);
         }
 
         /// Launches a projectile of the line type `unit_type` from `source` at the origin along the
@@ -334,6 +387,7 @@ pub mod internals {
                     source,
                     damage: Self::ten(),
                 },
+                decoyed: None,
             });
         }
 
@@ -372,6 +426,7 @@ pub mod internals {
                     source,
                     damage: Self::ten(),
                 },
+                decoyed: None,
             });
         }
 

@@ -2111,6 +2111,7 @@ dependencies = [
  "campfire-names",
  "campfire-navigation",
  "campfire-production",
+ "campfire-projectiles",
  "campfire-script",
  "campfire-sim",
  "campfire-states",

@@ -11,6 +11,7 @@ use campfire_production::{
     DockData, DropOffData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
 };
 use campfire_progression::{ExperienceData, TypeTracksData};
+use campfire_projectiles::DecoysData;
 use campfire_stats::{UpgradeData, UpgradesData};
 use campfire_vision::StealthData;
 
@@ -98,6 +99,9 @@ pub(crate) struct TypeAdditions {
     /// How its unit answers its allies' calls for help, its `combat.assists`
     /// (projectiles-that-can-be-shot.md, An attack may ask for help).
     pub(crate) assists: Option<AssistsData>,
+    /// Its `decoys`, of its `CountermeasuresBehavior` (projectiles-that-can-be-shot.md, A type may
+    /// throw decoys).
+    pub(crate) decoys: Option<DecoysData>,
     pub(crate) pickup: Option<PickupData>,
     /// Its `stealth`, the tags it holds beside its kinds', and how far it detects, its sight when
     /// none (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A `StealthDetectorUpdate`

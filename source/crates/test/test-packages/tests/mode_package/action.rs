@@ -6,10 +6,10 @@ use campfire_mode::{ModeDataError, ModeError};
 use campfire_names::Filter;
 use campfire_navigation::{MapProblem, NavigationDataError};
 use campfire_package::{LoadProblem, Place, ScriptProblem};
-use campfire_projectiles::ProjectileError;
+use campfire_projectiles::{DecoysError, ProjectileError};
 use campfire_test_packages::Edit;
 use campfire_units::{StatId, TypesError};
-use campfire_values::{ActionId, DamageKind, ModifierId, Named, Param};
+use campfire_values::{ActionId, DamageKind, ModifierId, Named, Param, UnitType};
 use campfire_vision::VisionDataError;
 
 use crate::flaws::{Flaw, fails_each};
@@ -549,6 +549,49 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         ),
         MODE,
         |problem| rule_at(problem, &unit_type("tower_bolt"), &ProjectileError::Gravity),
+    ),
+    // A type's decoys are of a type of its package that delivers nothing, drawn at a chance of 0
+    // to 1, living and thrown a time above none (projectiles-that-can-be-shot.md, A type may throw
+    // decoys).
+    Flaw::of(
+        UNITS,
+        Edit::Append(
+            "\n[units.melee_creep.decoys]\nunit = \"flare\"\nlife_ms = 400\nvolley = 2\nvolleys = 2\nevery_ms = 300\nchance = \"0.5\"\ndelay_ms = 100\nfools = \"all\"\n",
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, at: Place::UnitType(at), name } if at == "melee_creep" && name == "flare"),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Append(
+            "\n[units.melee_creep.decoys]\nunit = \"tower_bolt\"\nlife_ms = 400\nvolley = 2\nvolleys = 2\nevery_ms = 300\nchance = \"0.5\"\ndelay_ms = 100\nfools = \"all\"\n",
+        ),
+        MODE,
+        |problem| rule_at(problem, &unit_type("melee_creep"), &DecoysError::Delivered),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Append(
+            "\n[units.melee_creep.decoys]\nunit = \"sight_ward\"\nlife_ms = 400\nvolley = 2\nvolleys = 2\nevery_ms = 300\nchance = \"1.5\"\ndelay_ms = 100\nfools = \"all\"\n",
+        ),
+        MODE,
+        |problem| rule_at(problem, &unit_type("melee_creep"), &DecoysError::Chance),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Append(
+            "\n[units.melee_creep.decoys]\nunit = \"sight_ward\"\nlife_ms = 0\nvolley = 2\nvolleys = 2\nevery_ms = 300\nchance = \"0.5\"\ndelay_ms = 100\nfools = \"all\"\n",
+        ),
+        MODE,
+        |problem| rule_at(problem, &unit_type("melee_creep"), &DecoysError::Life),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Append(
+            "\n[units.melee_creep.decoys]\nunit = \"sight_ward\"\nlife_ms = 400\nvolley = 2\nvolleys = 2\nevery_ms = 0\nchance = \"0.5\"\ndelay_ms = 100\nfools = \"all\"\n",
+        ),
+        MODE,
+        |problem| rule_at(problem, &unit_type("melee_creep"), &DecoysError::Every),
     ),
     Flaw::of(
         LASH_OUT,

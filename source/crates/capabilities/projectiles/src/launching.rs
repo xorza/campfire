@@ -6,6 +6,7 @@ use campfire_sim::{EntityIndex, StableId};
 use campfire_units::Body;
 use campfire_values::UnitType;
 
+use crate::decoyed::Decoyed;
 use crate::flight_state::FlightState;
 use crate::projectile::{Flight, LaunchAim, Payload, Projectile};
 use crate::projectile_flight::ProjectileFlight;
@@ -89,13 +90,14 @@ impl Launching {
                     source: shot.source,
                     damage: shot.damage,
                 },
+                decoyed: None,
             });
         }
     }
 
     /// Spawns the tick's launches, in the order of their source's stable id and then the order
     /// launched, so each takes the same id in every run: a unit of its type, of its source's team
-    /// and player, with its type's tags. A cast's projectiles share the id of its first as their
+    /// and player, with its type's tags, and the turn its target's decoys drew for it, if one. A cast's projectiles share the id of its first as their
     /// group: a cast is one source's, and the stable sort keeps its launches together. A launch
     /// whose source is gone launches nothing.
     pub(super) fn launch(
@@ -112,6 +114,7 @@ impl Launching {
                 unit_type,
                 flight,
                 payload,
+                decoyed,
             } = launch;
             let source = launch.source();
             let delivery = NewDelivery {
@@ -143,7 +146,8 @@ impl Launching {
                 let projectile = Projectile::new(source, flight, payload)
                     .expect("a launch flies a range and carries what holds");
                 let spec = specs.get(unit_type).expect("a launch's type has a spec");
-                (projectile, FlightState::of(flight, spec))
+                let decoyed = decoyed.map_or(Decoyed::No, Decoyed::Due);
+                (projectile, FlightState::of(flight, spec), decoyed)
             });
         }
         launches.clear();

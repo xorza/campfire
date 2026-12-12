@@ -322,6 +322,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `vision` | vision | since 1.0 |
 | `stealth` | vision | since 1.0 |
 | `projectile` | projectiles | since 1.0 |
+| `decoys` | projectiles | since 1.0 |
 | `area` | areas | since 1.0 |
 | `production` | production | since 1.0 |
 | `spawns` | production | since 1.0 |

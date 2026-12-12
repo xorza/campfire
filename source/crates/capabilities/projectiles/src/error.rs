@@ -59,6 +59,21 @@ pub enum ProjectileDataError {
     SteerNumber,
 }
 
+/// Why a unit type's decoys break a rule of the projectiles. Packages are untrusted, so each is an
+/// expected failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum DecoysError {
+    /// Its decoy is a type an action delivers, which no volley spawns.
+    #[error("a decoy is a unit type that stands, not one an action delivers")]
+    Delivered,
+    #[error("a decoy's chance is from 0 to 1")]
+    Chance,
+    #[error("a decoy's `life_ms` is positive")]
+    Life,
+    #[error("the `every_ms` between volleys of decoys is positive")]
+    Every,
+}
+
 /// Why an action's projectile delivery breaks a rule of the projectiles. Packages are untrusted,
 /// so each is an expected failure.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

@@ -56,7 +56,7 @@ impl ModuleSystems for AirfieldsSystems {
 impl Module for Airfields {
     const CAPABILITY: Option<Capability> = Some(Capability::Airfields);
     const NEEDS: &'static [Capability] = &[Capability::Production, Capability::Navigation];
-    const USES: &'static [Capability] = &[Capability::Combat];
+    const USES: &'static [Capability] = &[Capability::Combat, Capability::Projectiles];
     type Systems = AirfieldsSystems;
 
     fn declare<D: Declarations>(d: &mut D) {
@@ -88,7 +88,7 @@ impl Module for Airfields {
         );
         cx.server(
             AirfieldsSystems::Sorties,
-            (Sorties::kill_held, Sorties::upkeep)
+            (Sorties::kill_held, Sorties::upkeep, Sorties::refill_decoys)
                 .chain()
                 .after(Sorties::step),
         );

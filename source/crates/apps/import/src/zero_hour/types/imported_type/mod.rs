@@ -184,6 +184,16 @@ impl ImportedType {
         Ok(Self::Projectile { flight, unit })
     }
 
+    /// The type of a decoy `object`, which a thrower's decoys name: its tags of `names` alone, as
+    /// a decoy stands where it is thrown, of no life and no body
+    /// (projectiles-that-can-be-shot.md, A type may throw decoys).
+    pub(crate) fn decoy(object: &IniObject, names: &RulesNames) -> Self {
+        Self::Unit(Box::new(ImportedUnit {
+            tags: Self::tags(object, names),
+            ..ImportedUnit::default()
+        }))
+    }
+
     /// The unit type of `object`, its locomotors found in `rules`, its names those `rules`
     /// give; an error for a locomotor no file defines, as the game refuses one, a number past what
     /// the engine holds, or a body or a turret a unit type's load refuses, as the engine's types

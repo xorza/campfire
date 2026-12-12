@@ -68,12 +68,14 @@ struct Sphere<'a> {
     hits: &'a Filters,
 }
 
-/// A projectile as it reaches a unit or its end: itself, its team and its player.
+/// A projectile as it reaches a unit or its end: itself, its team, its player, and whether a
+/// decoy left it harmless.
 #[derive(Debug, Clone, Copy)]
 struct Fired<'a> {
     projectile: &'a Projectile,
     team: Team,
     owner: Option<PlayerSlot>,
+    harmless: bool,
 }
 
 /// A line a projectile flies: its origin, its unit direction and its range, the unit its action
@@ -88,7 +90,7 @@ pub(crate) struct Line<'a> {
 }
 
 /// A projectile in flight this tick: its stable id, its team and its player, its type's spec,
-/// where it is, and itself.
+/// where it is, itself, and whether a decoy left it harmless.
 #[derive(Debug)]
 pub(crate) struct Aloft<'a> {
     pub id: StableId,
@@ -97,6 +99,7 @@ pub(crate) struct Aloft<'a> {
     pub(crate) spec: &'a ProjectileSpec,
     pub(crate) position: &'a mut Position,
     pub(crate) projectile: &'a Projectile,
+    pub(crate) harmless: bool,
 }
 
 impl Aloft<'_> {
@@ -212,11 +215,13 @@ impl TickFlights<'_> {
             spec,
             position,
             projectile,
+            harmless,
         } = aloft;
         let fired = Fired {
             projectile,
             team,
             owner,
+            harmless,
         };
         let HomingState { flown, lost } = *state;
         let from = *position;
@@ -273,11 +278,13 @@ impl TickFlights<'_> {
             spec,
             position,
             projectile,
+            harmless,
         } = aloft;
         let fired = Fired {
             projectile,
             team,
             owner,
+            harmless,
         };
         let flown = state.flown.get();
         let from = *position;
@@ -377,11 +384,13 @@ impl TickFlights<'_> {
             spec,
             position,
             projectile,
+            harmless,
         } = aloft;
         let fired = Fired {
             projectile,
             team,
             owner,
+            harmless,
         };
         let CurveState {
             flown,
@@ -481,11 +490,13 @@ impl TickFlights<'_> {
             spec,
             position,
             projectile,
+            harmless,
         } = aloft;
         let fired = Fired {
             projectile,
             team,
             owner,
+            harmless,
         };
         let SteeredState {
             flown,
@@ -654,13 +665,19 @@ impl TickFlights<'_> {
     }
 
     /// What `fired` delivers as it reaches what `reach` says, as `hit` says: an attack's shot hit
-    /// or end, with its damage and its roll, or its action's `on_hit` or `on_end`.
+    /// or end, with its damage and its roll, or its action's `on_hit` or `on_end`; nothing for one
+    /// a decoy left harmless, as Zero Hour's `MissileAIUpdate::detonate` deals no damage once
+    /// `m_noDamage` holds (projectiles-that-can-be-shot.md, A type may throw decoys).
     fn reach(&mut self, fired: Fired<'_>, reach: Reached, hit: Hit) {
         let Fired {
             projectile,
             team,
             owner,
+            harmless,
         } = fired;
+        if harmless {
+            return;
+        }
         let source = projectile.source();
         match projectile.payload() {
             Payload::Attack(damage) => self.deliveries.deliver(Delivered {

@@ -8,6 +8,7 @@ use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::contain_drop_cause::ContainDropCause;
 use crate::zero_hour::loss::crate_drop_cause::CrateDropCause;
+use crate::zero_hour::loss::decoy_drop_cause::DecoyDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_roads::DroppedRoads;
 use crate::zero_hour::loss::dropped_states::DroppedStates;
@@ -123,6 +124,9 @@ pub enum ImportLoss {
     /// An object's stealth or detection, by the object's name, the import does not convert
     /// (09-zero-hour.md, A `StealthUpdate` is a stealth).
     Stealth(Dropped<StealthDropCause>),
+    /// An object's decoys, by the object's name, the import does not convert
+    /// (projectiles-that-can-be-shot.md, A type may throw decoys).
+    Decoys(Dropped<DecoyDropCause>),
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -246,6 +250,7 @@ impl Display for ImportLoss {
                     "an object's stealth or detection is not imported: {dropped}"
                 )
             }
+            Self::Decoys(dropped) => write!(f, "an object's decoys are not imported: {dropped}"),
         }
     }
 }
@@ -277,6 +282,7 @@ dropped_losses!(
     Heal(HealDropCause),
     Crate(CrateDropCause),
     Stealth(StealthDropCause),
+    Decoys(DecoyDropCause),
 );
 
 impl From<SkippedModel> for ImportLoss {

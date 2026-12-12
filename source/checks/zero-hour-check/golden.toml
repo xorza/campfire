@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "a82d01e738495e627a7a483d294150a2c58f96df4f326df5b79ac3679d980c87"
+game = "6791be0e3bfd2a1307c406e5001c841a40b82c0dc3d536fb698552e93ae085a9"
 rules = "0c997a9a475f2a9ba3d859077b79773bf0b41a2a3ce7ae409e39f8a5cdbc68f5"
 
 [map]
@@ -41,7 +41,7 @@ dropped = [0, 0, 0, 0, 0]
 
 [looks]
 varied = 905
-empty = 158
+empty = 159
 states = 17259
 untested = 190
 night = 15
@@ -66,7 +66,7 @@ powers_dropped = [40, 25, 7, 0, 0, 0, 0, 0]
 
 [upgraded]
 researches = 70
-modules = 793
+modules = 814
 dropped = [163, 0, 0, 7, 0, 16, 0, 0, 0]
 
 [supplied]
@@ -153,6 +153,8 @@ flammable = 715
 unflammable = 0
 assisting = 3
 unassisting = 2
+decoying = 21
+undecoyed = [0, 0, 0, 0]
 
 [driven]
 movers = [65, 145, 158, 9]

@@ -280,6 +280,11 @@ impl UpgradeImport {
             | UpgradeEffect::Other(_) => {
                 return Err(UpgradeDropCause::Effect);
             }
+            // Decoys draw while their tag holds (projectiles-that-can-be-shot.md, A type may
+            // throw decoys).
+            UpgradeEffect::Countermeasures(_) => {
+                ("decoys".to_owned(), ImportedModifier::tagged(&tag()?))
+            }
             UpgradeEffect::AutoHeal(_) => unreachable!("a heal is the heals' stage's"),
         };
         let adds = matches!(module.effect, UpgradeEffect::MaxHealth { .. });

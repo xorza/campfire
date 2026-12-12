@@ -5,6 +5,7 @@ pub(crate) mod bone_drop_cause;
 pub(crate) mod button_drop_cause;
 pub(crate) mod contain_drop_cause;
 pub(crate) mod crate_drop_cause;
+pub(crate) mod decoy_drop_cause;
 pub(crate) mod dropped;
 pub(crate) mod dropped_roads;
 pub(crate) mod dropped_states;

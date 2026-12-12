@@ -1,6 +1,7 @@
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_countermeasures::IniCountermeasures;
 use crate::zero_hour::format::ini::object_ini::module_class::UpgradeClass;
 
 /// An object's upgrade module, as `UpgradeMuxData` and its module's data read it: what it does, the
@@ -50,6 +51,8 @@ pub(crate) enum UpgradeEffect {
     Stealth,
     /// `AutoHealBehavior`: its object heals itself or the units round it.
     AutoHeal(IniAutoHeal),
+    /// `CountermeasuresBehavior`: its object throws decoys at the missiles fired at it.
+    Countermeasures(IniCountermeasures),
     /// `CommandSetUpgrade`: its object takes the command set `set`, its `CommandSet`, none for
     /// none named, or the set `alt`, its `CommandSetAlt`, once its player or it holds its
     /// `TriggerAlt`, none for none named.
@@ -107,6 +110,9 @@ impl IniUpgradeModule {
             UpgradeClass::PassengersFire => UpgradeEffect::PassengersFire,
             UpgradeClass::Stealth => UpgradeEffect::Stealth,
             UpgradeClass::AutoHeal => UpgradeEffect::AutoHeal(IniAutoHeal::default()),
+            UpgradeClass::Countermeasures => {
+                UpgradeEffect::Countermeasures(IniCountermeasures::default())
+            }
             UpgradeClass::CommandSet => UpgradeEffect::CommandSet {
                 set: None,
                 alt: None,
@@ -136,6 +142,7 @@ impl IniUpgradeModule {
             UpgradeEffect::PassengersFire => "PassengersFireUpgrade",
             UpgradeEffect::Stealth => "StealthUpgrade",
             UpgradeEffect::AutoHeal(_) => "AutoHealBehavior",
+            UpgradeEffect::Countermeasures(_) => "CountermeasuresBehavior",
             UpgradeEffect::CommandSet { .. } => "CommandSetUpgrade",
             UpgradeEffect::Other(class) => class,
         }
@@ -173,6 +180,7 @@ impl IniUpgradeModule {
                 *change = at.listed(&HealthChange::NAMED)?;
             }
             (word, UpgradeEffect::AutoHeal(heal)) => heal.field(word, at)?,
+            (word, UpgradeEffect::Countermeasures(decoys)) => decoys.field(word, at)?,
             _ => {}
         }
         Ok(())

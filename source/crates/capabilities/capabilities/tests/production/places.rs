@@ -6,12 +6,14 @@ use campfire_airfields::{
     AirfieldData, AirfieldPlace, AirfieldSpec, ApproachData, RunwayData, Runways, Sortie,
     SortieSpec, StrandedLoss,
 };
+use campfire_codec::Toml;
 use campfire_combat::internals::{Armed, TestWeapon};
 use campfire_combat::{
     ClipRefill, ClipRule, ClipShots, Combat, DamageCause, OnDeath, Rate, WeaponDamage,
 };
 use campfire_names::MatchNames;
 use campfire_navigation::{FlightData, Navigation, WingsData};
+use campfire_projectiles::{Decoys, DecoysData, Projectiles};
 use campfire_sim::MatchRate;
 use campfire_sim::Position;
 use campfire_sim::SnapshotError;
@@ -793,8 +795,10 @@ fn an_empty_jet_flies_home_and_reloads_its_clip_at_its_place() {
     // 0): it takes off as an idle one does, fires its 2 shots, for 5 each, in ticks 47 and 50, and
     // goes home empty in tick 52, its order dropped. It lands and taxis back to its place by tick
     // 100, and reloads both shots in 20 ticks, its first back after 10, half the time, its second
-    // at the end, then stands parked, as no order takes it away (04-capabilities/airfields.md, A
-    // jet goes home; 04-capabilities/combat.md, A clip may reload at home).
+    // at the end, then stands parked, as no order takes it away. Its decoys, spent as it takes
+    // off, come back as its reload starts, in tick 100 (04-capabilities/airfields.md, A jet
+    // goes home; 04-capabilities/combat.md, A clip may reload at home;
+    // projectiles-that-can-be-shot.md, A type may throw decoys).
     let mut game = shop_match_of(&[
         Capability::Stats,
         Capability::Combat,
@@ -802,6 +806,7 @@ fn an_empty_jet_flies_home_and_reloads_its_clip_at_its_place() {
         Capability::Production,
         Capability::Navigation,
         Capability::Airfields,
+        Capability::Projectiles,
     ]);
     Combat::load_weapon_stats(&mut game);
     let shop = Shop::place(&mut game);
@@ -824,6 +829,18 @@ fn an_empty_jet_flies_home_and_reloads_its_clip_at_its_place() {
     let action = Combat::add_weapon(&mut game, weapon);
     let slots = ActionSlots::new([(action, SlotKind::new(0), Rank::new(1))]);
     Shop::give(&mut game, shop.grunt, slots);
+    let decoy = Units::load_type(
+        &mut game,
+        TypeScope::Mode,
+        "decoy",
+        &UnitTypeCore::default(),
+    );
+    let decoys = Toml::parse::<DecoysData>(
+        "unit = \"decoy\"\nlife_ms = 400\nvolley = 2\nvolleys = 2\nevery_ms = 300\nchance = \
+         \"1\"\ndelay_ms = 100\nfools = \"all\"",
+    )
+    .unwrap();
+    Projectiles::give_decoys(&mut game, shop.grunt, decoy, &decoys);
     let dummy = Armed {
         life: Num::int(100),
         on_death: OnDeath::Despawn,
@@ -847,10 +864,16 @@ fn an_empty_jet_flies_home_and_reloads_its_clip_at_its_place() {
     game.step();
     let jet = Shop::spawned(&mut game, shop.grunt)[0].id;
     Combat::attack(&mut game, jet, target);
+    Projectiles::spend_decoys(&mut game, jet);
     let mut fired = Vec::new();
     let mut phases: Vec<(u64, Sortie)> = Vec::new();
+    let mut refilled = None;
     for tick in 1..140 {
         game.step();
+        let spent = game.part::<Decoys>(jet).spent();
+        if refilled.is_none() && !spent {
+            refilled = Some(tick);
+        }
         let sortie = *game.part::<Sortie>(jet);
         let new = phases
             .last()
@@ -879,6 +902,7 @@ fn an_empty_jet_flies_home_and_reloads_its_clip_at_its_place() {
     );
     assert_eq!(Stats::health(&game, target), 90);
     assert_eq!(game.part::<Sortie>(jet), &Sortie::Parked);
+    assert_eq!(refilled, Some(100));
 }
 
 #[test]
