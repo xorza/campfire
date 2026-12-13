@@ -93,8 +93,8 @@ impl ListedEffect for HealEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(HealEffectSpec {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        Ok(Box::new(HealEffectSpec {
             amount: cx.amount(&self.amount)?,
         }))
     }

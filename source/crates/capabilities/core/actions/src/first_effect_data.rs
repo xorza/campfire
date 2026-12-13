@@ -42,11 +42,11 @@ struct CaseFields {
 }
 
 /// A listed `first`, its cases resolved.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct FirstEffectSpec(Box<[FirstCaseSpec]>);
 
 /// A case of a listed `first`, its names resolved.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct FirstCaseSpec {
     when: Option<Filter>,
     chance: Option<Amount>,
@@ -129,7 +129,7 @@ impl ListedEffect for FirstEffectData {
         self.0.iter().try_for_each(|case| cx.applied(&case.then))
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let cases = self.0.iter().map(|case| {
             let when = case
                 .when
@@ -141,7 +141,7 @@ impl ListedEffect for FirstEffectData {
                 then: cx.applied(&case.then)?,
             })
         });
-        Ok(Arc::new(FirstEffectSpec(
+        Ok(Box::new(FirstEffectSpec(
             cases.collect::<Result<_, EffectError>>()?,
         )))
     }

@@ -29,9 +29,9 @@ impl TagNames {
         &self.names
     }
 
-    /// The tags' names, to add one to.
+    /// The tags' names, to add one to, which no other holds yet.
     pub fn names_mut(&mut self) -> &mut Names<Tag> {
-        Arc::make_mut(&mut self.names)
+        Arc::get_mut(&mut self.names).expect("the tags grow before their names are shared")
     }
 
     /// The tag named `name`.
@@ -42,5 +42,46 @@ impl TagNames {
     /// The engine's tags that a filter selects only when it names one.
     pub const fn named_only(&self) -> TagSet {
         self.named_only
+    }
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use std::sync::Arc;
+
+    use crate::tag_names::TagNames;
+
+    impl TagNames {
+        /// Its names, copied when another holds them, so a test grows the tags of a match built
+        /// before it.
+        pub fn unshare(&mut self) {
+            Arc::make_mut(&mut self.names);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tag_names::TagNames;
+
+    #[test]
+    fn its_names_grow_while_it_holds_them_alone_and_a_test_copies_those_it_shares() {
+        let mut tags = TagNames::new(&[]);
+        let bunker = tags.names_mut().add("bunker");
+        assert_eq!(tags.named("bunker"), Some(bunker));
+        let shared = tags.clone();
+        tags.unshare();
+        let tower = tags.names_mut().add("tower");
+        assert_eq!(tags.named("tower"), Some(tower));
+        assert_eq!(shared.named("tower"), None);
+        assert_eq!(shared.named("bunker"), Some(bunker));
+    }
+
+    #[test]
+    #[should_panic(expected = "the tags grow before their names are shared")]
+    fn its_names_do_not_grow_while_another_holds_them() {
+        let mut tags = TagNames::new(&[]);
+        let _shared = tags.clone();
+        tags.names_mut();
     }
 }

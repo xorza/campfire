@@ -1,6 +1,5 @@
 use std::any::Any;
 use std::fmt::Debug;
-use std::sync::Arc;
 
 use campfire_declarations::ListedSet;
 use campfire_script::DataTable;
@@ -32,7 +31,7 @@ pub trait KindSection: DynEq + Any + Debug + Send + Sync {
     /// The effect its kind adds to the end of its action's `on_resolve`, to the unit the action
     /// reached, which no data writes; none for a kind whose resolve is its script's and its
     /// lists' alone.
-    fn resolves(&self) -> Option<Arc<dyn ListedSpec>>;
+    fn resolves(&self) -> Option<Box<dyn ListedSpec>>;
 }
 
 impl PartialEq for dyn KindSection {

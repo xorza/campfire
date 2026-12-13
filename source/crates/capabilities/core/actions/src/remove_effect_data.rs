@@ -76,8 +76,8 @@ impl ListedEffect for RemoveEffectData {
         Ok(())
     }
 
-    fn resolve(&self, _: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(RemoveEffectSpec))
+    fn resolve(&self, _: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        Ok(Box::new(RemoveEffectSpec))
     }
 }
 

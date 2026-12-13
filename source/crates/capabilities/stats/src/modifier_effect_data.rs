@@ -122,8 +122,8 @@ impl ListedEffect for ModifierEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(ModifierEffectSpec {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        Ok(Box::new(ModifierEffectSpec {
             id: cx
                 .names()
                 .named::<ModifierId>((cx.names().package(), self.id.as_str()))?,

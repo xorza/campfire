@@ -527,12 +527,12 @@ pub mod internals {
             package: PackageIndex,
             data: &ActionData,
         ) {
+            let book = world.remove_resource::<EffectListBook>();
+            let book = book.expect("a match of actions holds its effect lists");
             let match_names = world.resource::<MatchNames>();
             let (tables, tags) = (match_names.tables(), match_names.tags());
             let names = EffectNames::new(tables, tags, &data.keys.params, package);
-            let lists = world
-                .resource::<EffectListBook>()
-                .pushed(action, data, names);
+            let lists = book.pushed(action, data, names);
             world.insert_resource(lists.expect("a test's effect lists name what its match has"));
         }
     }

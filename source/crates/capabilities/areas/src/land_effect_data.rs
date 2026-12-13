@@ -111,10 +111,10 @@ impl ListedEffect for LandEffectData {
         cx.lists(&self.lists)
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let scope = TypeScope::of_package(cx.names().package());
         let area = cx.names().named::<UnitType>((scope, self.area.as_str()))?;
-        Ok(Arc::new(LandEffectSpec {
+        Ok(Box::new(LandEffectSpec {
             area,
             launch: cx.launch(&self.lists)?,
         }))

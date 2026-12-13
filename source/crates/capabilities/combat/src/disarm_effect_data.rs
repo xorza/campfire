@@ -73,8 +73,8 @@ impl ListedEffect for DisarmEffectData {
         Ok(())
     }
 
-    fn resolve(&self, _: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(*self))
+    fn resolve(&self, _: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        Ok(Box::new(*self))
     }
 }
 

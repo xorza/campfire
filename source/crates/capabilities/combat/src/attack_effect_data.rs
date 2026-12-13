@@ -113,10 +113,10 @@ impl ListedEffect for AttackEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let names = cx.names();
         let modifier = names.named::<ModifierId>((names.package(), self.modifier.as_str()))?;
-        Ok(Arc::new(AttackEffectSpec { modifier }))
+        Ok(Box::new(AttackEffectSpec { modifier }))
     }
 }
 

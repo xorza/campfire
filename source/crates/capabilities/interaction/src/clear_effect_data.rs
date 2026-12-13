@@ -81,8 +81,8 @@ impl ListedEffect for ClearEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(ClearEffectSpec {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        Ok(Box::new(ClearEffectSpec {
             count: cx.amount(&self.count)?,
             riders: cx.names().filter(self.riders.filter())?,
         }))

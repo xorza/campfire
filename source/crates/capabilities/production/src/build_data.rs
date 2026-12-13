@@ -69,7 +69,7 @@ impl KindSection for BuildData {
         Vec::new()
     }
 
-    fn resolves(&self) -> Option<Arc<dyn ListedSpec>> {
+    fn resolves(&self) -> Option<Box<dyn ListedSpec>> {
         None
     }
 }

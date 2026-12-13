@@ -78,8 +78,8 @@ impl ListedEffect for OutageEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(OutageEffectSpec {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        Ok(Box::new(OutageEffectSpec {
             duration: cx.amount(&self.duration_ms)?,
         }))
     }

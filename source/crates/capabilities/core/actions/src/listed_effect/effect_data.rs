@@ -159,7 +159,7 @@ impl ListedEffect for PlannedEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         Err(cx.broken(EffectRule::Planned(self.0)))
     }
 }

@@ -4,6 +4,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Decide
 
+- **Actions.** A type-erased value of package data is made clonable two ways: an action's listed effects, kind section and delivery are each an `Arc<dyn …>`, which a clone shares, only as `Section` asks `Clone`, while `Sections` holds each section as a `Box<dyn SectionValue>` and copies it by `clone_box`. The options: a `Box` and a `clone_box` for each, one owner and a deep copy; or an `Arc` for each, a clone sharing immutable data.
 
 ## Research
 

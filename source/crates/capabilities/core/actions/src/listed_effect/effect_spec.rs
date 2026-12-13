@@ -1,14 +1,12 @@
-use std::sync::Arc;
-
 use campfire_script::{CallError, Frame, View};
 
 use crate::action_target::ActionTarget;
 use crate::listed_effect::listed_spec::{EffectTo, ListedAt, ListedSpec};
 
 /// An effect of a list: what it does, its module's own, and to whom.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct EffectSpec {
-    pub(crate) does: Arc<dyn ListedSpec>,
+    pub(crate) does: Box<dyn ListedSpec>,
     pub(crate) to: EffectTo,
 }
 

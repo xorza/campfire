@@ -157,12 +157,12 @@ impl ListedEffect for XpEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let gives = match &self.gives {
             XpGives::Amount(amount) => XpGivesSpec::Amount(cx.amount(amount)?),
             XpGives::Levels(levels) => XpGivesSpec::Levels(cx.amount(levels)?),
         };
-        Ok(Arc::new(XpEffectSpec {
+        Ok(Box::new(XpEffectSpec {
             track: cx.names().named::<TrackId>(self.track.as_str())?,
             gives,
         }))

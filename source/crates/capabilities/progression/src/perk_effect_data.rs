@@ -84,8 +84,8 @@ impl ListedEffect for PerkEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(PerkEffectSpec {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        Ok(Box::new(PerkEffectSpec {
             perk: cx.names().named::<PerkId>(self.0.as_str())?,
         }))
     }

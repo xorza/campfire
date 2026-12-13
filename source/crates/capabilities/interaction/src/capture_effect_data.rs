@@ -96,10 +96,10 @@ impl ListedEffect for CaptureEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let team = self.team.as_ref();
         let team = team.map(|team| cx.names().named::<Team>(team.as_str()));
-        Ok(Arc::new(CaptureEffectSpec {
+        Ok(Box::new(CaptureEffectSpec {
             team: team.transpose()?,
         }))
     }

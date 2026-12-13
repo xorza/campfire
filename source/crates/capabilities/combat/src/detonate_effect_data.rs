@@ -130,10 +130,10 @@ impl ListedEffect for DetonateEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let names = cx.names();
         let weapon = names.named::<ActionId>((names.package(), self.weapon.as_str()))?;
-        Ok(Arc::new(DetonateEffectSpec {
+        Ok(Box::new(DetonateEffectSpec {
             weapon,
             past_host: self.past_host,
         }))

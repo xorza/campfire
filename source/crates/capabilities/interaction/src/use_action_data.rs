@@ -58,7 +58,7 @@ impl KindSection for UseActionData {
         Vec::new()
     }
 
-    fn resolves(&self) -> Option<Arc<dyn ListedSpec>> {
+    fn resolves(&self) -> Option<Box<dyn ListedSpec>> {
         None
     }
 }

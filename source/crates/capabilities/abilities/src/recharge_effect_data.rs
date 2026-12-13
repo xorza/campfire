@@ -78,14 +78,14 @@ impl ListedEffect for RechargeEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let names = cx.names();
         let actions = self.actions.as_ref().map(|actions| {
             let named =
                 |name: &DeclaredName| names.named::<ActionId>((names.package(), name.as_str()));
             actions.iter().map(named).collect::<Result<Vec<_>, _>>()
         });
-        Ok(Arc::new(RechargeEffectSpec {
+        Ok(Box::new(RechargeEffectSpec {
             actions: actions.transpose()?,
         }))
     }

@@ -425,6 +425,7 @@ pub(crate) mod internals {
             change: impl FnOnce(&mut World, &mut UnitTypes) -> R,
         ) -> R {
             let mut types = UnitTypeBook::amend(world, |_, book| book.take_loading());
+            types.unshare();
             let changed = change(world, &mut types);
             let states = types.state_book();
             types.into_book().load_into(world);

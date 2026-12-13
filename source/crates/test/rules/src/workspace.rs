@@ -21,7 +21,7 @@ const TEXT_KINDS: [&str; 5] = ["md", "toml", "rhai", "yml", "txt"];
 /// repository's root, none of them tracked: the build's, which the root's `.gitignore` names,
 /// git's, and the local settings of an agent. A directory of one of their names elsewhere is
 /// read as any other.
-const SKIPPED_DIRS: [&str; 3] = ["source/target", ".git", ".claude"];
+const SKIPPED_DIRS: [&str; 4] = ["source/target", "target", ".git", ".claude"];
 
 /// The text of the workspace's file at `path`.
 fn read(path: &str) -> String {
@@ -602,7 +602,7 @@ fn a_workspace_reads_its_crates_clippys_files_and_the_repositorys_texts() {
         .lines()
         .filter_map(|line| line.strip_prefix('/'))
         .collect();
-    assert_eq!(rooted, ["source/target"]);
+    assert_eq!(rooted, ["source/target", "target"]);
     for dir in rooted {
         assert!(SKIPPED_DIRS.contains(&dir), "{dir}");
     }

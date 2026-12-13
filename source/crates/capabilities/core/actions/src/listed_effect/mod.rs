@@ -1,7 +1,6 @@
 use std::any::Any;
 use std::error::Error;
 use std::fmt::Debug;
-use std::sync::Arc;
 
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookError, BookPlace, ListedSet, UnitTypeData};
@@ -57,7 +56,7 @@ pub trait ListedEffect: DynEq + Any + Debug + Send + Sync {
     fn rule(&self, cx: &dyn EffectRuleCx) -> Result<(), BookError>;
 
     /// What it does, its names resolved as `cx` resolves them.
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError>;
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError>;
 }
 
 impl PartialEq for dyn ListedEffect {

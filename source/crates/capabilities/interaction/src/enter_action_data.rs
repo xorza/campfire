@@ -48,8 +48,8 @@ impl KindSection for EnterActionData {
         Vec::new()
     }
 
-    fn resolves(&self) -> Option<Arc<dyn ListedSpec>> {
-        Some(Arc::new(EntryResolve))
+    fn resolves(&self) -> Option<Box<dyn ListedSpec>> {
+        Some(Box::new(EntryResolve))
     }
 }
 

@@ -87,9 +87,9 @@ impl ListedEffect for PurgeEffectData {
         }
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let names = cx.names();
-        Ok(Arc::new(PurgeEffectSpec(match self {
+        Ok(Box::new(PurgeEffectSpec(match self {
             Self::Tag(tag) => Purged::Tag(names.named::<Tag>(tag.as_str())?),
             Self::Modifier(id) => {
                 Purged::Modifier(names.named::<ModifierId>((names.package(), id.as_str()))?)

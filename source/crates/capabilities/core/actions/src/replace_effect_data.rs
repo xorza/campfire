@@ -82,8 +82,8 @@ impl ListedEffect for ReplaceEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(ReplaceEffectSpec {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        Ok(Box::new(ReplaceEffectSpec {
             unit_type: cx.names().named::<UnitType>((
                 TypeScope::of_package(cx.names().package()),
                 self.unit_type.as_str(),

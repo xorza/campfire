@@ -100,8 +100,8 @@ impl ListedEffect for RestoreEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(RestoreEffectSpec {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        Ok(Box::new(RestoreEffectSpec {
             pool: cx.names().named::<PoolId>(self.pool.as_str())?,
             amount: cx.amount(&self.amount)?,
         }))

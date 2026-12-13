@@ -33,7 +33,7 @@ use crate::lists_of::ListsOf;
 pub struct EffectListBook(Arc<EffectLists>);
 
 /// What one load made of its lists, which a book and its clones share.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 struct EffectLists {
     effects: Box<[EffectSpec]>,
     runs: Box<[[Range<u32>; 4]]>,
@@ -265,6 +265,8 @@ impl Book for EffectListBook {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use std::sync::Arc;
+
     use campfire_values::ActionId;
 
     use crate::action_data::ActionData;
@@ -277,7 +279,7 @@ pub(crate) mod internals {
         /// The book with the lists of `action` added, as a load adds them, for a test that
         /// loads an action into a match built before it.
         pub(crate) fn pushed(
-            &self,
+            self,
             action: ActionId,
             data: &ActionData,
             names: EffectNames<'_>,
@@ -286,7 +288,7 @@ pub(crate) mod internals {
                 effects,
                 runs,
                 launches,
-            } = (*self.0).clone();
+            } = Arc::into_inner(self.0).expect("a test's effect lists are its match's alone");
             let mut builder = EffectListBuilder {
                 effects: effects.into_vec(),
                 runs: runs.into_vec(),

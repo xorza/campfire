@@ -94,7 +94,9 @@ impl UnitTypes {
             .params
             .iter()
             .map(|(name, &value)| (name.as_str(), value));
-        let run = Arc::make_mut(&mut self.params).push(params);
+        let params_table = Arc::get_mut(&mut self.params);
+        let params_table = params_table.expect("the types' params grow before they are shared");
+        let run = params_table.push(params);
         debug_assert_eq!(run, unit_type.index(), "one run of params per type");
         let fields = data.state.iter();
         let fields = fields.map(|(name, field)| (name.as_str(), field.audience, &field.decl));
@@ -332,6 +334,14 @@ pub(crate) mod internals {
             Ok(unit_type)
         }
 
+        /// Copies the tables its book shares, so a test changes the types of a match built before
+        /// it.
+        pub(crate) fn unshare(&mut self) {
+            Arc::make_mut(&mut self.types);
+            Arc::make_mut(&mut self.params);
+            self.tags.unshare();
+        }
+
         /// The book of the names and params of the types and tags so far, which keeps them, so a
         /// test loads more of them one at a time.
         pub(crate) fn into_book(self) -> UnitTypeBook {
@@ -353,5 +363,42 @@ pub(crate) mod internals {
             built.add(self.into_book());
             built.add(TagBook::new(0, [], []));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_values::{NameId, PackageIndex, TypeScope};
+
+    use crate::types::type_origin_book::TypeOrigin;
+    use crate::types::unit_type_core::UnitTypeCore;
+    use crate::types::unit_types::UnitTypes;
+
+    fn origin(name: &str) -> TypeOrigin {
+        TypeOrigin {
+            package: PackageIndex::MODE,
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "the types' params grow before they are shared")]
+    fn a_type_does_not_load_into_params_a_book_shares() {
+        let mut types = UnitTypes::default();
+        let _book = types.type_book();
+        let core = UnitTypeCore::default();
+        types.load(TypeScope::Mode, origin("tank"), &core).unwrap();
+    }
+
+    #[test]
+    fn a_test_loads_a_type_into_a_built_match_once_it_copies_the_shared_tables() {
+        let mut types = UnitTypes::default();
+        let book = types.type_book();
+        types.unshare();
+        let core = UnitTypeCore::default();
+        let tank = types.load(TypeScope::Mode, origin("tank"), &core).unwrap();
+        assert_eq!(tank.index(), 0);
+        assert_eq!(book.count(), 0);
+        assert_eq!(types.type_book().count(), 1);
     }
 }

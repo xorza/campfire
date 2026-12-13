@@ -205,7 +205,7 @@ impl ListedEffect for MoveEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let spec = match self {
             Self::Dash { to, speed } => MoveEffectSpec::Dash {
                 to: *to,
@@ -217,7 +217,7 @@ impl ListedEffect for MoveEffectData {
                 ms: cx.amount(ms)?,
             },
         };
-        Ok(Arc::new(spec))
+        Ok(Box::new(spec))
     }
 }
 

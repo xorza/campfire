@@ -307,8 +307,8 @@ impl ListedEffect for SpawnEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(SpawnEffectSpec {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        Ok(Box::new(SpawnEffectSpec {
             unit_type: cx.names().named::<UnitType>((
                 TypeScope::of_package(cx.names().package()),
                 self.unit_type.as_str(),

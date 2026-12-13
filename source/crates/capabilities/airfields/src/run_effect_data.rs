@@ -163,7 +163,7 @@ impl ListedEffect for RunEffectData {
         Ok(())
     }
 
-    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+    fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let unit_type = cx.names().named::<UnitType>((
             TypeScope::of_package(cx.names().package()),
             self.unit_type.as_str(),
@@ -183,7 +183,7 @@ impl ListedEffect for RunEffectData {
             }),
             None => None,
         };
-        Ok(Arc::new(RunEffectSpec {
+        Ok(Box::new(RunEffectSpec {
             unit_type,
             lead: self.lead,
             formation: self.formation,
