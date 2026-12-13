@@ -17,7 +17,7 @@ use crate::weapon::Weapon;
 /// any of which selects a unit that sets it off, its count of mines, how far a toucher moves
 /// before it sets it off again, the damage kind of its spends, the least life a spend leaves it
 /// and the share of its whole life it loses a second once orphaned, its least gone
-/// (demolitions-and-mines.md, A mine is a unit its toucher sets off; demolitions-and-mines.md, A
+/// (04-capabilities/combat.md, A mine is a unit its toucher sets off; 04-capabilities/combat.md, A
 /// mine regrows while its maker stands).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MineSpec {

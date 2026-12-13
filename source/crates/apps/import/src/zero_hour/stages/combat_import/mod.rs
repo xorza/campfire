@@ -289,7 +289,7 @@ impl CombatImport {
                 }
             }
             // A demo trap's proximity mode, a defense that spends its unit
-            // (demolitions-and-mines.md, A demo trap is a defense that spends its unit).
+            // (09-zero-hour.md, A demo trap is a defense that spends its unit).
             if let Some(trap) = object.demo_trap() {
                 match Self::demo_trap(object, trap, typed.life().is_some(), rules) {
                     Ok(Some((converted, defense))) => {
@@ -301,7 +301,7 @@ impl CombatImport {
                     Err(cause) => losses.drop(Dropped::of(&object.name, cause)),
                 }
             }
-            // A minefield's mines (demolitions-and-mines.md, A mine is a unit its toucher sets
+            // A minefield's mines (04-capabilities/combat.md, A mine is a unit its toucher sets
             // off).
             if let Some(field) = object.minefield() {
                 match import.mine(object, field, typed.life().is_some(), rules) {
@@ -314,7 +314,7 @@ impl CombatImport {
                 }
             }
             // A type's death weapons, its `FireWeaponWhenDeadBehavior`s' and its slow deaths', each
-            // a death action (demolitions-and-mines.md, A death weapon is a death action).
+            // a death action (09-zero-hour.md, A death weapon is a death action).
             let holder = DeathsOf {
                 unit: type_name,
                 object,
@@ -696,8 +696,8 @@ impl CombatImport {
     /// deaths, but of one a death draws among others; then a booby trap's
     /// `GeometryBasedDamageWeapon`, of every death, past its host's body. A module that is never
     /// active, or of no death, fires nothing; `losses` takes each weapon the import drops. An
-    /// error for a name past the most a name holds (demolitions-and-mines.md, A death weapon is a
-    /// death action; demolitions-and-mines.md, A booby trap goes off as its building is used).
+    /// error for a name past the most a name holds (09-zero-hour.md, A death weapon is a
+    /// death action; 04-capabilities/actions.md, A booby trap goes off as its building is used).
     fn death_fires<'r>(
         &mut self,
         holder: DeathsOf<'_, 'r>,
@@ -920,7 +920,7 @@ impl CombatImport {
     /// `MIN_HEALTH`, 0.1, for a minefield that `Regenerates`, and to none for one that does not,
     /// which `destroyObject` takes; and one that regenerates and `StopsRegenAfterCreatorDies`
     /// drains its `DegenPercentPerSecondAfterCreatorDies` once orphaned, as `update` drains it
-    /// (demolitions-and-mines.md, A mine regrows while its maker stands). A cause for a type of no
+    /// (04-capabilities/combat.md, A mine regrows while its maker stands). A cause for a type of no
     /// life, a weapon that does not convert
     /// or strikes at once no unit, and a minefield the conversion does not say.
     fn mine<'r>(

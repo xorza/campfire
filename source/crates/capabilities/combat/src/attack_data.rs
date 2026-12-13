@@ -41,7 +41,7 @@ pub struct AttackData {
     /// container's modifier holds on its riders).
     pub range_bonus: Option<BonusData>,
     pub damage_kind: DeclaredName,
-    /// The kind of the death it deals, the mode's first when none (demolitions-and-mines.md, A
+    /// The kind of the death it deals, the mode's first when none (04-capabilities/combat.md, A
     /// death has a kind).
     pub death_kind: Option<DeclaredName>,
     /// The tags of the targets it is chosen for above every weapon that does not prefer them
@@ -63,7 +63,7 @@ pub struct AttackData {
     /// for help).
     pub assist: Option<AssistData>,
     /// The damage its unit takes, of its kind and its death kind, as its hit lands, a suicide's,
-    /// in place of its hit's own when it has no splash (demolitions-and-mines.md, An attack may
+    /// in place of its hit's own when it has no splash (04-capabilities/combat.md, An attack may
     /// spend its unit).
     pub suicide: Option<Num>,
 }
@@ -375,7 +375,7 @@ pub struct StageData {
 /// `affects` names whose volume lies within `radius` meters, but its source's allies of its
 /// source's type with `spares_kin`, and to its source unless `spares_source`; and, with `outer`,
 /// its outer ring's amount to each such unit beyond `radius` and within the ring's
-/// (demolitions-and-mines.md, A splash may go off at its source; demolitions-and-mines.md, A
+/// (04-capabilities/combat.md, A splash may go off at its source; 04-capabilities/combat.md, A
 /// splash may spare its kin).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SplashData {

@@ -9,7 +9,7 @@ use crate::zero_hour::types::slot_lock::SlotLock;
 /// slot): the slot it starts on, its `LockWeaponCreate`'s, its demo trap's first mode's or
 /// `PRIMARY`, and a lock tag of each other slot, which the type's weapons test, so a unit fires its
 /// locked slot alone, as `WeaponSet::chooseBestWeaponForTarget` returns a locked weapon; and the
-/// slot a switch to detonates its unit, a demo trap's (demolitions-and-mines.md, A demo trap is a
+/// slot a switch to detonates its unit, a demo trap's (09-zero-hour.md, A demo trap is a
 /// defense that spends its unit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WeaponSwitch {

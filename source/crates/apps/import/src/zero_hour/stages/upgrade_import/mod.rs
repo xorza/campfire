@@ -435,9 +435,9 @@ impl UpgradeImport {
         let upgrades = triggers.iter().chain(&conflicts).cloned().collect();
         // A minefield's modifier lays its mines as it starts, by its start action of its own name,
         // once its object is built, as no upgrade module runs under construction
-        // (`Object::updateUpgradeModules`; demolitions-and-mines.md, A minefield is a border of
+        // (`Object::updateUpgradeModules`; 04-capabilities/actions.md, A minefield is a border of
         // spawns), and an upgradable one's, of its upgraded trigger too, lays the upgraded field
-        // in its place, which its own then conflicts with (demolitions-and-mines.md, EMP mines
+        // in its place, which its own then conflicts with (09-zero-hour.md, EMP mines
         // replace a field).
         let mut upgrade_dropped = None;
         let (effect, start, when, upgraded) = match &module.effect {
@@ -566,7 +566,7 @@ impl UpgradeImport {
     /// out to its distance, the shipped `StandardMinefieldDistance` for none, and none where a
     /// structure stands within its share of a mine's radius, `SkipIfThisMuchUnderStructure`, as
     /// `placeMinesAroundCircle` and `placeMineAt` lay them and `MinefieldBehavior` finds its
-    /// producer (demolitions-and-mines.md, A tie names its end); why the import drops it.
+    /// producer (04-capabilities/actions.md, A tie names its end); why the import drops it.
     fn minefield(
         sources: ModuleSources<'_>,
         field: &IniMinefieldMaker,

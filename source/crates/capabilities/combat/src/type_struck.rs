@@ -6,7 +6,7 @@ use campfire_values::{ModifierId, Named, UnitType};
 use crate::combat_data::CombatData;
 
 /// The modifier of a unit type's `combat.struck`, of its package, that each damage that takes its
-/// life applies to it from no source beside the mode's (demolitions-and-mines.md, A type may hold
+/// life applies to it from no source beside the mode's (04-capabilities/combat.md, A type may hold
 /// its own struck modifier). Package data, not state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TypeStruck(pub ModifierId);

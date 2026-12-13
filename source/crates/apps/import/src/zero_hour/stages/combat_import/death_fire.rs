@@ -12,7 +12,7 @@ use crate::zero_hour::stages::combat_import::imported_weapon::WeaponSpawn;
 /// strikes no unit, the spawns of the objects it creates there, the deaths it fires on, and the
 /// test of its unit's tags it fires under, none for none, as a `FireWeaponWhenDeadBehavior` tests
 /// its upgrades, and whether it goes off past its host's body, as a booby trap's does
-/// (demolitions-and-mines.md, A death weapon is a death action; demolitions-and-mines.md, A booby
+/// (09-zero-hour.md, A death weapon is a death action; 04-capabilities/actions.md, A booby
 /// trap goes off as its building is used).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DeathFire {
@@ -56,7 +56,7 @@ const fn is_false(on: &bool) -> bool {
 impl DeathFire {
     /// The table of its death action: of no target, of its deaths' kinds, none for every death,
     /// of its test, which detonates its attack about its unit, then spawns its objects there
-    /// (demolitions-and-mines.md, A death action may test the kind; demolitions-and-mines.md, A
+    /// (04-capabilities/combat.md, A death action may test the kind; 04-capabilities/combat.md, A
     /// detonation is an effect).
     pub(crate) fn table(&self) -> TomlTable {
         let keys = ActionKeys {

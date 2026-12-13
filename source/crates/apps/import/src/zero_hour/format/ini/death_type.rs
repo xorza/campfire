@@ -4,7 +4,7 @@ use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
 
 /// Zero Hour's death types, in the order of `TheDeathNames`, each the mode's death kind of its
-/// name in lowercase (demolitions-and-mines.md, A death has a kind).
+/// name in lowercase (04-capabilities/combat.md, A death has a kind).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll)]
 pub(crate) enum DeathType {
     Normal,

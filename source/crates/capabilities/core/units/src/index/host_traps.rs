@@ -12,7 +12,7 @@ use crate::contracts::timed_death::TimedDeath;
 use crate::kind::dead::Dead;
 
 /// The living traps stuck to their hosts, which an action that trips sets off
-/// (demolitions-and-mines.md, A booby trap goes off as its building is used).
+/// (04-capabilities/actions.md, A booby trap goes off as its building is used).
 #[derive(SystemParam)]
 pub struct HostTraps<'w, 's> {
     traps: Query<

@@ -45,7 +45,7 @@ pub enum CombatDataError {
     Scatter,
     /// A splash at its source's place, one that spares its source's kin, or a suicide, each of
     /// a hit at once, beside a delivery, whose splash goes off where its projectile ends
-    /// (demolitions-and-mines.md, An attack may spend its unit).
+    /// (04-capabilities/combat.md, An attack may spend its unit).
     #[error(
         "a splash at its source, a splash that spares its kin and a suicide fire no projectile"
     )]
@@ -93,7 +93,7 @@ pub enum DeathError {
     Aims,
 }
 
-/// Why an action's detonation breaks a rule of combat (demolitions-and-mines.md, A detonation is
+/// Why an action's detonation breaks a rule of combat (04-capabilities/combat.md, A detonation is
 /// an effect).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DetonateError {
@@ -156,7 +156,7 @@ pub enum DefenseError {
     Time(#[from] TimeTooLarge),
 }
 
-/// Why a unit type's mine breaks a rule of combat (demolitions-and-mines.md, A mine is a unit its
+/// Why a unit type's mine breaks a rule of combat (04-capabilities/combat.md, A mine is a unit its
 /// toucher sets off).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum MineError {

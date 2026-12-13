@@ -16,7 +16,7 @@ use crate::modifier_book::ModifierBook;
 use crate::modifiers::Modifiers;
 
 /// The instances of modifiers of a start action that started since the starts last ran, in the
-/// order they started, whose actions the next run casts (demolitions-and-mines.md, A modifier's
+/// order they started, whose actions the next run casts (04-capabilities/stats.md, A modifier's
 /// start may cast an action). State, as a snapshot between a start and its run holds them.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct ModifierStarts(Vec<ModifierStart>);

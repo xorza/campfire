@@ -102,16 +102,16 @@ pub enum WeaponDropCause {
     /// Its holder is a `DemoTrapUpdate`'s, which fires a `DetonationWeapon` as it detonates, lets
     /// a unit not its enemy in range keep an enemy from setting it off, or ignores kinds but
     /// projectiles and unattackables, which no object of the game does
-    /// (demolitions-and-mines.md, A demo trap is a defense that spends its unit).
+    /// (09-zero-hour.md, A demo trap is a defense that spends its unit).
     DemoTrap,
     /// Its damage is `DISARM` and it reaches more than the mines and the demo traps, by its anti
     /// flags or its radius, where the original's disarm leaves any other victim whole, which no
-    /// weapon of the game does (demolitions-and-mines.md, An anti-mine weapon reaches mines).
+    /// weapon of the game does (09-zero-hour.md, An anti-mine weapon reaches mines).
     Disarm,
     /// Its holder is a `MinefieldBehavior`'s, whose weapon fires a projectile or has a speed, so
     /// strikes no unit at once, which creates objects as a mine goes off, holds no mine, or whose
     /// `DetonatedBy` names relations no set of the engine's says
-    /// (demolitions-and-mines.md, A mine is a unit its toucher sets off).
+    /// (04-capabilities/combat.md, A mine is a unit its toucher sets off).
     Minefield,
 }
 

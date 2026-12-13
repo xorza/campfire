@@ -306,7 +306,7 @@ impl Striking {
                 };
                 // A slow weapon's hit lands later, as far from its target as it shot; a splash at
                 // its source goes off about its attacker at once, whatever its target
-                // (demolitions-and-mines.md, A splash may go off at its source).
+                // (04-capabilities/combat.md, A splash may go off at its source).
                 let at_source = weapon.splash().is_some_and(|splash| splash.at_source);
                 let delay = struck
                     .filter(|_| !at_source)
@@ -358,7 +358,7 @@ impl Striking {
                     (Some(_), None, _) | (None, _, _) => None,
                 };
                 // A suicide spends its attacker as its hit lands, whether or not it strikes a unit
-                // (demolitions-and-mines.md, An attack may spend its unit).
+                // (04-capabilities/combat.md, An attack may spend its unit).
                 let strikes = strike.into_iter().chain(suicide.map(HeldStrike::Unit));
                 for strike in strikes {
                     match (strike, delay) {

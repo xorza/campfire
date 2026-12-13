@@ -4,7 +4,7 @@ use crate::name_kind::{Article, NameKind, NameScope, Named};
 use crate::names::NameId;
 
 /// A kind of death, by its place in the mode's `[combat] death_kinds`: the kind of the damage
-/// that killed, the first of a damage that names none (demolitions-and-mines.md, A death has a
+/// that killed, the first of a damage that names none (04-capabilities/combat.md, A death has a
 /// kind).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]

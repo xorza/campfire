@@ -117,7 +117,7 @@ impl Targets<'_, '_> {
     }
 
     /// `target`, when it is a living unit `team` may attack: of a team it may attack, and, of a
-    /// disguise, of a disguise's team it may attack too (demolitions-and-mines.md, A disguise is a
+    /// disguise, of a disguise's team it may attack too (04-capabilities/vision.md, A disguise is a
     /// look and a pass).
     pub fn enemy(&self, team: Team, target: StableId) -> Option<LivingUnit> {
         let entity = self.index.get(target)?;
@@ -149,8 +149,8 @@ impl Targets<'_, '_> {
     /// How the volume `to` lies from the volume `from` against the range and the minimum range
     /// of `values`, exactly, from edge to edge, and the line from `from`'s top to `to`'s center
     /// against the ground, when `values` need it clear: beyond a range of meters, or past the
-    /// ground's line, nearer than the minimum, or within its reach (04-capabilities/combat.md, A blocked
-    /// target is out of reach).
+    /// ground's line, nearer than the minimum, or within its reach (04-capabilities/combat.md, A
+    /// blocked target is out of reach).
     pub fn reach(&self, from: Volume, values: &RankValues, to: Volume) -> RangeFit {
         let metric = self.map.metric();
         let [placed, other] = [from.base(), to.base()];

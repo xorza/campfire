@@ -13,7 +13,7 @@ use crate::view::drawing::Drawing;
 /// On a disguised unit: the type the client draws it as, its disguise's, and the team whose color
 /// it wears, its disguise's to a player not friendly to its own team and its own to the rest, as
 /// Zero Hour's `changeVisualDisguise` shows the truth to allies and observers
-/// (demolitions-and-mines.md, A disguise is a look and a pass).
+/// (04-capabilities/vision.md, A disguise is a look and a pass).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Guise {
     pub(crate) unit_type: UnitType,

@@ -60,6 +60,11 @@ pub(crate) enum Play {
     Steal,
     /// GLA's Hijacker takes America's Crusader.
     Hijack,
+    /// GLA's Terrorist blows up America's Ranger, Colonel Burton's timed charge GLA's Radar Van,
+    /// and GLA's Bomb Truck, disguised as America's Crusader, the Crusader.
+    Demolitions,
+    /// China's command center lays its mines, and America's Crusader sets one off.
+    Mines,
     /// America's Crusader walks on toward GLA's worker behind a ridge until its line clears.
     Line,
     /// America's Crusader drives over GLA's Rebels and crushes them.

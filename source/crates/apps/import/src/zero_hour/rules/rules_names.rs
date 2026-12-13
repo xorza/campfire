@@ -110,7 +110,7 @@ pub(crate) struct RulesNames {
     /// an assist of the unit's own).
     pub(crate) laser_locked: FilterData,
     /// What a disguise takes the look of, a vehicle of any side that is no aircraft, no boat and no
-    /// cliff jumper, as `canDoSpecialPowerAtObject` tests it (demolitions-and-mines.md, A disguise
+    /// cliff jumper, as `canDoSpecialPowerAtObject` tests it (04-capabilities/vision.md, A disguise
     /// is a look and a pass).
     pub(crate) disguised: FilterData,
     /// The engine's tag of a building under construction or sold, which a sabotage passes over,
@@ -121,13 +121,13 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     pub(crate) unmanned: DeclaredName,
     /// The tag of a vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb, and
-    /// the modifier of a car bomb, of its set's tag, of no end (demolitions-and-mines.md, A car
+    /// the modifier of a car bomb, of its set's tag, of no end (09-zero-hour.md, A car
     /// bomb is a cast).
     pub(crate) car_bombable: DeclaredName,
     pub(crate) car_bomb: DeclaredName,
     /// The tag of a charge, of a `StickyBombUpdate`, which no attack or order targets, as a
     /// weapon of the original reaches a `PROJECTILE` only when it is anti-projectile
-    /// (demolitions-and-mines.md, A charge is a unit stuck to its target).
+    /// (04-capabilities/actions.md, A charge is a unit stuck to its target).
     pub(crate) charge: DeclaredName,
     /// The tags of a boat, of `KindOf = BOAT`, a drone, of `DRONE`, and a transport, of
     /// `TRANSPORT`, which a hijack passes over (09-zero-hour.md, A hijack captures
@@ -214,7 +214,7 @@ pub(crate) struct RulesNames {
     weapon_locks: [DeclaredName; WeaponSlot::ALL.len()],
     /// The test of a unit that is no site, of no engine tag `constructing`.
     pub(crate) built: TagFilterData,
-    /// The test of a unit no orphan, of no engine tag `orphaned` (demolitions-and-mines.md, A tie
+    /// The test of a unit no orphan, of no engine tag `orphaned` (04-capabilities/actions.md, A tie
     /// names its end).
     pub(crate) unorphaned: TagFilterData,
     /// The tags of the markers the players start at and their starting units rally at, which a
@@ -247,7 +247,7 @@ pub(crate) struct RulesNames {
     pub(crate) enemies_in_air: FilterData,
     pub(crate) enemies_on_ground: FilterData,
     /// The enemies an anti-mine weapon reaches off the ground: a mine and a demo trap, which
-    /// `getVictimAntiMask` gives the anti-mine bit (demolitions-and-mines.md, An anti-mine weapon
+    /// `getVictimAntiMask` gives the anti-mine bit (09-zero-hour.md, An anti-mine weapon
     /// reaches mines).
     pub(crate) enemy_mines: [FilterData; 2],
     /// The tag of a unit in the air, which a weapon's anti flags and a radius that spares the

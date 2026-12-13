@@ -43,7 +43,7 @@ const FALL_STREAM: RngStream = RngStream::new("combat.mine_fall");
 /// The mines a unit of a type of `combat.mine` holds, and where each unit that touches it stood
 /// as it last set one off, by stable id, as `MinefieldBehavior` keeps its `m_detonators`; a unit
 /// that no longer touches it leaves the list, so it holds at most the units that touch it
-/// (demolitions-and-mines.md, A mine is a unit its toucher sets off). It comes whole with its
+/// (04-capabilities/combat.md, A mine is a unit its toucher sets off). It comes whole with its
 /// unit's spawn. State of the server alone.
 #[derive(Component, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mines {
@@ -259,7 +259,7 @@ impl Mines {
     /// share of its whole life a second, a tick's share, by a damage of its spend kind of no
     /// source, with the mines the drained life no longer holds gone with no detonation, as
     /// `MinefieldBehavior::onDamage` ditches the mines its own drain takes
-    /// (demolitions-and-mines.md, A mine regrows while its maker stands). It visits the orphans
+    /// (04-capabilities/combat.md, A mine regrows while its maker stands). It visits the orphans
     /// alone.
     pub(crate) fn drain(
         (clock, rate, specs): (
@@ -312,7 +312,7 @@ impl Mines {
     /// of its spend kind of no source, which its mines' fall then reads as no loss, as
     /// `MinefieldBehavior::disarm` does; a mine of none, and any other unit, ends its life with
     /// the tick, as `GameLogic::destroyObject` takes a mine that does not regenerate, a booby trap
-    /// and a demo trap (demolitions-and-mines.md, A disarm is an effect).
+    /// and a demo trap (04-capabilities/combat.md, A disarm is an effect).
     pub(crate) fn disarm(world: &mut World, unit: StableId, now: Tick) {
         let Some(entity) = world.entity_of(unit) else {
             return;

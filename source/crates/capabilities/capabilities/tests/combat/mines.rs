@@ -1,4 +1,4 @@
-//! A type's mine (demolitions-and-mines.md, A mine is a unit its toucher sets off).
+//! A type's mine (04-capabilities/combat.md, A mine is a unit its toucher sets off).
 
 use campfire_math::Distance;
 use campfire_names::Filters;

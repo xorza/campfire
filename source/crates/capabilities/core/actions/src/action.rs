@@ -63,7 +63,7 @@ pub enum Aim {
     },
     Direction,
     /// A unit its filters select, whose traps not friendly to the caster go off in the action's
-    /// place under `trips` (demolitions-and-mines.md, A booby trap goes off as its building is
+    /// place under `trips` (04-capabilities/actions.md, A booby trap goes off as its building is
     /// used).
     Unit {
         filters: Filters,

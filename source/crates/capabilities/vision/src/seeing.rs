@@ -138,7 +138,7 @@ impl Seeing {
                 detected,
             } = fog.seen_by(grid, looked);
             // A detection by a team hostile to its own ends a disguise for good, as Zero Hour's
-            // `markAsDetected` takes it (demolitions-and-mines.md, A disguise is a look and a
+            // `markAsDetected` takes it (04-capabilities/vision.md, A disguise is a look and a
             // pass).
             if detected.common(hostile[usize::from(team.get())]) != TeamSet::NONE {
                 commands.entity(entity).remove::<Disguise>();

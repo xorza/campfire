@@ -44,7 +44,7 @@ impl StealthImport {
                 continue;
             }
             // A disguise's stealth hides nothing: its power disguises its object
-            // (demolitions-and-mines.md, A disguise is a look and a pass).
+            // (04-capabilities/vision.md, A disguise is a look and a pass).
             if let Some(stealth) = object.stealth().filter(|stealth| !stealth.disguises) {
                 match Self::stealth(stealth, rules) {
                     Ok(stealth) => stores.additions.type_mut(name).stealth = Some(stealth),
@@ -126,7 +126,7 @@ impl StealthImport {
 
     /// How far `detector` detects, none for its object's sight, and the tag of `rules` of the
     /// hidden it detects alone, the mines' for `ExtraRequiredKindOf = MINE`, none for every one
-    /// (demolitions-and-mines.md, A detector may detect mines alone); an error for a field the
+    /// (04-capabilities/vision.md, A detector may detect mines alone); an error for a field the
     /// engine does not convert, or a range it does not hold.
     fn detection(
         detector: &IniDetector,

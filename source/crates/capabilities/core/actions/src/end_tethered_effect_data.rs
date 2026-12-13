@@ -16,7 +16,7 @@ use crate::tethered_end::TetheredEnd;
 
 /// `end_tethered = { unit_type, end }`: each living unit of the type `unit_type` of the action's
 /// package, of no delivery, that a `spawn` tethered to the unit it applies to ends as `end` says
-/// (demolitions-and-mines.md, A remote charge waits for its maker). It gives scripts no call.
+/// (04-capabilities/actions.md, A remote charge waits for its maker). It gives scripts no call.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EndTetheredEffectData {

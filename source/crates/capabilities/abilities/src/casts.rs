@@ -225,13 +225,13 @@ impl Casts {
             if reach != RangeFit::Within {
                 let to = checked.walk_to(position.get(), body, reach, &targets);
                 // A walk that arrived short of its goal ends its cast, as no path comes nearer
-                // (04-capabilities/actions.md, An approach that cannot reach ends). An entry walks
-                // into its container, as Zero Hour's rider ignores its container on its way
-                // (04-capabilities/navigation.md, A walk may go into a unit).
+                // (04-capabilities/actions.md, An approach that cannot reach ends). A cast at a
+                // unit beyond its range walks into it (04-capabilities/actions.md, A cast walks
+                // into its unit).
                 match (walk.as_mut(), to) {
                     (Some(walk), Some(to)) if !walk.gives_up(to) => {
-                        match (action.kind, checked.target) {
-                            (ActionKind::Enter, ActionTarget::Unit(unit)) => walk.to_unit(unit, to),
+                        match (reach, checked.target) {
+                            (RangeFit::Far, ActionTarget::Unit(unit)) => walk.to_unit(unit, to),
                             _ => walk.to(Some(to)),
                         }
                         progress.approach();
@@ -294,7 +294,7 @@ impl Casts {
     /// `resolve_casts`, from the index of the resolves. A due cast whose caster's tags keep it
     /// from casting, or that lives no more, goes back to its order instead, and so does one
     /// that trips at a unit a trap not friendly to its caster is stuck to, whose trap goes off
-    /// in its place (demolitions-and-mines.md, A booby trap goes off as its building is used).
+    /// in its place (04-capabilities/actions.md, A booby trap goes off as its building is used).
     pub(super) fn collect_casts(
         (tick, book): (Res<'_, SimTick>, Res<'_, ActionBook>),
         mut casters: Query<'_, '_, DueCaster, Without<Dead>>,

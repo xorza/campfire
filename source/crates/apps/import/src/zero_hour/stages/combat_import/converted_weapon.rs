@@ -139,7 +139,7 @@ impl<'a> ConvertedWeapon<'a> {
         let splashes = weapon.radius > 0.0 || weapon.secondary_radius > 0.0;
         // A radius of no projectile goes off about its target, its attacker its source, which
         // `NOT_SIMILAR` spares the allies of the attacker's own type of (`dealDamageInternal`;
-        // demolitions-and-mines.md, A splash may spare its kin).
+        // 04-capabilities/combat.md, A splash may spare its kin).
         let spares_kin = weapon.affects.not_similar && weapon.affects.allies && object.is_none();
         let scatters = weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0;
         if scatters && object.is_none() {
@@ -148,11 +148,11 @@ impl<'a> ConvertedWeapon<'a> {
         // `SUICIDE` deals the blast's source `HUGE_DAMAGE_AMOUNT` of its kind and its death
         // type: of a projectile, the projectile, which detonates as it goes off, so it changes
         // nothing; of no projectile, its attacker (`dealDamageInternal`), but for one fired as it
-        // dies, dead already (demolitions-and-mines.md, An attack may spend its unit).
+        // dies, dead already (04-capabilities/combat.md, An attack may spend its unit).
         let suicide = (weapon.affects.suicide && object.is_none() && !key.fires_at_death())
             .then(|| Num::int(DamageEffect::HUGE));
         // A radius dealt at its attacker's place goes off about it, which a pulse's or a death's
-        // does already (demolitions-and-mines.md, A splash may go off at its source).
+        // does already (04-capabilities/combat.md, A splash may go off at its source).
         let at_source = weapon.at_self && object.is_none() && !key.fires_at_place();
         let about_attacker = weapon.at_self || key.fires_at_place();
         // A suicide's radius about its target reaches its attacker only as it stands within it.
@@ -172,7 +172,7 @@ impl<'a> ConvertedWeapon<'a> {
         // targets), and the projectiles it is anti- (09-zero-hour.md, A projectile's kind is a
         // tag).
         // Off the ground, an anti-mine weapon reaches the mines alone, and a disarm reaches no
-        // other unit, which it would take out (demolitions-and-mines.md, An anti-mine weapon
+        // other unit, which it would take out (09-zero-hour.md, An anti-mine weapon
         // reaches mines).
         let disarms = weapon.damage_type == DamageType::Disarm;
         let others = weapon.anti_ground
@@ -349,7 +349,7 @@ impl<'a> ConvertedWeapon<'a> {
             None => None,
         };
         // A disarm deals no damage, as `dealDamageInternal` disarms in its place
-        // (demolitions-and-mines.md, A disarm is an effect).
+        // (04-capabilities/combat.md, A disarm is an effect).
         let amount = match designation {
             Some(_) => Num::ZERO,
             None if disarms => Num::ZERO,
@@ -407,7 +407,7 @@ impl<'a> ConvertedWeapon<'a> {
                     range_bonus: Some(Self::range_bonus(&rules.names)),
                     damage_kind: damage_kind.kind(),
                     // A kill of its first death type, `NORMAL`, names none
-                    // (demolitions-and-mines.md, A death has a kind).
+                    // (04-capabilities/combat.md, A death has a kind).
                     death_kind: (weapon.death_type != DeathType::Normal)
                         .then(|| weapon.death_type.kind()),
                     prefers: key.prefers(&rules.names),
@@ -437,7 +437,7 @@ impl<'a> ConvertedWeapon<'a> {
         })
     }
 
-    /// The attack of a demo trap's proximity mode, a defense's, `id` (demolitions-and-mines.md, A
+    /// The attack of a demo trap's proximity mode, a defense's, `id` (09-zero-hour.md, A
     /// demo trap is a defense that spends its unit): at an enemy on the ground within `range`,
     /// while its unit's tags meet `when`, it deals no damage and kills its unit by
     /// `HUGE_DAMAGE_AMOUNT` of `UNRESISTABLE`, as `DemoTrapUpdate::detonate` kills it, so its death

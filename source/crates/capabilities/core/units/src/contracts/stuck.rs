@@ -10,7 +10,7 @@ use crate::kind::unit_entity::UnitEntity;
 
 /// A unit stuck to its host, by stable id, as `stick` ends it: it stands at its host's place each
 /// tick after the moves, as Zero Hour's `StickyBombUpdate` rides its target
-/// (demolitions-and-mines.md, A charge is a unit stuck to its target). It comes with its spawn
+/// (04-capabilities/actions.md, A charge is a unit stuck to its target). It comes with its spawn
 /// and never changes. State of the server's.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable)]
@@ -22,7 +22,7 @@ pub struct Stuck {
 /// How a stuck unit ends with its host: a rider leaves with no death as its host dies or leaves,
 /// as a charge goes with its target; a trap dies as its host dies, and as a unit not friendly to
 /// it acts on its host where its action trips, as a booby trap goes off
-/// (demolitions-and-mines.md, A booby trap goes off as its building is used).
+/// (04-capabilities/actions.md, A booby trap goes off as its building is used).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stick {

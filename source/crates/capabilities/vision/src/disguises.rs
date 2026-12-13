@@ -13,7 +13,7 @@ pub struct Disguises;
 impl Disguises {
     /// Ends the disguise of each living unit whose attack target, a unit, stands within its
     /// `reveal_range` of it, from place to place in the map's metric, as Zero Hour's
-    /// `RevealDistanceFromTarget` measures from centre to centre (demolitions-and-mines.md, A
+    /// `RevealDistanceFromTarget` measures from centre to centre (04-capabilities/vision.md, A
     /// disguise is a look and a pass).
     pub(crate) fn reveal(
         (index, map): (Res<'_, EntityIndex>, Res<'_, MapBook>),

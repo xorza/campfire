@@ -28,16 +28,17 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 /// the point the list reached, on the mode's team `team` with no player when that is given, and
 /// despawning `duration_ms` after it spawns when that is given, or a draw from it to
 /// `duration_ms_max`, or dying then under `dies` (04-capabilities/actions.md, A spawn may name its
-/// team; 04-capabilities/actions.md, A spawn's life may be drawn; demolitions-and-mines.md, A timed
-/// charge is a spawn's life). Under `stick` it stands on the unit the effect applies to, a rider
-/// that leaves as that unit dies or a trap that dies with it and goes off as a unit not friendly to
-/// it acts on it (demolitions-and-mines.md, A charge is a unit stuck to its target;
-/// demolitions-and-mines.md, A booby trap goes off as its building is used); under `tethered` it is
-/// tied to the acting unit, which it leaves or is orphaned by as that unit dies or leaves, as the
-/// tie names, and that unit's `end_tethered` ends it (demolitions-and-mines.md, A remote charge
-/// waits for its maker; demolitions-and-mines.md, A tie names its end). Under `border` it spawns
-/// its units in rings about the body of the unit it applies to, and under `clear` none where a unit
-/// stands that it must stay clear of (demolitions-and-mines.md, A minefield is a border of spawns).
+/// team; 04-capabilities/actions.md, A spawn's life may be drawn; 04-capabilities/actions.md, A
+/// timed charge is a spawn's life). Under `stick` it stands on the unit the effect applies to, a
+/// rider that leaves as that unit dies or a trap that dies with it and goes off as a unit not
+/// friendly to it acts on it (04-capabilities/actions.md, A charge is a unit stuck to its target;
+/// 04-capabilities/actions.md, A booby trap goes off as its building is used); under `tethered` it
+/// is tied to the acting unit, which it leaves or is orphaned by as that unit dies or leaves, as
+/// the tie names, and that unit's `end_tethered` ends it (04-capabilities/actions.md, A remote
+/// charge waits for its maker; 04-capabilities/actions.md, A tie names its end). Under `border` it
+/// spawns its units in rings about the body of the unit it applies to, and under `clear` none where
+/// a unit stands that it must stay clear of (04-capabilities/actions.md, A minefield is a border of
+/// spawns).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {

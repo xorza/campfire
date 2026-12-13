@@ -703,7 +703,7 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
     // 6 m and detects 9: it shows it to team 0, and to no third team. One sees 3 m and detects 9,
     // alone: its group does not see the cell, so its detection shows nothing. One that sees 6 m and
     // detects 9 orphans alone, as a detector of mines detects mines alone, shows a second sneak, an
-    // orphan, at (5, 1), and not the first (demolitions-and-mines.md, A detector may detect mines
+    // orphan, at (5, 1), and not the first (04-capabilities/vision.md, A detector may detect mines
     // alone).
     let mut game = vision_match_of_teams(3);
     let all = Filter::of_match_relations(&game, RelationSet::All);
@@ -773,7 +773,7 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
 /// Team 1's disguised husk, which does not hide, stands at (5, 0), √30.5 ≈ 5.52 m from the
 /// detectors at (0, 0), each of which sees 6 m. Team 0 sees it by sight alone. Team 2, friendly to
 /// team 1, detects it 9 m, and its disguise stays; team 0's detector of 4 m falls short of it, and
-/// it stays; team 0's of 9 m ends it as the stage ends (demolitions-and-mines.md, A disguise is a
+/// it stays; team 0's of 9 m ends it as the stage ends (04-capabilities/vision.md, A disguise is a
 /// look and a pass).
 #[test]
 fn a_disguise_ends_as_a_team_hostile_to_its_own_detects_it() {

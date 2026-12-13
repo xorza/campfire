@@ -1,5 +1,5 @@
-//! A death's kind and the death actions that test it (demolitions-and-mines.md, A death has a
-//! kind; demolitions-and-mines.md, A death action may test the kind; demolitions-and-mines.md,
+//! A death's kind and the death actions that test it (04-capabilities/combat.md, A death has a
+//! kind; 04-capabilities/combat.md, A death action may test the kind; 04-capabilities/combat.md,
 //! A detonation is an effect).
 
 use campfire_sim::internals::SimWorldInternals;

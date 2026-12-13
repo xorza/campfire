@@ -28,7 +28,7 @@ pub struct Weapon {
     pub(crate) rate: Rate,
     pub(crate) damage: WeaponDamage,
     pub kind: DamageKind,
-    /// The kind of the deaths it deals (demolitions-and-mines.md, A death has a kind).
+    /// The kind of the deaths it deals (04-capabilities/combat.md, A death has a kind).
     pub(crate) death: DeathKind,
     pub(crate) delivery: WeaponDelivery,
     pub(crate) splash: Option<Splash>,
@@ -42,7 +42,7 @@ pub struct Weapon {
     /// (04-capabilities/combat.md, An attack may ask for help).
     pub(crate) assist: Option<Distance>,
     /// The damage its unit takes as its hit lands, a suicide's, in place of its hit's own when it
-    /// has no splash (demolitions-and-mines.md, An attack may spend its unit).
+    /// has no splash (04-capabilities/combat.md, An attack may spend its unit).
     pub(crate) suicide: Option<Num>,
 }
 
@@ -59,8 +59,8 @@ pub struct PreAttackRule {
 /// each living unit `affects` selects, by its relation and its tags, whose volume lies within
 /// `radius` meters, and to its source unless `spares_source`; and its outer ring, if it has one.
 /// With `at_source`, it goes off about its source's place as its hit lands, and with
-/// `spares_kin`, it spares its source's allies of its source's type (demolitions-and-mines.md, A
-/// splash may go off at its source; demolitions-and-mines.md, A splash may spare its kin).
+/// `spares_kin`, it spares its source's allies of its source's type (04-capabilities/combat.md, A
+/// splash may go off at its source; 04-capabilities/combat.md, A splash may spare its kin).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Splash {
     pub(crate) radius: Distance,
@@ -307,7 +307,7 @@ impl Weapon {
     }
 
     /// The type whose allies of it its splash spares as its source's kin, `source`'s, when its
-    /// splash spares them (demolitions-and-mines.md, A splash may spare its kin).
+    /// splash spares them (04-capabilities/combat.md, A splash may spare its kin).
     pub(crate) fn kin(&self, source: Option<UnitType>) -> Option<UnitType> {
         self.splash.as_ref().filter(|splash| splash.spares_kin)?;
         source

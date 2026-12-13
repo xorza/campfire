@@ -21,7 +21,7 @@ use crate::error::DeathError;
 pub struct DeathActions(Box<[DeathAction]>);
 
 /// A death action of a type, and the death kinds it runs for, by index, all of them for an action
-/// that names none (demolitions-and-mines.md, A death action may test the kind).
+/// that names none (04-capabilities/combat.md, A death action may test the kind).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DeathAction {
     action: ActionId,

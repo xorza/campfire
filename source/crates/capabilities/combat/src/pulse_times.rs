@@ -116,7 +116,7 @@ impl PulseTimes {
     /// order, of an attack whose `when` the unit's tags meet: a pulse due, about the unit's place;
     /// a defense, at the unit it tracks, as its scan chooses it (`DefenseScan::defend`). A pulse
     /// whose `when` they do not meet neither fires nor scans, and looks again the next tick
-    /// (demolitions-and-mines.md, A pulse fires under its attack's when). A shot is the weapon's
+    /// (04-capabilities/combat.md, A pulse fires under its attack's when). A shot is the weapon's
     /// splash about where it strikes, as a hit of no projectile struck there, or a defense's weapon
     /// of no splash's damage to its target, its damage for its unit's stats at the first rank with
     /// the roll it draws; then the pulse is ready again (`PulseTime::shot`), and a defense's shot

@@ -117,7 +117,7 @@ impl SightMaps {
     /// Whether `group` sees a cell of `cells`, a run: with its sight, and for a unit its tags
     /// hide, `hidden`, its tags, with a detection of every hidden unit or of one of its tags on
     /// the same cell, as a detection shows only what its group sees (04-capabilities/vision.md, A
-    /// detector has its own range; demolitions-and-mines.md, A detector may detect mines alone).
+    /// detector has its own range; 04-capabilities/vision.md, A detector may detect mines alone).
     pub(crate) fn sees(&self, group: usize, cells: Range<usize>, hidden: Option<TagSet>) -> bool {
         let Some(tags) = hidden else {
             return self.revealed.any(group, cells);

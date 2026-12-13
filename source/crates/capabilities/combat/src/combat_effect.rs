@@ -30,7 +30,7 @@ use crate::weapon::Weapon;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CombatEffect {
     /// The splash of `weapon` about `unit`'s place, from the acting unit, of the roll `roll`,
-    /// held to go off at the next hits (demolitions-and-mines.md, A detonation is an effect).
+    /// held to go off at the next hits (04-capabilities/combat.md, A detonation is an effect).
     Detonate {
         unit: StableId,
         weapon: ActionId,
@@ -55,7 +55,7 @@ pub(crate) enum CombatEffect {
     Kill { unit: StableId },
     /// `unit` disarmed: of a mine, its mines gone with no detonation, its life down to its least,
     /// or leaving with no death for none; any other leaving with no death
-    /// (demolitions-and-mines.md, A disarm is an effect).
+    /// (04-capabilities/combat.md, A disarm is an effect).
     Disarm { unit: StableId },
     /// `unit` the acting unit's attack target, held while the acting unit holds `modifier`
     /// (04-capabilities/combat.md, An ability may give its unit a target).

@@ -164,9 +164,9 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         |problem| rule_at(problem, &entry("actions", "drop"), &DeathError::Aims),
     ),
     // A weapon's and a death action's death kinds are the mode's, and a detonation's weapon an
-    // attack of its package of a splash and no projectile (demolitions-and-mines.md, A death
-    // has a kind; demolitions-and-mines.md, A death action may test the kind;
-    // demolitions-and-mines.md, A detonation is an effect).
+    // attack of its package of a splash and no projectile (04-capabilities/combat.md, A death
+    // has a kind; 04-capabilities/combat.md, A death action may test the kind;
+    // 04-capabilities/combat.md, A detonation is an effect).
     Flaw::of(
         MODE_DATA,
         Edit::Set("actions.tower_attack.death_kind", r#""burned""#),
@@ -383,7 +383,7 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
             )
         },
     ),
-    // A detector detects one tag of the match's alone (demolitions-and-mines.md, A detector may
+    // A detector detects one tag of the match's alone (04-capabilities/vision.md, A detector may
     // detect mines alone).
     Flaw::of(
         UNITS,
@@ -735,7 +735,7 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
             )
         },
     ),
-    // Only a unit aim trips a trap (demolitions-and-mines.md, A booby trap goes off as its
+    // Only a unit aim trips a trap (04-capabilities/actions.md, A booby trap goes off as its
     // building is used).
     Flaw::of(
         "moba/spells/data/loadout.toml",

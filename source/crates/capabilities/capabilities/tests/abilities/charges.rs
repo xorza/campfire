@@ -103,8 +103,8 @@ fn cast_slot(game: &mut Match, caster: StableId, slot: u8, target: ActionTarget)
 /// Player 0's caster sticks a combatant of 100 ms to an enemy 1 m off: it stands at its host's
 /// place as the cast resolves, follows the host to 3 m as the next tick's moves end, and dies in
 /// the third tick after its cast, at its life's end, of no killer, in that tick's deaths
-/// (demolitions-and-mines.md, A charge is a unit stuck to its target; demolitions-and-mines.md, A
-/// timed charge is a spawn's life). A second, stuck to a host that then dies, leaves with no
+/// (04-capabilities/actions.md, A charge is a unit stuck to its target; 04-capabilities/actions.md,
+/// A timed charge is a spawn's life). A second, stuck to a host that then dies, leaves with no
 /// death as its host's death ends the tick.
 #[test]
 fn a_stuck_spawn_follows_its_host_dies_at_its_time_and_leaves_with_its_host() {
@@ -153,11 +153,11 @@ fn a_stuck_spawn_follows_its_host_dies_at_its_time_and_leaves_with_its_host() {
 
 /// Player 0's caster plants a tethered combatant on each of two enemies, and a second caster one on
 /// the first: the first caster's detonation, of no target, kills its two in the tick it
-/// resolves, in that tick's deaths, and spares the second caster's (demolitions-and-mines.md, A
+/// resolves, in that tick's deaths, and spares the second caster's (04-capabilities/actions.md, A
 /// remote charge waits for its maker). Then the second caster's death takes its tethered combatant
 /// out with no death as the tick ends. A third caster's orphan outlives it, its tie gone, marked
 /// and tagged an orphan, and a fourth's removal of its tethered takes them out with no death as
-/// the tick ends (demolitions-and-mines.md, A tie names its end).
+/// the tick ends (04-capabilities/actions.md, A tie names its end).
 #[test]
 fn a_tie_ends_by_its_detonation_its_removal_or_its_makers_death_and_an_orphan_outlives_it() {
     let mut game = abilities_match();
@@ -267,7 +267,7 @@ fn a_tie_ends_by_its_detonation_its_removal_or_its_makers_death_and_an_orphan_ou
 /// team 1, at the ally sets the trap off in its place: the trap dies in that tick's deaths, and
 /// the cast stuck nothing, as it went back to its order, which resolves in the next tick, the trap
 /// gone. A cast of an enemy that does not trip, and one that trips of a caster of the trap's team,
-/// resolve and leave the trap be (demolitions-and-mines.md, A booby trap goes off as its building
+/// resolve and leave the trap be (04-capabilities/actions.md, A booby trap goes off as its building
 /// is used). Then a second trap dies in the tick after its host's death, while the riders on the
 /// host leave with no death as that death ends its tick.
 #[test]
@@ -342,7 +342,7 @@ fn a_trap_goes_off_as_an_unfriendly_cast_trips_at_its_host_and_dies_after_its_ho
 /// radius 0 + 2 / 2 = 1 holds ⌈2π · 1 / 2⌉ = 4, at 0°, 90°, 180° and 270°, turned counter-clockwise
 /// seen from above, but the one at (9, 0, 0), where an enemy stands; the one at (11, 0, 0), where
 /// an ally of the caster stands, spawns. Its second of radius 3, within the reach of 4, holds
-/// ⌈2π · 3 / 2⌉ = 10; a third, of radius 5, lies past the reach (demolitions-and-mines.md, A
+/// ⌈2π · 3 / 2⌉ = 10; a third, of radius 5, lies past the reach (04-capabilities/actions.md, A
 /// minefield is a border of spawns).
 #[test]
 fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit() {
@@ -410,7 +410,7 @@ fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit
 
 /// A disarm at a mine of a least life of 1 takes the 4 mines it held and its life down to that
 /// least, with no detonation and no death; one at a unit of no mine, and one at a mine of no
-/// least, take each out as the tick ends, with no death (demolitions-and-mines.md, A disarm is an
+/// least, take each out as the tick ends, with no death (04-capabilities/combat.md, A disarm is an
 /// effect).
 #[test]
 fn a_disarm_empties_a_mine_down_to_its_least_and_takes_any_other_unit_out_with_no_death() {
@@ -476,7 +476,7 @@ fn a_disarm_empties_a_mine_down_to_its_least_and_takes_any_other_unit_out_with_n
 /// a team friendly to it take the caster as an enemy no more, a team hostile to both still does,
 /// and a unit disguised as the caster takes its disguise; the caster's attack target 5 m away
 /// leaves it, beyond its reveal range of 2 m, and one 2 m away ends it
-/// (demolitions-and-mines.md, A disguise is a look and a pass).
+/// (04-capabilities/vision.md, A disguise is a look and a pass).
 #[test]
 fn a_disguise_takes_its_targets_look_passes_its_team_and_ends_near_its_attack_target() {
     let declared = [

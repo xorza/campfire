@@ -23,7 +23,7 @@ pub(crate) enum VisionEffect {
         ticks: Ticks,
     },
     /// `unit` seen as `of` is seen, until a detection, or its attack target within
-    /// `reveal_range` of it, ends it (demolitions-and-mines.md, A disguise is a look and a pass).
+    /// `reveal_range` of it, ends it (04-capabilities/vision.md, A disguise is a look and a pass).
     Disguise {
         unit: StableId,
         of: StableId,

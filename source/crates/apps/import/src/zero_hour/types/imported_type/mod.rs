@@ -418,7 +418,7 @@ impl ImportedType {
             })
             .transpose()?;
         // A dozer's or a worker's scan would take it from its builds' and gathers' loops, which
-        // the engine refuses (demolitions-and-mines.md, A clearer's idle scan).
+        // the engine refuses (09-zero-hour.md, A clearer's idle scan).
         let scan = fight.scan;
         let acquire = (scan.idle && object.repair().is_none())
             .then(|| {
@@ -599,7 +599,7 @@ impl ImportedType {
     /// kill clears, a poison's victim's, a vehicle's a car bomb takes, a charge's, and those of the
     /// crushers that crush it, and the condition of a mine clearing set, which it holds for good,
     /// as its type clears mines whenever it is idle or ordered to and its set reaches mines alone
-    /// (demolitions-and-mines.md, A clearer holds its clearing set); a radar is its upgrade's
+    /// (09-zero-hour.md, A clearer holds its clearing set); a radar is its upgrade's
     /// (09-zero-hour.md, The radar falls by an upgrade's conflict; 09-zero-hour.md, The levels
     /// become tags).
     fn tags(object: &IniObject, names: &RulesNames) -> Option<TypeTagsData> {

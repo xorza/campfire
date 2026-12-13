@@ -178,7 +178,7 @@ impl AbilityImport {
     /// How near its attack target the disguise of `producer` ends, its `StealthUpdate`'s
     /// `RevealDistanceFromTarget`, none for 0, as `StealthUpdate::update` reveals only past 0; an
     /// error for a producer whose stealth does not disguise, as `disguiseAsObject` is its
-    /// stealth's, or a distance below 0 (demolitions-and-mines.md, A disguise is a look and a
+    /// stealth's, or a distance below 0 (04-capabilities/vision.md, A disguise is a look and a
     /// pass).
     fn reveal_range(producer: &NamedObject<'_>) -> Result<Option<Distance>, PowerDropCause> {
         let stealth = producer
@@ -200,9 +200,9 @@ impl AbilityImport {
     /// to it, tethered to the producer unless the objects outlive their owner, and dying at the end
     /// of its object's `LifetimeUpdate` when it has one, as `StickyBombUpdate` holds its object and
     /// `canDoSpecialPowerAtObject` tests its target; of none, a remote charge's detonation of each
-    /// it placed, at once under `SkipPackingWithNoTarget` (demolitions-and-mines.md, A charge is a
-    /// unit stuck to its target; demolitions-and-mines.md, A timed charge is a spawn's life;
-    /// demolitions-and-mines.md, A remote charge waits for its maker). What it makes, with the
+    /// it placed, at once under `SkipPackingWithNoTarget` (04-capabilities/actions.md, A charge is
+    /// a unit stuck to its target; 04-capabilities/actions.md, A timed charge is a spawn's life;
+    /// 04-capabilities/actions.md, A remote charge waits for its maker). What it makes, with the
     /// object's unit type, or why it drops the button.
     #[expect(
         clippy::too_many_arguments,
@@ -569,7 +569,7 @@ impl AbilityImport {
     /// Converts the car bomb button `named` of the set of `producer` to a cast of the producer at
     /// an allied or a neutral vehicle within touch, made once for each producer, whose resolve
     /// makes the vehicle a car bomb of the producer's side and spends the producer
-    /// (demolitions-and-mines.md, A car bomb is a cast); its action, unless it drops the button.
+    /// (09-zero-hour.md, A car bomb is a cast); its action, unless it drops the button.
     pub(super) fn car_bomb<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
@@ -856,7 +856,7 @@ impl ChargeKind {
     }
 
     /// How its object sticks to its target: a trap's, a booby trap's, which goes off as its
-    /// building dies or is used, else a rider's (demolitions-and-mines.md, A booby trap goes off
+    /// building dies or is used, else a rider's (04-capabilities/actions.md, A booby trap goes off
     /// as its building is used).
     const fn stick(self) -> Stick {
         match self {

@@ -27,8 +27,8 @@ pub(crate) enum ActionsEffect {
     Remove { unit: StableId },
     /// Each living unit of `unit_type` tethered to `maker` ends as `end` says: it dies in this
     /// tick's Resolve stage, or the next's once that ran, or leaves as the tick ends, with no
-    /// death, unless its end comes sooner (demolitions-and-mines.md, A remote charge waits for its
-    /// maker).
+    /// death, unless its end comes sooner (04-capabilities/actions.md, A remote charge waits for
+    /// its maker).
     EndTethered {
         maker: StableId,
         unit_type: UnitType,

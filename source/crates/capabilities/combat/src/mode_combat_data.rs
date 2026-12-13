@@ -23,7 +23,7 @@ pub struct ModeCombatData {
     /// The kinds of damage its scripts deal and its `calc_damage` weighs.
     pub damage_kinds: Vec<DeclaredName>,
     /// The kinds a death may be of, the first a damage's that names none
-    /// (demolitions-and-mines.md, A death has a kind).
+    /// (04-capabilities/combat.md, A death has a kind).
     pub death_kinds: Vec<DeclaredName>,
     /// How long after damage a unit counts as having assisted a kill.
     pub assist_window_ms: Option<u64>,

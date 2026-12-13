@@ -10,12 +10,13 @@ use derive_more::Display;
 use crate::decal_ground::DecalGround;
 use crate::pins::{
     BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
-    DefenseTicks, DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints,
-    FoughtCounts, GarrisonSteps, HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps,
-    LookCounts, MapCounts, MissileTicks, OrdersSteps, PanelCounts, PowerSteps, ProducedCounts,
-    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps,
-    SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts, StealthSteps, SuppliedCounts,
-    SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
+    DefenseTicks, DemolitionsSteps, DrivenCounts, EffectCounts, EntrySteps, FactorySteps,
+    FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HealCounts, HelicopterSteps,
+    HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts, MinesSteps, MissileTicks, OrdersSteps,
+    PanelCounts, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
+    SaleSteps, SalvageSteps, ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps,
+    StealthCounts, StealthSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps,
+    TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -263,6 +264,12 @@ pub(crate) enum CheckFailure {
     /// The steal play's money differs from the expected.
     #[display("it played the steal as {_0}")]
     StealPlay(Box<Differs<StealSteps>>),
+    /// The demolitions play's blasts, charge or disguise differ from the expected.
+    #[display("it played the demolitions as {_0}")]
+    DemolitionsPlay(Box<Differs<DemolitionsSteps>>),
+    /// The mines play's field or its mine differ from the expected.
+    #[display("it played the mines as {_0}")]
+    MinesPlay(Box<Differs<MinesSteps>>),
     /// The hijack play's hijack differs from the expected.
     #[display("it played the hijack as {_0}")]
     HijackPlay(Box<Differs<HijackSteps>>),

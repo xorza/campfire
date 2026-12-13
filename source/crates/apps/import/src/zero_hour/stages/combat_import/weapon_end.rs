@@ -15,7 +15,7 @@ use crate::zero_hour::types::import_team::ImportTeam;
 /// projectile detonates, and those a weapon its holder fires as it dies creates at its holder's
 /// place as it fires, its `FireOCL`'s, each a spawn of the death's action
 /// (`Weapon::privateFireWeapon`; 04-capabilities/combat.md, A weapon's end may run a list;
-/// 09-zero-hour.md, A field is no player's; demolitions-and-mines.md, A death weapon is a death
+/// 09-zero-hour.md, A field is no player's; 09-zero-hour.md, A death weapon is a death
 /// action).
 #[derive(Debug)]
 pub(crate) struct WeaponEnd;

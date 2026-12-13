@@ -124,7 +124,7 @@ impl Combat {
     }
 
     /// The names of the mode's death kinds; an error for a name twice, or past the most kinds a
-    /// match holds (demolitions-and-mines.md, A death has a kind).
+    /// match holds (04-capabilities/combat.md, A death has a kind).
     pub(crate) fn death_kinds(cx: &BookCx<'_>) -> Result<Arc<Names<DeathKind>>, BookError> {
         let data = cx.mode_section::<ModeCombatData>();
         Self::kind_names(data.into_iter().flat_map(|data| &data.death_kinds))

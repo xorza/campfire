@@ -39,6 +39,7 @@ use crate::combat_play::CombatPlay;
 use crate::crush_play::CrushPlay;
 use crate::decal_ground::DecalGround;
 use crate::defense_play::DefensePlay;
+use crate::demolitions_play::DemolitionsPlay;
 use crate::entry_play::EntryPlay;
 use crate::error::CheckError;
 use crate::failure::{CheckFailure, Differs};
@@ -49,16 +50,17 @@ use crate::hijack_play::HijackPlay;
 use crate::jet_play::JetPlay;
 use crate::line_play::LinePlay;
 use crate::match_play::PlayTools;
+use crate::mines_play::MinesPlay;
 use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
 use crate::pins::{
-    CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps, DrivenCounts,
-    EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
-    HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, OrdersSteps,
-    PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
-    SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts, StealthSteps,
-    SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps,
-    UpgradeSteps, UpgradedCounts,
+    CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps,
+    DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts,
+    GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts,
+    MinesSteps, OrdersSteps, PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
+    RoadCounts, SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps,
+    StealthCounts, StealthSteps, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn,
+    ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
@@ -1262,6 +1264,29 @@ impl ImportCheck<'_> {
                 hijacked = hijack.hijacked,
                 spent = hijack.spent,
                 "player 2's Hijacker took player 1's Crusader"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Demolitions, rate)?
+            && let Some(demolitions) = DemolitionsPlay::run(played, rate, tools, &mut self.failures)
+        {
+            let expected = DemolitionsSteps::expected();
+            let differs = Differs::of(demolitions, expected).map(CheckFailure::DemolitionsPlay);
+            self.failures.extend(differs);
+            info!(
+                steps = ?demolitions,
+                "player 2's Terrorist blew up player 1's Ranger, player 1's Burton charged its Radar \
+                 Van, and its Bomb Truck, disguised, struck player 1's Crusader"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Mines, rate)?
+            && let Some(mines) = MinesPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(mines, MinesSteps::expected()).map(CheckFailure::MinesPlay));
+            info!(
+                laid = mines.laid,
+                set_off = mines.set_off,
+                "player 2's command center laid its mines, and player 1's Crusader set one off"
             );
         }
         if let Some((played, tools)) = self.played(Play::Line, rate)?

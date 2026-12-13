@@ -6,7 +6,7 @@ use campfire_values::{Named, Tag, UnitType};
 use crate::vision_data::VisionData;
 
 /// The tag of the hidden units a unit type's detection detects alone, of its `vision.detects`:
-/// package data, not state (demolitions-and-mines.md, A detector may detect mines alone).
+/// package data, not state (04-capabilities/vision.md, A detector may detect mines alone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DetectedTag(pub Tag);
 

@@ -22,8 +22,8 @@ pub(crate) struct ImportedWeapon {
     pub(crate) clear: Option<GarrisonClear>,
     /// The modifier its hit leaves, when it poisons or designates.
     pub(crate) mark: Option<ModifierHit>,
-    /// Whether its hit disarms, as a weapon of `DISARM` does (demolitions-and-mines.md, A disarm is
-    /// an effect).
+    /// Whether its hit disarms, as a weapon of `DISARM` does (04-capabilities/combat.md, A disarm
+    /// is an effect).
     pub(crate) disarms: bool,
     /// The units its projectile's end spawns, in their order.
     pub(crate) spawns: Vec<WeaponSpawn>,

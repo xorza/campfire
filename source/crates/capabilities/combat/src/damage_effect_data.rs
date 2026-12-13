@@ -19,7 +19,7 @@ use crate::combat_effect::CombatEffect;
 use crate::error::CombatRefusal;
 
 /// `damage = { amount, kind, death }`: `amount` of `kind` damage, which joins the damage pass,
-/// and kills of the death kind `death`, the mode's first when none (demolitions-and-mines.md, A
+/// and kills of the death kind `death`, the mode's first when none (04-capabilities/combat.md, A
 /// death has a kind).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

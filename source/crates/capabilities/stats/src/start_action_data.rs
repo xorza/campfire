@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// The section of an action of kind `start`, which a modifier's source, or its carrier for one of
 /// no source, runs at its carrier as its instance starts: it has no field of its own. It runs from
 /// no slot, at once, so it takes a script, params and the `on_resolve` list alone
-/// (demolitions-and-mines.md, A modifier's start may cast an action).
+/// (04-capabilities/stats.md, A modifier's start may cast an action).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(

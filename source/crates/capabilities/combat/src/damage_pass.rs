@@ -428,7 +428,7 @@ impl DamagePass {
         }
         let killed = !living(world);
         // From no source, so that every damage renews one instance (04-capabilities/combat.md, A
-        // struck unit holds a modifier for a time; demolitions-and-mines.md, A type may hold its
+        // struck unit holds a modifier for a time; 04-capabilities/combat.md, A type may hold its
         // own struck modifier).
         if taken > Num::ZERO && !killed {
             let struck = world.resource::<CombatBook>().struck;

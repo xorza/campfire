@@ -17,10 +17,10 @@ use crate::kind::unit_entity::UnitEntity;
 /// A timed death, as a timed charge's or a detonation's its maker orders: the tick in whose Resolve
 /// stage the unit's life ends whole, so it dies and its death actions run as any death's do, where
 /// a `Lifespan` takes it out with none; a unit of no life keeps living, as Zero Hour's
-/// `LifetimeUpdate` kills its object (demolitions-and-mines.md, A timed charge is a spawn's life).
-/// It comes with a spawn or after it, a later write only ever sooner, and its hook pushes its unit
-/// into the index of the deaths due at each insert, a spawn's and a restore's alike. State of the
-/// core.
+/// `LifetimeUpdate` kills its object (04-capabilities/actions.md, A timed charge is a spawn's
+/// life). It comes with a spawn or after it, a later write only ever sooner, and its hook pushes
+/// its unit into the index of the deaths due at each insert, a spawn's and a restore's alike. State
+/// of the core.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable, on_insert = DueIndex::<Self>::pushed)]
 #[serde(transparent)]

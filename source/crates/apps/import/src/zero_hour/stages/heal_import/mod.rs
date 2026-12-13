@@ -86,7 +86,7 @@ impl HealImport {
                 entries.push(base.entry.clone());
             }
             // A mine that regrows until its maker goes stops its first heal for good as it does
-            // (demolitions-and-mines.md, A mine regrows while its maker stands).
+            // (04-capabilities/combat.md, A mine regrows while its maker stands).
             let stops = object
                 .minefield()
                 .is_some_and(|field| field.regenerates && field.stops_regen);
@@ -299,7 +299,7 @@ impl HealImport {
     /// itself when it skips itself, named of its type; and for a start delay of no radius, the
     /// struck modifier `struck_<ms>` of that time, its type's, which it conflicts with, as
     /// `AutoHealBehavior::onDamage` sleeps it after each damage and ignores the delay of a radius
-    /// (demolitions-and-mines.md, A type may hold its own struck modifier); why the import drops
+    /// (04-capabilities/combat.md, A type may hold its own struck modifier); why the import drops
     /// it.
     fn heal(
         rules: &ZeroHourRules,

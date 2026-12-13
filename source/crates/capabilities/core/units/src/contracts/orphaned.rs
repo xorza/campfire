@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::kind::unit_entity::UnitEntity;
 
 /// Marks a unit whose maker died or left while it was tethered to it as an orphan, as Zero Hour's
-/// mine finds its producer gone (demolitions-and-mines.md, A tie names its end). It comes as its
+/// mine finds its producer gone (04-capabilities/actions.md, A tie names its end). It comes as its
 /// tie ends and never goes. State of the server's.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Orphaned;

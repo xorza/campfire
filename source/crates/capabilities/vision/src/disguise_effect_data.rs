@@ -18,7 +18,7 @@ use crate::vision_effect::VisionEffect;
 /// and its team, which a team that may not attack that team does not take as an enemy, until a
 /// detection of it by a team hostile to its own, or its attack target within `reveal_range` of
 /// its place, ends it, as Zero Hour's Bomb Truck disguises itself
-/// (demolitions-and-mines.md, A disguise is a look and a pass). It gives scripts no call.
+/// (04-capabilities/vision.md, A disguise is a look and a pass). It gives scripts no call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DisguiseEffectData {

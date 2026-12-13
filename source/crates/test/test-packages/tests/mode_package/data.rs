@@ -715,9 +715,9 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         },
     ),
     // A spawn dies at its life's end, which it needs, stands stuck on a unit alone, and a kill of
-    // the tethered names a type of its package (demolitions-and-mines.md, A timed charge is a
-    // spawn's life; demolitions-and-mines.md, A charge is a unit stuck to its target;
-    // demolitions-and-mines.md, A remote charge waits for its maker).
+    // the tethered names a type of its package (04-capabilities/actions.md, A timed charge is a
+    // spawn's life; 04-capabilities/actions.md, A charge is a unit stuck to its target;
+    // 04-capabilities/actions.md, A remote charge waits for its maker).
     Flaw::of(
         MODE_DATA,
         Edit::Set(
@@ -773,8 +773,8 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         |problem| matches!(problem, LoadProblem::Unknown { of: Team::NAMES, name, .. } if name == "greens"),
     ),
     // A border stands about its place, not stuck to a unit, its rings part, and a clearance
-    // reaches from 0 out, of the match's tags (demolitions-and-mines.md, A minefield is a border of
-    // spawns).
+    // reaches from 0 out, of the match's tags (04-capabilities/actions.md, A minefield is a border
+    // of spawns).
     Flaw::of(
         MODE_DATA,
         Edit::Set(

@@ -84,7 +84,7 @@ impl Damage {
 impl Damage {
     /// The damage of `weapon`'s suicide to `source`, its attacker, as its hit of the action
     /// `action` lands, of `cause`: of its kind, and of its death kind as an attack's damage, when
-    /// it spends its unit (demolitions-and-mines.md, An attack may spend its unit).
+    /// it spends its unit (04-capabilities/combat.md, An attack may spend its unit).
     pub(crate) fn suicide(
         weapon: &Weapon,
         source: StableId,
@@ -104,7 +104,7 @@ impl Damage {
     }
 
     /// The kind of the death it deals, by `weapons`: an attack's, its weapon's, an effect's, its
-    /// own, and the upkeep's, the first (demolitions-and-mines.md, A death has a kind).
+    /// own, and the upkeep's, the first (04-capabilities/combat.md, A death has a kind).
     pub(crate) fn death(&self, weapons: &ById<ActionId, Weapon>) -> DeathKind {
         match self.cause {
             DamageCause::Attack { .. } | DamageCause::ExtraAttack { .. } => self

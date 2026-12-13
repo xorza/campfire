@@ -749,6 +749,36 @@ pub(crate) struct HijackSteps {
     pub(crate) spent: bool,
 }
 
+/// The demolitions play's steps (04-capabilities/combat.md, A death action may test the kind;
+/// 04-capabilities/actions.md, A timed charge is a spawn's life; 04-capabilities/vision.md, A
+/// disguise is a look and a pass): whether the Terrorist was spent and the Ranger killed, whether
+/// Burton's charge was planted and the Radar Van killed, and whether the Bomb Truck was disguised,
+/// spared beside the Crusader, revealed as it neared it, and struck it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each of the play's steps holds or does not"
+)]
+pub(crate) struct DemolitionsSteps {
+    pub(crate) terrorist_spent: bool,
+    pub(crate) ranger_killed: bool,
+    pub(crate) planted: bool,
+    pub(crate) van_killed: bool,
+    pub(crate) disguised: bool,
+    pub(crate) spared: bool,
+    pub(crate) revealed: bool,
+    pub(crate) crusader_struck: bool,
+}
+
+/// The mines play's steps (09-zero-hour.md, A mine's weapon strikes at once): the mines the
+/// command center's research laid, of every mine of its field, and whether the Crusader set one
+/// off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MinesSteps {
+    pub(crate) laid: u32,
+    pub(crate) set_off: bool,
+}
+
 /// A weapon of the Technical the salvage play tells apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TechnicalWeapon {
@@ -1384,6 +1414,33 @@ impl StealSteps {
         Self {
             lost: 1000,
             stolen: 1000,
+        }
+    }
+}
+
+impl DemolitionsSteps {
+    /// The play's measures: every step held.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            terrorist_spent: true,
+            ranger_killed: true,
+            planted: true,
+            van_killed: true,
+            disguised: true,
+            spared: true,
+            revealed: true,
+            crusader_struck: true,
+        }
+    }
+}
+
+impl MinesSteps {
+    /// The play's measures: the mines laid, 8 in each of the 13 mine objects of the ring about
+    /// the center's body, and one set off.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            laid: 104,
+            set_off: true,
         }
     }
 }

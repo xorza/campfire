@@ -33,7 +33,7 @@ struct Death {
 }
 
 /// A death to record: the unit that fell, the unit that dealt its last damage, if any, and the
-/// kind of its death (demolitions-and-mines.md, A death has a kind).
+/// kind of its death (04-capabilities/combat.md, A death has a kind).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeathRecord {
     pub fallen: Fallen,

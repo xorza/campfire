@@ -1567,7 +1567,7 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
 fn a_damage_that_takes_life_renews_the_struck_modifier_from_no_source() {
     // `struck` of 100 ms, 3 ticks at 30 a second, which a damage applies from no source in the
     // tick it lands (04-capabilities/combat.md, A struck unit holds a modifier for a time), and a
-    // type's own of 200 ms, 6 ticks, beside it (demolitions-and-mines.md, A type may hold its own
+    // type's own of 200 ms, 6 ticks, beside it (04-capabilities/combat.md, A type may hold its own
     // struck modifier).
     let mut game = fight_match();
     let lasting = |ms| ModifierData {

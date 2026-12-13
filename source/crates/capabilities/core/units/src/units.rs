@@ -74,10 +74,10 @@ pub enum UnitsSystems {
     /// them.
     Begin,
     /// The units stuck to a host stand at its place, after the moves and the collisions moved it
-    /// (demolitions-and-mines.md, A charge is a unit stuck to its target).
+    /// (04-capabilities/actions.md, A charge is a unit stuck to its target).
     Follow,
     /// The timed deaths due die, after the tick's damage, before its deaths are found
-    /// (demolitions-and-mines.md, A timed charge is a spawn's life).
+    /// (04-capabilities/actions.md, A timed charge is a spawn's life).
     Expire,
     /// The tick ends: its last reads of the units it held, as the sight of each.
     End,

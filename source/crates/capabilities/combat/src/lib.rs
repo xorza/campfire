@@ -512,7 +512,7 @@ impl Module for Combat {
         cx.add(CombatSystems::Attack, Starts::start_attacks);
         cx.add(CombatSystems::Respawn, Dying::respawn);
         // A slow weapon's hits land, a splash's as it reads the grid, before the deliveries', as
-        // a detonation's, whose weapon splashes at once (demolitions-and-mines.md, A detonation
+        // a detonation's, whose weapon splashes at once (04-capabilities/combat.md, A detonation
         // is an effect).
         if slow || direct_splash {
             cx.server(

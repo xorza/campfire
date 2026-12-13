@@ -10,8 +10,8 @@ use crate::kind::unit_entity::UnitEntity;
 
 /// A unit tethered to its maker, by stable id, as `tether` ends it: its maker's `end_tethered`
 /// ends it, as Zero Hour's remote charge blows at the command of the Colonel who placed it
-/// (demolitions-and-mines.md, A remote charge waits for its maker; demolitions-and-mines.md, A tie
-/// names its end). It comes with its spawn and never changes. State of the server's.
+/// (04-capabilities/actions.md, A remote charge waits for its maker; 04-capabilities/actions.md, A
+/// tie names its end). It comes with its spawn and never changes. State of the server's.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable)]
 pub struct Tethered {

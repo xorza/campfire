@@ -12,7 +12,7 @@ use crate::sight::Sight;
 /// A unit type's `vision` section: how far it sees, in meters, how far it detects when its tags
 /// detect, its sight when it names none (04-capabilities/vision.md, A detector has its own range),
 /// the tag of the hidden units it detects alone, every one when it names none
-/// (demolitions-and-mines.md, A detector may detect mines alone), and how every other group sees
+/// (04-capabilities/vision.md, A detector may detect mines alone), and how every other group sees
 /// round it, when it is shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct VisionData {

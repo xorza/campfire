@@ -164,7 +164,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         }
     };
     // A pulse whose attack asks for a tag its unit lacks fires none until its unit holds it, then
-    // at once, as its next shot is past (demolitions-and-mines.md, A pulse fires under its
+    // at once, as its next shot is past (04-capabilities/combat.md, A pulse fires under its
     // attack's when).
     let mut game = fight_match();
     let weapon = pulse_weapon(&mut game, 5, None, "all");
@@ -349,7 +349,7 @@ fn a_defense_tracks_a_target_beyond_its_range_until_it_comes_within() {
     assert_eq!(hurt_ticks(&mut game, [near], 5, 11), [[5, 10]]);
 
     // A defense of a suicide of no splash spends its unit as it fires and strikes it alone: the
-    // missile 3 m off keeps its 20 as the field dies in the spawn's tick (demolitions-and-mines.md,
+    // missile 3 m off keeps its 20 as the field dies in the spawn's tick (09-zero-hour.md,
     // A demo trap is a defense that spends its unit).
     let mut game = fight_match();
     let (pulse, [missile, _]) = defense(&mut game, 100, Some(1000));

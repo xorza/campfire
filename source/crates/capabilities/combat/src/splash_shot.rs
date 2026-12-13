@@ -13,8 +13,8 @@ use crate::damage::{Damage, DamageCause};
 /// projectile struck or its attacker's, the shape there whose edge its rings count from, a point
 /// but for a detonation past its host's body, and the attacker's type, whose allies of it a
 /// splash that spares its kin spares, none for one that spares none (04-capabilities/combat.md,
-/// An attack may splash; demolitions-and-mines.md, A splash may spare its kin;
-/// demolitions-and-mines.md, A booby trap goes off as its building is used).
+/// An attack may splash; 04-capabilities/combat.md, A splash may spare its kin;
+/// 04-capabilities/actions.md, A booby trap goes off as its building is used).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SplashShot {
     pub(crate) source: StableId,

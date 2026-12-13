@@ -37,7 +37,7 @@ pub(crate) enum AbilityKind {
 
 /// Whether a cast's unit stays as its cast resolves, or leaves, as a crate collide destroys its
 /// object (09-zero-hour.md, A sabotage is a cast that spends its unit;
-/// 09-zero-hour.md, A hijack captures and spends its unit; demolitions-and-mines.md, A car bomb is
+/// 09-zero-hour.md, A hijack captures and spends its unit; 09-zero-hour.md, A car bomb is
 /// a cast).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Spending {
@@ -62,7 +62,7 @@ pub(crate) enum AbilityEffect {
     /// (04-capabilities/interaction.md, A capture is an effect), then holds the modifier
     /// `modifier`, of no end, when it names one: as a shot kills a vehicle's pilot, for the
     /// neutral team (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry), and as
-    /// a Terrorist makes a car bomb (demolitions-and-mines.md, A car bomb is a cast).
+    /// a Terrorist makes a car bomb (09-zero-hour.md, A car bomb is a cast).
     Capture {
         team: Option<DeclaredName>,
         modifier: Option<DeclaredName>,
@@ -94,20 +94,20 @@ pub(crate) enum AbilityEffect {
     Attack { modifier: DeclaredName },
     /// A unit of `unit_type` stuck to it as `stick` says, of its unit's side, tethered to its unit
     /// as `tethered` ends it, none for the charges that outlive their maker, and dying after
-    /// `life_ms`, a draw between its least and most, when it has one (demolitions-and-mines.md, A
-    /// charge is a unit stuck to its target; demolitions-and-mines.md, A booby trap goes off as its
-    /// building is used).
+    /// `life_ms`, a draw between its least and most, when it has one (04-capabilities/actions.md, A
+    /// charge is a unit stuck to its target; 04-capabilities/actions.md, A booby trap goes off as
+    /// its building is used).
     Plant {
         unit_type: DeclaredName,
         stick: Stick,
         life_ms: Option<[u64; 2]>,
         tethered: Option<Tether>,
     },
-    /// The death of each unit of `unit_type` tethered to its unit (demolitions-and-mines.md, A
+    /// The death of each unit of `unit_type` tethered to its unit (04-capabilities/actions.md, A
     /// remote charge waits for its maker).
     Detonate { unit_type: DeclaredName },
     /// Its unit seen as it is seen, until its unit's attack target stands within `reveal_range`
-    /// of it, when it gives one (demolitions-and-mines.md, A disguise is a look and a pass).
+    /// of it, when it gives one (04-capabilities/vision.md, A disguise is a look and a pass).
     Disguise { reveal_range: Option<Distance> },
 }
 
@@ -217,7 +217,7 @@ struct Case<'a> {
 impl AbilityEffect {
     /// Whether it sets off the traps on its target in its place: a capture's, a car bomb's
     /// among them, and a plant's, as `SpecialAbilityUpdate` and `ConvertToCarBombCrateCollide`
-    /// call `checkAndDetonateBoobyTrap` (demolitions-and-mines.md, A booby trap goes off as its
+    /// call `checkAndDetonateBoobyTrap` (04-capabilities/actions.md, A booby trap goes off as its
     /// building is used).
     const fn trips(&self) -> bool {
         matches!(self, Self::Capture { .. } | Self::Plant { .. })

@@ -71,7 +71,7 @@ impl SplashScan<'_, '_> {
     /// ground, as every range counts, for a shape other than a point, by stable id, then its
     /// outer ring's amount to each such unit beyond its radius and within the ring's, by stable
     /// id (04-capabilities/combat.md, An attack may splash; 04-capabilities/combat.md, A splash
-    /// may have an outer ring; demolitions-and-mines.md, A booby trap goes off as its building is
+    /// may have an outer ring; 04-capabilities/actions.md, A booby trap goes off as its building is
     /// used).
     pub(crate) fn go_off(
         &mut self,

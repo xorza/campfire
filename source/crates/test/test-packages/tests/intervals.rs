@@ -116,7 +116,7 @@ const FLAWS: [Flaw; 9] = [
         },
     ),
     // A modifier's start action is an action of its package of the `start` kind, which aims at a
-    // unit, and no unit type's slots name it (demolitions-and-mines.md, A modifier's start may
+    // unit, and no unit type's slots name it (04-capabilities/stats.md, A modifier's start may
     // cast an action).
     Flaw::of(
         MODE_DATA,

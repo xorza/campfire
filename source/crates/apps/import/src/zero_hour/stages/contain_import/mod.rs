@@ -347,7 +347,7 @@ impl ContainImport {
     /// The entry of every container, which a rider runs from within the pathfinder's cell of its
     /// body (09-zero-hour.md, The import's entry reaches the pathfinder's cell), and which sets off
     /// the traps on it, as `OpenContain::addToContain` calls `checkAndDetonateBoobyTrap`
-    /// (demolitions-and-mines.md, A booby trap goes off as its building is used).
+    /// (04-capabilities/actions.md, A booby trap goes off as its building is used).
     fn entry() -> ActionKeys {
         let range = RangeField::Range(ActionRange::meters(DOCK_RANGE));
         ActionKeys {

@@ -18,7 +18,7 @@ use crate::response_data::ResponseData;
 /// it dies, fires each attack of `pulses` at its own place and each of `defenses` at the unit its
 /// scan tracks, is a field of mines by `mine`, answers the damage it takes by `responses`, and its
 /// allies' calls for help by `assists`, and holds its `struck` modifier as a damage takes its life
-/// (demolitions-and-mines.md, A type may hold its own struck modifier). Its weapons are actions in
+/// (04-capabilities/combat.md, A type may hold its own struck modifier). Its weapons are actions in
 /// its slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CombatData {

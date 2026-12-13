@@ -17,7 +17,7 @@ use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 /// slot's lock, `applied`, of no end, none for its type's starting slot, as `setWeaponLock`
 /// replaces a permanent lock, each lock's modifier named after the tag it grants; or, of a demo
 /// trap's detonation slot, one that kills its unit, as `DemoTrapUpdate::detonate` does, its
-/// death weapons detonating (demolitions-and-mines.md, A demo trap is a defense that spends its
+/// death weapons detonating (09-zero-hour.md, A demo trap is a defense that spends its
 /// unit).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SwitchCast {

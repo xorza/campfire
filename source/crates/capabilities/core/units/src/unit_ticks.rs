@@ -102,9 +102,9 @@ impl UnitTicks {
     /// `onDie` sets off a booby trap; an orphan stays, its tie gone, marked and tagged an orphan,
     /// as Zero Hour's mine finds its producer gone; every other leaves with no death, as Zero
     /// Hour destroys a sticky bomb whose target is gone and the special objects of an owner that
-    /// dies (demolitions-and-mines.md, A charge is a unit stuck to its target;
-    /// demolitions-and-mines.md, A remote charge waits for its maker; demolitions-and-mines.md, A
-    /// booby trap goes off as its building is used; demolitions-and-mines.md, A tie names its
+    /// dies (04-capabilities/actions.md, A charge is a unit stuck to its target;
+    /// 04-capabilities/actions.md, A remote charge waits for its maker; 04-capabilities/actions.md,
+    /// A booby trap goes off as its building is used; 04-capabilities/actions.md, A tie names its
     /// end). It visits the tied units alone, as few as their makers' casts left, in buffers it
     /// keeps, and hands the leaving to the removal in stable-id order.
     pub(super) fn leave_ties(

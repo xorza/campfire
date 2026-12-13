@@ -1,5 +1,5 @@
 //! A type's mine in the 3v3: a wolf whose touchers set off a zap, which loads, and each flaw of a
-//! mine, which fails the load with its own problem (demolitions-and-mines.md, A mine is a unit its
+//! mine, which fails the load with its own problem (04-capabilities/combat.md, A mine is a unit its
 //! toucher sets off).
 use campfire_combat::MineError;
 use campfire_names::Filter;

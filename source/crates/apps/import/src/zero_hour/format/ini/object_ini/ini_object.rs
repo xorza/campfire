@@ -287,7 +287,7 @@ impl IniObject {
     }
 
     /// Its body of life, its fight's, or of a charge its highlander body, as no damage takes a
-    /// charge below 1 and its time or its detonation alone kills it (demolitions-and-mines.md, A
+    /// charge below 1 and its time or its detonation alone kills it (04-capabilities/actions.md, A
     /// charge is a unit stuck to its target).
     pub(crate) fn living_body(&self) -> Option<&IniBody> {
         let charge = || {

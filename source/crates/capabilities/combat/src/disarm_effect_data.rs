@@ -16,7 +16,7 @@ use crate::combat_effect::CombatEffect;
 /// `disarm = {}`: the unit it applies to, of a mine, loses every mine it holds with no
 /// detonation, its life down to its least, or leaves with no death when it holds no least; any
 /// other unit leaves with no death, as Zero Hour's `DISARM` damage disarms a mine and destroys a
-/// booby trap or a demo trap (demolitions-and-mines.md, A disarm is an effect). It gives scripts
+/// booby trap or a demo trap (04-capabilities/combat.md, A disarm is an effect). It gives scripts
 /// no call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

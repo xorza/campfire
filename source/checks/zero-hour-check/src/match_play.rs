@@ -260,6 +260,17 @@ impl BaseStarts {
         ],
     };
 
+    /// America from its base start, and China from its standard start, whose command center no
+    /// unit defends.
+    pub(crate) const AMERICA_STANDARD_CHINA: Self = Self {
+        picks: [
+            "0:faction=america",
+            "0:start=base",
+            "1:faction=china",
+            "1:start=standard",
+        ],
+    };
+
     /// Plays `steps` in a match of `packages` at `rate` ticks a second, from the tick before its
     /// first, each player starting with `START_MONEY`, and ends the match; what they measured, or
     /// their failure, or a failure when the mode takes no such pick.

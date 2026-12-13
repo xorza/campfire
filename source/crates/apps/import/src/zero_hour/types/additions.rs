@@ -93,7 +93,7 @@ pub(crate) struct TypeAdditions {
     /// The attacks its unit fires at what its scans track, its `combat.defenses`
     /// (04-capabilities/combat.md, A type may defend with a weapon of its own).
     pub(crate) defenses: Vec<DefenseData>,
-    /// Its mines, its `combat.mine` (demolitions-and-mines.md, A mine is a unit its toucher sets
+    /// Its mines, its `combat.mine` (04-capabilities/combat.md, A mine is a unit its toucher sets
     /// off).
     pub(crate) mine: Option<MineData>,
     /// How its unit answers the damage it takes, its `combat.responses` (04-capabilities/combat.md,
@@ -103,7 +103,7 @@ pub(crate) struct TypeAdditions {
     /// (04-capabilities/combat.md, An attack may ask for help).
     pub(crate) assists: Option<AssistsData>,
     /// The modifier each damage that takes its unit's life gives it, its `combat.struck`, of its
-    /// heals' start delay (demolitions-and-mines.md, A type may hold its own struck modifier).
+    /// heals' start delay (04-capabilities/combat.md, A type may hold its own struck modifier).
     pub(crate) struck: Option<DeclaredName>,
     /// Its `decoys`, of its `CountermeasuresBehavior` (04-capabilities/actions.md, A type may
     /// throw decoys).
@@ -114,7 +114,7 @@ pub(crate) struct TypeAdditions {
     pub(crate) used: Option<UseData>,
     /// Its `stealth`, the tags it holds beside its kinds', how far it detects, its sight when
     /// none, and the tag of the hidden it detects alone (09-zero-hour.md, A `StealthUpdate` is a
-    /// stealth; 09-zero-hour.md, A `StealthDetectorUpdate` detects; demolitions-and-mines.md, A
+    /// stealth; 09-zero-hour.md, A `StealthDetectorUpdate` detects; 04-capabilities/vision.md, A
     /// detector may detect mines alone).
     pub(crate) stealth: Option<StealthData>,
     pub(crate) tags: Vec<DeclaredName>,
