@@ -759,7 +759,7 @@ impl AbilityImport {
             open: Some(unmanned.clone()),
         };
         for vehicle in vehicles {
-            additions.type_mut(vehicle).used = Some(used.clone());
+            additions.type_mut(vehicle).uses.0.push(used.clone());
         }
         let cast = AbilityCast {
             targeting: Targeting::Unit(vec![unmanned.filter().clone()]),

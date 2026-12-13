@@ -26,6 +26,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::crate_import::crate_effect::{CrateEffect, CrateOutcome};
+use crate::zero_hour::stages::crate_import::pilot_entry::PilotEntry;
 use crate::zero_hour::stages::crate_import::salvage_gift::SalvageGift;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::{
@@ -35,6 +36,7 @@ use crate::zero_hour::types::import_team::ImportTeam;
 use crate::zero_hour::types::stores::Stores;
 
 mod crate_effect;
+mod pilot_entry;
 mod salvage_gift;
 
 /// The import's crates (09-zero-hour.md, A crate object is a pickup; 09-zero-hour.md, A crate
@@ -48,11 +50,13 @@ pub(crate) struct CrateImport {
 }
 
 /// The crate objects typed as production ends, by their objects' names, which `convert` gives
-/// their pickups once the veterancy is known, and the sciences their takers test.
+/// their pickups once the veterancy is known, the sciences their takers test, and the pilots, by
+/// their objects' names, whose entries `convert` gives the vehicles they enter.
 #[derive(Debug, Default)]
 pub(crate) struct CratePlan<'r> {
     crates: BTreeMap<&'r str, PlannedCrate<'r>>,
     sciences: BTreeSet<String>,
+    pilots: BTreeMap<&'r str, PilotEntry>,
 }
 
 /// A crate object typed: its type's name, its object, and its pickup.
@@ -85,8 +89,9 @@ enum PlannedGift {
 
 impl CrateImport {
     /// The crate objects of `rules` as unit types, each one of exactly one crate collide that
-    /// converts, its type made in `names`, and the sciences their takers test; each crate
-    /// dropped, and each money crate's boost, goes to `losses`. An error for a crate's name
+    /// converts, its type made in `names`, the sciences their takers test, and the pilots' entries,
+    /// of an object of one crate collide, a pilot's, which no type is made for; each crate and
+    /// pilot dropped, and each money crate's boost, goes to `losses`. An error for a crate's name
     /// another object took.
     pub(crate) fn plan<'r>(
         rules: &'r ZeroHourRules,
@@ -108,6 +113,17 @@ impl CrateImport {
                     continue;
                 }
             };
+            match PilotEntry::of(collide) {
+                Some(Ok(entry)) => {
+                    plan.pilots.insert(&object.name, entry);
+                    continue;
+                }
+                Some(Err(cause)) => {
+                    losses.drop(Dropped::of(&object.name, cause));
+                    continue;
+                }
+                None => {}
+            }
             let planned = cx.pickup(object, collide)?.and_then(|pickup| {
                 let typed = PlannedType::of(object, rules).map_err(|_| CrateDropCause::NoType)?;
                 Ok((pickup, typed))
@@ -218,12 +234,10 @@ impl CrateCx<'_> {
                 PlannedGift::Money(u32::try_from(provided).map_err(|_| CrateDropCause::BadNumber)?)
             }
             &CrateGift::Veterancy {
-                range,
-                adds_owner,
-                pilot,
+                range, adds_owner, ..
             } => {
-                if pilot || adds_owner {
-                    return Err(CrateDropCause::Pilot);
+                if adds_owner {
+                    return Err(CrateDropCause::Owner);
                 }
                 if range != 0 {
                     return Err(CrateDropCause::Range);
@@ -370,6 +384,7 @@ impl CratePlan<'_> {
                 (stores.modifiers).insert(ModifierSource::Crate, name, modifier)?;
             }
         }
+        self.pilots(rules_names, names, track, &mut import, stores);
         let mut templates = BTreeMap::<&str, Result<DeclaredName, CrateDropCause>>::new();
         for NamedType {
             name,
@@ -407,6 +422,60 @@ impl CratePlan<'_> {
             }
         }
         Ok(import)
+    }
+
+    /// Gives each pilot's type of `names` the tag `pilot`, and each vehicle type the pilots
+    /// enter the pilots' use, after its other uses, of the action it adds to `import`'s, which
+    /// gives levels on `track`; a pilot whose vehicles are not the first pilot's, or of no track,
+    /// goes to `stores`' losses (pilots-and-deploy.md, A pilot's entry is a use).
+    fn pilots(
+        &self,
+        rules_names: &RulesNames,
+        names: &ProjectileNames<'_>,
+        track: Option<&DeclaredName>,
+        import: &mut CrateImport,
+        stores: &mut Stores,
+    ) {
+        let Some(&entry) = self.pilots.values().next() else {
+            return;
+        };
+        let drop = |pilot: &str, cause| Dropped::of(pilot, cause);
+        let Some(track) = track else {
+            for &pilot in self.pilots.keys() {
+                stores.losses.drop(drop(pilot, CrateDropCause::NoTrack));
+            }
+            return;
+        };
+        for (&pilot, _) in self.pilots.iter().filter(|&(_, &other)| other != entry) {
+            stores.losses.drop(drop(pilot, CrateDropCause::Pilot));
+        }
+        let types = || {
+            names
+                .types()
+                .filter(|named| !named.imported.is_projectile())
+        };
+        let mut piloted = false;
+        for NamedType { name, object, .. } in types() {
+            if self.pilots.get(object.name.as_str()) == Some(&entry) {
+                stores
+                    .additions
+                    .type_mut(name)
+                    .tags
+                    .push(rules_names.pilot.clone());
+                piloted = true;
+            }
+        }
+        if !piloted {
+            return;
+        }
+        for NamedType { name, object, .. } in types() {
+            if entry.enters(object) {
+                let uses = &mut stores.additions.type_mut(name).uses.0;
+                uses.push(PilotEntry::used(rules_names));
+            }
+        }
+        let table = PilotEntry::table(rules_names, track);
+        import.actions.insert(PilotEntry::action(), table);
     }
 
     /// The death action of the template `name` of `rules`, of one of its crates, its table given

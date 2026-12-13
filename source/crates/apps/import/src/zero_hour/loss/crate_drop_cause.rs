@@ -26,7 +26,10 @@ pub enum CrateDropCause {
     /// A level crate reaches the units round its taker, `EffectRange`, which no filter of teams
     /// states.
     Range,
-    /// A level crate is a pilot's, or adds its owner's levels, which wait for the pilots' slice.
+    /// A level crate adds its owner's levels and is no pilot's.
+    Owner,
+    /// A pilot's crate reaches past the vehicle it enters, gives it other than the pilot's own
+    /// levels, or tests a science, or the vehicles it enters are not the first pilot's.
     Pilot,
     /// A money crate's `UpgradedBoost`, which it pays without.
     Boost,

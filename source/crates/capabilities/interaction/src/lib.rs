@@ -65,9 +65,9 @@ pub use crate::riders::{HeldFrom, Rider, Riders};
 pub use crate::rides_data::RidesData;
 pub use crate::riding::Riding;
 pub use crate::use_action_data::UseActionData;
-pub use crate::use_data::UseData;
+pub use crate::use_data::{TypeUsesData, UseData};
 pub use crate::use_slot::UseSlot;
-pub use crate::use_spec::UseSpec;
+pub use crate::use_spec::{UseSpec, UseSpecs};
 pub use crate::uses_data::UsesData;
 pub use crate::using::{UnitUse, Using};
 
@@ -210,12 +210,12 @@ impl Module for Interaction {
         d.listed::<PickupActionData>();
         d.listed::<ClearEffectData>();
         d.listed::<CaptureEffectData>();
-        d.section::<UseData>();
+        d.section::<TypeUsesData>();
         d.section::<UsesData>();
         d.section::<EnterData>();
         d.section::<RidesData>();
         d.section::<PickupData>();
-        d.book::<ById<UnitType, UseSpec>>(UseSpec::book);
+        d.book::<ById<UnitType, UseSpecs>>(UseSpecs::book);
         d.book::<ById<UnitType, UseSlot>>(UseSlot::book);
         d.book::<ById<UnitType, EnterSpec>>(EnterSpec::book);
         d.book::<ById<UnitType, RiderSize>>(RiderSize::book);

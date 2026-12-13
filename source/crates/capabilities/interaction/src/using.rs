@@ -11,7 +11,7 @@ use campfire_values::{ActionId, Relations, TagSet, Team, UnitTags, UnitType};
 use crate::enter_spec::EnterSpec;
 use crate::rider_size::RiderSize;
 use crate::use_slot::UseSlot;
-use crate::use_spec::UseSpec;
+use crate::use_spec::UseSpecs;
 
 /// The uses as an order checks them: whether a unit may use an object, and with which slot and
 /// action. A client reads the objects it holds, the server's among them, and the users it
@@ -19,7 +19,7 @@ use crate::use_spec::UseSpec;
 #[derive(SystemParam, Debug)]
 pub struct Using<'w, 's> {
     index: Res<'w, EntityIndex>,
-    specs: Res<'w, ById<UnitType, UseSpec>>,
+    specs: Res<'w, ById<UnitType, UseSpecs>>,
     entries: Res<'w, ById<UnitType, EnterSpec>>,
     sizes: Res<'w, ById<UnitType, RiderSize>>,
     slots: Res<'w, ById<UnitType, UseSlot>>,
@@ -71,25 +71,21 @@ pub struct UnitUse {
 }
 
 impl Using<'_, '_> {
-    /// The use of the living unit `object` by the living unit of `user`: none when the object's
-    /// type has no `use`, its tags do not open it, the user's type no `uses` or no slot of its use
-    /// kind, or the object's users do not select the user, by how the object's team regards the
-    /// user's and the user's tags.
+    /// The use of the living unit `object` by the living unit of `user`: the first of the object
+    /// type's uses that its tags open and whose users select the user, by how the object's team
+    /// regards the user's and the user's tags; none when there is none, or the user's type has no
+    /// `uses` or no slot of its use kind (pilots-and-deploy.md, A type may hold several uses).
     pub fn of(&self, user: Entity, object: StableId) -> Option<UnitUse> {
         let (specs, slots) = (&self.specs, &self.slots);
         let object = self.objects.get(self.index.get(object)?).ok()?;
         let (&object_type, &object_team, _, object_tags) = object;
-        let spec = *specs.get(object_type)?;
-        if !spec.opens(object_tags.map_or_else(TagSet::default, |tags| tags.tags)) {
-            return None;
-        }
+        let specs = specs.get(object_type)?;
         let (&user_type, &team, tags, held, ..) = self.users.get(user).ok()?;
         let kind = slots.get(user_type)?.kind();
         let relation = self.relations.get().between(object_team, team);
         let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
-        if !spec.admits(relation, tags) {
-            return None;
-        }
+        let object_tags = object_tags.map_or_else(TagSet::default, |tags| tags.tags);
+        let spec = specs.first(object_tags, relation, tags)?;
         Some(UnitUse {
             slot: held.first_of(kind)?,
             action: spec.action(),

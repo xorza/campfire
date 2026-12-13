@@ -190,6 +190,10 @@ life = "life"
 # and whose death ejects no pilot.
 [tags.hijacked]
 
+# A pilot, of `VeterancyCrateCollide`'s `IsPilot`, which enters an allied vehicle and gives it its
+# levels.
+[tags.pilot]
+
 # A vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb.
 [tags.car_bombable]
 

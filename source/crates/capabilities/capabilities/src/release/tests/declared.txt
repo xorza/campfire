@@ -176,7 +176,7 @@ book items ItemBook
 book items ById<UnitType, Shop>
 book items ById<UnitType, Inventory>
 book items ById<UnitType, UseGroup>
-book interaction ById<UnitType, UseSpec>
+book interaction ById<UnitType, UseSpecs>
 book interaction ById<UnitType, UseSlot>
 book interaction ById<UnitType, EnterSpec>
 book interaction ById<UnitType, RiderSize>

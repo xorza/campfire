@@ -11,7 +11,7 @@ use crate::enter_data::{EnterData, FireData};
 use crate::error::{EnterError, PickupError, UseError};
 use crate::pickup_data::PickupData;
 use crate::rides_data::RidesData;
-use crate::use_data::UseData;
+use crate::use_data::TypeUsesData;
 use crate::uses_data::UsesData;
 
 impl Interaction {
@@ -35,7 +35,7 @@ impl Interaction {
         Ok(())
     }
 
-    /// The rule of the uses and the entries: each `use` section names an action of its package of
+    /// The rule of the uses and the entries: each use of a `use` section names an action of its package of
     /// the `use` kind, and each `enter` section one of the `enter` kind, of a capacity, whose
     /// payload rides in it; a type that rides uses; no unit type's slots and no loadout name a
     /// use or an entry, as each runs only from its object; and each aims at a unit its filter
@@ -48,7 +48,8 @@ impl Interaction {
         };
         for unit in cx.types() {
             let at = || BookPlace::UnitType(unit.place());
-            if let Some(usable) = unit.data.section::<UseData>() {
+            let uses = unit.data.section::<TypeUsesData>().into_iter();
+            for usable in uses.flat_map(|uses| &uses.0) {
                 let used = kind(unit.package, &usable.action);
                 if used.is_some_and(|used| used != ActionKind::Use) {
                     let problem = UseError::NotUse(usable.action.clone());

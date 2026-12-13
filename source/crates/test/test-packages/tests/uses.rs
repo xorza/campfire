@@ -49,7 +49,7 @@ const USES: [(&str, Edit<'static>); 5] = [
     ),
     (
         UNITS,
-        Edit::Set("units.fountain.use", r#"{ action = "pray" }"#),
+        Edit::Set("units.fountain.use", r#"[{ action = "pray" }]"#),
     ),
     (HUSK, Edit::Set("uses", r#"{ kind = "use" }"#)),
 ];
@@ -139,24 +139,30 @@ const FLAWS: [Flaw; 21] = [
         package: MODE,
         refused: |problem| rule_at(problem, &entry("actions", "pray"), &UseError::Aims),
     },
-    // A use section names a use of its package, and users among the match's tags.
+    // Each use of a use section names a use of its package, and users among the match's tags.
     Flaw {
         file: UNITS,
-        edit: Edit::Set("units.fountain.use.action", r#""harden""#),
+        edit: Edit::Set(
+            "units.fountain.use",
+            r#"[{ action = "pray" }, { action = "harden" }]"#,
+        ),
         also: &[],
         package: MODE,
         refused: |problem| rule_at(problem, &fountain(), &UseError::NotUse(name("harden"))),
     },
     Flaw {
         file: UNITS,
-        edit: Edit::Set("units.fountain.use.action", r#""kneel""#),
+        edit: Edit::Set("units.fountain.use", r#"[{ action = "kneel" }]"#),
         also: &[],
         package: MODE,
         refused: |problem| matches!(problem, LoadProblem::Unknown { at, of: ActionId::NAMES, name } if *at == fountain() && name == "kneel"),
     },
     Flaw {
         file: UNITS,
-        edit: Edit::Set("units.fountain.use.users", r#""allies:pilgrim""#),
+        edit: Edit::Set(
+            "units.fountain.use",
+            r#"[{ action = "pray", users = "allies:pilgrim" }]"#,
+        ),
         also: &[],
         package: MODE,
         refused: |problem| matches!(problem, LoadProblem::Unknown { at, of: Filter::NAMES, name } if *at == fountain() && name == "allies:pilgrim"),

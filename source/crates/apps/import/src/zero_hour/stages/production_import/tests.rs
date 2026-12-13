@@ -1951,17 +1951,17 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
         "{table}"
     );
     let used = |unit: &str| {
-        let added = produced.stores.additions.get(&TypeName::named(unit))?;
-        added.used.clone()
+        let added = produced.stores.additions.get(&TypeName::named(unit));
+        added.map_or_else(Vec::new, |added| added.uses.0.clone())
     };
     let crewed = UseData {
         action: id,
         users: filter("all:infantry"),
         open: Some(TagFilterData::new(filter("all:unmanned").tags)),
     };
-    assert_eq!(used("tank"), Some(crewed));
-    assert_eq!(used("drone"), None);
-    assert_eq!(used("sniper"), None);
+    assert_eq!(used("tank"), [crewed]);
+    assert_eq!(used("drone"), []);
+    assert_eq!(used("sniper"), []);
     assert_eq!(
         produced.stores.modifiers.of("unmanned"),
         &ImportedModifier {

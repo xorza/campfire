@@ -3,13 +3,15 @@ use campfire_values::{Number, TagFilterData};
 use serde::Serialize;
 
 /// A listed effect of a crate's action as the mode's data writes it, `{ <effect>, to }`: its
-/// effect, on the acting unit, `to = "source"`, the dead unit of a drop and the taker of a pickup
+/// effect, on the acting unit, `to = "source"`, the dead unit of a drop, the taker of a pickup and
+/// a pilot that enters, or on the unit its list reached, the vehicle a pilot enters
 /// (04-capabilities/interaction.md, The taker acts).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(super) struct CrateEffect {
     #[serde(flatten)]
     effect: CrateOutcome,
-    to: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<&'static str>,
 }
 
 /// An effect a crate's action lists, by its key.
@@ -42,6 +44,11 @@ pub(super) enum CrateOutcome {
         tag: DeclaredName,
     },
     First(Vec<EffectCase>),
+    #[expect(
+        clippy::empty_enum_variants_with_brackets,
+        reason = "serde writes a variant of braces as a table, as the effect's data reads it"
+    )]
+    Remove {},
 }
 
 /// A case of a `first`: the tags its unit holds, its chance, 1 when none, and its list.
@@ -69,7 +76,12 @@ impl CrateEffect {
     pub(super) const fn on_source(effect: CrateOutcome) -> Self {
         Self {
             effect,
-            to: "source",
+            to: Some("source"),
         }
+    }
+
+    /// `effect` on the unit its list reached.
+    pub(super) const fn on_reached(effect: CrateOutcome) -> Self {
+        Self { effect, to: None }
     }
 }

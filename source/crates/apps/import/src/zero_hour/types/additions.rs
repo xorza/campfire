@@ -5,7 +5,7 @@ use std::collections::btree_map::{Iter, IterMut};
 use campfire_airfields::AirfieldData;
 use campfire_combat::{AssistsData, BarrelsData, DefenseData, MineData, PulseData, ResponseData};
 use campfire_common::DeclaredName;
-use campfire_interaction::{EnterData, PickupData, RidesData, UseData};
+use campfire_interaction::{EnterData, PickupData, RidesData, TypeUsesData};
 use campfire_math::Distance;
 use campfire_production::{
     DockData, DropOffData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
@@ -109,9 +109,10 @@ pub(crate) struct TypeAdditions {
     /// throw decoys).
     pub(crate) decoys: Option<DecoysData>,
     pub(crate) pickup: Option<PickupData>,
-    /// The `use` of an object others use, as infantry crews an unmanned vehicle
-    /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
-    pub(crate) used: Option<UseData>,
+    /// The uses of an object others use, in their order, as infantry crews an unmanned vehicle
+    /// and a pilot enters a manned one (09-zero-hour.md, A pilot's death leaves its vehicle to any
+    /// infantry; pilots-and-deploy.md, A pilot's entry is a use).
+    pub(crate) uses: TypeUsesData,
     /// Its `stealth`, the tags it holds beside its kinds', how far it detects, its sight when
     /// none, and the tag of the hidden it detects alone (09-zero-hour.md, A `StealthUpdate` is a
     /// stealth; 09-zero-hour.md, A `StealthDetectorUpdate` detects; 04-capabilities/vision.md, A

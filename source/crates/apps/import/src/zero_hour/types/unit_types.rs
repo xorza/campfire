@@ -175,7 +175,7 @@ impl ImportedTypes {
             enter,
             rides,
             pickup,
-            used,
+            uses,
             stealth,
             decoys,
             tags: _,
@@ -233,8 +233,8 @@ impl ImportedTypes {
         if let Some(pickup) = pickup {
             writer.section(pickup);
         }
-        if let Some(used) = used {
-            writer.section(used);
+        if !uses.0.is_empty() {
+            writer.section(uses);
         }
         if let Some(stealth) = stealth {
             writer.section(stealth);

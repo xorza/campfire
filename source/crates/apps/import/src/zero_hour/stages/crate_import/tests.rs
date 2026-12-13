@@ -1,4 +1,5 @@
 use campfire_codec::Toml;
+use campfire_interaction::UseData;
 use campfire_progression::{Thresholds, TrackData};
 
 use super::*;
@@ -7,8 +8,8 @@ use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::ImportNames;
 
-/// A salvager whose deaths name a template of each kind, a unit a crate gives, and a crate of
-/// each module and each loss.
+/// A salvager whose deaths name a template of each kind, a unit a crate gives, a crate of each
+/// module and each loss, and a pilot, the vehicles it enters or not and the pilots dropped.
 const OBJECTS: &str = "Object Technical
   KindOf = VEHICLE SALVAGER WEAPON_SALVAGER
   Behavior = CreateCrateDie ModuleTag_01
@@ -26,6 +27,45 @@ const OBJECTS: &str = "Object Technical
 End
 Object Crusader
   KindOf = VEHICLE
+  IsTrainable = Yes
+End
+Object Dozer
+  KindOf = VEHICLE DOZER
+  IsTrainable = Yes
+End
+Object Jet
+  KindOf = VEHICLE AIRCRAFT
+  IsTrainable = Yes
+End
+Object Pilot
+  KindOf = INFANTRY
+  IsTrainable = Yes
+  Behavior = VeterancyCrateCollide M
+    RequiredKindOf = VEHICLE
+    ForbiddenKindOf = DOZER
+    EffectRange = 0
+    AddsOwnerVeterancy = Yes
+    IsPilot = Yes
+  End
+End
+Object OddPilot
+  Behavior = VeterancyCrateCollide M
+    EffectRange = 10
+    AddsOwnerVeterancy = Yes
+    IsPilot = Yes
+  End
+End
+Object Wingman
+  Behavior = VeterancyCrateCollide M
+    RequiredKindOf = VEHICLE
+    AddsOwnerVeterancy = Yes
+    IsPilot = Yes
+  End
+End
+Object Owner
+  Behavior = VeterancyCrateCollide M
+    AddsOwnerVeterancy = Yes
+  End
 End
 ";
 
@@ -118,12 +158,13 @@ Object Twice
 End
 ";
 
-/// The crates of `OBJECTS` and `CRATES` converted, the technical and the crusader typed before,
+/// The crates of `OBJECTS` and `CRATES` converted, the technical, the vehicles and the pilot typed
+/// before,
 /// of a veterancy track `track`: what the stage gives, and what it gives the stores.
 fn converted(track: Option<&str>) -> (CrateImport, Stores) {
     let rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS, CRATES]));
     let mut names = ImportNames::default();
-    for name in ["Technical", "Crusader"] {
+    for name in ["Technical", "Crusader", "Dozer", "Jet", "Pilot"] {
         names
             .unit_type(rules.objects.named(name).unwrap(), &rules)
             .unwrap();
@@ -235,7 +276,24 @@ fn a_crate_object_is_a_pickup_and_a_crate_template_a_death_action() {
              team = \"neutral\"\nunit_type = \"levelhere\"\n"
         )
     );
-    assert_eq!(crates.actions.len(), 7);
+    // The pilots' use: a pilot within touch of a vehicle neither unmanned nor heroic gives it a
+    // level for each of its own, by its level's tag, and goes.
+    let cases = [("veteran", 1), ("elite", 2), ("hero", 3)].map(|(level, levels)| {
+        format!(
+            "[[on_resolve.first]]\nwhen = \"all:set_{level}\"\n\n\
+             [[on_resolve.first.then]]\n\n[on_resolve.first.then.xp]\nlevels = {levels}\n\
+             track = \"veterancy\"\n\n"
+        )
+    });
+    assert_eq!(
+        table("pilot"),
+        format!(
+            "kind = \"use\"\nrange = \"10\"\ntargeting = \"all:!unmanned:!set_hero\"\n\n\
+             {on_source}{}{on_source}[on_resolve.remove]\n",
+            cases.concat()
+        )
+    );
+    assert_eq!(crates.actions.len(), 8);
     // Each pickup: the salvage crate's of a salvager of the science, no structure, within its
     // major radius; the money crate's of any unit, a structure among them; the level crate's of
     // a trainable unit below heroic; the unit crate's of infantry.
@@ -270,6 +328,35 @@ fn a_crate_object_is_a_pickup_and_a_crate_template_a_death_action() {
         "takers = \"all:!structure:trainable:!set_hero\"\n"
     );
     assert_eq!(pickup("units").1, "takers = \"all:infantry:!structure\"\n");
+    // The pilot holds the tag `pilot`; of the trainable vehicles, the crusader alone takes the
+    // pilots' use of its allies' pilots, as the dozer is forbidden and the jet flies; the
+    // technical gains no level.
+    let added = |name: &str| additions.get(&TypeName::named(name));
+    let piloted = UseData {
+        action: DeclaredName::new("pilot").unwrap(),
+        users: FilterData {
+            relations: RelationSet::Allies,
+            tags: vec![FilterTag {
+                name: DeclaredName::new("pilot").unwrap(),
+                negated: false,
+            }],
+        },
+        open: Some(TagFilterData::new(["unmanned", "set_hero"].map(|name| {
+            FilterTag {
+                name: DeclaredName::new(name).unwrap(),
+                negated: true,
+            }
+        }))),
+    };
+    assert_eq!(added("crusader").unwrap().uses.0, [piloted]);
+    for unentered in ["dozer", "jet", "technical", "pilot"] {
+        let uses = added(unentered).map_or(&[][..], |added| added.uses.0.as_slice());
+        assert_eq!(uses, [], "{unentered}");
+    }
+    assert_eq!(
+        added("pilot").unwrap().tags,
+        [DeclaredName::new("pilot").unwrap()]
+    );
     // The technical drops the salvage crate, the elite's money crate and the promotion's level
     // crate, each once, after its death weapon's death action.
     let deaths = |additions: &Additions| {
@@ -311,15 +398,18 @@ fn a_crate_object_is_a_pickup_and_a_crate_template_a_death_action() {
             ("Level", CrateDropCause::Range),
             ("Money", CrateDropCause::Boost),
             ("Odd", CrateDropCause::Kinds),
+            ("OddPilot", CrateDropCause::Pilot),
+            ("Owner", CrateDropCause::Owner),
             ("Owners", CrateDropCause::Takers),
             ("Twice", CrateDropCause::Collides),
+            ("Wingman", CrateDropCause::Pilot),
             ("Technical", CrateDropCause::Drawn),
             ("Technical", CrateDropCause::NoTemplate),
             ("Technical", CrateDropCause::Filtered),
         ]
     );
-    // Of no track, the level crate goes, with the template that drops it, and the salvage crate
-    // keeps every case but the level's.
+    // Of no track, the level crate goes, with the template that drops it, the salvage crate
+    // keeps every case but the level's, and the pilots go.
     let (crates, stores) = converted(None);
     let untracked = &crates.actions[&DeclaredName::new("pickup_salvagecrate").unwrap()];
     assert_eq!(Toml::write(untracked), salvage(""));
@@ -341,6 +431,8 @@ fn a_crate_object_is_a_pickup_and_a_crate_template_a_death_action() {
         [
             ("LevelHere", CrateDropCause::NoTrack),
             ("SalvageCrate", CrateDropCause::NoTrack),
+            ("Pilot", CrateDropCause::NoTrack),
+            ("Wingman", CrateDropCause::NoTrack),
             ("Technical", CrateDropCause::NoCrate),
         ]
     );

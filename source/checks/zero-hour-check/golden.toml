@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "e93ffbbbef84f6e8ecee0048b445058aa75cd49b1900d5ca7965294b0f083515"
-rules = "6a828d0b2749ac2f038b9e44a52bbcb58a88e6df831c97cdf37aae76e0e2d4fd"
+game = "723606ad7220a084d29c177a18e67c1e22f9b5096747d06570658791574e9422"
+rules = "6c3ea9d04c3bc86385cb74e41a3900b1eb51f8be1bd4318aea736ff78c055c99"
 
 [map]
 heights = [270, 340]
@@ -86,7 +86,7 @@ dropped = [0, 0, 4, 1, 9, 0, 12, 6, 0, 0, 1, 0, 0, 0, 0, 0, 4]
 [crates]
 pickups = 9
 dying = 244
-dropped = [0, 0, 0, 0, 0, 0, 0, 2, 5, 1, 0, 0, 0, 0]
+dropped = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0]
 
 [stealth]
 stealthy = 102

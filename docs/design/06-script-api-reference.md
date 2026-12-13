@@ -773,7 +773,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `buyers` | items | since 1.0 |
 | `sell_share` | items | since 1.0 |
 
-### A unit type's `use`
+### A use of a unit type's `use`
 
 | Field | Capability | Status |
 | --- | --- | --- |

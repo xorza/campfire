@@ -23,8 +23,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R12. Pilots and deploy**, as [its proposal](../docs/design/pilots-and-deploy.md) ends it, in 5 batches, the first done:
-  - [ ] **Batch 2: the pilot's entry.** A type's uses as a list, the first that opens and admits; the import's pilot use on each trainable vehicle and its tag `pilot`. Interaction, the client's use click and the import.
+- [ ] **R12. Pilots and deploy**, as [its proposal](../docs/design/pilots-and-deploy.md) ends it, in 5 batches, the first two done:
   - [ ] **Batch 3: deploy.** A type's `combat.deploy`, its unpack, its pack and its modifier; the import's `DeployStyleAIUpdate`. Combat and the import.
   - [ ] **Batch 4: battle plans.** A modifier's `player` and `expire_action`; the import's `BattlePlanUpdate` as three casts, their chains of modifiers and the plans' player modifiers and weapon bonuses. Stats and the import.
   - [ ] **Batch 5: the end.** The Zero Hour check plays an ejection and an entry, the Nuke Cannon's deploy and a battle plan; the slice's decisions fold.
