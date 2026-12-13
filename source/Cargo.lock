@@ -2107,6 +2107,7 @@ dependencies = [
  "campfire-combat",
  "campfire-common",
  "campfire-declarations",
+ "campfire-geometry",
  "campfire-math",
  "campfire-names",
  "campfire-navigation",
@@ -3738,6 +3739,7 @@ name = "campfire-test-packages"
 version = "0.1.0"
 dependencies = [
  "campfire-actions",
+ "campfire-airfields",
  "campfire-areas",
  "campfire-capabilities",
  "campfire-codec",

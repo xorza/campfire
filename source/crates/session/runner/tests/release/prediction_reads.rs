@@ -173,6 +173,9 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
     let (client, server) = (system_names(&mut world), server_only_systems(&server));
     let own = [
         "campfire_abilities::toggles::Toggles::run_toggles",
+        // The runs' aircraft's leave and entry, which a client hears of as they go and come.
+        "campfire_airfields::run_flights::RunFlights::enter",
+        "campfire_airfields::run_flights::RunFlights::leave",
         "campfire_airfields::sorties::Sorties::kill_held",
         "campfire_airfields::sorties::Sorties::refill_decoys",
         "campfire_airfields::sorties::Sorties::upkeep",

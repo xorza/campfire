@@ -27,6 +27,7 @@ fn a_map_of_no_terrain_is_drawn_on_a_plane_over_its_bounds() {
     let mut app = test_app::match_view(|app| {
         app.insert_resource(MapBook {
             bounds,
+            play: bounds,
             ..MapBook::default()
         });
     });

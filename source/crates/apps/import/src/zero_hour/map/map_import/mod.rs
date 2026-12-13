@@ -12,7 +12,9 @@ use campfire_geometry::Bounds;
 use campfire_math::Num;
 use campfire_mode::{MapData, MapPatch, MarkerData, ModeParam, PlacedUnitData};
 use campfire_navigation::MapNavigationData;
-use campfire_units::{BoundsData, CellSplit, CoarseSpan, Ground, GroundData, HeightGrid, MapPoint};
+use campfire_units::{
+    BoundsData, CellSplit, CoarseSpan, Ground, GroundData, HeightGrid, MapPoint, PlayData,
+};
 use campfire_values::Scalar;
 use campfire_vision::{GridData, GridLooks};
 
@@ -352,6 +354,7 @@ impl MapImport {
         // then the units and markers of the mode's own.
         let mut map = SectionWriter::default();
         map.section(&BoundsData(bounds))
+            .section(&PlayData(Self::play(&file.heights, bounds)))
             .section(&ground)
             .section(&GridData {
                 cell: Num::int(PARTITION_CELL),
@@ -408,6 +411,18 @@ impl MapImport {
                 to: [extent(x), -extent(y)],
             }),
         }
+    }
+
+    /// The play area: the first boundary's, from the world's corner, as `getExtent` gives it, a
+    /// point at the corner for a map of none, its `y` the engine's `−z`; held to `bounds`, as a
+    /// boundary may reach past the heights (strikes-from-the-air.md, A run enters at the play
+    /// area's edge nearest its source).
+    fn play(heights: &MapHeights, bounds: Bounds) -> Bounds {
+        let [x, y] = heights.boundary.unwrap_or([0, 0]);
+        let reach = |cells: i32| Num::int(i64::from(cells.max(0)) * CELL);
+        let min = bounds.clamp_ground([Num::ZERO, -reach(y)]);
+        let max = bounds.clamp_ground([reach(x), Num::ZERO]);
+        Bounds::new(min, max).expect("a corner held to the bounds stays below the far one")
     }
 
     /// Where the samples of `heights` lie: the original's sample of column `i` and row `j` at

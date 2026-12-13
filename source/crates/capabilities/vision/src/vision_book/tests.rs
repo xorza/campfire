@@ -11,6 +11,7 @@ fn a_brush_loads_only_as_a_simple_polygon_within_the_bounds() {
     let map = MapBook {
         space: MapSpace::default(),
         bounds,
+        play: bounds,
     };
     let with = |points: &[(i64, i64)]| {
         let sections = Sections::default().with(GridData {
@@ -66,6 +67,7 @@ fn a_brush_loads_only_as_a_simple_polygon_within_the_bounds() {
     let wide = MapBook {
         space: MapSpace::default(),
         bounds: Bounds::new([Num::ZERO; 2], [Num::int(2_048), Num::int(1_024)]).unwrap(),
+        play: Bounds::new([Num::ZERO; 2], [Num::int(2_048), Num::int(1_024)]).unwrap(),
     };
     assert!(VisionBook::of(&wide, &grid, 4).is_ok());
     assert_eq!(
@@ -82,6 +84,7 @@ fn a_corner_anchors_the_grids_cells_at_or_before_the_bounds_min() {
     let map = MapBook {
         space: MapSpace::default(),
         bounds: Bounds::new([Num::ONE; 2], [Num::int(5); 2]).unwrap(),
+        play: Bounds::new([Num::ONE; 2], [Num::int(5); 2]).unwrap(),
     };
     let data = |cell: i64, corner: Option<[i64; 2]>| {
         Sections::default().with(GridData {

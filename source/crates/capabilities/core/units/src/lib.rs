@@ -41,6 +41,7 @@ pub use crate::contracts::damage_hits::{DamageHit, DamageHits};
 pub use crate::contracts::destination::{Destination, WalkGoal};
 pub use crate::contracts::disguise::Disguise;
 pub use crate::contracts::firing_riders::FiringRiders;
+pub use crate::contracts::flies_off::FliesOff;
 pub use crate::contracts::flight_goal::FlightGoal;
 pub use crate::contracts::forced_move::{Advanced, DashTo, ForcedMove, Goal};
 pub use crate::contracts::forced_step::ForcedStep;
@@ -72,7 +73,8 @@ pub use crate::contracts::unit_ordered::{OrderKind, UnitOrdered};
 pub use crate::contracts::walk::{Walk, WalkItem, WalkReadOnly, WalkReadOnlyItem};
 pub use crate::contracts::walk_pace::{PacedWalk, WalkPace};
 pub use crate::error::{
-    GroundError, GroundLoadError, MapPointError, NegativeStep, TypesError, UnitTypeError,
+    GroundError, GroundLoadError, MapPointError, NegativeStep, PlayAreaError, TypesError,
+    UnitTypeError,
 };
 pub use crate::index::deaths::{DeathRecord, DeathView, DeathViews, Deaths, Fallen};
 pub use crate::index::died::Died;
@@ -99,7 +101,7 @@ pub use crate::map::ground_data::GroundData;
 pub use crate::map::ground_point::GroundPoint;
 pub use crate::map::height_grid::HeightGrid;
 pub use crate::map::layer::Layer;
-pub use crate::map::map_book::{BoundsData, MapBook, MetricData};
+pub use crate::map::map_book::{BoundsData, MapBook, MetricData, PlayData};
 pub use crate::map::map_point::MapPoint;
 pub use crate::map::map_space::MapSpace;
 pub use crate::map::open_cell_run::{OpenCellAsk, OpenCellRun};

@@ -117,3 +117,57 @@ fn bounds_hold_their_closed_rectangle_and_clamp_to_it() {
     assert!(reached <= 3 << 48);
     assert!(reached + i128::from(slant.x.to_bits()) > 3 << 48);
 }
+
+#[test]
+fn the_nearest_side_takes_its_coordinate_and_the_first_on_a_tie() {
+    let bounds = Bounds::new([Num::int(0), Num::int(-10)], [Num::int(20), Num::int(0)]).unwrap();
+    let side = |x, z| bounds.nearest_side([Num::int(x), Num::int(z)]);
+    // (3, −4): 4 to the most z, 17 to the most x, 6 to the least z, 3 to the least x.
+    assert_eq!(side(3, -4), [Num::int(0), Num::int(-4)]);
+    // (15, −2): 2 to the most z, 5 to the most x.
+    assert_eq!(side(15, -2), [Num::int(15), Num::int(0)]);
+    // (18, −8): 8, 2, 2, 18: the most x before the least z on their tie.
+    assert_eq!(side(18, -8), [Num::int(20), Num::int(-8)]);
+    // (10, −5): 5 to every side but the x's 10: the most z, first.
+    assert_eq!(side(10, -5), [Num::int(10), Num::int(0)]);
+    // Outside, (25, −3): 3 to the most z, 5 to the most x past it.
+    assert_eq!(side(25, -3), [Num::int(25), Num::int(0)]);
+    // Within: the bounds themselves and an inner box; a box past one edge is not.
+    assert!(bounds.encloses(bounds));
+    let inner = Bounds::new([Num::int(1), Num::int(-9)], [Num::int(19), Num::int(-1)]).unwrap();
+    assert!(bounds.encloses(inner));
+    assert!(!inner.encloses(bounds));
+    let past = Bounds::new([Num::int(1), Num::int(-9)], [Num::int(21), Num::int(-1)]).unwrap();
+    assert!(!bounds.encloses(past));
+}
+
+#[test]
+fn a_path_enters_the_bounds_past_the_farthest_near_edge_it_crosses() {
+    let bounds = Bounds::new([Num::int(0), Num::int(-10)], [Num::int(20), Num::int(0)]).unwrap();
+    let entry = |x, z, direction: [Num; 2]| bounds.entry([Num::int(x), Num::int(z)], direction);
+    let (x, z) = ([Num::ONE, Num::ZERO], [Num::ZERO, Num::ONE]);
+    // Within, 0; from (−5, −3) along +x, 5 to the least x; from (5, 4) along −z, 4 to the most z.
+    assert_eq!(entry(5, -3, x), Some(Num::ZERO));
+    assert_eq!(entry(-5, -3, x), Some(Num::int(5)));
+    assert_eq!(entry(5, 4, z.map(|axis| -axis)), Some(Num::int(4)));
+    // Away, beside, or past one span before the other's: none. From (−5, 4) along (0.6, −0.8),
+    // x enters at 5 / 0.6 and z at 4 / 0.8 = 5, and the farther, 8.33, holds; from (−5, 14)
+    // along the same, z enters at 14 / 0.8 = 17.5, before x leaves at 25 / 0.6 = 41.67 and z at
+    // 30, so it holds too; from (−30, 2), x enters at 50, past z's leave at 12 / 0.8 = 15: none.
+    assert_eq!(entry(-5, -3, x.map(|axis| -axis)), None);
+    assert_eq!(entry(-5, 4, x), None);
+    let slant = [Num::int(3) / 5, -Num::int(4) / 5];
+    let x_enters = Num::int(5)
+        .checked_div(slant[0], Rounding::Ceiling)
+        .unwrap();
+    assert_eq!(entry(-5, 4, slant), Some(x_enters));
+    assert_eq!(
+        entry(-5, 14, slant),
+        Some(
+            Num::int(14)
+                .checked_div(-slant[1], Rounding::Ceiling)
+                .unwrap()
+        )
+    );
+    assert_eq!(entry(-30, 2, slant), None);
+}

@@ -8,6 +8,7 @@ pub(crate) mod damage_hits;
 pub(crate) mod destination;
 pub(crate) mod disguise;
 pub(crate) mod firing_riders;
+pub(crate) mod flies_off;
 pub(crate) mod flight_goal;
 pub(crate) mod forced_move;
 pub(crate) mod forced_step;

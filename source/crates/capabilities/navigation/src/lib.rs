@@ -19,8 +19,8 @@ use campfire_math::Vec3;
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
 use campfire_units::{
-    BodyUnit, Dead, DeclaredTags, FlightGoal, Layer, MapBook, MoveStep, OnWings, OpenCellAsk,
-    OpenCellRun, SpawnCallbacks, UnitGrid, UnitTracker, UnitsSystems, WallBook,
+    BodyUnit, Dead, DeclaredTags, FliesOff, FlightGoal, Layer, MapBook, MoveStep, OnWings,
+    OpenCellAsk, OpenCellRun, SpawnCallbacks, UnitGrid, UnitTracker, UnitsSystems, WallBook,
 };
 use campfire_values::{EngineTag, PathId, TagProperties, UnitType};
 
@@ -292,6 +292,7 @@ impl Module for Navigation {
         d.component::<Altitude>();
         d.component::<HeldPlace>();
         d.component::<FlightGoal>();
+        d.component::<FliesOff>();
         d.book::<CrowdBook>(CrowdBook::build);
         d.book::<LandingBook>(LandingBook::build);
         d.names::<Layer>(Self::layer_names);

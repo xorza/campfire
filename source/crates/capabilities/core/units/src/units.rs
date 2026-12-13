@@ -42,7 +42,7 @@ use crate::kind::unit_entity::body_unit::BodyUnit;
 use crate::kind::unit_entity::delivery_entity::DeliveryEntity;
 use crate::kind::working_rider::WorkingRider;
 use crate::map::ground_data::GroundData;
-use crate::map::map_book::{BoundsData, MapBook, MetricData};
+use crate::map::map_book::{BoundsData, MapBook, MetricData, PlayData};
 use crate::script::script_book::ScriptBook;
 use crate::script::units_api::UnitsApi;
 use crate::script::units_call::UnitsCall;
@@ -131,6 +131,7 @@ impl Module for Units {
         d.section::<ModeTagsData>();
         d.section::<MetricData>();
         d.section::<BoundsData>();
+        d.section::<PlayData>();
         d.section::<GroundData>();
         Self::kinds(d);
         d.component::<Body>();

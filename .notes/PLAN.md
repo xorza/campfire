@@ -27,7 +27,13 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R16. Strikes from the air**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R16. Strikes from the air**, as [its proposal](../docs/design/strikes-from-the-air.md) ends it, in 7 batches, 6 left:
+  - [ ] **Batch 2: drops.** The actions' `drop` kind; a formation's `converge` and `scatter`, each aircraft's target; a run's drops within reach, early while closing in, after the doors, every interval, its tries, its wait and its vanish.
+  - [ ] **Batch 3: falling bombs.** Projectiles' fall from the launcher's velocity under gravity and friction to an end height, from `PhysicsBehavior`'s order of forces.
+  - [ ] **Batch 4: parachutes.** A spawn inside a new container; a flying container that lands its rider and leaves once empty, from `ParachuteContain`.
+  - [ ] **Batch 5: the import's strikes.** `DeliverPayload` nuggets; `OCLSpecialPower` at the edge near its source as a cast of a run; the transports, bombs, missiles, shells, rangers and crates; the supply drop zone's `OCLUpdate`.
+  - [ ] **Batch 6: dive and strafe.** The A-10's dive and its Vulcan's strafe.
+  - [ ] **Batch 7: the end.** The Zero Hour check plays each strike of the end and the drop zone; the slice's decisions fold.
 - [ ] **R17. Superweapons**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R18. The other powers**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R19. Bridges**, as [the roadmap](ROADMAP.md) ends it.

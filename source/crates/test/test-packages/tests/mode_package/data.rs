@@ -12,7 +12,7 @@ use campfire_progression::TrackError;
 use campfire_projectiles::{ProjectileDeliveryError, ProjectileError};
 use campfire_sim::Capability;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_units::{StatId, UnitTypeError};
+use campfire_units::{PlayAreaError, StatId, UnitTypeError};
 use campfire_values::{ActionId, ModifierId, Named, Tag, Team, TrackId, UnitType};
 
 use crate::flaws::{Flaw, fails_each};
@@ -500,6 +500,16 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
                 &ModeError::UnknownUnitType(DeclaredName::new("tower_bolt").unwrap()),
             )
         },
+    ),
+    // A play area a meter past the bounds' east.
+    Flaw::of(
+        MAP,
+        Edit::Replace(
+            "[grid]\n",
+            "[play]\nmin = [-48, -68]\nmax = [49, 68]\n\n[grid]\n",
+        ),
+        MODE,
+        |problem| rule_at(problem, &Place::MapSection("play"), &PlayAreaError),
     ),
     // Snow Owl hits nothing: a width, a stop on hit, a hit once a cast or homing would use hits,
     // and so would an `on_hit` list or hook of its action.

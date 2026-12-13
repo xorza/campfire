@@ -12,6 +12,7 @@ internals = [
     "campfire-actions/internals",
     "campfire-combat/internals",
     "campfire-declarations/internals",
+    "campfire-geometry/internals",
     "campfire-math/internals",
     "campfire-names/internals",
     "campfire-navigation/internals",
@@ -30,6 +31,7 @@ campfire-actions.workspace = true
 campfire-combat.workspace = true
 campfire-common.workspace = true
 campfire-declarations.workspace = true
+campfire-geometry.workspace = true
 campfire-math.workspace = true
 campfire-navigation.workspace = true
 campfire-production.workspace = true

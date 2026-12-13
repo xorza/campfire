@@ -92,6 +92,79 @@ impl Bounds {
         .max(Num::ZERO)
     }
 
+    /// How far a straight path from `[x, z]` along the unit vector `direction` on the ground plane
+    /// goes before it enters the bounds: 0 from a point within them, else the farthest of the
+    /// distances to the near edges it crosses, each rounded up, so the path that far stands past
+    /// them; `None` for a path that never enters, as it runs beside them or away, or leaves an
+    /// axis's span before it reaches another's, as the slab test finds.
+    pub fn entry(self, [x, z]: [Num; 2], direction: [Num; 2]) -> Option<Num> {
+        let mut enter = Num::ZERO;
+        let mut leave = Num::MAX;
+        for (at, moves, min, max) in [
+            (x, direction[0], self.min[0], self.max[0]),
+            (z, direction[1], self.min[1], self.max[1]),
+        ] {
+            let within = min <= at && at <= max;
+            if moves == Num::ZERO {
+                if !within {
+                    return None;
+                }
+                continue;
+            }
+            let (near, far) = if moves > Num::ZERO {
+                (min, max)
+            } else {
+                (max, min)
+            };
+            if !within {
+                // A ratio too large to hold lies past any path, so the path never gets there.
+                let to_near = (near - at).checked_div(moves, Rounding::Ceiling)?;
+                if to_near < Num::ZERO {
+                    return None;
+                }
+                enter = enter.max(to_near);
+            }
+            if let Some(to_far) = (far - at).checked_div(moves, Rounding::Floor) {
+                leave = leave.min(to_far);
+            }
+        }
+        (enter <= leave).then_some(enter)
+    }
+
+    /// Whether `inner` lies within these bounds, edges included.
+    pub const fn encloses(self, inner: Self) -> bool {
+        let mut axis = 0;
+        while axis < 2 {
+            let low = inner.min[axis].to_bits() >= self.min[axis].to_bits();
+            let high = inner.max[axis].to_bits() <= self.max[axis].to_bits();
+            if !(low && high) {
+                return false;
+            }
+            axis += 1;
+        }
+        true
+    }
+
+    /// The point of the side nearest `[x, z]` by its one coordinate, that coordinate the side's
+    /// and the other `[x, z]`'s, the first of the sides of most `z`, most `x`, least `z` and least
+    /// `x` on a tie, as Zero Hour's `findClosestEdgePoint` takes the top, the right, the bottom
+    /// and the left of its extent, its `y` the engine's `−z`.
+    pub fn nearest_side(self, [x, z]: [Num; 2]) -> [Num; 2] {
+        let sides = [
+            ((z - self.max[1]).abs(), [x, self.max[1]]),
+            ((x - self.max[0]).abs(), [self.max[0], z]),
+            ((z - self.min[1]).abs(), [x, self.min[1]]),
+            ((x - self.min[0]).abs(), [self.min[0], z]),
+        ];
+        let mut nearest = sides[0];
+        for side in &sides[1..] {
+            if side.0 < nearest.0 {
+                nearest = *side;
+            }
+        }
+        nearest.1
+    }
+
     /// The point of the bounds nearest `[x, z]`.
     pub fn clamp_ground(self, [x, z]: [Num; 2]) -> [Num; 2] {
         [

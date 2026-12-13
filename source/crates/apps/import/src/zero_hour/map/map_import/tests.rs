@@ -20,6 +20,7 @@ fn read_map(text: &str) -> MapData {
     let mut readers = SectionReaders::default();
     readers.add::<MetricData>(None);
     readers.add::<BoundsData>(None);
+    readers.add::<PlayData>(None);
     readers.add::<GroundData>(None);
     readers.add::<MapNavigationData>(None);
     readers.add::<GridData>(None);
@@ -356,6 +357,14 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
     // tree's x of 50, which the sim does not hold.
     let bounds = Toml::parse("min = [-10, -15]\nmax = [35, 10]").unwrap();
     assert_eq!(map.bounds(), bounds);
+    // The play area is the boundary's 2 × 1 cells from the world's corner, x 0 to 20 and z −10
+    // to 0; one of 9 × 1 cells, to x 90, is held to the bounds' x of 35.
+    let play = |min: [i64; 2], max: [i64; 2]| {
+        Some(PlayData(
+            Bounds::new(min.map(Num::int), max.map(Num::int)).unwrap(),
+        ))
+    };
+    assert_eq!(map.section::<PlayData>().copied(), play([0, -10], [20, 0]));
     // The ground of the original's logic: split on the file's 1 to 3, and the partition's
     // cells of 40 from the world's corner over the boundary of 2 × 1 cells, x 0 to 20 and the
     // original's y 0 to 10, the engine's z 0 to −10. A boundary past the heights, 9 cells to
@@ -373,7 +382,11 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
     assert_eq!(map.ground_data(), Some(ground));
     let mut wide = file.clone();
     wide.heights.boundary = Some([9, 1]);
-    assert!(fixture.import(&wide, &mut names, 3).is_ok());
+    let wide_map = read_map(&fixture.import(&wide, &mut names, 3).unwrap().map);
+    assert_eq!(
+        wide_map.section::<PlayData>().copied(),
+        play([0, -10], [35, 0])
+    );
     wide.heights.boundary = Some([100, 100]);
     let refused = fixture.import(&wide, &mut names, 3).map(drop);
     assert_eq!(refused, Err(MapError::Ground(GroundError::CoarseCount)));

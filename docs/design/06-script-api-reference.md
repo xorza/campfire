@@ -433,6 +433,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `land` | areas | since 1.0 |
 | `recharge` | abilities | since 1.0 |
 | `outage` | production | since 1.0 |
+| `run` | airfields | since 1.0 |
 | `clear` | interaction | since 1.0 |
 | `capture` | interaction | since 1.0 |
 | `resource` | core | since 1.0 |

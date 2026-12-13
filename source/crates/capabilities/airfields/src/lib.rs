@@ -12,11 +12,20 @@ use campfire_sim::{Capability, SimSystems};
 use campfire_units::{BodyUnit, LeaveCallbacks, SpawnCallbacks};
 use campfire_values::{Block, EngineTag, TagProperties, UnitType};
 
+use crate::run_entries::RunEntries;
+use crate::run_flights::RunFlights;
 use crate::sorties::Sorties;
 
 mod airfield_data;
 mod airfield_spec;
+mod airfields_effect;
 mod error;
+mod formation_data;
+mod run;
+mod run_course;
+mod run_effect_data;
+mod run_entries;
+mod run_flights;
 mod runways;
 mod sortie;
 mod sortie_data;
@@ -24,7 +33,10 @@ mod sorties;
 
 pub use crate::airfield_data::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
 pub use crate::airfield_spec::{AirfieldSpec, RunwaySpec};
-pub use crate::error::AirfieldDataError;
+pub use crate::error::{AirfieldDataError, RunError};
+pub use crate::formation_data::FormationData;
+pub use crate::run::Run;
+pub use crate::run_effect_data::RunEffectData;
 pub use crate::runways::Runways;
 pub use crate::sortie::Sortie;
 pub use crate::sortie_data::{SortieData, SortieSpec, StrandedData, StrandedLoss};
@@ -41,14 +53,17 @@ pub enum AirfieldsSystems {
     /// Parked units go for their runways, taxi and roll, after the orders and trains start and
     /// before the units move.
     Sorties,
+    /// The runs' aircraft leave past the bounds and enter as they come due, after the sorties.
+    Runs,
 }
 
 impl ModuleSystems for AirfieldsSystems {
-    const ALL: &'static [Self] = &[Self::Sorties];
+    const ALL: &'static [Self] = &[Self::Sorties, Self::Runs];
 
     fn place(self) -> SetPlace {
         match self {
             Self::Sorties => SetPlace::stage(SimSystems::Act).after(ProductionSystems::Start),
+            Self::Runs => SetPlace::stage(SimSystems::Act).after(Self::Sorties),
         }
     }
 }
@@ -67,6 +82,9 @@ impl Module for Airfields {
         d.book::<ById<UnitType, SortieSpec>>(SortieSpec::book);
         d.component::<Runways>();
         d.component::<Sortie>();
+        d.component::<Run>();
+        d.resource::<RunEntries>();
+        d.listed::<RunEffectData>();
         d.part::<BodyUnit, Runways>(|at| {
             at.of_type::<AirfieldSpec>()
                 .map(|airfield| Runways::free_of(airfield.runways.len()))
@@ -80,7 +98,8 @@ impl Module for Airfields {
     /// runways of the units that died go free, and each unit of a sortie steps its way from its
     /// place into the air and back, on the server and in a predicting client alike; then, on the
     /// server, the units an airfield held as it died or as its sale started die, and each airfield
-    /// heals the units that rest at it while each stranded unit loses its life.
+    /// heals the units that rest at it while each stranded unit loses its life; then, on the
+    /// server, the runs' aircraft that fly off past the bounds leave, and those due enter.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.add(
             AirfieldsSystems::Sorties,
@@ -91,6 +110,10 @@ impl Module for Airfields {
             (Sorties::kill_held, Sorties::upkeep, Sorties::refill_decoys)
                 .chain()
                 .after(Sorties::step),
+        );
+        cx.server(
+            AirfieldsSystems::Runs,
+            (RunFlights::leave, RunFlights::enter).chain(),
         );
     }
 }
