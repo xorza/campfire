@@ -42,7 +42,7 @@ use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAb
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
-use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
+use crate::zero_hour::format::ini::object_ini::ini_supply::{GathererClass, SupplyModule};
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
@@ -421,12 +421,16 @@ impl OpenObject {
                     AiClass::Worker | AiClass::Dozer => {
                         let gathers = class == AiClass::Worker;
                         if gathers {
-                            self.object.supply.open(SupplyModule::Gatherer);
+                            let worker = SupplyModule::Gatherer(GathererClass::Worker);
+                            self.object.supply.open(worker);
                         }
                         self.object.repair = Some(IniRepair::default());
                         ReadBlock::Repairer { gathers }
                     }
-                    AiClass::SupplyTruck | AiClass::Chinook => self.supply(SupplyModule::Gatherer),
+                    AiClass::SupplyTruck => {
+                        self.supply(SupplyModule::Gatherer(GathererClass::SupplyTruck))
+                    }
+                    AiClass::Chinook => self.supply(SupplyModule::Gatherer(GathererClass::Chinook)),
                     AiClass::HackInternet => self.supply(SupplyModule::Hacker),
                     AiClass::Jet | AiClass::AssaultTransport | AiClass::Deploy | AiClass::Other => {
                         ReadBlock::Fight(FightBlock::Ai)
@@ -1073,7 +1077,7 @@ impl Reading {
                 open.object.supply.module_field(module, word, at)?;
                 // A gatherer's or a hacker's module is an AI module, whose turret combat reads.
                 let inner = match module {
-                    SupplyModule::Gatherer | SupplyModule::Hacker => {
+                    SupplyModule::Gatherer(_) | SupplyModule::Hacker => {
                         open.object.fight.field(FightBlock::Ai, word, at)?
                     }
                     SupplyModule::Dock | SupplyModule::Spawn | SupplyModule::Deposit => None,
@@ -1090,7 +1094,8 @@ impl Reading {
                 let repair = open.object.repair.as_mut();
                 let repair = repair.expect("a repairer's block opened its repair");
                 if !repair.field(word, at)? && gathers {
-                    (open.object.supply).module_field(SupplyModule::Gatherer, word, at)?;
+                    let worker = SupplyModule::Gatherer(GathererClass::Worker);
+                    (open.object.supply).module_field(worker, word, at)?;
                 }
                 // A repairer's module is an AI module, whose turret combat reads.
                 match open.object.fight.field(FightBlock::Ai, word, at)? {

@@ -8,8 +8,8 @@ use campfire_values::{EngineStat, Share};
 use super::*;
 use crate::zero_hour::error::NameClash;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
-use crate::zero_hour::modifiers::mode_modifiers::ModifierClash;
 use crate::zero_hour::samples::declared;
+use crate::zero_hour::stages::supply_import::ImportedGather;
 use crate::zero_hour::types::import_names::ImportNames;
 
 #[test]
@@ -1042,6 +1042,96 @@ fn a_scalar_adds_to_the_scale_a_grant_starts_its_perk_an_unpause_its_recharge_an
             dropped("Hall", unpause, UpgradeDropCause::NoPower),
             dropped("Hall", "CostModifierUpgrade", UpgradeDropCause::Kinds),
             dropped("Ranger", unpause, UpgradeDropCause::NoPower),
+        ]
+    );
+}
+
+#[test]
+fn a_gatherers_boost_adds_to_its_supply_bonus_while_its_player_holds_its_upgrade() {
+    let gatherer = |class: &str, boost: i32| {
+        format!(" Behavior = {class} M\n  MaxBoxes = 1\n  UpgradedSupplyBoost = {boost}\n End\n")
+    };
+    let objects = [
+        ("Worker", gatherer("WorkerAIUpdate", 8)),
+        ("Lazy", gatherer("WorkerAIUpdate", -2)),
+        ("Chinook", gatherer("ChinookAIUpdate", 60)),
+        ("Truck", gatherer("SupplyTruckAIUpdate", 5)),
+        ("Idle", gatherer("WorkerAIUpdate", 8)),
+    ]
+    .map(|(name, module)| format!("Object {name}\n{module}End\n"));
+    let objects = objects.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&objects));
+    rules
+        .upgrades
+        .read(b"Upgrade Upgrade_GLAWorkerShoes\nEnd\n")
+        .unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Worker", "Lazy", "Chinook", "Truck", "Idle"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let names = names.into_production().into_projectiles();
+    // Each but the idle worker gathers.
+    let mut production = ProductionImport::default();
+    for gatherer in ["worker", "lazy", "chinook", "truck"] {
+        let gather = declared(&format!("gather_{gatherer}"));
+        (production.supply.gathers).insert(gather, ImportedGather::of_box());
+    }
+    let combat = CombatImport::default();
+    let veterancy = VeterancyImport::default();
+    let sources = UpgradeSources {
+        rules: &rules,
+        production: &production,
+        combat: &combat,
+        veterancy: &veterancy,
+    };
+    let mut stores = Stores::default();
+    UpgradeImport::convert(sources, &names, &mut stores).unwrap();
+    // The worker's boost holds while its player holds the shoes, a modifier that adds its 8 to
+    // the supply bonus, and the shoes are an upgrade.
+    let shoes = declared("upgrade_glaworkershoes");
+    let modifier = "upgrade_glaworkershoes_supply_8";
+    let added = stores.additions.get(&TypeName::named("worker")).unwrap();
+    let entry = UpgradeData {
+        triggers: vec![shoes.clone()],
+        all: false,
+        sources: NonZeroU32::MIN,
+        conflicts: Vec::new(),
+        when: None,
+        below: None,
+        stays: false,
+        modifier: declared(modifier),
+    };
+    assert_eq!(added.upgrades.as_ref().unwrap().0, [entry]);
+    let eight = (rules.names.supply_bonus.clone(), Number::from(8));
+    assert_eq!(
+        stores.modifiers.of(modifier),
+        &ImportedModifier::adding([eight])
+    );
+    assert_eq!(
+        stores.modifiers.of(shoes.as_str()),
+        &ImportedModifier::default()
+    );
+    // The truck's class names no upgrade, and the idle worker gathers nothing: neither gains an
+    // entry. A boost below 0 drops, as does the Chinook's, whose Supply Lines no file defines.
+    for none in ["truck", "idle", "lazy", "chinook"] {
+        let added = stores.additions.get(&TypeName::named(none));
+        assert_eq!(
+            added.and_then(|added| added.upgrades.as_ref()),
+            None,
+            "{none}"
+        );
+    }
+    let dropped = |object: &str, cause| ImportLoss::UpgradeModule {
+        object: object.to_owned(),
+        class: "UpgradedSupplyBoost".to_owned(),
+        cause,
+    };
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            dropped("Chinook", UpgradeDropCause::NoUpgrade),
+            dropped("Lazy", UpgradeDropCause::BadNumber),
         ]
     );
 }

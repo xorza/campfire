@@ -10,7 +10,7 @@ use campfire_package::{LoadProblem, Place};
 use campfire_production::ProductionDataError;
 use campfire_sim::Capability;
 use campfire_test_packages::Edit;
-use campfire_units::Layer;
+use campfire_units::{Layer, StatId};
 use campfire_values::{ModifierId, Named, ResourceId, TimeTooLarge, UnitType};
 
 use crate::flaws::{Flaw, fails_each};
@@ -801,6 +801,17 @@ acquire = { scan_ms = 250, targets = ["enemies"] }"#,
         also: &[(MANIFEST, PRODUCTION), (UNITS, GOLD_MINE)],
         package: MODE,
         refused: |problem| rule_at(problem, &entry("actions", "mine"), &TimeTooLarge),
+    },
+    // A gather's bonus is a stat of the mode.
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Replace(
+            "[actions.melee_creep_attack]",
+            "[actions.mine]\nkind = \"gather\"\nrange = \"1\"\nwindup_ms = 1000\ntargeting = \"neutrals\"\nresource = \"gold\"\ntake = 5\nbonus = \"haul\"\n\n[actions.melee_creep_attack]",
+        ),
+        also: &[(MANIFEST, PRODUCTION), (UNITS, GOLD_MINE)],
+        package: MODE,
+        refused: |problem| matches!(problem, LoadProblem::Unknown { of: StatId::NAMES, at: Place::Entry { table: "actions", name: action }, name } if action == "mine" && name == "haul"),
     },
     // A producer frees unit types of its package that walk and that no action delivers.
     Flaw {

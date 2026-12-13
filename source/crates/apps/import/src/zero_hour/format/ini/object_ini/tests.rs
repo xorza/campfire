@@ -20,7 +20,9 @@ use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
-use crate::zero_hour::format::ini::object_ini::ini_supply::{IniSpawn, SupplyDock, SupplyGatherer};
+use crate::zero_hour::format::ini::object_ini::ini_supply::{
+    GathererClass, IniSpawn, SupplyBoost, SupplyDock, SupplyGatherer,
+};
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
@@ -588,9 +590,10 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
                 Object Pile\n Behavior = SupplyWarehouseDockUpdate M1\n End\nEnd\n\
                 Object Truck\n Behavior = SupplyTruckAIUpdate M1\n  MaxBoxes = 4\n\
                   SupplyCenterActionDelay = 400\n  SupplyWarehouseActionDelay = 1000\n\
-                  SupplyWarehouseScanDistance = 700\n  Turret\n   TurretTurnRate = 60\n  End\n\
+                  SupplyWarehouseScanDistance = 700\n  UpgradedSupplyBoost = 5\n\
+                  Turret\n   TurretTurnRate = 60\n  End\n\
                  End\nEnd\n\
-                Object Worker\n Behavior = WorkerAIUpdate M1\n  MaxBoxes = 1\n\
+                Object Worker\n Behavior = WorkerAIUpdate M1\n  MaxBoxes = 1\n  UpgradedSupplyBoost = 8\n\
                   RepairHealthPercentPerSecond = 2%\n  BoredTime = 5000\n  BoredRange = 150\n\
                  End\nEnd\n\
                 Object Dozer\n Behavior = DozerAIUpdate M1\n  RepairHealthPercentPerSecond = 3%\n\
@@ -654,17 +657,28 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     assert_eq!(supply("Dock").dock, dock(400, true));
     assert_eq!(supply("Pile").dock, dock(1, false));
     assert!(!supply("Dock").center);
-    // A truck's numbers; a worker's past its boxes the game's defaults: no delay, 100 of scan.
-    let gatherer = |max_boxes, center_delay_ms, warehouse_delay_ms, scan_distance| {
+    // A truck's numbers; a worker's past its boxes the game's defaults: no delay, 100 of scan,
+    // and its boost; a truck's class names no upgrade, so its boost is none.
+    let gatherer = |class, max_boxes, center_delay_ms, warehouse_delay_ms, scan_distance, boost| {
         Some(SupplyGatherer {
+            class,
             max_boxes,
             center_delay_ms,
             warehouse_delay_ms,
             scan_distance,
+            boost,
         })
     };
-    assert_eq!(supply("Truck").gatherer, gatherer(4, 400, 1000, 700.0));
-    assert_eq!(supply("Worker").gatherer, gatherer(1, 0, 0, 100.0));
+    let truck = gatherer(GathererClass::SupplyTruck, 4, 400, 1000, 700.0, 5);
+    assert_eq!(supply("Truck").gatherer, truck);
+    let worker = gatherer(GathererClass::Worker, 1, 0, 0, 100.0, 8);
+    assert_eq!(supply("Worker").gatherer, worker);
+    assert_eq!(truck.and_then(SupplyGatherer::boost), None);
+    let shoes = SupplyBoost {
+        upgrade: "Upgrade_GLAWorkerShoes",
+        amount: 8,
+    };
+    assert_eq!(worker.and_then(SupplyGatherer::boost), Some(shoes));
     assert_eq!(supply("Truck").one_shots().count(), 0);
     // An `OCLUpdate`'s objects come over time; no other object has one.
     assert!(supply("Zone").creates_over_time);

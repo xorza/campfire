@@ -15,6 +15,7 @@ use crate::zero_hour::error::{NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::ini_supply::{SupplyBoost, SupplyGatherer};
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     HealthChange, IniUpgradeModule, UpgradeEffect,
 };
@@ -23,7 +24,7 @@ use crate::zero_hour::looks::portable_structure;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
-use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
+use crate::zero_hour::modifiers::mode_modifiers::{ModifierClash, ModifierSource};
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -282,27 +283,25 @@ impl UpgradeImport {
                         {
                             sciences.insert(science.clone());
                         }
-                        for ConvertedModule {
-                            entry,
-                            effect,
-                            upgrades,
-                            start: _,
-                            player,
-                        } in converted
-                        {
-                            let effects = ModifierSource::UpgradeEffect;
-                            (stores.modifiers).insert(effects, entry.modifier.clone(), effect)?;
-                            if let Some(NamedModifier { name, effect }) = player {
-                                (stores.modifiers).insert(effects, name, effect)?;
-                            }
-                            for name in upgrades {
-                                let (from, nothing) = upgrade();
-                                stores.modifiers.insert(from, name, nothing)?;
-                            }
-                            entries.push(entry);
+                        for converted in converted {
+                            Self::keep(stores, converted, &mut entries)?;
                         }
                     }
                     Err(cause) => stores.losses.drop(dropped(cause)),
+                }
+            }
+            // A gatherer's boost holds while its player holds the upgrade its class names, as
+            // `getUpgradedSupplyBoost` asks its player (upgrades-left.md, A gatherer's delivery
+            // may take a bonus).
+            let boost = object.supply().gatherer.and_then(SupplyGatherer::boost);
+            if let Some(boost) = boost.filter(|_| production.supply.gather_of(name).is_some()) {
+                match Self::boost(rules, boost) {
+                    Ok(converted) => Self::keep(stores, converted, &mut entries)?,
+                    Err(cause) => stores.losses.drop(ImportLoss::UpgradeModule {
+                        object: object.name.clone(),
+                        class: "UpgradedSupplyBoost".to_owned(),
+                        cause,
+                    }),
                 }
             }
             if !entries.is_empty() {
@@ -772,6 +771,77 @@ impl UpgradeImport {
         Ok(ConvertedModules {
             converted: vec![own, upgraded],
             upgrade_dropped: None,
+        })
+    }
+
+    /// Keeps `converted`: its effect's modifier and its player's in `stores`, the modifier of
+    /// each upgrade it names, and its entry among `entries`; an error for a name another
+    /// modifier took.
+    fn keep(
+        stores: &mut Stores,
+        converted: ConvertedModule,
+        entries: &mut Vec<UpgradeData>,
+    ) -> Result<(), ModifierClash> {
+        let ConvertedModule {
+            entry,
+            effect,
+            upgrades,
+            start: _,
+            player,
+        } = converted;
+        let effects = ModifierSource::UpgradeEffect;
+        (stores.modifiers).insert(effects, entry.modifier.clone(), effect)?;
+        if let Some(NamedModifier { name, effect }) = player {
+            (stores.modifiers).insert(effects, name, effect)?;
+        }
+        for name in upgrades {
+            (stores.modifiers).insert(
+                ModifierSource::Upgrade,
+                name,
+                ImportedModifier::default(),
+            )?;
+        }
+        entries.push(entry);
+        Ok(())
+    }
+
+    /// The entry of a gatherer's `boost`, of `rules`: of the upgrade it names, held while met, as
+    /// the original asks its player each delivery, of a modifier named after the upgrade and the
+    /// boost that adds the boost to the supply bonus; a cause for an upgrade no file defines, or
+    /// a boost below 0, which would take money off a delivery.
+    fn boost(
+        rules: &ZeroHourRules,
+        boost: SupplyBoost,
+    ) -> Result<ConvertedModule, UpgradeDropCause> {
+        if rules.upgrades.get(boost.upgrade).is_none() {
+            return Err(UpgradeDropCause::NoUpgrade);
+        }
+        let amount = u32::try_from(boost.amount).map_err(|_| UpgradeDropCause::BadNumber)?;
+        let upgrade = ImportName::latin(boost.upgrade)
+            .declared()
+            .map_err(|_| UpgradeDropCause::LongName)?;
+        let modifier = ImportName::of(upgrade.as_str().as_bytes())
+            .suffixed(&format!("supply_{amount}"))
+            .map_err(|_| UpgradeDropCause::LongName)?;
+        let bonus = (
+            rules.names.supply_bonus.clone(),
+            Number::from(i64::from(amount)),
+        );
+        Ok(ConvertedModule {
+            entry: UpgradeData {
+                triggers: vec![upgrade.clone()],
+                all: false,
+                sources: NonZeroU32::MIN,
+                conflicts: Vec::new(),
+                when: None,
+                below: None,
+                stays: false,
+                modifier,
+            },
+            effect: ImportedModifier::adding([bonus]),
+            upgrades: vec![upgrade],
+            start: None,
+            player: None,
         })
     }
 

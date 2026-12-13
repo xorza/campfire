@@ -149,6 +149,10 @@ pub(crate) struct RulesNames {
     /// The engine's stat of the share a player pays over a cost, which a `CostModifierUpgrade`'s
     /// player modifier adds to (upgrades-left.md, A player's modifiers may change its prices).
     pub(crate) cost_scale: Stat,
+    /// The stat whose whole part a gatherer's player gains beside each delivery, which a
+    /// gatherer's boost adds to while its player holds its upgrade (upgrades-left.md, A gatherer's
+    /// delivery may take a bonus).
+    pub(crate) supply_bonus: Stat,
     /// The tag of a pilot, which enters an allied vehicle and gives it its levels
     /// (09-zero-hour.md, A pilot's entry is a use).
     pub(crate) pilot: DeclaredName,
@@ -504,6 +508,7 @@ impl Default for RulesNames {
             damage_taken: stat(&name("damage_taken")),
             sight_scale: stat(&name("sight_scale")),
             cost_scale: stat(&name("cost_scale")),
+            supply_bonus: stat(&name("supply_bonus")),
             veterancy: name("veterancy"),
             car_bombable: name("car_bombable"),
             car_bomb: name("car_bomb"),

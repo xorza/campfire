@@ -11,6 +11,7 @@ use campfire_math::{Num, Vec3};
 use campfire_names::Filters;
 use campfire_players::{OnMatch, PlayerResources, PlayerRows, ResourceAmount};
 use campfire_sim::{EntityIndex, Position, SimTick, StableId, Unpredicted};
+use campfire_stats::UnitStats;
 use campfire_units::{Body, Dead, Facing, MapBook, Owner, WalkReadOnlyItem};
 use campfire_values::{ActionId, Motion, Relations, ResourceId, Team, UnitTags, UnitType};
 
@@ -113,7 +114,8 @@ impl<'a> Seeker<'a> {
 }
 
 /// A worker as it takes its load to a drop-off: where it stands, its owner, its loop, its load,
-/// its node while it stands, how it looks at nodes, and its walk.
+/// its node while it stands, how it looks at nodes, its walk, and its stats, which its delivery
+/// reads.
 #[derive(Debug, Clone, Copy)]
 struct Hauler<'a> {
     worker: LoopTarget,
@@ -123,6 +125,7 @@ struct Hauler<'a> {
     node: Option<FoundNode>,
     seeker: Seeker<'a>,
     walk: Option<&'a WalkReadOnlyItem<'a, 'a>>,
+    stats: Option<&'a UnitStats>,
 }
 
 /// A load a worker of `owner` brings: its resource, which a drop-off of the player takes or not.
@@ -172,7 +175,7 @@ impl GatherView<'_, '_> {
             .index
             .get(worker)
             .and_then(|at| self.workers.get(at).ok());
-        let Some((.., &team, _, slots, _, _, _)) = found else {
+        let Some((.., &team, _, slots, _, _, _, _)) = found else {
             return false;
         };
         let Some(action) = slots.slot(slot).and_then(|held| held.action) else {
@@ -309,16 +312,12 @@ impl GatherView<'_, '_> {
             .map(|(_, id)| id)
     }
 
-    /// Whether player `owner`'s resources take `load`: a match that keeps them, and an amount the
-    /// load does not carry past the largest an amount holds.
-    fn joins(&self, owner: PlayerSlot, load: Load) -> bool {
-        let amount = ResourceAmount {
-            resource: load.resource,
-            amount: i64::from(load.amount),
-        };
+    /// Whether player `owner`'s resources take `delivery`: a match that keeps them, and an amount
+    /// the delivery does not carry past the largest an amount holds.
+    fn joins(&self, owner: PlayerSlot, delivery: ResourceAmount) -> bool {
         self.resources
             .of_player_slot(owner)
-            .is_some_and(|resources| resources.takes(slice::from_ref(&amount)))
+            .is_some_and(|resources| resources.takes(slice::from_ref(&delivery)))
     }
 
     /// Whether `worker`, with a gather of `gather`, reaches `at`.
@@ -335,7 +334,7 @@ impl GatherView<'_, '_> {
     /// What the worker of `entity` does in its loop this tick, with the match's `relations`, which
     /// the caller reads once for each read of the view.
     pub(crate) fn step(&self, entity: Entity, relations: &Relations) -> Step {
-        let Ok((_, &id, &from, body, &team, owner, slots, gatherer, walk, tags)) =
+        let Ok((_, &id, &from, body, &team, owner, slots, gatherer, walk, tags, stats)) =
             self.workers.get(entity)
         else {
             return Step::Hold;
@@ -384,6 +383,7 @@ impl GatherView<'_, '_> {
             node,
             seeker,
             walk: walk.as_ref(),
+            stats,
         };
         match order.step {
             GatherStep::Ordered => Step::Hold,
@@ -475,7 +475,7 @@ impl GatherView<'_, '_> {
             Some(since) if self.tick.start() < since.after(deliver) => return Step::Hold,
             _ => {}
         }
-        if !self.joins(owner, load) {
+        if !self.joins(owner, gather.spec.delivery(load, at.stats)) {
             return Step::Stand;
         }
         let gone = LoopTarget {

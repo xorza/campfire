@@ -20,6 +20,7 @@ use crate::zero_hour::format::ini::object_ini::ini_supply::{
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::rules::game_time;
+use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::types::import_names::NamedObject;
@@ -156,6 +157,11 @@ impl SupplyImport {
         Some(id)
     }
 
+    /// The gather of the type `name`, when it is a gatherer.
+    pub(crate) fn gather_of(&self, name: &TypeName) -> Option<&ImportedGather> {
+        self.gathers.get(&name.id(ActionKind::Gather.name()).ok()?)
+    }
+
     /// The node of `dock`, of money: its boxes' worth at the box value of `rules` each, which
     /// stays unless it goes as its last box goes; a cause for a dock of no box, or of more money
     /// than a node holds.
@@ -181,10 +187,11 @@ impl SupplyImport {
 
     /// The gather of `gatherer`: of money, a box of the box value of `rules` at each windup of
     /// its warehouse delay, up to its `boxes`, within the dock range of a dock, standing its
-    /// center delay at a drop-off, and looking within its scan distance for another dock, aimed
-    /// at every unit, as the docks stand on the neutral team and the node book picks the docks
-    /// among them (09-zero-hour.md, A gatherer docks as a dozer builds); a cause for a number
-    /// past what the engine holds.
+    /// center delay at a drop-off, looking within its scan distance for another dock, aimed at
+    /// every unit, as the docks stand on the neutral team and the node book picks the docks
+    /// among them (09-zero-hour.md, A gatherer docks as a dozer builds), and of the supply bonus
+    /// for a gatherer of a boost, which its upgrade's entry gives (upgrades-left.md, A gatherer's
+    /// delivery may take a bonus); a cause for a number past what the engine holds.
     fn imported(
         gatherer: SupplyGatherer,
         boxes: NonZeroU32,
@@ -214,6 +221,7 @@ impl SupplyImport {
             unit: Some(rules.game_data.box_value),
             bounce: Some(bounce),
             deliver_ms: Some(ms(gatherer.center_delay_ms)?),
+            bonus: gatherer.boost().map(|_| rules.names.supply_bonus.clone()),
         };
         Ok(ImportedGather { keys, gather })
     }
@@ -463,11 +471,15 @@ impl ImportedGather {
 #[cfg(test)]
 impl ImportedGather {
     pub(crate) fn of_box() -> Self {
+        use crate::zero_hour::format::ini::object_ini::ini_supply::GathererClass;
+
         let gatherer = SupplyGatherer {
+            class: GathererClass::SupplyTruck,
             max_boxes: 1,
             center_delay_ms: 0,
             warehouse_delay_ms: 0,
             scan_distance: 100.0,
+            boost: 0,
         };
         let mut rules = ZeroHourRules::default();
         rules.game_data.box_value = NonZeroU32::MIN;
@@ -479,6 +491,7 @@ impl ImportedGather {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zero_hour::format::ini::object_ini::ini_supply::GathererClass;
 
     #[test]
     fn a_dock_or_a_gatherer_past_what_a_node_or_a_load_holds_is_dropped() {
@@ -502,10 +515,12 @@ mod tests {
         );
         // A load of as many boxes holds as well, and a delay below 0 is no time.
         let gatherer = |delay| SupplyGatherer {
+            class: GathererClass::SupplyTruck,
             max_boxes: 1,
             center_delay_ms: delay,
             warehouse_delay_ms: 0,
             scan_distance: 100.0,
+            boost: 0,
         };
         let boxes = |count: i32| NonZeroU32::new(count.unsigned_abs()).unwrap();
         let cause = |gatherer, count| SupplyImport::imported(gatherer, count, &rules).err();
@@ -518,5 +533,29 @@ mod tests {
             cause(gatherer(-1), boxes(1)),
             Some(SupplyDropCause::BadNumber)
         );
+    }
+
+    #[test]
+    fn a_gatherer_of_a_boost_gathers_for_the_supply_bonus() {
+        // A worker's boost names its upgrade, so its gather takes the supply bonus; a truck's,
+        // whose class names none, and a worker's of no boost take none.
+        let rules = ZeroHourRules::default();
+        let bonus = |class, boost| {
+            let gatherer = SupplyGatherer {
+                class,
+                max_boxes: 1,
+                center_delay_ms: 0,
+                warehouse_delay_ms: 0,
+                scan_distance: 100.0,
+                boost,
+            };
+            let imported = SupplyImport::imported(gatherer, NonZeroU32::MIN, &rules).unwrap();
+            imported.gather.bonus
+        };
+        let supply_bonus = Some(rules.names.supply_bonus.clone());
+        assert_eq!(bonus(GathererClass::Worker, 8), supply_bonus);
+        assert_eq!(bonus(GathererClass::Chinook, 60), supply_bonus);
+        assert_eq!(bonus(GathererClass::SupplyTruck, 5), None);
+        assert_eq!(bonus(GathererClass::Worker, 0), None);
     }
 }

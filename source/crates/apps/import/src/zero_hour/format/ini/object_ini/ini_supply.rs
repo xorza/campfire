@@ -52,15 +52,57 @@ pub(crate) struct SupplyDock {
     pub(crate) delete_when_empty: bool,
 }
 
-/// A gatherer's AI module, `SupplyTruckAIUpdate`, `WorkerAIUpdate` or `ChinookAIUpdate`: its
-/// `MaxBoxes`, its `SupplyCenterActionDelay` and `SupplyWarehouseActionDelay` in milliseconds, and
-/// its `SupplyWarehouseScanDistance`.
+/// A gatherer's AI module, `SupplyTruckAIUpdate`, `WorkerAIUpdate` or `ChinookAIUpdate`, by its
+/// class: its `MaxBoxes`, its `SupplyCenterActionDelay` and `SupplyWarehouseActionDelay` in
+/// milliseconds, its `SupplyWarehouseScanDistance`, and its `UpgradedSupplyBoost`, 0 by default.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SupplyGatherer {
+    pub(crate) class: GathererClass,
     pub(crate) max_boxes: i32,
     pub(crate) center_delay_ms: i32,
     pub(crate) warehouse_delay_ms: i32,
     pub(crate) scan_distance: f32,
+    pub(crate) boost: i32,
+}
+
+/// The class of a gatherer's AI module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GathererClass {
+    SupplyTruck,
+    Worker,
+    Chinook,
+}
+
+/// A gatherer's boost: the upgrade its class names, and its `UpgradedSupplyBoost`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SupplyBoost {
+    pub(crate) upgrade: &'static str,
+    pub(crate) amount: i32,
+}
+
+impl SupplyGatherer {
+    /// Its boost: of a class that names an upgrade, and of an `UpgradedSupplyBoost` other than
+    /// 0, which joins each delivery while its player holds the upgrade.
+    pub(crate) fn boost(self) -> Option<SupplyBoost> {
+        let upgrade = self.class.boost_upgrade()?;
+        (self.boost != 0).then_some(SupplyBoost {
+            upgrade,
+            amount: self.boost,
+        })
+    }
+}
+
+impl GathererClass {
+    /// The upgrade whose player its `UpgradedSupplyBoost` joins each delivery of, as its
+    /// `getUpgradedSupplyBoost` names it in the code; none for a supply truck, whose boost is
+    /// none.
+    pub(crate) const fn boost_upgrade(self) -> Option<&'static str> {
+        match self {
+            Self::SupplyTruck => None,
+            Self::Worker => Some("Upgrade_GLAWorkerShoes"),
+            Self::Chinook => Some("Upgrade_AmericaSupplyLines"),
+        }
+    }
 }
 
 /// A `SpawnBehavior`: its `SpawnNumber`, whether it spawns once, its `OneShot`, its
@@ -89,7 +131,7 @@ impl IniSpawn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SupplyModule {
     Dock,
-    Gatherer,
+    Gatherer(GathererClass),
     Spawn,
     Deposit,
     Hacker,
@@ -105,12 +147,14 @@ impl IniSupply {
                     delete_when_empty: false,
                 });
             }
-            SupplyModule::Gatherer => {
+            SupplyModule::Gatherer(class) => {
                 self.gatherer = Some(SupplyGatherer {
+                    class,
                     max_boxes: 0,
                     center_delay_ms: 0,
                     warehouse_delay_ms: 0,
                     scan_distance: 100.0,
+                    boost: 0,
                 });
             }
             SupplyModule::Spawn => self.spawns.push(IniSpawn::default()),
@@ -142,13 +186,14 @@ impl IniSupply {
                     _ => {}
                 }
             }
-            SupplyModule::Gatherer => {
+            SupplyModule::Gatherer(_) => {
                 let gatherer = self.gatherer.as_mut().expect("a gatherer's module is open");
                 match word {
                     "maxboxes" => gatherer.max_boxes = at.int()?,
                     "supplycenteractiondelay" => gatherer.center_delay_ms = at.int()?,
                     "supplywarehouseactiondelay" => gatherer.warehouse_delay_ms = at.int()?,
                     "supplywarehousescandistance" => gatherer.scan_distance = at.real()?,
+                    "upgradedsupplyboost" => gatherer.boost = at.int()?,
                     _ => {}
                 }
             }

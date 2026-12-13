@@ -476,6 +476,7 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         unit: NonZeroU32::new(75),
         bounce: Distance::new(Num::int(700)),
         deliver_ms: Some(400),
+        bonus: None,
     };
     assert_eq!(
         supply.gathers[&declared("gather_truck")].table(),

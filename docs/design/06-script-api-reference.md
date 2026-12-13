@@ -500,6 +500,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `unit` | production | since 1.0 |
 | `bounce` | production | since 1.0 |
 | `deliver_ms` | production | since 1.0 |
+| `bonus` | production | since 1.0 |
 
 ### An action's `kind`
 

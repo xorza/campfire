@@ -441,6 +441,7 @@ fn a_fixture_loads_what_a_queue_holds_as_the_load_resolves_it() {
         unit: NonZeroU32::new(5).unwrap(),
         bounce: Distance::new(Num::int(4)).unwrap(),
         deliver: Ticks::ZERO,
+        bonus: None,
     };
     let all = Filter::of_release_relations(RelationSet::All);
     let gather = Production::add_gather(&mut game, spec, all, Num::ONE, Ticks::new(3));

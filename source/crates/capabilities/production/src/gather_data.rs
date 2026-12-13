@@ -10,14 +10,15 @@ use campfire_math::Distance;
 use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
-use campfire_values::{Number, Ranked};
+use campfire_values::{Number, Ranked, Stat};
 use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `gather`: the mode's player resource it gathers, the most a
 /// trip carries, what each windup takes of it, the whole trip's when absent, how far from its
-/// node it looks for another, none when absent, and how long its worker stands at a drop-off
-/// before its load joins its player's, no time when absent (04-capabilities/actions.md, Each kind
-/// owns its section).
+/// node it looks for another, none when absent, how long its worker stands at a drop-off before
+/// its load joins its player's, no time when absent, and the stat of the mode whose whole part
+/// its worker's player gains beside each load of it, none when absent (04-capabilities/actions.md,
+/// Each kind owns its section; upgrades-left.md, A gatherer's delivery may take a bonus).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GatherData {
@@ -29,6 +30,8 @@ pub struct GatherData {
     pub bounce: Option<Distance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deliver_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bonus: Option<Stat>,
 }
 
 impl KindSection for GatherData {

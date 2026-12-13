@@ -641,7 +641,7 @@ pub mod internals {
     use campfire_players::{ResourceAmount, ResourceBook};
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{IdAllocator, MatchRate, StableId};
-    use campfire_stats::ModifierBook;
+    use campfire_stats::{ModifierBook, StatBook};
     use campfire_units::{BuildTarget, Life, StatId};
     use campfire_values::{ActionId, ModifierId, UnitType};
 
@@ -750,8 +750,10 @@ pub mod internals {
                 ById::<ActionId, QueuedSpec>::amend(world, |_, book| book.set(action, spec));
             }
             let resources = world.get_resource::<ResourceBook>();
+            let stats = world.get_resource::<StatBook>();
             let rate = *world.resource::<MatchRate>();
-            let gather = GatherSpec::of(loaded, resources, rate).expect("a test's gather resolves");
+            let gather =
+                GatherSpec::of(loaded, resources, stats, rate).expect("a test's gather resolves");
             if let Some(spec) = gather {
                 ById::<ActionId, GatherSpec>::amend(world, |_, book| book.set(action, spec));
             }

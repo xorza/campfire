@@ -44,6 +44,7 @@ plan_rate = {}
 damage_taken = {}
 sight_scale = {}
 cost_scale = {}
+supply_bonus = {}
 
 [pools.life]
 max = "life"

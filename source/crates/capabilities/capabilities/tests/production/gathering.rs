@@ -11,7 +11,7 @@ use campfire_navigation::{FlightData, Navigation, Walker};
 use campfire_orders::OrdersDirective;
 use campfire_players::PlayerResources;
 use campfire_sim::{EntityIndex, MatchRate, Position};
-use campfire_units::{GroundPoint, MapBook};
+use campfire_units::{GroundPoint, MapBook, StatId};
 use campfire_values::{Block, RelationSet};
 
 use super::*;
@@ -93,6 +93,7 @@ impl Mine {
             unit: NonZeroU32::new(pace.unit).unwrap(),
             bounce: Distance::new(Num::int(4)).unwrap(),
             deliver: Ticks::new(pace.deliver),
+            bonus: None,
         };
         let all = Filter::of_release_relations(RelationSet::All);
         let gather = Production::add_gather(game, spec, all, Num::ONE, Ticks::new(3));
@@ -136,6 +137,17 @@ impl Mine {
         let slots = TimedSlots::new(ActionSlots::new([(gather, SlotKind::new(0), rank)]));
         let parts = (Owner::new(PlayerSlot::new(owner)), slots);
         Spawn::of(self.worker, position).parts(parts).place(game)
+    }
+
+    /// Gives its gather the bonus `stat`.
+    fn bonus(self, game: &mut World, stat: StatId) {
+        ById::<ActionId, GatherSpec>::amend(game, |_, book| {
+            let mut built = mem::take(book).reopen();
+            let spec = built.take(self.gather).unwrap();
+            let bonus = Some(stat);
+            built.set(self.gather, GatherSpec { bonus, ..spec });
+            *book = built.build();
+        });
     }
 
     /// A mineral at `position` holding `amount`.
@@ -182,6 +194,7 @@ impl Wood {
             unit: NonZeroU32::new(5).unwrap(),
             bounce: Distance::new(Num::int(4)).unwrap(),
             deliver: Ticks::ZERO,
+            bonus: None,
         };
         let all = Filter::of_release_relations(RelationSet::All);
         let gather = Production::add_gather(game, spec, all, Num::ONE, Ticks::new(3));
@@ -282,6 +295,61 @@ fn a_worker_brings_its_loads_in_trip_by_trip_and_stops_as_its_node_runs_out() {
     });
     assert_eq!(delivered, Some(6));
     assert_eq!(shop.gold(&client), gold);
+}
+
+#[test]
+fn a_workers_player_gains_the_whole_part_of_its_bonus_beside_each_load_it_delivers() {
+    // The trips of `a_worker_brings_its_loads_in_trip_by_trip_and_stops_as_its_node_runs_out`,
+    // its gather's bonus the stat `haul`, 3.5 on the worker's type: each delivery joins its load
+    // and 3, the whole part of 3.5, to the player's gold: 5 + 3 in tick 6, 8 more in tick 13, and
+    // 2 + 3 in tick 20.
+    let Mining {
+        mut game,
+        shop,
+        mine,
+    } = Mining::new();
+    let haul = Stat::named("haul").unwrap();
+    Stats::load_rules(
+        &mut game,
+        &BTreeMap::from([(haul.clone(), StatRule::default())]),
+    );
+    Stats::give_type_stats(&mut game, mine.worker, &[Num::int(7) / 2]);
+    let bonus = Stats::stat_places(&game, [&haul])[&haul];
+    mine.bonus(&mut game, bonus);
+    shop.hall(&mut game, halves(0, 0));
+    let node = mine.mineral(&mut game, halves(0, 12), 12);
+    let worker = mine.worker(&mut game, halves(1, 6), 0);
+    Production::gather_at(&mut game, &[worker], node);
+    let mut gold = Vec::new();
+    for _ in 1..=21 {
+        game.step();
+        gold.push(shop.gold(&game));
+    }
+    let at = |tick: usize| gold[tick - 1];
+    assert_eq!([at(5), at(6), at(12), at(13)], [0, 8, 8, 16]);
+    assert_eq!([at(19), at(20), at(21)], [16, 21, 21]);
+
+    // A load that fits its player's gold but not with its bonus stays with its worker: the
+    // player holds 7 short of the most, which takes 5 and not 8.
+    let Mining {
+        mut game,
+        shop,
+        mine,
+    } = Mining::new();
+    Stats::load_rules(&mut game, &BTreeMap::from([(haul, StatRule::default())]));
+    Stats::give_type_stats(&mut game, mine.worker, &[Num::int(3)]);
+    mine.bonus(&mut game, bonus);
+    shop.hall(&mut game, halves(0, 3));
+    let node = mine.mineral(&mut game, halves(0, 12), 100);
+    let worker = mine.worker(&mut game, halves(1, 8), 0);
+    let near_most = i64::MAX - 7;
+    let resources = game.player_resources_mut(PlayerSlot::new(0));
+    resources.unwrap().add(shop.gold, near_most).unwrap();
+    Production::gather_at(&mut game, &[worker], node);
+    game.steps(8);
+    assert_eq!(shop.gold(&game), near_most);
+    let load = game.part::<Gatherer>(worker).load();
+    assert_eq!(load.map(|load| load.amount), Some(5));
 }
 
 #[test]

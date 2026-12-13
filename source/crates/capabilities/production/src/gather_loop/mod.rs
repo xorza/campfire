@@ -12,6 +12,7 @@ use campfire_sim::{
     DueIndex, DueUnit, EntityIndex, Keyed, Ordered, Position, Removals, SimTick, StableId,
     UnitDues, Unpredicted,
 };
+use campfire_stats::UnitStats;
 use campfire_units::{Body, Dead, Owner, StatusTags, UnitsWorld, Walk, WalkReadOnly};
 use campfire_values::{ActionId, Team, UnitTags, UnitType};
 
@@ -48,6 +49,7 @@ pub(super) type WorkerParts = (
     &'static Gatherer,
     Option<WalkReadOnly>,
     Option<&'static UnitTags>,
+    Option<&'static UnitStats>,
 );
 
 /// What tells the loop that a worker may have left the node it held since its last run: the
@@ -435,9 +437,10 @@ impl GatherLoop {
         Some(world.get_mut::<Node>(entity).expect("a node"))
     }
 
-    /// Joins the load of the worker of `entity`, which its player's resources take, to them, and
-    /// sends it `back` to a node, or ends its loop with none. A predicting client's form `F` joins
-    /// nothing to the resources, which are the server's, and drops the load as the server does.
+    /// Joins the delivery of the load of the worker of `entity`, which its player's resources
+    /// take, to them, and sends it `back` to a node, or ends its loop with none. A predicting
+    /// client's form `F` joins nothing to the resources, which are the server's, and drops the
+    /// load as the server does.
     fn deliver<F: RoleForm>(
         world: &mut World,
         entity: Entity,
@@ -450,11 +453,18 @@ impl GatherLoop {
             let owner = *world
                 .get::<Owner>(entity)
                 .expect("a load joins its owner's");
+            let slots = world.get::<ActionSlots>(entity).expect("a worker's slots");
+            let action = slots.slot(order.slot).and_then(|slot| slot.action);
+            let gathers = world.resource::<ById<ActionId, GatherSpec>>();
+            let spec = *action
+                .and_then(|action| gathers.get(action))
+                .expect("a worker's loop is of its gather");
+            let delivery = spec.delivery(load, world.get::<UnitStats>(entity));
             world
                 .player_resources_mut(owner.player_slot())
                 .expect("a player of the session holds its resources")
-                .add(load.resource, i64::from(load.amount))
-                .expect("the step checked the player's resources take the load");
+                .add(delivery.resource, delivery.amount)
+                .expect("the step checked the player's resources take the delivery");
         }
         let mut gatherer = world.get_mut::<Gatherer>(entity).expect("a worker");
         gatherer.carry(None);
