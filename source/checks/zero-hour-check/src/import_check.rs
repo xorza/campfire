@@ -432,12 +432,13 @@ impl ImportCheck<'_> {
         );
     }
 
-    /// The transports and the garrisons, the garrisons of fire points, the riders, and the
-    /// contain modules dropped, by cause.
+    /// The transports, the garrisons and the parachutes, the garrisons of fire points, the riders,
+    /// and the contain modules dropped, by cause.
     pub(crate) fn contains(&mut self) {
         let mut contained = ContainedCounts {
             transports: 0,
             garrisons: 0,
+            parachutes: 0,
             fire_points: 0,
             riders: 0,
             dropped: self.dropped(ContainDropCause::ALL, |loss| match loss {
@@ -450,11 +451,13 @@ impl ImportCheck<'_> {
             let Some(enter) = unit.section::<EnterData>() else {
                 continue;
             };
-            // A heal container is neither, and the heals count it.
-            match (enter.counts, enter.heals) {
-                (_, true) => {}
-                (RiderCount::Size, false) => contained.transports += 1,
-                (RiderCount::One, false) => contained.garrisons += 1,
+            // A heal container is none of them, and the heals count it; a container that lands
+            // is a parachute.
+            match (enter.counts, enter.heals, enter.lands) {
+                (_, true, _) => {}
+                (_, false, true) => contained.parachutes += 1,
+                (RiderCount::Size, false, false) => contained.transports += 1,
+                (RiderCount::One, false, false) => contained.garrisons += 1,
             }
             contained.fire_points += usize::from(matches!(enter.fire, FireData::Points(_)));
         }
@@ -462,7 +465,7 @@ impl ImportCheck<'_> {
         self.failures
             .extend(Differs::of(contained, expected).map(CheckFailure::Contained));
         self.measured.contained = Some(contained);
-        info!(%contained, "the transports, garrisons and riders");
+        info!(%contained, "the transports, garrisons, parachutes and riders");
     }
 
     /// The pickups, the types of death actions, and the crates dropped, by cause.

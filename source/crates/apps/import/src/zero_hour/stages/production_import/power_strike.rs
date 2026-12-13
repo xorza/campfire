@@ -88,6 +88,38 @@ pub(crate) struct StrikeDrop {
     pub(crate) bomb: DeclaredName,
 }
 
+/// The drop action of a strike whose payload rides parachutes: of no delivery, its `on_resolve`
+/// spawns its rider inside a new parachute where its transport is, which sinks to the point the
+/// drop reached when `directly`, else straight down, as `DeliverPayloadNugget` puts each item in a
+/// new `PutInContainer` object and `ParachuteDirectly` aims it (strikes-from-the-air.md, A
+/// parachute is a flying container).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrikeParadrop {
+    pub(crate) rider: DeclaredName,
+    pub(crate) parachute: DeclaredName,
+    pub(crate) directly: bool,
+}
+
+/// A paradrop's effect as data writes it, `{ spawn = { unit_type, inside }, to = "source" }`.
+#[derive(Debug, Serialize)]
+struct Parachuted<'a> {
+    spawn: ParachutedSpawn<'a>,
+    to: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+struct ParachutedSpawn<'a> {
+    unit_type: &'a DeclaredName,
+    inside: Inside<'a>,
+}
+
+/// A spawn's container as data writes it, `{ unit_type, to_reached }`.
+#[derive(Debug, Serialize)]
+struct Inside<'a> {
+    unit_type: &'a DeclaredName,
+    to_reached: bool,
+}
+
 /// What a strike's run takes of its transport: its type, its doors' delay in milliseconds, and the
 /// drop action it casts.
 #[derive(Debug, Clone, PartialEq)]
@@ -264,6 +296,25 @@ impl StrikeGas {
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         let delivery = ProjectileDeliveryData::one(self.gas.clone());
         keys.table_delivering(&DeathActionData::default(), &delivery)
+    }
+}
+
+impl StrikeParadrop {
+    /// Its table under `[actions]`: `keys`, a drop's section, and its rider's spawn.
+    pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
+        let mut table = keys.table(&DropActionData {});
+        let spawn = Parachuted {
+            spawn: ParachutedSpawn {
+                unit_type: &self.rider,
+                inside: Inside {
+                    unit_type: &self.parachute,
+                    to_reached: self.directly,
+                },
+            },
+            to: "source",
+        };
+        table.insert("on_resolve".to_owned(), TomlValue::of(&[spawn]));
+        table
     }
 }
 

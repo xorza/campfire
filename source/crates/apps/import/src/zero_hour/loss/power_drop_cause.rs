@@ -16,8 +16,10 @@ pub enum PowerDropCause {
     /// Its delivery's `Transport` is of no file, holds no `DeliverPayloadAIUpdate`, or flies on
     /// no wings.
     Transport,
-    /// Its delivery drops other than one payload of objects that fall by themselves: in a
-    /// `PutInContainer`, as visible items, in a dive, or of the transport's velocity.
+    /// Its delivery drops other than one payload of objects that fall by themselves or ride a
+    /// parachute: in a `PutInContainer` of another contain module, or of no flier of the import,
+    /// as visible items, in a dive, or of the transport's velocity; or its parachute's rider is
+    /// of no unit type, or a projectile.
     Payload,
     /// Its delivery's payload is of no file, or no bomb the engine drops: of a locomotor, of no
     /// `HeightDieUpdate`, of no `AerodynamicFriction`, of a fall the engine does not hold, of no
@@ -42,6 +44,12 @@ pub enum PowerDropCause {
     /// Its bomb's `TargetHeightIncludesStructures`: it falls to its height over the ground
     /// alone.
     StructureHeight,
+    /// Its parachute's `ParachuteOpenDist`, which it falls by before it opens: it sinks at its
+    /// canopy's speed from the transport.
+    FreeFall,
+    /// Its delivery's `ParachuteDirectly` of no, which aims its parachute at a free spot within
+    /// 100 of where it falls: it sinks straight down.
+    Drift,
     /// A list of its power makes other than one object of a single-burst `AutoHealBehavior`, or,
     /// alone, of a `DynamicShroudClearingRangeUpdate` and a clearing range above 0.
     NoMarker,

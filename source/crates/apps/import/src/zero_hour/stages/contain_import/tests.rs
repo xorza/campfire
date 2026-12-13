@@ -166,6 +166,16 @@ Object Clinic
     AllowInsideKindOf = INFANTRY
   End
 End
+Object Parachute
+  KindOf = PARACHUTE UNATTACKABLE
+  Locomotor = SET_NORMAL ChuteCanopy
+  Behavior = ParachuteContain ModuleTag_05
+    ParachuteOpenDist = 25.0
+    AllowInsideKindOf = INFANTRY PARACHUTABLE
+    ContainMax = 5
+    NumberOfExitPaths = 2
+  End
+End
 Object Bomber
   Behavior = TransportContain ModuleTag_06
     Slots = 10
@@ -576,6 +586,22 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         Toml::write(modifiers.of("tunnel_riders_heal")),
         "[stats]\nlife_regen_share = \"0.199999988079071044921875\"\n"
     );
+    // The parachute holds one infantry, past its `ContainMax`, lets it out at once by no exit
+    // path, as it lands, and goes once empty.
+    assert_eq!(
+        enter("parachute"),
+        EnterData {
+            capacity: 1,
+            counts: RiderCount::One,
+            riders: filters(&["all:infantry"]),
+            exit_ms: 0,
+            damage: Share::NONE,
+            fire: FireData::None,
+            scuttle_ms: Some(0),
+            lands: true,
+            ..humvee.clone()
+        }
+    );
     // The chapel takes 10 infantry of anyone but those of `NO_GARRISON`, one each, all at once,
     // and none at the game's 0.35 of its life, 0.349999994… to the nearest billionth, or below;
     // it takes its first rider's side, holds the garrison's modifier on its riders, lets them see
@@ -674,6 +700,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             "internetcenter",
             "loader",
             "overfull",
+            "parachute",
             "tunnel"
         ]
     );

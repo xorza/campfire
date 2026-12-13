@@ -39,13 +39,13 @@ use crate::zero_hour::types::exit_bones::ExitBones;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 
-/// Zero Hour's transports, garrisons and heal containers, of the unit types the import makes
-/// (04-capabilities/interaction.md, A container says who rides; 04-capabilities/combat.md, A
-/// container may let its riders fire; 04-capabilities/interaction.md, A garrison's riders see from
-/// it; 04-capabilities/combat.md, A container's modifier holds on its riders;
-/// 04-capabilities/interaction.md, A container may heal its riders whole): the entry the containers
-/// name. It gives each type of a `TransportContain`, a `GarrisonContain` or a `HealContain` its
-/// `enter`, and each type that walks and takes room of a transport its `rides`, as additions, gives
+/// Zero Hour's transports, garrisons, heal containers and parachutes, of the unit types the
+/// import makes (04-capabilities/interaction.md, A container says who rides;
+/// 04-capabilities/combat.md, A container may let its riders fire; 04-capabilities/interaction.md,
+/// A garrison's riders see from it; 04-capabilities/combat.md, A container's modifier holds on its
+/// riders; 04-capabilities/interaction.md, A container may heal its riders whole): the entry the
+/// containers name. It gives each type of a contain module it converts its `enter`, and each type
+/// that walks and takes room of a transport its `rides`, as additions, gives
 /// the mode the garrison's modifier of `GameData.ini`'s `GARRISONED` bonuses, and writes what it
 /// drops to the losses.
 #[derive(Debug, Default)]
@@ -162,14 +162,18 @@ impl ContainImport {
                 }
             };
             // A container lets its riders out by its model's exit path, as `OpenContain`'s
-            // `exitObjectViaDoor` does, but a garrison and an Overlord, which send them out their
-            // own way (04-capabilities/interaction.md, A rider leaves by its container's exit
-            // path).
+            // `exitObjectViaDoor` does, but a garrison, a parachute and an Overlord, which send
+            // them out their own way (04-capabilities/interaction.md, A rider leaves by its
+            // container's exit path).
             let unboned = ExitBones::default();
             let bones = additions
                 .get(typed.name)
                 .map_or(&unboned, |added| &added.exit_bones);
-            if !carries && contain.class != ContainClass::Garrison {
+            let own_way = matches!(
+                contain.class,
+                ContainClass::Garrison | ContainClass::Parachute
+            );
+            if !carries && !own_way {
                 let paths = bones.paths(contain.exit_paths).unwrap_or_else(|| {
                     drop(ContainDropCause::ExitPaths);
                     &[]
@@ -331,10 +335,14 @@ impl ContainImport {
         }
         let garrison = contain.class == ContainClass::Garrison;
         // A tunnel's riders are its player's network's, its capacity the game's for the network
-        // (09-zero-hour.md, The network's capacity is its containers').
+        // (09-zero-hour.md, The network's capacity is its containers'); a parachute holds one
+        // rider, as `ParachuteContain::isValidContainerFor` takes none past it.
         let network = contain.class == ContainClass::Tunnel;
+        let parachute = contain.class == ContainClass::Parachute;
         let capacity = if network {
             Some(rules.game_data.tunnel_capacity)
+        } else if parachute {
+            Some(1)
         } else {
             u32::try_from(contain.capacity).ok()
         };
@@ -445,7 +453,7 @@ impl ContainImport {
             capacity,
             // A transport counts its riders' slots, and every other container each rider, as
             // `OpenContain`'s `ContainMax` and `TunnelTracker`'s count do.
-            counts: if garrison || heals || network {
+            counts: if garrison || heals || network || parachute {
                 RiderCount::One
             } else {
                 RiderCount::Size
@@ -469,10 +477,13 @@ impl ContainImport {
             heals,
             network,
             changes: Vec::new(),
-            scuttle_ms: None,
+            // A parachute lets its rider out as it lands and goes once empty, as
+            // `ParachuteContain::onCollide` does (strikes-from-the-air.md, A parachute is a flying
+            // container).
+            scuttle_ms: parachute.then_some(0),
             work: Vec::new(),
             exit_paths: Vec::new(),
-            lands: false,
+            lands: parachute,
         })
     }
 
@@ -529,7 +540,7 @@ impl ContainImport {
             .collect()
     }
 
-    /// Why a contain module of `class` is dropped; none for a transport's or a garrison's.
+    /// Why a contain module of `class` is dropped; none for one the import converts.
     const fn lost(class: ContainClass) -> Option<ContainDropCause> {
         Some(match class {
             ContainClass::Transport
@@ -538,13 +549,13 @@ impl ContainImport {
             | ContainClass::Heal
             | ContainClass::Tunnel
             | ContainClass::RiderChange
-            | ContainClass::InternetHack => return None,
+            | ContainClass::InternetHack
+            | ContainClass::Parachute => return None,
             ContainClass::Open => ContainDropCause::Open,
             ContainClass::Cave => ContainDropCause::Cave,
             ContainClass::RailedTransport => ContainDropCause::RailedTransport,
             ContainClass::MobNexus => ContainDropCause::MobNexus,
             ContainClass::Overlord => ContainDropCause::Overlord,
-            ContainClass::Parachute => ContainDropCause::Parachute,
         })
     }
 

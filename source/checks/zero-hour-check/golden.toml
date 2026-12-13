@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "53d10b0bf33021b977b9670edfa6ba553daa96edcaf4dd68ccb7be8c147cdc02"
+game = "7e21b114861918e77aba2d8cacf1bef94833e2a876ad7bc03cc5e5f7d41c2d43"
 rules = "867de3e22375eff41560da6c719e5e12624ba136dedfb0af6954749561d59eee"
 
 [map]
@@ -15,7 +15,7 @@ object_looks = 22
 markers = 28
 walls = 286
 grid = [68, 85]
-seers = 600
+seers = 602
 trainable = 236
 untrainable = 0
 perks = 73
@@ -40,13 +40,13 @@ joins = 16
 dropped = [0, 0, 0, 0, 0]
 
 [looks]
-varied = 930
+varied = 932
 empty = 175
-states = 18342
+states = 18346
 untested = 172
 night = 15
 snowy = 17
-animations = 2701
+animations = 2703
 dropped_animations = [47, 0, 1]
 dropped_states = [322, 24, 0]
 
@@ -61,8 +61,8 @@ trains = 245
 builds = 180
 sells = 188
 dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 0]
-casts = 182
-powers_dropped = [19, 7, 5, 0, 5, 5, 0, 6, 0, 1, 1, 1, 7, 0, 0, 0, 0, 1, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
+casts = 185
+powers_dropped = [19, 7, 5, 0, 2, 5, 0, 9, 3, 1, 1, 1, 3, 1, 7, 0, 0, 0, 0, 1, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
 
 [upgraded]
 researches = 72
@@ -79,9 +79,10 @@ dropped = [0, 0, 0, 6, 0, 0, 0, 5, 5, 5, 5, 5, 4, 0]
 [contained]
 transports = 72
 garrisons = 205
+parachutes = 2
 fire_points = 159
-riders = 354
-dropped = [0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4, 4]
+riders = 355
+dropped = [0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 4]
 
 [crates]
 pickups = 9
@@ -114,15 +115,15 @@ fires = 166
 hits = 0
 trails = 18
 ends = 72
-deaths = 943
+deaths = 945
 bones = 2011
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 9, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 671
-keys = 671
+icons = 674
+keys = 674
 panels = 559
-places = 2879
+places = 2885
 commands = 8
 dropped = [1, 4, 2, 0, 0, 4, 2, 0, 0]
 

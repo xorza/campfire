@@ -18,8 +18,9 @@ pub(crate) struct LocomotorIni {
 /// absent, as the template starts; its `Appearance`; its `AirborneTargetingHeight`, none for the
 /// template's `INT_MAX`; its `SpeedDamaged`, `TurnRateDamaged` and `AccelerationDamaged`, none for
 /// its own; its `Braking` in units a second each second and its `MinTurnSpeed` in units a second,
-/// none for the template's `BIGNUM`, 99,999 a frame; its `CanMoveBackwards`, false when absent;
-/// and its `CloseEnoughDist` in units, 1 when absent.
+/// none for the template's `BIGNUM`, 99,999 a frame; its `SpeedLimitZ` in units a second, none for
+/// the template's 999,999, no limit; its `CanMoveBackwards`, false when absent; and its
+/// `CloseEnoughDist` in units, 1 when absent.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Locomotor {
     surfaces: Surfaces,
@@ -37,6 +38,7 @@ pub(crate) struct Locomotor {
     acceleration_damaged: Option<f32>,
     braking: Option<f32>,
     min_turn_speed: Option<f32>,
+    pub(crate) speed_limit_z: Option<f32>,
     pub(crate) pivot: f32,
     pub(crate) backwards: bool,
     close_enough: Option<f32>,
@@ -216,6 +218,7 @@ impl Locomotor {
             "accelerationdamaged" => self.acceleration_damaged = Some(at.real()?),
             "braking" => self.braking = Some(at.real()?),
             "minturnspeed" => self.min_turn_speed = Some(at.real()?),
+            "speedlimitz" => self.speed_limit_z = Some(at.real()?),
             "turnpivotoffset" => self.pivot = at.real()?,
             "canmovebackwards" => self.backwards = at.yes()?,
             "closeenoughdist" => self.close_enough = Some(at.real()?),
@@ -274,7 +277,8 @@ impl FlagSet for Surfaces {
 #[cfg(test)]
 pub(crate) mod samples {
     /// `Data\INI\Locomotor.ini` of the fixture install: a tank's treads, which drive on the
-    /// ground and over rubble, and a jet's wings, which only fly.
+    /// ground and over rubble, a jet's wings, which only fly, and a parachute's canopy and a free
+    /// fall, which hover as low as they go.
     pub(crate) const LOCOMOTORS: &str = "Locomotor TankTreads\r
   Surfaces = GROUND RUBBLE\r
   Speed = 30.5 ; units a second\r
@@ -313,6 +317,20 @@ Locomotor HeliRotors\r
   AirborneTargetingHeight = 30\r
   Appearance = HOVER\r
 End\r
+Locomotor ChuteCanopy\r
+  Surfaces = AIR\r
+  Speed = 60\r
+  TurnRate = 180\r
+  Lift = 100\r
+  PreferredHeight = -1\r
+  SpeedLimitZ = 15\r
+  Appearance = HOVER\r
+End\r
+Locomotor FreeFall\r
+  Surfaces = AIR\r
+  PreferredHeight = -1\r
+  Appearance = HOVER\r
+End\r
 ";
 }
 
@@ -340,6 +358,10 @@ mod tests {
             (120.0, 100.0, Some(30))
         );
         assert!(!ini.get("JetWings").unwrap().hovers() && !treads.hovers());
+        // The canopy limits its fall to 15 a second; the rotors, of none, to the template's
+        // 999,999, no limit.
+        assert_eq!(ini.get("ChuteCanopy").unwrap().speed_limit_z, Some(15.0));
+        assert_eq!(rotors.speed_limit_z, None);
         // The Raptor's wings fly on the air alone, of a least speed and a circling radius; the
         // jet's plain wings, of no `WINGS` appearance, and the rotors fly on none.
         let raptor = *ini.get("RaptorWings").unwrap();

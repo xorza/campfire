@@ -1135,19 +1135,21 @@ pub(crate) struct SuppliedCounts {
 }
 
 /// How many unit types the import makes transports, of an `enter` that counts its riders' sizes,
-/// and garrisons, of one that counts each rider one; how many garrisons fire from their points; how
-/// many types ride; and how many contain modules, or parts of one, it drops for each cause, in the
-/// order of `ContainDropCause::ALL` (04-capabilities/interaction.md, A container says who rides).
+/// garrisons, of one that counts each rider one, and parachutes, of one that lands; how many
+/// garrisons fire from their points; how many types ride; and how many contain modules, or parts
+/// of one, it drops for each cause, in the order of `ContainDropCause::ALL`
+/// (04-capabilities/interaction.md, A container says who rides).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{transports} transports, {garrisons} garrisons, {fire_points} of fire points, {riders} riders, \
-     dropped {:?}",
+    "{transports} transports, {garrisons} garrisons, {parachutes} parachutes, {fire_points} of fire \
+     points, {riders} riders, dropped {:?}",
     dropped
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ContainedCounts {
     pub(crate) transports: usize,
     pub(crate) garrisons: usize,
+    pub(crate) parachutes: usize,
     pub(crate) fire_points: usize,
     pub(crate) riders: usize,
     pub(crate) dropped: CauseCounts<{ ContainDropCause::ALL.len() }>,

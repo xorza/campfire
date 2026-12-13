@@ -38,7 +38,7 @@ use crate::zero_hour::stages::production_import::plan_import::PlanImport;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
 use crate::zero_hour::stages::production_import::power_strike::{
-    PowerStrike, StrikeDrop, StrikeGas,
+    PowerStrike, StrikeDrop, StrikeGas, StrikeParadrop,
 };
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
@@ -124,6 +124,7 @@ enum MadeSection {
     Cast(PowerCast),
     Strike(PowerStrike),
     Drop(StrikeDrop),
+    Paradrop(StrikeParadrop),
     Gas(StrikeGas),
     Toggle,
     Switch(SwitchCast),
@@ -144,6 +145,7 @@ impl ImportedAction {
             MadeSection::Cast(cast) => cast.table(&self.keys),
             MadeSection::Strike(strike) => strike.table(&self.keys),
             MadeSection::Drop(drop) => drop.table(&self.keys),
+            MadeSection::Paradrop(drop) => drop.table(&self.keys),
             MadeSection::Gas(gas) => gas.table(&self.keys),
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
             MadeSection::Switch(switch) => switch.table(&self.keys),
@@ -185,6 +187,7 @@ impl ImportedAction {
             | MadeSection::Cast(_)
             | MadeSection::Strike(_)
             | MadeSection::Drop(_)
+            | MadeSection::Paradrop(_)
             | MadeSection::Gas(_)
             | MadeSection::Toggle
             | MadeSection::Switch(_)

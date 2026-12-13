@@ -66,6 +66,15 @@ Object Heli
   GeometryMajorRadius = 6.5
   GeometryHeight = 20.0
 End
+Object Chute
+  Locomotor = SET_NORMAL ChuteCanopy
+  Geometry = CYLINDER
+  GeometryMajorRadius = 6.5
+  GeometryHeight = 20.0
+End
+Object Plummet
+  Locomotor = SET_NORMAL FreeFall
+End
 Object Hover
   Locomotor = SET_NORMAL JetWings TankTreads
   Geometry = CYLINDER
@@ -301,6 +310,21 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
         declared("aircraft"),
     ]));
     assert_eq!(heli, unit(hovers));
+    // The chute's canopy, of a height below the ground, hovers at 0, sinking and climbing at its
+    // limit of 15 m a second, under any gravity, its lift aside, and an air target at every
+    // height; the free fall, of no limit, flies none the engine holds.
+    let chute = of("Chute").unwrap();
+    let sinks = FlightData::new(Num::ZERO, int(15), Vec3::BOUND).unwrap();
+    let mut canopy = drives(int(60), int(180), half(13), int(20), Gait::Step).into_unit();
+    canopy.collision = Some(CollisionData {
+        shape,
+        layer: Some(declared("air")),
+    });
+    canopy.flight = Some(sinks);
+    assert_eq!(chute, unit(canopy));
+    assert!(chute.flies() && !chute.flies_on_wings());
+    assert!(!of("Tank").unwrap().flies());
+    assert_eq!(of("Plummet"), Err(TypeError::Flight));
     // The Raptor's wings fly as the helicopter's rotors do, of the same lift and height, at 175
     // m and 120° a second, at least 60 m a second round a circle of 100 m; its sortie waits its
     // 500 ms, taxis at its taxi locomotor's 50 m a second, goes home after its 10,000 ms idle, and
