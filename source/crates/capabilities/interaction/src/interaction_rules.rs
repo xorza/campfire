@@ -37,7 +37,8 @@ impl Interaction {
 
     /// The rule of the uses and the entries: each use of a `use` section names an action of its package of
     /// the `use` kind, and each `enter` section one of the `enter` kind, of a capacity, whose
-    /// payload rides in it; a type that rides uses; no unit type's slots and no loadout name a
+    /// payload rides in it, and whose work aims at nothing and runs no script; a type that rides
+    /// uses; no unit type's slots and no loadout name a
     /// use or an entry, as each runs only from its object; and each aims at a unit its filter
     /// selects. A name the package does not have is the books' problem.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
@@ -174,6 +175,18 @@ impl Interaction {
     ) -> Result<(), EnterError> {
         if enter.capacity == 0 {
             return Err(EnterError::NoCapacity);
+        }
+        // A rider out of the world is no unit the scripts see, so its work aims at none of them
+        // and runs no script (containers-left.md, A rider may work inside).
+        let actions = cx.package(package).content.get::<ActionsData>();
+        for work in &enter.work {
+            let action = actions.and_then(|actions| actions.0.get(&work.action));
+            let scripted = action.is_some_and(|action| {
+                action.keys.script.is_some() || !matches!(action.keys.targeting, Targeting::None)
+            });
+            if scripted {
+                return Err(EnterError::Work(work.action.clone()));
+            }
         }
         let bound = Vec3::BOUND.to_bits().unsigned_abs();
         if let FireData::Points(points) = &enter.fire

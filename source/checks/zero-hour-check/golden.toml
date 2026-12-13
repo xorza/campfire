@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "64b8e037647b030bf245b6fbdef3874e5942eb45d892259c286435ed42c8ed70"
+game = "4d5019b33d04bf87c4bd552ce14d8195616223ce3977f80fda9f51998609784e"
 rules = "358fc1cacd946dd6bd5fcdc240282ae9db27354adadec88a9a75aba360094212"
 
 [map]
@@ -77,11 +77,11 @@ hacks = 5
 dropped = [0, 0, 0, 6, 0, 0, 0, 5, 5, 5, 5, 5, 4, 0]
 
 [contained]
-transports = 64
+transports = 68
 garrisons = 205
 fire_points = 159
 riders = 354
-dropped = [0, 0, 4, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4]
+dropped = [0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4]
 
 [crates]
 pickups = 9
@@ -98,7 +98,7 @@ dropped = [0, 0, 0, 0, 0, 0]
 [heals]
 regenerating = 54
 healing = 71
-rider_healing = 41
+rider_healing = 45
 whole_healing = 15
 repairing = 18
 searching = 16

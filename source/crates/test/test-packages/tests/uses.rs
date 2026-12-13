@@ -445,7 +445,21 @@ fn entries_tree() -> PackageTree {
     tree
 }
 
-const ENTRY_FLAWS: [Flaw; 8] = [
+/// The harden of the mode a work, which aims at nothing and runs no script, and one that runs the
+/// mode's script.
+const WORK: (&str, Edit<'static>) = (
+    UNITS,
+    Edit::Set(
+        "units.fountain.enter.work",
+        r#"[{ unit = "wolf", action = "harden" }]"#,
+    ),
+);
+const SCRIPTED_HARDEN: [(&str, Edit<'static>); 1] = [(
+    MODE_DATA,
+    Edit::Set("actions.harden.script", r#""scripts/mode.rhai""#),
+)];
+
+const ENTRY_FLAWS: [Flaw; 10] = [
     // A fire point lies within a place's bound, 2²⁰ m.
     Flaw {
         file: UNITS,
@@ -500,6 +514,25 @@ const ENTRY_FLAWS: [Flaw; 8] = [
         package: MODE,
         refused: |problem| rule_at(problem, &fountain(), &EnterError::Payload),
     },
+    // A rider's work aims at nothing and runs no script, as the scripts see no rider
+    // (containers-left.md, A rider may work inside).
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set(
+            "units.fountain.enter.work",
+            r#"[{ unit = "wolf", action = "pray" }]"#,
+        ),
+        also: &[],
+        package: MODE,
+        refused: |problem| rule_at(problem, &fountain(), &EnterError::Work(name("pray"))),
+    },
+    Flaw {
+        file: WORK.0,
+        edit: WORK.1,
+        also: &SCRIPTED_HARDEN,
+        package: MODE,
+        refused: |problem| rule_at(problem, &fountain(), &EnterError::Work(name("harden"))),
+    },
     // A rider has a use slot to enter by, and a size of at least 1.
     Flaw {
         file: UNITS,
@@ -549,6 +582,8 @@ fn every_flaw_of_the_entries_fails_the_load_with_its_own_problem() {
     let lists = books.get::<EffectListBook>().unwrap();
     let resolve = lists.of(ListsOf::Action(board, ListHook::OnResolve));
     assert_eq!(resolve.len(), 1);
+    // A work of no target and no script loads.
+    with(&entries, &[WORK]).unwrap();
     // A container holds 256 fire points, as a rider's point counts them, and no more.
     let points = |count: usize| -> &'static str {
         let points = vec![r#"["0", "0"]"#; count].join(", ");

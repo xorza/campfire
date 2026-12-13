@@ -40,6 +40,7 @@ use crate::kind::seeing_rider::SeeingRider;
 use crate::kind::unit_entity::UnitEntity;
 use crate::kind::unit_entity::body_unit::BodyUnit;
 use crate::kind::unit_entity::delivery_entity::DeliveryEntity;
+use crate::kind::working_rider::WorkingRider;
 use crate::map::ground_data::GroundData;
 use crate::map::map_book::{BoundsData, MapBook, MetricData};
 use crate::script::script_book::ScriptBook;
@@ -142,6 +143,8 @@ impl Module for Units {
         d.state::<BodyUnit, FiringRider>();
         d.component::<SeeingRider>();
         d.state::<BodyUnit, SeeingRider>();
+        d.component::<WorkingRider>();
+        d.state::<BodyUnit, WorkingRider>();
         d.component::<Facing>();
         d.component::<ForcedMove>();
         d.component::<Lifespan>();

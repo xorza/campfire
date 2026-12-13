@@ -26,8 +26,10 @@ use serde::{Deserialize, Serialize};
 /// its riders with its player's other containers of a network, its capacity theirs together
 /// (containers-left.md, A container may share its riders with its player's others); the
 /// modifiers of its package it holds by the type of its first rider (containers-left.md, A rider
-/// may change its container); and the milliseconds after its last rider left alive that it dies,
-/// none for one that stands empty (containers-left.md, An empty container may fall).
+/// may change its container); the milliseconds after its last rider left alive that it dies,
+/// none for one that stands empty (containers-left.md, An empty container may fall); and the
+/// actions of its package its riders cast as they enter, by their types, and run inside
+/// (containers-left.md, A rider may work inside).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnterData {
@@ -66,6 +68,17 @@ pub struct EnterData {
     pub changes: Vec<ChangeData>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scuttle_ms: Option<u32>,
+    #[serde(default)]
+    pub work: Vec<WorkData>,
+}
+
+/// A rider's work inside a container: the action of its package, of no target, a rider of the
+/// unit type `unit` of its package casts as it enters, and runs while it rides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkData {
+    pub unit: DeclaredName,
+    pub action: DeclaredName,
 }
 
 /// A change of a container by its rider: the modifier of its package it holds while its first

@@ -5,7 +5,7 @@ use campfire_actions::{ActionKeys, ActionRange, RangeField, Targeting};
 use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
 use campfire_interaction::{
-    ChangeData, EnterActionData, EnterData, FireData, PayloadData, RiderCount, RidesData,
+    ChangeData, EnterActionData, EnterData, FireData, PayloadData, RiderCount, RidesData, WorkData,
 };
 use campfire_math::{Num, Rounding};
 use campfire_values::{
@@ -51,6 +51,16 @@ pub(crate) struct ContainImport {
     pub(crate) entries: BTreeMap<DeclaredName, ActionKeys>,
 }
 
+/// What the containers are converted from: the game's rules, the names of the types the import
+/// makes, and the hack of each hacker's type, by its name, which an Internet Center's riders work
+/// (containers-left.md, A rider may work inside).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ContainSources<'a, 'n> {
+    pub(crate) rules: &'a ZeroHourRules,
+    pub(crate) names: &'a ProjectileNames<'n>,
+    pub(crate) hackers: &'a BTreeMap<DeclaredName, DeclaredName>,
+}
+
 /// A container's riders, of its object's `contain`, as `of` converts them: the import's riders,
 /// the types whose additions hold their `rides`, and each one's kinds, which a container's
 /// filters are tested on.
@@ -61,15 +71,19 @@ struct RiderTypes<'a> {
 }
 
 impl ContainImport {
-    /// The containers and the riders of the types of `names`, by the names, the thresholds and the
-    /// bonuses of `rules`, a garrison's fire points those the additions of `stores` hold, each
-    /// type's `enter` and `rides` given it there and the garrison's modifier to its modifiers;
-    /// an error for a garrison's bonus that is no number the engine holds.
+    /// The containers and the riders of the types of `sources`' names, by the names, the
+    /// thresholds and the bonuses of its rules, a garrison's fire points those the additions of
+    /// `stores` hold, each type's `enter` and `rides` given it there and the garrison's modifier
+    /// to its modifiers; an error for a garrison's bonus that is no number the engine holds.
     pub(crate) fn of(
-        rules: &ZeroHourRules,
-        names: &ProjectileNames<'_>,
+        sources: ContainSources<'_, '_>,
         stores: &mut Stores,
     ) -> Result<Self, ZeroHourError> {
+        let ContainSources {
+            rules,
+            names,
+            hackers,
+        } = sources;
         let Stores {
             additions,
             modifiers,
@@ -226,6 +240,23 @@ impl ContainImport {
                     continue;
                 };
                 enter.scuttle_ms = Some(scuttle);
+            }
+            // An Internet Center's riders hack inside, each by its type's hack, as
+            // `InternetHackContain` orders them to (containers-left.md, A rider may work inside).
+            if contain.class == ContainClass::InternetHack {
+                let takes = |kinds: ObjectKinds| {
+                    kinds.any_of(contain.allow.kinds) && !kinds.any_of(contain.forbid.kinds)
+                };
+                let working = types.iter().filter(|rider| takes(rider.object.kinds()));
+                enter.work = working
+                    .filter_map(|rider| {
+                        let action = hackers.get(rider.name.declared())?;
+                        Some(WorkData {
+                            unit: rider.name.declared().clone(),
+                            action: action.clone(),
+                        })
+                    })
+                    .collect();
             }
             // A payload of no rider makes none, as `createPayload` counts up to it.
             let payload = contain.payload.as_ref();
@@ -411,6 +442,7 @@ impl ContainImport {
             network,
             changes: Vec::new(),
             scuttle_ms: None,
+            work: Vec::new(),
         })
     }
 
@@ -475,10 +507,10 @@ impl ContainImport {
             | ContainClass::Helix
             | ContainClass::Heal
             | ContainClass::Tunnel
-            | ContainClass::RiderChange => return None,
+            | ContainClass::RiderChange
+            | ContainClass::InternetHack => return None,
             ContainClass::Open => ContainDropCause::Open,
             ContainClass::Cave => ContainDropCause::Cave,
-            ContainClass::InternetHack => ContainDropCause::InternetHack,
             ContainClass::RailedTransport => ContainDropCause::RailedTransport,
             ContainClass::MobNexus => ContainDropCause::MobNexus,
             ContainClass::Overlord => ContainDropCause::Overlord,

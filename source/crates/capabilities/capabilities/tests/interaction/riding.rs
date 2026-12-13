@@ -7,7 +7,8 @@ use bevy_ecs::system::RunSystemOnce;
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{
     ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget, Actions,
-    EffectData, EffectTo, RangeBonus, RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
+    ChannelData, EffectData, EffectTo, InProgress, OrderPhase, RangeBonus, RangeField, SlotKind,
+    SlotTimes, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
@@ -21,8 +22,8 @@ use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
     Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, FirePoint, FireSpec,
-    HeldFrom, Interaction, Rider, RiderChange, RiderCount, RiderPayload, RiderSize, Riders, Riding,
-    UseSlot, Using,
+    HeldFrom, Interaction, Rider, RiderChange, RiderCount, RiderPayload, RiderSize, RiderWork,
+    Riders, Riding, UseSlot, Using,
 };
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters, MatchNames, Teams};
@@ -48,7 +49,7 @@ use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, BreakTicks, Dead, Destination, FiringRider, GroundPoint, Layer, Leaving,
     Life, Lifespan, MapBook, MoveStep, Owner, RidersCalledOut, SeeingRider, SeenBy, StatId,
-    StatusTags, StealthRider, TimedDeath, UnitTypeCore, Units, UnitsWorld,
+    StatusTags, StealthRider, TimedDeath, UnitTypeCore, Units, UnitsWorld, WorkingRider,
 };
 use campfire_values::{
     ActionId, FilterData, FilterTag, ModifierId, Names, Number, PackageIndex, PackagePath, Rank,
@@ -81,6 +82,8 @@ struct Rides {
     tunnel: UnitType,
     bike: UnitType,
     ridden: ModifierId,
+    office: UnitType,
+    work: ActionId,
 }
 
 impl Rides {
@@ -196,12 +199,26 @@ impl Rides {
             "bike",
             EnterSpec::builder(board, 1)
                 .counts(RiderCount::One)
-                .riders(allies)
+                .riders(allies.clone())
                 .changes(Box::new([RiderChange {
                     unit_type: walking,
                     modifier: ridden,
                 }]))
                 .scuttle(Some(Ticks::new(3)))
+                .build(),
+        );
+        let work = Actions::load(&mut game, PackageIndex::MODE, "work", &work_data(), None, 1);
+        let work = work.unwrap();
+        let office = container(
+            &mut game,
+            "office",
+            EnterSpec::builder(board, 2)
+                .counts(RiderCount::One)
+                .riders(allies)
+                .work(Box::new([RiderWork {
+                    unit_type: walking,
+                    action: work,
+                }]))
                 .build(),
         );
         let rides = Self {
@@ -212,8 +229,33 @@ impl Rides {
             tunnel,
             bike,
             ridden,
+            office,
+            work,
         };
         (game, rides)
+    }
+}
+
+/// A work of no target that winds up 100 ms, 3 ticks, then channels with no end, a tick each
+/// 100 ms, and winds down 200 ms as an order cuts it.
+fn work_data() -> ActionData {
+    let cast = ActionData::of(Targeting::None, CastData::default());
+    let ms = |ms: i64| Ranked::One(Number::from(ms));
+    let channel = ChannelData {
+        duration_ms: None,
+        tick_ms: ms(100),
+        damage_interrupts: false,
+        windup_spread: None,
+        wind_down_ms: Some(ms(200)),
+        pays: None,
+    };
+    ActionData {
+        keys: ActionKeys {
+            windup_ms: Some(ms(100)),
+            channel: Some(channel),
+            ..cast.keys
+        },
+        ..cast
     }
 }
 
@@ -1356,6 +1398,55 @@ fn a_rider_changes_its_container_by_its_type_takes_its_place_and_dooms_it_as_it_
     enter(&mut game, 0, first, bike);
     assert_eq!(riders(&game, bike), []);
     assert!(game.try_part::<Dead>(bike).is_some());
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_rider_works_inside_from_its_entry_and_ends_its_work_at_once_as_it_leaves() {
+    // A walking caster of the work enters the office, its entry resolving in tick 3, where the
+    // work pass orders its work; out of the world, it winds up from tick 4, 3 ticks, resolves in
+    // 7 and channels from 8, a tick each 3, the first in 11 (containers-left.md, A rider may work
+    // inside).
+    let (mut game, rides) = Rides::load();
+    let office = container(&mut game, rides.office, 0, 0, Some(0));
+    let work = (rides.work, SlotKind::new(1), Some(Rank::FIRST));
+    let slots = ActionSlots::new([work]).with_empty(USES, 1);
+    let parts = (Owner::new(PlayerSlot::new(0)), TimedSlots::new(slots));
+    let worker = Spawn::named(&game, "walking caster", (1, 0, 0))
+        .parts(parts)
+        .place(&mut game);
+    enter(&mut game, 0, worker, office);
+    assert_eq!(riders(&game, office), [worker]);
+    assert!(is_out(&mut game, worker));
+    assert_eq!(game.part::<WorkingRider>(worker).action(), rides.work);
+    let underway = |game: &Match| game.part::<ActionProgress>(worker).in_progress();
+    let next = |game: &Match| match underway(game) {
+        Some(InProgress::Channel { next, .. }) => Some(next),
+        _ => None,
+    };
+    assert!(matches!(
+        underway(&game),
+        Some(InProgress::Order {
+            phase: OrderPhase::Ordered,
+            ..
+        })
+    ));
+    game.run_until(8);
+    assert_eq!(next(&game), Some(Tick::new(11)));
+    game.run_until(12);
+    assert_eq!(next(&game), Some(Tick::new(14)));
+    // Let out, it ends its work at once, with no wind-down, and works no more.
+    order(
+        &mut game,
+        0,
+        office,
+        OrdersDirective::Exit { rider: worker },
+    );
+    assert_eq!(riders(&game, office), []);
+    assert!(game.try_part::<WorkingRider>(worker).is_none());
+    assert_eq!(underway(&game), None);
+    game.step();
+    assert_eq!(underway(&game), None);
     assert_eq!(failed(&mut game), []);
 }
 

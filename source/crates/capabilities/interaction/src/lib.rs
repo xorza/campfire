@@ -53,8 +53,8 @@ pub use crate::boarding::Boarding;
 pub use crate::capture_effect_data::CaptureEffectData;
 pub use crate::clear_effect_data::ClearEffectData;
 pub use crate::enter_action_data::EnterActionData;
-pub use crate::enter_data::{ChangeData, EnterData, FireData, PayloadData, RiderCount};
-pub use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload};
+pub use crate::enter_data::{ChangeData, EnterData, FireData, PayloadData, RiderCount, WorkData};
+pub use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload, RiderWork};
 pub use crate::error::{EnterError, PickupError, UseError};
 pub use crate::fire_point::FirePoint;
 pub use crate::interaction_api::InteractionApi;
@@ -113,6 +113,8 @@ pub enum InteractionSystems {
     Exit,
     /// After the riders left: each container that hides by its rider's stealth records its first.
     Lead,
+    /// After the casts resolved: each rider that works inside is ordered its work.
+    Work,
 }
 
 impl InteractionSystems {
@@ -153,6 +155,7 @@ impl ModuleSystems for InteractionSystems {
                 .after(Self::Fall)
                 .before(StatsSystems::Refresh(Self::RESOLVED)),
             // Before the units' stats derive again, as the exits it follows.
+            Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Hit)).after(Self::Expose),
             Self::Lead => SetPlace::gap(Self::RESOLVED)
                 .after(Self::Exit)
                 .before(StatsSystems::Refresh(Self::RESOLVED)),
@@ -283,6 +286,13 @@ impl Module for Interaction {
         cx.server(InteractionSystems::Fall, Containers::fall);
         cx.server(InteractionSystems::Heal, Containers::heal_out);
         cx.server(InteractionSystems::Exit, Containers::let_out);
+        // A match of no work orders none (02-engine-core.md, Books before the install).
+        let works = cx
+            .book::<ById<UnitType, EnterSpec>>()
+            .is_some_and(|book| book.iter().any(|(_, spec)| !spec.work.is_empty()));
+        if works {
+            cx.server(InteractionSystems::Work, Containers::work);
+        }
         cx.server(
             InteractionSystems::Lead,
             Containers::lead.run_if(any_with_component::<StealthRider>),

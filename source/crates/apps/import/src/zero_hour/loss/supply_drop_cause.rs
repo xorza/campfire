@@ -27,8 +27,8 @@ pub enum SupplyDropCause {
     HackVeterancy,
     /// A hack's `XpPerCashUpdate`, as the import gives no unit a veterancy.
     HackExperience,
-    /// A hack's `CashUpdateDelayFast`, its delay in a building, as the import puts no unit in
-    /// one.
+    /// A hack's `CashUpdateDelayFast`, its delay in a building, as no stat scales a channel's
+    /// ticks (containers-left.md, A hack inside is no faster).
     HackInBuilding,
     /// A hack's pack spread by its `PackUnpackVariationFactor`, as a channel's wind-down does not
     /// spread (04-capabilities/actions.md, A channel with no end).

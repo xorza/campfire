@@ -95,6 +95,7 @@ impl Riders {
             .map_or(TagSet::NONE, |tags| tags.tags);
         let fires = spec.rider_fires(tags, held_tags);
         let sees = spec.sight;
+        let works = (rider_unit.get::<UnitType>()).and_then(|&unit_type| spec.work_of(unit_type));
         let points = spec.fire.points().len();
         let mut riders = world
             .get_mut::<Self>(container)
@@ -119,6 +120,7 @@ impl Riders {
             team,
             fires,
             sees,
+            works,
         }
         .give(&mut unit);
         if takes_side {

@@ -43,7 +43,8 @@ pub(crate) struct ObjectKinds(u64);
 /// detector may detect mines alone); and a cliff jumper, which a disguise passes over
 /// (04-capabilities/vision.md, A disguise is a look and a pass); and an object that can attack,
 /// which a battle plan's members may be (09-zero-hour.md, A plan's bonuses are its player's
-/// modifier).
+/// modifier); and a money hacker, which an Internet Center takes (containers-left.md, A rider may
+/// work inside).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -107,6 +108,7 @@ pub(crate) enum ObjectKind {
     Demotrap,
     CliffJumper,
     CanAttack,
+    MoneyHacker,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and

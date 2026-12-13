@@ -23,12 +23,13 @@ use campfire_players::{
 };
 use campfire_script::{
     ActionCast, Answered, CallError, CallStart, Ctx, ScriptBatch, ScriptId, ScriptValue,
-    ScriptsWorld, Unit,
+    ScriptsWorld,
 };
 use campfire_sim::{DueUnit, Keyed, Ordered, Position, SimRng, SimTick, StableId, TickClock};
 use campfire_stats::{PoolBook, StatsWorld, UnitPools, UnitPoolsReadOnly};
 use campfire_units::{
-    Body, Dead, Due, ForcedMove, HostTraps, Life, Owner, PoolPayer, Walk, WalkItem,
+    Body, Casting, Dead, Due, ForcedMove, HostTraps, Life, NotCasting, Owner, PoolPayer, Walk,
+    WalkItem,
 };
 use campfire_values::{
     ActionId, Allegiance, DashDelivery, Motion, Rank, Relation, Relations, Team, UnitTags,
@@ -43,7 +44,7 @@ use crate::cast_reads::{CastAt, CastReads};
 #[derive(Debug)]
 struct Prepared {
     start: CallStart,
-    caster: Unit,
+    caster: StableId,
     owner: Option<PlayerSlot>,
     action: ActionId,
     rank: Rank,
@@ -109,7 +110,7 @@ impl Casts {
                 Option<Walk>,
                 Option<&UseGroup>,
             ),
-            Without<Dead>,
+            (Without<Dead>, Casting),
         >,
         (mut indexes, mut held): (ProgressIndexes<'_>, Local<'_, Vec<DueUnit>>),
     ) {
@@ -297,7 +298,8 @@ impl Casts {
     /// in its place (04-capabilities/actions.md, A booby trap goes off as its building is used).
     pub(super) fn collect_casts(
         (tick, book): (Res<'_, SimTick>, Res<'_, ActionBook>),
-        mut casters: Query<'_, '_, DueCaster, Without<Dead>>,
+        mut casters: Query<'_, '_, DueCaster, (Without<Dead>, Casting)>,
+        idle: Query<'_, '_, &ActionProgress, (Without<Dead>, NotCasting)>,
         mut indexes: ProgressIndexes<'_>,
         (mut order, mut taken): (Local<'_, Ordered>, Local<'_, Vec<DueUnit>>),
         mut due: ResMut<'_, Due<CastDue>>,
@@ -305,8 +307,12 @@ impl Casts {
     ) {
         let now = tick.start();
         taken.clear();
-        let progress = |entity| casters.get(entity).ok().map(|caster| caster.progress);
+        let progress = |entity| {
+            let caster = casters.get(entity).ok().map(|caster| caster.progress);
+            caster.or_else(|| idle.get(entity).ok())
+        };
         indexes.take_resolves(now, ResolveKind::Cast, progress, &mut taken);
+        taken.retain(|unit| casters.contains(unit.entity));
         let resolving = taken
             .iter()
             .map(|&DueUnit { id, entity }| Keyed { id, entity });
@@ -392,20 +398,24 @@ impl Casts {
                 Has<ForcedMove>,
                 Option<&UseGroup>,
             ),
-            Without<Dead>,
+            (Without<Dead>, Casting),
         >,
-        (mut indexes, mut taken): (ProgressIndexes<'_>, Local<'_, Vec<DueUnit>>),
+        (idle, mut indexes, mut taken): (
+            Query<'_, '_, &ActionProgress, (Without<Dead>, NotCasting)>,
+            ProgressIndexes<'_>,
+            Local<'_, Vec<DueUnit>>,
+        ),
     ) {
         let now = clock.start();
         let life = life.life();
         taken.clear();
         let progress = |entity| {
-            casters
-                .get(entity)
-                .ok()
-                .map(|(_, (_, progress), ..)| progress)
+            let caster = casters.get(entity).ok();
+            let caster = caster.map(|(_, (_, progress), ..)| progress);
+            caster.or_else(|| idle.get(entity).ok())
         };
         indexes.take_resolves(now, ResolveKind::Cast, progress, &mut taken);
+        taken.retain(|unit| casters.contains(unit.entity));
         for &DueUnit { id, entity } in &*taken {
             let ((_, _, &team), (slots, mut progress), mut times, pools, owner, tags, forced, used) =
                 casters.get_mut(entity).expect("a due caster");
@@ -526,7 +536,7 @@ impl Casts {
         let from = *world.get::<Position>(entity).expect("a caster stands");
         let ActionCall { aim, start } = prepared.resolved.call;
         let by = Delivering {
-            source: prepared.caster.id,
+            source: prepared.caster,
             action: prepared.action,
             rank: prepared.rank,
             start: Some(start),
@@ -549,8 +559,9 @@ impl Casts {
     }
 
     /// The cast of `entity` checked again, its call to start at its rank, with its delivery for a
-    /// dash it starts when it delivers at once; `None` when it no longer passes its checks, or its
-    /// caster is no unit the view read.
+    /// dash it starts when it delivers at once; `None` when it no longer passes its checks. A
+    /// caster out of the scripts' view, a rider that works inside, casts with no script, as its
+    /// container's load holds (containers-left.md, A rider may work inside).
     fn prepare(
         world: &World,
         ctx: &Ctx,
@@ -559,7 +570,6 @@ impl Casts {
         entity: Entity,
     ) -> Option<Prepared> {
         let view = ctx.view();
-        let caster = view.unit(caster)?;
         let unit = world.entity(entity);
         let slots = unit.get::<ActionSlots>().expect("a due caster has slots");
         let progress = unit
@@ -615,14 +625,14 @@ impl Casts {
         let cast = ActionCast {
             action: checked.id,
             rank: checked.rank,
-            caster: caster.id,
+            caster,
             allegiance,
             package,
         };
         let call = CallStart {
             start: Some(start),
             dash_delivers: checked.action.delivery.is_none().then_some(DashDelivery {
-                source: caster.id.into(),
+                source: caster.into(),
                 action: checked.id,
                 rank: checked.rank,
                 start: Some(start),
@@ -661,7 +671,8 @@ impl Casts {
             return Ok(());
         };
         let target = mem::take(&mut prepared.target);
-        let caster = prepared.caster.clone();
+        let caster = ctx.view().unit(prepared.caster);
+        let caster = caster.expect("the view holds the caster of a scripted cast");
         let args = (ctx.clone(), caster, target);
         batch.call::<OnResolve>(script, args).map(drop)
     }

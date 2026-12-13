@@ -7,7 +7,9 @@ use bevy_ecs::world::{DeferredWorld, EntityWorldMut, World};
 use campfire_declarations::ById;
 use campfire_sim::{EntityIndex, SimComponent, StableId};
 use campfire_states::{Replication, SentOnInsert};
-use campfire_units::{FiringRider, SeeingRider, SeenBy, SpawnAt, Spawner, UnitEntity};
+use campfire_units::{
+    FiringRider, SeeingRider, SeenBy, SpawnAt, Spawner, UnitEntity, WorkingRider,
+};
 use campfire_values::{Team, TeamSet, UnitType};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
@@ -24,13 +26,14 @@ use crate::enter_spec::EnterSpec;
 pub struct Riding(StableId);
 
 /// The parts a rider takes as it rides, in one move: `Riding`, its team alone seeing it, and the
-/// marks of a rider that fires or sees from its container.
+/// marks of a rider that fires or sees from its container, or works inside it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RiderParts {
     pub(crate) riding: Riding,
     pub(crate) team: Team,
     pub(crate) fires: bool,
     pub(crate) sees: bool,
+    pub(crate) works: Option<WorkingRider>,
 }
 
 /// What takes a rider's parts: a unit that enters, or one that spawns inside its container.
@@ -46,11 +49,27 @@ impl RiderParts {
     /// Gives the parts to `unit`, whole.
     pub(crate) fn give(self, unit: impl TakesParts) {
         let parts = (self.riding, SeenBy::new(TeamSet::NONE.with(self.team)));
-        match (self.fires, self.sees) {
-            (true, true) => unit.take((parts, FiringRider, SeeingRider)),
-            (true, false) => unit.take((parts, FiringRider)),
-            (false, true) => unit.take((parts, SeeingRider)),
-            (false, false) => unit.take(parts),
+        if self.fires {
+            self.give_seeing(unit, (parts, FiringRider));
+        } else {
+            self.give_seeing(unit, parts);
+        }
+    }
+
+    /// Gives `parts` to `unit`, with the mark of a rider that sees when it sees.
+    fn give_seeing(self, unit: impl TakesParts, parts: impl Bundle<Effect: NoBundleEffect>) {
+        if self.sees {
+            self.give_working(unit, (parts, SeeingRider));
+        } else {
+            self.give_working(unit, parts);
+        }
+    }
+
+    /// Gives `parts` to `unit`, with the mark of a rider that works when it works.
+    fn give_working(self, unit: impl TakesParts, parts: impl Bundle<Effect: NoBundleEffect>) {
+        match self.works {
+            Some(works) => unit.take((parts, works)),
+            None => unit.take(parts),
         }
     }
 }

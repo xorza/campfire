@@ -195,6 +195,8 @@ pub(crate) struct RulesNames {
     pub(crate) demo_trap: DeclaredName,
     /// The tag of a cliff jumper, of `KindOf = CLIFF_JUMPER`, which a disguise passes over.
     pub(crate) cliff_jumper: DeclaredName,
+    /// The tag of a money hacker, of `KindOf = MONEY_HACKER`, which an Internet Center takes.
+    pub(crate) money_hacker: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
     pub(crate) poisonable: DeclaredName,
     /// The tag of a unit aflame, and of one burned, which flame sets aflame no more, of a
@@ -324,7 +326,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 40] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 41] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -366,6 +368,7 @@ impl RulesNames {
             (ObjectKind::Mine, &self.mine),
             (ObjectKind::Demotrap, &self.demo_trap),
             (ObjectKind::CliffJumper, &self.cliff_jumper),
+            (ObjectKind::MoneyHacker, &self.money_hacker),
         ]
     }
 }
@@ -532,6 +535,7 @@ impl Default for RulesNames {
             mine: name("mine"),
             demo_trap: name("demo_trap"),
             cliff_jumper: name("cliff_jumper"),
+            money_hacker: name("money_hacker"),
             poisonable: name("poisonable"),
             aflame: name("aflame"),
             burned: name("burned"),

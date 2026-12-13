@@ -221,6 +221,7 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
         network: false,
         changes: Vec::new(),
         scuttle_ms: None,
+        work: Vec::new(),
     };
     additions.type_mut(&TypeName::named("scout")).enter = Some(assault);
     let sources = BaseSources {

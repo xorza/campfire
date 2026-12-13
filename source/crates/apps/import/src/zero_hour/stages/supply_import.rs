@@ -28,13 +28,14 @@ use crate::zero_hour::types::imported_type::ImportedType;
 /// Zero Hour's supply, of the unit types production visits (09-zero-hour.md, A box is
 /// money): each dock a node of money, its boxes' worth; each supply center a drop-off of money;
 /// each gatherer that walks a gather of its own numbers; the free units of each producer, its
-/// one-shot spawns that walk; and each hacker's hack. It gives each dock its `node`, each supply
+/// one-shot spawns that walk; and each hacker's hack, by its type too. It gives each dock its `node`, each supply
 /// center its `drop_off` and each building that keeps spawns its `spawns`, as additions, and
 /// writes what it drops to the losses, as production's context holds both.
 #[derive(Debug, Default)]
 pub(crate) struct SupplyImport {
     pub(crate) gathers: BTreeMap<DeclaredName, ImportedGather>,
     pub(crate) hacks: BTreeMap<DeclaredName, ActionKeys>,
+    pub(crate) hackers: BTreeMap<DeclaredName, DeclaredName>,
 }
 
 /// A gather as the mode's data writes it, `[actions.<id>]`: the pipeline's keys it gives, and its
@@ -151,6 +152,7 @@ impl SupplyImport {
             cx.stores.losses.drop(Dropped::of(&object.name, cause));
         }
         self.hacks.entry(id.clone()).or_insert(keys);
+        (self.hackers).insert(typed.name.declared().clone(), id.clone());
         Some(id)
     }
 

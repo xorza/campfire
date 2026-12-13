@@ -96,7 +96,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::samples::{declared, every_rate};
 use crate::zero_hour::stages::combat_import::CombatImport;
-use crate::zero_hour::stages::contain_import::ContainImport;
+use crate::zero_hour::stages::contain_import::{ContainImport, ContainSources};
 use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::production_cx::ProductionCx;
@@ -1240,7 +1240,12 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
     crates
         .convert(&rules, &names, &veterancy, &mut stores)
         .unwrap();
-    ContainImport::of(&rules, &names, &mut stores).unwrap();
+    let sources = ContainSources {
+        rules: &rules,
+        names: &names,
+        hackers: &production.supply.hackers,
+    };
+    ContainImport::of(sources, &mut stores).unwrap();
     let types = names.close();
     let modifiers = types
         .modifiers(&rules.names, &mut stores.modifiers)

@@ -9,8 +9,6 @@ pub enum ContainDropCause {
     Open,
     /// A `CaveContain`, a map's cave that links to others.
     Cave,
-    /// An `InternetHackContain`, the Internet Center's hackers.
-    InternetHack,
     /// A `RailedTransportContain`, a train.
     RailedTransport,
     /// A rider of a `RiderChangeContain`, the combat cycle's, of an object of no type that rides,

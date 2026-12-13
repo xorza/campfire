@@ -49,7 +49,7 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
 use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
-use crate::zero_hour::stages::contain_import::ContainImport;
+use crate::zero_hour::stages::contain_import::{ContainImport, ContainSources};
 use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::decoy_import::DecoyImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
@@ -204,7 +204,12 @@ impl<'r> GameWrite<'r> {
             crates: &crates,
         };
         let sciences = ScienceImport::of(sources, &mut stores)?;
-        let contains = ContainImport::of(game, &names, &mut stores)?;
+        let sources = ContainSources {
+            rules: game,
+            names: &names,
+            hackers: &production.supply.hackers,
+        };
+        let contains = ContainImport::of(sources, &mut stores)?;
         // Every unit type is made: the maps', the start's, the command sets' and the projectiles
         // their weapons fire. The stages after read their closed set.
         let types = names.close();

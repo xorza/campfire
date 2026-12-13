@@ -9,3 +9,4 @@ pub(crate) mod leader;
 pub(crate) mod owner;
 pub(crate) mod seeing_rider;
 pub(crate) mod unit_entity;
+pub(crate) mod working_rider;

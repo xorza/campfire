@@ -165,10 +165,12 @@ impl ProgressIndexes<'_> {
     }
 
     /// Moves each unit whose resolve of `kind` is due at `now` or before into `due`, out of the
-    /// index of the resolves, by tick, then stable id. `progress` reads a unit's progress, none
-    /// for a unit gone or dead, which the index then forgets. A unit whose resolve moved later is
-    /// pushed again at it, and one whose resolve ended is forgotten. A unit whose resolve of the
-    /// other kind is due stays, for the other kind's pass.
+    /// index of the resolves, by tick, then stable id. `progress` reads the progress of every
+    /// living unit, in the world or out of it, none for a unit gone or dead, which the index then
+    /// forgets. A unit whose resolve moved later is pushed again at it, and one whose resolve ended
+    /// is forgotten. A unit whose resolve of the other kind is due stays, for the other kind's
+    /// pass, whichever units that pass runs; the caller keeps of `due` those its own pass runs, and
+    /// the index forgets the rest, which it pushes again as they come back to the passes.
     pub fn take_resolves<'p>(
         &mut self,
         now: Tick,

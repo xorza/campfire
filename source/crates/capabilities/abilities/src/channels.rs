@@ -20,7 +20,7 @@ use campfire_script::{
 };
 use campfire_sim::{DueUnit, Keyed, SimTick, StableId};
 use campfire_stats::{Held, HeldModifiers};
-use campfire_units::{Due, ForcedMove, Owner, TrackLevels};
+use campfire_units::{Casting, Due, ForcedMove, Owner, TrackLevels};
 use campfire_values::{Allegiance, Motion, Team, UnitTags};
 
 use crate::Abilities;
@@ -109,7 +109,7 @@ impl Channeling {
     /// Collects the units whose channel is due, by stable id, for `run_channels`: those the
     /// index of the channels holds, which it forgets once their channel ends.
     pub(super) fn collect_channels(
-        units: Query<'_, '_, &ActionProgress>,
+        units: Query<'_, '_, &ActionProgress, Casting>,
         mut indexes: ProgressIndexes<'_>,
         (tick, mut held): (Res<'_, SimTick>, Local<'_, Vec<DueUnit>>),
         mut due: ResMut<'_, Due<ChannelDue>>,
@@ -298,6 +298,7 @@ impl Channeling {
                 Has<ForcedMove>,
                 Option<&UseGroup>,
             ),
+            Casting,
         >,
         mut indexes: ProgressIndexes<'_>,
         mut due: Local<'_, Vec<DueUnit>>,

@@ -33,7 +33,8 @@ Its plan is `.notes/PLAN.md`'s R14. Its facts are [Zero Hour's containers left](
 
 ### The Internet Center
 
-- **A rider may work inside.** A container's `enter` of `work = true` keeps its riders' work going inside, as `InternetHackContain` orders each rider to hack as it enters; the import gives it to an `InternetHackContain`, its riders' hack the work. To be researched at its batch: how a hacker's hack runs and what inside must keep.
+- **A rider may work inside.** A container's `enter` of `work = [{ unit, action }]` has a rider of each type cast its action as it enters and run it inside, as `InternetHackContain` orders each rider to hack (`aiHackInternet`); the rider takes the units' `WorkingRider`, which the casts and the channels name beside the units in the world, as `FiringRider` lets a rider's attacks run, and interaction orders the work while nothing else is under way, as the entry's own cast ends after the effect that put the rider in. A rider that leaves ends its work at once, as the hacker packs nothing as it leaves a building (`HackInternetAIUpdate::getPackTime`). The import lists each hacker type its kinds let in with its own hack. Refused: `work = true` with the rider's first action of no target, a guess no rule holds.
+- **A rider's work sees no script.** A work aims at nothing and runs no script, a rule of the load, as the scripts' view holds the units in the world alone; its effect lists run, which take their caster by id. Refused: the riders in the scripts' view, where every area search of a script would find the units inside a building.
 
 ### Attacks and exits
 
@@ -44,6 +45,7 @@ Its plan is `.notes/PLAN.md`'s R14. Its facts are [Zero Hour's containers left](
 
 - **The Avenger's one aim.** The Avenger's lasers fire with its own aim, so it designates a ground target or fires at an aircraft, where the original's turret, a unit of its own, fires at an aircraft as the Avenger designates.
 - **A payload on a wreck.** A carrier's wreck shows its payload's model, where the original's payload dies with its carrier.
+- **A hack inside is no faster.** A hacker inside the Internet Center pays at its hack's own delay, where the original's pays at its `CashUpdateDelayFast`, as no stat scales a channel's ticks; the import's loss of the hacker's `HackInBuilding` says so.
 - **A bike's own level.** A combat cycle and its rider keep their levels, where the original's bike takes its rider's and gives it its own as it leaves: a unit's level only rises, and its experience is progression's, which no capability lowers.
 - **A bike falls as any death.** A scuttled bike stands until its timed death and dies of no kind, where the original's topples and dies `TOPPLED`, of its hulk.
 - **A bike's rider's commands.** A combat cycle shows its own buttons whoever rides it, where the original's takes Jarmen Kell's command set while he rides.

@@ -42,6 +42,10 @@ pub enum EnterError {
     /// A `rides` section on a type of no `uses`, whose entry has no slot to run from.
     #[error("it rides, and has no use slot to enter by")]
     RidesWithoutUses,
+    /// An `enter` section's work names an action that aims at something, or runs a script, which
+    /// sees no rider (containers-left.md, A rider may work inside).
+    #[error("its enter's work names action {0}, which aims at something or runs a script")]
+    Work(DeclaredName),
 }
 
 /// Why a pickup, a `pickup` section or the data that names a pickup's action breaks a rule of

@@ -6,7 +6,7 @@ use bevy_ecs::query::{Added, Allow, Changed, Has, Or, QueryState, With, Without}
 use bevy_ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionProgress, ActionSlots, ActionTarget, AttackAim, InProgress, ProgressIndexes,
+    ActionProgress, ActionSlots, ActionTarget, AttackAim, InProgress, ProgressDues, ProgressIndexes,
 };
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
@@ -20,7 +20,7 @@ use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
     Body, BreakTicks, Dead, Facing, FiringRider, FlightGoal, LeaveCause, Leaving, Life, MapBook,
     OpenCellAsk, OpenCellRun, OrderKind, Owner, RidersCalledOut, SeeingRider, SpawnAt, StatusTags,
-    StealthRider, TagBook, TimedDeath, UnitOrdered, UnitsWorld, Walk,
+    StealthRider, TagBook, TimedDeath, UnitOrdered, UnitsWorld, Walk, WorkingRider,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -326,8 +326,9 @@ impl Containers {
         debug_assert!(dropped, "a rider passes from the container it rides in");
         let unit = (world.resource::<EntityIndex>().get(rider)).expect("a rider the match holds");
         let rider_unit = world.entity(unit);
-        let size = (rider_unit.get::<UnitType>())
-            .and_then(|&unit_type| world.resource::<ById<UnitType, RiderSize>>().get(unit_type));
+        let rider_type = rider_unit.get::<UnitType>().copied();
+        let size = rider_type
+            .and_then(|unit_type| world.resource::<ById<UnitType, RiderSize>>().get(unit_type));
         let tags = (rider_unit.get::<UnitTags>()).map_or(TagSet::NONE, |tags| tags.tags);
         let team = *rider_unit.get::<Team>().expect("a rider has a team");
         let held = world
@@ -344,11 +345,12 @@ impl Containers {
             team,
             fires: spec.rider_fires(tags, held),
             sees: spec.sight,
+            works: rider_type.and_then(|rider_type| spec.work_of(rider_type)),
         };
         let mut riders = world.get_mut::<Riders>(to).expect("a container");
         riders.take(rider, room, points);
         let mut out = world.entity_mut(unit);
-        out.remove::<(FiringRider, SeeingRider)>();
+        out.remove::<(FiringRider, SeeingRider, WorkingRider)>();
         parts.give(&mut out);
         Self::holding(world, to, true);
         Self::emptied(world, from);
@@ -750,6 +752,25 @@ impl Containers {
         }
     }
 
+    /// Orders each rider that works inside its work, of no target, while nothing is under way, as
+    /// Zero Hour's `InternetHackContain` orders its rider to hack as it enters and the hack runs
+    /// until told otherwise; the entry's own cast ends after the effect that put the rider inside,
+    /// so the order waits for this pass (containers-left.md, A rider may work inside).
+    pub(crate) fn work(mut riders: WorkingRiders<'_, '_>, mut indexes: ProgressIndexes<'_>) {
+        for (entity, &id, work, slots, mut progress) in &mut riders {
+            if progress.in_progress().is_some() {
+                continue;
+            }
+            let slot = slots
+                .indexed()
+                .find(|(_, slot)| slot.action == Some(work.action()))
+                .map(|(at, _)| at);
+            if let Some(slot) = slot {
+                progress.order(slot, ActionTarget::None, &mut indexes.of(id, entity));
+            }
+        }
+    }
+
     /// Spawns the riders of the payload of the container of `entity`, which the spawner spawned,
     /// inside it, in their order, each of its team and its player, as it comes full
     /// (04-capabilities/interaction.md, A container may come full).
@@ -784,6 +805,7 @@ impl Containers {
                     team,
                     fires: spec.rider_fires(tags, held),
                     sees: spec.sight,
+                    works: spec.work_of(each.unit_type),
                 };
                 for _ in 0..each.count {
                     let at = SpawnAt {
@@ -807,7 +829,8 @@ impl Containers {
     /// cell nearest the container that its walker may stand in, else where the container stands,
     /// leaving through its team's units, and walking out of the container's body to its place of
     /// the container's `ExitBlock`, where it comes out in the body; its entity, of a rider the
-    /// match holds.
+    /// match holds. A rider that worked inside ends its work at once, as Zero Hour's hacker packs
+    /// nothing as it leaves a building (containers-left.md, A rider may work inside).
     fn put_out(world: &mut World, entity: Entity, left: LeftRider) -> Option<Entity> {
         let LeftRider { id: rider, inside } = left;
         let at = world
@@ -830,6 +853,7 @@ impl Containers {
                 )
             });
         let mut out = world.entity_mut(unit);
+        let worked = out.take::<WorkingRider>().is_some();
         out.remove::<(Riding, FiringRider, SeeingRider)>();
         *out.get_mut::<Position>().expect("a rider stands") = Position::from(position);
         // The deaths read no rider, so one whose life a drain took while it rode dies as it comes
@@ -839,6 +863,9 @@ impl Containers {
         }
         if let Some(mut leaving) = out.get_mut::<Leaving>() {
             Leaving::set(&mut leaving, true);
+        }
+        if worked {
+            ProgressDues::change(world, rider, unit, ActionProgress::end);
         }
         if let Some(to) = way_out {
             Walk::go_to(world, unit, Some(to));
@@ -1097,6 +1124,20 @@ impl Containers {
             .get(*unit_type)
     }
 }
+
+/// The riders that work inside, with what `Containers::work` orders them by.
+type WorkingRiders<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static StableId,
+        &'static WorkingRider,
+        &'static ActionSlots,
+        &'static mut ActionProgress,
+    ),
+    (Allow<Disabled>, Without<Dead>),
+>;
 
 /// A rider that left its container, by its id, and the count of riders still inside as it left.
 #[derive(Debug, Clone, Copy)]

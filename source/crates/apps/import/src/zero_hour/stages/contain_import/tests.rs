@@ -22,6 +22,26 @@ Object Burton
   Locomotor = SET_NORMAL TankTreads
   TransportSlotCount = 1
 End
+Object Hacker
+  KindOf = INFANTRY MONEY_HACKER
+  Locomotor = SET_NORMAL TankTreads
+  TransportSlotCount = 1
+End
+Object Nerd
+  KindOf = INFANTRY MONEY_HACKER
+  Locomotor = SET_NORMAL TankTreads
+  TransportSlotCount = 1
+End
+Object InternetCenter
+  KindOf = STRUCTURE
+  Behavior = InternetHackContain ModuleTag_10
+    PassengersAllowedToFire = No
+    Slots = 8
+    DamagePercentToUnits = 50%
+    AllowInsideKindOf = MONEY_HACKER
+    ExitDelay = 500
+  End
+End
 Object Crusader
   KindOf = VEHICLE
   Locomotor = SET_NORMAL TankTreads
@@ -270,7 +290,17 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // The chapel's model gives two fire points, the game's `(10, 5)` and `(−10, 5)`.
     let mut stores = Stores::default();
     stores.additions.type_mut(&type_name("chapel")).fire_points = vec![[10.0, 5.0], [-10.0, 5.0]];
-    ContainImport::of(&rules, &names, &mut stores).unwrap();
+    // The hacker's hack converted; the nerd's did not.
+    let hackers = BTreeMap::from([(
+        type_name("hacker").declared().clone(),
+        DeclaredName::new("hacker_hack").unwrap(),
+    )]);
+    let sources = ContainSources {
+        rules: &rules,
+        names: &names,
+        hackers: &hackers,
+    };
+    ContainImport::of(sources, &mut stores).unwrap();
     let Stores {
         additions,
         modifiers,
@@ -286,7 +316,9 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         ("crusader", 3),
         ("dozer", 1),
         ("guard", 1),
+        ("hacker", 1),
         ("humvee", 3),
+        ("nerd", 1),
         ("overlord", 3),
         ("ranger", 1),
     ]
@@ -333,6 +365,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         network: false,
         changes: Vec::new(),
         scuttle_ms: None,
+        work: Vec::new(),
     };
     assert_eq!(enter("humvee"), humvee);
     // The loader takes 2 of infantry or of dozers, each a tag of the mode, lets them out at once,
@@ -490,6 +523,24 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             ..humvee.clone()
         }
     );
+    // The Internet Center takes 8 money hackers by their room, each 500 ms, 15 frames, apart,
+    // deals each half its life as it dies, lets none fire, and has the hacker hack inside, by its
+    // hack, where the nerd, of no hack, only rides (containers-left.md, A rider may work inside).
+    assert_eq!(
+        enter("internetcenter"),
+        EnterData {
+            capacity: 8,
+            riders: filters(&["all:money_hacker"]),
+            exit_ms: 500,
+            damage: share(500_000_000),
+            fire: FireData::None,
+            work: vec![WorkData {
+                unit: type_name("hacker").declared().clone(),
+                action: DeclaredName::new("hacker_hack").unwrap(),
+            }],
+            ..humvee.clone()
+        }
+    );
     assert_eq!(
         Toml::write(modifiers.of("set_rider_1")),
         "tags = [\"set_rider_1\"]\n"
@@ -523,6 +574,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         network: false,
         changes: Vec::new(),
         scuttle_ms: None,
+        work: Vec::new(),
     };
     assert_eq!(enter("chapel"), chapel);
     // The bunker, a faction's, takes its allies alone, lasts until it dies, and lets its riders
@@ -589,6 +641,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             "helix",
             "hospital",
             "humvee",
+            "internetcenter",
             "loader",
             "overfull",
             "tunnel"
