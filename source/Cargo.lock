@@ -3933,6 +3933,7 @@ dependencies = [
  "campfire-sim",
  "campfire-stats",
  "campfire-store",
+ "campfire-threads",
  "campfire-units",
  "campfire-values",
  "campfire-vision",

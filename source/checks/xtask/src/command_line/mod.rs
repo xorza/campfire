@@ -17,6 +17,10 @@ pub(crate) enum Args {
     Check,
     /// Writes the generated files, then runs the tests, those nextest's arguments select
     Test {
+        /// A package whose tests alone build and run, beside the two that write the generated
+        /// files, before nextest's arguments; with none, the workspace's
+        #[arg(long = "in", value_name = "PACKAGE")]
+        packages: Vec<String>,
         /// nextest's arguments, as a filter or `--no-capture`
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         nextest: Vec<OsString>,

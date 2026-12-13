@@ -103,6 +103,8 @@ priority = 100
 # The tests that check the files the workspace writes from its own code, each package's index and
 # the script API's reference, each of which writes its file under `CAMPFIRE_BLESS`: `cargo xtask
 # test` runs this profile first, so the tests that load a package read its index as its files hold
-# it (02-engine-core.md, The generated files come first).
+# it (02-engine-core.md, The generated files come first). The xtask's `GENERATING` names the
+# packages of this filter, which a run that names its packages builds beside them, and a test of
+# the xtask holds the two lists alike.
 [profile.generate]
 default-filter = "(package(=campfire-package-disk) & test(=package_dir::tests::every_workspace_package_holds_the_index_of_its_files)) | (package(=campfire-capabilities) & binary(=tests) & test(=scripts::script_api::the_reference_is_what_the_registry_writes))"

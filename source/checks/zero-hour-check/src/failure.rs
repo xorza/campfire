@@ -19,6 +19,7 @@ use crate::pins::{
     SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
     UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
+use crate::play::Play;
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
 /// map that does not load in the imported mode.
@@ -382,6 +383,10 @@ pub(crate) enum CheckFailure {
     /// A play's probe whose file does not write, with why.
     #[display("{}", ErrorReport::of(_0))]
     ProbeWrite(ProbeWriteError),
+    /// A failure a play found as it played, as its own display gave it: its type may hold a
+    /// script's values, which stay on the play's thread.
+    #[display("the {play} play: {report}")]
+    Played { play: Play, report: String },
     /// A run that blesses failed before it measured every value the file pins, so it writes none.
     #[display("the run measured not every value it pins, so it writes no golden file")]
     Unmeasured,

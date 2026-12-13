@@ -63,6 +63,7 @@ mod pilot_play;
 mod pins;
 mod plan_play;
 mod play;
+mod play_run;
 mod play_selection;
 mod power_play;
 mod probe_arg;
@@ -133,12 +134,13 @@ fn check(out: &Path, selection: &PlaySelection) -> Result<Vec<CheckFailure>, Che
     };
     let imported = import(out)?;
     let map = MapName::parse(MAP).expect("a map's name");
-    // The mode read once, its scripts compiled once, for its check and each play's match.
-    let read =
-        ModeRead::at(&PackageDir::new(out.join(ZeroHour::GAME))).map_err(CheckError::Load)?;
+    // The mode read for its check; each play, on a thread of its own, reads it again, as its
+    // compiled scripts stay on the thread that compiled them.
+    let dir = PackageDir::new(out.join(ZeroHour::GAME));
+    let read = ModeRead::at(&dir).map_err(CheckError::Load)?;
     let mut check = ImportCheck {
         imported: &imported,
-        read: &read,
+        dir: &dir,
         map: &map,
         packages: read.on(Some(&map)).map_err(CheckError::Load)?,
         golden,

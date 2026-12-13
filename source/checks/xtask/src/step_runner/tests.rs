@@ -1,4 +1,5 @@
 use std::ffi::OsStr;
+use std::panic;
 use std::path::PathBuf;
 
 use campfire_common::ExitStatus;
@@ -161,4 +162,53 @@ fn a_local_run_stops_at_its_first_failure_and_ci_runs_on() {
     assert_eq!(lines[0], "skip skipped  no target");
     assert!(lines[1].starts_with("dir  ok "), "{text}");
     assert!(lines[2].starts_with("copy ok "), "{text}");
+}
+
+/// A step beside the others starts in its place and has its line once the steps after it end; a
+/// local run that stops at a failure still waits for it, and one that does not start fails in its
+/// place.
+#[test]
+fn a_step_beside_the_others_reports_once_they_end() {
+    let test_dir = TestDir::new();
+    let dirs = BuildDirs {
+        source: test_dir.root().to_owned(),
+        target: test_dir.path("target"),
+    };
+    let local = StepRunner {
+        ci: false,
+        dirs: &dirs,
+    };
+    let passes = || BuildStep::process("beside", "cargo", ["--version".into()]).beside();
+    let fails = || BuildStep::process("beside", "cargo", ["--no-such-flag".into()]).beside();
+    let dir = |name: &str| BuildStep {
+        name: "dir".to_owned(),
+        work: StepWork::MakeDir(test_dir.path(name)),
+    };
+
+    let mut out = Vec::new();
+    let steps = [passes(), dir("a"), dir("b")];
+    assert_eq!(local.run(&steps, &mut out), ExitStatus::Success);
+    assert_eq!(outcomes(&out), ["dir ok", "dir ok", "beside ok", "ok"]);
+
+    let mut out = Vec::new();
+    let missing = BuildStep::process("missing", test_dir.path("no-such-program"), []);
+    let steps = [fails(), missing, dir("late")];
+    assert_eq!(local.run(&steps, &mut out), ExitStatus::Failure);
+    assert_eq!(
+        outcomes(&out),
+        ["missing FAIL", "beside FAIL", "FAIL: missing, beside"]
+    );
+    assert!(!test_dir.exists("late"));
+
+    let mut out = Vec::new();
+    let unstarted = BuildStep::process("beside", test_dir.path("no-such-program"), []).beside();
+    assert_eq!(
+        local.run(&[unstarted, dir("c")], &mut out),
+        ExitStatus::Failure
+    );
+    assert_eq!(outcomes(&out), ["beside FAIL", "FAIL: beside"]);
+    assert!(!test_dir.exists("c"));
+    // Only a process runs beside others.
+    let made = panic::catch_unwind(|| dir("d").beside());
+    assert!(made.is_err());
 }

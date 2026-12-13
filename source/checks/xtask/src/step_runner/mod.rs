@@ -1,20 +1,20 @@
 use std::io::{self, Write};
-use std::process::{self, Command, Stdio};
+use std::process::{self, Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use campfire_common::{ErrorReport, ExitStatus};
 use campfire_store::{DurableDir, DurableFile, InputFile};
 
 use crate::build_dirs::BuildDirs;
-use crate::build_step::{BuildStep, StepProcess, StepWork};
+use crate::build_step::{BuildStep, StepPace, StepProcess, StepWork};
 use crate::cargo_vars;
 use crate::error::StepError;
 
 /// The most bytes a copied file may hold: a release binary or its PDB.
 const COPIED_LEN_MAX: usize = 1 << 32;
 
-/// Runs a command's steps in turn, each with one line of its outcome and time, and a last line
-/// with the run's verdict.
+/// Runs a command's steps in turn, or one beside those after it, each with one line of its
+/// outcome and time, and a last line with the run's verdict.
 #[derive(Debug)]
 pub(crate) struct StepRunner<'d> {
     /// Whether CI runs the steps, which runs on past a failure so one run lists every failure; a
@@ -36,42 +36,38 @@ enum StepEnd<'s> {
 
 impl StepRunner<'_> {
     /// Runs `steps`, writing each one's line and the verdict to `out`: success when every step
-    /// passed or was skipped.
+    /// passed or was skipped. A step beside the others has its line once the rest have ended, as
+    /// a local run that stops at a failure still waits for it.
     pub(crate) fn run(&self, steps: &[BuildStep], out: &mut dyn Write) -> ExitStatus {
         let mut failed: Vec<&str> = Vec::new();
         // The names' column holds the longest, so each outcome stands under the one above it.
         let width = steps.iter().map(|step| step.name.len()).max().unwrap_or(0);
+        let mut beside: Vec<(&BuildStep, Instant, Child)> = Vec::new();
         for step in steps {
             let start = Instant::now();
-            let end = self.run_step(step);
-            let line = match &end {
-                Ok(StepEnd::Passed) => line(&step.name, width, "ok", start.elapsed(), ""),
-                Ok(StepEnd::Skipped(reason)) => {
-                    format!("{:<width$} skipped  {reason}", step.name)
+            let end = match &step.work {
+                StepWork::Process(process) if process.pace == StepPace::Beside => {
+                    match self.start(process) {
+                        Ok(child) => {
+                            beside.push((step, start, child));
+                            continue;
+                        }
+                        Err(error) => Err(error),
+                    }
                 }
-                Ok(StepEnd::Failed(status)) => line(
-                    &step.name,
-                    width,
-                    "FAIL",
-                    start.elapsed(),
-                    &status.to_string(),
-                ),
-                Err(error) => line(
-                    &step.name,
-                    width,
-                    "FAIL",
-                    start.elapsed(),
-                    &ErrorReport::of(error).to_string(),
-                ),
+                _ => self.run_step(step),
             };
-            writeln!(out, "{line}").ok();
-            out.flush().ok();
-            if matches!(end, Ok(StepEnd::Passed | StepEnd::Skipped(_))) {
-                continue;
+            if !Self::report(step, width, start, &end, out) {
+                failed.push(&step.name);
+                if !self.ci {
+                    break;
+                }
             }
-            failed.push(&step.name);
-            if !self.ci {
-                break;
+        }
+        for (step, start, mut child) in beside {
+            let end = child.wait().map(StepEnd::of).map_err(StepError::Wait);
+            if !Self::report(step, width, start, &end, out) {
+                failed.push(&step.name);
             }
         }
         if failed.is_empty() {
@@ -117,15 +113,58 @@ impl StepRunner<'_> {
         }
     }
 
-    /// Runs `process`, its output the xtask's own.
+    /// Starts `process`, its output the xtask's own.
+    fn start(&self, process: &StepProcess) -> Result<Child, StepError> {
+        self.command(process).spawn().map_err(StepError::Start)
+    }
+
+    /// Runs `process` to its end.
     fn run_process(&self, process: &StepProcess) -> Result<StepEnd<'static>, StepError> {
-        let mut child = self.command(process).spawn().map_err(StepError::Start)?;
-        let status = child.wait().map_err(StepError::Wait)?;
-        Ok(if status.success() {
-            StepEnd::Passed
+        let status = self.start(process)?.wait().map_err(StepError::Wait)?;
+        Ok(StepEnd::of(status))
+    }
+
+    /// Writes the line of `step`, started at `start`, which ended as `end`, its name in a column
+    /// `width` wide; whether it passed or was skipped.
+    fn report(
+        step: &BuildStep,
+        width: usize,
+        start: Instant,
+        end: &Result<StepEnd<'_>, StepError>,
+        out: &mut dyn Write,
+    ) -> bool {
+        let line = match end {
+            Ok(StepEnd::Passed) => line(&step.name, width, "ok", start.elapsed(), ""),
+            Ok(StepEnd::Skipped(reason)) => format!("{:<width$} skipped  {reason}", step.name),
+            Ok(StepEnd::Failed(status)) => line(
+                &step.name,
+                width,
+                "FAIL",
+                start.elapsed(),
+                &status.to_string(),
+            ),
+            Err(error) => line(
+                &step.name,
+                width,
+                "FAIL",
+                start.elapsed(),
+                &ErrorReport::of(error).to_string(),
+            ),
+        };
+        writeln!(out, "{line}").ok();
+        out.flush().ok();
+        matches!(end, Ok(StepEnd::Passed | StepEnd::Skipped(_)))
+    }
+}
+
+impl StepEnd<'_> {
+    /// How a process that ended with `status` ended.
+    fn of(status: process::ExitStatus) -> Self {
+        if status.success() {
+            Self::Passed
         } else {
-            StepEnd::Failed(status)
-        })
+            Self::Failed(status)
+        }
     }
 }
 
