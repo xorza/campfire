@@ -19,7 +19,11 @@ fn tracks(points: [u32; 2]) -> TrackBook {
         ..TrackData::new(levels(), false)
     };
     let valor = TrackData::new(levels(), false);
-    TrackBook::new(&[(name("rank"), rank), (name("valor"), valor)].into()).unwrap()
+    TrackBook::new(
+        &[(name("rank"), rank), (name("valor"), valor)].into(),
+        |_| None,
+    )
+    .unwrap()
 }
 
 /// The mode's modifiers `aim`, `drill`, `free` and `march`.

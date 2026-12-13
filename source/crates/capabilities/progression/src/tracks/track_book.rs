@@ -6,8 +6,9 @@ use campfire_common::DeclaredName;
 use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
 use campfire_math::Num;
 use campfire_names::MatchNames;
-use campfire_stats::Level;
-use campfire_values::{NameId, Names, PackageIndex, TrackId};
+use campfire_stats::{Level, StatBook};
+use campfire_units::StatId;
+use campfire_values::{NameId, Names, PackageIndex, Stat, TrackId};
 
 use crate::error::TrackError;
 use crate::tracks::mode_tracks_data::ModeTracksData;
@@ -38,13 +39,20 @@ struct Tracks {
     /// point.
     player_start_points: Option<u32>,
     level: Option<TrackId>,
+    /// The stat that scales each track's gains, by its id; none for a track of none.
+    scales: Vec<Option<StatId>>,
 }
 
 impl TrackBook {
-    /// The book of `tracks`; an error for more than `TrackId::LIMIT`, more than one the `level`
-    /// track, or points past a `u32`, of one track or of the players' tracks in all, so no gain
-    /// of points overflows: a unit gains its `level` track's at most, a player its tracks'.
-    pub fn new(tracks: &BTreeMap<DeclaredName, TrackData>) -> Result<Self, TrackError> {
+    /// The book of `tracks`, each scale resolved by `stat`; an error for more than
+    /// `TrackId::LIMIT`, more than one the `level` track, points past a `u32`, of one track or of
+    /// the players' tracks in all, so no gain of points overflows: a unit gains its `level`
+    /// track's at most, a player its tracks', or a scale `stat` does not resolve or a player's
+    /// track holds.
+    pub fn new(
+        tracks: &BTreeMap<DeclaredName, TrackData>,
+        stat: impl Fn(&Stat) -> Option<StatId>,
+    ) -> Result<Self, TrackError> {
         if tracks.len() > TrackId::LIMIT {
             return Err(TrackError::TooMany);
         }
@@ -57,6 +65,7 @@ impl TrackBook {
             player_start_points: None,
             holders: Vec::with_capacity(tracks.len()),
             level: None,
+            scales: Vec::with_capacity(tracks.len()),
         };
         let (mut player_start, mut player_total) = (0_u32, 0_u32);
         for (name, track) in tracks {
@@ -105,6 +114,16 @@ impl TrackBook {
             {
                 return Err(TrackError::PointsOffLevel(name.clone()));
             }
+            let scale = track.scale.as_ref().map(|scale| {
+                if track.holder == TrackHolder::Player {
+                    return Err(TrackError::PlayerScale(name.clone()));
+                }
+                stat(scale).ok_or_else(|| TrackError::Scale {
+                    track: name.clone(),
+                    stat: scale.clone(),
+                })
+            });
+            book.scales.push(scale.transpose()?);
             book.holders.push(track.holder);
             if track.level {
                 if book.level.is_some() {
@@ -133,6 +152,11 @@ impl TrackBook {
     pub fn levels(&self, track: TrackId) -> usize {
         let at = track.index();
         (self.0.starts[at + 1] - self.0.starts[at]) as usize + 1
+    }
+
+    /// The stat that scales `track`'s gains; none for a track of none.
+    pub fn scale(&self, track: TrackId) -> Option<StatId> {
+        self.0.scales[track.index()]
     }
 
     /// Who holds `track`.
@@ -185,7 +209,7 @@ impl Tracks {
 
 impl Default for TrackBook {
     fn default() -> Self {
-        Self::new(&BTreeMap::new()).expect("no tracks break no rule")
+        Self::new(&BTreeMap::new(), |_| None).expect("no tracks break no rule")
     }
 }
 
@@ -206,7 +230,10 @@ impl TrackBook {
         let none = BTreeMap::new();
         let tracks = cx.mode_section::<ModeTracksData>();
         let tracks = tracks.map_or(&none, |tracks| &tracks.0);
-        Self::new(tracks).map_err(|error| {
+        let scales = tracks.values().any(|track| track.scale.is_some());
+        let stats = scales.then(|| cx.book::<StatBook>()).transpose()?;
+        let stat = |stat: &Stat| stats?.named(stat);
+        Self::new(tracks, stat).map_err(|error| {
             let at = BookPlace::Section(ModeTracksData::KEY);
             BookError::rule(PackageIndex::MODE, at, error)
         })
@@ -234,7 +261,7 @@ pub(crate) mod internals {
                 ("valor", data(&[50], false)),
             ]
             .map(|(name, data)| (DeclaredName::new(name).unwrap(), data));
-            Self::new(&tracks.into()).unwrap()
+            Self::new(&tracks.into(), |_| None).unwrap()
         }
     }
 }
@@ -257,7 +284,7 @@ mod tests {
         let tracks = tracks
             .into_iter()
             .map(|(name, data)| (DeclaredName::new(name).unwrap(), data));
-        TrackBook::new(&tracks.collect())
+        TrackBook::new(&tracks.collect(), |_| None)
     }
 
     #[test]
@@ -313,6 +340,29 @@ mod tests {
             Some(TrackError::PointsOffLevel(
                 DeclaredName::new("valor").unwrap()
             ))
+        );
+        // A scale resolves by its stat: `drill` to stat 4, read back by its track; `march` no
+        // stat of the mode, and no player's track scales.
+        let scaled = |stat: &str, holder| TrackData {
+            scale: Some(Stat::named(stat).unwrap()),
+            holder,
+            ..track(&[50], false)
+        };
+        let stat = |stat: &Stat| (stat.name() == "drill").then_some(StatId::new(4));
+        let tracks = |data| [(name(), data)].into();
+        let drilled = TrackBook::new(&tracks(scaled("drill", TrackHolder::Unit)), stat).unwrap();
+        assert_eq!(drilled.scale(TrackId::new(0)), Some(StatId::new(4)));
+        assert_eq!(default.scale(id), None);
+        assert_eq!(
+            TrackBook::new(&tracks(scaled("march", TrackHolder::Unit)), stat).err(),
+            Some(TrackError::Scale {
+                track: name(),
+                stat: Stat::named("march").unwrap(),
+            })
+        );
+        assert_eq!(
+            TrackBook::new(&tracks(scaled("drill", TrackHolder::Player)), stat).err(),
+            Some(TrackError::PlayerScale(name()))
         );
     }
 

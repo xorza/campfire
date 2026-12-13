@@ -2,6 +2,7 @@ use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_script::{DataSection, DataTable};
 use campfire_stats::Level;
+use campfire_values::Stat;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -25,6 +26,11 @@ pub struct TrackData {
     /// (04-capabilities/progression.md, A track gives points by level).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<Vec<u32>>,
+    /// The stat of its units that scales each amount of experience they gain on it, times one
+    /// plus the stat; none for gains as they come (upgrades-left.md, A track may scale its
+    /// gains).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Stat>,
 }
 
 impl TrackData {
@@ -36,6 +42,7 @@ impl TrackData {
             holder: TrackHolder::Unit,
             modifiers: Vec::new(),
             points: None,
+            scale: None,
         }
     }
 }

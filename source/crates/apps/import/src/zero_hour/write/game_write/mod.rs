@@ -203,6 +203,7 @@ impl<'r> GameWrite<'r> {
             production: &production,
             veterancy: &veterancy,
             crates: &crates,
+            upgraded: &upgrades.sciences,
         };
         let sciences = ScienceImport::of(sources, &mut stores)?;
         let sources = ContainSources {

@@ -30,6 +30,7 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
+use crate::zero_hour::stages::science_import::ScienceImport;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::{
     NamedType, PlannedType, ProductionNames, ProjectileNames,
@@ -47,10 +48,12 @@ use crate::zero_hour::types::upgrade_tag;
 /// a second life of one type, which adds as the original's second module does; it gives each unit
 /// type its `upgrades`, an entry of each of its object's modules that converts, as additions,
 /// and writes the modules and the objects of sets it drops to the losses; and the actions its
-/// modifiers' starts cast, by their ids.
+/// modifiers' starts cast, by their ids, and the sciences they grant, by their names in the game,
+/// whose perks the sciences' stage gives the mode.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct UpgradeImport {
     pub(crate) starts: BTreeMap<DeclaredName, TomlTable>,
+    pub(crate) sciences: BTreeSet<String>,
 }
 
 /// A module converted: its type's entry, the modifier of its effect, which the entry names, the
@@ -72,16 +75,17 @@ struct ConvertedModules {
     upgrade_dropped: Option<UpgradeDropCause>,
 }
 
-/// An effect of a minefield's start action as data writes it: the end of the mines of a field
-/// it replaces, or the spawn of its own.
+/// An effect of a module's start action as data writes it: of a minefield, the end of the mines
+/// of a field it replaces, or the spawn of its own; of a science's grant, its perk.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum LaidEffect<'a> {
+enum StartEffect<'a> {
     EndTethered {
         unit_type: DeclaredName,
         end: TetheredEnd,
     },
     Spawn(LaidSpawn<'a>),
+    Perk(DeclaredName),
 }
 
 #[derive(Debug, Serialize)]
@@ -196,6 +200,7 @@ impl UpgradeImport {
             veterancy,
         };
         let mut starts = BTreeMap::new();
+        let mut sciences = BTreeSet::new();
         let upgrade = || (ModifierSource::Upgrade, ImportedModifier::default());
         for researched in production.actions.values() {
             if let Some(name) = researched.researched() {
@@ -259,6 +264,12 @@ impl UpgradeImport {
                         if let Some(cause) = upgrade_dropped {
                             stores.losses.drop(dropped(cause));
                         }
+                        if let UpgradeEffect::GrantScience {
+                            science: Some(science),
+                        } = &module.effect
+                        {
+                            sciences.insert(science.clone());
+                        }
                         for ConvertedModule {
                             entry,
                             effect,
@@ -286,7 +297,7 @@ impl UpgradeImport {
                     .extend(entries);
             }
         }
-        Ok(Self { starts })
+        Ok(Self { starts, sciences })
     }
 
     /// Plans the unit type of the mine of each minefield of an object of a type of `names` whose
@@ -421,6 +432,19 @@ impl UpgradeImport {
             let tag = upgrade_tag::of(module).map_err(|_| UpgradeDropCause::LongName)?;
             tag.ok_or(UpgradeDropCause::NoCondition)
         };
+        // A science's grant gives the perk of its science, of a game of ranks, which holds
+        // perks (upgrades-left.md, A perk is an effect).
+        let granted = match &module.effect {
+            UpgradeEffect::GrantScience { science } => {
+                let science = (science.as_deref())
+                    .filter(|&science| rules.sciences.named(science).is_some())
+                    .filter(|_| rules.ranks.ranks().next().is_some())
+                    .ok_or(UpgradeDropCause::NoScience)?;
+                let perk = ScienceImport::perk_name(science);
+                Some(perk.map_err(|_| UpgradeDropCause::LongName)?)
+            }
+            _ => None,
+        };
         let (suffix, effect) = match module.effect {
             UpgradeEffect::Armor => (
                 "armor".to_owned(),
@@ -510,6 +534,18 @@ impl UpgradeImport {
                 return Err(UpgradeDropCause::Effect);
             }
             UpgradeEffect::LocomotorSet => unreachable!("a locomotor set converts on its own"),
+            // A scalar adds to the stat that scales the veterancy's gains, one modifier of each
+            // scalar (upgrades-left.md, A track may scale its gains).
+            UpgradeEffect::ExperienceScalar { add } => {
+                let add = game_float::to_num(add).map_err(|_| UpgradeDropCause::BadNumber)?;
+                let named = add.to_string().replace('-', "minus_").replace('.', "_");
+                let scale = (names.xp_scale.clone(), Number::from(add));
+                (format!("xp_{named}"), ImportedModifier::adding([scale]))
+            }
+            UpgradeEffect::GrantScience { .. } => {
+                let perk = granted.as_ref().expect("a grant's perk");
+                (perk.as_str().to_owned(), ImportedModifier::default())
+            }
             // Decoys draw while their tag holds (04-capabilities/actions.md, A type may
             // throw decoys).
             UpgradeEffect::Countermeasures(_) => {
@@ -565,6 +601,19 @@ impl UpgradeImport {
                     ..effect
                 };
                 (effect, Some(start), None, None)
+            }
+            (UpgradeEffect::GrantScience { .. }, None) => {
+                let perk = granted.expect("a grant's perk");
+                let effect = ImportedModifier {
+                    start_action: Some(name.clone()),
+                    ..effect
+                };
+                (
+                    effect,
+                    Some(Self::start(&[StartEffect::Perk(perk)])),
+                    None,
+                    None,
+                )
             }
             _ => (effect, None, None, None),
         };
@@ -773,13 +822,11 @@ impl UpgradeImport {
         }
         let reach = num(field.distance.unwrap_or(rules.game_data.minefield_distance))?;
         let clear = num(radius * field.under_structure)?;
-        let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
-        let mut table = keys.table(&StartActionData {});
-        let ended = ended.map(|(_, unit_type)| LaidEffect::EndTethered {
+        let ended = ended.map(|(_, unit_type)| StartEffect::EndTethered {
             unit_type,
             end: TetheredEnd::Leaves,
         });
-        let laid = LaidEffect::Spawn(LaidSpawn {
+        let laid = StartEffect::Spawn(LaidSpawn {
             unit_type: mine_type,
             border: LaidBorder { spacing, reach },
             clear: LaidClear {
@@ -789,8 +836,15 @@ impl UpgradeImport {
             tethered: Tether::Orphans,
         });
         let effects: Vec<_> = ended.into_iter().chain([laid]).collect();
-        table.insert("on_resolve".to_owned(), TomlValue::of(&effects));
-        Ok(table)
+        Ok(Self::start(&effects))
+    }
+
+    /// The table of a start action of `effects`, at the unit it starts on.
+    fn start(effects: &[StartEffect<'_>]) -> TomlTable {
+        let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
+        let mut table = keys.table(&StartActionData {});
+        table.insert("on_resolve".to_owned(), TomlValue::of(effects));
+        table
     }
 
     /// Whether the import lays the minefield `field`: as its object's upgrade, in circles about

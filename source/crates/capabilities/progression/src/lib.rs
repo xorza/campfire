@@ -22,12 +22,14 @@ mod error;
 mod experience;
 mod experience_book;
 mod experience_data;
+mod experience_grant;
 mod learn_orders;
 mod learning;
 mod level_ups;
 mod mode_perks_data;
 mod perk_book;
 mod perk_data;
+mod perk_effect_data;
 mod player_experience;
 mod player_perks;
 mod player_points;
@@ -55,6 +57,7 @@ pub use crate::level_ups::{LevelUp, LevelUps, OnLevelUp};
 pub use crate::mode_perks_data::ModePerksData;
 pub use crate::perk_book::{Learner, PerkBook};
 pub use crate::perk_data::PerkData;
+pub use crate::perk_effect_data::PerkEffectData;
 pub use crate::player_experience::PlayerExperience;
 pub use crate::player_perks::PlayerPerks;
 pub use crate::player_points::PlayerPoints;
@@ -139,6 +142,7 @@ impl Module for Progression {
         d.resource::<LevelUps>();
         d.mode_events::<LevelUps>(EventPhase::Gains);
         d.listed::<XpEffectData>();
+        d.listed::<PerkEffectData>();
         d.book::<TrackBook>(TrackBook::build);
         d.book::<TrackModifierBook>(TrackModifierBook::build);
         d.section::<ModeExperienceData>();
@@ -201,9 +205,9 @@ pub mod internals {
 
     use campfire_declarations::internals::BookLoad;
 
-    use campfire_stats::ModifierBook;
+    use campfire_stats::{ModifierBook, StatBook};
     use campfire_units::Units;
-    use campfire_values::{ModifierId, PackageIndex, UnitType};
+    use campfire_values::{ModifierId, PackageIndex, Stat, UnitType};
 
     use crate::Progression;
     use crate::track_modifier_book::TrackModifierBook;
@@ -216,7 +220,9 @@ pub mod internals {
         /// Loads the mode's `tracks`, which hold its rules, into the match, their modifiers of
         /// the mode's package, which the match holds.
         pub fn load_tracks(world: &mut World, tracks: &BTreeMap<DeclaredName, TrackData>) {
-            TrackBook::new(tracks).unwrap().load_into(world);
+            let stats = world.get_resource::<StatBook>();
+            let stat = |stat: &Stat| stats?.named(stat);
+            TrackBook::new(tracks, stat).unwrap().load_into(world);
             let book = world.get_resource::<ModifierBook>();
             let modifiers = tracks.values().map(|track| {
                 let named = track.modifiers.iter().map(|name| {

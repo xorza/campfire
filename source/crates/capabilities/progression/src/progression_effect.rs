@@ -8,6 +8,7 @@ use campfire_stats::PlayerModifiers;
 use campfire_values::{PerkId, TrackId};
 
 use crate::error::ProgressionRefusal;
+use crate::experience_grant::ExperienceGrant;
 use crate::level_ups::LevelUps;
 use crate::perk_book::PerkBook;
 use crate::player_perks::PlayerPerks;
@@ -70,15 +71,22 @@ impl ProgressionEffect {
 impl Effect for ProgressionEffect {
     const KIND: EffectKind = EffectKind::Change;
 
-    /// Applies the effect: experience, or that of levels, raises its track's level, and each level
-    /// reached joins the tick's level-ups. A level reached on the `level` track gives the unit a point for each
-    /// level, and raises the unit's level, which stats owns. A perk granted gives its player its
-    /// modifier; one it has already changes nothing.
+    /// Applies the effect: experience, scaled as its track scales gains, or that of levels,
+    /// unscaled, raises its track's level, and each level reached joins the tick's level-ups. A
+    /// level reached on the `level` track gives the unit a point for each level, and raises the
+    /// unit's level, which stats owns. A perk granted gives its player its modifier; one it has
+    /// already changes nothing.
     fn apply(self, world: &mut World, _: &mut Frame) {
         match self {
             Self::AddXp { id, track, amount } => {
                 let entity = world.entity_of(id).expect("a unit given experience exists");
-                LevelUps::grant(world, entity, id, track, amount);
+                let gained = ExperienceGrant {
+                    entity,
+                    id,
+                    track,
+                    amount,
+                };
+                LevelUps::gain(world, gained);
             }
             Self::AddLevels { id, track, levels } => {
                 let entity = world.entity_of(id).expect("a unit given levels exists");

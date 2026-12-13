@@ -131,9 +131,12 @@ impl VeterancyImport {
             modifier.tags.push(tag.clone());
             given.insert(ModifierSource::Level, name.clone(), modifier)?;
         }
+        // Each gain is times one plus the unit's scale, as `addExperiencePoints` multiplies by
+        // the experience scalar (upgrades-left.md, A track may scale its gains).
         let data = TrackData {
             modifiers,
             points: Some(vec![0; 4]),
+            scale: Some(names.xp_scale.clone()),
             ..TrackData::new(common, true)
         };
         import.share = Some(ShareData {

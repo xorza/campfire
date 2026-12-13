@@ -312,7 +312,7 @@ fn the_upgrades_give_the_mode_each_modifier_once_and_refuse_a_name_taken() {
   TriggeredBy = Upgrade_A
   ConflictsWith = Upgrade_B
  End
-          Behavior = ExperienceScalarUpgrade M3
+          Behavior = StatusBitsUpgrade M3
   TriggeredBy = Upgrade_A
  End
 End
@@ -361,7 +361,7 @@ End
         stores.losses.finish(),
         [ImportLoss::UpgradeModule {
             object: "Tank".to_owned(),
-            class: "ExperienceScalarUpgrade".to_owned(),
+            class: "StatusBitsUpgrade".to_owned(),
             cause: UpgradeDropCause::Effect,
         }]
     );
@@ -876,5 +876,89 @@ fn a_locomotor_set_upgrade_adds_its_sets_change_and_its_hurts_and_a_level_upgrad
             dropped("Pilot", "ArmorUpgrade", UpgradeDropCause::NoUpgrade),
             dropped("Walker", "LocomotorSetUpgrade", UpgradeDropCause::Locomotor),
         ]
+    );
+}
+
+/// A hall of a scalar of 1, a scalar of −0.5, a grant of the MOAB's science, and a grant of a
+/// science no file defines, each by upgrade A.
+#[test]
+fn a_scalar_adds_to_the_scale_and_a_sciences_grant_starts_its_perk() {
+    let module = |class: &str, field: &str| {
+        format!(" Behavior = {class} M\n  TriggeredBy = Upgrade_A\n  {field}\n End\n")
+    };
+    let hall = [
+        module("ExperienceScalarUpgrade", "AddXPScalar = 1.0"),
+        module("ExperienceScalarUpgrade", "AddXPScalar = -0.5"),
+        module("GrantScienceUpgrade", "GrantScience = SCIENCE_MOAB"),
+        module("GrantScienceUpgrade", "GrantScience = SCIENCE_None"),
+    ]
+    .concat();
+    let hall = format!("Object Hall\n{hall}End\n");
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&hall]));
+    rules.upgrades.read(b"Upgrade Upgrade_A\nEnd\n").unwrap();
+    rules.sciences.read(b"Science SCIENCE_MOAB\nEnd\n").unwrap();
+    rules.ranks.read(b"Rank 1\nEnd\n").unwrap();
+    let mut names = ImportNames::default();
+    names
+        .unit_type(rules.objects.named("Hall").unwrap(), &rules)
+        .unwrap();
+    let names = names.into_production().into_projectiles();
+    let (production, combat) = (ProductionImport::default(), CombatImport::default());
+    let veterancy = VeterancyImport::default();
+    let sources = UpgradeSources {
+        rules: &rules,
+        production: &production,
+        combat: &combat,
+        veterancy: &veterancy,
+    };
+    let mut stores = Stores::default();
+    let upgrades = UpgradeImport::convert(sources, &names, &mut stores).unwrap();
+    // Each scalar a modifier of its own, that adds it to `xp_scale`, staying; the grant's starts
+    // the action of its name, which gives its unit's player the science's perk, and the import
+    // keeps the science for the perks' stage.
+    let entry = |modifier: &str| UpgradeData {
+        triggers: vec![declared("upgrade_a")],
+        all: false,
+        sources: NonZeroU32::MIN,
+        conflicts: Vec::new(),
+        when: None,
+        below: None,
+        stays: true,
+        modifier: declared(modifier),
+    };
+    let [once, less, moab] = [
+        "upgrade_a_xp_1",
+        "upgrade_a_xp_minus_0_5",
+        "upgrade_a_science_moab",
+    ];
+    let added = stores.additions.get(&TypeName::named("hall")).unwrap();
+    assert_eq!(
+        added.upgrades.as_ref().unwrap().0,
+        [entry(once), entry(less), entry(moab)]
+    );
+    let scale =
+        |by: Num| ImportedModifier::adding([(rules.names.xp_scale.clone(), Number::from(by))]);
+    let half = Num::from_bits(-(1 << (Num::FRAC_BITS - 1)));
+    assert_eq!(stores.modifiers.of(once), &scale(Num::ONE));
+    assert_eq!(stores.modifiers.of(less), &scale(half));
+    assert_eq!(
+        stores.modifiers.of(moab),
+        &ImportedModifier {
+            start_action: Some(declared(moab)),
+            ..ImportedModifier::default()
+        }
+    );
+    assert_eq!(
+        Toml::write(&upgrades.starts[&declared(moab)]),
+        "kind = \"start\"\ntargeting = \"all\"\n\n[[on_resolve]]\nperk = \"science_moab\"\n"
+    );
+    assert_eq!(upgrades.sciences, ["SCIENCE_MOAB".to_owned()].into());
+    assert_eq!(
+        stores.losses.finish(),
+        [ImportLoss::UpgradeModule {
+            object: "Hall".to_owned(),
+            class: "GrantScienceUpgrade".to_owned(),
+            cause: UpgradeDropCause::NoScience,
+        }]
     );
 }

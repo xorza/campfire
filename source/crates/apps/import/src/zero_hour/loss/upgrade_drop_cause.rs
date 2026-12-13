@@ -55,4 +55,7 @@ pub enum UpgradeDropCause {
     /// no locomotor that drives it as a mover (upgrades-left.md, An upgraded locomotor is a
     /// modifier).
     Locomotor,
+    /// A `GrantScienceUpgrade` of no `GrantScience`, of a science no file defines, or of a game
+    /// of no ranks, which holds no perk (upgrades-left.md, A perk is an effect).
+    NoScience,
 }

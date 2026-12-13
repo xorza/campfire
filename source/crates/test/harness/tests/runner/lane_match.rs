@@ -30,7 +30,7 @@ use campfire_runner::{MatchBuild, ScriptCallFailed};
 use campfire_sim::EntityIndex;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{MatchRate, SimWorld, StableId};
-use campfire_stats::{Level, ModifierBook, PlayerModifiers};
+use campfire_stats::{Level, ModifierBook, PlayerModifiers, Stats};
 use campfire_store::InputFile;
 use campfire_store::internals::TestDir;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
@@ -496,8 +496,9 @@ fn a_share_s_filters_leave_a_death_out_and_two_shares_each_give() {
 /// points 1 and 2, takes the walker's kill of an enemy creep, 60, for its player: level 2, and
 /// 1 + 2 points. The player pays them for perks: `drill` of cost 1 at once; `march` of cost 2, which
 /// requires `drill` and level 2, once the kill gave both; `aim` of cost 1 not in the tick `drill`
-/// spent the one point; and `free`, of no cost, by the mode's grant alone. A save and a restore
-/// keep the track, the points and the perks.
+/// spent the one point; `free`, of no cost, by the mode's grant alone; and `gift`, by the start
+/// of the walker's modifier `gifted`, whose listed `perk` gives it the walker's player. A save and
+/// a restore keep the track, the points and the perks.
 #[test]
 fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     const RANK: &str = "[tracks.rank]\nholder = \"player\"\nlevels = [50]\npoints = [1, 2]\n\n\
@@ -505,11 +506,16 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
                         [perks.aim]\ncost = 1\nmodifier = \"aim\"\n\n\
                         [perks.drill]\ncost = 1\nmodifier = \"drill\"\n\n\
                         [perks.free]\nmodifier = \"free\"\n\n\
+                        [perks.gift]\nmodifier = \"gift\"\n\n\
                         [perks.march]\ncost = 2\nrequires = [\"drill\"]\ntrack = \"rank\"\n\
                         level = 2\nmodifier = \"march\"\n\n\
                         [modifiers.aim]\nstats = { move_speed = { cut = \"0.1\" } }\n\n\
                         [modifiers.drill]\nstats = { move_speed = { cut = \"0.1\" } }\n\n\
                         [modifiers.free]\nstats = { move_speed = { cut = \"0.1\" } }\n\n\
+                        [modifiers.gift]\nstats = { move_speed = { cut = \"0.1\" } }\n\n\
+                        [modifiers.gifted]\nstart_action = \"give_gift\"\n\n\
+                        [actions.give_gift]\nkind = \"start\"\ntargeting = \"all\"\n\
+                        on_resolve = [{ perk = \"gift\" }]\n\n\
                         [modifiers.march]\nstats = { move_speed = { cut = \"0.1\" } }\n";
     let mut tree = PackageTree::of(TestMode::Lane);
     tree.edit("modes/lane/data/mode.toml", Edit::Append(RANK))
@@ -551,30 +557,30 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
             .named(name)
             .unwrap()
     };
-    let [aim, drill, free, march] = ["aim", "drill", "free", "march"].map(perk);
-    let modifiers = ["aim", "drill", "free", "march"].map(|name| {
+    let [aim, drill, free, march, gift] = ["aim", "drill", "free", "march", "gift"].map(perk);
+    let modifiers = ["aim", "drill", "free", "march", "gift"].map(|name| {
         let book = fixed.game().resource::<ModifierBook>();
         book.names().named((PackageIndex::MODE, name)).unwrap()
     });
-    // The rank's experience, level and points, and each of the perks `aim`, `drill`, `free` and
-    // `march` the player has, as its modifier it holds.
+    // The rank's experience, level and points, and each of the perks `aim`, `drill`, `free`,
+    // `march` and `gift` the player has, as its modifier it holds.
     let held = |game: &World, player: Entity| {
         let experience = game.get::<PlayerExperience>(player).unwrap();
         let rank = experience.get().iter().next().unwrap();
         let points = game.get::<PlayerPoints>(player).unwrap().get();
         let perks = game.get::<PlayerPerks>(player).unwrap();
         let held = game.get::<PlayerModifiers>(player).unwrap();
-        let has = [aim, drill, free, march].map(|perk| perks.holds(perk));
+        let has = [aim, drill, free, march, gift].map(|perk| perks.holds(perk));
         assert_eq!(modifiers.map(|modifier| held.holds(modifier)), has);
         (rank.xp, rank.level.get(), points, has)
     };
-    let free_only = [false, false, true, false];
+    let free_only = [false, false, true, false, false];
     assert_eq!(held(fixed.game(), player), (Num::ZERO, 1, 1, free_only));
     for perk in [march, free, drill, aim] {
         learn_perk(&mut fixed, 1, perk);
     }
     fixed.step();
-    let drilled = [false, true, true, false];
+    let drilled = [false, true, true, false, false];
     assert_eq!(held(fixed.game(), player), (Num::ZERO, 1, 0, drilled));
     // Each learn but the drill's is dropped, by no unit, as a perk is its player's: the march
     // for its level and the drill it requires, the free one as held, and the aim for the point
@@ -599,15 +605,24 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     );
     fixed.step();
     assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 2, drilled));
-    // A learn of a perk the mode lacks, its fifth of four, is dropped as such; the march's, at
+    // A learn of a perk the mode lacks, its sixth of five, is dropped as such; the march's, at
     // level 2 with its 2 points, is taken.
-    learn_perk(&mut fixed, 3, PerkId::at(4));
+    learn_perk(&mut fixed, 3, PerkId::at(5));
     learn_perk(&mut fixed, 3, march);
     fixed.step();
-    let marched = [false, true, true, true];
+    let marched = [false, true, true, true, false];
     assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 0, marched));
     let no_perk = (0, None, ProgressionDropCause::NoPerk, true);
     assert_eq!(drops(fixed.game()), [no_perk]);
+    // The walker's `gifted` starts: its player has `gift`, no point paid.
+    let gifted = {
+        let book = fixed.game().resource::<ModifierBook>();
+        book.names().named((PackageIndex::MODE, "gifted")).unwrap()
+    };
+    Stats::apply(fixed.game_mut(), walker, gifted, None);
+    fixed.step();
+    let marched = [false, true, true, true, true];
+    assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 0, marched));
     let mut snapshot = Vec::new();
     fixed.game().snapshot(&mut snapshot);
     target.restore_in_place(&snapshot).unwrap();

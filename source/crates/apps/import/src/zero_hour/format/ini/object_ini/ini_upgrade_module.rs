@@ -66,6 +66,12 @@ pub(crate) enum UpgradeEffect {
     /// `LocomotorSetUpgrade`: its object moves by its `SET_NORMAL_UPGRADED` locomotors in place
     /// of its `SET_NORMAL`, as it sets its AI's `setLocomotorUpgrade(true)`.
     LocomotorSet,
+    /// `ExperienceScalarUpgrade`: its object's experience scalar rises by `add`, its
+    /// `AddXPScalar`.
+    ExperienceScalar { add: f32 },
+    /// `GrantScienceUpgrade`: its object's player gains the science `science`, its
+    /// `GrantScience`, none for none named.
+    GrantScience { science: Option<String> },
     /// Any other upgrade module, by its class's name as the object writes it.
     Other(String),
 }
@@ -125,6 +131,8 @@ impl IniUpgradeModule {
                 alt: None,
             },
             UpgradeClass::LocomotorSet => UpgradeEffect::LocomotorSet,
+            UpgradeClass::ExperienceScalar => UpgradeEffect::ExperienceScalar { add: 0.0 },
+            UpgradeClass::GrantScience => UpgradeEffect::GrantScience { science: None },
             UpgradeClass::Other => UpgradeEffect::Other(token.to_owned()),
         };
         Self {
@@ -154,6 +162,8 @@ impl IniUpgradeModule {
             UpgradeEffect::Minefield(_) => "GenerateMinefieldBehavior",
             UpgradeEffect::CommandSet { .. } => "CommandSetUpgrade",
             UpgradeEffect::LocomotorSet => "LocomotorSetUpgrade",
+            UpgradeEffect::ExperienceScalar { .. } => "ExperienceScalarUpgrade",
+            UpgradeEffect::GrantScience { .. } => "GrantScienceUpgrade",
             UpgradeEffect::Other(class) => class,
         }
     }
@@ -185,6 +195,10 @@ impl IniUpgradeModule {
             }
             ("commandsetalt", UpgradeEffect::CommandSet { alt, .. }) => {
                 *alt = Some(at.value()?.to_owned());
+            }
+            ("addxpscalar", UpgradeEffect::ExperienceScalar { add }) => *add = at.real()?,
+            ("grantscience", UpgradeEffect::GrantScience { science }) => {
+                *science = Some(at.value()?.to_owned());
             }
             ("changetype", UpgradeEffect::MaxHealth { change, .. }) => {
                 *change = at.listed(&HealthChange::NAMED)?;

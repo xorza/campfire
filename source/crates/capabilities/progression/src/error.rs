@@ -1,7 +1,7 @@
 use campfire_common::{DeclaredName, EnumAll};
 use campfire_script::CapabilityRefusal;
 use campfire_sim::Capability;
-use campfire_values::{NameId, PerkId, TrackId};
+use campfire_values::{NameId, PerkId, Stat, TrackId};
 use thiserror::Error;
 
 /// Why the mode's tracks do not load. Packages are untrusted, so each is an expected failure.
@@ -60,6 +60,12 @@ pub enum TrackError {
     /// The points of every player track, summed, pass what a count holds.
     #[error("the players' tracks give more than {} points in all", u32::MAX)]
     PlayerPointsTooMany,
+    /// The track of that name scales its gains by a stat the mode does not declare.
+    #[error("track {track}: its scale {stat} is no stat of the mode")]
+    Scale { track: DeclaredName, stat: Stat },
+    /// The track of that name is a player's and scales its gains by a stat, which no player holds.
+    #[error("track {0}: a player's track scales by no stat")]
+    PlayerScale(DeclaredName),
     /// A unit type lists the track of that name twice.
     #[error("a unit type lists track {0} twice")]
     ListedTwice(DeclaredName),

@@ -32,13 +32,14 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, EntityIndex, PredictionStarted, SimTick, SimWorld, Unpredicted};
 use campfire_stats::{
     Applier, Hold, IntervalActionData, IntervalRevival, ModifierActions, ModifierBook,
-    ModifierClocks, ModifierData, Modifiers, Pools, PurgeEffectData, StartActionData, Stats,
+    ModifierClocks, ModifierData, Modifiers, Pools, PurgeEffectData, StartActionData, StatChange,
+    StatOp, Stats,
 };
 use campfire_units::internals::Spawn;
 use campfire_units::{Dead, Life, Owner, TagData, UnitTypeCore, Units};
 use campfire_values::{
-    Block, DamageKind, DeathKind, FilterData, ModifierId, PackageIndex, Rank, Ranked, Team,
-    TrackId, TypeScope, UnitTags,
+    Block, DamageKind, DeathKind, FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, Stat,
+    Team, TrackId, TypeScope, UnitTags,
 };
 
 use crate::abilities::{
@@ -513,7 +514,8 @@ fn on_resolve(ctx, caster, target) {
 }
 
 /// A match of stats, combat, abilities, progression and `more`, with the stats the scaling
-/// params name and the track `valor`, a level at 50, which is not the unit's level.
+/// params name and the track `valor`, a level at 50, which is not the unit's level, and whose
+/// gains `ability_power` scales, 0 on a unit no modifier raises.
 fn with_valor(more: &[Capability]) -> (Match, TrackId) {
     let declared = [
         Capability::Stats,
@@ -524,7 +526,10 @@ fn with_valor(more: &[Capability]) -> (Match, TrackId) {
     let declared: Vec<Capability> = declared.into_iter().chain(more.iter().copied()).collect();
     let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
     Abilities::load_stats(&mut game);
-    let valor = TrackData::new(Thresholds::new([Num::int(50)]).unwrap(), false);
+    let valor = TrackData {
+        scale: Some(Stat::named("ability_power").unwrap()),
+        ..TrackData::new(Thresholds::new([Num::int(50)]).unwrap(), false)
+    };
     let tracks = BTreeMap::from([(DeclaredName::new("valor").unwrap(), valor)]);
     Progression::load_tracks(&mut game, &tracks);
     (game, TrackId::new(0))
@@ -600,6 +605,68 @@ fn an_xp_effect_to_a_unit_without_the_track_fails_its_cast_as_add_xp_does() {
         (500, 100)
     );
     assert_eq!(Abilities::time(&game, second).ready_at, Tick::ZERO);
+}
+
+#[test]
+fn a_track_scales_the_experience_its_unit_gains_by_its_stat_but_not_a_gain_of_levels() {
+    // Strike gives the unit it aims at 10 experience on `valor`, and Rise a level on it. Of
+    // `ability_power` 0.5, 10 is 10 × 1.5 = 15; of −2, 10 × max(1 − 2, 0) = 0; Rise on a unit of
+    // 0.5 gives the 50 its level needs, not 75.
+    let (mut game, valor) = with_valor(&[]);
+    let mut power = |by: i64, name| {
+        let data = ModifierData {
+            stats: BTreeMap::from([(
+                Stat::named("ability_power").unwrap(),
+                StatChange {
+                    op: StatOp::Add,
+                    value: Number::from(Num::from_bits(by << (Num::FRAC_BITS - 4))),
+                },
+            )]),
+            ..ModifierData::default()
+        };
+        Stats::load_modifier(&mut game, PackageIndex::MODE, name, &data, None);
+        Stats::modifier(&game, PackageIndex::MODE, name).unwrap()
+    };
+    // Sixteenths: 8 is 0.5, −32 is −2.
+    let [half, less] = [(8, "half"), (-32, "less")].map(|(by, name)| power(by, name));
+    let mut gives = |gives, name| {
+        let xp: Arc<dyn ListedEffect> = Arc::new(XpEffectData {
+            track: DeclaredName::new("valor").unwrap(),
+            gives,
+        });
+        let data = ActionData {
+            keys: ActionKeys {
+                script: None,
+                ..Abilities::strike().keys
+            },
+            on_resolve: vec![effect(xp, EffectTo::Reached)],
+            ..Abilities::strike()
+        };
+        let action = Actions::load(&mut game, PackageIndex::MODE, name, &data, None, 1).unwrap();
+        Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
+        action
+    };
+    let strike = gives(XpGives::Amount(int(10)), "strike");
+    let rise = gives(XpGives::Levels(int(1)), "rise");
+    let [raised, lowered, risen] = [half, less, half].map(|modifier| {
+        let unit = Spawn::named(&game, "combatant", (1, 0, 0))
+            .team(Team::new(1))
+            .parts(Experience::new(TrackSet::from([valor])))
+            .place(&mut game);
+        Stats::apply(&mut game, unit, modifier, None);
+        unit
+    });
+    game.step();
+    let casters = [strike, strike, rise].map(|action| Abilities::caster(&mut game, action, 1));
+    let targets = [raised, lowered, risen].map(ActionTarget::Unit);
+    let casts: Vec<_> = casters.into_iter().zip(targets).collect();
+    Abilities::casts(&mut game, &casts);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+    let xp = |unit| game.part::<Experience>(unit).get(valor).unwrap().xp;
+    assert_eq!(
+        [raised, lowered, risen].map(xp),
+        [Num::int(15), Num::ZERO, Num::int(50)]
+    );
 }
 
 #[test]

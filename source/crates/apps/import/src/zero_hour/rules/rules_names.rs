@@ -38,6 +38,9 @@ pub(crate) struct RulesNames {
     /// What a horde, Nationalism and Fanaticism add to a weapon's rate of fire, one stat as a
     /// weapon sums their bonuses (09-zero-hour.md, The horde's bonuses are one stat).
     pub(crate) horde_rate: Stat,
+    /// The stat that scales the experience a unit gains on the veterancy track, which an
+    /// `ExperienceScalarUpgrade` adds to (upgrades-left.md, A track may scale its gains).
+    pub(crate) xp_scale: Stat,
     /// The tag of a unit a designator marked, the stat a shot at such a unit adds to its
     /// shooter's rate of fire, and the modifier the shooter holds for it
     /// (09-zero-hour.md, A designator marks its target).
@@ -433,6 +436,7 @@ impl Default for RulesNames {
             garrisoned: name("garrisoned"),
             propaganda_rate: stat(&name("propaganda_rate")),
             horde_rate: stat(&name("horde_rate")),
+            xp_scale: stat(&name("xp_scale")),
             designated: name("designated"),
             designated_rate: stat(&name("designated_rate")),
             target_designated: name("target_designated"),

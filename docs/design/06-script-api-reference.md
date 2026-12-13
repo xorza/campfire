@@ -421,6 +421,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `purge` | stats | since 1.0 |
 | `restore` | stats | since 1.0 |
 | `xp` | progression | since 1.0 |
+| `perk` | progression | since 1.0 |
 | `damage` | combat | since 1.0 |
 | `attack` | combat | since 1.0 |
 | `detonate` | combat | since 1.0 |
@@ -560,6 +561,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `holder` | progression | since 1.0 |
 | `modifiers` | progression | since 1.0 |
 | `points` | progression | since 1.0 |
+| `scale` | progression | since 1.0 |
 
 ### A perk, `[perks.<name>]`
 

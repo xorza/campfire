@@ -23,7 +23,7 @@ fn book() -> (PerkBook, TrackBook) {
         points: Some(vec![1, 2]),
         ..TrackData::new(Thresholds::new([Num::int(50)]).unwrap(), false)
     };
-    let tracks = TrackBook::new(&[(name("rank"), rank)].into()).unwrap();
+    let tracks = TrackBook::new(&[(name("rank"), rank)].into(), |_| None).unwrap();
     let mut modifiers = Names::<ModifierId>::default();
     for modifier in ["drill", "march"] {
         modifiers.add((PackageIndex::MODE, modifier));

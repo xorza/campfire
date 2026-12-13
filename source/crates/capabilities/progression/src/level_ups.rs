@@ -2,18 +2,19 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_declarations::ById;
-use campfire_math::Num;
+use campfire_math::{Num, Rounding};
 use campfire_players::PlayersWorld;
 use campfire_script::{
     Ctx, Hook, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptRole, ScriptText, Unit,
 };
 use campfire_sim::{SimResource, StableId};
-use campfire_stats::{Level, PlayerModifiers};
+use campfire_stats::{Level, PlayerModifiers, UnitStats};
 use campfire_units::{LevelRaised, Owner, SpawnLevel};
 use campfire_values::{NameId, TrackId, UnitType};
 use serde::{Deserialize, Serialize};
 
 use crate::experience::Experience;
+use crate::experience_grant::ExperienceGrant;
 use crate::player_experience::PlayerExperience;
 use crate::player_points::PlayerPoints;
 use crate::points::Points;
@@ -36,6 +37,29 @@ pub struct LevelUp {
 }
 
 impl LevelUps {
+    /// Gives a unit the experience `gained` names, times one plus its stat that scales the
+    /// track, at least 0, rounded down to the bit, as `grant` gives it; a track of no scale's as
+    /// it comes (upgrades-left.md, A track may scale its gains).
+    pub(crate) fn gain(world: &mut World, gained: ExperienceGrant) {
+        let ExperienceGrant {
+            entity,
+            id,
+            track,
+            amount,
+        } = gained;
+        let scale = world.resource::<TrackBook>().scale(track);
+        let amount = scale.map_or(amount, |stat| {
+            let by = world
+                .get::<UnitStats>(entity)
+                .map_or(Num::ZERO, |stats| stats.values()[stat.index()]);
+            let scale = Num::ONE.saturating_add(by).max(Num::ZERO);
+            amount
+                .checked_mul_div(scale, Num::ONE, Rounding::Floor)
+                .unwrap_or(Num::MAX)
+        });
+        Self::grant(world, entity, id, track, amount);
+    }
+
     /// Gives the unit `id`, of `entity`, `amount` of experience on `track`, which it has: its level
     /// rises to what the experience reaches, and each level reached joins the tick's level-ups. A
     /// level reached on the `level` track gives the unit a point for each level, and raises the
