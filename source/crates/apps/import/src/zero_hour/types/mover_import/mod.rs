@@ -27,22 +27,31 @@ pub(crate) struct ImportedMover {
 }
 
 /// A mover's hurt: the share of its life at and below which it moves at its locomotor's damaged
-/// numbers, the game's `UnitReallyDamagedThreshold`, and what its stats change by.
+/// numbers, the game's `UnitReallyDamagedThreshold`, and what its stats change by: its
+/// `SpeedDamaged` less its `Speed`, its `TurnRateDamaged` less its `TurnRate` and its
+/// `AccelerationDamaged` less its `Acceleration`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MoverHurt {
     pub(crate) below: Share,
-    pub(crate) change: HurtChange,
+    pub(crate) change: MoverChange,
 }
 
-/// What a hurt mover's stats change by: its `SpeedDamaged` less its `Speed`, its
-/// `TurnRateDamaged` less its `TurnRate` and its `AccelerationDamaged` less its `Acceleration`,
-/// each the difference of the numbers its stats hold, so the hurt stat is the damaged number
-/// exactly.
+/// What a mover's `move_speed`, `turn_rate` and `acceleration` change by, each the difference of
+/// the numbers its stats hold, so the changed stat is the number it changes to exactly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct HurtChange {
+pub(crate) struct MoverChange {
     pub(crate) speed: Num,
     pub(crate) turn_rate: Num,
     pub(crate) acceleration: Num,
+}
+
+/// What an upgraded locomotor set changes a mover by: its upgraded locomotor's numbers less its
+/// own, and its upgraded hurt's change less its own's, which holds at the hurt's share, each none
+/// of no change (upgrades-left.md, An upgraded locomotor is a modifier).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UpgradedMover {
+    pub(crate) moving: Option<MoverChange>,
+    pub(crate) hurt: Option<MoverChange>,
 }
 
 /// The names of the modifiers of the hurt movers, one for each change, shared among the types of
@@ -50,7 +59,7 @@ pub(crate) struct HurtChange {
 /// each stat it changes, which the mode's modifiers hold.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct MoverImport {
-    names: BTreeMap<HurtChange, DeclaredName>,
+    names: BTreeMap<MoverChange, DeclaredName>,
 }
 
 impl ImportedMover {
@@ -91,16 +100,16 @@ impl ImportedMover {
         if !mover.holds() {
             return Err(TypeError::Locomotor);
         }
-        let change = HurtChange {
+        let change = MoverChange {
             speed: num(locomotor.speed_damaged())? - num(locomotor.speed)?,
             turn_rate: num(locomotor.turn_rate_damaged())? - num(locomotor.turn_rate)?,
             acceleration: num(locomotor.acceleration_damaged())? - num(locomotor.acceleration)?,
         };
-        let hurt = if change == HurtChange::NONE {
-            None
-        } else {
+        let hurt = if change.changes() {
             let below = game_float::to_share(really_damaged).ok_or(TypeError::Locomotor)?;
             Some(MoverHurt { below, change })
+        } else {
+            None
         };
         Ok(Some(Self {
             locomotor: mover,
@@ -113,15 +122,68 @@ impl ImportedMover {
     pub(crate) const fn data(&self) -> LocomotorData {
         LocomotorData::ZeroHour(self.locomotor)
     }
+
+    /// What `upgraded`, the mover of `object` by its upgraded locomotor `by`, changes it by, a
+    /// mover of `object` by its own `own`; an error for a number the engine does not hold.
+    pub(crate) fn upgraded(
+        &self,
+        own: &Locomotor,
+        upgraded: &Self,
+        by: &Locomotor,
+    ) -> Result<UpgradedMover, TypeError> {
+        let num = |value: f32| game_float::to_num(value).map_err(|_| TypeError::Locomotor);
+        let moving = MoverChange {
+            speed: num(by.speed)? - num(own.speed)?,
+            turn_rate: num(by.turn_rate)? - num(own.turn_rate)?,
+            acceleration: upgraded.acceleration - self.acceleration,
+        };
+        let hurt = upgraded.hurt_change().less(self.hurt_change());
+        Ok(UpgradedMover {
+            moving: moving.changes().then_some(moving),
+            hurt: hurt.changes().then_some(hurt),
+        })
+    }
+
+    /// What its hurt changes its stats by; no change for a mover of no hurt.
+    fn hurt_change(&self) -> MoverChange {
+        self.hurt.map_or(MoverChange::NONE, |hurt| hurt.change)
+    }
 }
 
-impl HurtChange {
+impl MoverChange {
     /// No change.
     const NONE: Self = Self {
         speed: Num::ZERO,
         turn_rate: Num::ZERO,
         acceleration: Num::ZERO,
     };
+
+    /// Whether it changes a stat.
+    fn changes(self) -> bool {
+        self != Self::NONE
+    }
+
+    /// It less `other`, stat by stat.
+    fn less(self, other: Self) -> Self {
+        Self {
+            speed: self.speed - other.speed,
+            turn_rate: self.turn_rate - other.turn_rate,
+            acceleration: self.acceleration - other.acceleration,
+        }
+    }
+
+    /// The modifier that adds it to each stat it changes.
+    pub(crate) fn modifier(self) -> ImportedModifier {
+        let stats = [
+            (EngineStat::MoveSpeed, self.speed),
+            (EngineStat::TurnRate, self.turn_rate),
+            (EngineStat::Acceleration, self.acceleration),
+        ]
+        .into_iter()
+        .filter(|&(_, by)| by != Num::ZERO)
+        .map(|(stat, by)| (Stat::Engine(stat), Number::from(by)));
+        ImportedModifier::adding(stats)
+    }
 }
 
 impl MoverImport {
@@ -131,7 +193,7 @@ impl MoverImport {
         movers: impl IntoIterator<Item = &'m ImportedMover>,
         modifiers: &mut ModeModifiers,
     ) -> Result<Self, ModifierClash> {
-        let changes: BTreeSet<HurtChange> = movers
+        let changes: BTreeSet<MoverChange> = movers
             .into_iter()
             .filter_map(|mover| Some(mover.hurt?.change))
             .collect();
@@ -139,16 +201,7 @@ impl MoverImport {
         for (at, change) in (1..).zip(changes) {
             let name = DeclaredName::new(&format!("really_damaged_{at}"))
                 .expect("a modifier's name the import gives");
-            let stats = [
-                (EngineStat::MoveSpeed, change.speed),
-                (EngineStat::TurnRate, change.turn_rate),
-                (EngineStat::Acceleration, change.acceleration),
-            ]
-            .into_iter()
-            .filter(|&(_, by)| by != Num::ZERO)
-            .map(|(stat, by)| (Stat::Engine(stat), Number::from(by)));
-            let hurt = ImportedModifier::adding(stats);
-            modifiers.insert(ModifierSource::Hurt, name.clone(), hurt)?;
+            modifiers.insert(ModifierSource::Hurt, name.clone(), change.modifier())?;
             import.names.insert(change, name);
         }
         Ok(import)

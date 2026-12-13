@@ -63,8 +63,11 @@ const MODEL_DRAWS: [&str; 11] = [
     "w3dtruckdraw",
 ];
 
-/// The locomotor set an object moves by, and the one a jet taxis by, of `TheLocomotorSetNames`.
+/// The locomotor set an object moves by, the one it moves by upgraded, and the one a jet taxis
+/// by, of `TheLocomotorSetNames`.
 pub(super) const SET_NORMAL: &str = "set_normal";
+
+pub(super) const SET_NORMAL_UPGRADED: &str = "set_normal_upgraded";
 
 pub(super) const SET_TAXIING: &str = "set_taxiing";
 
@@ -1214,6 +1217,8 @@ impl Reading {
                             .map(|&name| name.to_owned());
                         if set.eq_ignore_ascii_case(SET_NORMAL) {
                             object.locomotors = names.collect();
+                        } else if set.eq_ignore_ascii_case(SET_NORMAL_UPGRADED) {
+                            object.upgraded_locomotors = names.collect();
                         } else if set.eq_ignore_ascii_case(SET_TAXIING) {
                             object.taxi_locomotors = names.collect();
                         }

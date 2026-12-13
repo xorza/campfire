@@ -1136,7 +1136,7 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
             &module(
                 "AmericaTankCrusader",
                 "LocomotorSetUpgrade",
-                UpgradeDropCause::Effect
+                UpgradeDropCause::Locomotor
             ),
             &module(
                 "TankShell",
@@ -1231,14 +1231,15 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
     let crates = CrateImport::plan(&rules, &mut names, &mut stores.losses).unwrap();
     let mut names = names.into_projectiles();
     let combat = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let veterancy = VeterancyImport::of(&rules, &names, &mut stores).unwrap();
     let sources = UpgradeSources {
         rules: &rules,
         production: &production,
         combat: &combat,
+        veterancy: &veterancy,
     };
     UpgradeImport::convert(sources, &names, &mut stores).unwrap();
     HealImport::convert(&rules, &names, &mut stores).unwrap();
-    let veterancy = VeterancyImport::of(&rules, &names, &mut stores).unwrap();
     crates
         .convert(&rules, &names, &veterancy, &mut stores)
         .unwrap();

@@ -53,6 +53,7 @@ Its plan is `.notes/PLAN.md`'s R15. Its facts are [Zero Hour's upgrades left](..
 
 ## Losses
 
+- **An upgraded hurt through a capture.** An upgraded locomotor's hurt entry holds while its trigger does, beside its hurt's share, where its set's entry stays, so a unit captured by a player of no such upgrade moves hurt at its own set's damaged change on its upgraded numbers, as an entry that stays may not test its unit's life.
 - **The workers' braking.** An upgraded locomotor changes the speed, the turn rate and the acceleration, where the worker's shoes also brake at 150 in place of 100, as the engine's braking is its type's locomotor's.
 - **A crate's levels by the scalar.** A veterancy crate gives its levels to a unit of Advanced Training, where the original's scales the experience they need, so a level may give two.
 - **A replacement's selection.** A fake building that becomes real leaves its player's selection and control groups, where the original selects the real one and gives it the fake's squad.

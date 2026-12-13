@@ -51,4 +51,8 @@ pub enum UpgradeDropCause {
     /// which an aura's filter cannot take alike, or whose radius no number holds, by the object's
     /// name.
     Horde,
+    /// A `LocomotorSetUpgrade` of an object whose own set or whose `SET_NORMAL_UPGRADED` holds
+    /// no locomotor that drives it as a mover (upgrades-left.md, An upgraded locomotor is a
+    /// modifier).
+    Locomotor,
 }

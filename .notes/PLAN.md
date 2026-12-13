@@ -27,7 +27,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R15. The remaining upgrades**, as [its proposal](../docs/design/upgrades-left.md) ends it, in 9 batches:
-  - [ ] **Batch 2: locomotor sets and veterancy upgrades.** The import converts `LocomotorSetUpgrade` to stat changes and its hurt, and resolves `Upgrade_Veterancy_<LEVEL>` to the level's modifier. The import alone, on batch 1's `below`.
   - [ ] **Batch 3: the experience scalar and the science grant.** Progression's track `scale` and the listed `perk`; the import's `ExperienceScalarUpgrade` and `GrantScienceUpgrade`.
   - [ ] **Batch 4: the unpause.** Abilities' `recharge` names its actions; the import's `UnpauseSpecialPowerUpgrade`.
   - [ ] **Batch 5: prices.** Production pays its cost by the engine stat `cost_scale` of its player's modifiers; the import's `CostModifierUpgrade`.

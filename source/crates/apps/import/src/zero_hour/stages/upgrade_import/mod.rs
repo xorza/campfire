@@ -30,9 +30,11 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
+use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::{
     NamedType, PlannedType, ProductionNames, ProjectileNames,
 };
+use crate::zero_hour::types::mover_import::ImportedMover;
 use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::upgrade_tag;
 
@@ -110,24 +112,50 @@ struct LaidClear<'a> {
     of: &'a FilterData,
 }
 
-/// What the upgrades' conversion reads: the rules, the researches production converted, and the
-/// weapons combat converted.
+/// What the upgrades' conversion reads: the rules, the researches production converted, the
+/// weapons combat converted, and the veterancy's levels.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct UpgradeSources<'a> {
     pub(crate) rules: &'a ZeroHourRules,
     pub(crate) production: &'a ProductionImport,
     pub(crate) combat: &'a CombatImport,
+    pub(crate) veterancy: &'a VeterancyImport,
 }
 
 /// What a module's conversion reads: the rules, the stats of the weapons' damage bonuses, each
-/// with what a `WeaponBonusUpgrade` adds to it, the unit types the stages made, and those of
-/// them combat made a mine.
+/// with what a `WeaponBonusUpgrade` adds to it, the unit types the stages made, those of them
+/// combat made a mine, and the veterancy's levels.
 #[derive(Debug, Clone, Copy)]
 struct ModuleSources<'a> {
     rules: &'a ZeroHourRules,
     bonuses: &'a BTreeMap<Stat, Number>,
     types: &'a ProjectileNames<'a>,
     mines: &'a BTreeSet<TypeName>,
+    veterancy: &'a VeterancyImport,
+}
+
+/// The type a module converts for: its object, its mover, and the entries of its modules before
+/// it.
+#[derive(Debug, Clone, Copy)]
+struct ModuleHolder<'a> {
+    object: &'a IniObject,
+    mover: Option<&'a ImportedMover>,
+    held: &'a [UpgradeData],
+}
+
+/// A modifier of an upgraded locomotor set, by its name.
+#[derive(Debug)]
+struct SetModifier {
+    name: DeclaredName,
+    effect: ImportedModifier,
+}
+
+/// The modifiers of an upgraded locomotor set: of what it changes its mover by, and of what it
+/// changes its hurt by, each none of no change.
+#[derive(Debug)]
+struct UpgradedSet {
+    moving: Option<SetModifier>,
+    hurt: Option<SetModifier>,
 }
 
 impl UpgradeImport {
@@ -146,6 +174,7 @@ impl UpgradeImport {
             rules,
             production,
             combat,
+            veterancy,
         } = sources;
         // An upgrade whose name passes the bytes a name holds is no error of the mode: each
         // module that names it drops.
@@ -164,6 +193,7 @@ impl UpgradeImport {
             bonuses: &combat.bonuses,
             types: names,
             mines: &mines,
+            veterancy,
         };
         let mut starts = BTreeMap::new();
         let upgrade = || (ModifierSource::Upgrade, ImportedModifier::default());
@@ -189,7 +219,12 @@ impl UpgradeImport {
                 let converted = if imported.is_projectile() {
                     Err(UpgradeDropCause::Projectile)
                 } else {
-                    Self::module(sources, object, module, &entries)
+                    let holder = ModuleHolder {
+                        object,
+                        mover: imported.mover(),
+                        held: &entries,
+                    };
+                    Self::module(sources, holder, module)
                 };
                 // A start action of an id another module's start holds lays another field.
                 let converted = converted.and_then(|converted| {
@@ -281,10 +316,11 @@ impl UpgradeImport {
         Ok(())
     }
 
-    /// The entry of `module`, of `object`'s type of the entries `held` before it, with its
-    /// trigger's and its conflicts' upgrades and its effect's modifier; why the import drops it. A
-    /// conflict no file defines is no upgrade any player or object holds, so it keeps nothing from
-    /// triggering, and goes. A radar of triggers its object grants itself as it is made holds from
+    /// The entry of `module`, of `holder`'s type, with its trigger's and its conflicts' upgrades
+    /// and its effect's modifier; why the import drops it. A conflict no file defines is no
+    /// upgrade any player or object holds, so it keeps nothing from triggering, and goes; a
+    /// level's upgrade is the level's modifier, which no upgrade gives (upgrades-left.md, A
+    /// veterancy upgrade is its level's modifier). A radar of triggers its object grants itself as it is made holds from
     /// its spawn, of no trigger, and one not `DisableProof` conflicts with its player's shortage of
     /// power, as `Player::disableRadar` turns it off (09-zero-hour.md, The radar falls by an
     /// upgrade's conflict). A life its type holds an entry of already takes the next of `_2`, `_3`
@@ -294,29 +330,37 @@ impl UpgradeImport {
     /// modifier, named after its drone, spawns the drone as it starts.
     fn module(
         sources: ModuleSources<'_>,
-        object: &IniObject,
+        holder: ModuleHolder<'_>,
         module: &IniUpgradeModule,
-        held: &[UpgradeData],
     ) -> Result<ConvertedModules, UpgradeDropCause> {
         let ModuleSources {
             rules,
             bonuses,
             types,
+            veterancy,
             ..
         } = sources;
-        let modifier = |name: &str| {
+        let ModuleHolder {
+            object,
+            mover,
+            held,
+        } = holder;
+        let declared = |name: &str| {
             ImportName::latin(name)
                 .declared()
                 .map_err(|_| UpgradeDropCause::LongName)
         };
+        let modifier = |name: &str| {
+            veterancy
+                .level_modifier(name)
+                .map_or_else(|| declared(name), |level| Ok(level.clone()))
+        };
+        let upgrade = |name: &String| rules.upgrades.get(name).is_some();
+        let known = |name: &&String| upgrade(name) || veterancy.level_modifier(name).is_some();
         let Some(first) = module.triggers.first() else {
             return Err(UpgradeDropCause::NoUpgrade);
         };
-        if module
-            .triggers
-            .iter()
-            .any(|name| rules.upgrades.get(name).is_none())
-        {
+        if !module.triggers.iter().all(|name| known(&name)) {
             return Err(UpgradeDropCause::NoUpgrade);
         }
         let triggers = module
@@ -326,9 +370,46 @@ impl UpgradeImport {
             .collect::<Result<Vec<_>, _>>()?;
         let conflicts = module.conflicts.iter();
         let conflicts = conflicts
-            .filter(|name| rules.upgrades.get(name).is_some())
+            .filter(known)
             .map(|name| modifier(name))
             .collect::<Result<Vec<_>, _>>()?;
+        let upgrades = (module.triggers.iter().chain(&module.conflicts))
+            .filter(|name| upgrade(name))
+            .map(|name| declared(name))
+            .collect::<Result<Vec<_>, _>>()?;
+        if module.effect == UpgradeEffect::LocomotorSet {
+            let set = Self::upgraded_set(rules, object, mover)?;
+            let below = game_float::to_share(rules.game_data.really_damaged_threshold)
+                .ok_or(UpgradeDropCause::BadNumber)?;
+            // The set's change stays, as the original's set does once upgraded; its hurt's holds
+            // while its unit is hurt.
+            let converted = [(set.moving, None), (set.hurt, Some(below))]
+                .into_iter()
+                .filter_map(|(modifier, below)| {
+                    let SetModifier { name, effect } = modifier?;
+                    let entry = UpgradeData {
+                        triggers: triggers.clone(),
+                        all: module.all,
+                        sources: NonZeroU32::MIN,
+                        conflicts: conflicts.clone(),
+                        when: None,
+                        below,
+                        stays: below.is_none(),
+                        modifier: name,
+                    };
+                    Some(ConvertedModule {
+                        entry,
+                        effect,
+                        upgrades: upgrades.clone(),
+                        start: None,
+                    })
+                })
+                .collect();
+            return Ok(ConvertedModules {
+                converted,
+                upgrade_dropped: None,
+            });
+        }
         let names = &rules.names;
         // A drone's upgrade spawns it as it starts, by a modifier named after its drone, which
         // every upgrade that makes it shares, as one upgrade makes another drone of the Laser
@@ -428,6 +509,7 @@ impl UpgradeImport {
             | UpgradeEffect::Other(_) => {
                 return Err(UpgradeDropCause::Effect);
             }
+            UpgradeEffect::LocomotorSet => unreachable!("a locomotor set converts on its own"),
             // Decoys draw while their tag holds (04-capabilities/actions.md, A type may
             // throw decoys).
             UpgradeEffect::Countermeasures(_) => {
@@ -452,7 +534,6 @@ impl UpgradeImport {
                 .map_err(|_| UpgradeDropCause::LongName)?;
             next += 1;
         }
-        let upgrades = triggers.iter().chain(&conflicts).cloned().collect();
         // A minefield's modifier lays its mines as it starts, by its start action of its own name,
         // once its object is built, as no upgrade module runs under construction
         // (`Object::updateUpgradeModules`; 04-capabilities/actions.md, A minefield is a border of
@@ -567,6 +648,57 @@ impl UpgradeImport {
         Ok(ConvertedModules {
             converted: vec![own, upgraded],
             upgrade_dropped: None,
+        })
+    }
+
+    /// The modifiers of an object's `LocomotorSetUpgrade`, of `mover`, its mover by its own set's
+    /// first locomotor that drives it, and of the first of its `SET_NORMAL_UPGRADED` that does,
+    /// each named after the upgraded locomotor and its own, as the types of one pair share one
+    /// change, its hurt's `_hurt` after (upgrades-left.md, An upgraded locomotor is a modifier);
+    /// why the import drops the module.
+    fn upgraded_set<'r>(
+        rules: &'r ZeroHourRules,
+        object: &'r IniObject,
+        mover: Option<&ImportedMover>,
+    ) -> Result<UpgradedSet, UpgradeDropCause> {
+        let drives = |names: &'r [String]| {
+            names.iter().find_map(|name| {
+                let locomotor = rules.locomotors.get(name)?;
+                locomotor.drives().then_some((name, locomotor))
+            })
+        };
+        let (Some(mover), Some((own_name, own)), Some((by_name, by))) = (
+            mover,
+            drives(object.locomotors()),
+            drives(object.upgraded_locomotors()),
+        ) else {
+            return Err(UpgradeDropCause::Locomotor);
+        };
+        let threshold = rules.game_data.really_damaged_threshold;
+        let upgraded = ImportedMover::of(object, by, threshold)
+            .map_err(|_| UpgradeDropCause::BadNumber)?
+            .ok_or(UpgradeDropCause::Locomotor)?;
+        let change =
+            (mover.upgraded(own, &upgraded, by)).map_err(|_| UpgradeDropCause::BadNumber)?;
+        let name = ImportName::latin(&format!("{by_name}_{own_name}"));
+        let long = |_| UpgradeDropCause::LongName;
+        let moving = change.moving.map(|moving| {
+            let name = name.declared().map_err(long)?;
+            Ok(SetModifier {
+                name,
+                effect: moving.modifier(),
+            })
+        });
+        let hurt = change.hurt.map(|hurt| {
+            let name = name.suffixed("hurt").map_err(long)?;
+            Ok(SetModifier {
+                name,
+                effect: hurt.modifier(),
+            })
+        });
+        Ok(UpgradedSet {
+            moving: moving.transpose()?,
+            hurt: hurt.transpose()?,
         })
     }
 

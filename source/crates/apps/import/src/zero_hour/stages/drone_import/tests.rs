@@ -7,6 +7,7 @@ use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
+use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::ImportNames;
 
 /// The Humvee, which buys a Battle drone, a Scout drone and a pair; the drones; and the slaves
@@ -107,10 +108,12 @@ fn an_upgrade_spawns_its_drone_which_follows_mends_and_frees_the_upgrade_as_it_d
     assert!(names.has(&TypeName::named("battle")));
     assert!(names.has(&TypeName::named("scout")));
     let (production, combat) = (ProductionImport::default(), CombatImport::default());
+    let veterancy = VeterancyImport::default();
     let sources = UpgradeSources {
         rules: &rules,
         production: &production,
         combat: &combat,
+        veterancy: &veterancy,
     };
     let mut stores = Stores::default();
     let upgrades = UpgradeImport::convert(sources, &names, &mut stores).unwrap();

@@ -101,6 +101,7 @@ pub(crate) enum UpgradeClass {
     PassengersFire,
     Stealth,
     CommandSet,
+    LocomotorSet,
     AutoHeal,
     Countermeasures,
     Minefield,
@@ -191,6 +192,10 @@ impl ModuleClass {
             Self::Upgrade(UpgradeClass::PassengersFire),
         ),
         ("commandsetupgrade", Self::Upgrade(UpgradeClass::CommandSet)),
+        (
+            "locomotorsetupgrade",
+            Self::Upgrade(UpgradeClass::LocomotorSet),
+        ),
         ("stealthupgrade", Self::Upgrade(UpgradeClass::Stealth)),
         ("stealthupdate", Self::Stealth),
         ("stealthdetectorupdate", Self::StealthDetector),

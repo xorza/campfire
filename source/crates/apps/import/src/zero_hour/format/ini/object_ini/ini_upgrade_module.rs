@@ -63,6 +63,9 @@ pub(crate) enum UpgradeEffect {
         set: Option<String>,
         alt: Option<String>,
     },
+    /// `LocomotorSetUpgrade`: its object moves by its `SET_NORMAL_UPGRADED` locomotors in place
+    /// of its `SET_NORMAL`, as it sets its AI's `setLocomotorUpgrade(true)`.
+    LocomotorSet,
     /// Any other upgrade module, by its class's name as the object writes it.
     Other(String),
 }
@@ -121,6 +124,7 @@ impl IniUpgradeModule {
                 set: None,
                 alt: None,
             },
+            UpgradeClass::LocomotorSet => UpgradeEffect::LocomotorSet,
             UpgradeClass::Other => UpgradeEffect::Other(token.to_owned()),
         };
         Self {
@@ -149,6 +153,7 @@ impl IniUpgradeModule {
             UpgradeEffect::Countermeasures(_) => "CountermeasuresBehavior",
             UpgradeEffect::Minefield(_) => "GenerateMinefieldBehavior",
             UpgradeEffect::CommandSet { .. } => "CommandSetUpgrade",
+            UpgradeEffect::LocomotorSet => "LocomotorSetUpgrade",
             UpgradeEffect::Other(class) => class,
         }
     }

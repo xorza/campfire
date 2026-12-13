@@ -90,9 +90,9 @@ fn a_mover_takes_its_locomotors_numbers_and_its_hurt_shares_a_modifier_by_its_ch
     let hurt = |speed: i64| {
         Some(MoverHurt {
             below,
-            change: HurtChange {
+            change: MoverChange {
                 speed: Num::int(speed),
-                ..HurtChange::NONE
+                ..MoverChange::NONE
             },
         })
     };

@@ -182,10 +182,12 @@ impl<'r> GameWrite<'r> {
         let mut names = names.into_projectiles();
         let combat = CombatImport::of(game, &mut names, &mut stores)?;
         DecoyImport::convert(game, &mut names, &mut stores)?;
+        let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
         let sources = UpgradeSources {
             rules: game,
             production: &production,
             combat: &combat,
+            veterancy: &veterancy,
         };
         let upgrades = UpgradeImport::convert(sources, &names, &mut stores)?;
         PropagandaImport::convert(game, &names, &mut stores)?;
@@ -195,7 +197,6 @@ impl<'r> GameWrite<'r> {
         StealthImport::convert(&game.names, &names, &mut stores);
         (production.plans).members(&names, &game.names, &mut stores.additions);
         let energy = EnergyImport::of(game, &names, &mut stores)?;
-        let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
         let crates = crates.convert(game, &names, &veterancy, &mut stores)?;
         let sources = ScienceSources {
             rules: game,

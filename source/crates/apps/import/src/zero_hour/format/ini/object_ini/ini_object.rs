@@ -70,9 +70,11 @@ pub(crate) struct IniObject {
     pub(super) scale: ModelScale,
     pub(super) is_bridge: bool,
     pub(super) geometry: Geometry,
-    /// The locomotors of its `SET_NORMAL`, in the order its line names them, and of its
+    /// The locomotors of its `SET_NORMAL`, in the order its line names them, of its
+    /// `SET_NORMAL_UPGRADED`, by which it moves once a `LocomotorSetUpgrade` runs, and of its
     /// `SET_TAXIING`, by which a jet moves on the ground.
     pub(super) locomotors: Vec<String>,
+    pub(super) upgraded_locomotors: Vec<String>,
     pub(super) taxi_locomotors: Vec<String>,
     pub(super) build: IniBuild,
     pub(super) supply: IniSupply,
@@ -228,6 +230,7 @@ impl IniObject {
             && self.fence_width == other.fence_width
             && self.is_bridge == other.is_bridge
             && self.locomotors == other.locomotors
+            && self.upgraded_locomotors == other.upgraded_locomotors
             && self.taxi_locomotors == other.taxi_locomotors
             && self.build == other.build
             && self.supply == other.supply
@@ -261,6 +264,11 @@ impl IniObject {
     /// The names of the locomotors it moves by, its `SET_NORMAL`'s.
     pub(crate) fn locomotors(&self) -> &[String] {
         &self.locomotors
+    }
+
+    /// The names of the locomotors it moves by once upgraded, its `SET_NORMAL_UPGRADED`'s.
+    pub(crate) fn upgraded_locomotors(&self) -> &[String] {
+        &self.upgraded_locomotors
     }
 
     /// The names of the locomotors it taxis by, its `SET_TAXIING`'s.

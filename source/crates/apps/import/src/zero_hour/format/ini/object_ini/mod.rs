@@ -199,6 +199,7 @@ impl ObjectFiles {
                 is_bridge: false,
                 geometry: Geometry::DEFAULT,
                 locomotors: Vec::new(),
+                upgraded_locomotors: Vec::new(),
                 taxi_locomotors: Vec::new(),
                 build: IniBuild::default(),
                 supply: IniSupply::default(),

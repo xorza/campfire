@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "4195171d4572b35b4c23f6f23420d80be3a6c9b860166edf8f9832c9b6e8ed0e"
+game = "d5e1d55f4ceeb58d9863473c83d8bc9b974c0c5c100f57807a4a4120cc7a9997"
 rules = "358fc1cacd946dd6bd5fcdc240282ae9db27354adadec88a9a75aba360094212"
 
 [map]
@@ -66,8 +66,8 @@ powers_dropped = [16, 25, 7, 0, 0, 0, 0, 0, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
 
 [upgraded]
 researches = 70
-entries = 1343
-dropped = [132, 0, 0, 7, 0, 16, 0, 0, 0, 0, 62, 0, 0, 0, 0]
+entries = 1371
+dropped = [120, 0, 0, 0, 0, 16, 0, 0, 0, 0, 62, 0, 0, 0, 0, 0]
 
 [supplied]
 nodes = 4

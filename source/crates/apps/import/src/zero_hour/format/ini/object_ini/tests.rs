@@ -1083,12 +1083,7 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
                 false,
                 &[]
             ),
-            module(
-                UpgradeEffect::Other("LocomotorSetUpgrade".to_owned()),
-                &[armor],
-                false,
-                &[]
-            ),
+            module(UpgradeEffect::LocomotorSet, &[armor], false, &[]),
         ]
     );
     let flash = "Upgrade_AmericaRangerFlashBang";

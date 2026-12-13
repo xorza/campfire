@@ -147,6 +147,20 @@ impl VeterancyImport {
         Ok(import)
     }
 
+    /// The modifier of the level whose upgrade `upgrade` names, `Upgrade_Veterancy_<LEVEL>` of a
+    /// level past regular, as `UpgradeCenter` makes one for each and
+    /// `Object::onVeterancyLevelChanged` gives its object the one of its new level
+    /// (upgrades-left.md, A veterancy upgrade is its level's modifier); none for another name, or
+    /// for a mode of no track.
+    pub(crate) fn level_modifier(&self, upgrade: &str) -> Option<&DeclaredName> {
+        let level = upgrade.strip_prefix("Upgrade_Veterancy_")?;
+        let at = ["VETERAN", "ELITE", "HEROIC"]
+            .iter()
+            .position(|&name| name == level)?;
+        let (_, track) = self.track.as_ref()?;
+        track.modifiers.get(at)
+    }
+
     /// The starts of `experience`'s `VeterancyGainCreate` modules past regular, each at the
     /// engine's level, one past the game's, by the modifier of its science's perk, when it names
     /// one; an error for a science's name past the most a name holds.

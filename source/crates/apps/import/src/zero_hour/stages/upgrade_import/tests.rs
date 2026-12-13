@@ -2,6 +2,8 @@ use std::num::NonZeroU16;
 
 use campfire_codec::Toml;
 use campfire_combat::MineData;
+use campfire_progression::{Thresholds, TrackData};
+use campfire_values::{EngineStat, Share};
 
 use super::*;
 use crate::zero_hour::error::NameClash;
@@ -37,11 +39,13 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     let bonuses = BTreeMap::new();
     let types = ImportNames::default().into_production().into_projectiles();
     let mines = BTreeSet::new();
+    let veterancy = VeterancyImport::default();
     let sources = ModuleSources {
         rules: &rules,
         bonuses: &bonuses,
         types: &types,
         mines: &mines,
+        veterancy: &veterancy,
     };
     let module = |effect, triggers: &[&str]| IniUpgradeModule {
         effect,
@@ -51,7 +55,12 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     };
     let life = |add, change| UpgradeEffect::MaxHealth { add, change };
     let made = |object, module: &IniUpgradeModule, held: &[UpgradeData]| {
-        let made = UpgradeImport::module(sources, object, module, held)?;
+        let holder = ModuleHolder {
+            object,
+            mover: None,
+            held,
+        };
+        let made = UpgradeImport::module(sources, holder, module)?;
         assert_eq!(made.upgrade_dropped, None);
         let [made] = <[_; 1]>::try_from(made.converted).expect("one entry of no upgraded field");
         Ok(made)
@@ -303,7 +312,7 @@ fn the_upgrades_give_the_mode_each_modifier_once_and_refuse_a_name_taken() {
   TriggeredBy = Upgrade_A
   ConflictsWith = Upgrade_B
  End
-          Behavior = LocomotorSetUpgrade M3
+          Behavior = ExperienceScalarUpgrade M3
   TriggeredBy = Upgrade_A
  End
 End
@@ -323,10 +332,12 @@ End
     names.unit_type(tank, &rules).unwrap();
     let names = names.into_production().into_projectiles();
     let (production, combat) = (ProductionImport::default(), CombatImport::default());
+    let veterancy = VeterancyImport::default();
     let sources = UpgradeSources {
         rules: &rules,
         production: &production,
         combat: &combat,
+        veterancy: &veterancy,
     };
     let mut stores = Stores::default();
     UpgradeImport::convert(sources, &names, &mut stores).unwrap();
@@ -350,7 +361,7 @@ End
         stores.losses.finish(),
         [ImportLoss::UpgradeModule {
             object: "Tank".to_owned(),
-            class: "LocomotorSetUpgrade".to_owned(),
+            class: "ExperienceScalarUpgrade".to_owned(),
             cause: UpgradeDropCause::Effect,
         }]
     );
@@ -436,10 +447,12 @@ fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifi
     assert!(names.has(&TypeName::named("emp")));
     assert!(names.has(&TypeName::named("dud")));
     let (production, combat) = (ProductionImport::default(), CombatImport::default());
+    let veterancy = VeterancyImport::default();
     let sources = UpgradeSources {
         rules: &rules,
         production: &production,
         combat: &combat,
+        veterancy: &veterancy,
     };
     // Combat made the mine and the EMP mine mines, and not the dud, whose weapon it dropped.
     let mut stores = Stores::default();
@@ -611,10 +624,12 @@ fn two_upgrades_of_one_modifier_s_name_are_refused() {
         .unwrap();
     let production = ProductionImport::default();
     let combat = CombatImport::default();
+    let veterancy = VeterancyImport::default();
     let sources = UpgradeSources {
         rules: &rules,
         production: &production,
         combat: &combat,
+        veterancy: &veterancy,
     };
     let names = ImportNames::default().into_production().into_projectiles();
     let refused = UpgradeImport::convert(sources, &names, &mut Stores::default());
@@ -626,5 +641,240 @@ fn two_upgrades_of_one_modifier_s_name_are_refused() {
     assert!(
         matches!(&refused, Err(ZeroHourError::Name(NameError::Clash(held))) if *held == clash),
         "{refused:?}"
+    );
+}
+
+/// The release game's locomotors of a GLA worker and a Battlemaster, each with its upgraded one,
+/// and a pilot's, whose upgraded one is 5 faster.
+const LOCOMOTORS: &str = "Locomotor FastHumanLocomotor
+  Surfaces = GROUND RUBBLE
+  Speed = 25
+  SpeedDamaged = 15
+  TurnRate = 500
+  Acceleration = 100
+  AccelerationDamaged = 50
+  Braking = 100
+  Appearance = TWO_LEGS
+End
+Locomotor WorkerShoesLocomotor
+  Surfaces = GROUND RUBBLE
+  Speed = 30
+  SpeedDamaged = 20
+  TurnRate = 500
+  Acceleration = 150
+  AccelerationDamaged = 75
+  Braking = 150
+  Appearance = TWO_LEGS
+End
+Locomotor BattleMasterLocomotor
+  Surfaces = GROUND RUBBLE
+  Speed = 25
+  SpeedDamaged = 25
+  TurnRate = 180
+  Acceleration = 1000
+  Braking = 1000
+  Appearance = TREADS
+End
+Locomotor NuclearBattleMasterLocomotor
+  Surfaces = GROUND RUBBLE
+  Speed = 35
+  SpeedDamaged = 32
+  TurnRate = 180
+  Acceleration = 1000
+  Braking = 1000
+  Appearance = TREADS
+End
+Locomotor BasicHumanLocomotor
+  Surfaces = GROUND RUBBLE
+  Speed = 20
+  SpeedDamaged = 10
+  TurnRate = 500
+  Acceleration = 100
+  Appearance = TWO_LEGS
+End
+Locomotor BasicHumanLocomotorPlus25
+  Surfaces = GROUND RUBBLE
+  Speed = 25
+  SpeedDamaged = 15
+  TurnRate = 500
+  Acceleration = 100
+  Appearance = TWO_LEGS
+End
+";
+
+/// A worker whose shoes upgrade its locomotor and its armor, the armor withheld at elite; two
+/// Battlemasters whose nuclear tanks upgrade theirs; a pilot whose heroic level upgrades its
+/// locomotor and whose regular one its armor; and a walker of no upgraded set.
+#[test]
+fn a_locomotor_set_upgrade_adds_its_sets_change_and_its_hurts_and_a_level_upgrade_is_its_modifier()
+{
+    let set = |normal: &str, upgraded: &str, trigger: &str, more: &str| {
+        format!(
+            "  Locomotor = SET_NORMAL {normal}\n  Locomotor = SET_NORMAL_UPGRADED {upgraded}\n  \
+             Geometry = CYLINDER\n  GeometryMajorRadius = 10.0\n  \
+             Behavior = LocomotorSetUpgrade M1\n    TriggeredBy = {trigger}\n  End\n{more}"
+        )
+    };
+    let armor = |trigger: &str, conflict: &str| {
+        format!(
+            "  Behavior = ArmorUpgrade M2\n    TriggeredBy = {trigger}\n    \
+             ConflictsWith = {conflict}\n  End\n"
+        )
+    };
+    let worker = set(
+        "FastHumanLocomotor",
+        "WorkerShoesLocomotor",
+        "Upgrade_Shoes",
+        &armor("Upgrade_Shoes", "Upgrade_Veterancy_ELITE"),
+    );
+    let tank = set(
+        "BattleMasterLocomotor",
+        "NuclearBattleMasterLocomotor",
+        "Upgrade_Nuclear",
+        "",
+    );
+    let pilot = set(
+        "BasicHumanLocomotor",
+        "BasicHumanLocomotorPlus25",
+        "Upgrade_Veterancy_HEROIC",
+        &armor("Upgrade_Veterancy_REGULAR", "Upgrade_Shoes"),
+    );
+    let walker = "  Locomotor = SET_NORMAL BasicHumanLocomotor\n  Geometry = CYLINDER\n  \
+                  GeometryMajorRadius = 10.0\n  Behavior = LocomotorSetUpgrade M1\n    \
+                  TriggeredBy = Upgrade_Shoes\n  End\n";
+    let objects = [
+        ("Worker", worker.as_str()),
+        ("Tank", tank.as_str()),
+        ("Twin", tank.as_str()),
+        ("Pilot", pilot.as_str()),
+        ("Walker", walker),
+    ]
+    .map(|(name, body)| format!("Object {name}\n{body}End\n"));
+    let mut rules =
+        ZeroHourRules::of_objects(ObjectIni::of(&objects.each_ref().map(String::as_str)));
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    rules.game_data.really_damaged_threshold = 0.5;
+    rules
+        .upgrades
+        .read(b"Upgrade Upgrade_Shoes\nEnd\nUpgrade Upgrade_Nuclear\nEnd\n")
+        .unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Worker", "Tank", "Twin", "Pilot", "Walker"] {
+        names
+            .unit_type(rules.objects.named(object).unwrap(), &rules)
+            .unwrap();
+    }
+    let names = names.into_production().into_projectiles();
+    let (production, combat) = (ProductionImport::default(), CombatImport::default());
+    let levels = ["veteran", "elite", "heroic"].map(declared);
+    let thresholds = Thresholds::new([10, 20, 30].map(Num::int)).unwrap();
+    let veterancy = VeterancyImport {
+        track: Some((
+            declared("veterancy"),
+            TrackData {
+                modifiers: levels.to_vec(),
+                ..TrackData::new(thresholds, true)
+            },
+        )),
+        ..VeterancyImport::default()
+    };
+    let sources = UpgradeSources {
+        rules: &rules,
+        production: &production,
+        combat: &combat,
+        veterancy: &veterancy,
+    };
+    let mut stores = Stores::default();
+    UpgradeImport::convert(sources, &names, &mut stores).unwrap();
+    let entries = |object: &str| {
+        let added = stores.additions.get(&TypeName::named(object)).unwrap();
+        added.upgrades.as_ref().unwrap().0.clone()
+    };
+    let half = Share::billionths(500_000_000).unwrap();
+    let entry = |trigger: &str, conflicts: &[&str], below, modifier: &str| UpgradeData {
+        triggers: vec![declared(trigger)],
+        all: false,
+        sources: NonZeroU32::MIN,
+        conflicts: conflicts.iter().map(|&name| declared(name)).collect(),
+        when: None,
+        below,
+        stays: below.is_none(),
+        modifier: declared(modifier),
+    };
+    // The worker's shoes: 30 − 25 = 5 faster and 150 − 100 = 50 quicker, for good; hurt, its
+    // shoes' −10 and −75 less its own's −10 and −50, so 25 slower to quicken while hurt, its
+    // speed the shoes' 20 exactly: 25 + 5 − 10. Its armor's conflict at elite is the elite's
+    // modifier, which is no upgrade of the mode.
+    let shoes = "workershoeslocomotor_fasthumanlocomotor";
+    let shoes_hurt = "workershoeslocomotor_fasthumanlocomotor_hurt";
+    assert_eq!(
+        entries("worker"),
+        [
+            entry("upgrade_shoes", &[], None, shoes),
+            entry("upgrade_shoes", &[], Some(half), shoes_hurt),
+            entry("upgrade_shoes", &["elite"], None, "upgrade_shoes_armor"),
+        ]
+    );
+    // The Battlemasters', of no hurt of their own: 10 faster, and hurt 3 slower, one pair's
+    // modifiers shared by both.
+    let nuclear = "nuclearbattlemasterlocomotor_battlemasterlocomotor";
+    let nuclear_hurt = "nuclearbattlemasterlocomotor_battlemasterlocomotor_hurt";
+    let tank = [
+        entry("upgrade_nuclear", &[], None, nuclear),
+        entry("upgrade_nuclear", &[], Some(half), nuclear_hurt),
+    ];
+    assert_eq!(entries("tank"), tank);
+    assert_eq!(entries("twin"), tank);
+    // The pilot's, by its heroic level's modifier: 5 faster, its hurt alike, so no hurt entry;
+    // its armor by a regular level, which gives no upgrade, drops.
+    assert_eq!(
+        entries("pilot"),
+        [entry(
+            "heroic",
+            &[],
+            None,
+            "basichumanlocomotorplus25_basichumanlocomotor"
+        )]
+    );
+    let adds = |stats: &[(EngineStat, i64)]| {
+        let stats = stats
+            .iter()
+            .map(|&(stat, by)| (Stat::Engine(stat), Number::from(Num::int(by))));
+        ImportedModifier::adding(stats)
+    };
+    let given: BTreeMap<_, _> = stores.modifiers.iter().collect();
+    let nothing = ImportedModifier::default();
+    let speed = EngineStat::MoveSpeed;
+    let acceleration = EngineStat::Acceleration;
+    assert_eq!(
+        given,
+        BTreeMap::from([
+            (
+                &declared("basichumanlocomotorplus25_basichumanlocomotor"),
+                &adds(&[(speed, 5)])
+            ),
+            (&declared(nuclear), &adds(&[(speed, 10)])),
+            (&declared(nuclear_hurt), &adds(&[(speed, -3)])),
+            (&declared("upgrade_nuclear"), &nothing),
+            (&declared("upgrade_shoes"), &nothing),
+            (
+                &declared("upgrade_shoes_armor"),
+                &ImportedModifier::tagged(&rules.names.armor_upgrade)
+            ),
+            (&declared(shoes), &adds(&[(speed, 5), (acceleration, 50)])),
+            (&declared(shoes_hurt), &adds(&[(acceleration, -25)])),
+        ])
+    );
+    let dropped = |object: &str, class: &str, cause| ImportLoss::UpgradeModule {
+        object: object.to_owned(),
+        class: class.to_owned(),
+        cause,
+    };
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            dropped("Pilot", "ArmorUpgrade", UpgradeDropCause::NoUpgrade),
+            dropped("Walker", "LocomotorSetUpgrade", UpgradeDropCause::Locomotor),
+        ]
     );
 }
