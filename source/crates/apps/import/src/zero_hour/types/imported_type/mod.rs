@@ -26,7 +26,7 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, IniTurretP
 use crate::zero_hour::format::ini::object_ini::geometry::GeometryShape;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSpawn;
-use crate::zero_hour::format::ini::object_ini::set_condition::SetKind;
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -127,7 +127,8 @@ pub(crate) struct ImportedUnit {
     sortie: Option<SortieData>,
     /// The period of its AI module's idle scan, and every hostile unit for one that attacks
     /// buildings, as the install gives them, completed from the rules data's defaults, for a type
-    /// of a weapon (09-zero-hour.md, A scan follows `AutoAcquireEnemiesWhenIdle`).
+    /// of a weapon that neither builds nor gathers (09-zero-hour.md, A scan follows
+    /// `AutoAcquireEnemiesWhenIdle`).
     acquire: Option<AcquirePatch>,
     /// Its leash and its target's reach as it answers an ally's call, of a type of an AI module
     /// that drives, of no kind that answers none (09-zero-hour.md, The import converts what the
@@ -416,9 +417,10 @@ impl ImportedType {
                     .ok_or(TypeError::Turret)
             })
             .transpose()?;
+        // A dozer's or a worker's scan would take it from its builds' and gathers' loops, which
+        // the engine refuses (demolitions-and-mines.md, A clearer's idle scan).
         let scan = fight.scan;
-        let acquire = scan
-            .idle
+        let acquire = (scan.idle && object.repair().is_none())
             .then(|| {
                 let scan_ms = game_time::of_ms(scan.check_rate_ms);
                 let scan_ms = scan_ms.map_err(|_| TypeError::Number)?;
@@ -588,14 +590,18 @@ impl ImportedType {
         Ok(Some(VisionData {
             sight,
             detect: None,
+            detects: None,
             shown,
         }))
     }
 
-    /// The tags of `object`'s kinds that the rules data declares, a wall's, a garrison's a
-    /// garrison kill clears, a poison's victim's, a vehicle's a car bomb takes, a charge's, and
-    /// those of the crushers that crush it; a radar is its upgrade's (09-zero-hour.md, The radar
-    /// falls by an upgrade's conflict; 09-zero-hour.md, The levels become tags).
+    /// The tags of `object`'s kinds that the rules data declares, a wall's, a garrison's a garrison
+    /// kill clears, a poison's victim's, a vehicle's a car bomb takes, a charge's, and those of the
+    /// crushers that crush it, and the condition of a mine clearing set, which it holds for good,
+    /// as its type clears mines whenever it is idle or ordered to and its set reaches mines alone
+    /// (demolitions-and-mines.md, A clearer holds its clearing set); a radar is its upgrade's
+    /// (09-zero-hour.md, The radar falls by an upgrade's conflict; 09-zero-hour.md, The levels
+    /// become tags).
     fn tags(object: &IniObject, names: &RulesNames) -> Option<TypeTagsData> {
         let kinds = object.kinds();
         let of_kinds = names
@@ -610,6 +616,10 @@ impl ImportedType {
             (object.poisoned().is_some(), &names.poisonable),
             (object.car_bombable(), &names.car_bombable),
             (object.sticky().is_some(), &names.charge),
+            (
+                object.clears_mines(),
+                names.set_condition(SetKind::Weapon, SetCondition::MineClearingDetail),
+            ),
         ];
         let tags: Vec<DeclaredName> = [victory]
             .into_iter()
@@ -822,6 +832,7 @@ impl ImportedType {
         if let Some(vision) = &unit.vision {
             writer.section(&VisionData {
                 detect: added.detect_range,
+                detects: added.detects.clone(),
                 ..vision.clone()
             });
         }

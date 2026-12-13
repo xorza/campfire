@@ -424,6 +424,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `damage` | combat | since 1.0 |
 | `attack` | combat | since 1.0 |
 | `detonate` | combat | since 1.0 |
+| `disarm` | combat | since 1.0 |
 | `heal` | combat | since 1.0 |
 | `move` | navigation | since 1.0 |
 | `land` | areas | since 1.0 |
@@ -631,6 +632,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | --- | --- | --- |
 | `sight_range` | vision | since 1.0 |
 | `detect_range` | vision | since 1.0 |
+| `detects` | vision | since 1.0 |
 | `shown` | vision | since 1.0 |
 
 ### An action's `delivery`

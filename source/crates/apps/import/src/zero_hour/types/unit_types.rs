@@ -180,6 +180,7 @@ impl ImportedTypes {
             decoys,
             tags: _,
             detect_range: _,
+            detects: _,
         } = added;
         if let Some(production) = production {
             writer.section(production);

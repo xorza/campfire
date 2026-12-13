@@ -1,3 +1,4 @@
+use campfire_common::DeclaredName;
 use campfire_math::Distance;
 use campfire_values::{Speed, TagFilterData};
 use campfire_vision::{StealthBreak, StealthData};
@@ -5,6 +6,7 @@ use campfire_vision::{StealthBreak, StealthData};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::{IniStealth, StealthLevel};
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::stealth_drop_cause::StealthDropCause;
 use crate::zero_hour::rules::game_time;
@@ -12,11 +14,19 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 
-/// Zero Hour's stealth and detection (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md,
-/// Camouflage is a tag; 09-zero-hour.md, A `StealthDetectorUpdate` detects). It gives each type of a
-/// `StealthUpdate` its `stealth`, and each type of a `StealthDetectorUpdate` the tag `detector` and
-/// its range, as additions, and writes the modules it drops, by their object's name, to the
-/// losses.
+/// A detector's conversion: how far it detects, none for its object's sight, and the tag of the
+/// hidden it detects alone, none for every one.
+#[derive(Debug)]
+struct Detection {
+    range: Option<Distance>,
+    detects: Option<DeclaredName>,
+}
+
+/// Zero Hour's stealth and detection (09-zero-hour.md, A `StealthUpdate` is a stealth;
+/// 09-zero-hour.md, Camouflage is a tag; 09-zero-hour.md, A `StealthDetectorUpdate` detects). It
+/// gives each type of a `StealthUpdate` its `stealth`, and each type of a `StealthDetectorUpdate`
+/// the tag `detector`, its range and the tag it detects alone, as additions, and writes the modules
+/// it drops, by their object's name, to the losses.
 #[derive(Debug)]
 pub(crate) struct StealthImport;
 
@@ -40,11 +50,12 @@ impl StealthImport {
                 }
             }
             if let Some(detector) = object.detector() {
-                match Self::detect_range(detector) {
-                    Ok(range) => {
+                match Self::detection(detector, rules) {
+                    Ok(Detection { range, detects }) => {
                         let added = stores.additions.type_mut(name);
                         added.tags.push(rules.detector.clone());
                         added.detect_range = range;
+                        added.detects = detects;
                     }
                     Err(cause) => stores.losses.drop(Dropped::of(&object.name, cause)),
                 }
@@ -112,11 +123,22 @@ impl StealthImport {
         })
     }
 
-    /// How far `detector` detects, none for its object's sight; an error for a field the engine
-    /// does not convert, or a range it does not hold.
-    fn detect_range(detector: &IniDetector) -> Result<Option<Distance>, StealthDropCause> {
+    /// How far `detector` detects, none for its object's sight, and the tag of `rules` of the
+    /// hidden it detects alone, the mines' for `ExtraRequiredKindOf = MINE`, none for every one
+    /// (demolitions-and-mines.md, A detector may detect mines alone); an error for a field the
+    /// engine does not convert, or a range it does not hold.
+    fn detection(
+        detector: &IniDetector,
+        rules: &RulesNames,
+    ) -> Result<Detection, StealthDropCause> {
+        let mines = KindMask::of(ObjectKinds::of(&[ObjectKind::Mine]));
+        let detects = match detector.required {
+            KindMask::NONE => None,
+            required if required == mines => Some(rules.mine.clone()),
+            _ => return Err(StealthDropCause::Kinds),
+        };
         let dropped = [
-            (detector.limits_kinds, StealthDropCause::Kinds),
+            (detector.forbids_kinds, StealthDropCause::Kinds),
             (detector.starts_off, StealthDropCause::StartsOff),
             (detector.while_contained, StealthDropCause::Contained),
         ];
@@ -124,13 +146,19 @@ impl StealthImport {
             return Err(cause);
         }
         if detector.range <= 0.0 {
-            return Ok(None);
+            return Ok(Detection {
+                range: None,
+                detects,
+            });
         }
         let range = game_float::to_num(detector.range).ok();
-        range
+        let range = range
             .and_then(Distance::new)
-            .map(Some)
-            .ok_or(StealthDropCause::BadNumber)
+            .ok_or(StealthDropCause::BadNumber)?;
+        Ok(Detection {
+            range: Some(range),
+            detects,
+        })
     }
 }
 

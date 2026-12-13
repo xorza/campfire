@@ -73,6 +73,7 @@ mod defense_data;
 mod defense_scan;
 mod defense_shots;
 mod detonate_effect_data;
+mod disarm_effect_data;
 mod dying;
 mod error;
 mod fired_units;
@@ -153,6 +154,7 @@ pub use crate::decay::Decay;
 pub use crate::defense_data::DefenseData;
 pub use crate::defense_shots::{DefenseShot, DefenseShots};
 pub use crate::detonate_effect_data::DetonateEffectData;
+pub use crate::disarm_effect_data::DisarmEffectData;
 pub use crate::dying::Dying;
 pub use crate::error::{
     CombatDataError, CombatRefusal, DeathError, DefenseError, DetonateError, MineError, PulseError,
@@ -386,6 +388,7 @@ impl Module for Combat {
         d.listed::<DamageEffectData>();
         d.listed::<AttackEffectData>();
         d.listed::<DetonateEffectData>();
+        d.listed::<DisarmEffectData>();
         d.rule(DetonateEffectData::rule);
         d.listed::<HealEffectData>();
         d.require::<Respawn, Dead>();

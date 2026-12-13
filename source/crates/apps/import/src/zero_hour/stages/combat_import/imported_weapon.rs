@@ -22,6 +22,9 @@ pub(crate) struct ImportedWeapon {
     pub(crate) clear: Option<GarrisonClear>,
     /// The modifier its hit leaves, when it poisons or designates.
     pub(crate) mark: Option<ModifierHit>,
+    /// Whether its hit disarms, as a weapon of `DISARM` does (demolitions-and-mines.md, A disarm is
+    /// an effect).
+    pub(crate) disarms: bool,
     /// The units its projectile's end spawns, in their order.
     pub(crate) spawns: Vec<WeaponSpawn>,
 }
@@ -36,8 +39,8 @@ pub(crate) struct WeaponSpawn {
     pub(crate) life_ms: Option<[u64; 2]>,
 }
 
-/// The modifier a weapon's hit leaves on a unit of `victims`' tags, from its attacker: a poison's or
-/// a designation's.
+/// The modifier a weapon's hit leaves on a unit of `victims`' tags, from its attacker: a poison's
+/// or a designation's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ModifierHit {
     pub(crate) victims: TagFilterData,
@@ -56,12 +59,18 @@ pub(crate) struct GarrisonClear {
 
 impl ImportedWeapon {
     /// Its table under `[actions]`, with its `on_hit` of its clear and its mark, each the first
-    /// of one case, which runs at a unit its filter selects, and its `on_end` of its spawns, at the
-    /// point its projectile ended.
+    /// of one case, which runs at a unit its filter selects, and of its disarm, and its `on_end`
+    /// of its spawns, at the point its projectile ended.
     pub(crate) fn table(&self) -> TomlTable {
         #[derive(Debug, Serialize)]
-        struct First<'a> {
-            first: [Case<'a>; 1],
+        #[serde(rename_all = "snake_case")]
+        enum Hit<'a> {
+            First([Case<'a>; 1]),
+            #[expect(
+                clippy::empty_enum_variants_with_brackets,
+                reason = "serde writes a variant of braces as a table, and a unit variant as a string"
+            )]
+            Disarm {},
         }
         #[derive(Debug, Serialize)]
         struct Case<'a> {
@@ -94,10 +103,12 @@ impl ImportedWeapon {
             when: &mark.victims,
             then: [Then::Modifier { id: &mark.modifier }],
         });
-        let on_hit: Vec<First<'_>> = [clear, mark]
+        let disarm = self.disarms.then_some(Hit::Disarm {});
+        let on_hit: Vec<Hit<'_>> = [clear, mark]
             .into_iter()
             .flatten()
-            .map(|case| First { first: [case] })
+            .map(|case| Hit::First([case]))
+            .chain(disarm)
             .collect();
         if !on_hit.is_empty() {
             table.insert("on_hit".to_owned(), TomlValue::of(&on_hit));
@@ -111,8 +122,8 @@ impl ImportedWeapon {
 }
 
 impl WeaponSpawn {
-    /// Its effect as data writes it, `{ spawn = { unit_type, team, duration_ms, duration_ms_max } }`,
-    /// its life's most only past its least.
+    /// Its effect as data writes it, `{ spawn = { unit_type, team, duration_ms, duration_ms_max }
+    /// }`, its life's most only past its least.
     pub(super) fn effect(&self) -> SpawnEffect<'_> {
         let ms = |ms: u64| i64::try_from(ms).expect("a life of frames fits an i64");
         SpawnEffect {

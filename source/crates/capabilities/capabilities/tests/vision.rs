@@ -19,8 +19,8 @@ use campfire_sim::{Capability, Position, SimResource, SimWorld, SnapshotError, S
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, BreakTicks, Dead, Layer, Life, MoveStep, SeeingRider, StatusTags,
-    UnitTypeCore, Units, UnitsWorld,
+    BodyForm, BodyShape, BreakTicks, Dead, Layer, Life, MoveStep, Orphaned, SeeingRider,
+    StatusTags, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
     PackageIndex, Rank, Relation, RelationSet, TagProperties, Team, TeamSet, TypeScope, VisionShare,
@@ -699,9 +699,12 @@ fn a_stealth_waits_for_the_tags_it_requires() {
 #[test]
 fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
     // Team 1's sneak, hidden at once, stands at (5, 0), its cell's center at (5.5, 0.5), √30.5 ≈
-    // 5.52 m from team 0's detectors at (0, 0). One sees 6 m and detects 4: none shows it. One
-    // sees 6 m and detects 9: it shows it to team 0, and to no third team. One sees 3 m and
-    // detects 9, alone: its group does not see the cell, so its detection shows nothing.
+    // 5.52 m from team 0's detectors at (0, 0). One sees 6 m and detects 4: none shows it. One sees
+    // 6 m and detects 9: it shows it to team 0, and to no third team. One sees 3 m and detects 9,
+    // alone: its group does not see the cell, so its detection shows nothing. One that sees 6 m and
+    // detects 9 orphans alone, as a detector of mines detects mines alone, shows a second sneak, an
+    // orphan, at (5, 1), and not the first (demolitions-and-mines.md, A detector may detect mines
+    // alone).
     let mut game = vision_match_of_teams(3);
     let all = Filter::of_match_relations(&game, RelationSet::All);
     let stealth = Stealth {
@@ -718,10 +721,13 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
         Units::give_type(game, unit_type, Sight::new(Num::int(sight)).unwrap());
         let range = Distance::new(Num::int(detect)).unwrap();
         Units::give_type(game, unit_type, DetectRange::new(range));
+        unit_type
     };
     detector(&mut game, "short", 6, 4);
     detector(&mut game, "long", 6, 9);
     detector(&mut game, "near", 3, 9);
+    let sapper = detector(&mut game, "sapper", 6, 9);
+    Units::give_type(&mut game, sapper, DetectedTag(Orphaned::TAG.tag()));
     let at = Vec3::new(Num::int(5), Num::ZERO, Num::ZERO);
     let sneak = Spawn::named(&game, "sneak", at)
         .team(Team::new(1))
@@ -745,9 +751,23 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
     for id in [short, long] {
         game.insert_parts(id, Dead);
     }
-    place(&mut game, "near");
+    let near = place(&mut game, "near");
     game.step();
     assert_eq!(Vision::seen_by(&game, sneak), team(1));
+    game.insert_parts(near, Dead);
+    let at = Vec3::new(Num::int(5), Num::ONE, Num::ZERO);
+    let orphan = Spawn::named(&game, "sneak", at)
+        .team(Team::new(1))
+        .place(&mut game);
+    let entity = game.unit_entity(orphan);
+    game.entity_mut(entity).insert(Orphaned);
+    let mut status = game.get_mut::<StatusTags>(entity).unwrap();
+    *status = status.turned(Orphaned::TAG, true);
+    place(&mut game, "sapper");
+    game.step();
+    assert!(hiding(&game, orphan));
+    assert_eq!(Vision::seen_by(&game, sneak), team(1));
+    assert_eq!(Vision::seen_by(&game, orphan), team(1).with(Team::new(0)));
 }
 
 #[test]

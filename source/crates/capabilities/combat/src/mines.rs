@@ -7,25 +7,28 @@ use bevy_ecs::query::{Changed, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, Targets};
+use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
 use campfire_math::{Distance, Num, RngStream, Rounding, Vec3};
 use campfire_script::LivingUnit;
-use campfire_sim::{MatchRate, Position, SimComponent, SimRng, StableId, TickClock};
+use campfire_sim::{MatchRate, Position, SimComponent, SimRng, SimWorld, StableId, TickClock};
 use campfire_states::{NotSent, Replication};
 use campfire_stats::UnitStats;
 use campfire_units::{
     Acting, Body, Dead, Due, Layer, Life, Orphaned, Owner, Unfinished, UnitEntity, UnitsNear,
+    UnitsWorld,
 };
 use campfire_values::{ActionId, Allegiance, TagSet, Team, UnitTags, UnitType};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::damage::{Damage, DamageCause};
+use crate::damage_pass::DamagePass;
 use crate::held_hits::{HeldHits, HeldStrike};
 use crate::mine_spec::MineSpec;
 use crate::own_shot::{OwnShot, ShotAt};
-use crate::pass_queue::PassQueue;
+use crate::pass_queue::{PassEntry, PassQueue};
 use crate::splash_shot::SplashShot;
 use crate::weapon::Weapon;
 
@@ -302,6 +305,49 @@ impl Mines {
             };
             queue.push_damage(damage, now);
         }
+    }
+
+    /// Disarms `unit` as the effect applies in the tick that starts `now`: a mine of a least life
+    /// loses every mine it holds with no detonation and its life down to its least, by a damage
+    /// of its spend kind of no source, which its mines' fall then reads as no loss, as
+    /// `MinefieldBehavior::disarm` does; a mine of none, and any other unit, ends its life with
+    /// the tick, as `GameLogic::destroyObject` takes a mine that does not regenerate, a booby trap
+    /// and a demo trap (demolitions-and-mines.md, A disarm is an effect).
+    pub(crate) fn disarm(world: &mut World, unit: StableId, now: Tick) {
+        let Some(entity) = world.entity_of(unit) else {
+            return;
+        };
+        if world.get::<Dead>(entity).is_some() {
+            return;
+        }
+        let spends = world.get::<UnitType>(entity).and_then(|&unit_type| {
+            let spec = world
+                .resource::<ById<UnitType, MineSpec>>()
+                .get(unit_type)?;
+            Some((spec.spend, spec.least?))
+        });
+        if let Some((spend, least)) = spends {
+            let life = *world.get::<Life>(entity).expect("a mine has life");
+            if let Some(mut mines) = world.get_mut::<Self>(entity) {
+                mines.left = 0;
+            }
+            let amount = life.current() - least;
+            if amount > Num::ZERO {
+                let damage = Damage {
+                    source: None,
+                    target: unit,
+                    amount,
+                    kind: spend,
+                    cause: DamageCause::Upkeep,
+                    action: None,
+                    depth: 0,
+                    hit: None,
+                };
+                DamagePass::queue(world, PassEntry::Damage(damage));
+            }
+            return;
+        }
+        world.end_life(entity, now);
     }
 
     /// Makes each mine whose life changed since the last pass, after the tick's damage, hold the

@@ -155,6 +155,10 @@ pub(crate) struct RulesNames {
     pub(crate) projectile: DeclaredName,
     pub(crate) small_missile: DeclaredName,
     pub(crate) ballistic_missile: DeclaredName,
+    /// The tags of a mine and a demo trap, of `KindOf = MINE` and `DEMOTRAP`, which an anti-mine
+    /// weapon reaches and a mine detector detects alone.
+    pub(crate) mine: DeclaredName,
+    pub(crate) demo_trap: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
     pub(crate) poisonable: DeclaredName,
     /// The tag of a unit aflame, and of one burned, which flame sets aflame no more, of a
@@ -236,6 +240,10 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, A weapon's anti flags are its targets).
     pub(crate) enemies_in_air: FilterData,
     pub(crate) enemies_on_ground: FilterData,
+    /// The enemies an anti-mine weapon reaches off the ground: a mine and a demo trap, which
+    /// `getVictimAntiMask` gives the anti-mine bit (demolitions-and-mines.md, An anti-mine weapon
+    /// reaches mines).
+    pub(crate) enemy_mines: [FilterData; 2],
     /// The tag of a unit in the air, which a weapon's anti flags and a radius that spares the
     /// airborne test.
     pub(crate) air_target: DeclaredName,
@@ -280,7 +288,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 37] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 39] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -319,6 +327,8 @@ impl RulesNames {
             (ObjectKind::FsFake, &self.fake_building),
             (ObjectKind::SmallMissile, &self.small_missile),
             (ObjectKind::BallisticMissile, &self.ballistic_missile),
+            (ObjectKind::Mine, &self.mine),
+            (ObjectKind::Demotrap, &self.demo_trap),
         ]
     }
 }
@@ -456,6 +466,8 @@ impl Default for RulesNames {
                 "hostiles:structure:tech_building:!immune_to_capture",
             ]
             .map(|text| FilterData::parse(text).expect("a filter the import gives")),
+            enemy_mines: ["enemies:mine", "enemies:demo_trap"]
+                .map(|text| FilterData::parse(text).expect("a filter the import gives")),
             hacked_vehicles: FilterData::parse("hostiles:vehicle:!aircraft:!air_target")
                 .expect("a filter the import gives"),
             robbed: FilterData::parse("hostiles:cash_generator:capturable:!constructing")
@@ -464,6 +476,8 @@ impl Default for RulesNames {
             projectile: name("projectile"),
             small_missile: name("small_missile"),
             ballistic_missile: name("ballistic_missile"),
+            mine: name("mine"),
+            demo_trap: name("demo_trap"),
             poisonable: name("poisonable"),
             aflame: name("aflame"),
             burned: name("burned"),

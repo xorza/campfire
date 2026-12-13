@@ -104,6 +104,10 @@ pub enum WeaponDropCause {
     /// projectiles and unattackables, which no object of the game does
     /// (demolitions-and-mines.md, A demo trap is a defense that spends its unit).
     DemoTrap,
+    /// Its damage is `DISARM` and it reaches more than the mines and the demo traps, by its anti
+    /// flags or its radius, where the original's disarm leaves any other victim whole, which no
+    /// weapon of the game does (demolitions-and-mines.md, An anti-mine weapon reaches mines).
+    Disarm,
     /// Its holder is a `MinefieldBehavior`'s, whose weapon fires a projectile or has a speed, so
     /// strikes no unit at once, which creates objects as a mine goes off, holds no mine, or whose
     /// `DetonatedBy` names relations no set of the engine's says

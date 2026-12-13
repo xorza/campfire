@@ -1,3 +1,4 @@
+use campfire_common::DeclaredName;
 use campfire_declarations::{Section, SectionTable};
 use campfire_math::{Distance, Num};
 use campfire_script::{ApiVersion, Status};
@@ -10,13 +11,17 @@ use crate::sight::Sight;
 
 /// A unit type's `vision` section: how far it sees, in meters, how far it detects when its tags
 /// detect, its sight when it names none (04-capabilities/vision.md, A detector has its own range),
-/// and how every other group sees round it, when it is shown.
+/// the tag of the hidden units it detects alone, every one when it names none
+/// (demolitions-and-mines.md, A detector may detect mines alone), and how every other group sees
+/// round it, when it is shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct VisionData {
     #[serde(rename = "sight_range")]
     pub sight: Sight,
     #[serde(rename = "detect_range", skip_serializing_if = "Option::is_none")]
     pub detect: Option<Distance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detects: Option<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shown: Option<ShownRangeData>,
 }
@@ -31,6 +36,8 @@ impl<'de> Deserialize<'de> for VisionData {
             #[serde(default)]
             detect_range: Option<Distance>,
             #[serde(default)]
+            detects: Option<DeclaredName>,
+            #[serde(default)]
             shown: Option<ShownRangeData>,
         }
         let fields = Fields::deserialize(deserializer)?;
@@ -39,6 +46,7 @@ impl<'de> Deserialize<'de> for VisionData {
         Ok(Self {
             sight,
             detect: fields.detect_range,
+            detects: fields.detects,
             shown: fields.shown,
         })
     }

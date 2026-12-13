@@ -20,11 +20,12 @@ pub(crate) struct WeaponIni {
 /// by default; its `LaserName` and `LaserBoneName`; whether it may hit the ground, `AntiGround`,
 /// yes by default, and a vehicle in the air, `AntiAirborneVehicle`, no by default, as the template
 /// starts its anti mask (`WEAPON_ANTI_GROUND`), and the projectiles it may hit; its
-/// `RadiusDamageAffects` and its `ProjectileCollidesWith`; whether it deals its damage at its own place,
-/// `DamageDealtAtSelfPosition`; its continuous fire; its bonuses of `PLAYER_UPGRADE`, 1 by default,
-/// as `WeaponBonus` starts; its `DamageType`, of the game's types, `EXPLOSION` by default; its
-/// `DelayBetweenShots`, `ClipSize`, `ClipReloadTime` and `PreAttackDelay`, times in milliseconds;
-/// its `PreAttackType`, `PER_SHOT` by default; and its `ProjectileObject`, none for `NONE`.
+/// `RadiusDamageAffects` and its `ProjectileCollidesWith`; whether it deals its damage at its own
+/// place, `DamageDealtAtSelfPosition`; its continuous fire; its bonuses of `PLAYER_UPGRADE`, 1 by
+/// default, as `WeaponBonus` starts; its `DamageType`, of the game's types, `EXPLOSION` by default;
+/// its `DelayBetweenShots`, `ClipSize`, `ClipReloadTime` and `PreAttackDelay`, times in
+/// milliseconds; its `PreAttackType`, `PER_SHOT` by default; and its `ProjectileObject`, none for
+/// `NONE`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniWeapon {
     pub(crate) damage: f32,
@@ -50,6 +51,9 @@ pub(crate) struct IniWeapon {
     pub(crate) assist_range: f32,
     pub(crate) anti_ground: bool,
     pub(crate) anti_air: bool,
+    /// Its `AntiMine`: whether it reaches a mine and a demo trap, which an anti-ground weapon
+    /// reaches too (`getVictimAntiMask`).
+    pub(crate) anti_mine: bool,
     pub(crate) anti_projectiles: AntiProjectiles,
     pub(crate) affects: RadiusAffects,
     pub(crate) collides: CollideMask,
@@ -204,6 +208,7 @@ impl Default for IniWeapon {
             assist_range: 0.0,
             anti_ground: true,
             anti_air: false,
+            anti_mine: false,
             anti_projectiles: AntiProjectiles::NONE,
             affects: RadiusAffects::DEFAULT,
             collides: CollideMask::DEFAULT,
@@ -299,6 +304,7 @@ impl IniWeapon {
             "requestassistrange" => self.assist_range = at.real()?,
             "antiground" => self.anti_ground = at.yes()?,
             "antiairbornevehicle" => self.anti_air = at.yes()?,
+            "antimine" => self.anti_mine = at.yes()?,
             "antismallmissile" => self.anti_projectiles.small_missile = at.yes()?,
             "antiballisticmissile" => self.anti_projectiles.ballistic_missile = at.yes()?,
             "antiprojectile" => self.anti_projectiles.other = at.yes()?,

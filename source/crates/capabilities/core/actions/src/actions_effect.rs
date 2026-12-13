@@ -2,10 +2,10 @@ use bevy_ecs::bundle::{Bundle, NoBundleEffect};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::Without;
 use bevy_ecs::world::World;
-use campfire_common::{Tick, Ticks};
+use campfire_common::Ticks;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{SimWorld, StableId};
-use campfire_units::{Dead, Lifespan, SpawnAt, Spawner, Stuck, Tethered, TimedDeath};
+use campfire_units::{Dead, Lifespan, SpawnAt, Spawner, Stuck, Tethered, TimedDeath, UnitsWorld};
 use campfire_values::UnitType;
 
 use crate::tethered_end::TetheredEnd;
@@ -73,7 +73,7 @@ impl Effect for ActionsEffect {
             }
             Self::Remove { unit } => {
                 if let Some(entity) = world.entity_of(unit) {
-                    remove(world, entity, now);
+                    world.end_life(entity, now);
                 }
             }
             Self::EndTethered {
@@ -96,7 +96,7 @@ impl Effect for ActionsEffect {
                         TetheredEnd::Dies => {
                             world.entity_mut(entity).insert(TimedDeath::at(now));
                         }
-                        TetheredEnd::Leaves => remove(world, entity, now),
+                        TetheredEnd::Leaves => world.end_life(entity, now),
                     }
                 }
             }
@@ -125,14 +125,4 @@ impl Ties {
             (Some(stuck), Some(tethered)) => Spawner::spawn(world, at, (parts, stuck, tethered)),
         };
     }
-}
-
-/// Ends the life of `entity` with the tick after `now`, unless it is dead or its life ends sooner.
-fn remove(world: &mut World, entity: Entity, now: Tick) {
-    let ends = now.after(Ticks::new(1));
-    let held = world.get::<Lifespan>(entity).map(|life| life.ends());
-    if world.get::<Dead>(entity).is_some() || held.is_some_and(|held| held <= ends) {
-        return;
-    }
-    world.entity_mut(entity).insert(Lifespan::until(ends));
 }

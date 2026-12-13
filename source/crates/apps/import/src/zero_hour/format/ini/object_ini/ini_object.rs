@@ -693,6 +693,15 @@ impl IniObject {
             .any(|conditions| conditions.holds(SetCondition::CarBomb))
     }
 
+    /// Whether a set of its weapons is of `MINE_CLEARING_DETAIL`, the set a dozer and a worker
+    /// clear mines with, which they hold whenever they are idle or ordered to clear
+    /// (`DozerAIUpdate`, `AIGroup::setMineClearingDetail`).
+    pub(crate) fn clears_mines(&self) -> bool {
+        let sets = self.fight().weapon_sets.iter();
+        sets.map(|set| set.conditions)
+            .any(|conditions| conditions.holds(SetCondition::MineClearingDetail))
+    }
+
     /// Its `AssistedTargetingUpdate`, if it has one.
     pub(crate) const fn assist(&self) -> Option<IniAssist> {
         self.assist

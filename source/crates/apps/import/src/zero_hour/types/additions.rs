@@ -112,12 +112,14 @@ pub(crate) struct TypeAdditions {
     /// The `use` of an object others use, as infantry crews an unmanned vehicle
     /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     pub(crate) used: Option<UseData>,
-    /// Its `stealth`, the tags it holds beside its kinds', and how far it detects, its sight when
-    /// none (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A
-    /// `StealthDetectorUpdate` detects).
+    /// Its `stealth`, the tags it holds beside its kinds', how far it detects, its sight when
+    /// none, and the tag of the hidden it detects alone (09-zero-hour.md, A `StealthUpdate` is a
+    /// stealth; 09-zero-hour.md, A `StealthDetectorUpdate` detects; demolitions-and-mines.md, A
+    /// detector may detect mines alone).
     pub(crate) stealth: Option<StealthData>,
     pub(crate) tags: Vec<DeclaredName>,
     pub(crate) detect_range: Option<Distance>,
+    pub(crate) detects: Option<DeclaredName>,
 }
 
 impl TypeAdditions {

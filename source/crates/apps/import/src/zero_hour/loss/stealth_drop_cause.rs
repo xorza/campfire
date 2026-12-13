@@ -2,7 +2,8 @@ use campfire_common::EnumAll;
 use serde::{Deserialize, Serialize};
 
 /// Why the import drops an object's `StealthUpdate` or its `StealthDetectorUpdate`
-/// (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A `StealthDetectorUpdate` detects).
+/// (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A `StealthDetectorUpdate`
+/// detects).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum StealthDropCause {
     /// It stealths only while its player holds a black market, `NO_BLACK_MARKET`.
@@ -18,8 +19,8 @@ pub enum StealthDropCause {
     /// A special power grants it, `GrantedBySpecialPower`, which waits for the GPS Scrambler's
     /// power.
     Granted,
-    /// It detects objects of some kinds alone or none of some, `ExtraRequiredKindOf` or
-    /// `ExtraForbiddenKindOf`, as a dozer detects mines, which waits for the slice of mines.
+    /// It detects objects of some kinds alone but the mines, `ExtraRequiredKindOf`, or none of
+    /// some, `ExtraForbiddenKindOf`.
     Kinds,
     /// It starts off, `InitiallyDisabled`, as the Strategy Center's waits for its battle plan.
     StartsOff,

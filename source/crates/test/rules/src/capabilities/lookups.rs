@@ -16,7 +16,7 @@ const BOTS: &str = "crates/session/bots";
 /// Each runs in a script call, which resolves the names it is given once, as its arguments' types
 /// take them, in the load, which resolves the packages' names once, or as a bot starts. The test
 /// fails when a lookup appears and when one listed here is gone.
-const LOOKUPS: [(&str, &str); 129] = [
+const LOOKUPS: [(&str, &str); 130] = [
     // The load, each module's books by their builders.
     ("actions/action_book.rs", "named"),
     ("actions/action_load.rs", "named"),
@@ -115,6 +115,7 @@ const LOOKUPS: [(&str, &str); 129] = [
     ("units/types/unit_types.rs", "named"),
     ("units/units_rules.rs", "named"),
     ("values/stat.rs", "named"),
+    ("vision/detected_tag.rs", "named"),
     // The load of a sortie's stranded loss, its damage kind by name.
     ("airfields/sortie_data.rs", "named"),
     // The load, and the host's settings as the server starts.

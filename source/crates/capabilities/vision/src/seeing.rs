@@ -11,8 +11,9 @@ use campfire_units::{Body, Dead, MoveStep, SeenBy, Sighted};
 use campfire_values::{Relation, Relations, TagSet, Team, TeamSet, UnitTags, UnitType};
 
 use crate::detect_range::DetectRange;
+use crate::detected_tag::DetectedTag;
 use crate::explored_cells::ExploredCells;
-use crate::fog::{Fog, SeenAt, Seer};
+use crate::fog::{Fog, SeenAt, Seer, SeerDetection};
 use crate::refused_reveals::RefusedReveals;
 use crate::reveals::Reveals;
 use crate::seen_cells::SeenCells;
@@ -60,7 +61,11 @@ impl Seeing {
             Res<'_, SimTick>,
         ),
         (mut reveals, mut refused): (ResMut<'_, Reveals>, ResMut<'_, RefusedReveals>),
-        (seers, shown): (Seers<'_, '_>, Res<'_, ById<UnitType, ShownRange>>),
+        (seers, shown, detected): (
+            Seers<'_, '_>,
+            Res<'_, ById<UnitType, ShownRange>>,
+            Res<'_, ById<UnitType, DetectedTag>>,
+        ),
         mut units: Query<
             '_,
             '_,
@@ -91,7 +96,7 @@ impl Seeing {
             grid,
             &relations,
             changed,
-            (&seers, &shown),
+            (&seers, &shown, &detected),
             |fog| {
                 // A write marks the reveals changed, so a tick in which none ends writes nothing.
                 if reveals.any_ended(now) {
@@ -109,7 +114,9 @@ impl Seeing {
             neutral.fold(TeamSet::NONE, TeamSet::with)
         }));
         for (entity, &position, &team, (body, tags, walks), mut seen) in &mut units {
-            let hidden = tags.is_some_and(|tags| tags.properties.is_hidden());
+            let hidden = tags
+                .filter(|tags| tags.properties.is_hidden())
+                .map(|tags| tags.tags);
             let boxed = match Body::shape_of(body) {
                 Shape::Box(body) => Some(body),
                 Shape::Circle(_) => None,
@@ -118,7 +125,7 @@ impl Seeing {
             let SeenAt { mut teams, cell } =
                 fog.seen_by(grid, slot, position.get(), boxed, team, hidden);
             let viewers = neutral[usize::from(team.get())];
-            if grid.neutral_in_fog && !walks && !hidden && viewers != TeamSet::NONE {
+            if grid.neutral_in_fog && !walks && hidden.is_none() && viewers != TeamSet::NONE {
                 // One pass of the players a unit: the teams one of whose players explored its
                 // cell, on a map that starts unknown.
                 let holding = |teams: TeamSet, (&of, cells): (&Team, &ExploredCells)| {
@@ -168,7 +175,11 @@ impl Seeing {
             Res<'_, SimTick>,
         ),
         reveals: Res<'_, Reveals>,
-        (seers, shown): (Seers<'_, '_>, Res<'_, ById<UnitType, ShownRange>>),
+        (seers, shown, detected): (
+            Seers<'_, '_>,
+            Res<'_, ById<UnitType, ShownRange>>,
+            Res<'_, ById<UnitType, DetectedTag>>,
+        ),
         mut fog: ResMut<'_, Fog>,
     ) {
         let grid = vision.grid().expect("a map with a grid is seen");
@@ -178,9 +189,16 @@ impl Seeing {
             tick.start().get() == 0 || !reveals.any_ended(Tick::new(tick.start().get() - 1)),
             "the reveals the last Vision stage kept"
         );
-        Self::fill(&mut fog, grid, &relations, true, (&seers, &shown), |fog| {
-            fog.count_new(grid, &reveals);
-        });
+        Self::fill(
+            &mut fog,
+            grid,
+            &relations,
+            true,
+            (&seers, &shown, &detected),
+            |fog| {
+                fog.count_new(grid, &reveals);
+            },
+        );
     }
 
     /// Whether the fog holds no Vision stage's sight, as a new or a restored match's does.
@@ -189,14 +207,18 @@ impl Seeing {
     }
 
     /// Fills `fog` with what `seers` see on `grid`, each shown as its type's look in `shown`
-    /// says, its groups built again from `relations` first when they `changed`, then with what
-    /// `reveals` adds.
+    /// says and detecting the hidden of its type's tag in `detected` alone, its groups built
+    /// again from `relations` first when they `changed`, then with what `reveals` adds.
     fn fill(
         fog: &mut Fog,
         grid: &VisionGrid,
         relations: &Relations,
         changed: bool,
-        (seers, shown): (&Seers<'_, '_>, &ById<UnitType, ShownRange>),
+        (seers, shown, detected): (
+            &Seers<'_, '_>,
+            &ById<UnitType, ShownRange>,
+            &ById<UnitType, DetectedTag>,
+        ),
         reveals: impl FnOnce(&mut Fog),
     ) {
         if changed || !fog.is_filled() {
@@ -211,7 +233,12 @@ impl Seeing {
                     position: position.get(),
                     team,
                     range,
-                    detect: detects.then(|| detect.map_or(range, |detect| detect.get().get())),
+                    detect: detects.then(|| SeerDetection {
+                        range: detect.map_or(range, |detect| detect.get().get()),
+                        of: unit_type
+                            .and_then(|&unit_type| detected.get(unit_type))
+                            .map(|&DetectedTag(tag)| tag),
+                    }),
                     shown: unit_type.and_then(|&unit_type| {
                         let holds = tags.map_or(TagSet::NONE, |tags| tags.tags);
                         shown.get(unit_type)?.range_for(holds)

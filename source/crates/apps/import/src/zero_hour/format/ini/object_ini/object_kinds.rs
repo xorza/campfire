@@ -37,7 +37,10 @@ pub(crate) struct ObjectKinds(u64);
 /// science a crate tests is a tag); shrubbery, which a projectile may collide with; and a small
 /// and a ballistic missile, which a weapon may shoot down (09-zero-hour.md, A projectile's kind
 /// is a tag); and an unattackable object, which a demo trap ignores with a projectile
-/// (demolitions-and-mines.md, A demo trap is a defense that spends its unit).
+/// (demolitions-and-mines.md, A demo trap is a defense that spends its unit); and a mine and a
+/// demo trap, which an anti-mine weapon reaches and a detector may detect alone
+/// (demolitions-and-mines.md, An anti-mine weapon reaches mines; demolitions-and-mines.md, A
+/// detector may detect mines alone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -97,6 +100,8 @@ pub(crate) enum ObjectKind {
     SmallMissile,
     BallisticMissile,
     Unattackable,
+    Mine,
+    Demotrap,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and

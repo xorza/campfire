@@ -171,6 +171,16 @@ impl<'a> ConvertedWeapon<'a> {
         // target, in the air, those that are (09-zero-hour.md, A weapon's anti flags are its
         // targets), and the projectiles it is anti- (09-zero-hour.md, A projectile's kind is a
         // tag).
+        // Off the ground, an anti-mine weapon reaches the mines alone, and a disarm reaches no
+        // other unit, which it would take out (demolitions-and-mines.md, An anti-mine weapon
+        // reaches mines).
+        let disarms = weapon.damage_type == DamageType::Disarm;
+        let others = weapon.anti_ground
+            || weapon.anti_air
+            || weapon.anti_projectiles != AntiProjectiles::NONE;
+        if disarms && (others || splashes) {
+            return Err(WeaponDropCause::Disarm);
+        }
         let names = &rules.names;
         let units = match (weapon.anti_ground, weapon.anti_air) {
             (true, true) => Some(&names.enemies),
@@ -179,6 +189,9 @@ impl<'a> ConvertedWeapon<'a> {
             (false, false) => None,
         };
         let mut targets: Vec<FilterData> = units.into_iter().cloned().collect();
+        if weapon.anti_mine && !weapon.anti_ground {
+            targets.extend(names.enemy_mines.iter().cloned());
+        }
         targets.extend(Self::projectiles(weapon.anti_projectiles, names));
         if targets.is_empty() {
             return Err(WeaponDropCause::NoTarget);
@@ -335,8 +348,11 @@ impl<'a> ConvertedWeapon<'a> {
             }),
             None => None,
         };
+        // A disarm deals no damage, as `dealDamageInternal` disarms in its place
+        // (demolitions-and-mines.md, A disarm is an effect).
         let amount = match designation {
             Some(_) => Num::ZERO,
+            None if disarms => Num::ZERO,
             None => number(weapon.damage)?,
         };
         let poison = (rules.poison)
@@ -410,6 +426,7 @@ impl<'a> ConvertedWeapon<'a> {
                 clear,
                 mark: (poison.map(|poison| poison.hit(&rules.names)))
                     .or_else(|| designation.map(WeaponDesignation::hit)),
+                disarms,
                 spawns,
             },
             poison,
@@ -468,6 +485,7 @@ impl<'a> ConvertedWeapon<'a> {
                 delivery: None,
                 clear: None,
                 mark: None,
+                disarms: false,
                 spawns: Vec::new(),
             },
             fired: None,

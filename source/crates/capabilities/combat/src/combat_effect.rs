@@ -20,6 +20,7 @@ use crate::damage::{Damage, DamageCause};
 use crate::damage_pass::DamagePass;
 use crate::heal::{Heal, HealCause};
 use crate::held_hits::{HeldHits, HeldStrike};
+use crate::mines::Mines;
 use crate::pass_queue::PassEntry;
 use crate::respawn::Respawn;
 use crate::splash_shot::SplashShot;
@@ -52,6 +53,10 @@ pub(crate) enum CombatEffect {
     AttackHit { unit: StableId },
     /// `unit`'s life taken whole, so it dies as the next Die stage finds it, with no killer.
     Kill { unit: StableId },
+    /// `unit` disarmed: of a mine, its mines gone with no detonation, its life down to its least,
+    /// or leaving with no death for none; any other leaving with no death
+    /// (demolitions-and-mines.md, A disarm is an effect).
+    Disarm { unit: StableId },
     /// `unit` the acting unit's attack target, held while the acting unit holds `modifier`
     /// (04-capabilities/combat.md, An ability may give its unit a target).
     Attack {
@@ -108,6 +113,7 @@ impl Effect for CombatEffect {
                 DamagePass::queue(world, PassEntry::Heal(heal));
             }
             Self::Kill { unit } => world.drain_life(unit),
+            Self::Disarm { unit } => Mines::disarm(world, unit, frame.now()),
             Self::Attack { unit, modifier } => {
                 // A unit that died since its call, or a target that did, takes no target.
                 let index = world.resource::<EntityIndex>();

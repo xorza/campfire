@@ -64,7 +64,7 @@ fn afresh(
                 }
             });
         }
-        if let Some(range) = seer.detect {
+        if let Some(SeerDetection { range, .. }) = seer.detect {
             vision.grid.spans_within(seer.position, range, |run| {
                 for cell in run.filter(|&cell| open(cell)) {
                     detected[group * cells + cell] = true;
@@ -93,7 +93,7 @@ fn held(fog: &Fog, vision: &VisionGrid) -> Vec<[bool; 2]> {
     (0..fog.groups.count() * cells)
         .map(|at| {
             let (group, cell) = (at / cells, at % cells);
-            [false, true].map(|hidden| fog.maps.sees(group, cell..cell + 1, hidden))
+            [None, Some(TagSet::NONE)].map(|hidden| fog.maps.sees(group, cell..cell + 1, hidden))
         })
         .collect()
 }
@@ -114,7 +114,7 @@ fn counts_as_built_afresh(vision: &VisionGrid) {
     let mut scene = KernelScene::new(5);
     let detect = |scene: &mut KernelScene| {
         let range = Num::int(1 + i64::try_from(scene.below(10)).unwrap());
-        (scene.below(3) == 0).then_some(range)
+        (scene.below(3) == 0).then_some(SeerDetection { range, of: None })
     };
     let shown = |scene: &mut KernelScene| {
         let range = Num::int(1 + i64::try_from(scene.below(4)).unwrap());

@@ -7,7 +7,7 @@ use campfire_common::Tick;
 use campfire_declarations::Cache;
 use campfire_geometry::{BodyBox, RunChange};
 use campfire_math::{Num, Vec3};
-use campfire_values::{Relations, Team, TeamSet};
+use campfire_values::{Relations, Tag, TagSet, Team, TeamSet};
 
 use crate::reveals::Reveals;
 use crate::run_cache::RunCache;
@@ -44,16 +44,23 @@ pub struct Fog {
 }
 
 /// One unit's sight, as a stage takes it: its slot, any number its caller keeps for it, its
-/// place, team and range, how far it detects when its tags detect, and how far every other group
-/// sees round it when its type shows it.
+/// place, team and range, how far it detects when its tags detect and the tag of the hidden it
+/// detects alone, and how far every other group sees round it when its type shows it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Seer {
     pub(crate) slot: usize,
     pub(crate) position: Vec3,
     pub(crate) team: Team,
     pub(crate) range: Num,
-    pub(crate) detect: Option<Num>,
+    pub(crate) detect: Option<SeerDetection>,
     pub(crate) shown: Option<Num>,
+}
+
+/// How far a seer detects, and the tag of the hidden units it detects alone, none for every one.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SeerDetection {
+    pub(crate) range: Num,
+    pub(crate) of: Option<Tag>,
 }
 
 /// What a look counts on: its group's sight, its group's detection, or the sight of each of the
@@ -65,14 +72,15 @@ enum Look {
     Shown { groups: usize },
 }
 
-/// What a seer's sight or detection counts: from where, how far, for which group, and the brush
-/// it stands in.
+/// What a seer's sight or detection counts: from where, how far, for which group, the brush it
+/// stands in, and the tag of the hidden a detection detects alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LookKey {
     position: Vec3,
     range: Num,
     group: usize,
     brush: Option<NonZeroU32>,
+    of: Option<Tag>,
 }
 
 /// A box's key among the covers: where it stands, and its shape.
@@ -113,7 +121,7 @@ impl Fog {
         let Some(cell) = grid.grid.cell_of(position).filter(|_| self.filled) else {
             return false;
         };
-        self.maps.sees(self.groups.of(team), cell..cell + 1, false)
+        self.maps.sees(self.groups.of(team), cell..cell + 1, None)
     }
 
     /// The words of the cells `team`'s vision group saw in the last Vision stage.
@@ -166,6 +174,7 @@ impl Fog {
             range: seer.range,
             group: self.groups.of(seer.team),
             brush: grid.brush.brush_of(stands),
+            of: None,
         };
         let mut looks = Looks {
             grid,
@@ -178,11 +187,12 @@ impl Fog {
             let key = LookKey { range, ..key };
             looks.look(&mut self.shows, seer.slot, key, Look::Shown { groups });
         }
-        if let Some(range) = seer.detect {
+        if let Some(SeerDetection { range, of }) = seer.detect {
             // A detection reveals by its range alone, however the grid's sight looks.
             let key = LookKey {
                 position: seer.position,
                 range,
+                of,
                 ..key
             };
             looks.look(&mut self.detections, seer.slot, key, Look::Detection);
@@ -252,10 +262,10 @@ impl Fog {
         }
     }
 
-    /// The teams that see a unit of `team` at `position`, and its cell: its own group's, and
-    /// those of each group whose cells hold it, or, for a unit its tags hide, `hidden`, whose
-    /// sight and detection both hold a cell of it. A unit with a box, `body`, stands in each cell the box covers, which the
-    /// covers keep for `slot` while it stands where it stood.
+    /// The teams that see a unit of `team` at `position`, and its cell: its own group's, and those
+    /// of each group whose cells hold it, or, for a unit its tags hide, `hidden`, its tags, whose
+    /// sight and a detection of it both hold a cell of it. A unit with a box, `body`, stands in
+    /// each cell the box covers, which the covers keep for `slot` while it stands where it stood.
     pub(crate) fn seen_by(
         &mut self,
         grid: &VisionGrid,
@@ -263,7 +273,7 @@ impl Fog {
         position: Vec3,
         body: Option<BodyBox>,
         team: Team,
-        hidden: bool,
+        hidden: Option<TagSet>,
     ) -> SeenAt {
         let mut teams = self.groups.members(self.groups.of(team));
         let cell = grid
@@ -324,7 +334,9 @@ impl Looks<'_> {
         });
         match runs.key_before {
             Some(before) if before == key => {}
-            Some(before) if (before.group, before.brush) == (key.group, key.brush) => {
+            Some(before)
+                if (before.group, before.brush, before.of) == (key.group, key.brush, key.of) =>
+            {
                 grid.grid
                     .changed_runs(runs.before, runs.now, |cells, change| {
                         key.lookers(grid, look, |looker| {
@@ -355,7 +367,7 @@ impl LookKey {
         let of = |group, map| Looker { group, map, hidden };
         match look {
             Look::Sight => count(of(self.group, SightMap::Sight)),
-            Look::Detection => count(of(self.group, SightMap::Detection)),
+            Look::Detection => count(of(self.group, SightMap::Detection { of: self.of })),
             Look::Shown { groups } => {
                 for group in (0..groups).filter(|&group| group != self.group) {
                     count(of(group, SightMap::Sight));

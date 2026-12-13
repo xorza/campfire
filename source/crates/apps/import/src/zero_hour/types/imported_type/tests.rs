@@ -516,6 +516,11 @@ Object Idle
     AutoAcquireEnemiesWhenIdle = Yes Stealthed
   End
 End
+Object Digger
+  Behavior = DozerAIUpdate ModuleTag_07
+    AutoAcquireEnemiesWhenIdle = Yes
+  End
+End
 Object Fixed
   Behavior = AIUpdateInterface ModuleTag_07
     Turret
@@ -820,6 +825,8 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     let shown_gunner = of("Gunner").acquire(&TypeAdditions::default());
     assert_eq!(shown_gunner, scan(266, Some(vec![hostiles]), None));
     assert_eq!(scans("Fixed"), None);
+    // A dozer scans for nothing, as its scan would take it from its builds.
+    assert_eq!(scans("Digger"), None);
     // A missile of a living body flies with its life of 100, the tag of its kind, its armor and
     // its death, kept 100 ms, 3 frames, and nothing else of a unit's, as its deposit; one of no
     // body flies alone.
@@ -995,9 +1002,10 @@ fn an_objects_crush_levels_become_tags_a_driver_crushes_its_levels_and_a_lifeles
     // A crusher of 2 that drives crushes the enemies of `crushable_2`, and, crushable at 2, holds
     // the tags of the levels above, 3 and 4; a soldier crushable at 0, which a poison hurts, holds
     // `poisonable` and those of 1 to 4, a palm crushable at 1 those of 2 to 4, and a squish every
-    // level's, a sedan of a set of `CARBOMB` `car_bombable`; a statue of no level holds none and
-    // a wall crushable at 4 none, as no crusher passes 4. A crusher that stands crushes nothing,
-    // and one of level 5 passes the tags the rules package says.
+    // level's, a sedan of a set of `CARBOMB` `car_bombable`, a dozer of a set of
+    // `MINE_CLEARING_DETAIL` that set's condition, which it holds for good; a statue of no level
+    // holds none and a wall crushable at 4 none, as no crusher passes 4. A crusher that stands
+    // crushes nothing, and one of level 5 passes the tags the rules package says.
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&["Object Crusader
   Locomotor = SET_NORMAL TankTreads
   CrusherLevel = 2
@@ -1022,6 +1030,12 @@ Object Sedan
   WeaponSet
     Conditions = CARBOMB
     Weapon = PRIMARY CarBomb
+  End
+End
+Object Dozer
+  WeaponSet
+    Conditions = MINE_CLEARING_DETAIL
+    Weapon = PRIMARY Disarm
   End
 End
 Object Squished
@@ -1122,6 +1136,7 @@ End
     assert_eq!(tags("Ranger"), ranger);
     assert_eq!(tags("Palm"), levels(&[2, 3, 4]));
     assert_eq!(tags("Sedan"), vec![declared("car_bombable")]);
+    assert_eq!(tags("Dozer"), vec![declared("set_mine_clearing_detail")]);
     assert_eq!(tags("Squished"), levels(&[1, 2, 3, 4]));
     assert_eq!(tags("Statue"), levels(&[]));
     assert_eq!(tags("Wall"), levels(&[]));

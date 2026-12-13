@@ -83,6 +83,16 @@ Object Dozer
     ExtraRequiredKindOf = MINE
   End
 End
+Object Sapper
+  Behavior = StealthDetectorUpdate M1
+    ExtraRequiredKindOf = MINE INFANTRY
+  End
+End
+Object Sentry
+  Behavior = StealthDetectorUpdate M1
+    ExtraForbiddenKindOf = MINE
+  End
+End
 Object Center
   Behavior = StealthDetectorUpdate M1
     DetectionRange = 200
@@ -109,7 +119,7 @@ fn stealths() -> Stealths {
     let mut names = ImportNames::default();
     let objects = [
         "Hero", "Scout", "Rebel", "Outpost", "Jet", "Truck", "Market", "Bike", "Watcher", "Dozer",
-        "Center", "Cannon",
+        "Sapper", "Sentry", "Center", "Cannon",
     ];
     for object in objects {
         let object = rules.objects.named(object).unwrap();
@@ -172,9 +182,13 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
     assert_eq!(of("Jet").tags, detector);
     assert_eq!(of("Jet").detect_range, None);
     assert!(of("Hero").tags.is_empty());
+    // The dozer detects mines alone, within its sight.
+    assert_eq!(of("Dozer").tags, detector);
+    assert_eq!(of("Dozer").detects, Some(declared("mine")));
+    assert_eq!(of("Outpost").detects, None);
     // Each module of a field the import does not convert drops whole, by its object's name.
     for name in [
-        "Truck", "Market", "Bike", "Watcher", "Dozer", "Center", "Cannon",
+        "Truck", "Market", "Bike", "Watcher", "Sapper", "Sentry", "Center", "Cannon",
     ] {
         assert_eq!(of(name), TypeAdditions::default(), "{name}");
     }
@@ -190,8 +204,9 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
         ("Bike", StealthDropCause::RiderStealth),
         ("Cannon", StealthDropCause::Contained),
         ("Center", StealthDropCause::StartsOff),
-        ("Dozer", StealthDropCause::Kinds),
         ("Market", StealthDropCause::BlackMarket),
+        ("Sapper", StealthDropCause::Kinds),
+        ("Sentry", StealthDropCause::Kinds),
         ("Truck", StealthDropCause::Disguise),
         ("Watcher", StealthDropCause::Status),
     ]

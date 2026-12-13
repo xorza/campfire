@@ -9,7 +9,7 @@ use campfire_package::{LoadProblem, Place, ScriptProblem};
 use campfire_projectiles::{DecoysError, ProjectileError};
 use campfire_test_packages::Edit;
 use campfire_units::{StatId, TypesError};
-use campfire_values::{ActionId, DamageKind, DeathKind, ModifierId, Named, Param, UnitType};
+use campfire_values::{ActionId, DamageKind, DeathKind, ModifierId, Named, Param, Tag, UnitType};
 use campfire_vision::VisionDataError;
 
 use crate::flaws::{Flaw, fails_each};
@@ -382,6 +382,14 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
                 "a sight range is a number that is not negative",
             )
         },
+    ),
+    // A detector detects one tag of the match's alone (demolitions-and-mines.md, A detector may
+    // detect mines alone).
+    Flaw::of(
+        UNITS,
+        Edit::Set("units.melee_creep.vision.detects", r#""mines""#),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: Tag::NAMES, name, .. } if name == "mines"),
     ),
     // A passive is one table that names its modifier, so its hold only while ready does not
     // stand without one, and the two keys it was are no keys of an action

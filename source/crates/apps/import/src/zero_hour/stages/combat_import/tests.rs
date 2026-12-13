@@ -224,6 +224,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         delivery: None,
         clear: None,
         mark: None,
+        disarms: false,
         spawns: Vec::new(),
     };
     assert_eq!(weapon("RangerRifle"), Ok(rifle.clone()));
@@ -266,6 +267,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             delivery: None,
             clear: None,
             mark: None,
+            disarms: false,
             spawns: Vec::new(),
         }
     );
@@ -2341,7 +2343,7 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
          SecondaryTargetTypes = INFANTRY\n    ScanRate = 500\n    ScanRange = 120.0\n    \
          PredictTargetVelocityFactor = 3.0\n  End\n",
         &defense("ModuleTag_03", "Gun", "SMALL_MISSILE"),
-        &defense("ModuleTag_04", "Laser", "MINE"),
+        &defense("ModuleTag_04", "Laser", "PARACHUTE"),
         &defense("ModuleTag_05", "Skyward", "SMALL_MISSILE"),
         "  Behavior = PointDefenseLaserUpdate ModuleTag_06\n  End\nEnd\nObject Ghost\n",
         &defense("ModuleTag_01", "Laser", "SMALL_MISSILE"),
@@ -2598,6 +2600,34 @@ fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
     assert_eq!(
         blast.attack.splash,
         SplashData::new(Num::int(3), RelationSet::Enemies.into(), true)
+    );
+    // A disarm of `AntiGround = No` reaches the mines and the demo traps alone, deals nothing
+    // and disarms what it hits; one of `AntiGround`, or of a radius, would take out what else it
+    // reaches, which the original's leaves whole, and one of no anti flag reaches nothing.
+    let disarms = "Weapon Disarm\n  PrimaryDamage = 1\n  AttackRange = 5\n  DamageType = DISARM\n  \
+        DelayBetweenShots = 1000\n  AntiGround = No\n  AntiMine = Yes\nEnd\n\
+        Weapon Sweep\n  PrimaryDamage = 1\n  AttackRange = 5\n  DamageType = DISARM\n  \
+        DelayBetweenShots = 1000\n  AntiMine = Yes\nEnd\n\
+        Weapon Wide\n  PrimaryDamage = 1\n  PrimaryDamageRadius = 3\n  AttackRange = 5\n  \
+        DamageType = DISARM\n  DelayBetweenShots = 1000\n  AntiGround = No\n  AntiMine = Yes\nEnd\n\
+        Weapon Spade\n  PrimaryDamage = 1\n  AttackRange = 5\n  DamageType = DISARM\n  \
+        DelayBetweenShots = 1000\n  AntiGround = No\nEnd\n";
+    let mut ini = WeaponIni::default();
+    ini.read(disarms.as_bytes()).unwrap();
+    let disarm = converted(&ini, &rules, "Disarm").unwrap().weapon;
+    let table = Toml::write(&disarm.table());
+    assert!(table.contains("amount = \"0\"\ndamage_bonus"), "{table}");
+    assert_eq!(
+        &table[table.find("targeting").unwrap()..],
+        "targeting = [\"enemies:mine\", \"enemies:demo_trap\"]\n\n[[on_hit]]\n\n[on_hit.disarm]\n"
+    );
+    for wide in ["Sweep", "Wide"] {
+        let dropped = converted(&ini, &rules, wide).err();
+        assert_eq!(dropped, Some(WeaponDropCause::Disarm), "{wide}");
+    }
+    assert_eq!(
+        converted(&ini, &rules, "Spade").err(),
+        Some(WeaponDropCause::NoTarget)
     );
     assert_eq!(
         stores.losses.finish(),

@@ -1,24 +1,29 @@
+use std::num::NonZeroU16;
 use std::sync::Arc;
 
 use bevy_ecs::query::Without;
 
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionData, ActionKeys, ActionSlots, ActionTarget, EffectTo, EndTetheredEffectData,
-    ProgressDues, SlotKind, SpawnBorder, SpawnClearData, SpawnEffectData, Targeting, TetheredEnd,
-    TimedSlots,
+    ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, EffectTo,
+    EndTetheredEffectData, ProgressDues, SlotKind, SpawnBorder, SpawnClearData, SpawnEffectData,
+    Targeting, TetheredEnd, TimedSlots,
 };
 use campfire_capabilities::Match;
 use campfire_capabilities::internals::*;
-use campfire_common::{DeclaredName, PlayerSlot};
-use campfire_math::{Num, Vec3};
+use campfire_combat::internals::TestWeapon;
+use campfire_combat::{Combat, DisarmEffectData, MineSpec, Mines, WeaponDamage};
+use campfire_common::{DeclaredName, PlayerSlot, Ticks};
+use campfire_math::{Distance, Num, Vec3};
+use campfire_names::{Filter, Filters};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, SimWorld, StableId};
+use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    Dead, Deaths, Orphaned, Owner, StatusTags, Stick, Stuck, Tether, Tethered, UnitsWorld,
+    Dead, Deaths, Orphaned, Owner, StatusTags, Stick, Stuck, Tether, Tethered, Units, UnitsWorld,
 };
-use campfire_values::{FilterData, Rank, Team};
+use campfire_values::{DamageKind, FilterData, Rank, Team};
 
 use crate::abilities::{abilities_match, effect, int};
 
@@ -396,4 +401,68 @@ fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit
     }
     assert_eq!(spawned[3].1, Vec3::from((13, 0, 0)));
     assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+/// A disarm at a mine of a least life of 1 takes the 4 mines it held and its life down to that
+/// least, with no detonation and no death; one at a unit of no mine, and one at a mine of no
+/// least, take each out as the tick ends, with no death (demolitions-and-mines.md, A disarm is an
+/// effect).
+#[test]
+fn a_disarm_empties_a_mine_down_to_its_least_and_takes_any_other_unit_out_with_no_death() {
+    for least in [Some(Num::ONE), None] {
+        let mut game = abilities_match();
+        let disarm = ActionData {
+            on_resolve: vec![effect(Arc::new(DisarmEffectData {}), EffectTo::Reached)],
+            ..ActionData::of(
+                Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
+                CastData::default(),
+            )
+        };
+        let disarm = Abilities::load_weapon(&mut game, "disarm", &disarm);
+        let blast = TestWeapon {
+            damage: WeaponDamage::amount([Num::int(10)]),
+            ..TestWeapon::new(
+                Filter::of_match(&game, "enemies"),
+                ActionRange::meters(Num::ZERO),
+                Ticks::ZERO,
+            )
+        };
+        let blast = Combat::add_weapon(&mut game, blast);
+        let spec = MineSpec {
+            action: blast,
+            touchers: Filters::from(Filter::of_match(&game, "neutrals")),
+            count: NonZeroU16::new(4).unwrap(),
+            moved: Distance::ZERO,
+            spend: DamageKind::new(0),
+            least,
+            drain: None,
+        };
+        let combatant = Units::type_named(&game, "combatant").unwrap();
+        Units::give_type(&mut game, combatant, spec);
+        let place = |game: &mut Match, name, x| {
+            Spawn::named(game, name, (x, 0, 0))
+                .team(Team::new(1))
+                .place(game)
+        };
+        let mine = place(&mut game, "combatant", 5);
+        let plain = place(&mut game, "caster", 7);
+        let caster = Abilities::caster(&mut game, disarm, 1);
+        game.step();
+        let whole = Stats::health(&game, mine);
+        assert!(whole > 1);
+        assert_eq!(game.part::<Mines>(mine).left(), 4);
+        Abilities::cast(&mut game, caster, ActionTarget::Unit(mine));
+        game.step();
+        if least.is_some() {
+            assert_eq!(Stats::health(&game, mine), 1);
+            assert_eq!(game.part::<Mines>(mine).left(), 0);
+            assert!(!dead(&game, mine));
+        }
+        Abilities::cast(&mut game, caster, ActionTarget::Unit(plain));
+        game.step();
+        game.step();
+        assert!(game.entity_of(plain).is_none());
+        assert_eq!(game.entity_of(mine).is_some(), least.is_some());
+        assert_eq!(died(&game), []);
+    }
 }

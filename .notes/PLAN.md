@@ -22,8 +22,8 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R11. Demolitions and mines**, as [its proposal](../docs/design/demolitions-and-mines.md) ends it, in 10 batches:
-  - [ ] **Batch 7d: clearing mines.** A detection of mines alone, a disarm's damage, a dozer's and a worker's clearing at a point and when idle, and the client's draw of a mine's detonation. Vision, combat, control, the client and the import.
+- [ ] **R11. Demolitions and mines**, as [its proposal](../docs/design/demolitions-and-mines.md) ends it, in 11 batches:
+  - [ ] **Batch 7e: a mine's detonation drawn.** A mine's detonation reaches its clients as a shot, and one that spends the mine's life plays where the mine stood. Combat, the client and the import.
   - [ ] **Batch 8: the disguise.** A disguise's hiding and its look to the others; the Bomb Truck's disguise. Vision, the client and the import.
   - [ ] **Batch 9: the end.** The Zero Hour check plays a death weapon, a Terrorist, a charge and a mine; the slice's decisions fold.
 - [ ] **R12. Pilots, prone and deploy**, as [the roadmap](ROADMAP.md) ends it.
@@ -52,6 +52,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R11 Batch 7d: clearing mines.** Split from the client's draw of a mine's detonation, now 7e, as a detonation records no shot a client sees, and one that spends its mine removes the unit before its client draws it, which needs combat's shots and the client's effects, a batch's worth of systems. A clearer holds its set for good and clears the mine it is ordered at; its idle scan and its clearing at a point wait for the issue log's scan of a type that builds or gathers, as control refuses one, a change of control's loops past this slice ([Losses](../docs/design/demolitions-and-mines.md#losses)).
 - **R11 Batch 7c: a mine's life.** Split from the detection and the clearing of mines, now 7d, as the tie to a maker, the drain and the replacement share the units' tie and the clearing shares the detectors and the weapon sets, each a batch's worth of systems. The replacement of a field converts, but China's EMP mines do not reach a match: `ChinaEMPMine`'s weapon fires a neutron blast, which waits for R17's `NeutronBlastBehavior`, so its field drops, as a field of mines of no mine would disarm the standard field as the upgrade comes, and the standard mines stay.
 - **R11 Batch 7b: minefields.** A field at its object's death, the cluster mines' bomb's alone, drops and waits for R16's delivery of it, as its mine at the center and its rings about the mine need a border about another body than the spawn's host; the EMP mines that replace a field's mines, which need the mines' link to their maker, and the client's draw of a detonation, which goes with the mines' visibility, move to 7c. A minefield's entry holds once its building is built, as no upgrade module of the original runs under construction.
 - **R11 Batch 7: mines.** Split in three: the mine, the minefields that make them, and a mine's life after its maker dies with the mines' detection and clearing, each its own commit. The mine is combat's `combat.mine`, not an interaction section: it fires its weapon as a defense does, which the import converts already, and its life and damage are combat's; it sets off once until the toucher moves `RepeatDetonateMoveThresh`, the original's, not once per touch; and nothing reaches a mine in the game until 7b's minefields make them.

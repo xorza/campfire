@@ -22,6 +22,7 @@ mod breaks;
 mod brush_map;
 mod cell_bits;
 mod detect_range;
+mod detected_tag;
 mod error;
 mod explored_cells;
 mod fog;
@@ -55,6 +56,7 @@ pub use crate::breaks::Breaks;
 pub use crate::brush_map::BrushMap;
 pub use crate::cell_bits::CellBits;
 pub use crate::detect_range::DetectRange;
+pub use crate::detected_tag::DetectedTag;
 pub use crate::error::{StealthDataError, TooManyReveals, VisionDataError};
 pub use crate::explored_cells::ExploredCells;
 pub use crate::fog::Fog;
@@ -135,6 +137,7 @@ impl Module for Vision {
         d.book::<ById<UnitType, DetectRange>>(DetectRange::book);
         d.part::<UnitEntity, DetectRange>(|at| at.of_type::<DetectRange>().copied());
         d.book::<ById<UnitType, ShownRange>>(ShownRange::book);
+        d.book::<ById<UnitType, DetectedTag>>(DetectedTag::book);
         d.book::<ById<UnitType, Stealth>>(Stealth::book);
         d.component::<StealthClock>();
         d.part::<UnitEntity, StealthClock>(|at| {
