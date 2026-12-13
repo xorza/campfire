@@ -6,10 +6,11 @@ use bevy_ecs::system::Local;
 use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionTarget, UnslottedCast};
 use campfire_declarations::ById;
+use campfire_deliveries::{Deliverers, Delivering, Launcher};
 use campfire_math::{Num, Rounding, Vec3};
 use campfire_navigation::FlightData;
 use campfire_script::{ActionCast, ScriptsWorld};
-use campfire_sim::{MatchRate, Position, SimTick, StableId};
+use campfire_sim::{MatchRate, Position, SimTick, SimWorld, StableId};
 use campfire_units::{
     Dead, Destination, Facing, FliesOff, MapBook, MoveStep, TurnStep, UnitsWorld, Walk,
 };
@@ -30,7 +31,7 @@ type FlyingOff<'w> = QueryState<
 >;
 
 /// The living aircraft of runs, with what their deliveries read.
-type Delivering<'w> = QueryState<
+type RunAircraft<'w> = QueryState<
     (
         (Entity, &'w StableId, &'w Run, &'w UnitType),
         (
@@ -92,11 +93,12 @@ impl RunFlights {
     /// turns at once to its place; one that returns flies to its aim; one whose drops end flies
     /// off for good or leaves as the tick ends. Then, in one batch, each drop casts its delivery's
     /// action from the aircraft at its target, for the aircraft's allegiance, none for one of no
-    /// team (strikes-from-the-air.md, A drop is an action cast at the run's target;
-    /// strikes-from-the-air.md, A run tries again).
+    /// team; and each drop's delivery, of an action that has one, sets out from the aircraft at
+    /// the target, as a slotted cast's sets out from its caster (strikes-from-the-air.md, A drop is
+    /// an action cast at the run's target; strikes-from-the-air.md, A run tries again).
     pub(crate) fn deliver(
         world: &mut World,
-        aircraft: &mut Delivering<'_>,
+        aircraft: &mut RunAircraft<'_>,
         (mut stepped, mut casts): (Local<'_, Vec<Stepped>>, Local<'_, Vec<UnslottedCast>>),
     ) {
         let now = world.resource::<SimTick>().start();
@@ -205,13 +207,38 @@ impl RunFlights {
                 RunStep::Ends(RunEnd::Vanishes) => world.end_life(entity, now),
             }
         }
-        if !casts.is_empty() {
-            world.script_batch(|batch| {
-                let ctx = &batch.ctx().clone();
-                for &cast in &*casts {
-                    cast.run(batch, ctx);
-                }
+        if casts.is_empty() {
+            return;
+        }
+        world.script_batch(|batch| {
+            let ctx = &batch.ctx().clone();
+            for &cast in &*casts {
+                cast.run(batch, ctx);
+            }
+        });
+        for &UnslottedCast { cast, reached, .. } in &*casts {
+            let book = world.resource::<ActionBook>();
+            let Some(delivery) = book.get(cast.action).and_then(|action| action.delivery) else {
+                continue;
+            };
+            let from = world.entity_of(cast.caster).map(|entity| {
+                world
+                    .get::<Position>(entity)
+                    .expect("an aircraft stands")
+                    .get()
             });
+            let Some(from) = from else {
+                continue;
+            };
+            let by = Delivering {
+                source: cast.caster,
+                action: cast.action,
+                rank: cast.rank,
+                start: None,
+                launch: None,
+            };
+            let deliver = world.resource::<Deliverers>().of(delivery.capability);
+            deliver(world, Launcher { by, delivery }, from, reached);
         }
     }
 

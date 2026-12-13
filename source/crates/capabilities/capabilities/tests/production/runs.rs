@@ -8,6 +8,10 @@ use campfire_airfields::{DropActionData, DropsData, FormationData, Run, RunEffec
 use campfire_geometry::Bounds;
 use campfire_names::MatchNames;
 use campfire_navigation::{FlightData, Navigation, WingsData};
+use campfire_projectiles::{
+    FreeFallData, ProjectileData, ProjectileDeliveryData, ProjectileFlightData, ProjectileHits,
+    Projectiles,
+};
 use campfire_script::ScriptLimits;
 use campfire_sim::{MatchRate, Position};
 use campfire_units::{Deaths, Facing, MapBook};
@@ -53,8 +57,9 @@ fn hawks(converge: Num, drops: Option<DropsData>) -> RunEffectData {
 }
 
 /// A match of bounds 100 m and a play area 50 m each way from the origin, whose caster at
-/// (0, 0, 40) casts `run` at (0, 0, −20) as it returns; hawks step 4 m a tick at 8 m on wings, and
-/// a bomb, a drop, spawns a crater where it is cast.
+/// (0, 0, 40) casts `run` at (0, 0, −20) as it returns; hawks step 4 m a tick at 8 m on wings, a
+/// bomb, a drop, spawns a crater where it is cast, and a falling bomb, a drop, delivers a shell
+/// that falls a meter a tick, of no hit, which spawns a crater where it ends.
 fn cast_run(run: RunEffectData) -> Match {
     let mut game = Abilities::match_of(
         ScriptLimits::ROOMY,
@@ -64,6 +69,7 @@ fn cast_run(run: RunEffectData) -> Match {
             Capability::Abilities,
             Capability::Production,
             Capability::Navigation,
+            Capability::Projectiles,
             Capability::Airfields,
         ],
     );
@@ -98,10 +104,32 @@ fn cast_run(run: RunEffectData) -> Match {
     };
     let bomb = ActionData {
         section: Arc::new(DropActionData::default()),
-        on_resolve: vec![effect(Arc::new(crater), EffectTo::Reached)],
+        on_resolve: vec![effect(Arc::new(crater.clone()), EffectTo::Reached)],
         ..ActionData::of(Targeting::Point, CastData::default())
     };
     Abilities::load_weapon(&mut game, "bomb", &bomb);
+    let shell = Units::load_type(
+        &mut game,
+        TypeScope::Mode,
+        "shell",
+        &UnitTypeCore::default(),
+    );
+    let falls = FreeFallData::new(Num::int(900), Num::ZERO).unwrap();
+    let shell_data = ProjectileData::flying_as(Num::int(30), ProjectileFlightData::Fall(falls));
+    Projectiles::load_type(
+        &mut game,
+        shell,
+        &shell_data.hitting(ProjectileHits::Nothing),
+    );
+    let falling = ActionData {
+        section: Arc::new(DropActionData::default()),
+        delivery: Some(Arc::new(ProjectileDeliveryData::one(
+            DeclaredName::new("shell").unwrap(),
+        ))),
+        on_end: vec![effect(Arc::new(crater), EffectTo::Reached)],
+        ..ActionData::of(Targeting::Point, CastData::default())
+    };
+    Abilities::load_weapon(&mut game, "falling_bomb", &falling);
     let data = ActionData {
         on_resolve: vec![effect(Arc::new(run), EffectTo::Reached)],
         ..ActionData::of(Targeting::Point, CastData::default())
@@ -280,4 +308,45 @@ fn a_run_out_of_reach_with_drops_left_approaches_again_up_to_its_tries() {
         assert_eq!(game.resource::<Deaths>().iter().count(), 0);
         assert_eq!(Abilities::failed_calls(&mut game), []);
     }
+}
+
+#[test]
+fn a_drops_delivery_sets_out_from_its_aircraft_and_its_end_runs_where_it_lands() {
+    // The lone hawk of `a_run_out_of_reach_with_drops_left_approaches_again_up_to_its_tries`
+    // drops in tick 25, at z = 104 − 4 × 25 = 4 as the tick starts, 8 m up: its shell, launched
+    // before the tick's launches, stands there in that tick, falls a meter a tick from tick 26,
+    // meets the ground in tick 33, and its end spawns a crater where it fell, not at the run's
+    // target.
+    let mut run = hawks(Num::ZERO, None);
+    run.formation = FormationData::default();
+    run.drops = Some(DropsData {
+        action: DeclaredName::new("falling_bomb").unwrap(),
+        count: Number::Value(Scalar::Int(1)),
+        every_ms: Number::Value(Scalar::Int(500)),
+        door_ms: None,
+        reach: Num::int(30),
+        early: Num::ZERO,
+        tries: None,
+        ends: RunEnd::FliesOff,
+    });
+    let mut game = cast_run(run);
+    let mut shells = Vec::new();
+    let mut dropped = Vec::new();
+    for tick in 1..=40 {
+        let before = craters(&mut game).len();
+        game.step();
+        let after = craters(&mut game);
+        if after.len() > before {
+            dropped.push((tick, after[before..].to_vec()));
+        }
+        for at in Projectiles::projectiles(&game) {
+            shells.push((tick, at));
+        }
+    }
+    let fell: Vec<_> = (25..=32)
+        .map(|tick| (tick, Vec3::new(Num::ZERO, Num::int(33 - tick), Num::int(4))))
+        .collect();
+    assert_eq!(shells, fell);
+    assert_eq!(dropped, [(33, vec![[Num::ZERO, Num::int(4)]])]);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
 }
