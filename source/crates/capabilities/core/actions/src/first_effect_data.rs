@@ -151,7 +151,7 @@ impl ListedSpec for FirstEffectSpec {
     /// Queues the list of the first case that holds on the unit, as `view` reads its tags; a unit
     /// the view does not hold, as a unit gone, takes none.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let Some(row) = view.row(at.unit(frame)) else {
+        let Some(row) = view.row(at.unit()) else {
             return Ok(());
         };
         for case in &self.0 {

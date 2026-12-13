@@ -83,7 +83,7 @@ impl ListedSpec for DisguiseEffectData {
         if let Some(unit) = frame.acting() {
             frame.queue(VisionEffect::Disguise {
                 unit,
-                of: at.unit(frame),
+                of: at.unit(),
                 reveal_range: self.reveal_range,
             });
         }

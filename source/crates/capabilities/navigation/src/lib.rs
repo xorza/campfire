@@ -142,7 +142,7 @@ pub use crate::locomotor_data::LocomotorData;
 pub use crate::map_navigation_data::{MapNavigationData, WallData};
 pub use crate::map_paths_data::{MapPathsData, PathData};
 pub use crate::mode_navigation_data::ModeNavigationData;
-pub use crate::move_effect_data::MoveEffectData;
+pub use crate::move_effect_data::{MoveEffectData, MoveUnit};
 pub use crate::moves::Moves;
 pub use crate::navigation_book::NavigationBook;
 pub use crate::navigation_column::{NavigationColumn, RoomAsk, RoomSearch};

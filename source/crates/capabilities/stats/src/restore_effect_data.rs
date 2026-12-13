@@ -111,7 +111,7 @@ impl ListedEffect for RestoreEffectData {
 impl ListedSpec for RestoreEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         frame.queue(StatsEffect::Restore {
-            unit: at.unit(frame),
+            unit: at.unit(),
             pool: self.pool,
             amount: self.amount.number(frame),
         });

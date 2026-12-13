@@ -136,7 +136,7 @@ impl ListedSpec for ModifierEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let duration = self.duration_ms.map(|ms| ms.duration(frame, view.rate()));
         frame.queue(StatsEffect::Add {
-            target: at.unit(frame),
+            target: at.unit(),
             id: self.id,
             duration,
         });

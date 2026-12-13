@@ -148,7 +148,7 @@ impl ListedSpec for DetonateEffectSpec {
             .expect("every match with lists draws")
             .fraction();
         frame.queue(CombatEffect::Detonate {
-            unit: at.unit(frame),
+            unit: at.unit(),
             weapon: self.weapon,
             roll,
             past_host: self.past_host,

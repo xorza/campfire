@@ -87,7 +87,7 @@ impl ListedEffect for OutageEffectData {
 
 impl ListedSpec for OutageEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let Some(player) = view.row(at.unit(frame)).and_then(|row| row.owner) else {
+        let Some(player) = view.row(at.unit()).and_then(|row| row.owner) else {
             return Ok(());
         };
         let ends = frame

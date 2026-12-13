@@ -307,8 +307,8 @@ impl ListedEffect for SpawnEffectData {
 }
 
 impl ListedSpec for SpawnEffectSpec {
-    /// Queues the unit where the acting unit stands, for a spawn to the source, or at the point
-    /// or the unit the list reached, or a unit at each point of its border about that unit's
+    /// Queues the unit where the acting unit stands, for a spawn to the source, where its maker
+    /// stands, for a spawn to the maker, or at the point or the unit the list reached, or a unit at each point of its border about that unit's
     /// body, on its team with no player, or of the caster's allegiance as its action began, which
     /// a delivery's list keeps once its caster is gone, stuck to the unit it applies to and
     /// tethered to the acting unit when it is so, at that unit's level on the track it inherits,
@@ -332,6 +332,10 @@ impl ListedSpec for SpawnEffectSpec {
                 };
                 (source.position, source.shape.bound())
             }
+            (EffectTo::Maker, _) => {
+                let maker = row(at.unit());
+                (maker.position, maker.shape.bound())
+            }
             (EffectTo::Reached, ActionTarget::Point(point)) => (point, Num::ZERO),
             (EffectTo::Reached, ActionTarget::Unit(id)) => {
                 let reached = row(id);
@@ -344,7 +348,7 @@ impl ListedSpec for SpawnEffectSpec {
         let side = self
             .team
             .map_or(allegiance, |team| Allegiance { team, owner: None });
-        let stuck = self.stick.map(|stick| Stuck::to(at.unit(frame), stick));
+        let stuck = self.stick.map(|stick| Stuck::to(at.unit(), stick));
         let inherits = match (self.inherits, frame.acting()) {
             (Some(track), Some(maker)) => Some(Inherits { track, maker }),
             _ => None,

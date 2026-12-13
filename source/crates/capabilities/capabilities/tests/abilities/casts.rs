@@ -16,7 +16,7 @@ use campfire_declarations::Role;
 use campfire_deliveries::DashDelivering;
 use campfire_math::{Num, Vec3};
 use campfire_mode::StealEffectData;
-use campfire_navigation::{MoveEffectData, Navigation, NavigationRefusal};
+use campfire_navigation::{MoveEffectData, MoveUnit, Navigation, NavigationRefusal};
 use campfire_orders::{AiData, Orders};
 use campfire_players::{Players, PlayersWorld};
 use campfire_production::{EmptyPower, OutageEffectData, PlayerPower, PowerSpeedData, Production};
@@ -256,12 +256,12 @@ fn a_listed_move_knocks_back_and_dashes_as_the_calls_do_and_the_dash_delivers_th
     // dash's target the meters it went and ten times how far from where it began it ended, when
     // no projectile or area delivered it and its last step went somewhere.
     let knock_back = MoveEffectData::KnockBack {
-        from: EffectTo::Source,
+        from: MoveUnit::Source,
         distance: int(3),
         ms: int(100),
     };
     let dash = MoveEffectData::Dash {
-        to: EffectTo::Reached,
+        to: MoveUnit::Reached,
         speed: int(30),
     };
     let damage = Arc::new(DamageEffectData {

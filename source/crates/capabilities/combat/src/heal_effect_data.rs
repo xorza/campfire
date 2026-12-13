@@ -103,7 +103,7 @@ impl ListedEffect for HealEffectData {
 impl ListedSpec for HealEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         frame.queue(CombatEffect::Heal {
-            unit: at.unit(frame),
+            unit: at.unit(),
             amount: self.amount.number(frame),
         });
         Ok(())

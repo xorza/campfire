@@ -154,7 +154,7 @@ impl ResourceEffectSpec {
 impl ListedSpec for ResourceEffectSpec {
     /// A sum past an integer fails the call, as `ctx.add_resource`'s does.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let Some(owner) = view.row(at.unit(frame)).and_then(|row| row.owner) else {
+        let Some(owner) = view.row(at.unit()).and_then(|row| row.owner) else {
             return Ok(());
         };
         let amount = self.amount(frame);

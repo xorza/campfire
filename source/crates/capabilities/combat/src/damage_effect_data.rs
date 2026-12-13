@@ -143,7 +143,7 @@ impl ListedEffect for DamageEffectData {
 impl ListedSpec for DamageEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         frame.queue(CombatEffect::Damage {
-            unit: at.unit(frame),
+            unit: at.unit(),
             amount: self.amount.number(frame),
             kind: self.kind,
             death: self.death,

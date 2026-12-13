@@ -123,7 +123,7 @@ impl ListedEffect for AttackEffectData {
 impl ListedSpec for AttackEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         frame.queue(CombatEffect::Attack {
-            unit: at.unit(frame),
+            unit: at.unit(),
             modifier: self.modifier,
         });
         Ok(())

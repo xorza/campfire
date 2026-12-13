@@ -131,7 +131,7 @@ impl ListedSpec for LandEffectSpec {
         };
         // A unit gone, as a source despawned while its delivery flew, has no place: its area
         // lands nothing, as one whose source is gone does.
-        let Some(row) = view.row(at.unit(frame)) else {
+        let Some(row) = view.row(at.unit()) else {
             return Ok(());
         };
         let by = Delivering {

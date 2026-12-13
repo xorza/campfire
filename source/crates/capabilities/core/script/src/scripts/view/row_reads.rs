@@ -59,3 +59,4 @@ tuple_row_reads!(A, B, C, D);
 tuple_row_reads!(A, B, C, D, E);
 tuple_row_reads!(A, B, C, D, E, F);
 tuple_row_reads!(A, B, C, D, E, F, G);
+tuple_row_reads!(A, B, C, D, E, F, G, H);

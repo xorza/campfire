@@ -13,26 +13,42 @@ pub trait ListedSpec: Debug + Send + Sync {
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError>;
 }
 
-/// Where a listed effect applies: to `to`, in a list that reached `reached`.
+/// Where a listed effect applies: to `to`, in a list that reached `reached`, at the unit `to`
+/// names, none where it names a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListedAt {
     pub to: EffectTo,
     pub reached: ActionTarget,
+    unit: Option<StableId>,
 }
 
 impl ListedAt {
-    /// The unit the effect applies to, of the call `frame` holds: the unit the list reached, or
-    /// the acting unit.
-    pub fn unit(self, frame: &Frame) -> StableId {
-        match self.to {
-            EffectTo::Reached => self
-                .reached
-                .unit()
-                .expect("the load lets only an effect to the source reach no unit"),
-            EffectTo::Source => frame
-                .acting()
-                .expect("an action's list runs for its acting unit"),
-        }
+    /// Where the effect to `to` of a list that reached `reached` applies, in the call `frame`
+    /// holds, which `view` sees; none for an effect to a maker the acting unit is tied to none
+    /// of, or whose maker is gone, which applies to none
+    /// (drones-and-slaves.md, An effect may reach the acting unit's maker).
+    pub(crate) fn of(
+        to: EffectTo,
+        reached: ActionTarget,
+        frame: &Frame,
+        view: &View,
+    ) -> Option<Self> {
+        let unit = match to {
+            EffectTo::Reached => reached.unit(),
+            EffectTo::Source => frame.acting(),
+            EffectTo::Maker => {
+                let maker = view.row(frame.acting()?).and_then(|row| row.maker)?;
+                view.row(maker)?;
+                Some(maker)
+            }
+        };
+        Some(Self { to, reached, unit })
+    }
+
+    /// The unit the effect applies to: the unit the list reached, the acting unit, or its maker.
+    pub const fn unit(self) -> StableId {
+        self.unit
+            .expect("an effect that takes no place applies to a unit")
     }
 }
 
@@ -44,4 +60,6 @@ pub enum EffectTo {
     Reached,
     /// The acting unit.
     Source,
+    /// The unit the acting unit is tethered to.
+    Maker,
 }

@@ -92,7 +92,7 @@ impl ListedEffect for StealEffectData {
 impl ListedSpec for StealEffectSpec {
     /// A sum past an integer for the thief fails the call, as `ctx.add_resource`'s does.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let victim = view.row(at.unit(frame)).and_then(|row| row.owner);
+        let victim = view.row(at.unit()).and_then(|row| row.owner);
         let allegiance = frame.allegiance();
         let thief = allegiance.expect("an action's list runs for its caster's allegiance");
         let (Some(victim), Some(thief)) = (victim, thief.owner) else {

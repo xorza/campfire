@@ -17,6 +17,8 @@ pub struct UnitRow {
     pub unit_type: UnitType,
     /// The player who controls it.
     pub owner: Option<PlayerSlot>,
+    /// The unit it is tethered to, while the tie holds.
+    pub maker: Option<StableId>,
     /// Whether it lives by `stats`' living test: it is not dead, and its life, if it has one, is
     /// above 0; `combat` fills it, and the next.
     pub alive: bool,

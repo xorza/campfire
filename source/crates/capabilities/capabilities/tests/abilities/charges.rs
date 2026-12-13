@@ -32,28 +32,48 @@ use campfire_vision::DisguiseEffectData;
 
 use crate::abilities::{abilities_match, effect, int};
 
-/// A cast at any unit whose resolve spawns a combatant on its target: stuck to it as `stick`
-/// says, tethered to the caster as `tethered` ends it, and dying 100 ms, 3 ticks, after it spawns
-/// under `timed`.
-fn plant(stick: Stick, tethered: Option<Tether>, timed: bool) -> ActionData {
-    let spawn = SpawnEffectData {
-        unit_type: DeclaredName::new("combatant").unwrap(),
+/// A spawn of a unit of `unit_type`, stuck as `stick` says to the unit it applies to, tethered to
+/// the acting unit as `tethered` ends it, and dying 100 ms, 3 ticks, after it spawns under
+/// `timed`.
+fn spawn(
+    unit_type: &str,
+    stick: Option<Stick>,
+    tethered: Option<Tether>,
+    timed: bool,
+) -> Arc<SpawnEffectData> {
+    Arc::new(SpawnEffectData {
+        unit_type: DeclaredName::new(unit_type).unwrap(),
         team: None,
         duration_ms: timed.then(|| int(100)),
         duration_ms_max: None,
         dies: timed,
-        stick: Some(stick),
+        stick,
         tethered,
         border: None,
         clear: None,
         inherits: None,
-    };
+    })
+}
+
+/// A cast at any unit whose resolve spawns a combatant on its target: stuck to it as `stick`
+/// says, tethered to the caster as `tethered` ends it, and dying 100 ms, 3 ticks, after it spawns
+/// under `timed`.
+fn plant(stick: Stick, tethered: Option<Tether>, timed: bool) -> ActionData {
+    let spawn = spawn("combatant", Some(stick), tethered, timed);
     ActionData {
-        on_resolve: vec![effect(Arc::new(spawn), EffectTo::Reached)],
+        on_resolve: vec![effect(spawn, EffectTo::Reached)],
         ..ActionData::of(
             Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
             CastData::default(),
         )
+    }
+}
+
+/// A cast of no target whose resolve spawns `spawned` to `to`.
+fn spawn_at(spawned: Arc<SpawnEffectData>, to: EffectTo) -> ActionData {
+    ActionData {
+        on_resolve: vec![effect(spawned, to)],
+        ..ActionData::of(Targeting::None, CastData::default())
     }
 }
 
@@ -91,6 +111,18 @@ fn dead(game: &Match, id: StableId) -> bool {
 fn died(game: &Match) -> Vec<StableId> {
     let deaths = game.resource::<Deaths>();
     deaths.iter().map(|death| death.fallen.id).collect()
+}
+
+/// The units tethered to `maker`, by stable id.
+fn tethered_to(game: &mut Match, maker: StableId) -> Vec<StableId> {
+    let mut units = game.query::<(&StableId, &Tethered)>();
+    let mut tethered: Vec<_> = units
+        .iter(game)
+        .filter(|(_, tethered)| tethered.maker() == maker)
+        .map(|(&id, _)| id)
+        .collect();
+    tethered.sort_unstable();
+    tethered
 }
 
 /// Casts the ability of `caster`'s slot `slot` at `target`, in a tick.
@@ -193,16 +225,6 @@ fn a_tie_ends_by_its_detonation_its_removal_or_its_makers_death_and_an_orphan_ou
         ],
     );
     Abilities::cast(&mut game, caster, ActionTarget::Unit(second));
-    let tethered_to = |game: &mut Match, maker: StableId| {
-        let mut units = game.query::<(&StableId, &Tethered)>();
-        let mut tethered: Vec<_> = units
-            .iter(game)
-            .filter(|(_, tethered)| tethered.maker() == maker)
-            .map(|(&id, _)| id)
-            .collect();
-        tethered.sort_unstable();
-        tethered
-    };
     let mine = tethered_to(&mut game, caster);
     let [kept] = tethered_to(&mut game, other)[..] else {
         panic!("one charge of the other caster");
@@ -261,6 +283,66 @@ fn a_tie_ends_by_its_detonation_its_removal_or_its_makers_death_and_an_orphan_ou
     assert_eq!(game.entity_of(swept), None);
     assert_eq!(died(&game), []);
     assert!(game.entity_of(orphan).is_some());
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+/// A maker at 2 m launches a caster tethered to die with it, which spawns at the maker's place.
+/// Moved to 5 m, the tied caster casts a spawn to its maker, which stands at the maker's place and
+/// sticks to it, where an untied caster's same cast spawns nothing and fails no call
+/// (drones-and-slaves.md, An effect may reach the acting unit's maker). The maker's death leaves
+/// the tie alive in its tick, its rider gone with no death, and the tie dies of no killer in the
+/// next (drones-and-slaves.md, A tie may die with its maker).
+#[test]
+fn a_tie_that_dies_falls_after_its_maker_and_an_effect_reaches_its_maker() {
+    let mut game = abilities_match();
+    let tie = spawn("caster", None, Some(Tether::Dies), false);
+    let launch = Abilities::load_weapon(&mut game, "launch", &spawn_at(tie, EffectTo::Source));
+    let mark = spawn("combatant", Some(Stick::Rider), None, false);
+    let at_maker = Abilities::load_weapon(&mut game, "at_maker", &spawn_at(mark, EffectTo::Maker));
+    let maker = Abilities::caster(&mut game, launch, 1);
+    let lone = Abilities::caster(&mut game, at_maker, 1);
+    let place = |game: &Match, id| game.get::<Position>(game.unit_entity(id)).unwrap().get();
+    let entity = game.unit_entity(maker);
+    *game.get_mut::<Position>(entity).unwrap() = Position::from(Vec3::from((2, 0, 0)));
+    game.step();
+    Abilities::cast(&mut game, maker, ActionTarget::None);
+    let [tied] = tethered_to(&mut game, maker)[..] else {
+        panic!("one tie of the maker");
+    };
+    assert_eq!(place(&game, tied), Vec3::from((2, 0, 0)));
+    let entity = game.unit_entity(tied);
+    let slots = TimedSlots::new(ActionSlots::new([(
+        at_maker,
+        SlotKind::new(0),
+        Rank::new(1),
+    )]));
+    game.entity_mut(entity).insert(slots);
+    *game.get_mut::<Position>(entity).unwrap() = Position::from(Vec3::from((5, 0, 0)));
+    game.step();
+    Abilities::casts(
+        &mut game,
+        &[(tied, ActionTarget::None), (lone, ActionTarget::None)],
+    );
+    let [marked] = stuck_to(&mut game, maker)[..] else {
+        panic!("one rider on the maker");
+    };
+    assert_eq!(place(&game, marked), Vec3::from((2, 0, 0)));
+    let mut stuck = game.query::<&Stuck>();
+    assert_eq!(stuck.iter(&game).count(), 1);
+
+    game.drain_life(maker);
+    game.step();
+    assert!(dead(&game, maker));
+    assert!(!dead(&game, tied));
+    assert_eq!(game.entity_of(marked), None);
+    assert_eq!(died(&game), [maker]);
+    game.step();
+    assert!(dead(&game, tied));
+    assert_eq!(died(&game), [tied]);
+    assert_eq!(
+        game.resource::<Deaths>().iter().next().unwrap().killer,
+        None
+    );
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 

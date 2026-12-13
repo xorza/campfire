@@ -14,7 +14,7 @@ pub struct EffectSpec {
 
 impl EffectSpec {
     /// Queues `list` in the call `frame` holds, which `view` sees, in a list that reached
-    /// `reached`: each effect to the unit reached, or to the acting unit, as its module queues it,
+    /// `reached`: each effect to the unit reached, the acting unit or its maker, as its module queues it,
     /// to the first that fails the call.
     pub(crate) fn queue_all(
         list: &[Self],
@@ -23,11 +23,9 @@ impl EffectSpec {
         view: &View,
     ) -> Result<(), CallError> {
         for listed in list {
-            let at = ListedAt {
-                to: listed.to,
-                reached,
-            };
-            listed.does.queue(at, frame, view)?;
+            if let Some(at) = ListedAt::of(listed.to, reached, frame, view) {
+                listed.does.queue(at, frame, view)?;
+            }
         }
         Ok(())
     }

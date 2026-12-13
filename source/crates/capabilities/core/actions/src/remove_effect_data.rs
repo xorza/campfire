@@ -83,9 +83,7 @@ impl ListedEffect for RemoveEffectData {
 
 impl ListedSpec for RemoveEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
-        frame.queue(ActionsEffect::Remove {
-            unit: at.unit(frame),
-        });
+        frame.queue(ActionsEffect::Remove { unit: at.unit() });
         Ok(())
     }
 }

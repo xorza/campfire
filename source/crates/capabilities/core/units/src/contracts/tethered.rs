@@ -20,13 +20,14 @@ pub struct Tethered {
 }
 
 /// How a tethered unit ends as its maker dies or leaves: it leaves with no death, as a remote
-/// charge goes with its Colonel, or it stays orphaned, its tie gone, as a mine regrows no more
-/// once the building that laid it is gone.
+/// charge goes with its Colonel; it stays orphaned, its tie gone, as a mine regrows no more
+/// once the building that laid it is gone; or it dies, as a drone falls with its vehicle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tether {
     Leaves,
     Orphans,
+    Dies,
 }
 
 impl Tethered {

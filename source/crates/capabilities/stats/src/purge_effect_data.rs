@@ -93,7 +93,7 @@ impl ListedEffect for PurgeEffectData {
 impl ListedSpec for PurgeEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         frame.queue(StatsEffect::Purge {
-            carrier: at.unit(frame),
+            carrier: at.unit(),
             tag: self.tag,
         });
         Ok(())

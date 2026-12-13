@@ -96,7 +96,7 @@ impl ListedEffect for EndTetheredEffectData {
 impl ListedSpec for EndTetheredEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         frame.queue(ActionsEffect::EndTethered {
-            maker: at.unit(frame),
+            maker: at.unit(),
             unit_type: self.unit_type,
             end: self.end,
         });

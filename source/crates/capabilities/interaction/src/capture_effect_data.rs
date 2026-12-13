@@ -114,7 +114,7 @@ impl ListedSpec for CaptureEffectSpec {
                 .expect("an action's list runs for its caster's allegiance"),
         };
         frame.queue(InteractionEffect::Capture {
-            unit: at.unit(frame),
+            unit: at.unit(),
             side,
         });
         Ok(())

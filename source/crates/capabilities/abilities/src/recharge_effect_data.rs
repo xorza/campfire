@@ -83,9 +83,7 @@ impl ListedEffect for RechargeEffectData {
 
 impl ListedSpec for RechargeEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
-        frame.queue(AbilitiesEffect::Recharge {
-            unit: at.unit(frame),
-        });
+        frame.queue(AbilitiesEffect::Recharge { unit: at.unit() });
         Ok(())
     }
 }

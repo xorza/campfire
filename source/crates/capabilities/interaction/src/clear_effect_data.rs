@@ -94,7 +94,7 @@ impl ListedSpec for ClearEffectSpec {
         let count = self.count.number(frame).to_int();
         let count = count.expect("the load holds a count whole");
         frame.queue(InteractionEffect::Clear {
-            container: at.unit(frame),
+            container: at.unit(),
             count: u32::try_from(count.max(0)).unwrap_or(u32::MAX),
             riders: self.riders,
         });

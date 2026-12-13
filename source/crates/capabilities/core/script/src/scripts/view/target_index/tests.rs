@@ -51,6 +51,7 @@ fn row(id: StableId, team: u8, tags: TagSet, [x, z]: [i64; 2], radius: i64) -> U
         spawn: None,
         unit_type: UnitType::new(0),
         owner: None,
+        maker: None,
         alive: true,
         targetable: true,
         tags: UnitTags {

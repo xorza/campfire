@@ -25,7 +25,7 @@ pub(crate) struct EntryResolve;
 impl ListedSpec for EntryResolve {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         frame.queue(InteractionEffect::Enter {
-            container: at.unit(frame),
+            container: at.unit(),
         });
         Ok(())
     }

@@ -80,9 +80,7 @@ impl ListedEffect for DisarmEffectData {
 
 impl ListedSpec for DisarmEffectData {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
-        frame.queue(CombatEffect::Disarm {
-            unit: at.unit(frame),
-        });
+        frame.queue(CombatEffect::Disarm { unit: at.unit() });
         Ok(())
     }
 }

@@ -173,7 +173,7 @@ impl ListedSpec for XpEffectSpec {
     /// A unit `view` does not hold, or that does not have the track, fails the call, as
     /// `ctx.add_xp` and `ctx.add_levels` do.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let id = at.unit(frame);
+        let id = at.unit();
         let effect = match self.gives {
             XpGivesSpec::Amount(amount) => {
                 ProgressionEffect::add_xp(view, id, self.track, amount.number(frame))

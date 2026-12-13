@@ -97,15 +97,16 @@ impl UnitTicks {
     }
 
     /// Ends, as the tick ends, each living unit stuck to a host or tethered to a maker that died
-    /// or left: a trap whose host died dies in the next tick's Resolve stage, unless its death
-    /// comes sooner, so its death actions run while its host's body stands, as Zero Hour's
-    /// `onDie` sets off a booby trap; an orphan stays, its tie gone, marked and tagged an orphan,
-    /// as Zero Hour's mine finds its producer gone; every other leaves with no death, as Zero
-    /// Hour destroys a sticky bomb whose target is gone and the special objects of an owner that
-    /// dies (04-capabilities/actions.md, A charge is a unit stuck to its target;
+    /// or left: a trap whose host died, and a tie that dies with its maker, die in the next
+    /// tick's Resolve stage, unless their deaths come sooner, so their death actions run while
+    /// the body they followed stands, as Zero Hour's `onDie` sets off a booby trap and a drone
+    /// whose master falls crashes to its death; an orphan stays, its tie gone, marked and tagged
+    /// an orphan, as Zero Hour's mine finds its producer gone; every other leaves with no death,
+    /// as Zero Hour destroys a sticky bomb whose target is gone and the special objects of an
+    /// owner that dies (04-capabilities/actions.md, A charge is a unit stuck to its target;
     /// 04-capabilities/actions.md, A remote charge waits for its maker; 04-capabilities/actions.md,
     /// A booby trap goes off as its building is used; 04-capabilities/actions.md, A tie names its
-    /// end). It visits the tied units alone, as few as their makers' casts left, in buffers it
+    /// end; drones-and-slaves.md, A tie may die with its maker). It visits the tied units alone, as few as their makers' casts left, in buffers it
     /// keeps, and hands the leaving to the removal in stable-id order.
     pub(super) fn leave_ties(
         world: &mut World,
@@ -132,14 +133,16 @@ impl UnitTicks {
                 let cut = tethered
                     .filter(|tethered| at(tethered.maker()) != Some(false))
                     .map(|tethered| tethered.tether());
+                let mut dies = || {
+                    if death.is_none_or(|death| death.tick() > next) {
+                        dying.push(entity);
+                    }
+                    true
+                };
                 let stays = match host {
                     _ if cut == Some(Tether::Leaves) => false,
-                    Some((Stick::Trap, Some(true))) => {
-                        if death.is_none_or(|death| death.tick() > next) {
-                            dying.push(entity);
-                        }
-                        true
-                    }
+                    _ if cut == Some(Tether::Dies) => dies(),
+                    Some((Stick::Trap, Some(true))) => dies(),
                     Some((_, None | Some(true))) => false,
                     Some((_, Some(false))) | None => true,
                 };
