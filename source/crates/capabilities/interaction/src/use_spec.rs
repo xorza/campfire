@@ -43,8 +43,8 @@ impl UseSpec {
 }
 
 /// An object type's uses as a match reads them, in their order, of which a user takes the first
-/// that its object's tags open and whose users admit the user (pilots-and-deploy.md, A type may
-/// hold several uses).
+/// that its object's tags open and whose users admit the user (04-capabilities/interaction.md, A
+/// type may hold several uses).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UseSpecs(Box<[UseSpec]>);
 

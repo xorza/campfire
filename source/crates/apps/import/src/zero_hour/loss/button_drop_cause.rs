@@ -32,6 +32,6 @@ pub enum ButtonDropCause {
     /// choose its plan.
     NoPlan,
     /// It is a battle plan's, of a module other than the first center's, whose plans the mode
-    /// holds once (pilots-and-deploy.md, A battle plan is a cast and a chain of modifiers).
+    /// holds once (09-zero-hour.md, A battle plan is a cast and a chain of modifiers).
     OtherPlan,
 }

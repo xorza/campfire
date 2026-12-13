@@ -148,7 +148,7 @@ impl LevelUps {
     /// of its type's start levels on each track that holds, always or by a modifier its player
     /// holds, and of the level its spawn inherits, which it takes from the unit, as `grant` raises
     /// a level: the spawn callback of progression (04-capabilities/progression.md, A start level
-    /// by a modifier; pilots-and-deploy.md, A spawn may take its maker's level).
+    /// by a modifier; 04-capabilities/actions.md, A spawn may take its maker's level).
     pub(crate) fn start(world: &mut World, entities: &[Entity]) {
         for &entity in entities {
             let inherited = world.get::<SpawnLevel>(entity).copied();

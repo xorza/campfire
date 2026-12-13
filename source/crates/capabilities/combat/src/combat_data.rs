@@ -20,8 +20,8 @@ use crate::response_data::ResponseData;
 /// scan tracks, is a field of mines by `mine`, answers the damage it takes by `responses`, and its
 /// allies' calls for help by `assists`, holds its `struck` modifier as a damage takes its life
 /// (04-capabilities/combat.md, A type may hold its own struck modifier), and deploys to attack by
-/// `deploy` (pilots-and-deploy.md, A type may deploy to attack). Its weapons are actions in its
-/// slots.
+/// `deploy` (04-capabilities/combat.md, A type may deploy to attack). Its weapons are actions in
+/// its slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CombatData {
     pub on_death: OnDeath,

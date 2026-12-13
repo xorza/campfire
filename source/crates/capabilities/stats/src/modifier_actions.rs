@@ -14,7 +14,7 @@ use crate::modifiers_data::ModifiersData;
 /// The actions a modifier runs at its carrier, package data and not state: each interval's, of
 /// the `interval` kind, and its start's and its expiry's, of the `start` kind
 /// (04-capabilities/stats.md, A modifier's interval may cast an action;
-/// 04-capabilities/stats.md, A modifier's start may cast an action; pilots-and-deploy.md, A
+/// 04-capabilities/stats.md, A modifier's start may cast an action; 04-capabilities/stats.md, A
 /// modifier may act as it expires).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModifierActions {

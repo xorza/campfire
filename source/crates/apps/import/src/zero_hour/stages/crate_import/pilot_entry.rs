@@ -14,7 +14,7 @@ use crate::zero_hour::stages::crate_import::crate_effect::{CrateEffect, CrateOut
 use crate::zero_hour::stages::supply_import::DOCK_RANGE;
 
 /// A pilot's entry, of its `VeterancyCrateCollide` of `IsPilot`: the kinds of the vehicles it
-/// enters, every one of `required` and none of `forbidden` (pilots-and-deploy.md, A pilot's entry
+/// enters, every one of `required` and none of `forbidden` (09-zero-hour.md, A pilot's entry
 /// is a use).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct PilotEntry {

@@ -524,7 +524,7 @@ impl AbilityImport {
     /// capture takes, neither an aircraft, a boat nor a drone, nor hijacked already, nor a
     /// transport that holds riders, as `ConvertToHijackedVehicleCrateCollide::isValidToExecute`
     /// tests, which then holds the modifier `hijacked`, as `executeCrateBehavior` sets the status
-    /// `HIJACKED` (pilots-and-deploy.md, A hijack marks its vehicle); why it drops its button
+    /// `HIJACKED` (09-zero-hour.md, A hijack marks its vehicle); why it drops its button
     /// else.
     fn convert_hijack(
         rules: &ZeroHourRules,

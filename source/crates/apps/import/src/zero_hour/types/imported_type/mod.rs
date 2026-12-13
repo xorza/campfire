@@ -382,7 +382,7 @@ impl ImportedType {
             .and_then(NonZeroU32::new)
             .map(|ms| OnDeath::Keep { ms });
         // A `DeployStyleAIUpdate` deploys its unit to attack, which holds `deployed` from its
-        // unpack to the end of its pack (pilots-and-deploy.md, The Nuke Cannon deploys).
+        // unpack to the end of its pack (09-zero-hour.md, The Nuke Cannon deploys).
         let deploy = fight
             .deploy
             .filter(|_| life.is_some())

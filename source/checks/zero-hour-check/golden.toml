@@ -271,6 +271,20 @@ downed = 4
 launched = 4
 downed = 4
 
+[deploy]
+unpacked = 101
+fired = 32
+packed = 101
+packed_where_it_stood = true
+
+[plan]
+bombardment = 213
+bombarding = [true, false]
+paralyzed = true
+paralysis = 152
+hold = 424
+holding = [false, true]
+
 [bot]
 built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517

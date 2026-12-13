@@ -570,7 +570,7 @@ impl<'a> ConvertedWeapon<'a> {
     }
 
     /// Whether a battle plan's weapon bonus of `rules` changes the field `field` reads, of which
-    /// alone a weapon names the plan's stat (pilots-and-deploy.md, A plan's bonuses are its
+    /// alone a weapon names the plan's stat (09-zero-hour.md, A plan's bonuses are its
     /// player's modifier).
     fn planned(rules: &ZeroHourRules, field: impl Fn(&PlanBonus) -> f32) -> bool {
         let bonuses = rules.game_data.plan_bonuses.iter();

@@ -129,7 +129,7 @@ pub enum ImportLoss {
     /// (04-capabilities/actions.md, A type may throw decoys).
     Decoys(Dropped<DecoyDropCause>),
     /// An object's pilot ejection, by the object's name, the import does not convert
-    /// (pilots-and-deploy.md, An ejection is a death action).
+    /// (09-zero-hour.md, An ejection is a death action).
     Eject(Dropped<EjectDropCause>),
 }
 

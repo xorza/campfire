@@ -8,8 +8,8 @@ use crate::combat_data::CombatData;
 use crate::error::DeployError;
 
 /// A unit type's deploy as a match reads it: the ticks its unpack and its pack take, and the
-/// modifier its unit holds from its unpack to the end of its pack (pilots-and-deploy.md, A type
-/// may deploy to attack). Package data, not state.
+/// modifier its unit holds from its unpack to the end of its pack (04-capabilities/combat.md, A
+/// type may deploy to attack). Package data, not state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Deploy {
     pub unpack: Ticks,

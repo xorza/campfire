@@ -127,7 +127,7 @@ const FLAWS: [Flaw; 10] = [
             rule_at(problem, &entry("modifiers", "marked"), &error)
         },
     ),
-    // A modifier's expire action is too (pilots-and-deploy.md, A modifier may act as it
+    // A modifier's expire action is too (04-capabilities/stats.md, A modifier may act as it
     // expires).
     Flaw::of(
         MODE_DATA,

@@ -427,7 +427,7 @@ impl CratePlan<'_> {
     /// Gives each pilot's type of `names` the tag `pilot`, and each vehicle type the pilots
     /// enter the pilots' use, after its other uses, of the action it adds to `import`'s, which
     /// gives levels on `track`; a pilot whose vehicles are not the first pilot's, or of no track,
-    /// goes to `stores`' losses (pilots-and-deploy.md, A pilot's entry is a use).
+    /// goes to `stores`' losses (09-zero-hour.md, A pilot's entry is a use).
     fn pilots(
         &self,
         rules_names: &RulesNames,

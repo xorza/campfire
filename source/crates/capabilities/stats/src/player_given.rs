@@ -13,7 +13,7 @@ use crate::modifiers::Modifiers;
 
 /// The player modifiers each player holds from its units: each modifier's `player` that a living
 /// unit of the player carries an instance of, each once, by player, then modifier
-/// (pilots-and-deploy.md, A unit's modifier may give its player one). A cache of the units'
+/// (04-capabilities/stats.md, A unit's modifier may give its player one). A cache of the units'
 /// modifiers, kept by the player grants, which visit the units of each player whose given
 /// modifiers changed.
 #[derive(Resource, Debug, Default)]

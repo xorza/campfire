@@ -242,6 +242,14 @@ impl BaseStarts {
             "1:start=base",
         ],
     };
+    pub(crate) const AMERICA_AMERICA: Self = Self {
+        picks: [
+            "0:faction=america",
+            "0:start=base",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
     pub(crate) const AMERICA_STEALTH_GLA: Self = Self {
         picks: [
             "0:faction=america",

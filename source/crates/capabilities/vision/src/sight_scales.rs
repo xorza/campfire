@@ -8,7 +8,7 @@ use campfire_values::UnitType;
 
 use crate::sight::Sight;
 
-/// Each unit's sight, its type's as its stats scale it (pilots-and-deploy.md, A stat scales a
+/// Each unit's sight, its type's as its stats scale it (04-capabilities/vision.md, A stat scales a
 /// unit's sight).
 #[derive(Debug)]
 pub(crate) struct SightScales;

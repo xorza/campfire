@@ -339,7 +339,7 @@ fn a_use_is_dropped_by_a_unit_with_no_use_slot_one_its_users_refuse_or_one_beyon
     }
     // The shrine well takes the first of its uses that opens and admits the user: of team 1, the
     // offering admits allies alone and the draw is closed, so the user prays; of the user's team,
-    // it offers (pilots-and-deploy.md, A type may hold several uses).
+    // it offers (04-capabilities/interaction.md, A type may hold several uses).
     for (team, taken) in [(1, objects.pray), (0, objects.offer)] {
         let shrine_well = object(&mut game, objects.shrine_well, 1, team);
         order(&mut game, 0, user, use_of(shrine_well));

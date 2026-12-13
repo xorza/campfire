@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// A unit type's `use` section, which makes its units objects others use: its uses, of which a user
 /// takes the first that its object's tags open and whose users admit the user
-/// (pilots-and-deploy.md, A type may hold several uses).
+/// (04-capabilities/interaction.md, A type may hold several uses).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct TypeUsesData(pub Vec<UseData>);

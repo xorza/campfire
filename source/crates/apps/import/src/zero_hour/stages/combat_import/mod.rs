@@ -329,7 +329,7 @@ impl CombatImport {
                 rules,
             };
             import.death_fires(holder, &mut fired, (additions, modifiers, losses))?;
-            // A type's pilot ejections, each a death action of a level (pilots-and-deploy.md, An
+            // A type's pilot ejections, each a death action of a level (09-zero-hour.md, An
             // ejection is a death action).
             import.ejections(holder, additions, losses)?;
             // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
@@ -340,7 +340,7 @@ impl CombatImport {
             let switch = WeaponSwitch::of(object, rules);
             let ability = AbilityLock::of(object, rules);
             // A battle plan's center fires its own weapons only under Bombardment, as
-            // `BattlePlanUpdate::enableTurret` enables its turret (pilots-and-deploy.md, A plan's
+            // `BattlePlanUpdate::enableTurret` enables its turret (09-zero-hour.md, A plan's
             // bonuses are its player's modifier).
             let bombardment = &rules.names.plans[BattlePlan::Bombardment.index()];
             let armed = object.battle_plan().map(|_| bombardment);
@@ -832,7 +832,7 @@ impl CombatImport {
     /// for a module that exempts `HIJACKED`, none of `hijacked`, which spawns the pilot of its
     /// ground list at the dead unit's level, as `onDie` creates its list and `InheritsVeterancy`
     /// sets its level; one that ejects at every level tests no level. `losses` takes each module
-    /// the import drops; an error for a name past the most a name holds (pilots-and-deploy.md, An
+    /// the import drops; an error for a name past the most a name holds (09-zero-hour.md, An
     /// ejection is a death action).
     fn ejections(
         &mut self,

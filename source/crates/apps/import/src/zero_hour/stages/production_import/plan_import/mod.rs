@@ -25,7 +25,7 @@ use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::{NamedObject, NamedType, ProjectileNames};
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
 
-/// The battle plans production converts (pilots-and-deploy.md, A battle plan is a cast and a
+/// The battle plans production converts (09-zero-hour.md, A battle plan is a cast and a
 /// chain of modifiers): the plan of the first center whose module converts, which every center
 /// shares, as the mode's one table holds each plan's modifiers once, and the casts made, each
 /// once.

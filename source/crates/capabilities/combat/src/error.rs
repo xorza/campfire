@@ -177,8 +177,8 @@ pub enum MineError {
     Negative,
 }
 
-/// Why a unit type's deploy breaks a rule of combat (pilots-and-deploy.md, A type may deploy to
-/// attack).
+/// Why a unit type's deploy breaks a rule of combat (04-capabilities/combat.md, A type may deploy
+/// to attack).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum DeployError {
     /// An unpack's or a pack's time too large to count in ticks at the match's rate.

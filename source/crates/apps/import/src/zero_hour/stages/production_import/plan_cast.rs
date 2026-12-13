@@ -9,7 +9,7 @@ use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::stages::production_import::plan_names::PlanNames;
 
-/// A plan button's cast (pilots-and-deploy.md, A battle plan is a cast and a chain of
+/// A plan button's cast (09-zero-hour.md, A battle plan is a cast and a chain of
 /// modifiers): an instant action of its center on itself, whose first case that holds runs. A
 /// center that holds another plan, `packs`, ends the plan it holds, of the tag `active`, gives
 /// `paralysis` when the module paralyzes, and packs that plan to unpack this one; one that holds

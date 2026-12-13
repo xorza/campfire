@@ -1,6 +1,6 @@
 //! A type's deploy in the 3v3: a wolf that deploys to attack, held still meanwhile, which loads,
-//! and each flaw of a deploy, which fails the load with its own problem (pilots-and-deploy.md,
-//! A type may deploy to attack).
+//! and each flaw of a deploy, which fails the load with its own problem
+//! (04-capabilities/combat.md, A type may deploy to attack).
 use campfire_combat::DeployError;
 use campfire_package::{LoadProblem, Place};
 use campfire_test_packages::Edit;

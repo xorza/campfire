@@ -118,7 +118,7 @@ enum MadeSection {
     Ability(AbilityCast),
     Plan(PlanCast),
     /// A start action that applies the modifier it names at its carrier, as a battle plan's chain
-    /// steps (pilots-and-deploy.md, A battle plan is a cast and a chain of modifiers).
+    /// steps (09-zero-hour.md, A battle plan is a cast and a chain of modifiers).
     Applies(DeclaredName),
 }
 

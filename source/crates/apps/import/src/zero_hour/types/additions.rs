@@ -111,7 +111,7 @@ pub(crate) struct TypeAdditions {
     pub(crate) pickup: Option<PickupData>,
     /// The uses of an object others use, in their order, as infantry crews an unmanned vehicle
     /// and a pilot enters a manned one (09-zero-hour.md, A pilot's death leaves its vehicle to any
-    /// infantry; pilots-and-deploy.md, A pilot's entry is a use).
+    /// infantry; 09-zero-hour.md, A pilot's entry is a use).
     pub(crate) uses: TypeUsesData,
     /// Its `stealth`, the tags it holds beside its kinds', how far it detects, its sight when
     /// none, and the tag of the hidden it detects alone (09-zero-hour.md, A `StealthUpdate` is a

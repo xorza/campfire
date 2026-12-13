@@ -40,8 +40,8 @@ impl Starts {
     /// turret may pitch), and the weapon's pre-attack, if it has one, is done
     /// (04-capabilities/combat.md, A pre-attack). A unit that deploys starts none until it stands
     /// deployed, and unpacks once its weapon reaches the target and it walks nowhere
-    /// (pilots-and-deploy.md, A type may deploy to attack). An attack in its windup stops when the
-    /// unit's tags keep it from attacking, or it lives no more, and such a unit starts none. A
+    /// (04-capabilities/combat.md, A type may deploy to attack). An attack in its windup stops when
+    /// the unit's tags keep it from attacking, or it lives no more, and such a unit starts none. A
     /// target that is no living enemy any more is dropped, with the attack on it.
     pub(crate) fn start_attacks(
         (tick, (book, weapons), (turrets, deploys), bonuses): (
@@ -192,7 +192,7 @@ impl Starts {
                     });
                     // A unit that deploys starts no attack until it stands deployed: one whose
                     // weapon reaches the target and that walks nowhere unpacks, at once for an
-                    // unpack of no time (pilots-and-deploy.md, A type may deploy to attack).
+                    // unpack of no time (04-capabilities/combat.md, A type may deploy to attack).
                     if let Some(mut deployment) = deployment.filter(|held| !held.deployed()) {
                         let walks = destination.is_some_and(|walk| walk.get().is_some());
                         if !walks && *held_fit == RangeFit::Within && *pitched {

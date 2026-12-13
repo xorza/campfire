@@ -16,7 +16,7 @@ use crate::zero_hour::types::import_names::{PlannedType, ProductionNames};
 
 /// A pilot its type ejects as it dies: the pilot's type, the deaths it ejects on, and the test of
 /// its unit's tags it ejects under, a level's tag and none of `hijacked`, as an `EjectPilotDie`
-/// tests its `VeterancyLevels` and its `ExemptStatus` (pilots-and-deploy.md, An ejection is a
+/// tests its `VeterancyLevels` and its `ExemptStatus` (09-zero-hour.md, An ejection is a
 /// death action).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Ejection {
@@ -80,7 +80,7 @@ impl Ejection {
 
     /// The table of its death action: of no target, of its deaths' kinds, none for every death,
     /// of its test, which spawns its pilot where its unit died at the unit's level on `track`
-    /// (pilots-and-deploy.md, A spawn may take its maker's level).
+    /// (04-capabilities/actions.md, A spawn may take its maker's level).
     pub(crate) fn table(&self, track: &DeclaredName) -> TomlTable {
         let keys = ActionKeys {
             when: self.when.clone(),

@@ -3,7 +3,7 @@ use campfire_units::StatId;
 use campfire_values::{DamageKind, NameId};
 
 /// The stat that scales the damage a unit takes, and the kinds it spares, as the mode's
-/// `damage_scale` names them (pilots-and-deploy.md, A stat scales the damage a unit takes).
+/// `damage_scale` names them (04-capabilities/combat.md, A stat scales the damage a unit takes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DamageScale {
     pub(crate) stat: StatId,

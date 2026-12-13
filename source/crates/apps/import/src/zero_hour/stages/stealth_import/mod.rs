@@ -57,7 +57,7 @@ impl StealthImport {
                     Ok(Detection { range, detects }) => {
                         let added = stores.additions.type_mut(name);
                         // One that starts off detects only once a battle plan gives it the tag
-                        // (pilots-and-deploy.md, A plan's bonuses are its player's modifier).
+                        // (09-zero-hour.md, A plan's bonuses are its player's modifier).
                         if !detector.starts_off {
                             added.tags.push(rules.detector.clone());
                         }

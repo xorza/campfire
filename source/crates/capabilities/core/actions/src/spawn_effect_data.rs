@@ -39,7 +39,7 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 /// spawns its units in rings about the body of the unit it applies to, and under `clear` none where
 /// a unit stands that it must stay clear of (04-capabilities/actions.md, A minefield is a border of
 /// spawns). Under `inherits` it spawns at the acting unit's level on that track at least
-/// (pilots-and-deploy.md, A spawn may take its maker's level).
+/// (04-capabilities/actions.md, A spawn may take its maker's level).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {

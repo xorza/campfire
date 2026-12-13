@@ -21,7 +21,7 @@ use crate::mode_combat_data::ModeCombatData;
 /// mode may bound how long a strike is remembered); and the modifier a damage that takes life
 /// applies to its target (04-capabilities/combat.md, A struck unit holds a modifier for a time);
 /// and the stat that scales the damage a unit takes, with the kinds it spares
-/// (pilots-and-deploy.md, A stat scales the damage a unit takes). Package data, not state.
+/// (04-capabilities/combat.md, A stat scales the damage a unit takes). Package data, not state.
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 #[component(immutable)]
 pub struct CombatBook {

@@ -60,6 +60,12 @@ pub(crate) enum Play {
     Steal,
     /// GLA's Hijacker takes America's Crusader.
     Hijack,
+    /// America's Humvee turns veteran, its pilot ejects as it dies, and enters its Crusader.
+    Pilot,
+    /// China's Nuke Cannon unpacks to fire, and packs to walk on.
+    Deploy,
+    /// America's strategy center unpacks Bombardment, then changes to Hold the Line.
+    Plan,
     /// GLA's Terrorist blows up America's Ranger, Colonel Burton's timed charge GLA's Radar Van,
     /// and GLA's Bomb Truck, disguised as America's Crusader, the Crusader.
     Demolitions,

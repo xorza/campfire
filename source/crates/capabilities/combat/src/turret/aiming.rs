@@ -38,8 +38,8 @@ impl Aiming {
     /// those, as Zero Hour's turret aims only for the weapon slots it controls
     /// (`AIUpdateInterface::getWhichTurretForCurrentWeapon`; 04-capabilities/combat.md, A unit type
     /// may have a turret; 04-capabilities/combat.md, A turret may pitch). A unit that deploys
-    /// turns its turret only while deployed (pilots-and-deploy.md, A type may deploy to attack).
-    /// It visits the units with
+    /// turns its turret only while deployed (04-capabilities/combat.md, A type may deploy to
+    /// attack). It visits the units with
     /// an attack target and the turrets not at rest; a dead unit's turret keeps its aim. Its
     /// owner's client turns its own units' turrets as the server does.
     pub(crate) fn aim(

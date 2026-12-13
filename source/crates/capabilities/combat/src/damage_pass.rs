@@ -238,7 +238,7 @@ impl DamagePass {
 
     /// What `damage` deals to `target` through the armor its type gives its tags, the whole for
     /// none, then through the mode's damage scale of its stats, when the mode names one, before
-    /// the mode weighs it (pilots-and-deploy.md, A stat scales the damage a unit takes).
+    /// the mode weighs it (04-capabilities/combat.md, A stat scales the damage a unit takes).
     fn armored(world: &World, target: Entity, damage: Damage) -> Num {
         let armored = ArmorBook::of_unit(world, target).map_or(damage.amount, |armor| {
             armor.take(damage.kind, damage.amount)

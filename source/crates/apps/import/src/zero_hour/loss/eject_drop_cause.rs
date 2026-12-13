@@ -1,7 +1,7 @@
 use campfire_common::EnumAll;
 use serde::{Deserialize, Serialize};
 
-/// Why the import drops an object's `EjectPilotDie` (pilots-and-deploy.md, An ejection is a death
+/// Why the import drops an object's `EjectPilotDie` (09-zero-hour.md, An ejection is a death
 /// action).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum EjectDropCause {

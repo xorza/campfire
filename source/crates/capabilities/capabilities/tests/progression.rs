@@ -185,7 +185,7 @@ fn a_unit_of_a_player_of_the_start_s_modifier_spawns_at_its_level() {
     // at 2, of experience 100. A spawn that inherits level 3 raises player 1's to 3, one that
     // inherits 2 leaves player 0's at 3, one that inherits 3 on a track its type lacks leaves
     // player 1's at 2, and each loses its mark as it spawns
-    // (pilots-and-deploy.md, A spawn may take its maker's level).
+    // (04-capabilities/actions.md, A spawn may take its maker's level).
     let declared = [Capability::Stats, Capability::Progression];
     let mut game = Match::builder(&declared).role(Role::Rules).build();
     let [unit_type] = Stats::load_typed_book(&mut game, &[StatsData::default()])[..] else {

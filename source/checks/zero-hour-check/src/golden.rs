@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::CheckError;
 use crate::pins::{
-    BotBase, BotMatchEnd, CombatTicks, ContainedCounts, CrateCounts, DefenseTicks, DrivenCounts,
-    EffectCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts,
+    BotBase, BotMatchEnd, CombatTicks, ContainedCounts, CrateCounts, DefenseTicks, DeploySteps,
+    DrivenCounts, EffectCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts,
     HelicopterTicks, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersTicks, PanelCounts,
-    PowerSteps, ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps, ShieldSteps,
-    SkirmishTicks, SoundCounts, StealthCounts, SuppliedCounts, SupplyTicks, TerrainCounts,
-    TransportTicks, UpgradedCounts,
+    PlanSteps, PowerSteps, ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps,
+    ShieldSteps, SkirmishTicks, SoundCounts, StealthCounts, SuppliedCounts, SupplyTicks,
+    TerrainCounts, TransportTicks, UpgradedCounts,
 };
 
 /// What the check measured of the known version and this importer, each a value no closed form
@@ -24,8 +24,9 @@ use crate::pins::{
 /// fall, the jet play's sortie, the science play's Paladin, the combat play's hits and returns, the
 /// orders play's walks, shots and guard, the transport play's boardings, shot, fall and flight, the
 /// entry play's boardings, the repair play's heals, the garrison play's garrison, hit and leave,
-/// the defense plays' hits and kills, the missile play's shot, hit and kill, and the shield play's
-/// missiles shot down among them; the bot's base; and how the base play's and the attack play's
+/// the defense plays' hits and kills, the missile play's shot, hit and kill, the shield play's
+/// missiles shot down among them, the deploy play's unpack, shot and pack, and the battle plan
+/// play's plans and paralysis; the bot's base; and how the base play's and the attack play's
 /// matches stood. A run pins them, and a run that blesses writes them again (09-zero-hour.md, The
 /// check's measures are a golden file).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +69,8 @@ pub(crate) struct Golden {
     pub(crate) power: PowerSteps,
     pub(crate) missile: MissileTicks,
     pub(crate) shield: ShieldSteps,
+    pub(crate) deploy: DeploySteps,
+    pub(crate) plan: PlanSteps,
     pub(crate) bot: BotBase,
     pub(crate) base: BotMatchEnd,
     pub(crate) attack: BotMatchEnd,
@@ -113,6 +116,8 @@ pub(crate) struct Measured {
     pub(crate) power: Option<PowerSteps>,
     pub(crate) missile: Option<MissileTicks>,
     pub(crate) shield: Option<ShieldSteps>,
+    pub(crate) deploy: Option<DeploySteps>,
+    pub(crate) plan: Option<PlanSteps>,
     pub(crate) bot: Option<BotBase>,
     pub(crate) base: Option<BotMatchEnd>,
     pub(crate) attack: Option<BotMatchEnd>,
@@ -196,6 +201,8 @@ impl Measured {
             power: self.power?,
             missile: self.missile?,
             shield: self.shield?,
+            deploy: self.deploy?,
+            plan: self.plan?,
             bot: self.bot?,
             base: self.base?,
             attack: self.attack?,

@@ -40,6 +40,7 @@ use crate::crush_play::CrushPlay;
 use crate::decal_ground::DecalGround;
 use crate::defense_play::DefensePlay;
 use crate::demolitions_play::DemolitionsPlay;
+use crate::deploy_play::DeployPlay;
 use crate::entry_play::EntryPlay;
 use crate::error::CheckError;
 use crate::failure::{CheckFailure, Differs};
@@ -53,15 +54,17 @@ use crate::match_play::PlayTools;
 use crate::mines_play::MinesPlay;
 use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
+use crate::pilot_play::PilotPlay;
 use crate::pins::{
     CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps,
     DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts,
     GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts,
-    MinesSteps, OrdersSteps, PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
-    RoadCounts, SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps,
-    StealthCounts, StealthSteps, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn,
-    ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
+    MinesSteps, OrdersSteps, PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook,
+    RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts,
+    StealSteps, StealthCounts, StealthSteps, SuppliedCounts, SupplySteps, TerrainCounts,
+    TerrainDrawn, ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
+use crate::plan_play::PlanPlay;
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
 use crate::power_play::PowerPlay;
@@ -1264,6 +1267,41 @@ impl ImportCheck<'_> {
                 hijacked = hijack.hijacked,
                 spent = hijack.spent,
                 "player 2's Hijacker took player 1's Crusader"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Pilot, rate)?
+            && let Some(pilot) = PilotPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(pilot, PilotSteps::expected()).map(CheckFailure::PilotPlay));
+            info!(
+                steps = ?pilot,
+                "player 1's Humvee turned veteran on player 2's ambulances, and its pilot ejected and \
+                 entered player 1's Crusader"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Deploy, rate)?
+            && let Some(deploy) = DeployPlay::run(played, rate, tools, &mut self.failures)
+        {
+            let expected = self.pinned(|golden| golden.deploy, deploy);
+            self.failures
+                .extend(Differs::of(deploy, expected).map(CheckFailure::DeployPlay));
+            self.measured.deploy = Some(deploy);
+            info!(
+                steps = ?deploy,
+                "player 2's Nuke Cannon unpacked, fired and packed"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Plan, rate)?
+            && let Some(plan) = PlanPlay::run(played, rate, tools, &mut self.failures)
+        {
+            let expected = self.pinned(|golden| golden.plan, plan);
+            self.failures
+                .extend(Differs::of(plan, expected).map(CheckFailure::PlanPlay));
+            self.measured.plan = Some(plan);
+            info!(
+                steps = ?plan,
+                "player 1's strategy center unpacked Bombardment, then changed to Hold the Line"
             );
         }
         if let Some((played, tools)) = self.played(Play::Demolitions, rate)?

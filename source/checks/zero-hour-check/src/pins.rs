@@ -749,6 +749,44 @@ pub(crate) struct HijackSteps {
     pub(crate) spent: bool,
 }
 
+/// The pilot play's steps (09-zero-hour.md, An ejection is a death action;
+/// 09-zero-hour.md, A pilot's entry is a use): the Humvee's level once it killed both ambulances,
+/// its ejected pilot's level, and the Crusader's once the pilot entered it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PilotSteps {
+    pub(crate) humvee_level: u32,
+    pub(crate) pilot_level: u32,
+    pub(crate) crusader_level: u32,
+}
+
+/// The deploy play's steps (04-capabilities/combat.md, A type may deploy to attack): the ticks the
+/// Nuke Cannon took to stand deployed from its order to fire, then to fire, then to stand packed
+/// from its order to walk, and whether it packed where it stood.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DeploySteps {
+    pub(crate) unpacked: u64,
+    pub(crate) fired: u64,
+    pub(crate) packed: u64,
+    pub(crate) packed_where_it_stood: bool,
+}
+
+/// The battle plan play's steps (09-zero-hour.md, A battle plan is a cast and a chain of
+/// modifiers): the ticks from Bombardment's order until the Crusader carried its player modifier,
+/// which of Bombardment's and Hold the Line's player modifiers it then carried, whether the change
+/// paralyzed it in the change's tick, the ticks its paralysis and Hold the Line's player modifier
+/// took from the change's order, and which of the two player modifiers it then carried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlanSteps {
+    pub(crate) bombardment: u64,
+    pub(crate) bombarding: [bool; 2],
+    pub(crate) paralyzed: bool,
+    pub(crate) paralysis: u64,
+    pub(crate) hold: u64,
+    pub(crate) holding: [bool; 2],
+}
+
 /// The demolitions play's steps (04-capabilities/combat.md, A death action may test the kind;
 /// 04-capabilities/actions.md, A timed charge is a spawn's life; 04-capabilities/vision.md, A
 /// disguise is a look and a pass): whether the Terrorist was spent and the Ranger killed, whether
@@ -1451,6 +1489,19 @@ impl HijackSteps {
         Self {
             hijacked: true,
             spent: true,
+        }
+    }
+}
+
+impl PilotSteps {
+    /// The play's measures: the Humvee veteran, level 2, as its 100 experience of the
+    /// ambulances' 50 each reaches its threshold of 100; its pilot ejected at its level; and the
+    /// Crusader raised from level 1 by the pilot's one level past the first.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            humvee_level: 2,
+            pilot_level: 2,
+            crusader_level: 2,
         }
     }
 }

@@ -15,7 +15,7 @@ use crate::modifier_actions::ModifierActions;
 use crate::modifier_book::ModifierBook;
 
 /// The instances of modifiers of an expire action that ran out their time since the expiries
-/// last ran, in the order they ended, whose actions the next run casts (pilots-and-deploy.md, A
+/// last ran, in the order they ended, whose actions the next run casts (04-capabilities/stats.md, A
 /// modifier may act as it expires). State, as a snapshot between an end and its run holds them.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct ModifierExpiries(Vec<ModifierExpiry>);

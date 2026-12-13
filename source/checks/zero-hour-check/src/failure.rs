@@ -10,13 +10,13 @@ use derive_more::Display;
 use crate::decal_ground::DecalGround;
 use crate::pins::{
     BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
-    DefenseTicks, DemolitionsSteps, DrivenCounts, EffectCounts, EntrySteps, FactorySteps,
-    FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HealCounts, HelicopterSteps,
-    HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts, MinesSteps, MissileTicks, OrdersSteps,
-    PanelCounts, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
-    SaleSteps, SalvageSteps, ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps,
-    StealthCounts, StealthSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps,
-    TransportSteps, UpgradeSteps, UpgradedCounts,
+    DefenseTicks, DemolitionsSteps, DeploySteps, DrivenCounts, EffectCounts, EntrySteps,
+    FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HealCounts,
+    HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts, MinesSteps,
+    MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps, ProducedCounts,
+    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps,
+    SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts, StealthSteps, SuppliedCounts,
+    SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -273,6 +273,15 @@ pub(crate) enum CheckFailure {
     /// The hijack play's hijack differs from the expected.
     #[display("it played the hijack as {_0}")]
     HijackPlay(Box<Differs<HijackSteps>>),
+    /// The pilot play's levels differ from the expected.
+    #[display("it played the pilot as {_0}")]
+    PilotPlay(Box<Differs<PilotSteps>>),
+    /// The deploy play's unpack, shot or pack differ from the expected.
+    #[display("it played the deploy as {_0}")]
+    DeployPlay(Box<Differs<DeploySteps>>),
+    /// The battle plan play's plans or paralysis differ from the expected.
+    #[display("it played the battle plans as {_0}")]
+    PlanPlay(Box<Differs<PlanSteps>>),
     /// The stealth play's hiding, detection or strikes differ from the expected.
     #[display("it played the stealth as {_0}")]
     StealthPlay(Box<Differs<StealthSteps>>),

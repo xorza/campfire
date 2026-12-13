@@ -74,7 +74,8 @@ impl Using<'_, '_> {
     /// The use of the living unit `object` by the living unit of `user`: the first of the object
     /// type's uses that its tags open and whose users select the user, by how the object's team
     /// regards the user's and the user's tags; none when there is none, or the user's type has no
-    /// `uses` or no slot of its use kind (pilots-and-deploy.md, A type may hold several uses).
+    /// `uses` or no slot of its use kind (04-capabilities/interaction.md, A type may hold several
+    /// uses).
     pub fn of(&self, user: Entity, object: StableId) -> Option<UnitUse> {
         let (specs, slots) = (&self.specs, &self.slots);
         let object = self.objects.get(self.index.get(object)?).ok()?;

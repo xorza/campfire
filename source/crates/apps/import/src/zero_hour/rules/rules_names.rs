@@ -122,18 +122,18 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     pub(crate) unmanned: DeclaredName,
     /// The tag and the modifier of no end of a vehicle a hijacker took, which no hijacker takes
-    /// again and whose death ejects no pilot (pilots-and-deploy.md, A hijack marks its vehicle).
+    /// again and whose death ejects no pilot (09-zero-hour.md, A hijack marks its vehicle).
     pub(crate) hijacked: DeclaredName,
     /// The tag and the modifier of a unit between its unpack and the end of its pack, whose tag
-    /// blocks moving (pilots-and-deploy.md, The Nuke Cannon deploys).
+    /// blocks moving (09-zero-hour.md, The Nuke Cannon deploys).
     pub(crate) deployed: DeclaredName,
-    /// The battle plans' names (pilots-and-deploy.md, A plan's bonuses are its player's
+    /// The battle plans' names (09-zero-hour.md, A plan's bonuses are its player's
     /// modifier): the tag of a member, which a plan's player modifier holds on; the tags of a
     /// center whose plan stands and whose plan is under way, and of each plan, by its place; the
     /// stats its weapon bonuses add to every weapon's damage, range and rate of fire, each named
     /// only when a plan changes it; and the stats that scale the damage a unit takes and its sight
-    /// (pilots-and-deploy.md, A stat scales the damage a unit takes; pilots-and-deploy.md, A stat
-    /// scales a unit's sight).
+    /// (04-capabilities/combat.md, A stat scales the damage a unit takes;
+    /// 04-capabilities/vision.md, A stat scales a unit's sight).
     pub(crate) plan_member: DeclaredName,
     pub(crate) plan_active: DeclaredName,
     pub(crate) plan_changing: DeclaredName,
@@ -144,10 +144,11 @@ pub(crate) struct RulesNames {
     pub(crate) damage_taken: Stat,
     pub(crate) sight_scale: Stat,
     /// The tag of a pilot, which enters an allied vehicle and gives it its levels
-    /// (pilots-and-deploy.md, A pilot's entry is a use).
+    /// (09-zero-hour.md, A pilot's entry is a use).
     pub(crate) pilot: DeclaredName,
     /// The track of veterancy, the one the import gives its trainable types, on which an ejected
-    /// pilot takes its vehicle's level (pilots-and-deploy.md, A spawn may take its maker's level).
+    /// pilot takes its vehicle's level (04-capabilities/actions.md, A spawn may take its maker's
+    /// level).
     pub(crate) veterancy: DeclaredName,
     /// The tag of a vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb, and
     /// the modifier of a car bomb, of its set's tag, of no end (09-zero-hour.md, A car

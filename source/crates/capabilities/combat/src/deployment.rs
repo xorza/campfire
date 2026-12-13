@@ -21,7 +21,7 @@ use crate::deploy::Deploy;
 /// deployed, or packing until `done_at`, as `DeployStyleAIUpdate`'s states are. Every unit of such
 /// a type holds it from its spawn, packed, and its insert hook pushes a unit under way into the
 /// index of the deploys due, a restore's and a client's rollback's alike
-/// (pilots-and-deploy.md, A type may deploy to attack).
+/// (04-capabilities/combat.md, A type may deploy to attack).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[component(on_insert = DueIndex::<Self>::pushed)]
 pub enum Deployment {
@@ -138,7 +138,7 @@ impl Deployment {
     /// each unit unpacking or deployed whose destination changed to one it walks to, as
     /// `DeployStyleAIUpdate` packs a unit that must move, before the attacks start, on every
     /// role: it visits the units the index of the deploys due holds and those whose destination
-    /// changed (pilots-and-deploy.md, A type may deploy to attack).
+    /// changed (04-capabilities/combat.md, A type may deploy to attack).
     pub(crate) fn advance(
         (tick, deploys): (Res<'_, SimTick>, Res<'_, ById<UnitType, Deploy>>),
         mut index: ResMut<'_, DueIndex<Self>>,

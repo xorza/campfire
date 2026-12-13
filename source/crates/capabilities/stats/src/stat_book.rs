@@ -197,7 +197,7 @@ impl StatBook {
 
     /// The sight of a unit with `values` whose type sees `base` meters: `base` times one plus its
     /// `sight_scale`, rounded once, at least 0; `None` when the mode declares no sight scale
-    /// (pilots-and-deploy.md, A stat scales a unit's sight).
+    /// (04-capabilities/vision.md, A stat scales a unit's sight).
     pub fn sight(&self, values: &[Num], base: Num) -> Option<Num> {
         let scale = Num::ONE.saturating_add(self.engine(values, EngineStat::SightScale)?);
         Some(

@@ -28,7 +28,7 @@ pub enum EngineStat {
     /// second squared (04-capabilities/navigation.md, A type moves by its movement model).
     Acceleration,
     /// The share a unit's sight range gains over its type's, which it reaches times one plus the
-    /// share, never below 0 (pilots-and-deploy.md, A stat scales a unit's sight).
+    /// share, never below 0 (04-capabilities/vision.md, A stat scales a unit's sight).
     SightScale,
 }
 
