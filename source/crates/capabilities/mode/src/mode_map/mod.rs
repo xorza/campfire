@@ -22,7 +22,7 @@ use crate::team_manifest::TeamManifest;
 pub struct MapInput<'a> {
     pub map: &'a MapData,
     pub relations: &'a [RelationData],
-    pub teams: Names<Team>,
+    pub teams: Arc<Names<Team>>,
     pub paths: Option<&'a Paths>,
     pub variations: Option<&'a ById<UnitType, Variations>>,
 }
@@ -31,8 +31,8 @@ pub struct MapInput<'a> {
 /// relations the match starts with, the units it places and its markers.
 #[derive(Debug)]
 pub struct ModeMap {
-    /// The mode's teams' names, by team.
-    pub teams: Names<Team>,
+    /// The mode's teams' names, by team: the declared table.
+    pub teams: Arc<Names<Team>>,
     pub relations: Relations,
     pub placed: Vec<PlacedUnit>,
     pub markers: Vec<MarkerSpec>,
@@ -68,7 +68,7 @@ impl ModeMap {
         let input = MapInput {
             map,
             relations: &data.relations,
-            teams: Names::clone(cx.names::<Team>()?),
+            teams: Arc::clone(cx.names::<Team>()?),
             paths: cx.book_if::<NavigationBook>()?.map(|book| &book.paths),
             variations: cx.book_if::<ById<UnitType, Variations>>()?,
         };

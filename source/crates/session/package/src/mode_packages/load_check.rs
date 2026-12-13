@@ -6,7 +6,6 @@ use campfire_common::DeclaredName;
 use campfire_declarations::{
     BookAt, BookError, BookPlace, ScriptParams, SectionReaders, SectionTable, TypePlace,
 };
-use campfire_mode::{ChoiceId, TimerId};
 use campfire_names::Filter;
 use campfire_script::{
     ApiHolder, ApiVersion, CtxMisuse, DataTable, EnumRecord, EnumString, Hook, MemberKind,
@@ -507,8 +506,6 @@ impl<'a> LoadCheck<'a> {
             at: at.clone(),
             name: named.name.clone(),
         };
-        let base = self.base;
-        let data = &base.data;
         let name = named.name.as_str();
         let known = match self.names.has(named.kind, name) {
             Some(known) => known,
@@ -521,8 +518,6 @@ impl<'a> LoadCheck<'a> {
                     .get(path)
                     .is_some_and(|script| script.params.contains(name)),
                 Filter::NAMES => return self.filter_text(name, &at),
-                ChoiceId::NAMES => declares(data.choices.keys(), name),
-                TimerId::NAMES => declares(data.timers.iter(), name),
                 kind => unreachable!("the load's names hold every {kind}"),
             },
         };
@@ -780,10 +775,6 @@ fn shown_named(actions: &BTreeMap<DeclaredName, ActionData>) -> Result<(), LoadP
 }
 
 /// Whether `names` holds `name`.
-fn declares<'n>(mut names: impl Iterator<Item = &'n DeclaredName>, name: &str) -> bool {
-    names.any(|declared| declared.as_str() == name)
-}
-
 /// Whether a package that targets `api`, which the release loads, may use `name`, of `status`:
 /// one that runs since a version no later than `api`.
 fn standing(name: &str, status: Status, api: ApiVersion) -> Result<(), ScriptProblem> {

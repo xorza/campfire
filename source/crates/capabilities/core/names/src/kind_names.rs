@@ -24,6 +24,8 @@ trait AnyTable: TypedItem + fmt::Debug + Send + Sync {
     /// Each name, by its id's place.
     fn texts(&self) -> Box<dyn Iterator<Item = &str> + '_>;
 
+    /// A table of the same names, which a test's copy of the tables holds.
+    #[cfg(feature = "internals")]
     fn clone_table(&self) -> Box<dyn AnyTable>;
 
     fn kind(&self) -> NameKind;
@@ -73,6 +75,7 @@ where
         Box::new(self.0.texts())
     }
 
+    #[cfg(feature = "internals")]
     fn clone_table(&self) -> Box<dyn AnyTable> {
         Box::new(Self(Arc::clone(&self.0)))
     }
@@ -84,16 +87,6 @@ where
     fn has(&self, name: &str) -> Option<bool> {
         let scope = I::Scope::MATCH?;
         Some(self.0.named((scope, name)).is_some())
-    }
-}
-
-impl Clone for KindNames {
-    fn clone(&self) -> Self {
-        let mut tables = TypedList::default();
-        for table in &self.0 {
-            tables.add(table.clone_table());
-        }
-        Self(tables)
     }
 }
 
@@ -112,7 +105,7 @@ impl KindNames {
         }
     }
 
-    /// The names of the ids of type `I`; none before their module puts them in.
+    /// The names of the ids of type `I`; none when it holds no table of them.
     pub fn table<I: NameId + 'static>(&self) -> Option<&Arc<Names<I>>> {
         Some(&self.0.get::<Table<I>>()?.0)
     }
@@ -151,5 +144,22 @@ impl KindNames {
             id_type: table.id_type(),
             texts: table.texts(),
         })
+    }
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use crate::kind_names::KindNames;
+    use crate::typed_list::TypedList;
+
+    /// The same tables, each shared, as a test's change of the match's names copies them.
+    impl Clone for KindNames {
+        fn clone(&self) -> Self {
+            let mut tables = TypedList::default();
+            for table in &self.0 {
+                tables.add(table.clone_table());
+            }
+            Self(tables)
+        }
     }
 }

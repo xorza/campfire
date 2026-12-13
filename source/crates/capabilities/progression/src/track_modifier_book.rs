@@ -3,7 +3,6 @@ use bevy_ecs::query::{Changed, Or};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
-use campfire_names::MatchNames;
 use campfire_sim::StableId;
 use campfire_stats::{GrantFrom, Grants, Hold, Level, ModifierBook, Modifiers};
 use campfire_values::{ModifierId, NameId, PackageIndex, TrackId};
@@ -96,6 +95,4 @@ impl TrackModifierBook {
 
 impl Book for TrackModifierBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }

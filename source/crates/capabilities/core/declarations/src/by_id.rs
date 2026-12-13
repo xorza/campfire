@@ -4,7 +4,6 @@ use std::slice;
 use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
-use campfire_names::MatchNames;
 use campfire_values::NameId;
 
 use crate::book::Book;
@@ -158,8 +157,6 @@ impl<K: NameId, T> Default for ByIdBuilder<K, T> {
 
 impl<K: NameId + Send + Sync + 'static, T: PerId<K>> Book for ById<K, T> {
     const SCRIPTS_ONLY: bool = T::SCRIPTS_ONLY;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 #[cfg(feature = "internals")]

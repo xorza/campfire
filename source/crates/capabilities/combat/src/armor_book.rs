@@ -6,7 +6,7 @@ use bevy_ecs::world::World;
 use campfire_common::DeclaredName;
 use campfire_declarations::{Book, BookCx, BookError, ById, ByIdBuilder, NamesListError};
 use campfire_math::Num;
-use campfire_names::{Filter, MatchNames};
+use campfire_names::Filter;
 use campfire_units::UnitTypes;
 use campfire_values::{DamageKind, NameId, Named, Names, TagSet, UnitTags, UnitType, UnknownName};
 
@@ -144,8 +144,6 @@ impl ArmorBook {
 
 impl Book for ArmorBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 #[cfg(feature = "internals")]

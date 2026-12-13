@@ -18,7 +18,7 @@ use campfire_production::{
 use campfire_sim::{Capability, IdAllocator, SimWorld, StableId};
 use campfire_units::{
     Body, BodyForm, BodyShape, BodyUnit, Destination, Layer, Owner, SpawnAt, TypeOrigin,
-    UnitTypeCore, UnitTypes,
+    UnitTypeBook, UnitTypeCore, UnitTypes,
 };
 use campfire_values::{
     Allegiance, PackageIndex, Rank, RelationSet, ResourceId, Team, TypeScope, UnitType,
@@ -76,6 +76,7 @@ fn two_fields() -> Match {
     world.insert_resource(books.tags);
     world.insert_resource(books.states);
     books.types.load_into(&mut world);
+    UnitTypeBook::share_names(&mut world);
     let mut book = NodeBook::default();
     let goes = NodeSpec {
         resource: gold,

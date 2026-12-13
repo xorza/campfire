@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use campfire_actions::CostTarget;
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookCx, BookError, NameSets, NamedScripts, NamedTexts, StateFields};
-use campfire_mode::{ChoiceId, MapData, ModeData, TimerId};
+use campfire_mode::{MapData, ModeData};
 use campfire_names::{Filter, KindNames, NameHeld};
 use campfire_units::{PoolId, TypeParamsData};
 use campfire_values::{ActionId, ModifierId, NameKind, Named, Names, Param, ResourceId, TextId};
@@ -102,13 +102,9 @@ impl LoadNames {
                 let resources = resources.map_or(&no_resources, |resources| &**resources);
                 CostTarget::named(pools, resources, name).is_some()
             }
-            ModifierId::NAMES
-            | ActionId::NAMES
-            | TextId::NAMES
-            | Param::NAMES
-            | Filter::NAMES
-            | ChoiceId::NAMES
-            | TimerId::NAMES => return None,
+            ModifierId::NAMES | ActionId::NAMES | TextId::NAMES | Param::NAMES | Filter::NAMES => {
+                return None;
+            }
             _ => false,
         })
     }

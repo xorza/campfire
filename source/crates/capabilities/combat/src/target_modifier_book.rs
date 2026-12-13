@@ -1,6 +1,6 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError};
-use campfire_names::{Filter, MatchNames};
+use campfire_names::Filter;
 use campfire_stats::ModifierBook;
 use campfire_units::UnitTypes;
 use campfire_values::{ModifierId, PackageIndex, TagSet};
@@ -26,8 +26,6 @@ pub struct TargetModifier {
 
 impl Book for TargetModifierBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl FromIterator<TargetModifier> for TargetModifierBook {

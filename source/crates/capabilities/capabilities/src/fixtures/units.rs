@@ -102,10 +102,11 @@ impl UnitsFixtures for Units {
         let resources = Arc::new(Names::unique(resources.iter().copied()));
         let kinds = Arc::new(Names::unique(damage_kinds.iter().copied()));
         let pools: Names<PoolId> = Names::unique(pools.iter().copied());
-        let mut names = world.resource_mut::<MatchNames>();
-        names.set_table::<DamageKind>(kinds);
-        names.set_table::<ResourceId>(resources);
-        names.set_table(Arc::new(pools));
+        MatchNames::amend(world, |_, names| {
+            names.set_table::<DamageKind>(kinds);
+            names.set_table::<ResourceId>(resources);
+            names.set_table(Arc::new(pools));
+        });
     }
 }
 

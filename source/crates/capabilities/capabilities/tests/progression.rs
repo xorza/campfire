@@ -30,6 +30,7 @@ fn experience_is_state_and_restores() {
     // on both tracks and one on `valor` alone.
     let tracks = |game: &mut Match| {
         TrackBook::sample().load_into(game);
+        TrackBook::share_names(game);
         let core = UnitTypeCore::default();
         [[track(0), track(1)].as_slice(), &[track(1)]].map(|tracks| {
             let unit_type = Units::load_next_type(game, &core);

@@ -6,7 +6,7 @@ use campfire_declarations::{
     Book, BookAt, BookCx, BookError, BookPlace, ById, ByIdBuilder, Section,
 };
 use campfire_math::Num;
-use campfire_names::{Filter, MatchNames};
+use campfire_names::Filter;
 use campfire_players::{PlayersWorld, ResourceBook};
 use campfire_sim::{Capability, EntityIndex};
 use campfire_units::{Deaths, Owner, UnitTypes, UnitsWorld};
@@ -96,8 +96,6 @@ impl BountyBook {
 
 impl Book for BountyBook {
     const SCRIPTS_ONLY: bool = true;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl Bounty {

@@ -9,7 +9,7 @@ use campfire_areas::AreaSpec;
 use campfire_combat::Combat;
 use campfire_common::DeclaredName;
 use campfire_declarations::internals::BookLoad;
-use campfire_declarations::{Book, ById, ByIdBuilder};
+use campfire_declarations::{ById, ByIdBuilder};
 use campfire_names::MatchNames;
 use campfire_production::Production;
 use campfire_projectiles::ProjectileSpec;
@@ -86,7 +86,7 @@ impl ActionsFixtures for Actions {
         Production::load_action(world, &loaded);
         let places = Stats::stat_places(world, data.keys.params.values().flat_map(Param::stats));
         Stats::load_action_params(world, id, &data.keys.params, |stat| places[stat]);
-        ActionBook::share_in(world);
+        ActionBook::share_table(world, |book| Arc::clone(book.names()));
         Ok(id)
     }
 }

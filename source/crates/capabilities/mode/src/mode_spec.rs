@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use campfire_actions::ActionSlots;
-use campfire_common::{DeclaredName, PlayerSlot};
+use campfire_common::PlayerSlot;
 use campfire_declarations::{ById, ByIdBuilder};
 use campfire_names::Teams;
 use campfire_units::{BodyForm, ScriptBook};
@@ -13,7 +13,6 @@ use crate::mode_setup::ModeSetup;
 use crate::mode_units::ModeUnits;
 use crate::placed_unit::PlacedUnit;
 use crate::roster::Roster;
-use crate::timer_id::TimerId;
 
 /// The mode's package data as a match runs it, names resolved: package data, not state. A restore
 /// loads it from the packages, as a new match does.
@@ -23,8 +22,6 @@ pub struct ModeSpec {
     pub(crate) roster: Roster,
     pub(crate) teams: Arc<Teams>,
     pub(crate) choices: ChoiceSpecs,
-    /// The timers' names, by id.
-    pub(crate) timers: Arc<Names<TimerId>>,
     /// The ranks of every loadout entry.
     pub(crate) loadout_ranks: u8,
     /// The unit types the mode spawns for a script's spawn.
@@ -46,7 +43,7 @@ pub struct ModeSpec {
 /// regard each other as the match starts.
 #[derive(Debug)]
 pub struct MapStart {
-    pub(crate) teams: Names<Team>,
+    pub(crate) teams: Arc<Names<Team>>,
     pub(crate) placed: Vec<PlacedUnit>,
     pub relations: Relations,
 }
@@ -100,9 +97,6 @@ impl ModeSpec {
             roster: Roster::new(units.avatars, &units.loadout),
             teams: Arc::new(teams),
             choices: ChoiceSpecs::new(&setup.data.choices),
-            timers: Arc::new(Names::unique(
-                setup.data.timers.iter().map(DeclaredName::as_str),
-            )),
             loadout_ranks,
             spawned: spawned.build(),
             bodies: bodies.clone(),

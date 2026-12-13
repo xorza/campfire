@@ -19,7 +19,6 @@ use campfire_declarations::{
     ModuleSystems, OneShot, Report, Scratch, SetPlace, ignored,
 };
 use campfire_deliveries::Deliverers;
-use campfire_names::MatchNames;
 use campfire_players::Player;
 use campfire_script::{CallExtension, CallParams, RowReads, ViewColumn};
 use campfire_sim::{
@@ -449,10 +448,6 @@ impl Declarations for DeclarationAudit {
         self.one_shots.push(Named::of::<R>());
     }
 
-    fn package_data<R: Resource + Default>(&mut self) {
-        self.resources.push(type_name::<R>());
-    }
-
     fn server_part<H: Component, C: Component + Default>(&mut self) {
         self.server_parts.push((Named::of::<H>(), Named::of::<C>()));
     }
@@ -561,8 +556,6 @@ struct StrayBook;
 
 impl Book for StrayBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 /// Sets of no module, which the test declares twice.

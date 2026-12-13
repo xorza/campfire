@@ -63,8 +63,8 @@ fn a_player_restores_only_on_the_team_it_plays_for() {
         for name in ["north", "south"] {
             names.add(name);
         }
-        let teams = Teams::new(names, [1, 1], 2).unwrap();
-        game.resource_mut::<MatchNames>().set_teams(Arc::new(teams));
+        let teams = Teams::new(Arc::new(names), [1, 1], 2).unwrap();
+        MatchNames::amend(&mut game, |_, names| names.set_teams(Arc::new(teams)));
         Players::start_without_mode(&mut game, [Team::new(0), Team::new(1)], 0);
         game
     };

@@ -1,6 +1,5 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError};
-use campfire_names::MatchNames;
 
 use crate::mode_supply_data::ModeSupplyData;
 
@@ -18,9 +17,6 @@ impl SupplyBook {
 
 impl Book for SupplyBook {
     const SCRIPTS_ONLY: bool = false;
-
-    /// The production column takes it from the match at each read.
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl SupplyBook {

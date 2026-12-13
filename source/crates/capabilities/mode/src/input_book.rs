@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
 use campfire_declarations::{Book, BookCx, BookError};
-use campfire_names::MatchNames;
 
 use crate::mode_data::{InputType, ModeData};
 
@@ -32,6 +31,4 @@ impl InputBook {
 
 impl Book for InputBook {
     const SCRIPTS_ONLY: bool = true;
-
-    fn share(&self, _: &mut MatchNames) {}
 }

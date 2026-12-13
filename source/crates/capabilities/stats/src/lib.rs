@@ -553,6 +553,7 @@ impl Stats {
 #[cfg(feature = "internals")]
 pub mod internals {
     use std::collections::BTreeMap;
+    use std::sync::Arc;
 
     use bevy_ecs::world::World;
     use campfire_common::DeclaredName;
@@ -675,6 +676,7 @@ pub mod internals {
             tags: TagSet,
         ) -> ModifierId {
             let id = ModifierBook::amend(world, |_, book| book.push_changes(changes, tags));
+            ModifierBook::share_table(world, |book| Arc::clone(book.names()));
             Self::load_modifier_params(world, id, &BTreeMap::new(), |_| StatId::new(0));
             id
         }
@@ -719,6 +721,7 @@ pub mod internals {
                 book.load(load, package, &[modifier])
                     .expect("a test's modifier loads");
             });
+            ModifierBook::share_table(world, |book| Arc::clone(book.names()));
             let book = world.resource::<ModifierBook>();
             let id = book
                 .names()
@@ -732,6 +735,7 @@ pub mod internals {
         /// scripts name stay named.
         pub fn load_book(world: &mut World, book: StatBook) {
             book.load_into(world);
+            StatBook::share_names(world);
         }
 
         /// Gives `unit_type` `values` at level 1 in the match's stat book, by the stats' places,

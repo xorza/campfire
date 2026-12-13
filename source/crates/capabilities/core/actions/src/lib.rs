@@ -17,7 +17,7 @@ use campfire_declarations::{
 use campfire_players::Player;
 use campfire_sim::{Capability, SimSystems};
 use campfire_units::{BodyUnit, UnitsSystems};
-use campfire_values::UnitType;
+use campfire_values::{ActionId, UnitType};
 
 use crate::actions_api::ActionsApi;
 use crate::actions_column::RowReads;
@@ -304,6 +304,7 @@ impl Module for Actions {
         d.scratch::<Shots>();
         d.require::<ActionSlots, SlotTimes>();
         d.require::<ActionSlots, ActionProgress>();
+        d.names::<ActionId>(ActionLoad::names);
         d.fact::<ActionLoad>(ActionLoad::build);
         d.book::<ActionBook>(ActionLoad::book);
         d.book::<EffectListBook>(ActionLoad::effects);
@@ -344,6 +345,8 @@ impl Module for Actions {
 #[cfg(feature = "internals")]
 pub mod internals {
     pub use crate::action_slots::action_progress::progress_dues::internals::LooseDues;
+
+    use std::sync::Arc;
 
     use bevy_ecs::world::World;
     use campfire_common::Ticks;
@@ -458,10 +461,12 @@ pub mod internals {
             ActionBook::amend(world, |_, book| book.add_rank(id, windup));
         }
 
-        /// Adds `action`, named `name` in its package, to the match's action book, and shares
-        /// the book with the script view.
+        /// Adds `action`, named `name` in its package, to the match's action book, and its name
+        /// to the match's names.
         pub fn push(world: &mut World, name: &str, action: Action) -> ActionId {
-            ActionBook::amend(world, |_, book| book.push(name, action))
+            let id = ActionBook::amend(world, |_, book| book.push(name, action));
+            ActionBook::share_table(world, |book| Arc::clone(book.names()));
+            id
         }
     }
 

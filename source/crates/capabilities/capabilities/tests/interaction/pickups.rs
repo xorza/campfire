@@ -80,6 +80,7 @@ impl Pickups {
         Abilities::load_types(&mut game);
         Abilities::load_stats(&mut game);
         TrackBook::sample().load_into(&mut game);
+        TrackBook::share_names(&mut game);
         let core = UnitTypeCore::default();
         let flier = Units::load_type(&mut game, TypeScope::Mode, "flier", &core);
         Abilities::give_caster(&mut game, flier, 100, 20);

@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::ops::Range;
-use std::sync::Arc;
 
 use campfire_common::DeclaredName;
 use campfire_values::{NameId, Names};
@@ -14,8 +13,6 @@ use crate::offer::Offer;
 /// Package data, not state.
 #[derive(Debug, Default)]
 pub(crate) struct ChoiceSpecs {
-    /// The choices' names, by id.
-    names: Arc<Names<ChoiceId>>,
     choices: Vec<ChoiceSpec>,
     /// The values of all choices of one player.
     width: usize,
@@ -34,7 +31,6 @@ pub(crate) struct ChoiceSpec {
 impl ChoiceSpecs {
     pub(crate) fn new(choices: &BTreeMap<DeclaredName, ChoiceData>) -> Self {
         let mut width = 0;
-        let names = Arc::new(Names::unique(choices.keys().map(DeclaredName::as_str)));
         let choices = choices
             .values()
             .map(|data| {
@@ -48,16 +44,7 @@ impl ChoiceSpecs {
                 }
             })
             .collect();
-        Self {
-            names,
-            choices,
-            width,
-        }
-    }
-
-    /// The choices' names, by id.
-    pub(crate) const fn names(&self) -> &Arc<Names<ChoiceId>> {
-        &self.names
+        Self { choices, width }
     }
 
     /// The choice `id`.

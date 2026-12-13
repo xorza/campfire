@@ -4,7 +4,6 @@ use std::num::NonZeroU32;
 use bevy_ecs::resource::Resource;
 use campfire_codec::{Toml, TomlTable};
 use campfire_common::DeclaredName;
-use campfire_names::MatchNames;
 use campfire_script::{ApiVersion, Status};
 use serde::Deserialize;
 
@@ -23,8 +22,6 @@ struct CountBook(u32);
 
 impl Book for CountBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 /// A book of a test that reads `CountBook`.
@@ -34,8 +31,6 @@ struct DoubledBook(u32);
 
 impl Book for DoubledBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 /// A fact of a test.
@@ -63,8 +58,6 @@ struct LoopedBook;
 
 impl Book for LoopedBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 /// The error of a script `path` of the mode that it does not hold.

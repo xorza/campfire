@@ -1,6 +1,5 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
-use campfire_names::MatchNames;
 use campfire_stats::{ModifierAppliers, ModifierBook, StatBook, Way};
 use campfire_units::StatId;
 use campfire_values::{ModifierId, PackageIndex};
@@ -85,7 +84,4 @@ impl PowerBook {
 
 impl Book for PowerBook {
     const SCRIPTS_ONLY: bool = false;
-
-    /// The production column takes it from the match at each read.
-    fn share(&self, _: &mut MatchNames) {}
 }

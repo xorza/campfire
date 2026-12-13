@@ -59,7 +59,6 @@ impl<V: KindVisitor> Declarations for KindsOnly<'_, V> {
         on_insert,
         non_send,
         loaded,
-        package_data,
         stages_run_if,
         server_part,
         part_with,

@@ -84,8 +84,6 @@ impl VictoryBook {
 
 impl Book for VictoryBook {
     const SCRIPTS_ONLY: bool = true;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl Victory {

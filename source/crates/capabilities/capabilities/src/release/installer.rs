@@ -4,7 +4,6 @@ use std::fmt::{self, Debug};
 use bevy_ecs::component::{Component, Mutable};
 use bevy_ecs::event::EventPattern;
 use bevy_ecs::lifecycle::ComponentHook;
-use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::{IntoScheduleConfigs, Schedule, SystemCondition};
 use bevy_ecs::system::{IntoObserverSystem, IntoSystem};
 use bevy_ecs::world::World;
@@ -132,14 +131,12 @@ impl Declarations for Installer<'_> {
         self.registry.add_check::<C>(check);
     }
 
-    /// The book its builder made, in place before its module installs, so the install reads it;
-    /// the script view takes what it copies of it.
+    /// The book its builder made, in place before its module installs, so the install reads it.
     fn book<B: Book>(&mut self, _: BuildFn<B>) {
         let book = (self.books.take::<B>())
             .unwrap_or_else(|| panic!("{} is declared and built", type_name::<B>()));
         if B::is_held(self.role) {
             self.world.insert_resource(book);
-            B::share_in(self.world);
         }
     }
 
@@ -264,10 +261,6 @@ impl Declarations for Installer<'_> {
         if let Some(resource) = build(self.world, self.role) {
             self.world.insert_non_send(resource);
         }
-    }
-
-    fn package_data<R: Resource + Default>(&mut self) {
-        self.world.insert_resource(R::default());
     }
 
     /// Each stage checks `condition` once, as it starts, with `SimEdgeSystems::Start` before them

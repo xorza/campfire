@@ -888,6 +888,7 @@ fn a_channel_with_no_end_pays_by_its_level_until_an_order_waits_out_its_wind_dow
     Navigation::load_paths(&mut game, Paths::default());
     let book = TrackBook::sample();
     book.clone().load_into(&mut game);
+    TrackBook::share_names(&mut game);
     let cast = || ActionData::of(Targeting::None, CastData::default());
     let hack = ActionData {
         keys: ActionKeys {

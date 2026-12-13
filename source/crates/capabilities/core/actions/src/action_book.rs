@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use campfire_declarations::Book;
-use campfire_names::MatchNames;
 use campfire_script::{ScriptId, ScriptRole};
 use campfire_units::ScriptBook;
 use campfire_values::{ActionId, NameId, Names, PackageIndex, Rank};
@@ -192,12 +191,6 @@ impl<'a> IntoIterator for &'a ActionBook {
 
 impl Book for ActionBook {
     const SCRIPTS_ONLY: bool = false;
-
-    /// Names the actions to scripts; the actions column takes the book from the match at each
-    /// read.
-    fn share(&self, names: &mut MatchNames) {
-        names.set_table(Arc::clone(self.names()));
-    }
 }
 
 #[cfg(feature = "internals")]

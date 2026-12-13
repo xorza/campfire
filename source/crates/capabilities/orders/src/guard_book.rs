@@ -2,7 +2,6 @@ use bevy_ecs::resource::Resource;
 use campfire_common::Ticks;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_math::{Distance, Num, Rounding};
-use campfire_names::MatchNames;
 use campfire_values::TimeTooLarge;
 
 use crate::error::GuardError;
@@ -49,8 +48,6 @@ pub(crate) struct GuardRanges {
 
 impl Book for GuardBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl GuardBook {

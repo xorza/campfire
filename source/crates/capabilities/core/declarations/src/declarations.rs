@@ -153,13 +153,9 @@ pub trait Declarations: StateTypes + KindVisitor + OwnResources {
     /// match's role finds it; none for a role that holds none, as a client holds no script host.
     fn non_send<R: 'static>(&mut self, build: fn(&World, &Role) -> Option<R>);
 
-    /// The resource `R`, which the module's load puts in from the books, not its install, as the
-    /// mode's load puts in the mode it runs.
+    /// The resource `R`, which the build or the module's load puts in from the books, not its
+    /// install, as the build puts in the match's names and the mode's load the mode it runs.
     fn loaded<R: Resource>(&mut self);
-
-    /// The resource `R` of the packages' data, which the install puts in empty and each book fills
-    /// as it installs, as the match's names: no state and no cache, so a load keeps it.
-    fn package_data<R: Resource + Default>(&mut self);
 
     /// `condition`, on which every stage of the tick and its start run: once it turns false, each
     /// stage from the next on runs no system, as the match's end stops them.
@@ -368,9 +364,6 @@ macro_rules! ignored_method {
     (loaded) => {
         fn loaded<R: ::bevy_ecs::resource::Resource>(&mut self) {}
     };
-    (package_data) => {
-        fn package_data<R: ::bevy_ecs::resource::Resource + Default>(&mut self) {}
-    };
     (stages_run_if) => {
         fn stages_run_if<M>(&mut self, _: impl ::bevy_ecs::schedule::SystemCondition<M> + Clone) {}
     };
@@ -454,7 +447,6 @@ mod tests {
             on_insert,
             non_send,
             loaded,
-            package_data,
             stages_run_if,
             server_part,
             part_with,
@@ -463,7 +455,7 @@ mod tests {
 
     #[test]
     fn a_consumer_that_reads_nothing_names_every_declaration() {
-        // The type builds, which is the check: each of the 45 methods has its arm.
+        // The type builds, which is the check: each of the 44 methods has its arm.
         fn reads<D: Declarations>(_: &D) {}
         reads(&ReadsNothing);
     }

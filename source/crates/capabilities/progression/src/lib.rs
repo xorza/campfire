@@ -223,6 +223,7 @@ pub mod internals {
             let stats = world.get_resource::<StatBook>();
             let stat = |stat: &Stat| stats?.named(stat);
             TrackBook::new(tracks, stat).unwrap().load_into(world);
+            TrackBook::share_names(world);
             let book = world.get_resource::<ModifierBook>();
             let modifiers = tracks.values().map(|track| {
                 let named = track.modifiers.iter().map(|name| {

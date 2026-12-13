@@ -14,7 +14,7 @@ use campfire_combat::{Weigh, Weighers};
 use campfire_common::{EnumAll, PlayerSlot};
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_names::MatchNames;
-use campfire_navigation::{ModeNavigationData, NavigationBook, OnPath, WalkerOnPath};
+use campfire_navigation::{NavigationBook, OnPath, WalkerOnPath};
 use campfire_players::{
     MatchEntity, Player, PlayerSlotHolder, Players, PlayersWorld, StartingPlayerSlot,
 };
@@ -374,18 +374,14 @@ impl Mode {
             placed,
             markers,
         } = map;
+        let names = world.resource::<MatchNames>().clone();
+        let tags = names.tables().table::<MarkerTag>();
+        let tags = tags.expect("the mode declares its marker tags");
         let paths = world
             .get_resource::<NavigationBook>()
             .map(|book| &book.paths);
         let path_names = paths.into_iter().flat_map(|paths| paths.names().texts());
-        let spawn_tags = &setup
-            .data
-            .section_or_default::<ModeNavigationData>()
-            .spawn_tags;
-        let map = GameMap::new(path_names.map(ScriptText::from), &markers, spawn_tags);
-        world
-            .resource_mut::<MatchNames>()
-            .set_table(Arc::clone(map.tags()));
+        let map = GameMap::new(path_names.map(ScriptText::from), &markers, tags);
         let script = ModeScript::new(setup.data, &setup.picks.options, map);
         let (data, player_slot_picks) = (setup.data, &setup.picks.player_slots);
         let start = MapStart {
@@ -403,10 +399,7 @@ impl Mode {
             bounty: world.resource::<BountyBook>().bounty().is_some(),
         };
         let book = ModeSpec::new(setup, load);
-        let mut names = world.resource_mut::<MatchNames>();
-        names.set_teams(Arc::clone(&book.teams));
-        names.set_table(Arc::clone(book.choices.names()));
-        names.set_table(Arc::clone(&book.timers));
+        world.insert_resource(names.with_teams(Arc::clone(&book.teams)));
         let players = usize::try_from(book.teams.players()).expect("a player count fits usize");
         let mut choices = Choices::empty(&book.choices, players);
         for picked in player_slot_picks.picked(&data.choices) {
@@ -527,6 +520,7 @@ pub mod internals {
     use campfire_values::{NameId, PackageIndex, PlayerView, Rank, Team, UnitType};
 
     use crate::Mode;
+    use crate::marker_tag::MarkerTag;
     use crate::match_mode::MatchMode;
     use crate::mode_call::ModeCall;
     use crate::mode_ctx::ModeCtx;
@@ -566,9 +560,10 @@ pub mod internals {
         /// The point of the marker `of` names, as the match's map holds it, which its mode's
         /// script reads; none for no such marker, or one of no point.
         pub fn marker_point(world: &World, of: MarkerOf<'_>) -> Option<Vec3> {
+            let tag = world.resource::<MatchNames>().named::<MarkerTag>(of.tag)?;
             let ctx = world.non_send::<Ctx>();
             let frame = ctx.frame();
-            frame.extension::<ModeCall>()?.map().point_of(of)
+            frame.extension::<ModeCall>()?.map().point_of(tag, of)
         }
 
         /// Starts the match as `start` does, every player slot held.

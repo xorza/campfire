@@ -1,12 +1,10 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
-use campfire_names::MatchNames;
 use campfire_units::{PoolId, StatId};
-use campfire_values::{Names, Stat};
+use campfire_values::Stat;
 
 use crate::life_pool::LifePool;
 use crate::mode_pools_data::ModePoolsData;
@@ -18,8 +16,6 @@ use crate::stat_book::StatBook;
 #[derive(Resource, Debug)]
 #[component(immutable)]
 pub struct PoolBook {
-    /// The pools' names, by id; shared with the script view, which names them to scripts.
-    names: Arc<Names<PoolId>>,
     pools: Vec<PoolStats>,
     /// The life pool, which the mode's `[combat]` names: a unit with it lives while it holds more
     /// than nothing, and is a target. None in a mode that names none, where no unit is a target.
@@ -36,15 +32,13 @@ pub struct PoolStats {
 }
 
 impl PoolBook {
-    /// The book of `pools`, named `names`, the life pool `life` among them, each pool's stats
-    /// resolved by `stat`, given the pool; the first error `stat` gives.
+    /// The book of `pools`, by the ids of their names in order, the life pool `life` among them,
+    /// each pool's stats resolved by `stat`, given the pool; the first error `stat` gives.
     pub fn new<E>(
         pools: &BTreeMap<DeclaredName, PoolData>,
-        names: Arc<Names<PoolId>>,
         life: Option<PoolId>,
         stat: impl Fn(&DeclaredName, &Stat) -> Result<StatId, E>,
     ) -> Result<Self, E> {
-        assert_eq!(names.len(), pools.len(), "a pool has a name");
         let pools = pools.iter().map(|(name, pool)| {
             Ok(PoolStats {
                 max: stat(name, &pool.max)?,
@@ -61,7 +55,6 @@ impl PoolBook {
             })
         });
         Ok(Self {
-            names,
             pools: pools.collect::<Result<_, E>>()?,
             life,
         })
@@ -94,10 +87,9 @@ impl PoolBook {
         let none = BTreeMap::new();
         let pools = cx.mode_section::<ModePoolsData>();
         let pools = pools.map_or(&none, |pools| &pools.0);
-        let names = Arc::clone(cx.names::<PoolId>()?);
         let life = cx.fact_if::<LifePool>()?.and_then(|life| life.0);
         let stats = cx.book::<StatBook>()?;
-        Self::new(pools, names, life, |pool, stat| {
+        Self::new(pools, life, |pool, stat| {
             let at = BookPlace::Entry {
                 table: ModePoolsData::KEY,
                 name: pool.clone(),
@@ -109,10 +101,6 @@ impl PoolBook {
 
 impl Book for PoolBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, names: &mut MatchNames) {
-        names.set_table(Arc::clone(&self.names));
-    }
 }
 
 #[cfg(feature = "internals")]

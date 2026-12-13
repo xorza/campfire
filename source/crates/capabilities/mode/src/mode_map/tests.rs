@@ -77,7 +77,7 @@ fn check_walkable(
     let input = MapInput {
         map,
         relations: &[],
-        teams: ModeMap::team_names(&teams).unwrap(),
+        teams: Arc::new(ModeMap::team_names(&teams).unwrap()),
         paths: Some(&navigation.paths),
         variations: None,
     };

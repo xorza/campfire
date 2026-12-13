@@ -149,6 +149,7 @@ pub(crate) mod internals {
             };
             let kinds = SlotKinds::new([basic]).unwrap();
             SlotKindBook(Arc::new(kinds)).load_into(&mut world);
+            SlotKindBook::share_table(&mut world, |book| Arc::clone(book.0.names()));
             if set.contains(Capability::Combat) {
                 Combat::bind_life(&mut world, PoolId::FIRST);
             }

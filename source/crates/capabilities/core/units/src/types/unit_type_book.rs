@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use campfire_declarations::Book;
-use campfire_names::{MatchNames, TagNames};
+use campfire_names::TagNames;
 use campfire_values::{NameTable, Names, Scalar, UnitType};
 
 /// The names of the unit types a match loaded and of their tags, and the types' params, which
@@ -56,24 +56,42 @@ impl UnitTypeBook {
     pub const fn tags(&self) -> &TagNames {
         &self.tags
     }
+    /// Each type's params, one run per type, in the order of the types.
+    pub const fn params(&self) -> &Arc<NameTable<Scalar>> {
+        &self.params
+    }
 }
 
 impl Book for UnitTypeBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, names: &mut MatchNames) {
-        names.set_table(Arc::clone(&self.types));
-        names.set_tags(self.tags.clone());
-        names.set_params(Arc::clone(&self.params));
-    }
 }
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use std::sync::Arc;
+
+    use bevy_ecs::world::World;
+    use campfire_names::MatchNames;
+
     use crate::types::unit_type_book::UnitTypeBook;
     use crate::types::unit_types::UnitTypes;
 
     impl UnitTypeBook {
+        /// Puts the types' and the tags' names and the types' params in `names`, as the build
+        /// does of the book of a match's packages, for a test whose types load after it.
+        pub(crate) fn name_in(&self, names: &mut MatchNames) {
+            names.set_table(Arc::clone(&self.types));
+            names.set_tags(self.tags.clone());
+            names.set_params(Arc::clone(&self.params));
+        }
+
+        /// Puts the names of the book `world` holds in its match's names, as `name_in` does.
+        pub fn share_names(world: &mut World) {
+            MatchNames::amend(world, |world, names| {
+                world.resource::<Self>().name_in(names);
+            });
+        }
+
         /// How many unit types the match loaded, for a test to name the next one.
         pub fn count(&self) -> usize {
             self.types.len()

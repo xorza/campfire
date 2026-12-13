@@ -5,13 +5,14 @@ use bevy_ecs::world::World;
 use campfire_common::DeclaredName;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::Num;
+use campfire_names::MatchNames;
 use campfire_sim::StableId;
 use campfire_stats::{
     Application, AuraData, ModifierBook, ModifierData, NewInstance, PoolBook, PoolData, Reapply,
     StatBook, StatRule, Stats, StatsData,
 };
 use campfire_units::internals::TEST_PACKAGE;
-use campfire_units::{UnitTypeCore, Units};
+use campfire_units::{PoolId, UnitTypeCore, Units};
 use campfire_values::Names;
 use campfire_values::{EngineStat, ModifierId, Stat, UnitType};
 
@@ -100,13 +101,15 @@ impl StatsFixtures for Stats {
             })
             .collect();
         let pools = Self::pools();
-        let names = Arc::new(Names::unique(pools.keys().map(DeclaredName::as_str)));
-        let pools = PoolBook::new(&pools, names, None, |_, stat| {
+        let names = Names::<PoolId>::unique(pools.keys().map(DeclaredName::as_str));
+        let pools = PoolBook::new(&pools, None, |_, stat| {
             book.named(stat).ok_or_else(|| stat.clone())
         })
         .unwrap();
         book.load_into(world);
+        StatBook::share_names(world);
         pools.load_into(world);
+        MatchNames::amend(world, |_, held| held.set_table(Arc::new(names)));
         loaded
     }
 

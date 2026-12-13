@@ -1,21 +1,24 @@
 use std::num::NonZeroU8;
+use std::sync::Arc;
 
 use campfire_actions::{LoadoutRanks, SlotClaims, SlotError, SlotKind, SlotKinds};
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookAt, BookCx, BookError, BookPlace, ById, Declarations, InstallCx, Module, NameSets,
-    NoSystems, SourceKind,
+    BookAt, BookCx, BookError, BookPlace, ById, Declarations, InstallCx, Module, NoSystems,
+    SourceKind,
 };
 use campfire_navigation::{ModeNavigationData, NavigationBook, WalkCheck, Walker, WalkerBook};
 use campfire_script::Audience;
 use campfire_sim::Capability;
 use campfire_units::{BodyForm, MapBook, Variation, Variations, WallBook};
-use campfire_values::{Named, Team, UnitType, UnknownName};
+use campfire_values::{Named, Names, Team, UnitType, UnknownName};
 
 use crate::bounty_book::BountyBook;
 use crate::bounty_data::{BountyData, ModeBountyData};
 use crate::choice_data::Offers;
+use crate::choice_id::ChoiceId;
 use crate::error::ModeDataError;
+use crate::game_map::GameMap;
 use crate::income_data::IncomeData;
 use crate::input_book::InputBook;
 use crate::map_data::MapData;
@@ -27,6 +30,7 @@ use crate::mode_queue::ModeQueues;
 use crate::mode_units::ModeUnits;
 use crate::player_control::PlayerControl;
 use crate::player_slot_picks::PlayerSlotPicks;
+use crate::timer_id::TimerId;
 use crate::type_income::TypeIncome;
 use crate::victory::VictoryBook;
 use crate::victory_data::VictoryData;
@@ -45,10 +49,12 @@ impl Module for ModeCore {
 
     fn declare<D: Declarations>(d: &mut D) {
         d.names::<Team>(ModeMap::team_table);
+        d.names::<MarkerTag>(Self::marker_tags);
+        d.names::<ChoiceId>(Self::choice_names);
+        d.names::<TimerId>(Self::timer_names);
         d.own::<ModeQueues>();
         d.fact::<LoadoutRanks>(Self::loadout_ranks);
         d.fact::<ModeMap>(ModeMap::build);
-        d.extend::<NameSets>(Self::marker_tags);
         d.fact::<ModeUnits>(ModeUnits::build);
         d.section::<VictoryData>();
         d.section::<ModeBountyData>();
@@ -69,20 +75,45 @@ impl Module for ModeCore {
 }
 
 impl ModeCore {
-    /// Adds to `sets` the tags of the markers the mode's units spawn at and of the map's markers.
+    /// The tags of the markers the mode's units spawn at and of the map's markers.
     #[expect(
         clippy::unnecessary_wraps,
-        reason = "a book's builder and an extension take the build's signature"
+        reason = "a table's builder takes the build's signature"
     )]
-    fn marker_tags(cx: &BookCx<'_>, sets: &mut NameSets) -> Result<(), BookError> {
+    fn marker_tags(cx: &BookCx<'_>) -> Result<Arc<Names<MarkerTag>>, BookError> {
         let spawns = cx.mode_section::<ModeNavigationData>().into_iter();
         let spawns = spawns.flat_map(|navigation| &navigation.spawn_tags);
         let map = cx
             .given::<MapData>()
             .expect("the load gives the mode's map");
         let marked = map.markers.iter().flat_map(|marker| &marker.tags);
-        sets.extend(MarkerTag::NAMES, spawns.chain(marked));
-        Ok(())
+        Ok(Arc::new(GameMap::tag_names(marked.chain(spawns))))
+    }
+
+    /// The names of the mode's choices, in their order.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a table's builder takes the build's signature"
+    )]
+    fn choice_names(cx: &BookCx<'_>) -> Result<Arc<Names<ChoiceId>>, BookError> {
+        let data = cx
+            .given::<ModeData>()
+            .expect("the load gives the mode's data");
+        let names = data.choices.keys().map(DeclaredName::as_str);
+        Ok(Arc::new(Names::unique(names)))
+    }
+
+    /// The names of the mode's timers, in their order.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a table's builder takes the build's signature"
+    )]
+    fn timer_names(cx: &BookCx<'_>) -> Result<Arc<Names<TimerId>>, BookError> {
+        let data = cx
+            .given::<ModeData>()
+            .expect("the load gives the mode's data");
+        let names = data.timers.iter().map(DeclaredName::as_str);
+        Ok(Arc::new(Names::unique(names)))
     }
 
     /// The rules of the mode's own data: a bot takes a leaver's place only where players join

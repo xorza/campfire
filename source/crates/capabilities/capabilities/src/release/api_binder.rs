@@ -74,7 +74,6 @@ impl Declarations for ApiBinder<'_, '_> {
         on_insert,
         non_send,
         loaded,
-        package_data,
         stages_run_if,
         server_part,
         part_with,

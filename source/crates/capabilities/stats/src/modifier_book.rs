@@ -4,7 +4,7 @@ use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_math::Num;
-use campfire_names::{MatchNames, TagNames};
+use campfire_names::TagNames;
 use campfire_script::{HookSet, ParamProblem, ScriptId, ScriptRole, StateValue};
 use campfire_sim::MatchRate;
 use campfire_units::{ScriptBook, StatId, StatusTags, UnitTypes};
@@ -446,10 +446,6 @@ impl ModifierBook {
 
 impl Book for ModifierBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, names: &mut MatchNames) {
-        names.set_table(Arc::clone(self.names()));
-    }
 }
 
 #[cfg(feature = "internals")]

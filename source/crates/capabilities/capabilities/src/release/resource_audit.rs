@@ -145,10 +145,6 @@ impl Declarations for DeclaredResources {
         self.ids.push(TypeId::of::<R>());
     }
 
-    fn package_data<R: Resource + Default>(&mut self) {
-        self.ids.push(TypeId::of::<R>());
-    }
-
     ignored!(
         module,
         require,

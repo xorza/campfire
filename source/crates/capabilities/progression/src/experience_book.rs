@@ -10,7 +10,7 @@ use campfire_declarations::{
 };
 use campfire_geometry::Placed;
 use campfire_math::{Distance, Num, Rounding};
-use campfire_names::{Filter, MatchNames};
+use campfire_names::Filter;
 use campfire_sim::{EntityIndex, Position, StableId};
 use campfire_stats::Level;
 use campfire_units::{Deaths, Owner, UnitTypes, UnitsNear};
@@ -162,8 +162,6 @@ impl ExperienceBook {
 
 impl Book for ExperienceBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl Gives {

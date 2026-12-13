@@ -38,42 +38,47 @@ impl ActionLoad {
     /// it, but a rules package's, which no match loads; an error for a name the match does not
     /// have, or an action that breaks a rule.
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
-        let mut names = LoadNames::of(cx)?;
-        let ranks = cx.fact::<ActionRanks>()?;
-        // Each action's id is its name's, given before any loads, so an effect list resolves an
-        // action of its package that loads after its own.
-        let loaded = || {
-            cx.packages().flat_map(|(index, package)| {
-                let actions = package.content.get::<ActionsData>().into_iter();
-                actions
-                    .flat_map(|actions| &actions.0)
-                    .filter_map(move |(id, data)| {
-                        let ranks = ranks.of(index, id.as_str())?;
-                        Some(Loaded {
-                            index,
-                            id,
-                            data,
-                            ranks,
-                        })
-                    })
-            })
-        };
-        let mut action_names = Names::default();
-        for Loaded { index, id, .. } in loaded() {
-            action_names.add((index, id.as_str()));
-        }
-        let action_names = Arc::new(action_names);
-        names.tables.set(Arc::clone(&action_names));
+        let names = LoadNames::of(cx)?;
+        let action_names = Arc::clone(cx.names::<ActionId>()?);
         let mut load = ActionLoading {
             book: ActionBookBuilder::named(action_names),
             effects: EffectListBuilder::default(),
         };
-        for action in loaded() {
+        for action in Self::loaded(cx, cx.fact::<ActionRanks>()?) {
             load.action(cx, &names, action)?;
         }
         Ok(Self {
             book: load.book.build(),
             effects: load.effects.build(),
+        })
+    }
+
+    /// Each action's name in its package, as `build` loads them: given before any loads, so an
+    /// effect list resolves an action of its package that loads after its own.
+    pub(crate) fn names(cx: &BookCx<'_>) -> Result<Arc<Names<ActionId>>, BookError> {
+        let mut names = Names::default();
+        for Loaded { index, id, .. } in Self::loaded(cx, cx.fact::<ActionRanks>()?) {
+            names.add((index, id.as_str()));
+        }
+        Ok(Arc::new(names))
+    }
+
+    /// Every package's actions, package by package, each by its id, of the ranks `ranks` gives
+    /// it, but a rules package's.
+    fn loaded<'c>(cx: &BookCx<'c>, ranks: &'c ActionRanks) -> impl Iterator<Item = Loaded<'c>> {
+        cx.packages().flat_map(move |(index, package)| {
+            let actions = package.content.get::<ActionsData>().into_iter();
+            actions
+                .flat_map(|actions| &actions.0)
+                .filter_map(move |(id, data)| {
+                    let ranks = ranks.of(index, id.as_str())?;
+                    Some(Loaded {
+                        index,
+                        id,
+                        data,
+                        ranks,
+                    })
+                })
         })
     }
 }

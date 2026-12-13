@@ -1,6 +1,5 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError, ById};
-use campfire_names::MatchNames;
 use campfire_units::Variations;
 use campfire_values::UnitType;
 
@@ -44,6 +43,4 @@ impl WalkerBook {
 
 impl Book for WalkerBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }

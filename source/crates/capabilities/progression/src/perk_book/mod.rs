@@ -5,7 +5,6 @@ use std::sync::Arc;
 use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
-use campfire_names::MatchNames;
 use campfire_stats::{Level, ModifierBook};
 use campfire_values::{
     ModifierId, NameId, Named, Names, PackageIndex, PerkId, TrackId, UnknownName,
@@ -177,11 +176,6 @@ impl PerkBook {
 
 impl Book for PerkBook {
     const SCRIPTS_ONLY: bool = false;
-
-    /// Names the perks to scripts.
-    fn share(&self, names: &mut MatchNames) {
-        names.set_table(Arc::clone(self.names()));
-    }
 }
 
 #[cfg(feature = "internals")]

@@ -3,6 +3,7 @@
 
 use campfire_declarations::{Book, BuiltBooks, CapabilitySet};
 use campfire_mode::{MarkerSpec, ModeInputs};
+use campfire_names::MatchNames;
 
 pub(crate) mod book_cells;
 pub(crate) mod book_input;
@@ -11,11 +12,13 @@ pub(crate) mod package_content;
 pub(crate) mod units_seed;
 
 /// The books of a match, built once from its packages at its tick rate, each until the build
-/// puts it where its owner declares it, before its owner installs; what the mode's load takes;
-/// and the capabilities whose modules built them, which the match runs.
+/// puts it where its owner declares it, before its owner installs; the match's names, of the
+/// tables its modules declare, which the build puts in first; what the mode's load takes; and the
+/// capabilities whose modules built them, which the match runs.
 #[derive(Debug)]
 pub struct Books {
     pub(crate) built: BuiltBooks,
+    pub(crate) names: MatchNames,
     pub(crate) inputs: ModeInputs,
     pub(crate) set: CapabilitySet,
 }

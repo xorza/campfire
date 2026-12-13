@@ -29,7 +29,7 @@ fn the_view_derives_its_names_from_the_match_names_as_it_reads_once_they_changed
     assert_eq!(ScriptText::from(view.names().name(gold)).as_str(), "gold");
     // A change of the match's names reaches the view at its next read, not before.
     let both = Names::<ResourceId>::unique(["gold", "wood"]);
-    world.resource_mut::<MatchNames>().set_table(Arc::new(both));
+    MatchNames::amend(&mut world, |_, names| names.set_table(Arc::new(both)));
     assert_eq!(view.names().count::<ResourceId>(), 1);
     view.read(&mut world);
     assert_eq!(view.names().count::<ResourceId>(), 2);

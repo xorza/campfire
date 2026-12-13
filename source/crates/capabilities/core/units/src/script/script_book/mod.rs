@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError};
-use campfire_names::MatchNames;
 use campfire_script::{Hook, HookSet, ScriptId, ScriptRole};
 
 /// The hooks each script of a match defines, by `ScriptId`, in the order the match compiles its
@@ -65,8 +64,6 @@ impl ScriptBook {
 
 impl Book for ScriptBook {
     const SCRIPTS_ONLY: bool = true;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 #[cfg(feature = "internals")]

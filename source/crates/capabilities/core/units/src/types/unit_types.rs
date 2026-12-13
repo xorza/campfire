@@ -304,6 +304,7 @@ pub(crate) mod internals {
     use std::sync::Arc;
 
     use campfire_declarations::BuiltBooks;
+    use campfire_names::MatchNames;
     use campfire_values::{TypeScope, UnitType};
 
     use crate::error::TypesError;
@@ -353,13 +354,16 @@ pub(crate) mod internals {
         }
 
         /// Puts them in `built` in place of the books a match's sealed types give: their book,
-        /// open for a test to load its types into, and so no tag yet, as their seal gives them.
-        pub fn open_in(self, built: &mut BuiltBooks) {
+        /// open for a test to load its types into, and so no tag yet, as their seal gives them;
+        /// and their names in `names`, the build's.
+        pub fn open_in(self, built: &mut BuiltBooks, names: &mut MatchNames) {
             built
                 .take::<UnitTypeBook>()
                 .expect("the core declares the unit types");
             built.take::<TagBook>().expect("the core declares the tags");
-            built.add(self.into_book());
+            let book = self.into_book();
+            book.name_in(names);
+            built.add(book);
             built.add(TagBook::new(0, [], []));
         }
     }

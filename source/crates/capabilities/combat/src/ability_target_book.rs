@@ -1,6 +1,5 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError};
-use campfire_names::MatchNames;
 use campfire_stats::ModifierBook;
 use campfire_values::ModifierId;
 
@@ -16,8 +15,6 @@ pub struct AbilityTargetBook(Vec<ModifierId>);
 
 impl Book for AbilityTargetBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl FromIterator<ModifierId> for AbilityTargetBook {

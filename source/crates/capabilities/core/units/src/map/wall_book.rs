@@ -4,7 +4,6 @@ use bevy_ecs::resource::Resource;
 use campfire_declarations::Book;
 use campfire_geometry::{Bounds, Placed, Polygon};
 use campfire_math::Num;
-use campfire_names::MatchNames;
 
 use crate::map::layer::Layer;
 use crate::map::wall::Wall;
@@ -75,8 +74,6 @@ impl WallBook {
 
 impl Book for WallBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 #[cfg(test)]

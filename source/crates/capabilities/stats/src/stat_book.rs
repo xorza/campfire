@@ -5,7 +5,6 @@ use std::sync::Arc;
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, ByIdBuilder};
 use campfire_math::{Num, Rounding};
-use campfire_names::MatchNames;
 use campfire_sim::MatchRate;
 use campfire_units::{AccelStep, MoveStep, StatId, TurnStep, UnitSteps};
 use campfire_values::{EngineStat, NameId, Named, Names, Stat, UnitType, UnknownName};
@@ -347,14 +346,14 @@ impl StatBook {
 
 impl Book for StatBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, names: &mut MatchNames) {
-        names.set_table(Arc::clone(&self.names));
-    }
 }
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use std::sync::Arc;
+
+    use bevy_ecs::world::World;
+    use campfire_declarations::internals::BookLoad;
     use campfire_math::Num;
     use campfire_values::{Stat, UnitType};
 
@@ -362,6 +361,12 @@ pub(crate) mod internals {
     use crate::stats_data::{StatValue, StatsData};
 
     impl StatBook {
+        /// Puts the stats' names of the book `world` holds in its match's names, as a test that
+        /// loaded the book does.
+        pub fn share_names(world: &mut World) {
+            Self::share_table(world, |book| Arc::clone(&book.names));
+        }
+
         /// Gives `unit_type` `values` at level 1 by the stats' places, with no gain a level, as
         /// a `stats` section of each of the book's stats, in their order, would.
         pub(crate) fn add_base(&mut self, unit_type: UnitType, values: &[Num]) {

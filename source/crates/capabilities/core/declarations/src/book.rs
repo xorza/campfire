@@ -1,8 +1,5 @@
-use bevy_ecs::change_detection::Mut;
 use bevy_ecs::component::Immutable;
 use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
-use campfire_names::MatchNames;
 
 use crate::role::Role;
 
@@ -15,44 +12,50 @@ pub trait Book: Resource<Mutability = Immutable> + Sized {
     /// Whether only a match that runs scripts reads it, so a client holds none.
     const SCRIPTS_ONLY: bool;
 
-    /// Gives the match's names the tables it holds, which the script view and the match's checks
-    /// read; a call extension or a view column takes its book from the match as it begins.
-    fn share(&self, names: &mut MatchNames);
-
     /// Whether a match of `role`, which installs its module, holds it: one that runs scripts, when
     /// only scripts read it.
     fn is_held(role: &Role) -> bool {
         role.scripts() || !Self::SCRIPTS_ONLY
-    }
-
-    /// Gives the match's names what `world`'s book holds, as it stands.
-    fn share_in(world: &mut World) {
-        world.resource_scope(|world, mut names: Mut<'_, MatchNames>| {
-            world.resource::<Self>().share(&mut names);
-        });
     }
 }
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
     use std::any::type_name;
+    use std::sync::Arc;
 
     use bevy_ecs::schedule::Schedules;
     use bevy_ecs::world::World;
+    use campfire_names::MatchNames;
     use campfire_sim::SimUpdate;
+    use campfire_values::{MatchScope, NameId, Named, Names};
 
     use crate::book::Book;
 
     /// A test's load of a book in place of the one its match's build put in.
     pub trait BookLoad: Book {
         /// Puts the book in place of the one the build put in `world`, as a test that loads a
-        /// book alone does, and gives the script view what it copies of it, before the match's
-        /// systems install, as their install reads the books (02-engine-core.md, A test's match
-        /// installs at its first tick).
+        /// book alone does, before the match's systems install, as their install reads the books
+        /// (02-engine-core.md, A test's match installs at its first tick). Names it holds that
+        /// the match's do not reach them by `share_table`.
         fn load_into(self, world: &mut World) {
             Self::assert_open(world);
             world.insert_resource(self);
-            Self::share_in(world);
+        }
+
+        /// Puts the table `table` reads of the book `world` holds in the match's names, as a test
+        /// that gave the book names of its own does, since the build alone makes the match's
+        /// names of the modules' declared tables.
+        fn share_table<I: NameId + Named + 'static>(
+            world: &mut World,
+            table: impl FnOnce(&Self) -> Arc<Names<I>>,
+        ) where
+            Names<I>: Send + Sync,
+            I::Scope: MatchScope,
+        {
+            Self::assert_open(world);
+            let names = table(world.resource::<Self>());
+            MatchNames::amend(world, |_, held| held.set_table(names));
         }
 
         /// Changes the book `world` holds by `change`, which reads the rest of the world, as a
@@ -65,7 +68,6 @@ pub(crate) mod internals {
                 .expect("a declared book is in its world");
             let changed = change(world, &mut book);
             world.insert_resource(book);
-            Self::share_in(world);
             changed
         }
 
@@ -92,6 +94,7 @@ pub(crate) mod internals {
 #[cfg(test)]
 mod tests {
     use bevy_ecs::schedule::{Schedule, Schedules};
+    use bevy_ecs::world::World;
     use campfire_sim::SimUpdate;
 
     use super::*;
@@ -104,15 +107,12 @@ mod tests {
 
     impl Book for CountBook {
         const SCRIPTS_ONLY: bool = false;
-
-        fn share(&self, _: &mut MatchNames) {}
     }
 
-    /// A world that holds the count 1 and the names books share.
+    /// A world that holds the count 1.
     fn world() -> World {
         let mut world = World::new();
         world.insert_resource(CountBook(1));
-        world.init_resource::<MatchNames>();
         world
     }
 

@@ -1,5 +1,6 @@
 use std::any::TypeId;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use bevy_ecs::world::World;
 use campfire_abilities::Abilities;
@@ -17,6 +18,7 @@ use campfire_deliveries::Deliveries;
 use campfire_interaction::Interaction;
 use campfire_items::Items;
 use campfire_mode::{Mode, ModeCore, ModeInputs, ModeSetup, ModeTeams};
+use campfire_names::MatchNames;
 use campfire_navigation::Navigation;
 use campfire_orders::Orders;
 use campfire_players::Players;
@@ -27,7 +29,7 @@ use campfire_script::{ApiBuilder, Hook, ModeScripts, ScriptApi, ScriptHost, Scri
 use campfire_sim::{Capability, SimWorld, SimWorldBuilder, StateRewritten, Unpredicted};
 use campfire_states::StateTypes;
 use campfire_stats::{MoveSpeedCap, Stats};
-use campfire_units::{Scripts, UnitTypes, Units};
+use campfire_units::{Scripts, UnitTypeBook, UnitTypes, Units};
 use campfire_values::EngineTag;
 use campfire_vision::Vision;
 
@@ -245,8 +247,12 @@ impl Release {
         };
         let install = Self::install_facts(&facts, mode_scripts.as_ref());
         let Books {
-            mut built, inputs, ..
+            mut built,
+            names,
+            inputs,
+            ..
         } = books;
+        fields.world.insert_resource(names);
         Self::modules(&mut Installing::new(
             fields,
             &mut built,
@@ -362,14 +368,26 @@ impl Release {
     /// match that declares it (02-engine-core.md, Books built by their modules); an error for what
     /// the books cannot hold.
     pub fn books(input: &BookInput<'_>) -> Result<Books, BookError> {
-        Self::with_cx(input, |mut cx| {
+        Self::with_cx(input, |cx| {
             cx.build_all()?;
-            let inputs = ModeInputs::take(&mut cx)?;
-            Ok(Books {
-                built: cx.into_books(),
-                inputs,
-                set: input.set,
-            })
+            Self::built(cx, input.set)
+        })
+    }
+
+    /// The books `cx` built, every one of them, with the match's names of the tables its
+    /// modules declare, which no install changes (02-engine-core.md, One declaration feeds the
+    /// load and the match).
+    fn built(mut cx: BookCx<'_>, set: CapabilitySet) -> Result<Books, BookError> {
+        let types = cx.book::<UnitTypeBook>()?;
+        let tags = types.tags().clone();
+        let params = Arc::clone(types.params());
+        let names = MatchNames::new(cx.kind_names()?, tags, params);
+        let inputs = ModeInputs::take(&mut cx)?;
+        Ok(Books {
+            built: cx.into_books(),
+            names,
+            inputs,
+            set,
         })
     }
 
@@ -397,12 +415,7 @@ impl Release {
             let names = LoadNames::of(&mut cx)?;
             check(&names).map_err(CheckedBooksError::Check)?;
             cx.build_all()?;
-            let inputs = ModeInputs::take(&mut cx)?;
-            Ok(Books {
-                built: cx.into_books(),
-                inputs,
-                set: input.set,
-            })
+            Ok(Self::built(cx, input.set)?)
         })
     }
 
@@ -539,7 +552,7 @@ pub(crate) mod internals {
                 tick_rate: rate,
             };
             let mut books = Self::books(&input).expect("a mode of no data builds");
-            UnitTypes::new(Self::engine_tags()).open_in(&mut books.built);
+            UnitTypes::new(Self::engine_tags()).open_in(&mut books.built, &mut books.names);
             books
         }
 

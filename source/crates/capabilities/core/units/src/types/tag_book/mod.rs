@@ -4,7 +4,6 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::DeferredWorld;
 use campfire_declarations::Book;
-use campfire_names::MatchNames;
 use campfire_values::{NameId, Tag, TagProperties, TagSet, UnitTags, UnitType};
 
 use crate::kind::avatar::Avatar;
@@ -145,8 +144,6 @@ impl TagBook {
 
 impl Book for TagBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 #[cfg(feature = "internals")]

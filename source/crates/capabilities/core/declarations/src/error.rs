@@ -20,7 +20,7 @@ pub enum PatchError {
 
 /// What the package load did not check and a match's books cannot hold: each in the package at
 /// its place among the match's packages, the mode's 0.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, PartialEq, Eq, Error)]
 pub enum BookError {
     /// Data at `at` names what the mode or its packages do not have.
     #[error("{at}")]
@@ -140,16 +140,10 @@ pub struct Problem(Box<dyn ProblemValue>);
 
 /// A module's error as a problem holds it.
 trait ProblemValue: Any + Error + Send + Sync {
-    fn clone_box(&self) -> Box<dyn ProblemValue>;
-
     fn eq_dyn(&self, other: &dyn ProblemValue) -> bool;
 }
 
-impl<E: Error + Clone + PartialEq + Send + Sync + 'static> ProblemValue for E {
-    fn clone_box(&self) -> Box<dyn ProblemValue> {
-        Box::new(self.clone())
-    }
-
+impl<E: Error + PartialEq + Send + Sync + 'static> ProblemValue for E {
     fn eq_dyn(&self, other: &dyn ProblemValue) -> bool {
         let other: &dyn Any = other;
         other.downcast_ref::<E>() == Some(self)
@@ -158,7 +152,7 @@ impl<E: Error + Clone + PartialEq + Send + Sync + 'static> ProblemValue for E {
 
 impl Problem {
     /// `problem`, a module's error.
-    pub(crate) fn new<E: Error + Clone + PartialEq + Send + Sync + 'static>(problem: E) -> Self {
+    pub(crate) fn new<E: Error + PartialEq + Send + Sync + 'static>(problem: E) -> Self {
         Self(Box::new(problem))
     }
 
@@ -166,12 +160,6 @@ impl Problem {
     pub fn get<E: 'static>(&self) -> Option<&E> {
         let problem: &dyn Any = &*self.0;
         problem.downcast_ref()
-    }
-}
-
-impl Clone for Problem {
-    fn clone(&self) -> Self {
-        Self(self.0.clone_box())
     }
 }
 
@@ -221,10 +209,7 @@ impl BookAt {
     }
 
     /// The error of `problem`, a rule of a module that data here breaks.
-    pub fn rule<E: Error + Clone + PartialEq + Send + Sync + 'static>(
-        self,
-        problem: E,
-    ) -> BookError {
+    pub fn rule<E: Error + PartialEq + Send + Sync + 'static>(self, problem: E) -> BookError {
         BookError::Rule {
             at: self,
             problem: Problem::new(problem),

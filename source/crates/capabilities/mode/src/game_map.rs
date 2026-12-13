@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use campfire_common::DeclaredName;
 use campfire_script::{
@@ -22,8 +21,6 @@ pub(crate) struct GameMap(Rc<MapFields>);
 struct MapFields {
     paths: ScriptList,
     markers: Box<[Marker]>,
-    /// The tags its markers hold.
-    tags: Arc<Names<MarkerTag>>,
     /// The places in `markers` of the markers of each tag, a run for each tag in the order of
     /// the tags, each run in the map's order.
     by_tag: Box<[u32]>,
@@ -32,20 +29,23 @@ struct MapFields {
 }
 
 impl GameMap {
-    /// The map of `paths`, by name, and `markers`, their params as scripts read them; its tags
-    /// are its markers' and the mode's `spawn_tags`, which a script may name on a map with no
-    /// marker of one, as a mode names the markers it spawns at whatever map it plays.
+    /// The tags of a map whose markers hold `tags`, with the mode's spawn tags among them, which
+    /// a script may name on a map with no marker of one, as a mode names the markers it spawns at
+    /// whatever map it plays: each once, sorted.
+    pub(crate) fn tag_names<'n>(
+        tags: impl IntoIterator<Item = &'n DeclaredName>,
+    ) -> Names<MarkerTag> {
+        let names: BTreeSet<&str> = tags.into_iter().map(DeclaredName::as_str).collect();
+        Names::all_of(names).expect("each tag once, below the limit")
+    }
+
+    /// The map of `paths`, by name, and `markers`, their params as scripts read them, whose
+    /// tags are among `tags`, as `tag_names` makes them.
     pub(crate) fn new(
         paths: impl Iterator<Item = ScriptText>,
         markers: &[MarkerSpec],
-        spawn_tags: &[DeclaredName],
+        tags: &Names<MarkerTag>,
     ) -> Self {
-        let names: BTreeSet<&str> = markers
-            .iter()
-            .flat_map(|marker| marker.tags.iter().map(DeclaredName::as_str))
-            .chain(spawn_tags.iter().map(DeclaredName::as_str))
-            .collect();
-        let tags = Names::all_of(names).expect("each tag once, below the limit");
         let mut held: Vec<(MarkerTag, u32)> = Vec::new();
         for (at, marker) in markers.iter().enumerate() {
             let at = u32::try_from(at).expect("markers fit u32");
@@ -76,15 +76,9 @@ impl GameMap {
         Self(Rc::new(MapFields {
             paths: paths.map(ScriptValue::of).collect(),
             markers: markers.collect(),
-            tags: Arc::new(tags),
             by_tag: held.into_iter().map(|(_, at)| at).collect(),
             starts: starts.into_boxed_slice(),
         }))
-    }
-
-    /// The tags its markers hold.
-    pub(crate) fn tags(&self) -> &Arc<Names<MarkerTag>> {
-        &self.0.tags
     }
 
     /// The paths' names, by path.
@@ -120,12 +114,12 @@ pub(crate) mod internals {
 
     use crate::game_map::GameMap;
     use crate::internals::MarkerOf;
+    use crate::marker_tag::MarkerTag;
 
     impl GameMap {
-        /// The point of the first marker of `of.tag`, in the map's order, whose param `of.param`
-        /// is the text `of.value`; none for no such marker, or one of no point.
-        pub(crate) fn point_of(&self, of: MarkerOf<'_>) -> Option<Vec3> {
-            let tag = self.0.tags.named(of.tag)?;
+        /// The point of the first marker of `tag`, in the map's order, whose param `of.param` is
+        /// the text `of.value`; none for no such marker, or one of no point.
+        pub(crate) fn point_of(&self, tag: MarkerTag, of: MarkerOf<'_>) -> Option<Vec3> {
             let named = self.held(tag).iter().find_map(|&at| {
                 let info = self.0.markers[at as usize].info();
                 let param = info.params.get(of.param)?.into_text()?;
@@ -168,8 +162,9 @@ mod tests {
         ];
         // `start`, a spawn tag no marker holds, is a tag too, of no marker.
         let spawn_tags = ["spawn", "start"].map(|tag| DeclaredName::new(tag).unwrap());
-        let map = GameMap::new(std::iter::empty::<ScriptText>(), &markers, &spawn_tags);
-        let tags = map.tags();
+        let marked = markers.iter().flat_map(|marker| &marker.tags);
+        let tags = GameMap::tag_names(marked.chain(&spawn_tags));
+        let map = GameMap::new(std::iter::empty::<ScriptText>(), &markers, &tags);
         assert_eq!(
             tags.texts().collect::<Vec<_>>(),
             ["camp", "exit", "spawn", "start"]

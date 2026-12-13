@@ -625,6 +625,7 @@ pub mod internals {
                 ..world.resource::<NavigationBook>().clone()
             };
             book.load_into(world);
+            NavigationBook::share_table(world, |book| book.paths.shared_names());
         }
 
         /// Gives the match the rule that a walker moves the units `moves` names, as its mode's

@@ -2,7 +2,6 @@ use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section, Sections};
 use campfire_geometry::{Bounds, Grid, Polygon};
 use campfire_math::{Num, Rounding};
-use campfire_names::MatchNames;
 use campfire_units::MapBook;
 use campfire_values::Team;
 
@@ -30,8 +29,6 @@ impl VisionBook {
 
 impl Book for VisionBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl VisionBook {

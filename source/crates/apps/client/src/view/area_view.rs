@@ -155,8 +155,8 @@ mod tests {
         let mut area = None;
         let mut app = test_app::match_view(|app| {
             let radius = Num::from_bits(5 << (Num::FRAC_BITS - 1));
-            // The client holds the areas' book as the client's areas declare it, and the names the
-            // books share.
+            // The client holds the areas' book as the client's areas declare it, and the match's
+            // names.
             app.init_resource::<ById<UnitType, AreaSpec>>();
             app.init_resource::<MatchNames>();
             area = Some(Areas::standing(app.world_mut(), unit_type, radius));

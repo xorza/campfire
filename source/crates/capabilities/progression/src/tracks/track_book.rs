@@ -5,7 +5,6 @@ use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_math::Num;
-use campfire_names::MatchNames;
 use campfire_stats::{Level, StatBook};
 use campfire_units::StatId;
 use campfire_values::{NameId, Names, Stat, TrackId};
@@ -215,12 +214,6 @@ impl Default for TrackBook {
 
 impl Book for TrackBook {
     const SCRIPTS_ONLY: bool = false;
-
-    /// Names the tracks to scripts; the progression column takes the book from the match at each
-    /// read.
-    fn share(&self, names: &mut MatchNames) {
-        names.set_table(Arc::clone(self.names()));
-    }
 }
 
 impl TrackBook {
@@ -242,13 +235,23 @@ impl TrackBook {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use std::sync::Arc;
+
+    use bevy_ecs::world::World;
     use campfire_common::DeclaredName;
+    use campfire_declarations::internals::BookLoad;
     use campfire_math::Num;
 
     use crate::tracks::track_book::TrackBook;
     use crate::tracks::track_data::{Thresholds, TrackData};
 
     impl TrackBook {
+        /// Puts the names of the book `world` holds in its match's names, as a test that loaded
+        /// the book does.
+        pub fn share_names(world: &mut World) {
+            Self::share_table(world, |book| Arc::clone(book.names()));
+        }
+
         /// The tests' tracks: `level`, its units' level, of levels 2 at 100 and 3 at 300, and
         /// `valor`, of level 2 at 50.
         pub fn sample() -> Self {

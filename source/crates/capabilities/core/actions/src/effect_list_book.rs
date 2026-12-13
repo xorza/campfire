@@ -4,7 +4,6 @@ use std::sync::Arc;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_declarations::Book;
-use campfire_names::MatchNames;
 use campfire_script::{CallError, Ctx};
 use campfire_values::{ActionId, NameId};
 
@@ -259,8 +258,6 @@ fn position(len: usize) -> u32 {
 
 impl Book for EffectListBook {
     const SCRIPTS_ONLY: bool = true;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 #[cfg(feature = "internals")]

@@ -5,7 +5,6 @@ use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
 use campfire_declarations::Book;
 use campfire_math::Num;
-use campfire_names::MatchNames;
 use campfire_script::ParamProblem;
 use campfire_sim::MatchRate;
 use campfire_units::StatId;
@@ -228,10 +227,6 @@ impl ApplierPlaces {
 
 impl Book for ParamBook {
     const SCRIPTS_ONLY: bool = false;
-
-    /// Shares nothing: the stats' part of the call frame takes the book from the match as each
-    /// call begins.
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 #[cfg(feature = "internals")]

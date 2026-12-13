@@ -1,6 +1,5 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError, ById, ByIdBuilder};
-use campfire_names::MatchNames;
 use campfire_values::{ActionId, NameId, UnitType};
 
 use crate::queued_spec::QueuedSpec;
@@ -90,9 +89,6 @@ impl SupplyCostBook {
 
 impl Book for SupplyCostBook {
     const SCRIPTS_ONLY: bool = false;
-
-    /// No script reads it: the count it rules is the server's.
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl SupplyCostBook {

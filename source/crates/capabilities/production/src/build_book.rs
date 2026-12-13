@@ -4,7 +4,7 @@ use bevy_ecs::resource::Resource;
 use campfire_actions::{ActionBook, ActionSlots, LoadedAction};
 use campfire_declarations::{Book, BookCx, BookError, ById};
 use campfire_math::{Distance, Num};
-use campfire_names::{Filter, MatchNames};
+use campfire_names::Filter;
 use campfire_units::{BodyForm, Owner, UnitTypes};
 use campfire_values::{ActionId, Named, Share, TypeScope, UnitType, UnknownName};
 
@@ -207,8 +207,6 @@ impl BuildSpec<'_> {
 
 impl Book for BuildBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl BuildBook {

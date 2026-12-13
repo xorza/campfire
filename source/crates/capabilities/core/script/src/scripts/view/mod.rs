@@ -58,8 +58,6 @@ pub struct View(Rc<ViewFields>);
 struct ViewFields {
     tick_rate: MatchRate,
     names: RefCell<ViewNames>,
-    /// The revision of the match's `MatchNames` that `names` derive from; none before the first.
-    names_at: Cell<Option<u64>>,
     rows: RefCell<ViewRows>,
     targets: RefCell<TargetIndex>,
     /// The filters scripts gave as text, as the names resolve them.
@@ -84,7 +82,6 @@ impl View {
         Self(Rc::new(ViewFields {
             tick_rate: rate,
             names: RefCell::default(),
-            names_at: Cell::new(None),
             rows: RefCell::default(),
             targets: RefCell::default(),
             filters: RefCell::default(),
@@ -201,16 +198,15 @@ impl View {
         self.0.targets.borrow_mut().forget();
     }
 
-    /// Derives the names from `world`'s `MatchNames`, when they changed since they last did: the
-    /// load and the mode change them, a tick does not.
+    /// Derives the names from `world`'s `MatchNames`, when they are not those they last did: the
+    /// build and the mode's load make them, a tick does not.
     fn read_names(&self, world: &World) {
         let Some(names) = world.get_resource::<MatchNames>() else {
             return;
         };
-        if self.0.names_at.get() != Some(names.revision()) {
+        if !self.0.names.borrow().same(names) {
             *self.0.names.borrow_mut() = ViewNames::of(names);
             self.0.filters.borrow_mut().clear();
-            self.0.names_at.set(Some(names.revision()));
         }
     }
 

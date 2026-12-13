@@ -1,18 +1,24 @@
-use std::collections::BTreeMap;
+use std::any::TypeId;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{self, AssertUnwindSafe};
 
 use bevy_ecs::resource::Resource;
+use campfire_actions::SlotKind;
 use campfire_combat::CombatBook;
 use campfire_common::SegmentSeed;
 use campfire_declarations::internals::BookLoad;
 use campfire_declarations::{Book, ById, Role};
 use campfire_math::Num;
-use campfire_names::MatchNames;
+use campfire_mode::{ChoiceId, MarkerTag, TimerId};
 use campfire_orders::Ai;
 use campfire_script::{BudgetSetup, ScriptLimits};
 use campfire_sim::{Capability, SimWorld};
 use campfire_stats::{ModifierBook, ParamBook, StatBook, StatRule};
-use campfire_values::{Stat, UnitType};
+use campfire_units::{Layer, PoolId, StatId};
+use campfire_values::{
+    ActionId, DamageKind, DeathKind, ModifierId, PathId, PerkId, ResourceId, Stat, Tag, Team,
+    TrackId, UnitType,
+};
 
 use crate::books::Books;
 use crate::release::Release;
@@ -27,8 +33,6 @@ struct StrayBook;
 
 impl Book for StrayBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 /// The message of the panic `run` raises.
@@ -99,4 +103,36 @@ fn a_book_goes_in_only_for_its_owner_and_the_scripts_it_needs() {
     let said = panic_of(|| drop(stats_match(stray)));
     assert!(said.starts_with("each built book is declared"), "{said}");
     assert!(said.contains("StrayBook"), "{said}");
+}
+
+#[test]
+fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
+    // Of the 18 kinds the release's modules declare, each has a table in the names a match of
+    // stats alone builds, a module it does not run an empty one, as `combat`'s damage kinds.
+    let books = stats_books();
+    let tables = books.names.tables();
+    let held: BTreeSet<TypeId> = tables.texts().map(|table| table.id_type).collect();
+    let declared = BTreeSet::from([
+        TypeId::of::<ActionId>(),
+        TypeId::of::<SlotKind>(),
+        TypeId::of::<ResourceId>(),
+        TypeId::of::<Tag>(),
+        TypeId::of::<UnitType>(),
+        TypeId::of::<ChoiceId>(),
+        TypeId::of::<MarkerTag>(),
+        TypeId::of::<Team>(),
+        TypeId::of::<TimerId>(),
+        TypeId::of::<DamageKind>(),
+        TypeId::of::<DeathKind>(),
+        TypeId::of::<Layer>(),
+        TypeId::of::<PathId>(),
+        TypeId::of::<PerkId>(),
+        TypeId::of::<TrackId>(),
+        TypeId::of::<ModifierId>(),
+        TypeId::of::<PoolId>(),
+        TypeId::of::<StatId>(),
+    ]);
+    assert_eq!(declared.len(), 18);
+    assert_eq!(held, declared);
+    assert_eq!(books.names.count::<DamageKind>(), 0);
 }

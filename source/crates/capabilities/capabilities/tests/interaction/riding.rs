@@ -1641,8 +1641,8 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
     for name in ["zero", "one", "free"] {
         names.add(name);
     }
-    let teams = Teams::new(names, [2, 0, 0], 2).unwrap();
-    game.resource_mut::<MatchNames>().set_teams(Arc::new(teams));
+    let teams = Teams::new(Arc::new(names), [2, 0, 0], 2).unwrap();
+    MatchNames::amend(&mut game, |_, names| names.set_teams(Arc::new(teams)));
     let release = ActionData {
         on_resolve: vec![EffectData {
             does: Box::new(CaptureEffectData {

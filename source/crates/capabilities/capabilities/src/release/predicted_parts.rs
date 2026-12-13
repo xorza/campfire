@@ -84,7 +84,6 @@ impl Declarations for PredictedParts<'_> {
         on_insert,
         non_send,
         loaded,
-        package_data,
         stages_run_if,
         part_with,
     );

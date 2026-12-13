@@ -2,7 +2,7 @@ use bevy_ecs::resource::Resource;
 use campfire_common::Ticks;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_math::Distance;
-use campfire_names::{Filter, MatchNames};
+use campfire_names::Filter;
 use campfire_units::UnitTypes;
 use campfire_values::TimeTooLarge;
 
@@ -28,8 +28,6 @@ pub(crate) struct RetaliationRule {
 
 impl Book for RetaliationBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl RetaliationBook {

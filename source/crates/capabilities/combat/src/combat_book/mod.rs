@@ -2,7 +2,6 @@ use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
 use campfire_common::Ticks;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
-use campfire_names::MatchNames;
 use campfire_sim::MatchRate;
 use campfire_stats::{ModifierBook, StatBook};
 use campfire_units::StatId;
@@ -68,8 +67,6 @@ impl CombatBook {
 
 impl Book for CombatBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl CombatBook {

@@ -236,6 +236,7 @@ fn a_learn_order_spends_a_point_on_the_next_rank_its_level_allows() {
         ranks: Some(ranks),
     };
     SlotKindBook(Arc::new(SlotKinds::new([basic]).unwrap())).load_into(&mut game);
+    SlotKindBook::share_table(&mut game, |book| Arc::clone(book.0.names()));
     // Player 0's caster, at level 1 with 2 points, its spawn's and one more.
     let caster = Abilities::caster(&mut game, lash_out, 0);
     let track = TrackId::new(0);

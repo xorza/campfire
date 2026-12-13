@@ -50,8 +50,7 @@ impl Module for Scripts {
     type Systems = ScriptsSystems;
 
     fn declare<D: Declarations>(d: &mut D) {
-        // Before every book, which shares its names into it as it installs.
-        d.package_data::<MatchNames>();
+        d.loaded::<MatchNames>();
         d.cache::<ViewReader>();
         d.non_send::<View>(|world, role| {
             let rate = *world.resource::<MatchRate>();

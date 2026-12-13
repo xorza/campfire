@@ -1,7 +1,6 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_geometry::Radius;
-use campfire_names::MatchNames;
 
 use crate::error::NavigationDataError;
 use crate::landing_data::LandingData;
@@ -28,6 +27,4 @@ impl LandingBook {
 
 impl Book for LandingBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }

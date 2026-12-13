@@ -1,6 +1,5 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError};
-use campfire_names::MatchNames;
 
 use crate::mode_scatter_data::ModeScatterData;
 
@@ -13,8 +12,6 @@ pub struct ScatterBook(pub(crate) Option<u8>);
 
 impl Book for ScatterBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl ScatterBook {

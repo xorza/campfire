@@ -1,6 +1,5 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError, ById, ByIdBuilder};
-use campfire_names::MatchNames;
 use campfire_players::ResourceBook;
 use campfire_values::{ResourceId, UnitType, UnknownName};
 
@@ -55,8 +54,6 @@ impl NodeBook {
 
 impl Book for NodeBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 impl NodeBook {

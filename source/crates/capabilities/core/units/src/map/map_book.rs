@@ -4,7 +4,6 @@ use campfire_declarations::{
 };
 use campfire_geometry::{Bounds, Metric};
 use campfire_math::{Num, Vec3};
-use campfire_names::MatchNames;
 use campfire_script::{ApiVersion, Status};
 use serde::{Deserialize, Serialize};
 
@@ -142,8 +141,6 @@ impl MapBook {
 
 impl Book for MapBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, _: &mut MatchNames) {}
 }
 
 /// A map's `metric`.

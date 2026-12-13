@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError};
-use campfire_names::MatchNames;
 use campfire_values::Names;
 
 use crate::slot_kind::SlotKind;
@@ -29,9 +28,4 @@ impl SlotKindBook {
 
 impl Book for SlotKindBook {
     const SCRIPTS_ONLY: bool = false;
-
-    /// Names the kinds to scripts; the actions column takes the book from the match at each read.
-    fn share(&self, names: &mut MatchNames) {
-        names.set_table(Arc::clone(self.0.names()));
-    }
 }

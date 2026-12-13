@@ -4,7 +4,6 @@ use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Sections};
 use campfire_geometry::Grid;
 use campfire_math::Vec3;
-use campfire_names::MatchNames;
 use campfire_units::{MapBook, MapPoint};
 use campfire_values::{Names, PathId};
 
@@ -32,10 +31,6 @@ impl NavigationBook {
 
 impl Book for NavigationBook {
     const SCRIPTS_ONLY: bool = false;
-
-    fn share(&self, names: &mut MatchNames) {
-        names.set_table(self.paths.shared_names());
-    }
 }
 
 impl NavigationBook {

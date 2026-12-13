@@ -429,6 +429,7 @@ pub(crate) mod internals {
             let changed = change(world, &mut types);
             let states = types.state_book();
             types.into_book().load_into(world);
+            UnitTypeBook::share_names(world);
             states.load_into(world);
             changed
         }
@@ -439,6 +440,7 @@ pub(crate) mod internals {
         pub fn seal_types(world: &mut World, data: &BTreeMap<DeclaredName, TagData>) {
             let books = UnitTypeBook::amend(world, |_, book| book.take_loading()).finish(data);
             books.types.load_into(world);
+            UnitTypeBook::share_names(world);
             books.tags.load_into(world);
             books.origins.load_into(world);
             books.states.load_into(world);
