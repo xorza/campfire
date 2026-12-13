@@ -26,6 +26,8 @@ pub(crate) enum ModuleClass {
     DeathWeapon,
     /// An `EjectPilotDie`, whose object ejects its pilot as it dies.
     EjectPilot,
+    /// A `BattlePlanUpdate`, whose object chooses its player's battle plan.
+    BattlePlan,
     PointDefense,
     SpecialAbility,
     Assist,
@@ -157,6 +159,7 @@ impl ModuleClass {
         ("fireweaponupdate", Self::FireWeapon),
         ("fireweaponwhendeadbehavior", Self::DeathWeapon),
         ("ejectpilotdie", Self::EjectPilot),
+        ("battleplanupdate", Self::BattlePlan),
         ("pointdefenselaserupdate", Self::PointDefense),
         ("specialabilityupdate", Self::SpecialAbility),
         ("assistedtargetingupdate", Self::Assist),

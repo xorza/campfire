@@ -16,6 +16,7 @@ use campfire_values::{
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathType;
+use crate::zero_hour::format::ini::game_data_ini::PlanBonus;
 use crate::zero_hour::format::ini::object_ini::fight_data::IniGarrisonKill;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
@@ -401,10 +402,10 @@ impl<'a> ConvertedWeapon<'a> {
                 },
                 attack: AttackData {
                     rate: WeaponValue::Own(ms(period_ms)?),
-                    rate_bonus: Some(Self::rate_bonus(&rules.names, stages.is_some())),
+                    rate_bonus: Some(Self::rate_bonus(rules, stages.is_some())),
                     damage: WeaponValue::Own(damage),
-                    damage_bonus: Some(Self::damage_bonus_stats(&rules.names, bonus.as_ref())),
-                    range_bonus: Some(Self::range_bonus(&rules.names)),
+                    damage_bonus: Some(Self::damage_bonus_stats(rules, bonus.as_ref())),
+                    range_bonus: Some(Self::range_bonus(rules)),
                     damage_kind: damage_kind.kind(),
                     // A kill of its first death type, `NORMAL`, names none
                     // (04-capabilities/combat.md, A death has a kind).
@@ -550,19 +551,30 @@ impl<'a> ConvertedWeapon<'a> {
     }
 
     /// The stats a weapon's rate of fire takes: the veterancy's, the propaganda towers', the
-    /// horde's, a designated target's, and the stages' of a weapon of continuous fire, as
-    /// `Weapon::computeBonus` sums each condition's bonus (04-capabilities/combat.md, A weapon's
-    /// bonus is a sum of stats).
-    fn rate_bonus(names: &RulesNames, staged: bool) -> BonusData {
+    /// horde's, a designated target's, the stages' of a weapon of continuous fire, and the battle
+    /// plans' when one changes it, as `Weapon::computeBonus` sums each condition's bonus
+    /// (04-capabilities/combat.md, A weapon's bonus is a sum of stats).
+    fn rate_bonus(rules: &ZeroHourRules, staged: bool) -> BonusData {
+        let names = &rules.names;
         let stage = staged.then(|| names.rate_of_fire.clone());
+        let plan =
+            Self::planned(rules, |bonus| bonus.rate_of_fire).then(|| names.plan_rate.clone());
         let every = [
             names.veterancy_rate.clone(),
             names.propaganda_rate.clone(),
             names.horde_rate.clone(),
             names.designated_rate.clone(),
         ];
-        let stats = every.into_iter().chain(stage);
+        let stats = every.into_iter().chain(stage).chain(plan);
         BonusData::of(stats).expect("the veterancy's stat at least")
+    }
+
+    /// Whether a battle plan's weapon bonus of `rules` changes the field `field` reads, of which
+    /// alone a weapon names the plan's stat (pilots-and-deploy.md, A plan's bonuses are its
+    /// player's modifier).
+    fn planned(rules: &ZeroHourRules, field: impl Fn(&PlanBonus) -> f32) -> bool {
+        let bonuses = rules.game_data.plan_bonuses.iter();
+        bonuses.map(field).any(|factor| factor != 1.0)
     }
 
     /// The whole milliseconds above 0 of `ms`; a bad number for one of a fraction, not above 0 or
@@ -575,20 +587,25 @@ impl<'a> ConvertedWeapon<'a> {
             .ok_or(WeaponDropCause::BadNumber)
     }
 
-    /// The stats a weapon's range takes: the garrison's.
-    fn range_bonus(names: &RulesNames) -> BonusData {
-        BonusData::of([names.garrison_range.clone()]).expect("the garrison's stat")
+    /// The stats a weapon's range takes: the garrison's, and the battle plans' when one changes it.
+    fn range_bonus(rules: &ZeroHourRules) -> BonusData {
+        let names = &rules.names;
+        let plan = Self::planned(rules, |bonus| bonus.range).then(|| names.plan_range.clone());
+        let stats = [names.garrison_range.clone()].into_iter().chain(plan);
+        BonusData::of(stats).expect("the garrison's stat")
     }
 
-    /// The stats a weapon's damage takes: the veterancy's, the garrison's, and its upgrade's
-    /// `bonus`.
-    fn damage_bonus_stats(names: &RulesNames, bonus: Option<&DamageBonus>) -> BonusData {
+    /// The stats a weapon's damage takes: the veterancy's, the garrison's, the battle plans' when
+    /// one changes it, and its upgrade's `bonus`.
+    fn damage_bonus_stats(rules: &ZeroHourRules, bonus: Option<&DamageBonus>) -> BonusData {
+        let names = &rules.names;
+        let plan = Self::planned(rules, |bonus| bonus.damage).then(|| names.plan_damage.clone());
         let upgrade = bonus.map(|bonus| bonus.stat.clone());
         let fixed = [
             names.veterancy_damage.clone(),
             names.garrison_damage.clone(),
         ];
-        let stats = fixed.into_iter().chain(upgrade);
+        let stats = fixed.into_iter().chain(plan).chain(upgrade);
         BonusData::of(stats).expect("the veterancy's stat at least")
     }
 

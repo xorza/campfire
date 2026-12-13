@@ -10,7 +10,7 @@ use campfire_production::{
 };
 use campfire_stats::{UpgradeData, UpgradesData};
 use campfire_units::{Stick, Tether};
-use campfire_values::{FilterData, FilterTag, RelationSet, Scalar, Stat, TagFilterData};
+use campfire_values::{FilterTag, RelationSet, Scalar, Stat, TagFilterData};
 
 use super::*;
 use crate::zero_hour::error::NameSpace;

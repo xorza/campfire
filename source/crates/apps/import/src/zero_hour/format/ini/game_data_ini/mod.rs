@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniText};
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
@@ -66,6 +67,9 @@ pub(crate) struct GameDataIni {
     /// What a horde, Nationalism and Fanaticism multiply a member's rate of fire by, of the
     /// global `WeaponBonus` lines of `HORDE`, `NATIONALISM` and `FANATICISM`, each 1 by default.
     pub(crate) morale_rates: MoraleRates,
+    /// What each battle plan multiplies its members' weapons by, of the global `WeaponBonus`
+    /// lines of its `BATTLEPLAN_*` condition, by the plan's place.
+    pub(crate) plan_bonuses: [PlanBonus; BattlePlan::ALL.len()],
     /// `BaseRegenHealthPercentPerSecond`, as `parsePercentToReal` reads it, the share of its most
     /// life a base's building regains a second, and `BaseRegenDelay`, the milliseconds it must go
     /// undamaged first, each 0 by default.
@@ -104,6 +108,24 @@ pub(crate) struct IniPowerBar {
 pub(crate) struct GarrisonBonus {
     pub(crate) range: f32,
     pub(crate) damage: f32,
+}
+
+/// What a battle plan multiplies its members' weapons' damage, range and rate of fire by, each 1
+/// by default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PlanBonus {
+    pub(crate) damage: f32,
+    pub(crate) range: f32,
+    pub(crate) rate_of_fire: f32,
+}
+
+impl PlanBonus {
+    /// No bonus.
+    const NONE: Self = Self {
+        damage: 1.0,
+        range: 1.0,
+        rate_of_fire: 1.0,
+    };
 }
 
 /// What a horde member's morale multiplies its rate of fire by: its horde's, its player's
@@ -184,6 +206,7 @@ impl Default for GameDataIni {
                 nationalism: 1.0,
                 fanaticism: 1.0,
             },
+            plan_bonuses: [PlanBonus::NONE; BattlePlan::ALL.len()],
             base_regen_share: 0.0,
             base_regen_ms: 0.0,
             minefield_distance: 40.0,
@@ -258,6 +281,16 @@ impl GameDataIni {
                             field,
                             value,
                         } = WeaponBonusLine::read(line)?;
+                        let mut planned = BattlePlan::ALL.into_iter();
+                        if let Some(plan) = planned.find(|plan| plan.condition() == condition) {
+                            let bonus = &mut self.plan_bonuses[plan.index()];
+                            match field {
+                                BonusField::Damage => bonus.damage = value,
+                                BonusField::Range => bonus.range = value,
+                                BonusField::RateOfFire => bonus.rate_of_fire = value,
+                                BonusField::Radius | BonusField::PreAttack => {}
+                            }
+                        }
                         let level = match condition {
                             BonusCondition::Veteran => Some(0),
                             BonusCondition::Elite => Some(1),

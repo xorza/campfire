@@ -73,6 +73,8 @@ pub enum ModifierSource {
     Deploy,
     #[display("a hijack")]
     Hijack,
+    #[display("a battle plan")]
+    BattlePlan,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

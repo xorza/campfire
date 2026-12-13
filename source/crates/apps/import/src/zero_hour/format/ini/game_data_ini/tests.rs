@@ -45,14 +45,35 @@ fn a_field_keeps_the_default_until_a_file_sets_it_and_the_last_file_wins() {
             ..none
         }
     );
-    ini.read(b"GameData\n  WeaponBonus = GARRISONED DAMAGE 125%\nEnd\n")
-        .unwrap();
+    assert_eq!(ini.plan_bonuses, [PlanBonus::NONE; 3]);
+    ini.read(
+        b"GameData\n  WeaponBonus = GARRISONED DAMAGE 125%\n  \
+          WeaponBonus = BATTLEPLAN_BOMBARDMENT DAMAGE 120%\n  \
+          WeaponBonus = BATTLEPLAN_SEARCHANDDESTROY RANGE 130%\n  \
+          WeaponBonus = BATTLEPLAN_HOLDTHELINE RATE_OF_FIRE 90%\n  \
+          WeaponBonus = BATTLEPLAN_HOLDTHELINE RADIUS 150%\nEnd\n",
+    )
+    .unwrap();
     assert_eq!(
         ini.garrison,
         GarrisonBonus {
             range: 1.33,
             damage: 1.25
         }
+    );
+    // Each plan's damage, range and rate of fire, by its condition; a radius passes over.
+    let planned = |damage, range, rate_of_fire| PlanBonus {
+        damage,
+        range,
+        rate_of_fire,
+    };
+    assert_eq!(
+        ini.plan_bonuses,
+        [
+            planned(1.2, 1.0, 1.0),
+            planned(1.0, 1.0, 0.9),
+            planned(1.0, 1.3, 1.0)
+        ]
     );
     let veteran = VeterancyBonus {
         damage: 1.1,

@@ -79,7 +79,7 @@ pub(crate) enum HealthChange {
 
 impl HealthChange {
     /// Each change by its name.
-    const NAMED: [(&'static str, Self); 4] = [
+    pub(crate) const NAMED: [(&'static str, Self); 4] = [
         ("SAME_CURRENTHEALTH", Self::SameCurrent),
         ("PRESERVE_RATIO", Self::PreserveRatio),
         ("ADD_CURRENT_HEALTH_TOO", Self::AddCurrentToo),

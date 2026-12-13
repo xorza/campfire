@@ -1,14 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
-use campfire_codec::TomlTable;
+use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
 use campfire_production::{
     BuildData, BuildStart, ConstructData, RequiredUnit, RequiresData, ResearchData, ResearchHolder,
     SellData, TrainData,
 };
-use campfire_values::{Number, Ranked, Share, TextId};
+use campfire_stats::StartActionData;
+use campfire_values::{FilterData, Number, Ranked, Share, TextId};
+use serde::Serialize;
 
 use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::csf::string_table::StringTable;
@@ -31,6 +33,8 @@ use crate::zero_hour::stages::production_import::ability_import::{AbilityAt, Abi
 use crate::zero_hour::stages::production_import::button_plan::{ButtonPlan, Making};
 use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
+use crate::zero_hour::stages::production_import::plan_cast::PlanCast;
+use crate::zero_hour::stages::production_import::plan_import::PlanImport;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
@@ -71,6 +75,8 @@ pub(crate) struct ProductionImport {
     switches: SwitchImport,
     /// The special abilities it converts to casts.
     abilities: AbilityImport,
+    /// The battle plans it converts to casts, and their members.
+    pub(crate) plans: PlanImport,
     /// The upgrades its buttons need, and the tags their producers hold for them.
     needed: NeededUpgrades,
 }
@@ -110,6 +116,10 @@ enum MadeSection {
     Toggle,
     Switch(SwitchCast),
     Ability(AbilityCast),
+    Plan(PlanCast),
+    /// A start action that applies the modifier it names at its carrier, as a battle plan's chain
+    /// steps (pilots-and-deploy.md, A battle plan is a cast and a chain of modifiers).
+    Applies(DeclaredName),
 }
 
 impl ImportedAction {
@@ -123,6 +133,31 @@ impl ImportedAction {
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
             MadeSection::Switch(switch) => switch.table(&self.keys),
             MadeSection::Ability(ability) => ability.table(&self.keys),
+            MadeSection::Plan(plan) => plan.table(&self.keys),
+            MadeSection::Applies(modifier) => {
+                #[derive(Debug, Serialize)]
+                struct Applied<'a> {
+                    modifier: Modifier<'a>,
+                }
+                #[derive(Debug, Serialize)]
+                struct Modifier<'a> {
+                    id: &'a DeclaredName,
+                }
+                let mut table = self.keys.table(&StartActionData {});
+                let applied = Applied {
+                    modifier: Modifier { id: modifier },
+                };
+                table.insert("on_resolve".to_owned(), TomlValue::of(&[applied]));
+                table
+            }
+        }
+    }
+
+    /// The start action that applies `modifier` at its carrier.
+    fn applying(modifier: &DeclaredName) -> Self {
+        Self {
+            keys: ActionKeys::new(Targeting::Unit(vec![FilterData::all()])),
+            made: MadeSection::Applies(modifier.clone()),
         }
     }
 
@@ -135,7 +170,9 @@ impl ImportedAction {
             | MadeSection::Cast(_)
             | MadeSection::Toggle
             | MadeSection::Switch(_)
-            | MadeSection::Ability(_) => None,
+            | MadeSection::Ability(_)
+            | MadeSection::Plan(_)
+            | MadeSection::Applies(_) => None,
         }
     }
 }
@@ -204,6 +241,14 @@ impl ProductionImport {
         import.airfields(&mut cx.stores.additions);
         for (name, modifier) in import.powers.take_overcharges() {
             (cx.stores.modifiers).insert(ModifierSource::Overcharge, name, modifier)?;
+        }
+        let planned = import
+            .plans
+            .chain(&rules.names, &rules.game_data.plan_bonuses)
+            .map_err(|_| ZeroHourError::BattlePlan)?;
+        import.actions.extend(planned.starts);
+        for (name, modifier) in planned.modifiers {
+            (cx.stores.modifiers).insert(ModifierSource::BattlePlan, name, modifier)?;
         }
         let switched = import.switches.take_modifiers(&rules.names);
         let hacked = import.abilities.take_modifiers(&rules.names);
@@ -360,6 +405,14 @@ impl ProductionImport {
             }
             ButtonCommand::SpecialPower => {
                 let power = button.power.as_deref();
+                let plan = producer.object.battle_plan();
+                let planned = |power| plan.is_some_and(|plan| plan.power.as_deref() == Some(power));
+                if power.is_some_and(planned) {
+                    let made = (self.plans).plan(cx, &mut self.needed, producer, named);
+                    return Ok(
+                        made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                    );
+                }
                 let ability = power.and_then(|power| {
                     let module = producer.object.special_ability(power)?;
                     Some(AbilityAt { power, module })
@@ -704,6 +757,9 @@ pub(crate) mod exit_points;
 pub(crate) mod faction_base;
 mod overcharge_toggle;
 mod ping_scan;
+mod plan_cast;
+pub(crate) mod plan_import;
+mod plan_names;
 pub(crate) mod power_cast;
 mod power_import;
 mod switch_cast;

@@ -25,7 +25,8 @@ struct Detection {
 /// Zero Hour's stealth and detection (09-zero-hour.md, A `StealthUpdate` is a stealth;
 /// 09-zero-hour.md, Camouflage is a tag; 09-zero-hour.md, A `StealthDetectorUpdate` detects). It
 /// gives each type of a `StealthUpdate` its `stealth`, and each type of a `StealthDetectorUpdate`
-/// the tag `detector`, its range and the tag it detects alone, as additions, and writes the modules
+/// the tag `detector`, but of one that starts off, its range and the tag it detects alone, as
+/// additions, and writes the modules
 /// it drops, by their object's name, to the losses.
 #[derive(Debug)]
 pub(crate) struct StealthImport;
@@ -55,7 +56,11 @@ impl StealthImport {
                 match Self::detection(detector, rules) {
                     Ok(Detection { range, detects }) => {
                         let added = stores.additions.type_mut(name);
-                        added.tags.push(rules.detector.clone());
+                        // One that starts off detects only once a battle plan gives it the tag
+                        // (pilots-and-deploy.md, A plan's bonuses are its player's modifier).
+                        if !detector.starts_off {
+                            added.tags.push(rules.detector.clone());
+                        }
                         added.detect_range = range;
                         added.detects = detects;
                     }
@@ -140,7 +145,6 @@ impl StealthImport {
         };
         let dropped = [
             (detector.forbids_kinds, StealthDropCause::Kinds),
-            (detector.starts_off, StealthDropCause::StartsOff),
             (detector.while_contained, StealthDropCause::Contained),
         ];
         if let Some(&(_, cause)) = dropped.iter().find(|(holds, _)| *holds) {

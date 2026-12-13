@@ -4,6 +4,7 @@ pub(crate) mod ai_data_ini;
 pub(crate) mod animation_2d_ini;
 pub(crate) mod armor_ini;
 pub(crate) mod audio_ini;
+pub(crate) mod battle_plan;
 pub(crate) mod command_button_ini;
 pub(crate) mod command_map_ini;
 pub(crate) mod command_set_ini;

@@ -19,8 +19,6 @@ pub enum StealthDropCause {
     /// It detects objects of some kinds alone but the mines, `ExtraRequiredKindOf`, or none of
     /// some, `ExtraForbiddenKindOf`.
     Kinds,
-    /// It starts off, `InitiallyDisabled`, as the Strategy Center's waits for its battle plan.
-    StartsOff,
     /// It detects from a container that is no garrison, `CanDetectWhileContained`, as a portable
     /// structure does from its carrier.
     Contained,

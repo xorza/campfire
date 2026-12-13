@@ -182,6 +182,9 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
     assert_eq!(of("Jet").tags, detector);
     assert_eq!(of("Jet").detect_range, None);
     assert!(of("Hero").tags.is_empty());
+    // The center's starts off: its range, but no tag, which a battle plan gives.
+    assert!(of("Center").tags.is_empty());
+    assert_eq!(of("Center").detect_range, Distance::new(Num::int(200)));
     // The dozer detects mines alone, within its sight.
     assert_eq!(of("Dozer").tags, detector);
     assert_eq!(of("Dozer").detects, Some(declared("mine")));
@@ -189,7 +192,7 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
     // A disguise's stealth hides nothing and drops nothing; each module of a field the import
     // does not convert drops whole, by its object's name.
     for name in [
-        "Truck", "Market", "Bike", "Watcher", "Sapper", "Sentry", "Center", "Cannon",
+        "Truck", "Market", "Bike", "Watcher", "Sapper", "Sentry", "Cannon",
     ] {
         assert_eq!(of(name), TypeAdditions::default(), "{name}");
     }
@@ -204,7 +207,6 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
     let expected = [
         ("Bike", StealthDropCause::RiderStealth),
         ("Cannon", StealthDropCause::Contained),
-        ("Center", StealthDropCause::StartsOff),
         ("Market", StealthDropCause::BlackMarket),
         ("Sapper", StealthDropCause::Kinds),
         ("Sentry", StealthDropCause::Kinds),

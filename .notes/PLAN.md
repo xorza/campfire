@@ -23,8 +23,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R12. Pilots and deploy**, as [its proposal](../docs/design/pilots-and-deploy.md) ends it, in 5 batches, the first three done:
-  - [ ] **Batch 4: battle plans.** The import's `BattlePlanUpdate` as three casts, their chains of modifiers and the plans' player modifiers, weapon bonuses, armor and sight, on a modifier's `player` and `expire_action`, which stats holds, and the damage and sight scales, which combat and vision hold. The import.
+- [ ] **R12. Pilots and deploy**, as [its proposal](../docs/design/pilots-and-deploy.md) ends it, in 5 batches, the first four done:
   - [ ] **Batch 5: the end.** The Zero Hour check plays an ejection and an entry, the Nuke Cannon's deploy and a battle plan; the slice's decisions fold.
 - [ ] **R13. Drones and slaves**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R14. Containers left**, as [the roadmap](ROADMAP.md) ends it.

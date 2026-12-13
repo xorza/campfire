@@ -9,6 +9,7 @@ use crate::zero_hour::format::ini::object_ini::draw_module::{
 use crate::zero_hour::format::ini::object_ini::fight_data::{FightBlock, IniMissile, IniShell};
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
+use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
@@ -170,6 +171,8 @@ pub(super) enum ReadBlock {
     DeathWeapon,
     /// An `EjectPilotDie`, whose pilot its object ejects as it dies.
     EjectPilot,
+    /// A `BattlePlanUpdate`, whose object chooses its player's battle plan.
+    BattlePlan,
     /// A `PointDefenseLaserUpdate`, the object's last, whose weapon it fires at what it tracks.
     PointDefense,
     /// A `SpecialAbilityUpdate`, whose power its object runs at a target.
@@ -287,6 +290,10 @@ impl OpenObject {
             ModuleClass::EjectPilot => {
                 self.object.eject_pilots.push(IniEjectPilot::default());
                 ReadBlock::EjectPilot
+            }
+            ModuleClass::BattlePlan => {
+                self.object.battle_plan = Some(IniBattlePlan::default());
+                ReadBlock::BattlePlan
             }
             ModuleClass::PointDefense => {
                 self.object.point_defenses.push(IniPointDefense::default());
@@ -494,6 +501,7 @@ impl Reading {
             | ReadBlock::FireWeapon
             | ReadBlock::DeathWeapon
             | ReadBlock::EjectPilot
+            | ReadBlock::BattlePlan
             | ReadBlock::PointDefense
             | ReadBlock::SpecialAbility
             | ReadBlock::Sabotage
@@ -859,6 +867,14 @@ impl Reading {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let module = open.object.eject_pilots.last_mut();
                 let module = module.expect("an ejection block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::BattlePlan => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.battle_plan.as_mut();
+                let module = module.expect("a battle plan's block opened its module");
                 if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }

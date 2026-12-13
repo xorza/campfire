@@ -41,7 +41,9 @@ pub(crate) struct ObjectKinds(u64);
 /// demo trap, which an anti-mine weapon reaches and a detector may detect alone
 /// (09-zero-hour.md, An anti-mine weapon reaches mines; 04-capabilities/vision.md, A
 /// detector may detect mines alone); and a cliff jumper, which a disguise passes over
-/// (04-capabilities/vision.md, A disguise is a look and a pass).
+/// (04-capabilities/vision.md, A disguise is a look and a pass); and an object that can attack,
+/// which a battle plan's members may be (pilots-and-deploy.md, A plan's bonuses are its player's
+/// modifier).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -104,6 +106,7 @@ pub(crate) enum ObjectKind {
     Mine,
     Demotrap,
     CliffJumper,
+    CanAttack,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and

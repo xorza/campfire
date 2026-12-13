@@ -22,8 +22,9 @@ pub(super) struct WeaponKey<'a> {
     prefers: Option<PreferredKinds>,
 }
 
-/// How a unit type holds a weapon: in its own sets, under a test of its set conditions and, for a
-/// type that switches its weapons, of its slot's lock; by a portable structure it carries; as a
+/// How a unit type holds a weapon: in its own sets, under a test of its set conditions, for a
+/// type that switches its weapons, of its slot's lock, and, for one whose turret a tag enables, of
+/// that tag, `armed`, as a battle plan enables its center's turret; by a portable structure it carries; as a
 /// pulse, which it fires at its own place, a `FireWeaponUpdate`'s; as a death's, which it fires at
 /// its own place as it dies, a `FireWeaponWhenDeadBehavior`'s or a slow death's; or as a defense,
 /// which it fires at what its scan tracks, a `PointDefenseLaserUpdate`'s.
@@ -32,6 +33,7 @@ pub(super) enum WeaponForm<'a> {
     Own {
         test: SetTest,
         lock: Option<SlotLock>,
+        armed: Option<&'a DeclaredName>,
     },
     Carried(&'a CarriedWeapons),
     Pulse,
@@ -86,17 +88,21 @@ impl<'a> WeaponKey<'a> {
     }
 
     /// The action's name: `base`; then for a weapon of its own sets that tests anything, `if` and
-    /// the codes of its set test and of its lock, as `if_u_ls`, a carried one's structure's name,
+    /// the codes of its set test and of its lock, as `if_u_ls`, then its arming tag's name, a carried one's structure's name,
     /// `pulse` for a pulse's or `defense` for a defense's; then `_clear` for one that needs a clear
     /// line; then `_vs_` and a letter for each kind it prefers, of `i`, `v`, `s` and `a`, in that
     /// order. A long name past the bytes a name holds.
     pub(super) fn id(&self) -> Result<DeclaredName, WeaponDropCause> {
         let form = match self.form {
-            WeaponForm::Own { test, lock } => {
+            WeaponForm::Own { test, lock, armed } => {
                 let mut suffix = "if".to_owned();
                 test.push_codes(&mut suffix);
                 if let Some(lock) = lock {
                     lock.push_codes(&mut suffix);
+                }
+                if let Some(armed) = armed {
+                    suffix.push('_');
+                    suffix.push_str(armed.as_str());
                 }
                 (suffix.len() > "if".len()).then_some(suffix)
             }
@@ -159,14 +165,19 @@ impl<'a> WeaponKey<'a> {
     }
 
     /// The test of its holder's tags the action takes: its set test's of `names`' tags of the set
-    /// conditions, then its lock's, for a weapon of its own sets, none when they test nothing, of
+    /// conditions, then its lock's, then its arming tag, for a weapon of its own sets, none when they test nothing, of
     /// the upgrade that makes its structure for a carried one, and none for a pulse, a death's, a
     /// defense or a mine, which no slot holds.
     pub(super) fn when(&self, names: &RulesNames) -> Option<TagFilterData> {
         match self.form {
-            WeaponForm::Own { test, lock } => {
+            WeaponForm::Own { test, lock, armed } => {
                 let locks = lock.into_iter().flat_map(|lock| lock.tags(names));
-                let mut tags = test.tags(SetKind::Weapon, names).chain(locks).peekable();
+                let armed = armed.map(|armed| FilterTag {
+                    name: armed.clone(),
+                    negated: false,
+                });
+                let tags = test.tags(SetKind::Weapon, names).chain(locks).chain(armed);
+                let mut tags = tags.peekable();
                 tags.peek().is_some().then(|| TagFilterData::new(tags))
             }
             WeaponForm::Carried(carried) => Some(TagFilterData::new([FilterTag {

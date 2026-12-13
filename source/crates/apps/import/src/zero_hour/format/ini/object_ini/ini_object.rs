@@ -6,6 +6,7 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{FightData, IniBody};
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniContain};
@@ -148,6 +149,8 @@ pub(crate) struct IniObject {
     pub(super) death_weapons: Vec<IniDeathWeapon>,
     /// Its `EjectPilotDie`s, in the order it gives them.
     pub(super) eject_pilots: Vec<IniEjectPilot>,
+    /// Its last `BattlePlanUpdate`, none when it has none.
+    pub(super) battle_plan: Option<IniBattlePlan>,
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
     pub(super) point_defenses: Vec<IniPointDefense>,
     /// Its `SpecialAbilityUpdate`s, in the order it gives them.
@@ -665,6 +668,11 @@ impl IniObject {
     /// Its `EjectPilotDie`s, in the order it gives them.
     pub(crate) fn eject_pilots(&self) -> &[IniEjectPilot] {
         &self.eject_pilots
+    }
+
+    /// Its last `BattlePlanUpdate`, none when it has none.
+    pub(crate) const fn battle_plan(&self) -> Option<&IniBattlePlan> {
+        self.battle_plan.as_ref()
     }
 
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.

@@ -21,9 +21,16 @@ pub(crate) struct ImportedModifier {
     /// The action its carrier, or its source when it has one, runs at its carrier as it starts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) start_action: Option<DeclaredName>,
+    /// The action its carrier, or its source when it has one, runs at its carrier as it runs out
+    /// its time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) expire_action: Option<DeclaredName>,
     /// The units a player's modifier holds on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) affects: Option<FilterData>,
+    /// The player modifier its carrier's player holds while a living carrier holds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) player: Option<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) aura: Option<ImportedAura>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -16,8 +16,11 @@ marker_params = ["name", "player_slot"]
 # every weapon, as `PropagandaTowerBehavior::effectLogic` sets `ENTHUSIASTIC` and `SUBLIMINAL`,
 # the rate of fire a shot at a designated unit adds to every weapon, as `FiringTracker::shotFired`
 # sets `TARGET_FAERIE_FIRE`, the share of its most life a unit regains a second, which the tower's heal adds to, the life
-# it regains a second, which a heal of a module adds to, and the power a unit gives above 0 and
-# takes below, its object's `EnergyProduction`.
+# it regains a second, which a heal of a module adds to, the power a unit gives above 0 and
+# takes below, its object's `EnergyProduction`, the damage, the range and the rate of fire a
+# battle plan adds to every weapon of its members, as `Player::applyBattlePlanBonusesForObject`
+# sets `BATTLEPLAN_*`, and the share of the damage past its armor a unit takes and of its sight
+# beyond its own, which a battle plan's armor and sight scalars give.
 [stats]
 move_speed = {}
 turn_rate = {}
@@ -34,6 +37,11 @@ designated_rate = {}
 life_regen_share = {}
 life_regen = {}
 power = {}
+plan_damage = {}
+plan_range = {}
+plan_rate = {}
+damage_taken = {}
+sight_scale = {}
 
 [pools.life]
 max = "life"
@@ -109,6 +117,20 @@ death_kinds = [
     "poisoned_gamma",
 ]
 life = "life"
+# What Hold the Line's armor scalar scales: the damage past the armor, but the damage
+# `ActiveBody::attemptDamage` counts apart or handles itself, healing, unresistable, a pilot's, a
+# garrison's, a status's and subdual damage.
+damage_scale = { stat = "damage_taken", spares = [
+    "healing",
+    "unresistable",
+    "kill_pilot",
+    "kill_garrisoned",
+    "status",
+    "subdual_missile",
+    "subdual_vehicle",
+    "subdual_building",
+    "subdual_unresistable",
+] }
 
 # The tags its rules name: of a building that counts for victory, of a structure, of a wall, of a
 # base defense, and of infantry; and the tags an upgrade gives as it sets the armor set's and the
@@ -197,6 +219,21 @@ blocks = ["move"]
 # A pilot, of `VeterancyCrateCollide`'s `IsPilot`, which enters an allied vehicle and gives it its
 # levels.
 [tags.pilot]
+
+# A battle plan's member, of its `ValidMemberKindOf` and none of its `InvalidMemberKindOf`, which
+# the plan's bonuses hold on; a strategy center whose plan stands, whose plan is under way, and of
+# each plan, which arms the center's gun under Bombardment.
+[tags.plan_member]
+
+[tags.plan_active]
+
+[tags.plan_changing]
+
+[tags.plan_bombardment]
+
+[tags.plan_hold_the_line]
+
+[tags.plan_search_and_destroy]
 
 # A vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb.
 [tags.car_bombable]

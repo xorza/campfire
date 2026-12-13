@@ -26,6 +26,7 @@ pub(crate) mod geometry;
 pub(crate) mod ini_animation;
 pub(crate) mod ini_assist;
 pub(crate) mod ini_auto_heal;
+pub(crate) mod ini_battle_plan;
 pub(crate) mod ini_build;
 pub(crate) mod ini_collapse;
 pub(crate) mod ini_contain;
@@ -242,6 +243,7 @@ impl ObjectFiles {
                 fire_weapons: Vec::new(),
                 death_weapons: Vec::new(),
                 eject_pilots: Vec::new(),
+                battle_plan: None,
                 point_defenses: Vec::new(),
                 special_abilities: Vec::new(),
                 sabotages: Vec::new(),

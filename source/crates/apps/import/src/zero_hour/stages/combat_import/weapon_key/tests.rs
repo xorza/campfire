@@ -22,6 +22,7 @@ fn a_keys_id_holds_its_weapon_its_form_and_its_preference() {
     let own = |held, lacked, lock| WeaponForm::Own {
         test: SetTest { held, lacked },
         lock,
+        armed: None,
     };
     let none = SetConditions::NONE;
     let always = own(none, none, None);
@@ -70,6 +71,41 @@ fn a_keys_id_holds_its_weapon_its_form_and_its_preference() {
     assert_eq!(
         tags(locked.when(&names)),
         Some("all:weapon_upgrade:weapon_lock_secondary".to_owned())
+    );
+    // A weapon a tag arms: the tag's name after the lock's codes, its test after the lock's.
+    let bombardment = DeclaredName::new("plan_bombardment").unwrap();
+    let armed = |test: SetTest, lock| WeaponForm::Own {
+        test,
+        lock,
+        armed: Some(&bombardment),
+    };
+    let lone = key(
+        armed(
+            SetTest {
+                held: none,
+                lacked: none,
+            },
+            None,
+        ),
+        None,
+    );
+    assert_eq!(id(lone), "weapon_gun_if_plan_bombardment");
+    assert_eq!(
+        tags(lone.when(&names)),
+        Some("all:plan_bombardment".to_owned())
+    );
+    let test = SetTest {
+        held: upgrade,
+        lacked: none,
+    };
+    let behind = key(
+        armed(test, Some(SlotLock::Locked(WeaponSlot::Secondary))),
+        None,
+    );
+    assert_eq!(id(behind), "weapon_gun_if_u_ls_plan_bombardment");
+    assert_eq!(
+        tags(behind.when(&names)),
+        Some("all:weapon_upgrade:weapon_lock_secondary:plan_bombardment".to_owned())
     );
     // A holder's need of a clear line follows its form's suffix and comes before its preference's.
     let cleared = key(upgraded_test, Some(kinds(true, false, false, false, false))).cleared();

@@ -84,13 +84,15 @@ pub(crate) enum ButtonCommand {
 /// The options of a button's `Options` the import reads, as `INI::parseBitString32` sets them:
 /// whether it needs its `Upgrade`, `NEED_UPGRADE`, and whether it targets an enemy object,
 /// `NEED_TARGET_ENEMY_OBJECT`, a neutral one, `NEED_TARGET_NEUTRAL_OBJECT`, and an allied one,
-/// `NEED_TARGET_ALLY_OBJECT`; another passes over.
+/// `NEED_TARGET_ALLY_OBJECT`, and which of `OPTION_ONE`, `OPTION_TWO` and `OPTION_THREE` it sets,
+/// which a battle plan's button chooses its plan by; another passes over.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ButtonOptions {
     pub(crate) need_upgrade: bool,
     pub(crate) enemies: bool,
     pub(crate) neutrals: bool,
     pub(crate) allies: bool,
+    pub(crate) numbered: [bool; 3],
 }
 
 impl ButtonOptions {
@@ -119,6 +121,9 @@ impl FlagSet for ButtonOptions {
             "need_target_enemy_object" => &mut self.enemies,
             "need_target_neutral_object" => &mut self.neutrals,
             "need_target_ally_object" => &mut self.allies,
+            "option_one" => &mut self.numbered[0],
+            "option_two" => &mut self.numbered[1],
+            "option_three" => &mut self.numbered[2],
             _ => return true,
         };
         *option = on;

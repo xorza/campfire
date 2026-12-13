@@ -127,6 +127,10 @@ pub enum ZeroHourError {
     /// The garrison's bonus of `GameData.ini` is no number the engine holds.
     #[error("the game data's garrison bonus is no number the engine holds")]
     GarrisonBonus,
+    /// A battle plan's weapon bonus of `GameData.ini`, or a scalar of its center's module, is no
+    /// number the engine holds.
+    #[error("a battle plan's bonus is no number the engine holds")]
+    BattlePlan,
     /// The game data's bonus of the rate of fire a propaganda tower gives is no number the
     /// engine holds.
     #[error("the game data's propaganda bonus is no number the engine holds")]

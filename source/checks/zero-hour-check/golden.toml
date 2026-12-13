@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "1cc6116b6b948e049f1c198331852997ef69b6e17b6944be08207d75e6001665"
-rules = "5687b93e11eb77092ce339d848120b848fd7a4467b4951c0be9758e4b9a4bff9"
+game = "f5b4e69b80191dea695f7c3b33bc368f0f131e7cd6c280d89ec3f4b94fa119ba"
+rules = "358fc1cacd946dd6bd5fcdc240282ae9db27354adadec88a9a75aba360094212"
 
 [map]
 heights = [270, 340]
@@ -60,9 +60,9 @@ dies = ["airngr_skl.airngr_dta", "airngr_skl.airngr_dtb"]
 trains = 245
 builds = 160
 sells = 173
-dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0]
-casts = 164
-powers_dropped = [19, 25, 7, 0, 0, 0, 0, 0, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
+dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 0]
+casts = 176
+powers_dropped = [16, 25, 7, 0, 0, 0, 0, 0, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
 
 [upgraded]
 researches = 70
@@ -93,7 +93,7 @@ stealthy = 102
 camouflaged = 18
 detectors = 81
 ranged = 40
-dropped = [0, 8, 0, 0, 0, 4, 0, 0]
+dropped = [0, 8, 0, 0, 0, 0, 0]
 
 [heals]
 regenerating = 54
@@ -119,10 +119,10 @@ bones = 1916
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 9, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 631
-keys = 631
+icons = 643
+keys = 643
 panels = 544
-places = 2826
+places = 2838
 commands = 8
 dropped = [1, 4, 2, 0, 0, 4, 61, 2, 5, 0]
 

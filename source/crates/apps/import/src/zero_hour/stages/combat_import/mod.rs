@@ -17,6 +17,7 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
@@ -338,6 +339,11 @@ impl CombatImport {
             let sets = &fight.weapon_sets;
             let switch = WeaponSwitch::of(object, rules);
             let ability = AbilityLock::of(object, rules);
+            // A battle plan's center fires its own weapons only under Bombardment, as
+            // `BattlePlanUpdate::enableTurret` enables its turret (pilots-and-deploy.md, A plan's
+            // bonuses are its player's modifier).
+            let bombardment = &rules.names.plans[BattlePlan::Bombardment.index()];
+            let armed = object.battle_plan().map(|_| bombardment);
             let mut sources = Vec::new();
             if !typed.leads() && !sets.is_empty() {
                 let Some(choice) = SetChoice::of(&fight.weapon_conditions()) else {
@@ -432,7 +438,7 @@ impl CombatImport {
                 }
                 let form = match carried {
                     Some(carried) => WeaponForm::Carried(carried),
-                    None => WeaponForm::Own { test, lock },
+                    None => WeaponForm::Own { test, lock, armed },
                 };
                 let ini = rules.weapons.get(weapon);
                 // The need of a clear line of the object that fires it, the carrier or its

@@ -171,6 +171,7 @@ fn converted<'a>(
     let form = WeaponForm::Own {
         test: always,
         lock: None,
+        armed: None,
     };
     let key = WeaponKey::new(name, form, None);
     ConvertedWeapon::of(&key, ini.get(name).unwrap(), rules)

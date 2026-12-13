@@ -1,6 +1,7 @@
 use campfire_common::DeclaredName;
 use campfire_values::{FilterData, FilterTag, RelationSet, Stat, TagFilterData};
 
+use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
@@ -126,6 +127,22 @@ pub(crate) struct RulesNames {
     /// The tag and the modifier of a unit between its unpack and the end of its pack, whose tag
     /// blocks moving (pilots-and-deploy.md, The Nuke Cannon deploys).
     pub(crate) deployed: DeclaredName,
+    /// The battle plans' names (pilots-and-deploy.md, A plan's bonuses are its player's
+    /// modifier): the tag of a member, which a plan's player modifier holds on; the tags of a
+    /// center whose plan stands and whose plan is under way, and of each plan, by its place; the
+    /// stats its weapon bonuses add to every weapon's damage, range and rate of fire, each named
+    /// only when a plan changes it; and the stats that scale the damage a unit takes and its sight
+    /// (pilots-and-deploy.md, A stat scales the damage a unit takes; pilots-and-deploy.md, A stat
+    /// scales a unit's sight).
+    pub(crate) plan_member: DeclaredName,
+    pub(crate) plan_active: DeclaredName,
+    pub(crate) plan_changing: DeclaredName,
+    pub(crate) plans: [DeclaredName; BattlePlan::ALL.len()],
+    pub(crate) plan_damage: Stat,
+    pub(crate) plan_range: Stat,
+    pub(crate) plan_rate: Stat,
+    pub(crate) damage_taken: Stat,
+    pub(crate) sight_scale: Stat,
     /// The tag of a pilot, which enters an allied vehicle and gives it its levels
     /// (pilots-and-deploy.md, A pilot's entry is a use).
     pub(crate) pilot: DeclaredName,
@@ -465,6 +482,16 @@ impl Default for RulesNames {
             hijacked: name("hijacked"),
             pilot: name("pilot"),
             deployed: name("deployed"),
+            plan_member: name("plan_member"),
+            plan_active: name("plan_active"),
+            plan_changing: name("plan_changing"),
+            plans: BattlePlan::ALL
+                .map(|plan| DeclaredName::new(&format!("plan_{}", plan.name())).expect("a name")),
+            plan_damage: stat(&name("plan_damage")),
+            plan_range: stat(&name("plan_range")),
+            plan_rate: stat(&name("plan_rate")),
+            damage_taken: stat(&name("damage_taken")),
+            sight_scale: stat(&name("sight_scale")),
             veterancy: name("veterancy"),
             car_bombable: name("car_bombable"),
             car_bomb: name("car_bomb"),

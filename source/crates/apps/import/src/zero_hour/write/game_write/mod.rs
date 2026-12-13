@@ -190,6 +190,7 @@ impl<'r> GameWrite<'r> {
         HordeImport::convert(game, &names, &mut stores)?;
         let heals = HealImport::convert(game, &names, &mut stores)?;
         StealthImport::convert(&game.names, &names, &mut stores);
+        (production.plans).members(&names, &game.names, &mut stores.additions);
         let energy = EnergyImport::of(game, &names, &mut stores)?;
         let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
         let crates = crates.convert(game, &names, &veterancy, &mut stores)?;
