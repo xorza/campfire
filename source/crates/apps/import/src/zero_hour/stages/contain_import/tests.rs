@@ -105,6 +105,7 @@ Object Chinook
     AllowInsideKindOf = INFANTRY VEHICLE
     ForbidInsideKindOf = AIRCRAFT HUGE_VEHICLE
     ExitDelay = 100
+    NumberOfExitPaths = 2
   End
 End
 Object Chapel
@@ -290,6 +291,16 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // The chapel's model gives two fire points, the game's `(10, 5)` and `(−10, 5)`.
     let mut stores = Stores::default();
     stores.additions.type_mut(&type_name("chapel")).fire_points = vec![[10.0, 5.0], [-10.0, 5.0]];
+    // The Humvee's and the chapel's models name exit paths, the `n`th from the game's `(n, 1)` to
+    // `(n, −2)`, besides a single one from `(0, 1)` to `(0, −2)`: the Humvee's riders leave by its
+    // first three, its count, and the chapel's, a garrison's, as they do.
+    let path = |x: f32| [[x, 1.0], [x, -2.0]];
+    for container in ["humvee", "chapel"] {
+        stores.additions.type_mut(&type_name(container)).exit_bones = ExitBones {
+            single: Some(path(0.0)),
+            numbered: vec![path(1.0), path(2.0), path(3.0), path(4.0)],
+        };
+    }
     // The hacker's hack converted; the nerd's did not.
     let hackers = BTreeMap::from([(
         type_name("hacker").declared().clone(),
@@ -366,8 +377,22 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         changes: Vec::new(),
         scuttle_ms: None,
         work: Vec::new(),
+        exit_paths: Vec::new(),
     };
-    assert_eq!(enter("humvee"), humvee);
+    // Its exit paths are on the engine's axes, `(x, −y)`.
+    let paths = (1..=3)
+        .map(|x| ExitPathData {
+            start: [Num::int(x), Num::int(-1)],
+            end: [Num::int(x), Num::int(2)],
+        })
+        .collect();
+    assert_eq!(
+        enter("humvee"),
+        EnterData {
+            exit_paths: paths,
+            ..humvee.clone()
+        }
+    );
     // The loader takes 2 of infantry or of dozers, each a tag of the mode, lets them out at once,
     // keeps them as it dies, as its module gives no exit delay and no damage, and lets none fire.
     let loader = EnterData {
@@ -575,6 +600,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         changes: Vec::new(),
         scuttle_ms: None,
         work: Vec::new(),
+        exit_paths: Vec::new(),
     };
     assert_eq!(enter("chapel"), chapel);
     // The bunker, a faction's, takes its allies alone, lasts until it dies, and lets its riders
@@ -601,7 +627,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // Each other module, and each container no tag of the mode can say who rides, goes: the clinic,
     // which heals in no time; the bomber, which takes no unit that rides; the locked, which takes
     // no ally; the empty, of no room; the odd, of a kind the import does not read. The fire base's
-    // station points and the overfull's payload are lost.
+    // station points, the overfull's payload and the Chinook's two exit paths are lost.
     let dropped = losses.dropped(|loss| match loss {
         ImportLoss::Contain(dropped) => Some(dropped),
         _ => None,
@@ -612,6 +638,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         [
             ("Bike", ContainDropCause::RiderChange),
             ("Bomber", ContainDropCause::NoRider),
+            ("Chinook", ContainDropCause::ExitPaths),
             ("Clinic", ContainDropCause::BadNumber),
             ("Empty", ContainDropCause::NoRoom),
             ("Firebase", ContainDropCause::StationPoints),

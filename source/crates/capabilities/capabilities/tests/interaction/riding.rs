@@ -7,8 +7,8 @@ use bevy_ecs::system::RunSystemOnce;
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{
     ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget, Actions,
-    ChannelData, EffectData, EffectTo, InProgress, OrderPhase, RangeBonus, RangeField, SlotKind,
-    SlotTimes, Targeting, TimedSlots,
+    AttackAim, ChannelData, EffectData, EffectTo, InProgress, OrderPhase, RangeBonus, RangeField,
+    SlotKind, SlotTimes, TargetSource, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
@@ -21,9 +21,9 @@ use campfire_declarations::ByIdBuilder;
 use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
-    Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, FirePoint, FireSpec,
-    HeldFrom, Interaction, Rider, RiderChange, RiderCount, RiderPayload, RiderSize, RiderWork,
-    Riders, Riding, UseSlot, Using,
+    Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, ExitPathData,
+    FirePoint, FireSpec, HeldFrom, Interaction, Rider, RiderChange, RiderCount, RiderPayload,
+    RiderSize, RiderWork, Riders, Riding, UseSlot, Using,
 };
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters, MatchNames, Teams};
@@ -31,8 +31,8 @@ use campfire_navigation::{
     FlightData, Gait, Navigation, Progress, RoutePlanner, UnitNavigationData, Walker,
 };
 use campfire_orders::Orders;
-use campfire_orders::OrdersDirective;
-use campfire_players::{Players, PlayersWorld, ResourceAmount};
+use campfire_orders::{OrderDropCause, OrdersDirective};
+use campfire_players::{DroppedOrders, Players, PlayersWorld, ResourceAmount};
 use campfire_production::{
     ProducerSpec, Production, ProductionDirective, QueuePace, Queued, TrainQueue,
 };
@@ -47,9 +47,10 @@ use campfire_stats::ModifierData;
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, BreakTicks, Dead, Destination, FiringRider, GroundPoint, Layer, Leaving,
-    Life, Lifespan, MapBook, MoveStep, Owner, RidersCalledOut, SeeingRider, SeenBy, StatId,
-    StatusTags, StealthRider, TimedDeath, UnitTypeCore, Units, UnitsWorld, WorkingRider,
+    BodyForm, BodyShape, BreakTicks, Dead, Destination, Facing, FiringRider, FiringRiders,
+    GroundPoint, Layer, Leaving, Life, Lifespan, MapBook, MoveStep, Owner, RidersCalledOut,
+    SeeingRider, SeenBy, StatId, StatusTags, StealthRider, TimedDeath, UnitTypeCore, Units,
+    UnitsWorld, WorkingRider,
 };
 use campfire_values::{
     ActionId, FilterData, FilterTag, ModifierId, Names, Number, PackageIndex, PackagePath, Rank,
@@ -1064,6 +1065,95 @@ fn riders_that_come_out_in_their_containers_body_walk_each_to_its_place_behind_i
 }
 
 #[test]
+fn riders_leave_by_their_containers_exit_paths_in_turn() {
+    /// A rider as it came out: where it stands, where it walks to and whether it faces as its
+    /// container.
+    #[derive(Debug, PartialEq)]
+    struct Out {
+        unit: StableId,
+        cell: Option<(i64, i64)>,
+        to: Option<Vec3>,
+        faces: bool,
+    }
+    // A humvee facing 90°, of two exit paths of its frame, from (3, 0) to (6, 0) and from (0, 3)
+    // to (0, 6): turned from x towards −z, the first runs from (0, −3) to (0, −6) and the second
+    // from (3, 0) to (6, 0). Three riders leave by the first, the second and the first again,
+    // each at the free cell nearest its path's start, the lower of those as near first, faced as
+    // the humvee, and walks to its end (containers-left.md, A rider leaves by its container's
+    // exit path). The riders are circles of half a meter, a walker of the grid.
+    let (mut game, rides) = Rides::load();
+    grid(&mut game, rides);
+    let point = |x: i64, z: i64| [Num::int(x), Num::int(z)];
+    let paths = [
+        ExitPathData {
+            start: point(3, 0),
+            end: point(6, 0),
+        },
+        ExitPathData {
+            start: point(0, 3),
+            end: point(0, 6),
+        },
+    ];
+    let mut specs = ByIdBuilder::default();
+    for (unit_type, spec) in game.resource::<ById<UnitType, EnterSpec>>() {
+        let paths = if unit_type == rides.humvee {
+            Box::new(paths)
+        } else {
+            spec.exit_paths.clone()
+        };
+        let spec = EnterSpec {
+            exit_paths: paths,
+            ..spec.clone()
+        };
+        specs.set(unit_type, spec);
+    }
+    specs.build().load_into(&mut game);
+    let walking = Units::type_named(&game, "walking caster").unwrap();
+    let circle = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), Layer::FIRST);
+    Units::give_type(&mut game, walking, circle);
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let facing = Facing::of(Num::int(90));
+    game.insert_parts(humvee, facing);
+    let units = [1, -1, 0].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    for unit in units {
+        enter(&mut game, 0, unit, humvee);
+    }
+    assert_eq!(riders(&game, humvee), units);
+    // Each as it comes out, the humvee's 2 ticks apart: where it stands, where it walks to and
+    // whether it faces as the humvee.
+    let mut left: Vec<Out> = Vec::new();
+    order(&mut game, 0, humvee, OrdersDirective::Evacuate);
+    for _ in 0..5 {
+        for unit in units {
+            let out = outside(&game, &[unit])[0];
+            if out.is_some() && left.iter().all(|was| was.unit != unit) {
+                left.push(Out {
+                    unit,
+                    cell: out,
+                    to: game.part::<Destination>(unit).get(),
+                    faces: *game.part::<Facing>(unit) == facing,
+                });
+            }
+        }
+        game.step();
+    }
+    let first = |unit| Out {
+        unit,
+        cell: Some((-1, -7)),
+        to: Some(Vec3::new(Num::ZERO, Num::ZERO, Num::int(-6))),
+        faces: true,
+    };
+    let second = Out {
+        unit: units[1],
+        cell: Some((5, -1)),
+        to: Some(Vec3::new(Num::int(6), Num::ZERO, Num::ZERO)),
+        faces: true,
+    };
+    assert_eq!(left, [first(units[0]), second, first(units[2])]);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
 fn an_assault_transports_attack_lets_out_each_rider_above_its_share_of_life() {
     // A humvee, an assault transport of half a life, holds 2 riders; the first hurt to half its
     // life, 250 of 500, stays, and the second, whole, leaves as the humvee is ordered to
@@ -1829,6 +1919,56 @@ fn a_garrisons_rider_fires_from_the_free_point_nearest_its_target() {
     game.steps(20);
     assert!(Stats::health(&game, target) < health);
     assert_eq!(changed(&game), aimed);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_garrisons_attack_goes_to_each_rider_that_fires_and_whose_weapon_takes_its_target() {
+    // A garrison of no weapon, and a foe 10 m off, past its riders' reach and their scan's.
+    let (mut game, rides) = Rides::load();
+    let (slots, _) = arm(&mut game);
+    let garrison = garrison(&mut game, rides);
+    let bunker = container(&mut game, garrison, 0, 0, Some(0));
+    let target = foe(&mut game, 20, 0);
+    let attack = OrdersDirective::Attack { target };
+    let aimed = |game: &Match, unit: StableId| game.part::<ActionProgress>(unit).attack_target();
+    let dropped = |game: &Match| -> Vec<(Option<StableId>, OrderDropCause)> {
+        let dropped = game.resource::<DroppedOrders<OrderDropCause>>();
+        dropped.iter().map(|drop| (drop.unit, drop.cause)).collect()
+    };
+    // Empty, it has no weapon to attack with.
+    order(&mut game, 0, bunker, attack);
+    assert_eq!(dropped(&game), [(Some(bunker), OrderDropCause::NoWeapon)]);
+    // A rider of no weapon and an armed one fire from it, in that order.
+    let [plain, armed] = [
+        rider(&mut game, "walking caster", 1, 0, 0),
+        gunner(&mut game, &slots, -1),
+    ];
+    enter(&mut game, 0, plain, bunker);
+    enter(&mut game, 0, armed, bunker);
+    assert_eq!(
+        game.part::<FiringRiders>(bunker).iter().collect::<Vec<_>>(),
+        [plain, armed]
+    );
+    // The attack now goes to the armed rider alone, as the garrison's own: neither the bunker nor
+    // the plain rider aims at the foe.
+    order(&mut game, 0, bunker, attack);
+    assert_eq!(dropped(&game), []);
+    assert_eq!(aimed(&game, armed), Some(AttackAim::Enemy(target)));
+    assert_eq!(aimed(&game, plain), None);
+    assert_eq!(aimed(&game, bunker), None);
+    assert_eq!(
+        game.part::<ActionProgress>(armed).target_source(),
+        Some(TargetSource::Order)
+    );
+    // The armed rider leaves at once: the list follows in its tick, and the attack drops again.
+    order(&mut game, 0, bunker, OrdersDirective::Exit { rider: armed });
+    assert_eq!(
+        game.part::<FiringRiders>(bunker).iter().collect::<Vec<_>>(),
+        [plain]
+    );
+    order(&mut game, 0, bunker, attack);
+    assert_eq!(dropped(&game), [(Some(bunker), OrderDropCause::NoWeapon)]);
     assert_eq!(failed(&mut game), []);
 }
 

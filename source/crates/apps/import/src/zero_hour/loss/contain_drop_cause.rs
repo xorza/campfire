@@ -43,4 +43,7 @@ pub enum ContainDropCause {
     /// A garrison that encloses no rider, which its riders fire from its station points, here
     /// from its place.
     StationPoints,
+    /// A container whose model lacks a bone of its `NumberOfExitPaths` numbered exit paths, which
+    /// the original takes at its center: its riders walk out behind it.
+    ExitPaths,
 }

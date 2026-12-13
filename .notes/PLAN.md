@@ -25,8 +25,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R14. Containers left**, as [its proposal](../docs/design/containers-left.md) ends it, in 6 batches, the first four done:
-  - [ ] **Batch 5: attacks and exits.** Orders' attack of a container's riders; interaction's exit path; the import's exit bones of a container and `TransportAIUpdate`.
+- [ ] **R14. Containers left**, as [its proposal](../docs/design/containers-left.md) ends it, in 6 batches, the first five done:
   - [ ] **Batch 6: the end.** The Zero Hour check plays the Avenger's lasers at an aircraft, the tunnel network and the combat cycle; the slice's decisions fold.
 - [ ] **R15. The remaining upgrades**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R16. Strikes from the air**, as [the roadmap](ROADMAP.md) ends it.
@@ -51,6 +50,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R14 Batch 5: attacks and exits.** Orders passes the attack at its check, by a units contract `interaction` writes, `FiringRiders`, not as the container runs it, so a container with no weapon takes the order; a container holds a list of exit paths taken in turn, not one, as the data's transports hold 3 and 5; and the sets play walks its evacuated Red Guards together before its horde shoots, as the crawler's exits now spread them round it, which the issue log holds beside the Helix boarding a place of each rider's own by its exit's end broke.
 - **R14 Batch 4: the Internet Center.** A work names its rider's type and action, not `work = true`, as no rule picks a rider's work from its slots; it runs no script, a rule of the load, as the scripts see no rider; and the resolves' index forgot a cast of a rider out of the world that the attacks' pass took and could not see, so each resolve's pass now reads every living unit's progress and keeps those it runs.
 - **R14 Batch 3: the combat cycle.** A change holds a modifier, not a tag, by its rider's type, not a filter, as a package's tags reach a unit by its modifiers alone and the original matches the rider's template; a rider of a change takes the place of the one inside, as the original kicks it out; the level swap is a loss, as a unit's level only rises and its experience is progression's; and the rider's stealth is a commit of its own, as it reaches into vision and a contract of units.
 - **R13 Batch 3: the import's drones.** A weld converts at its full rate, not its mean over its turns, as the original heals every frame from its first weld on; the drone's death purges its upgrade's modifier by its id, as stats' `purge` now names a modifier beside a tag, where a tag on each such upgrade's modifier would have to be given alike by every stage that gives it; and a drone's modifier is named after its drone, shared by every upgrade that makes it, as the Laser general's vehicles make another drone by one upgrade.

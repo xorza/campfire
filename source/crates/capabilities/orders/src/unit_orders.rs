@@ -1,5 +1,6 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Has, Without};
+use bevy_ecs::entity_disabling::Disabled;
+use bevy_ecs::query::{Allow, Has, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
@@ -12,8 +13,11 @@ use campfire_declarations::{ById, Role, Scratch};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{Altitude, PartyKey, Route};
 use campfire_players::{DroppedOrders, OrderedUnits, TickCommands};
-use campfire_sim::{DueIndex, DueUnit, Position, SimTick, UnitDues};
-use campfire_units::{Body, BuildTarget, Dead, Destination, GroundPoint, MapBook, MoveStep};
+use campfire_sim::{DueIndex, DueUnit, EntityIndex, Position, SimTick, UnitDues};
+use campfire_units::{
+    Body, BuildTarget, Dead, Destination, FiringRider, FiringRiders, GroundPoint, MapBook,
+    MoveStep, Owner,
+};
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
 use campfire_vision::{SeenTargets, Sight, TeamSight};
 
@@ -43,6 +47,15 @@ type Commanded = (
     Option<&'static UnitTags>,
     Walking,
     &'static UnitType,
+    Option<&'static FiringRiders>,
+);
+
+/// The parts of a rider that fires from its container that an attack passed to it checks.
+type Gunner = (
+    &'static Team,
+    &'static ActionSlots,
+    Option<&'static UnitTags>,
+    Option<&'static Owner>,
 );
 
 /// The parts of a walking unit a group's order reads.
@@ -70,7 +83,11 @@ impl UnitOrders {
     /// client can send anything. A use goes on to `interaction`, which drops one by a unit with no
     /// use slot or that the object's users do not select. A move, an attack-move, a waypoint, a
     /// scatter or a formation goes to the units that walk as a group, as `OrderGroup` orders it, a
-    /// scatter of a mode of no `[scatter]` to none. Each drop goes in `dropped`, with its cause.
+    /// scatter of a mode of no `[scatter]` to none. An attack of a container goes to each of its
+    /// player's riders that fire from it and whose weapons select its aim too, and to the container
+    /// only when its own do, as Zero Hour's `TransportAIUpdate` passes its attack to its riders
+    /// (containers-left.md, A container's attack is its riders'). Each drop goes in `dropped`,
+    /// with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
         (tick, map, scatter, guard): (
             Res<'_, SimTick>,
@@ -79,13 +96,17 @@ impl UnitOrders {
             Res<'_, GuardBook>,
         ),
         mut orders: TickCommands<'_, '_, OrdersDirective>,
-        (book, scans, sights): (
+        (book, scans, sights, index): (
             Res<'_, ActionBook>,
             Res<'_, ById<UnitType, Acquire>>,
             Option<Res<'_, ById<UnitType, Sight>>>,
+            Res<'_, EntityIndex>,
         ),
         (targets, visible): (Targets<'_, '_>, SeenTargets<'_, '_, S>),
-        units: OrderedUnits<'_, '_, Commanded, (Without<Dead>, Without<Resetting>)>,
+        (units, gunners): (
+            OrderedUnits<'_, '_, Commanded, (Without<Dead>, Without<Resetting>)>,
+            Query<'_, '_, Gunner, (Allow<Disabled>, With<FiringRider>, Without<Dead>)>,
+        ),
         (mut checked, mut dropped): (
             ResMut<'_, OrderQueue>,
             ResMut<'_, DroppedOrders<OrderDropCause>>,
@@ -135,7 +156,7 @@ impl UnitOrders {
             };
             if let Some(grouped) = grouped {
                 group.clear();
-                for (id, entity, (_, &at, walks, _, _, walking, _)) in controlled {
+                for (id, entity, (_, &at, walks, _, _, walking, _, _)) in controlled {
                     let (step, flies, body, formation, path) = walking;
                     if !walks {
                         dropped.refuse(Some(id), OrderDropCause::NoWalker);
@@ -167,25 +188,41 @@ impl UnitOrders {
                     .as_ref()
                     .is_some_and(|sights| sights.get(unit_type).is_some())
             };
-            for (id, entity, (team, _, walks, slots, tags, _, &unit_type)) in controlled {
+            let player = order.player_slot;
+            for (id, entity, (team, _, walks, slots, tags, _, &unit_type, firing)) in controlled {
                 let sees = |target| team.is_some_and(|&team| visible.sees(team, target));
                 let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
                 let usable = |slot| slots.is_some_and(|slots| slots.usable(&book, slot, holder));
+                let may = |team, slots: &ActionSlots, tags: TagSet, aim| {
+                    let test = TargetTest {
+                        book: &book,
+                        targets: &targets,
+                        team,
+                        tags,
+                    };
+                    slots.may_attack(&test, aim)
+                };
                 let armed = |aim| {
-                    team.zip(slots).is_some_and(|(&team, slots)| {
-                        let test = TargetTest {
-                            book: &book,
-                            targets: &targets,
-                            team,
-                            tags: holder,
-                        };
-                        slots.may_attack(&test, aim)
-                    })
+                    team.zip(slots)
+                        .is_some_and(|(&team, slots)| may(team, slots, holder, aim))
+                };
+                let passed = |aim| {
+                    let riders = firing.into_iter().flat_map(FiringRiders::iter);
+                    riders
+                        .filter_map(|rider| index.get(rider))
+                        .filter(move |&at| {
+                            gunners.get(at).is_ok_and(|(&team, slots, tags, owner)| {
+                                let tags = tags.map_or(TagSet::NONE, |tags| tags.tags);
+                                owner.is_some_and(|owner| owner.player_slot() == player)
+                                    && may(team, slots, tags, aim)
+                            })
+                        })
                 };
                 // Its own unit is no target, and an aim at a unit needs its team to see it.
                 let attack = |aim: AttackAim| {
                     let seen = aim.unit().is_none_or(&sees);
-                    match (aim.unit() == Some(id), armed(aim), seen) {
+                    let fires = armed(aim) || passed(aim).next().is_some();
+                    match (aim.unit() == Some(id), fires, seen) {
                         (true, ..) => Err(OrderDropCause::Itself),
                         (false, false, _) => Err(OrderDropCause::NoWeapon),
                         (false, true, false) => Err(OrderDropCause::Hidden),
@@ -272,8 +309,15 @@ impl UnitOrders {
                     }
                 };
                 match unit_order {
-                    Ok(order) => {
-                        checked.0.push((entity, order));
+                    Ok(given @ UnitOrder::Attack { aim }) => {
+                        if armed(aim) {
+                            checked.0.push((entity, given));
+                        }
+                        checked.0.extend(passed(aim).map(|rider| (rider, given)));
+                        dropped.take();
+                    }
+                    Ok(given) => {
+                        checked.0.push((entity, given));
                         dropped.take();
                     }
                     Err(cause) => dropped.refuse(Some(id), cause),
@@ -343,12 +387,13 @@ impl UnitOrders {
     }
 
     /// Applies the tick's checked player orders, in input order, each as every order applies, and
-    /// announces each it gives, in the same order; a player orders no reset.
+    /// announces each it gives, in the same order, a rider's that fires from its container too;
+    /// a player orders no reset.
     pub(super) fn apply_player_orders(
         tick: Res<'_, SimTick>,
         map: Res<'_, MapBook>,
         mut checked: ResMut<'_, OrderQueue>,
-        mut units: Query<'_, '_, OrderedUnit>,
+        mut units: Query<'_, '_, OrderedUnit, Allow<Disabled>>,
         (mut indexes, mut asks, mut goals, mut holds, mut paths): (
             ProgressIndexes<'_>,
             ResMut<'_, DueIndex<Route>>,

@@ -459,7 +459,7 @@ const SCRIPTED_HARDEN: [(&str, Edit<'static>); 1] = [(
     Edit::Set("actions.harden.script", r#""scripts/mode.rhai""#),
 )];
 
-const ENTRY_FLAWS: [Flaw; 10] = [
+const ENTRY_FLAWS: [Flaw; 11] = [
     // A fire point lies within a place's bound, 2²⁰ m.
     Flaw {
         file: UNITS,
@@ -470,6 +470,17 @@ const ENTRY_FLAWS: [Flaw; 10] = [
         also: &[],
         package: MODE,
         refused: |problem| rule_at(problem, &fountain(), &EnterError::FirePoint),
+    },
+    // An exit path's end lies within a place's bound too.
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set(
+            "units.fountain.enter.exit_paths",
+            r#"[{ start = ["0", "0"], end = ["0", "-1048577"] }]"#,
+        ),
+        also: &[],
+        package: MODE,
+        refused: |problem| rule_at(problem, &fountain(), &EnterError::ExitPath),
     },
     // An entry aims at a unit, and only an `enter` section names one, of the `enter` kind.
     Flaw {

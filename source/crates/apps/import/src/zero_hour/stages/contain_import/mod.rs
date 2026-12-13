@@ -5,7 +5,8 @@ use campfire_actions::{ActionKeys, ActionRange, RangeField, Targeting};
 use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
 use campfire_interaction::{
-    ChangeData, EnterActionData, EnterData, FireData, PayloadData, RiderCount, RidesData, WorkData,
+    ChangeData, EnterActionData, EnterData, ExitPathData, FireData, PayloadData, RiderCount,
+    RidesData, WorkData,
 };
 use campfire_math::{Num, Rounding};
 use campfire_values::{
@@ -34,6 +35,7 @@ use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::supply_import::DOCK_RANGE;
 use crate::zero_hour::types::additions::Additions;
+use crate::zero_hour::types::exit_bones::ExitBones;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 
@@ -140,6 +142,7 @@ impl ContainImport {
             if bunker.is_none() && portable_structure::payload(rules, object).is_some() {
                 continue;
             }
+            let carries = bunker.is_some();
             let (entered, contain, open) = match bunker {
                 Some((carried, carried_contain, module)) => {
                     let tag = portable_structure::tag(module)?.expect("a module of a trigger");
@@ -158,6 +161,29 @@ impl ContainImport {
                     continue;
                 }
             };
+            // A container lets its riders out by its model's exit path, as `OpenContain`'s
+            // `exitObjectViaDoor` does, but a garrison and an Overlord, which send them out their
+            // own way (containers-left.md, A rider leaves by its container's exit path).
+            let unboned = ExitBones::default();
+            let bones = additions
+                .get(typed.name)
+                .map_or(&unboned, |added| &added.exit_bones);
+            if !carries && contain.class != ContainClass::Garrison {
+                let paths = bones.paths(contain.exit_paths).unwrap_or_else(|| {
+                    drop(ContainDropCause::ExitPaths);
+                    &[]
+                });
+                let paths = paths.iter().map(|path| {
+                    let [start, end] = Self::points(path)?[..] else {
+                        unreachable!("a path converts its two points")
+                    };
+                    Some(ExitPathData { start, end })
+                });
+                match paths.collect() {
+                    Some(paths) => enter.exit_paths = paths,
+                    None => drop(ContainDropCause::BadNumber),
+                }
+            }
             // A container that heals its riders holds its heal on them, a modifier of its own
             // (04-capabilities/stats.md, A rider regenerates): a heal container's or a tunnel's
             // whole life over its time, which a heal container lives by (containers-left.md, A
@@ -443,6 +469,7 @@ impl ContainImport {
             changes: Vec::new(),
             scuttle_ms: None,
             work: Vec::new(),
+            exit_paths: Vec::new(),
         })
     }
 

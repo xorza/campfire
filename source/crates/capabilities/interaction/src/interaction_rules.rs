@@ -35,12 +35,13 @@ impl Interaction {
         Ok(())
     }
 
-    /// The rule of the uses and the entries: each use of a `use` section names an action of its package of
-    /// the `use` kind, and each `enter` section one of the `enter` kind, of a capacity, whose
-    /// payload rides in it, and whose work aims at nothing and runs no script; a type that rides
-    /// uses; no unit type's slots and no loadout name a
-    /// use or an entry, as each runs only from its object; and each aims at a unit its filter
-    /// selects. A name the package does not have is the books' problem.
+    /// The rule of the uses and the entries: each use of a `use` section names an action of its
+    /// package of the `use` kind, and each `enter` section one of the `enter` kind, of a capacity,
+    /// whose payload rides in it, whose fire points and exit paths lie within a place's bound, 256
+    /// paths at most, and whose work aims at nothing and runs no script; a type that rides uses;
+    /// no unit type's slots and no loadout name a use or an entry, as each runs only from its
+    /// object; and each aims at a unit its filter selects. A name the package does not have is the
+    /// books' problem.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let kind = |package, id| {
             let actions = cx.package(package).content.get::<ActionsData>();
@@ -197,6 +198,16 @@ impl Interaction {
                     .any(|at| at.to_bits().unsigned_abs() > bound))
         {
             return Err(EnterError::FirePoint);
+        }
+        let paths = &enter.exit_paths;
+        if paths.len() > usize::from(u8::MAX) + 1
+            || paths
+                .iter()
+                .flat_map(|path| [path.start, path.end])
+                .flatten()
+                .any(|at| at.to_bits().unsigned_abs() > bound)
+        {
+            return Err(EnterError::ExitPath);
         }
         let scope = TypeScope::of_package(package);
         let mut room = 0_u64;

@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "4d5019b33d04bf87c4bd552ce14d8195616223ce3977f80fda9f51998609784e"
+game = "418bcd5dcf1e130b19477e5d698c08d38af542df8341870537b9857af24b906f"
 rules = "358fc1cacd946dd6bd5fcdc240282ae9db27354adadec88a9a75aba360094212"
 
 [map]
@@ -81,7 +81,7 @@ transports = 68
 garrisons = 205
 fire_points = 159
 riders = 354
-dropped = [0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4]
+dropped = [0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4, 4]
 
 [crates]
 pickups = 9
@@ -221,9 +221,9 @@ evacuated = 9
 
 [entry]
 out = 57
-crawler = 1
-helix = 269
-bunker = 873
+crawler = 9
+helix = 351
+bunker = 765
 
 [repair]
 repaired = 682
@@ -297,12 +297,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 15958
-standing = [0, 9]
+ended = 18208
+standing = [0, 10]
 ranks = [3, 5]
 perks = [4, 8]
-think_ops = 20419
-stalls = 316
+think_ops = 19784
+stalls = 259
 
 [base.result]
 Won = 1
@@ -315,7 +315,7 @@ untaken = 15
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 3
+no_target = 2
 no_place = 0
 no_stack = 0
 
@@ -353,7 +353,7 @@ perk_refused = 15
 
 [[base.drops]]
 unread = 0
-untaken = 37
+untaken = 31
 
 [base.drops.unsent]
 no_avatar = 0
@@ -393,10 +393,10 @@ no_sale = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 37
+perk_refused = 31
 
 [base.sight]
-seen = [1040, 1684]
+seen = [1021, 1667]
 explored = [0, 0]
 words = 91
 

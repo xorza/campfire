@@ -22,6 +22,7 @@ use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::part_error::PartError;
 use crate::zero_hour::types::airfield_bones::{AirfieldBones, PlaceBones};
+use crate::zero_hour::types::exit_bones::ExitBones;
 use crate::zero_hour::types::model_bones::ModelBones;
 
 /// The models and the animations of the looks' stage as they rest: each model converted and
@@ -38,7 +39,7 @@ pub(super) struct ModelRests<'i> {
 /// What a unit reads of its model at rest: its turret's and weapons' bones, the width of the
 /// track its treads lay, when its model names their bones, its helipad, its `HeliPark01` bone's
 /// point on the ground, the game's axes, when its model names it, an airfield's places and
-/// runways, and its dock, its `DockAction` bone's point, when its model names it.
+/// runways, its dock, its `DockAction` bone's point, when its model names it, and its exit paths.
 #[derive(Debug, Default)]
 pub(super) struct ModelRest {
     pub(super) bones: ModelBones,
@@ -46,10 +47,19 @@ pub(super) struct ModelRest {
     pub(super) helipad: Option<[f32; 2]>,
     pub(super) airfield: Option<AirfieldBones>,
     pub(super) dock: Option<[f32; 2]>,
+    pub(super) exit_bones: ExitBones,
 }
 
 /// The bone an airfield makes a helicopter at (`ParkingPlaceBehavior::exitObjectViaDoor`).
 const HELIPAD: &str = "HeliPark01";
+
+/// The bones a container's rider comes out at and walks to, each numbered from `01` on for a
+/// container of more than one exit path (`OpenContain::exitObjectViaDoor`).
+const EXIT_START: &str = "ExitStart";
+const EXIT_END: &str = "ExitEnd";
+
+/// The most numbered exit paths a model names, as a bone's number takes two digits.
+const MOST_EXIT_PATHS: u32 = 99;
 
 /// The bone a gatherer docks at (`DockUpdate`'s `DockAction`).
 const DOCK_ACTION: &str = "DockAction";
@@ -200,6 +210,20 @@ impl<'i> ModelRests<'i> {
         let ground = |at: Vec3| [at.x * scale.get(), -at.z * scale.get()];
         let helipad = (nodes.pivot_point(HELIPAD, &pristine)).map(ground);
         let dock = (nodes.pivot_point(DOCK_ACTION, &pristine)).map(ground);
+        let path = |suffix: &str| {
+            let [start, end] = [EXIT_START, EXIT_END].map(|bone| {
+                nodes
+                    .pivot_point(&format!("{bone}{suffix}"), &pristine)
+                    .map(ground)
+            });
+            Some([start?, end?])
+        };
+        let exit_bones = ExitBones {
+            single: path(""),
+            numbered: (1..=MOST_EXIT_PATHS)
+                .map_while(|number| path(&format!("{number:02}")))
+                .collect(),
+        };
         let airfield = parking.and_then(|parking| {
             let point = |name: String| nodes.pivot_point(&name, &pristine).map(ground);
             let mut places = Vec::new();
@@ -242,6 +266,7 @@ impl<'i> ModelRests<'i> {
             helipad,
             airfield,
             dock,
+            exit_bones,
         })
     }
 

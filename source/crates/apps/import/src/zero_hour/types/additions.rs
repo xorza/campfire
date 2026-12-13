@@ -19,6 +19,7 @@ use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::airfield_bones::AirfieldBones;
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::carried_look::CarriedLook;
+use crate::zero_hour::types::exit_bones::ExitBones;
 use crate::zero_hour::types::model_bones::ModelBones;
 
 /// What the import's stages give each unit type beside the fields its object gives, by the
@@ -71,6 +72,8 @@ pub(crate) struct TypeAdditions {
     /// The fire points of a garrison whose model names one, on the ground in its object's frame,
     /// the game's axes.
     pub(crate) fire_points: Vec<[f32; 2]>,
+    /// The exit paths its model's bones name.
+    pub(crate) exit_bones: ExitBones,
     /// Its track of veterancy and what its death gives (09-zero-hour.md, Veterancy is
     /// progression's data).
     pub(crate) tracks: Option<TypeTracksData>,

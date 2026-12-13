@@ -11,7 +11,8 @@ use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems
 use campfire_sim::{Breach, Capability, EntityIndex, SimEdgeSystems, SimSystems, StableId};
 use campfire_stats::StatsSystems;
 use campfire_units::{
-    BodyUnit, LeaveCallbacks, SpawnCallbacks, StealthRider, UnitEntity, UnitGrid, UnitsSystems,
+    BodyUnit, FiringRiders, LeaveCallbacks, SpawnCallbacks, StealthRider, UnitEntity, UnitGrid,
+    UnitsSystems,
 };
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
@@ -53,7 +54,9 @@ pub use crate::boarding::Boarding;
 pub use crate::capture_effect_data::CaptureEffectData;
 pub use crate::clear_effect_data::ClearEffectData;
 pub use crate::enter_action_data::EnterActionData;
-pub use crate::enter_data::{ChangeData, EnterData, FireData, PayloadData, RiderCount, WorkData};
+pub use crate::enter_data::{
+    ChangeData, EnterData, ExitPathData, FireData, PayloadData, RiderCount, WorkData,
+};
 pub use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload, RiderWork};
 pub use crate::error::{EnterError, PickupError, UseError};
 pub use crate::fire_point::FirePoint;
@@ -239,6 +242,11 @@ impl Module for Interaction {
         d.component::<Riders>();
         d.timed::<Riders>();
         d.part::<BodyUnit, Riders>(|at| at.of_type::<EnterSpec>().map(|_| Riders::default()));
+        d.component::<FiringRiders>();
+        d.part::<BodyUnit, FiringRiders>(|at| {
+            let spec = at.of_type::<EnterSpec>()?;
+            (spec.fire != FireSpec::None).then(FiringRiders::default)
+        });
         d.component::<Pickup>();
         d.part::<UnitEntity, Pickup>(|at| at.of_type::<PickupSpec>().map(|_| Pickup));
         d.component::<Boarding>();
@@ -295,7 +303,10 @@ impl Module for Interaction {
         }
         cx.server(
             InteractionSystems::Lead,
-            Containers::lead.run_if(any_with_component::<StealthRider>),
+            (
+                Containers::lead.run_if(any_with_component::<StealthRider>),
+                Containers::muster.run_if(any_with_component::<FiringRiders>),
+            ),
         );
     }
 }

@@ -38,8 +38,8 @@ Its plan is `.notes/PLAN.md`'s R14. Its facts are [Zero Hour's containers left](
 
 ### Attacks and exits
 
-- **A container's attack is its riders'.** An attack a player orders a container whose riders fire goes to each rider that fires as well, as `TransportAIUpdate` passes a player's attack to its passengers.
-- **A rider leaves by its container's exit path.** A container's exit is its type's exit, a start and an end of its frame, where its rider appears and from which it walks, as `OpenContain::exitObjectViaDoor` puts it at `ExitStart` and walks it to `ExitEnd`; the import converts the bones as it converts a producer's.
+- **A container's attack is its riders'.** An attack a player or a bot orders a container whose riders fire goes, at the order's check, to each rider that fires, is the order's player's and whose weapon takes the target, and to the container only when it is armed itself, as `TransportAIUpdate` passes a player's attack to its passengers; `interaction` keeps the riders that fire in a part of the units contract, `FiringRiders`, which `orders` reads, as a capability asks another's work through a contract below both. Refused: an attack the container takes and hands on as it runs, which leaves an unarmed container an order it cannot serve and the riders one a tick late; a query of `interaction`'s riders from `orders`, which reads another capability's state.
+- **A rider leaves by its container's exit path.** A container's exit paths are its type's, each a start and an end of its frame, taken in turn: its rider stands at the free cell nearest the path's start, faces as the container, and walks to its end, as `OpenContain::exitObjectViaDoor` puts it at `ExitStart`, or at `ExitStart01` on, cycled, for `NumberOfExitPaths` past 1, and walks it to `ExitEnd`; the import converts the bones as it converts a producer's, none for a garrison or a count of 0, and drops a model that lacks a numbered path. The walkers that share an end part as navigation parts any crowd at one goal, as Zero Hour's pathfinder moves each goal to a free cell (`adjustToPossibleDestination`). Refused: one path for every count, which the data's 21 transports of 3 and 6 of 5 contradict; a place of its own by the end for each rider, which `interaction` would compute where navigation parts the crowd, and under which the entry play's Red Guards lost their Helix (`.notes/ISSUES.md`).
 
 ## Losses
 
@@ -49,4 +49,6 @@ Its plan is `.notes/PLAN.md`'s R14. Its facts are [Zero Hour's containers left](
 - **A bike's own level.** A combat cycle and its rider keep their levels, where the original's bike takes its rider's and gives it its own as it leaves: a unit's level only rises, and its experience is progression's, which no capability lowers.
 - **A bike falls as any death.** A scuttled bike stands until its timed death and dies of no kind, where the original's topples and dies `TOPPLED`, of its hulk.
 - **A bike's rider's commands.** A combat cycle shows its own buttons whoever rides it, where the original's takes Jarmen Kell's command set while he rides.
+- **A container's attack by a script.** The scripts' orders to a unit, as a bot's AI gives them one by one, pass no attack to the riders, where the original's AI attack reaches them as a player's does.
+- **No door opens.** A rider leaves at once, where the original's container plays its door's animation for `DoorOpenTime` first.
 - **A bike's gait.** A combat cycle of the Terrorist moves as one of any rider, where the original's takes `SET_SLUGGISH`.

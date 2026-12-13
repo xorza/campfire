@@ -7,6 +7,7 @@ pub(crate) mod area_write;
 pub(crate) mod carried_look;
 pub(crate) mod crush_import;
 pub(crate) mod damage_effect;
+pub(super) mod exit_bones;
 pub(crate) mod import_names;
 pub(crate) mod import_team;
 pub(crate) mod imported_type;

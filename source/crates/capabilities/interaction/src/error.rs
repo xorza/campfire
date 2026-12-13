@@ -39,6 +39,10 @@ pub enum EnterError {
     /// rider's place counts.
     #[error("its enter's fire point lies past the bound of a place")]
     FirePoint,
+    /// An `enter` section's exit path of a point past the bound of a place, or past the 256 paths
+    /// its riders take in turn.
+    #[error("its enter's exit paths lie past the bound of a place or count past 256")]
+    ExitPath,
     /// A `rides` section on a type of no `uses`, whose entry has no slot to run from.
     #[error("it rides, and has no use slot to enter by")]
     RidesWithoutUses,

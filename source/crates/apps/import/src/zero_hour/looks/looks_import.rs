@@ -43,6 +43,7 @@ use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::carried_look::{CarriedLook, CarriedParts};
+use crate::zero_hour::types::exit_bones::ExitBones;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::model_bones::ModelBones;
 use crate::zero_hour::types::stores::Stores;
@@ -196,6 +197,7 @@ impl LooksImport<'_, '_> {
                 helipad,
                 airfield,
                 dock,
+                exit_bones,
             } = self.bones_or_none(object, rest)?;
             let garrisoned = boned
                 .contain()
@@ -248,6 +250,9 @@ impl LooksImport<'_, '_> {
                 added.helipad = helipad;
                 added.airfield_bones = airfield;
                 added.dock = dock;
+            }
+            if exit_bones != ExitBones::default() {
+                self.stores.additions.type_mut(&type_name).exit_bones = exit_bones;
             }
             if let Some(points) = garrisoned {
                 self.stores.additions.type_mut(&type_name).fire_points = points;

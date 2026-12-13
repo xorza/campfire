@@ -18,9 +18,10 @@ use campfire_sim::{
 };
 use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
-    Body, BreakTicks, Dead, Facing, FiringRider, FlightGoal, LeaveCause, Leaving, Life, MapBook,
-    OpenCellAsk, OpenCellRun, OrderKind, Owner, RidersCalledOut, SeeingRider, SpawnAt, StatusTags,
-    StealthRider, TagBook, TimedDeath, UnitOrdered, UnitsWorld, Walk, WorkingRider,
+    Body, BreakTicks, Dead, Facing, FiringRider, FiringRiders, FlightGoal, LeaveCause, Leaving,
+    Life, MapBook, OpenCellAsk, OpenCellRun, OrderKind, Owner, RidersCalledOut, SeeingRider,
+    SpawnAt, StatusTags, StealthRider, TagBook, TimedDeath, UnitOrdered, UnitsWorld, Walk,
+    WorkingRider,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -752,6 +753,23 @@ impl Containers {
         }
     }
 
+    /// Records on each container whose riders may fire its riders that fire, as this tick's entries
+    /// and exits left them and the last tick's arming marked them, for orders to pass the
+    /// container's attack to (containers-left.md, A container's attack is its riders').
+    pub(crate) fn muster(
+        index: Res<'_, EntityIndex>,
+        mut containers: Query<'_, '_, (&Riders, &mut FiringRiders), Without<Dead>>,
+        firing: Query<'_, '_, (), (With<FiringRider>, Allow<Disabled>)>,
+    ) {
+        for (riders, mut held) in &mut containers {
+            let fires = |rider: &&Rider| index.get(rider.id).is_some_and(|at| firing.contains(at));
+            let ids = || riders.iter().filter(fires).map(|rider| rider.id);
+            if !held.iter().eq(ids()) {
+                held.set(ids());
+            }
+        }
+    }
+
     /// Orders each rider that works inside its work, of no target, while nothing is under way, as
     /// Zero Hour's `InternetHackContain` orders its rider to hack as it enters and the hack runs
     /// until told otherwise; the entry's own cast ends after the effect that put the rider inside,
@@ -828,9 +846,13 @@ impl Containers {
     /// Puts `left`, a rider that left the container of `entity`, out at the center of the free
     /// cell nearest the container that its walker may stand in, else where the container stands,
     /// leaving through its team's units, and walking out of the container's body to its place of
-    /// the container's `ExitBlock`, where it comes out in the body; its entity, of a rider the
-    /// match holds. A rider that worked inside ends its work at once, as Zero Hour's hacker packs
-    /// nothing as it leaves a building (containers-left.md, A rider may work inside).
+    /// the container's `ExitBlock`, where it comes out in the body; or, of a container of exit
+    /// paths, at the free cell nearest the start of the next one in turn, faced as the container,
+    /// walking to its end, as Zero Hour's `OpenContain::exitObjectViaDoor` puts it at `ExitStart`
+    /// and walks it to `ExitEnd` (containers-left.md, A rider leaves by its container's exit
+    /// path). Its entity, of a rider the match holds. A rider that worked inside ends its work at
+    /// once, as Zero Hour's hacker packs nothing as it leaves a building (containers-left.md, A
+    /// rider may work inside).
     fn put_out(world: &mut World, entity: Entity, left: LeftRider) -> Option<Entity> {
         let LeftRider { id: rider, inside } = left;
         let at = world
@@ -839,20 +861,38 @@ impl Containers {
             .get();
         let unit = world.resource::<EntityIndex>().get(rider)?;
         let unit_type = *world.get::<UnitType>(unit).expect("a rider has a type");
-        let position = Self::open_cell(world, unit_type, at).unwrap_or(at);
-        let bound = world.get::<Body>(unit).map(|body| body.shape().bound());
-        let way_out = bound
-            .zip(ExitBlock::of(world, entity))
-            .and_then(|(bound, block)| {
-                let place = block.place(position, bound, inside)?;
-                Some(
-                    world
-                        .resource::<MapBook>()
-                        .bounds
-                        .ground_point(place, block.stands),
-                )
-            });
+        let facing = world.get::<Facing>(entity).copied();
+        let paths = Self::spec(world, entity).map_or(0, |spec| spec.exit_paths.len());
+        let path = (paths > 0).then(|| {
+            let mut riders = world.get_mut::<Riders>(entity).expect("a container");
+            let at = riders.take_path(paths);
+            Self::spec(world, entity)
+                .expect("a container of paths")
+                .exit_paths[at]
+        });
+        let bounds = world.resource::<MapBook>().bounds;
+        let (position, way_out) = if let Some(path) = path {
+            let frame = ContainerFrame::of(at, facing.as_ref());
+            let [start, end] = [path.start, path.end].map(|point| frame.place(point));
+            let position = Self::open_cell(world, unit_type, start).unwrap_or(start);
+            (position, Some(bounds.ground_point([end.x, end.z], end)))
+        } else {
+            let position = Self::open_cell(world, unit_type, at).unwrap_or(at);
+            let bound = world.get::<Body>(unit).map(|body| body.shape().bound());
+            let way_out = bound
+                .zip(ExitBlock::of(world, entity))
+                .and_then(|(bound, block)| {
+                    let place = block.place(position, bound, inside)?;
+                    Some(bounds.ground_point(place, block.stands))
+                });
+            (position, way_out)
+        };
         let mut out = world.entity_mut(unit);
+        if let (Some(facing), Some(mut faces)) =
+            (facing.filter(|_| path.is_some()), out.get_mut::<Facing>())
+        {
+            *faces = facing;
+        }
         let worked = out.take::<WorkingRider>().is_some();
         out.remove::<(Riding, FiringRider, SeeingRider)>();
         *out.get_mut::<Position>().expect("a rider stands") = Position::from(position);

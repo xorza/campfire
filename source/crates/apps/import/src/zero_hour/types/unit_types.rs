@@ -156,6 +156,7 @@ impl ImportedTypes {
             airfield_bones: _,
             dock: _,
             fire_points: _,
+            exit_bones: _,
             carried: _,
             deaths: _,
             pulses: _,

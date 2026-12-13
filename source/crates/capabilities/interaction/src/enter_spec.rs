@@ -9,7 +9,7 @@ use campfire_values::{
     ActionId, ModifierId, Named, Relation, Share, TagSet, TimeTooLarge, TypeScope, UnitType,
 };
 
-use crate::enter_data::{EnterData, FireData, RiderCount};
+use crate::enter_data::{EnterData, ExitPathData, FireData, RiderCount};
 
 /// A container type's `enter` as a match reads it, package data and not state
 /// (04-capabilities/interaction.md, A container says who rides): its entry, how many it holds and
@@ -19,7 +19,8 @@ use crate::enter_data::{EnterData, FireData, RiderCount};
 /// whether they see from inside, the modifier each rider holds inside, the share of its life above
 /// which its riders assault, whether it heals its riders whole, whether it shares its riders
 /// with its player's network, the modifiers it holds by its first rider's type, the ticks after
-/// its last rider left alive that it dies, and the actions its riders work by their types.
+/// its last rider left alive that it dies, the actions its riders work by their types, and the
+/// paths its riders leave by, in turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnterSpec {
     pub action: ActionId,
@@ -42,6 +43,7 @@ pub struct EnterSpec {
     pub changes: Box<[RiderChange]>,
     pub scuttle: Option<Ticks>,
     pub work: Box<[RiderWork]>,
+    pub exit_paths: Box<[ExitPathData]>,
 }
 
 /// A rider's work inside a container: the action, of no target, a rider of `unit_type` casts as
@@ -247,6 +249,7 @@ impl EnterSpec {
                 changes: changes.collect::<Result<_, BookError>>()?,
                 scuttle: scuttle.transpose()?,
                 work: work.collect::<Result<_, BookError>>()?,
+                exit_paths: data.exit_paths.iter().copied().collect(),
             };
             book.set(unit.unit_type, spec);
         }
@@ -260,7 +263,7 @@ pub(crate) mod internals {
     use campfire_names::{Filter, Filters};
     use campfire_values::{ActionId, ModifierId, Share};
 
-    use crate::enter_data::RiderCount;
+    use crate::enter_data::{ExitPathData, RiderCount};
     use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload, RiderWork};
 
     impl EnterSpec {
@@ -287,6 +290,7 @@ pub(crate) mod internals {
                 changes: Box::new([]),
                 scuttle: None,
                 work: Box::new([]),
+                exit_paths: Box::new([]),
             })
         }
     }
@@ -294,7 +298,7 @@ pub(crate) mod internals {
     /// An `EnterSpec` of its entry and capacity, each other field as a container of no `enter`
     /// field set has it: riders counted by size, none selected, no exit time, no damage or full
     /// share, no capture, payload, fire, sight, modifier, open tags or assault, no heal, no
-    /// network, no change, no scuttle and no work.
+    /// network, no change, no scuttle, no work and no exit path.
     #[derive(Debug, Clone)]
     pub struct EnterSpecBuilder(EnterSpec);
 
@@ -404,6 +408,12 @@ pub(crate) mod internals {
         #[must_use]
         pub fn work(mut self, work: Box<[RiderWork]>) -> Self {
             self.0.work = work;
+            self
+        }
+
+        #[must_use]
+        pub fn exit_paths(mut self, exit_paths: Box<[ExitPathData]>) -> Self {
+            self.0.exit_paths = exit_paths;
             self
         }
 

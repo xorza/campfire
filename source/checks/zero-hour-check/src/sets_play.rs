@@ -42,8 +42,8 @@ const AIM: i64 = 50;
 /// upgrade by a tag): player 1, America, and player 2, China, each from its base start, ordered
 /// nothing but the play's orders. A Ranger is ordered to switch to its flash bang before its
 /// upgrade, which it refuses, as its barracks researches the upgrade; China's first Troop Crawler
-/// lets its 8 Red Guards out, a horde, one of whom fires at the ground, and another, walked to the
-/// middle of the map alone, fires too. Once the upgrade holds, the Ranger fires at the ground, then
+/// lets its 8 Red Guards out, which walk together, a horde, one of whom fires at the ground, and
+/// another, walked to the middle of the map alone, fires too. Once the upgrade holds, the Ranger fires at the ground, then
 /// switches to its flash bang and fires, then back to its rifle and fires.
 #[derive(Debug)]
 pub(crate) struct SetsPlay;
@@ -110,6 +110,19 @@ impl SetsPlay {
                 .iter()
                 .all(|&guard| !play.riding(guard) && play.destination(guard).is_none())
         })?;
+        // The crawler's exits spread its riders round it, so the play walks them together to the
+        // first's place for their horde (containers-left.md, A rider leaves by its container's
+        // exit path).
+        let at = MatchUnits::of(play.game()).position(horde);
+        let together = GroundPoint { x: at.x, z: at.z };
+        let gather: Vec<PlayWalk> = (guards.iter())
+            .map(|&unit| PlayWalk {
+                player_slot: CHINA,
+                unit,
+                to: together,
+            })
+            .collect();
+        play.walk(&gather)?;
         let horde_period = Self::period(play, CHINA, horde)?;
         let (one, two) = (play.start(1)?, play.start(2)?);
         let middle = GroundPoint {
