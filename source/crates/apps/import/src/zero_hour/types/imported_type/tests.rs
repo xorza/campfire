@@ -43,6 +43,16 @@ Object Raptor
   GeometryMajorRadius = 6.5
   GeometryHeight = 20.0
 End
+Object Bomber
+  KindOf = VEHICLE AIRCRAFT
+  Locomotor = SET_NORMAL RaptorWings
+  Behavior = DeliverPayloadAIUpdate ModuleTag_09
+    DoorDelay = 500
+  End
+  Geometry = CYLINDER
+  GeometryMajorRadius = 6.5
+  GeometryHeight = 20.0
+End
 Object Untaxied
   KindOf = VEHICLE AIRCRAFT
   Locomotor = SET_NORMAL RaptorWings
@@ -317,7 +327,29 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             kind: declared("unresistable"),
         }),
     });
-    assert_eq!(raptor, unit(flies));
+    assert_eq!(raptor, unit(flies.clone()));
+    // A delivery's transport flies the same wings with no sortie, as no airfield parks it.
+    let bomber = ImportedType::of(shipped.objects.named("Bomber").unwrap(), &shipped).unwrap();
+    flies.sortie = None;
+    assert_eq!(bomber, unit(flies));
+    // Wings of no circling radius circle at their least turn, their least speed over their turn
+    // rate: 60 m a second at 25° a second, 60 ÷ (25π ÷ 180) ≈ 137.51 m, to the `f32`'s rounding
+    // of its frame and of π; wings that circle the other way, or turn not at all, the engine's
+    // wings do not hold.
+    shipped
+        .locomotors
+        .read(
+            b"Locomotor Least\n MinSpeed = 60\n TurnRate = 25\n Appearance = WINGS\nEnd\n\
+              Locomotor Back\n CirclingRadius = -100\n Appearance = WINGS\nEnd\n\
+              Locomotor Stiff\n MinSpeed = 60\n Appearance = WINGS\nEnd\n",
+        )
+        .unwrap();
+    let circling = |name: &str| ImportedType::circling(shipped.locomotors.get(name).unwrap());
+    let least = circling("Least").unwrap();
+    assert!((least - 137.509_87).abs() < 1e-3, "{least}");
+    assert_eq!(circling("RaptorWings"), Ok(100.0));
+    assert_eq!(circling("Back"), Err(TypeError::Flight));
+    assert_eq!(circling("Stiff"), Err(TypeError::Flight));
     // A jet of no taxi locomotor has no speed on the ground, so its sortie is none.
     let untaxied = shipped.objects.named("Untaxied").unwrap();
     assert_eq!(ImportedType::of(untaxied, &shipped), Err(TypeError::Sortie));

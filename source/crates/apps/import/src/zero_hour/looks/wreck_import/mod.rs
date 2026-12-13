@@ -326,7 +326,7 @@ impl<'a> WreckImport<'a> {
                         }
                     }
                 }
-                CreationNugget::Other(_) => self
+                CreationNugget::Deliver(_) | CreationNugget::Other(_) => self
                     .losses
                     .drop(Dropped::of(name, EffectDropCause::CreationNugget)),
             }

@@ -1,12 +1,14 @@
 use bevy_ecs::entity::Entity;
 use campfire_capabilities::Match;
+use campfire_combat::internals::Armed;
 use campfire_math::{Num, Vec3};
 use campfire_projectiles::*;
+use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{SimComponent, SimWorld, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
-use campfire_units::{BodyForm, BodyShape, Layer, UnitTypeCore, Units};
-use campfire_values::{Team, TypeScope};
+use campfire_units::{BodyForm, BodyShape, Deaths, Layer, UnitTypeCore, Units};
+use campfire_values::{Team, TypeScope, UnitType};
 
 use crate::projectiles::{target, volley_match};
 
@@ -15,20 +17,32 @@ use crate::projectiles::{target, volley_match};
 /// 1 m about `under`, which the bomb aims at. It stands 5 m over the origin in the next tick, and
 /// falls from the one after.
 fn drop(fall: FreeFallData, hits: ProjectileHits, under: (i32, i32, i32)) -> (Match, StableId) {
+    let (mut game, bomb) = bombs(fall, hits);
+    let enemy = fire(&mut game, bomb, under);
+    (game, enemy)
+}
+
+/// A match of the bomb type `drop` fires, which falls as `fall` says and hits `hits`.
+fn bombs(fall: FreeFallData, hits: ProjectileHits) -> (Match, UnitType) {
     let mut game = volley_match();
     let bomb = Units::load_type(&mut game, TypeScope::Mode, "bomb", &UnitTypeCore::default());
     let data = ProjectileData::flying_as(Num::int(30), ProjectileFlightData::Fall(fall));
     Projectiles::load_type(&mut game, bomb, &data.hitting(hits));
-    let tall = target().load(&mut game);
+    (game, bomb)
+}
+
+/// Fires a bomb of `bomb` at the enemy about `under`, as `drop` does; the enemy.
+fn fire(game: &mut Match, bomb: UnitType, under: (i32, i32, i32)) -> StableId {
+    let tall = target().load(game);
     let body = BodyShape::circle(Num::ONE)
         .unwrap()
         .raised(Num::int(2))
         .unwrap();
-    Units::give_type(&mut game, tall, BodyForm::new(body, Layer::FIRST));
-    let source = Spawn::of(tall, (40, 0, 0)).place(&mut game);
-    let enemy = Spawn::of(tall, under).team(Team::new(1)).place(&mut game);
-    Projectiles::fire_aimed(&mut game, source, bomb, Vec3::from((0, 5, 0)), enemy);
-    (game, enemy)
+    Units::give_type(game, tall, BodyForm::new(body, Layer::FIRST));
+    let source = Spawn::of(tall, (40, 0, 0)).place(game);
+    let enemy = Spawn::of(tall, under).team(Team::new(1)).place(game);
+    Projectiles::fire_aimed(game, source, bomb, Vec3::from((0, 5, 0)), enemy);
+    enemy
 }
 
 /// The heights of the one bomb of `game` over `ticks` ticks after the tick it launches, none once
@@ -87,6 +101,23 @@ fn a_bomb_falls_toward_its_speed_and_ends_below_its_height_on_the_ground_or_on_a
     *game.get_mut::<FlightState>(entity).unwrap() = restored[0];
     game.step();
     assert_eq!(Projectiles::projectiles(&game), []);
+    // A bomb of life dies at its end in its fifth tick, with no killer, as `HeightDieUpdate` kills
+    // it, and stands dead where its last step put it, flying no more, until its decay.
+    let (mut game, bomb) = bombs(at_one, ProjectileHits::Nothing);
+    Armed::unarmed(Num::int(10)).give(&mut game, bomb);
+    fire(&mut game, bomb, (10, 0, 0));
+    game.steps(5);
+    let ended = Vec3::new(Num::ZERO, fallen[4], Num::ZERO);
+    let died = |game: &Match| {
+        let deaths = game.resource::<Deaths>().iter();
+        deaths.map(|death| death.killer).collect::<Vec<_>>()
+    };
+    assert_eq!(died(&game), []);
+    game.step();
+    assert_eq!(died(&game), [None]);
+    assert_eq!(Projectiles::projectiles(&game), [ended]);
+    game.step();
+    assert_eq!(Projectiles::projectiles(&game), [ended]);
     // Of an end at the ground, it ends there, held at 0, in its sixth.
     let at_ground = FreeFallData::new(Num::int(450), Num::ZERO).unwrap();
     let (mut game, _) = drop(at_ground, ProjectileHits::Nothing, (10, 0, 0));

@@ -8,8 +8,33 @@ pub enum PowerDropCause {
     /// No file defines its power, or its building holds no `OCLSpecialPower` of it.
     NoPower,
     /// Its power is of another module than an `OCLSpecialPower`'s list made where its player
-    /// aims, as a delivery by a transport, a unit's or a bounty.
+    /// aims or at the play area's edge nearest its building, as a unit's or a bounty.
     NotAtLocation,
+    /// Its power's list at the play area's edge is other than one `DeliverPayload` nugget.
+    NoDelivery,
+    /// Its power's module upgrades its strike by a science's `UpgradeOCL`, whose levels no cast
+    /// holds yet.
+    StrikeLevels,
+    /// Its delivery's `Transport` is of no file, holds no `DeliverPayloadAIUpdate`, or flies on
+    /// no wings.
+    Transport,
+    /// Its delivery drops other than one payload of objects that fall by themselves: in a
+    /// `PutInContainer`, as visible items, in a dive, or of the transport's velocity.
+    Payload,
+    /// Its delivery's payload is of no file, or no bomb the engine drops: of a locomotor, of no
+    /// `HeightDieUpdate`, of no `AerodynamicFriction`, of a fall the engine does not hold, of no
+    /// death weapon, as a `CreateObjectDie`'s list makes none yet, or of no unit type.
+    Bomb,
+    /// Its delivery's number is one the engine does not hold: a formation of no transport or of
+    /// more than 255, a payload of none, a negative distance or count of tries, or a time of no
+    /// count of frames.
+    StrikeNumber,
+    /// Its delivery's `DropOffset` or `DropVariance`, which no run's drop holds: each bomb
+    /// leaves from its transport's center.
+    DropScatter,
+    /// Its bomb's `TargetHeightIncludesStructures`: it falls to its height over the ground
+    /// alone.
+    StructureHeight,
     /// A list of its power makes other than one object of a single-burst `AutoHealBehavior`, or,
     /// alone, of a `DynamicShroudClearingRangeUpdate` and a clearing range above 0.
     NoMarker,

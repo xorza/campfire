@@ -37,6 +37,7 @@ use crate::zero_hour::stages::production_import::plan_cast::PlanCast;
 use crate::zero_hour::stages::production_import::plan_import::PlanImport;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
+use crate::zero_hour::stages::production_import::power_strike::{PowerStrike, StrikeDrop};
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
 use crate::zero_hour::stages::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
@@ -119,6 +120,8 @@ enum MadeSection {
     Build(BuildData),
     Research(ResearchData),
     Cast(PowerCast),
+    Strike(PowerStrike),
+    Drop(StrikeDrop),
     Toggle,
     Switch(SwitchCast),
     Ability(AbilityCast),
@@ -136,6 +139,8 @@ impl ImportedAction {
             MadeSection::Build(build) => self.keys.table(build),
             MadeSection::Research(research) => self.keys.table(research),
             MadeSection::Cast(cast) => cast.table(&self.keys),
+            MadeSection::Strike(strike) => strike.table(&self.keys),
+            MadeSection::Drop(drop) => drop.table(&self.keys),
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
             MadeSection::Switch(switch) => switch.table(&self.keys),
             MadeSection::Ability(ability) => ability.table(&self.keys),
@@ -174,6 +179,8 @@ impl ImportedAction {
             MadeSection::Train(_)
             | MadeSection::Build(_)
             | MadeSection::Cast(_)
+            | MadeSection::Strike(_)
+            | MadeSection::Drop(_)
             | MadeSection::Toggle
             | MadeSection::Switch(_)
             | MadeSection::Ability(_)
@@ -643,12 +650,16 @@ impl ProductionImport {
             message,
             text,
             action,
+            drop,
             sciences,
             unit,
         } = made;
         self.texts.entry(message).or_insert(text);
         if let Some(action) = action {
             self.actions.insert(id.clone(), action);
+        }
+        if let Some((drop, action)) = drop {
+            self.actions.insert(drop, action);
         }
         self.sciences.extend(sciences);
         ButtonMade {
@@ -821,6 +832,7 @@ pub(crate) mod plan_import;
 mod plan_names;
 pub(crate) mod power_cast;
 mod power_import;
+mod power_strike;
 mod switch_cast;
 mod switch_import;
 

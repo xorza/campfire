@@ -24,6 +24,7 @@ use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
@@ -208,6 +209,8 @@ pub(super) enum ReadBlock {
     Collapse,
     /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
     ShroudChange,
+    /// A `HeightDieUpdate`, whose object dies below a height.
+    HeightDie,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
     GrantUpgrade,
     /// A `LockWeaponCreate`, whose slot the object is made locked to.
@@ -395,6 +398,10 @@ impl OpenObject {
                 self.object.shroud_change = Some(IniShroudChange::default());
                 ReadBlock::ShroudChange
             }
+            ModuleClass::HeightDie => {
+                self.object.height_die = Some(IniHeightDie::default());
+                ReadBlock::HeightDie
+            }
             ModuleClass::GrantUpgradeCreate => ReadBlock::GrantUpgrade,
             ModuleClass::LockWeaponCreate => {
                 self.object.locked_slot = Some(WeaponSlot::Primary);
@@ -439,9 +446,11 @@ impl OpenObject {
                     }
                     AiClass::Chinook => self.supply(SupplyModule::Gatherer(GathererClass::Chinook)),
                     AiClass::HackInternet => self.supply(SupplyModule::Hacker),
-                    AiClass::Jet | AiClass::AssaultTransport | AiClass::Deploy | AiClass::Other => {
-                        ReadBlock::Fight(FightBlock::Ai)
-                    }
+                    AiClass::Jet
+                    | AiClass::Delivery
+                    | AiClass::AssaultTransport
+                    | AiClass::Deploy
+                    | AiClass::Other => ReadBlock::Fight(FightBlock::Ai),
                 }
             }
             ModuleClass::Production => self.production(ProductionModule::Queue),
@@ -551,6 +560,7 @@ impl Reading {
             | ReadBlock::Minefield
             | ReadBlock::Collapse
             | ReadBlock::ShroudChange
+            | ReadBlock::HeightDie
             | ReadBlock::GrantUpgrade
             | ReadBlock::LockWeapon
             | ReadBlock::VeterancyGain
@@ -1042,6 +1052,14 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
+            ReadBlock::HeightDie => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let die = open.object.height_die.as_mut();
+                let die = die.expect("a height death's block opened its module");
+                if !die.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
             ReadBlock::Physics | ReadBlock::Lifetime | ReadBlock::Deletion => {
                 let block = self.stack.last();
                 let lifetime = matches!(block, Some(ReadBlock::Lifetime));
@@ -1052,6 +1070,9 @@ impl Reading {
                 match word {
                     "mass" if physics => object.mass = at.real()?,
                     "lateralfriction" if physics => object.lateral_friction = Some(at.real()?),
+                    "aerodynamicfriction" if physics => {
+                        object.aerodynamic_friction = Some(at.real()?);
+                    }
                     "minlifetime" | "maxlifetime" if !physics => {
                         let ms = if lifetime {
                             &mut object.lifetime_ms

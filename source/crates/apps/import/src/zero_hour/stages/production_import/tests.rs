@@ -1,7 +1,7 @@
 use std::num::{NonZeroU8, NonZeroU32};
 
 use campfire_actions::{ChannelData, ChannelPaysData, CooldownHolder};
-use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
+use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunEnd, RunwayData};
 use campfire_client_files::{PanelButton, PanelPlace, PanelPlaces, PanelUpgrade};
 use campfire_codec::Toml;
 use campfire_interaction::{EnterData, FireData, RiderCount, UseData};
@@ -9,6 +9,7 @@ use campfire_math::Distance;
 use campfire_production::{
     DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
 };
+use campfire_projectiles::{FreeFallData, ProjectileData, ProjectileFlightData, ProjectileHits};
 use campfire_stats::{UpgradeData, UpgradesData};
 use campfire_units::{Stick, Tether};
 use campfire_values::{FilterTag, RelationSet, Scalar, Stat, TagFilterData};
@@ -36,11 +37,15 @@ use crate::zero_hour::stages::production_import::faction_base::FactionBase;
 use crate::zero_hour::stages::production_import::power_cast::{
     PowerEffect, PowerNames, PowerReload,
 };
+use crate::zero_hour::stages::production_import::power_strike::{
+    StrikeDrops, StrikeFormation, StrikeRun,
+};
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::stages::supply_import::ImportedGather;
 use crate::zero_hour::types::airfield_bones::{AirfieldBones, PlaceBones};
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::ImportNames;
+use crate::zero_hour::types::imported_type::ImportedType;
 use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
@@ -2257,6 +2262,213 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
             ("Command_Medic", PowerDropCause::Kind),
             ("Command_Repair", PowerDropCause::OtherLists),
             ("Command_Far", PowerDropCause::Scan),
+        ]
+    );
+}
+
+#[test]
+fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
+    // Carpet, of `SCIENCE_Carpet` and created at the edge near its source by default, sends 3
+    // bombers of a 500 ms door delay 1.5 × 400 = 600 m back, 35 m apart, closing half on the lead,
+    // each drop but the lead's within 100 m, each waiting up to 3000 ms, dropping 15 bombs every
+    // 300 ms within 400 m, or 450 m as they close in, trying twice, then gone at once; every time
+    // a whole count of frames: 300 ms is 9 frames, 300 ms again. Its drop's offset and variance,
+    // and its bomb's height over structures, are lost. A dud of no death weapon, a payload in a
+    // parachute, a power above its point, a power of levels, a list that makes more than its
+    // delivery, a transport of no delivery and a formation of no aircraft drop.
+    const OBJECTS: &str = "\
+        Object Center\n CommandSet = CenterSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Carpet\n  OCL = Carpet\n End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Cutter\n  OCL = Cutter\n End\n\
+         Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Para\n  OCL = Para\n End\n\
+         Behavior = OCLSpecialPower M4\n  SpecialPowerTemplate = Above\n  OCL = Carpet\n\
+          CreateLocation = CREATE_ABOVE_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M5\n  SpecialPowerTemplate = Levels\n  OCL = Carpet\n\
+          UpgradeOCL = SCIENCE_Carpet2 Cutter\n End\n\
+         Behavior = OCLSpecialPower M6\n  SpecialPowerTemplate = Mixed\n  OCL = Mixed\n End\n\
+         Behavior = OCLSpecialPower M7\n  SpecialPowerTemplate = Grounded\n  OCL = Grounded\n\
+          End\n\
+         Behavior = OCLSpecialPower M8\n  SpecialPowerTemplate = Lone\n  OCL = Lone\n End\nEnd\n\
+        Object Bomber\n KindOf = VEHICLE AIRCRAFT\n Locomotor = SET_NORMAL RaptorWings\n\
+         Behavior = DeliverPayloadAIUpdate M1\n  DoorDelay = 500\n End\n\
+         Geometry = CYLINDER\n GeometryMajorRadius = 6.5\n GeometryHeight = 20.0\nEnd\n\
+        Object Bomb\n KindOf = PROJECTILE\n Locomotor = SET_NORMAL None\n\
+         Body = ActiveBody M1\n  MaxHealth = 100.0\n  InitialHealth = 100.0\n End\n\
+         Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 1\n End\n\
+         Behavior = FireWeaponWhenDeadBehavior M3\n  DeathWeapon = BombWeapon\n\
+          StartsActive = Yes\n End\n\
+         Behavior = HeightDieUpdate M4\n  TargetHeight = 1.0\n\
+          TargetHeightIncludesStructures = Yes\n End\nEnd\n\
+        Object Dud\n Behavior = PhysicsBehavior M1\n  AerodynamicFriction = 1\n End\n\
+         Behavior = HeightDieUpdate M2\n  TargetHeight = 50.0\n End\nEnd\n";
+    const LISTS: &str = "\
+        ObjectCreationList Carpet\n DeliverPayload\n  Transport = Bomber\n  FormationSize = 3\n\
+          FormationSpacing = 35.0\n  WeaponConvergenceFactor = 0.5\n  WeaponErrorRadius = 100\n\
+          DelayDeliveryMax = 3000\n  Payload = Bomb 15\n  DeliveryDistance = 400\n\
+          PreOpenDistance = 50\n  MaxAttempts = 2\n  DropDelay = 300\n\
+          DropOffset = X:0 Y:0 Z:-2\n  DropVariance = X:30 Y:40 Z:0\n\
+          SelfDestructObject = Yes\n End\nEnd\n\
+        ObjectCreationList Cutter\n DeliverPayload\n  Transport = Bomber\n  Payload = Dud\n End\n\
+         End\n\
+        ObjectCreationList Para\n DeliverPayload\n  Transport = Bomber\n  Payload = Bomb 5\n\
+          PutInContainer = Chute\n End\nEnd\n\
+        ObjectCreationList Mixed\n DeliverPayload\n  Transport = Bomber\n  Payload = Bomb\n End\n\
+         CreateObject\n  ObjectNames = Bomb\n End\nEnd\n\
+        ObjectCreationList Grounded\n DeliverPayload\n  Transport = Center\n  Payload = Bomb\n\
+         End\nEnd\n\
+        ObjectCreationList Lone\n DeliverPayload\n  Transport = Bomber\n  FormationSize = 0\n\
+          Payload = Bomb\n End\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Carpet\n ReloadTime = 150000\n RequiredScience = SCIENCE_Carpet\n\
+         SharedSyncedTimer = Yes\nEnd\n\
+        SpecialPower Cutter\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Para\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Above\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Levels\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Mixed\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Grounded\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Lone\n ReloadTime = 1000\nEnd\n";
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Carpet\n 2 = Command_Cutter\n\
+         3 = Command_Para\n 4 = Command_Above\n 5 = Command_Levels\n 6 = Command_Mixed\n\
+         7 = Command_Grounded\n 8 = Command_Lone\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Carpet\n Command = SPECIAL_POWER\n SpecialPower = Carpet\nEnd\n\
+        CommandButton Command_Cutter\n Command = SPECIAL_POWER\n SpecialPower = Cutter\nEnd\n\
+        CommandButton Command_Para\n Command = SPECIAL_POWER\n SpecialPower = Para\nEnd\n\
+        CommandButton Command_Above\n Command = SPECIAL_POWER\n SpecialPower = Above\nEnd\n\
+        CommandButton Command_Levels\n Command = SPECIAL_POWER\n SpecialPower = Levels\nEnd\n\
+        CommandButton Command_Mixed\n Command = SPECIAL_POWER\n SpecialPower = Mixed\nEnd\n\
+        CommandButton Command_Grounded\n Command = SPECIAL_POWER\n SpecialPower = Grounded\nEnd\n\
+        CommandButton Command_Lone\n Command = SPECIAL_POWER\n SpecialPower = Lone\nEnd\n";
+    let mut rules = ZeroHourRules {
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
+    };
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    rules.game_data.gravity = -64.0;
+    rules.creation_lists.read(LISTS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let center = rules.objects.named("Center").unwrap();
+    names.unit_type(center, &rules).unwrap();
+    let mut names = names.into_production();
+    let mut stores = Stores::default();
+    let cx = ProductionCx {
+        rules: &rules,
+        names: &mut names,
+        stores: &mut stores,
+    };
+    let import = ProductionImport::of(cx).unwrap();
+    let carpet = PowerNames::of("Carpet").unwrap();
+    let drop = ImportName::latin("Carpet").id("drop").unwrap();
+    assert_eq!(
+        stores.additions.commands(&TypeName::named("center")),
+        std::slice::from_ref(&carpet.id)
+    );
+    let ms = |ms: i64| Number::from(ms);
+    let run = StrikeRun {
+        unit_type: declared("bomber"),
+        lead: Num::int(600),
+        formation: StrikeFormation {
+            count: NonZeroU8::new(3).unwrap(),
+            spacing: Num::int(35),
+            converge: Num::ONE / Num::int(2),
+            scatter: Num::int(100),
+        },
+        drops: StrikeDrops {
+            action: drop.clone(),
+            count: Number::from(15),
+            every_ms: ms(300),
+            door_ms: Some(ms(500)),
+            reach: Num::int(400),
+            early: Num::int(50),
+            tries: Number::from(2),
+            ends: RunEnd::Vanishes,
+        },
+        delay_ms_max: Some(ms(3000)),
+    };
+    let shared = PowerReload {
+        reload_ms: 150_000,
+        holder: CooldownHolder::Player,
+    };
+    let expected = ImportedAction {
+        keys: shared.keys(Some(carpet.when()), "action-power-carpet"),
+        made: MadeSection::Strike(PowerStrike::new(run)),
+    };
+    assert_eq!(import.actions[&carpet.id], expected);
+    let table = Toml::write(&import.actions[&carpet.id].table());
+    for line in [
+        "targeting = \"point\"",
+        "range = \"global\"",
+        "when = \"all:power_carpet\"",
+        "[on_resolve.run]\ndelay_ms_max = 3000\nlead = \"600\"\nunit_type = \"bomber\"",
+        "[on_resolve.run.drops]\naction = \"drop_carpet\"",
+        "ends = \"vanishes\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    // Its drop delivers a bomb of its own type, which falls from rest toward 64 ÷ 1 = 64 m a
+    // second under the game's gravity of 64, until it is below 1 m, hitting nothing.
+    let dropped = ImportedAction {
+        keys: ActionKeys::new(Targeting::Point),
+        made: MadeSection::Drop(StrikeDrop {
+            bomb: declared("bomb"),
+        }),
+    };
+    assert_eq!(import.actions[&drop], dropped);
+    let table = Toml::write(&import.actions[&drop].table());
+    for line in ["kind = \"drop\"", "[delivery]\nprojectile = \"bomb\""] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    let fall = FreeFallData::new(Num::int(64), Num::ONE).unwrap();
+    let flight = ProjectileData::new(
+        Num::int(64),
+        Num::ZERO,
+        ProjectileHits::Nothing,
+        ProjectileFlightData::Fall(fall),
+    )
+    .unwrap();
+    let object = rules.objects.named("Bomb").unwrap();
+    assert_eq!(
+        StrikeDrop::fall(object, rules.game_data.gravity),
+        Ok(flight.clone())
+    );
+    let bomb_type = names.imported(&TypeName::named("bomb"));
+    assert_eq!(
+        bomb_type,
+        &ImportedType::projectile(flight, object, &rules).unwrap()
+    );
+    assert!(bomb_type.life().is_some());
+    // The science's perk gives the power's tag; the bomber flies, the bomb falls, and the dud of
+    // the dropped power is no type.
+    assert_eq!(
+        import.powers.modifiers[&declared("science_carpet")].tags,
+        std::slice::from_ref(&carpet.id)
+    );
+    assert!(import.sciences.contains("SCIENCE_Carpet"));
+    let types: Vec<String> = names
+        .typed_objects()
+        .into_iter()
+        .map(|named| named.name.to_string())
+        .collect();
+    assert_eq!(types, ["bomb", "bomber", "center"]);
+    let dropped = stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Carpet", PowerDropCause::DropScatter),
+            ("Command_Carpet", PowerDropCause::StructureHeight),
+            ("Command_Cutter", PowerDropCause::Bomb),
+            ("Command_Para", PowerDropCause::Payload),
+            ("Command_Above", PowerDropCause::NotAtLocation),
+            ("Command_Levels", PowerDropCause::StrikeLevels),
+            ("Command_Mixed", PowerDropCause::NoDelivery),
+            ("Command_Grounded", PowerDropCause::Transport),
+            ("Command_Lone", PowerDropCause::StrikeNumber),
         ]
     );
 }

@@ -26,6 +26,9 @@ pub(crate) struct FightData {
     pub(crate) ai: bool,
     pub(crate) scan: IniScan,
     pub(crate) jet: Option<IniJet>,
+    /// A `DeliverPayloadAIUpdate`'s `DoorDelay`, in milliseconds, 0 by default; none of no such
+    /// module.
+    pub(crate) delivery: Option<f32>,
     /// A `DeployStyleAIUpdate`'s `UnpackTime` and `PackTime`, in milliseconds, 0 by default;
     /// none of no such module.
     pub(crate) deploy: Option<IniDeploy>,
@@ -371,11 +374,13 @@ impl FightData {
     }
 
     /// Starts its AI module of `class`, as the game starts it: an object of one answers by
-    /// itself, a jet's holds its sortie, and an assault transport's its riders' share of life.
+    /// itself, a jet's holds its sortie, a delivery's its doors' delay, and an assault
+    /// transport's its riders' share of life.
     pub(crate) fn open_ai(&mut self, class: AiClass) {
         self.ai = true;
         match class {
             AiClass::Jet => self.jet = Some(IniJet::default()),
+            AiClass::Delivery => self.delivery = Some(0.0),
             AiClass::AssaultTransport => self.assault = Some(0.0),
             AiClass::Deploy => self.deploy = Some(IniDeploy::default()),
             AiClass::SupplyTruck
@@ -478,6 +483,9 @@ impl FightData {
             }
             (FightBlock::Ai, "returntobaseidletime") if self.jet.is_some() => {
                 self.jet_mut().idle_ms = at.int()?;
+            }
+            (FightBlock::Ai, "doordelay") if self.delivery.is_some() => {
+                self.delivery = Some(at.real()?);
             }
             (FightBlock::Ai, "unpacktime") if self.deploy.is_some() => {
                 self.deploy_mut().unpack_ms = at.int()?;

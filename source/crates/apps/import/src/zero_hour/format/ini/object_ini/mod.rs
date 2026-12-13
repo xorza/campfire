@@ -45,6 +45,7 @@ pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
 pub(crate) mod ini_fire_weapon;
 pub(crate) mod ini_flammable;
+pub(crate) mod ini_height_die;
 pub(crate) mod ini_horde;
 pub(crate) mod ini_laser_draw;
 pub(crate) mod ini_minefield;
@@ -209,6 +210,8 @@ impl ObjectFiles {
                 deaths: Vec::new(),
                 mass: 1.0,
                 lateral_friction: None,
+                aerodynamic_friction: None,
+                height_die: None,
                 lifetime_ms: None,
                 deletion_ms: None,
                 crate_collides: Vec::new(),

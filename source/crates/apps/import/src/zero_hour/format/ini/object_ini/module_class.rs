@@ -72,6 +72,7 @@ pub(crate) enum ModuleClass {
     Stealth,
     StealthDetector,
     ShroudChange,
+    HeightDie,
 }
 
 /// An AI module's class: those whose own fields the import reads, and `Other` for every other
@@ -84,6 +85,7 @@ pub(crate) enum AiClass {
     Chinook,
     HackInternet,
     Jet,
+    Delivery,
     AssaultTransport,
     Deploy,
     Other,
@@ -280,6 +282,7 @@ impl ModuleClass {
         ("stealthupdate", Self::Stealth),
         ("stealthdetectorupdate", Self::StealthDetector),
         ("dynamicshroudclearingrangeupdate", Self::ShroudChange),
+        ("heightdieupdate", Self::HeightDie),
         ("physicsbehavior", Self::Physics),
         ("lifetimeupdate", Self::Lifetime),
         ("propagandatowerbehavior", Self::PropagandaTower),
@@ -332,6 +335,7 @@ impl ModuleClass {
         ("chinookaiupdate", Self::Ai(AiClass::Chinook)),
         ("hackinternetaiupdate", Self::Ai(AiClass::HackInternet)),
         ("jetaiupdate", Self::Ai(AiClass::Jet)),
+        ("deliverpayloadaiupdate", Self::Ai(AiClass::Delivery)),
         ("deploystyleaiupdate", Self::Ai(AiClass::Deploy)),
         (
             "assaulttransportaiupdate",

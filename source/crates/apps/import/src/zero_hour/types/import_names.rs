@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
+use campfire_projectiles::ProjectileData;
+
 use crate::zero_hour::error::{NameClash, NameError, NameSpace, TypeError};
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -174,6 +176,22 @@ impl<'r> PlannedType<'r> {
             name: TypeName::of(object)?,
             imported: ImportedType::of(object, rules)?,
             fielded: rules.variations.fielded(&rules.objects, object),
+        })
+    }
+
+    /// The projectile type of `object`, of `flight`, as `ImportedType::projectile` makes it; an
+    /// error for a name past the bytes a declared name holds, and for an object that gives no unit
+    /// type.
+    pub(crate) fn projectile(
+        object: &'r IniObject,
+        flight: ProjectileData,
+        rules: &'r ZeroHourRules,
+    ) -> Result<Self, TypeError> {
+        Ok(Self {
+            object,
+            name: TypeName::of(object)?,
+            imported: ImportedType::projectile(flight, object, rules)?,
+            fielded: object,
         })
     }
 

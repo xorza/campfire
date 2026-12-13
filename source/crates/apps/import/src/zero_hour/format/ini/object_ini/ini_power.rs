@@ -8,16 +8,30 @@ pub(crate) struct IniPowers {
 }
 
 /// An `OCLSpecialPower`: its power's template, `SpecialPowerTemplate`, the creation list it makes,
-/// `OCL`, the list each science upgrades it to, `UpgradeOCL`, in their order, whether it makes
-/// the list where its player aims, `CreateLocation = CREATE_AT_LOCATION`, and whether its
-/// countdown starts paused, `StartsPaused`.
+/// `OCL`, the list each science upgrades it to, `UpgradeOCL`, in their order, where it makes the
+/// list, `CreateLocation`, and whether its countdown starts paused, `StartsPaused`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct IniOclPower {
     pub(crate) power: Option<String>,
     pub(crate) list: Option<String>,
     pub(crate) upgrades: Vec<UpgradeList>,
-    pub(crate) at_location: bool,
+    pub(crate) location: CreateLocation,
     pub(crate) paused: bool,
+}
+
+/// Where an `OCLSpecialPower` makes its list, `TheOCLCreateLocTypeNames`: at the play area's edge
+/// nearest its building, or nearest the aim, or farthest from it, where its player aims, above the
+/// aim, or on its building, `CREATE_AT_EDGE_NEAR_SOURCE` by default, as
+/// `OCLSpecialPowerModuleData` starts it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum CreateLocation {
+    #[default]
+    EdgeNearSource,
+    EdgeNearTarget,
+    EdgeFarthestFromTarget,
+    AtLocation,
+    AboveLocation,
+    OwnerObject,
 }
 
 /// An `UpgradeOCL` line: the science and the creation list it makes in place of the power's own.
@@ -50,7 +64,16 @@ impl IniPowers {
                 });
             }
             "createlocation" => {
-                power.at_location = at.value()?.eq_ignore_ascii_case("create_at_location");
+                let value = at.value()?.to_ascii_lowercase();
+                power.location = match value.as_str() {
+                    "create_at_edge_near_source" => CreateLocation::EdgeNearSource,
+                    "create_at_edge_near_target" => CreateLocation::EdgeNearTarget,
+                    "create_at_location" => CreateLocation::AtLocation,
+                    "create_at_edge_farthest_from_target" => CreateLocation::EdgeFarthestFromTarget,
+                    "create_above_location" => CreateLocation::AboveLocation,
+                    "use_owner_object" => CreateLocation::OwnerObject,
+                    _ => return Err(IniError::NotListed { line: at.number }),
+                };
             }
             "startspaused" => power.paused = at.yes()?,
             _ => {}

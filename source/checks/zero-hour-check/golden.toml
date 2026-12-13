@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "1df528f2217ed7c6cafae989b647093c62cca3d07bf881aa69e506bcd82883e2"
+game = "1dd6d8287a03f8875af91dfc94c132598b80075756f0435945147eb84c2aa6d6"
 rules = "867de3e22375eff41560da6c719e5e12624ba136dedfb0af6954749561d59eee"
 
 [map]
@@ -40,13 +40,13 @@ joins = 16
 dropped = [0, 0, 0, 0, 0]
 
 [looks]
-varied = 926
+varied = 929
 empty = 174
-states = 18314
+states = 18336
 untested = 172
 night = 15
 snowy = 17
-animations = 2698
+animations = 2701
 dropped_animations = [47, 0, 1]
 dropped_states = [322, 24, 0]
 
@@ -61,12 +61,12 @@ trains = 245
 builds = 180
 sells = 188
 dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 0]
-casts = 176
-powers_dropped = [17, 25, 7, 0, 0, 0, 0, 0, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
+casts = 181
+powers_dropped = [19, 7, 5, 6, 0, 0, 5, 0, 5, 0, 7, 0, 0, 0, 0, 1, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
 
 [upgraded]
 researches = 72
-entries = 1536
+entries = 1538
 dropped = [0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 62, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0]
 
 [supplied]
@@ -77,7 +77,7 @@ hacks = 5
 dropped = [0, 0, 0, 6, 0, 0, 0, 5, 5, 5, 5, 5, 4, 0]
 
 [contained]
-transports = 68
+transports = 71
 garrisons = 205
 fire_points = 159
 riders = 354
@@ -85,7 +85,7 @@ dropped = [0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4, 4]
 
 [crates]
 pickups = 9
-dying = 264
+dying = 268
 dropped = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0]
 
 [stealth]
@@ -114,15 +114,15 @@ fires = 165
 hits = 0
 trails = 18
 ends = 72
-deaths = 933
-bones = 2007
+deaths = 940
+bones = 2011
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 9, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 665
-keys = 665
+icons = 670
+keys = 670
 panels = 559
-places = 2868
+places = 2875
 commands = 8
 dropped = [1, 4, 2, 0, 0, 4, 2, 0, 0]
 
@@ -137,7 +137,7 @@ playlists = 13
 dropped = [3, 8, 0, 3, 35, 0, 7, 12, 178, 0]
 
 [fought]
-weapons = 253
+weapons = 257
 dropped = [0, 1, 0, 0, 2, 3, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 30, 0, 2, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38
@@ -153,7 +153,7 @@ flammable = 734
 unflammable = 0
 assisting = 3
 unassisting = 2
-decoying = 21
+decoying = 22
 undecoyed = [0, 0, 0, 0]
 
 [driven]

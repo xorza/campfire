@@ -309,6 +309,7 @@ impl AbilityImport {
             message,
             text,
             action,
+            drop: None,
             sciences: Vec::new(),
             unit: None,
         }

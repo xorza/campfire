@@ -28,10 +28,9 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R16. Strikes from the air**, as [its proposal](../docs/design/strikes-from-the-air.md) ends it, in 7 batches, 3 left:
-  - [ ] **Batch 5: the import's strikes**, in four parts, the drop's delivery done:
-    - [ ] **5a: the bombers.** `DeliverPayload` nuggets, a power's `CreateLocation`, a `DeliverPayloadAIUpdate`'s `DoorDelay`, `AerodynamicFriction` and `HeightDieUpdate` read (in the working tree, unused yet); a transport flies its wings locomotor with no sortie; a bomb converts to a falling projectile type, speed its gravity over its friction, ending at its `TargetHeight`; an `OCLSpecialPower` at the edge near its source of one `DeliverPayload` converts to a cast of a run whose drop delivers the bomb and runs its death fire at its end: the Daisy Cutter, the carpet bombs and Anthrax. `DropOffset`, `DropVariance`, `TargetHeightIncludesStructures` and Anthrax Gamma's upgraded death weapon as losses.
-    - [ ] **5b: parachutes.** Paradrop and the crate drop, the parachutes' free fall and drift as losses.
-    - [ ] **5c: visible payloads.** The A-10's missiles and the barrage's shells.
+  - [ ] **Batch 5: the import's strikes**, in four parts, the bombers done (the Air Force general's and China's carpet bombs, Anthrax):
+    - [ ] **5b: parachutes and levels.** Paradrop and the crate drop, the parachutes' free fall and drift as losses; a strike's `UpgradeOCL` levels, Paradrop 1–3's and the MOAB's; the Daisy Cutter, whose bomb's `CreateObjectDie` makes the gas that fires its weapons.
+    - [ ] **5c: visible payloads.** The A-10's missiles and its levels, and the barrage's shells from `CREATE_AT_EDGE_FARTHEST_FROM_TARGET`.
     - [ ] **5d: the supply drop zone's `OCLUpdate`.**
   - [ ] **Batch 6: dive and strafe.** The A-10's dive and its Vulcan's strafe.
   - [ ] **Batch 7: the end.** The Zero Hour check plays each strike of the end and the drop zone; the slice's decisions fold.

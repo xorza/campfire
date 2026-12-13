@@ -20,6 +20,7 @@ use campfire_vision::{ShownRangeData, Sight, VisionData};
 
 use crate::zero_hour::error::TypeError;
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::locomotor_ini::Locomotor;
@@ -244,8 +245,10 @@ impl ImportedType {
                 .locomotors
                 .get(name)
                 .ok_or_else(|| TypeError::NoLocomotor(name.clone()))?;
-            let jet = locomotor.wings() && object.fight().jet.is_some();
-            if drive.is_none() && (locomotor.drives() || locomotor.hovers() || jet) {
+            // A jet and a delivery's transport fly their wings; another winged object flies none.
+            let fight = object.fight();
+            let flies = locomotor.wings() && (fight.jet.is_some() || fight.delivery.is_some());
+            if drive.is_none() && (locomotor.drives() || locomotor.hovers() || flies) {
                 drive = Some(locomotor);
             }
         }
@@ -254,7 +257,7 @@ impl ImportedType {
             .map(|locomotor| Self::flight(locomotor, rules.game_data.gravity))
             .transpose()?;
         let sortie = drive
-            .filter(|locomotor| locomotor.wings())
+            .filter(|locomotor| locomotor.wings() && object.fight().jet.is_some())
             .map(|locomotor| Self::sortie_of(object, locomotor, rules))
             .transpose()?;
         if drive.is_some() && object.supply().kept().is_some_and(IniSpawn::leads) {
@@ -543,8 +546,24 @@ impl ImportedType {
         if !locomotor.wings() {
             return Ok(flight);
         }
-        let wings = WingsData::new(num(locomotor.min_speed)?, num(locomotor.circling_radius)?);
+        let wings = WingsData::new(num(locomotor.min_speed)?, num(Self::circling(locomotor)?)?);
         Ok(flight.winged(wings.ok_or(TypeError::Flight)?))
+    }
+
+    /// The radius winged `locomotor` circles at: its `CirclingRadius`, or for 0 the least it
+    /// turns at, its least speed over its turn rate, each a frame's, as
+    /// `maintainCurrentPositionWings` takes `calcMinTurnRadius` (strikes-from-the-air.md, Wings of
+    /// no circling radius circle at their least turn); `Flight` for one below 0, which circles the
+    /// other way, or of no turn, which the engine's wings do not hold.
+    fn circling(locomotor: &Locomotor) -> Result<f32, TypeError> {
+        let radius = locomotor.circling_radius;
+        if radius != 0.0 {
+            return (radius > 0.0).then_some(radius).ok_or(TypeError::Flight);
+        }
+        let frame = 1.0 / game_frames::PER_SECOND;
+        let speed = locomotor.min_speed * frame;
+        let turn = locomotor.turn_rate * (frame * (std::f32::consts::PI / 180.0));
+        (turn > 0.0).then(|| speed / turn).ok_or(TypeError::Flight)
     }
 
     /// The sortie of the jet `object` of the wings `locomotor`: its `JetAIUpdate`'s `TakeoffPause`
@@ -926,6 +945,12 @@ impl ImportedType {
         bodies
             .map(reach)
             .reduce(|far, reach| [0, 1].map(|axis| far[axis].max(reach[axis])))
+    }
+
+    /// Whether it flies on wings, as a jet and a delivery's transport do.
+    pub(crate) fn flies_on_wings(&self) -> bool {
+        let flight = self.unit().and_then(|unit| unit.flight);
+        flight.and_then(|flight| flight.wings()).is_some()
     }
 
     /// Its sortie, of a jet an airfield parks.

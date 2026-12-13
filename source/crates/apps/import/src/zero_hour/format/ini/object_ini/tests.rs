@@ -16,6 +16,7 @@ use crate::zero_hour::format::ini::object_ini::ini_crate_collide::{CrateGift, In
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::CrateChoice;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
+use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
@@ -781,14 +782,45 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
     );
     assert_eq!(build(&ini, "AmericaFireBase"), IniBuild::default());
     // An airfield's parking, its rows, columns, hangars, heal a second and approach height; a jet's
-    // AI, its pause, its idle time and its stranded loss of 10%, a fraction of 1.
+    // AI, its pause, its idle time and its stranded loss of 10%, a fraction of 1; a transport's
+    // delivery AI and its doors' delay, 0 of none; a bomb's air friction, 0 of none, and its
+    // height death, its height 0 and not counting structures of none.
     ini.read(
         b"Object Field\n Behavior = ParkingPlaceBehavior M\n  NumRows = 2\n  NumCols = 3\n  \
           ParkInHangars = Yes\n  HealAmountPerSecond = 10\n  ApproachHeight = 50\n End\nEnd\n\
           Object Jet\n Behavior = JetAIUpdate M\n  TakeoffPause = 500\n  \
-          ReturnToBaseIdleTime = 10000\n  OutOfAmmoDamagePerSecond = 10%\n End\nEnd\n",
+          ReturnToBaseIdleTime = 10000\n  OutOfAmmoDamagePerSecond = 10%\n End\nEnd\n\
+          Object Bomber\n Behavior = DeliverPayloadAIUpdate M\n  DoorDelay = 500\n End\nEnd\n\
+          Object Glider\n Behavior = DeliverPayloadAIUpdate M\n End\nEnd\n\
+          Object Bomb\n Behavior = PhysicsBehavior P\n  AerodynamicFriction = 1\n End\n\
+           Behavior = HeightDieUpdate H\n  TargetHeight = 50.0\n  \
+          TargetHeightIncludesStructures = Yes\n End\nEnd\n\
+          Object Dud\n Behavior = HeightDieUpdate H\n End\nEnd\n",
     )
     .unwrap();
+    let named = |name| ini.named(name).unwrap();
+    assert_eq!(named("Bomber").fight().delivery, Some(500.0));
+    assert_eq!(named("Glider").fight().delivery, Some(0.0));
+    assert_eq!(named("Jet").fight().delivery, None);
+    assert_eq!(
+        [
+            named("Bomb").aerodynamic_friction(),
+            named("Dud").aerodynamic_friction()
+        ],
+        [1.0, 0.0]
+    );
+    let dies = |target_height, counts_structures| IniHeightDie {
+        target_height,
+        counts_structures,
+    };
+    assert_eq!(
+        [
+            named("Bomb").height_die(),
+            named("Dud").height_die(),
+            named("Jet").height_die()
+        ],
+        [Some(dies(50.0, true)), Some(dies(0.0, false)), None]
+    );
     assert_eq!(
         build(&ini, "Field").parking,
         Some(IniParking {

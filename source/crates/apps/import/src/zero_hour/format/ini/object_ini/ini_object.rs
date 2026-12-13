@@ -23,6 +23,7 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
@@ -86,6 +87,10 @@ pub(crate) struct IniObject {
     pub(super) mass: f32,
     /// Its `PhysicsBehavior`'s `LateralFriction`, a share a second, none when it has none.
     pub(super) lateral_friction: Option<f32>,
+    /// Its `PhysicsBehavior`'s `AerodynamicFriction`, a share a second, none when it has none.
+    pub(super) aerodynamic_friction: Option<f32>,
+    /// Its last `HeightDieUpdate`, none when it has none.
+    pub(super) height_die: Option<IniHeightDie>,
     /// Its `LifetimeUpdate`'s `MinLifetime` and `MaxLifetime`, in milliseconds.
     pub(super) lifetime_ms: Option<[f32; 2]>,
     /// Its `DeletionUpdate`'s `MinLifetime` and `MaxLifetime`, in milliseconds, which destroy it
@@ -679,6 +684,17 @@ impl IniObject {
     /// milliseconds, its `DeletionUpdate`'s; none for an object of none.
     pub(crate) const fn deletion_ms(&self) -> Option<[f32; 2]> {
         self.deletion_ms
+    }
+
+    /// The share of its velocity a second the air takes from it, its `PhysicsBehavior`'s
+    /// `AerodynamicFriction`, or 0, `DEFAULT_AERO_FRICTION`, with none.
+    pub(crate) fn aerodynamic_friction(&self) -> f32 {
+        self.aerodynamic_friction.unwrap_or(0.0)
+    }
+
+    /// Its last `HeightDieUpdate`, none when it has none.
+    pub(crate) const fn height_die(&self) -> Option<IniHeightDie> {
+        self.height_die
     }
 
     /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.

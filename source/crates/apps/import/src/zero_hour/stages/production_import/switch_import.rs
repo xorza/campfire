@@ -70,6 +70,7 @@ impl SwitchImport {
             message,
             text,
             action,
+            drop: None,
             sciences: Vec::new(),
             unit: None,
         })

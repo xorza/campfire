@@ -54,6 +54,21 @@ pub(crate) struct PowerNames {
     pub(crate) heal: Stat,
 }
 
+impl PowerReload {
+    /// The keys of a power's cast at a point anywhere, ready again as it says, cast while its
+    /// caster's tags pass `when`, its message `message`, of no params.
+    pub(crate) fn keys(self, when: Option<TagFilterData>, message: &str) -> ActionKeys {
+        ActionKeys {
+            name: TextId::new(message),
+            range: Some(Ranked::One(RangeField::Range(ActionRange::Global))),
+            cooldown_ms: Some(Ranked::One(Number::from(i64::from(self.reload_ms)))),
+            cooldown_holder: self.holder,
+            when,
+            ..ActionKeys::new(Targeting::Point)
+        }
+    }
+}
+
 impl PowerNames {
     /// The test of the tag its building holds while its player has the power's science.
     pub(crate) fn when(&self) -> TagFilterData {
@@ -89,8 +104,8 @@ impl PowerNames {
         upgrades: &[(DeclaredName, &IniAutoHeal)],
     ) {
         let (science, heal) = first;
-        let tagged = self.add_heal(perks, science, heal.amount);
-        tagged.tags.push(self.tag.clone());
+        self.add_heal(perks, science.clone(), heal.amount);
+        self.grant(perks, science);
         let mut ordered: Vec<_> = upgrades.iter().collect();
         ordered.sort_by_key(|(_, heal)| heal.amount);
         let mut below = heal.amount;
@@ -100,17 +115,29 @@ impl PowerNames {
         }
     }
 
-    /// Has the perk `science` of `perks` add `amount` to the power's heal; its modifier.
-    fn add_heal<'p>(
+    /// Has the perk `science` of `perks` give the power's tag, which its cast tests.
+    pub(crate) fn grant(
         &self,
-        perks: &'p mut BTreeMap<DeclaredName, ImportedModifier>,
+        perks: &mut BTreeMap<DeclaredName, ImportedModifier>,
+        science: DeclaredName,
+    ) {
+        perks
+            .entry(science)
+            .or_default()
+            .tags
+            .push(self.tag.clone());
+    }
+
+    /// Has the perk `science` of `perks` add `amount` to the power's heal.
+    fn add_heal(
+        &self,
+        perks: &mut BTreeMap<DeclaredName, ImportedModifier>,
         science: DeclaredName,
         amount: i32,
-    ) -> &'p mut ImportedModifier {
+    ) {
         let amount = Number::Value(Scalar::Int(i64::from(amount)));
         let modifier = perks.entry(science).or_default();
         modifier.stats.insert(self.heal.clone(), amount.into());
-        modifier
     }
 }
 
@@ -144,13 +171,8 @@ impl PowerCast {
             PowerEffect::Scan => BTreeMap::new(),
         };
         ActionKeys {
-            name: TextId::new(message),
-            range: Some(Ranked::One(RangeField::Range(ActionRange::Global))),
-            cooldown_ms: Some(Ranked::One(Number::from(i64::from(reload.reload_ms)))),
-            cooldown_holder: reload.holder,
-            when,
             params,
-            ..ActionKeys::new(Targeting::Point)
+            ..reload.keys(when, message)
         }
     }
 
