@@ -397,7 +397,7 @@ impl OpenObject {
                     }
                     AiClass::SupplyTruck | AiClass::Chinook => self.supply(SupplyModule::Gatherer),
                     AiClass::HackInternet => self.supply(SupplyModule::Hacker),
-                    AiClass::Jet | AiClass::AssaultTransport | AiClass::Other => {
+                    AiClass::Jet | AiClass::AssaultTransport | AiClass::Deploy | AiClass::Other => {
                         ReadBlock::Fight(FightBlock::Ai)
                     }
                 }

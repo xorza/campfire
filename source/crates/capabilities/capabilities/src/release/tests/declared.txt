@@ -30,6 +30,7 @@ part UnitEntity Life
 part BodyUnit PulseTimes
 part BodyUnit DefenseShots
 part BodyUnit Mines
+part BodyUnit Deployment
 part BodyUnit ResponseLimits
 part BodyUnit RecentAttackers
 part BodyUnit Route
@@ -133,6 +134,7 @@ book combat ById<UnitType, Pulses>
 book combat ById<UnitType, MineSpec>
 book combat ById<UnitType, Responses>
 book combat ById<UnitType, TypeStruck>
+book combat ById<UnitType, Deploy>
 book navigation ById<UnitType, Walker>
 book navigation WalkerBook
 book navigation ById<UnitType, UnitNavigationData>

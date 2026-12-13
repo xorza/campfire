@@ -74,6 +74,7 @@ pub(crate) enum AiClass {
     HackInternet,
     Jet,
     AssaultTransport,
+    Deploy,
     Other,
 }
 
@@ -236,6 +237,7 @@ impl ModuleClass {
         ("chinookaiupdate", Self::Ai(AiClass::Chinook)),
         ("hackinternetaiupdate", Self::Ai(AiClass::HackInternet)),
         ("jetaiupdate", Self::Ai(AiClass::Jet)),
+        ("deploystyleaiupdate", Self::Ai(AiClass::Deploy)),
         (
             "assaulttransportaiupdate",
             Self::Ai(AiClass::AssaultTransport),

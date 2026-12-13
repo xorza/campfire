@@ -72,6 +72,9 @@ mod decay;
 mod defense_data;
 mod defense_scan;
 mod defense_shots;
+mod deploy;
+mod deploy_data;
+mod deployment;
 mod detonate_effect_data;
 mod disarm_effect_data;
 mod dying;
@@ -153,12 +156,15 @@ pub use crate::death_actions::DeathActions;
 pub use crate::decay::Decay;
 pub use crate::defense_data::DefenseData;
 pub use crate::defense_shots::{DefenseShot, DefenseShots};
+pub use crate::deploy::Deploy;
+pub use crate::deploy_data::DeployData;
+pub use crate::deployment::Deployment;
 pub use crate::detonate_effect_data::DetonateEffectData;
 pub use crate::disarm_effect_data::DisarmEffectData;
 pub use crate::dying::Dying;
 pub use crate::error::{
-    CombatDataError, CombatRefusal, DeathError, DefenseError, DetonateError, MineError, PulseError,
-    ResponseError,
+    CombatDataError, CombatRefusal, DeathError, DefenseError, DeployError, DetonateError,
+    MineError, PulseError, ResponseError,
 };
 pub use crate::heal::{Heal, HealCause};
 pub use crate::heal_effect_data::HealEffectData;
@@ -247,9 +253,9 @@ pub enum CombatSystems {
     AssistAtResolve,
     /// Units at zero life die.
     Die,
-    /// Once the dead died, each unit in its second life holds its type's modifier, before stats
-    /// hold the tick's.
-    SecondLives,
+    /// Once the dead died, each unit in its second life and each unit between its unpack and the
+    /// end of its pack holds its type's modifier, before stats hold the tick's.
+    TypeHolds,
     /// Then the tick's dead run their types' death actions, whose effects the tick applies after
     /// them, as it does a cast's.
     DeathActions,
@@ -294,9 +300,9 @@ impl ModuleSystems for CombatSystems {
             Self::Die => (SetPlace::stage(SimSystems::Resolve).after(StatsSystems::GrantAtResolve))
                 .after(UnitsSystems::Expire)
                 .before(StatsSystems::ClearDead),
-            Self::SecondLives => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
+            Self::TypeHolds => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
                 .before(StatsSystems::ClearDead),
-            Self::DeathActions => (SetPlace::stage(SimSystems::Resolve).after(Self::SecondLives))
+            Self::DeathActions => (SetPlace::stage(SimSystems::Resolve).after(Self::TypeHolds))
                 .before(StatsSystems::ClearDead),
             Self::Despawn => SetPlace::stage(SimSystems::Vision).after(UnitsSystems::Leave),
         }
@@ -436,6 +442,12 @@ impl Module for Combat {
         d.part::<BodyUnit, Mines>(|at| at.of_type::<MineSpec>().map(Mines::full));
         d.book::<ById<UnitType, Responses>>(Responses::book);
         d.book::<ById<UnitType, TypeStruck>>(TypeStruck::book);
+        d.book::<ById<UnitType, Deploy>>(Deploy::book);
+        d.extend::<ModifierAppliers>(Deploy::applied_ways);
+        d.component::<Deployment>();
+        d.timed::<Deployment>();
+        // A unit of a type that deploys stands packed from its spawn on.
+        d.part::<BodyUnit, Deployment>(|at| at.of_type::<Deploy>().map(|_| Deployment::Packed));
         d.component::<ResponseLimits>();
         d.part::<BodyUnit, ResponseLimits>(|at| {
             at.of_type::<Responses>().map(ResponseLimits::start)
@@ -502,6 +514,9 @@ impl Module for Combat {
         let deaths = cx
             .book::<ById<UnitType, DeathActions>>()
             .is_some_and(|deaths| !deaths.is_empty());
+        let deploys = cx
+            .book::<ById<UnitType, Deploy>>()
+            .is_some_and(|deploys| !deploys.is_empty());
         if turrets {
             cx.add(
                 CombatSystems::Attack,
@@ -538,7 +553,19 @@ impl Module for Combat {
         if deaths {
             cx.server(CombatSystems::DeathActions, DeathActions::run);
         }
-        cx.add(CombatSystems::SecondLives, InSecondLife::hold);
+        cx.add(CombatSystems::TypeHolds, InSecondLife::hold);
+        if deploys {
+            cx.add(
+                CombatSystems::Attack,
+                Deployment::advance
+                    .before(Aiming::aim)
+                    .before(Starts::start_attacks),
+            );
+            cx.add(
+                CombatSystems::TypeHolds,
+                Deployment::hold.after(InSecondLife::hold),
+            );
+        }
         cx.add(CombatSystems::Pay, Volley::collect);
         cx.by_role(
             CombatSystems::Strike,

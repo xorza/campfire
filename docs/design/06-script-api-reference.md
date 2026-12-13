@@ -605,6 +605,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `responses` | combat | since 1.0 |
 | `assists` | combat | since 1.0 |
 | `struck` | combat | since 1.0 |
+| `deploy` | combat | since 1.0 |
 
 ### A unit type's `turret`
 

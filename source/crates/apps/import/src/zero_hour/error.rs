@@ -294,6 +294,9 @@ pub enum TypeError {
     /// It crushes at a level past those the rules package's tags say.
     #[error("its crusher level is past those the rules package's tags say")]
     CrushLevel,
+    /// Its deploy's unpack or pack is no time the game holds.
+    #[error("its deploy's unpack or pack is no time the game holds")]
+    Deploy,
 }
 
 /// How an install's archive differs from a version's.

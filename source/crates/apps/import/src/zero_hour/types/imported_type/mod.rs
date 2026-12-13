@@ -2,7 +2,8 @@ use std::num::NonZeroU32;
 
 use campfire_airfields::{SortieData, StrandedData};
 use campfire_combat::{
-    CombatData, CombatPatch, OnDeath, TaggedArmorData, TurretData, TurretPatch, TurretPitchData,
+    CombatData, CombatPatch, DeployData, OnDeath, TaggedArmorData, TurretData, TurretPatch,
+    TurretPitchData,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::SectionWriter;
@@ -380,6 +381,20 @@ impl ImportedType {
             .transpose()?
             .and_then(NonZeroU32::new)
             .map(|ms| OnDeath::Keep { ms });
+        // A `DeployStyleAIUpdate` deploys its unit to attack, which holds `deployed` from its
+        // unpack to the end of its pack (pilots-and-deploy.md, The Nuke Cannon deploys).
+        let deploy = fight
+            .deploy
+            .filter(|_| life.is_some())
+            .map(|deploy| {
+                let ms = |ms| game_time::of_ms(ms).map_err(|_| TypeError::Deploy);
+                Ok::<_, TypeError>(DeployData {
+                    unpack_ms: ms(deploy.unpack_ms)?,
+                    pack_ms: ms(deploy.pack_ms)?,
+                    modifier: names.deployed.clone(),
+                })
+            })
+            .transpose()?;
         let combat = life.map(|_| CombatPatch {
             on_death,
             armor,
@@ -391,6 +406,7 @@ impl ImportedType {
             responses: None,
             assists: None,
             struck: None,
+            deploy,
         });
         // A turret that turns no weapon, or does not turn, aims nothing the engine's turret aims.
         let turret = fight
@@ -841,6 +857,12 @@ impl ImportedType {
     /// Whether it crushes.
     pub(crate) fn crushes(&self) -> bool {
         self.unit().is_some_and(|unit| unit.crush.is_some())
+    }
+
+    /// Whether it deploys to attack.
+    pub(crate) fn deploys(&self) -> bool {
+        let combat = self.unit().and_then(|unit| unit.combat.as_ref());
+        combat.is_some_and(|combat| combat.deploy.is_some())
     }
 
     /// Its mover, of a type whose locomotor drives as one.

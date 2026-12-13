@@ -22,7 +22,7 @@ Its plan is `.notes/PLAN.md`'s R12. Its facts are [Zero Hour's pilots, prone and
 
 ### Deploy
 
-- **A type may deploy to attack.** A type's `combat.deploy = { unpack_ms, pack_ms, modifier }`: its unit starts no attack until it stands deployed; one whose attack's chosen weapon could start but for its deploy, and which walks nowhere, unpacks, and one deployed or unpacking that must walk packs, a deploy under way turning back with its time mirrored; from its unpack to the end of its pack it holds the `modifier`, whose tags the mode makes block moving, as `DeployStyleAIUpdate` deploys a unit in range that is not trying to move and OpenRA's `GrantConditionOnDeploy` grants a condition `Mobile` pauses on. Refused: the weapons' `when` of a deployed tag, under which combat would choose no weapon for a packed unit, and nothing would start its unpack.
+- **A type may deploy to attack.** A type's `combat.deploy = { unpack_ms, pack_ms, modifier }`: its unit starts no attack until it stands deployed; one whose attack's chosen weapon could start but for its deploy, and which walks nowhere, unpacks, and one deployed or unpacking that must walk packs, a deploy under way turning back with its time mirrored; from its unpack to the end of its pack it holds the `modifier`, whose tags the mode makes block moving, as `DeployStyleAIUpdate` deploys a unit in range that is not trying to move and OpenRA's `GrantConditionOnDeploy` grants a condition `Mobile` pauses on; its turret turns only while it stands deployed, and rests otherwise, as `TurretsFunctionOnlyWhenDeployed` disables it. Refused: the weapons' `when` of a deployed tag, under which combat would choose no weapon for a packed unit, and nothing would start its unpack.
 - **The Nuke Cannon deploys.** The import converts each `DeployStyleAIUpdate` to its type's `deploy`, of its `UnpackTime` and `PackTime`, and its modifier `deployed`, whose tag blocks moving.
 
 ### Battle plans
@@ -37,5 +37,5 @@ Its plan is `.notes/PLAN.md`'s R12. Its facts are [Zero Hour's pilots, prone and
 - **A pilot's flight.** An ejected pilot spawns on the ground where its vehicle died: one of an aircraft lands at once, with no parachute, and none is flung by `RANDOM_FORCE`; none is invulnerable for its first `InvulnerableTime`.
 - **An ally's vehicle.** A pilot may enter an allied player's vehicle, as a use's users select by team, where `VeterancyCrateCollide` takes its own player's alone.
 - **The pilot's scan.** `PilotFindVehicleUpdate` is a computer player's behavior and waits for R30.
-- **A deploy's turret.** A deploying unit's turret does not center before it packs, nor idle at its natural angle while packed; a unit guarding does not deploy idle.
+- **A deploy's turret.** A packing unit's turret turns back to its rest as it packs, not before; a unit guarding does not deploy idle.
 - **A plan's buttons.** The command bar marks no plan button as checked; a plan chosen while one packs or unpacks is refused, where the original takes it as the next.

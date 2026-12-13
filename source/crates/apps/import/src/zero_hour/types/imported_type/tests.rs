@@ -455,6 +455,27 @@ Object Pilot
     MaxHealth = 100
   End
 End
+Object Cannon
+  KindOf = VEHICLE
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+  Behavior = DeployStyleAIUpdate ModuleTag_02
+    Turret
+      TurretTurnRate = 80
+    End
+    PackTime = 1000
+    UnpackTime = 3333
+  End
+End
+Object Unsteady
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+  Behavior = DeployStyleAIUpdate ModuleTag_02
+    UnpackTime = -5
+  End
+End
 Object Wall
   KindOf = MP_COUNT_FOR_VICTORY
   FenceWidth = 20
@@ -638,6 +659,18 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     });
     assert_eq!(of("Soldier"), unit(soldier));
     assert_eq!(of("Veteran"), of("Soldier"));
+    // A `DeployStyleAIUpdate` deploys its unit over its `UnpackTime` of 3,333 ms,
+    // ⌈3333 · 0.03⌉ = 100 frames, 3,333 ms, and packs it over its 1,000 ms, 30 frames, holding the
+    // rules package's `deployed`; a time below 0 is no time the game holds.
+    let deploy = DeployData {
+        unpack_ms: 3333,
+        pack_ms: 1000,
+        modifier: declared("deployed"),
+    };
+    let cannon = of("Cannon").into_unit().combat.unwrap();
+    assert_eq!(cannon.deploy, Some(deploy));
+    let unsteady = ImportedType::of(ini.named("Unsteady").unwrap(), &ZeroHourRules::default());
+    assert_eq!(unsteady, Err(TypeError::Deploy));
     // A worker, a hero and a pilot select all passes over take the tags the selection's keys
     // take by, beside their infantry's; a trainable salvager the tags a salvage crate tests.
     for (name, tags) in [

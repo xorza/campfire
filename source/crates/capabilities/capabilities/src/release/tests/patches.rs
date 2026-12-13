@@ -62,6 +62,7 @@ fn each_patch_reads_back_through_its_sections_reader() {
         responses: Vec::new(),
         assists: None,
         struck: None,
+        deploy: None,
     };
     assert_eq!(tank.section::<CombatData>(), Some(&combat));
     let turret = TurretData::new(Num::int(180), Num::int(2), name("weapon"));

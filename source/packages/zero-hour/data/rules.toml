@@ -190,6 +190,10 @@ life = "life"
 # and whose death ejects no pilot.
 [tags.hijacked]
 
+# A unit between its unpack and the end of its pack, `DEPLOYED`, which holds still.
+[tags.deployed]
+blocks = ["move"]
+
 # A pilot, of `VeterancyCrateCollide`'s `IsPilot`, which enters an allied vehicle and gives it its
 # levels.
 [tags.pilot]

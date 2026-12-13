@@ -1,5 +1,6 @@
 mod defaults;
 mod defenses;
+mod deploys;
 mod flaws;
 mod intervals;
 mod items;

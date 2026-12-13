@@ -10,7 +10,8 @@ use campfire_math::Num;
 use campfire_orders::{AcquireData, RetaliateData};
 use campfire_package::UnitsFile;
 
-use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash};
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
@@ -63,8 +64,8 @@ impl ImportedTypes {
     }
 
     /// The second lives of its types and the hurts of its movers, their modifiers, of `names`'
-    /// life stat and tag, given to `modifiers`; an error for a modifier's name another stage
-    /// gave.
+    /// life stat and tag, and the deploy's modifier of a type that deploys, given to `modifiers`;
+    /// an error for a modifier's name another stage gave.
     pub(crate) fn modifiers(
         &self,
         names: &RulesNames,
@@ -72,7 +73,11 @@ impl ImportedTypes {
     ) -> Result<TypeModifiers, ModifierClash> {
         let types = self.types.values();
         let movers = types.clone().filter_map(ImportedType::mover);
-        let raises = types.filter_map(ImportedType::second_life);
+        let raises = types.clone().filter_map(ImportedType::second_life);
+        if types.clone().any(ImportedType::deploys) {
+            let deployed = ImportedModifier::tagged(&names.deployed);
+            modifiers.insert(ModifierSource::Deploy, names.deployed.clone(), deployed)?;
+        }
         Ok(TypeModifiers {
             movers: MoverImport::of(movers, modifiers)?,
             second_lives: SecondLifeImport::of(raises, names, modifiers)?,

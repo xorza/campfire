@@ -69,6 +69,8 @@ pub enum ModifierSource {
     Pilot,
     #[display("a car bomb")]
     CarBomb,
+    #[display("a deploy")]
+    Deploy,
     #[display("a hijack")]
     Hijack,
 }
