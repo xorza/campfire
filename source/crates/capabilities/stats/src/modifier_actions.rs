@@ -12,13 +12,15 @@ use crate::modifier_data::ModifierData;
 use crate::modifiers_data::ModifiersData;
 
 /// The actions a modifier runs at its carrier, package data and not state: each interval's, of
-/// the `interval` kind, and its start's, of the `start` kind
+/// the `interval` kind, and its start's and its expiry's, of the `start` kind
 /// (04-capabilities/stats.md, A modifier's interval may cast an action;
-/// 04-capabilities/stats.md, A modifier's start may cast an action).
+/// 04-capabilities/stats.md, A modifier's start may cast an action; pilots-and-deploy.md, A
+/// modifier may act as it expires).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModifierActions {
     pub interval: Option<ActionId>,
     pub start: Option<ActionId>,
+    pub expire: Option<ActionId>,
 }
 
 impl PerId<ModifierId> for ModifierActions {
@@ -38,7 +40,12 @@ impl ModifierActions {
         for (package, source) in cx.packages() {
             let data = source.content.get::<ModifiersData>().into_iter();
             for (name, modifier) in data.flat_map(|data| &data.0) {
-                if modifier.interval_action.is_none() && modifier.start_action.is_none() {
+                let listed = [
+                    &modifier.interval_action,
+                    &modifier.start_action,
+                    &modifier.expire_action,
+                ];
+                if listed.iter().all(|action| action.is_none()) {
                     continue;
                 }
                 let id = modifiers
@@ -58,6 +65,7 @@ impl ModifierActions {
                 let names = Self {
                     interval: named(&modifier.interval_action)?,
                     start: named(&modifier.start_action)?,
+                    expire: named(&modifier.expire_action)?,
                 };
                 book.set(id, names);
             }
@@ -67,7 +75,7 @@ impl ModifierActions {
 
     /// The rule of the modifiers' actions: a modifier's `interval_action` names an action of its
     /// package of the `interval` kind, and the modifier has an interval, and its `start_action`
-    /// one of the `start` kind; no unit type's slots and no loadout name an action of either
+    /// and its `expire_action` one of the `start` kind; no unit type's slots and no loadout name an action of either
     /// kind, as each runs only as its modifier's time comes; and each aims at a unit. A name the
     /// package does not have is the books' problem.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
@@ -131,10 +139,11 @@ impl ModifierActions {
                 return Err(broken(ModifierActionError::NoInterval));
             }
         }
-        if let Some(action) = &modifier.start_action
-            && kind(action).is_some_and(|kind| kind != ActionKind::Start)
-        {
-            return Err(broken(ModifierActionError::NotStart(action.clone())));
+        let starts = [&modifier.start_action, &modifier.expire_action];
+        for action in starts.into_iter().flatten() {
+            if kind(action).is_some_and(|kind| kind != ActionKind::Start) {
+                return Err(broken(ModifierActionError::NotStart(action.clone())));
+            }
         }
         Ok(())
     }

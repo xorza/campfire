@@ -37,6 +37,9 @@ pub struct ModifierSpec {
     pub aura: Option<AuraSpec>,
     /// The units of its player a player modifier holds on; absent, all of them.
     pub affects: Option<Filter>,
+    /// The player modifier its carrier's player holds while a living carrier of the player holds
+    /// it.
+    pub player: Option<ModifierId>,
     /// Its script state's fields, each of class `none`, as one run of values holds them.
     pub state: StateSchema,
 }
@@ -88,7 +91,7 @@ struct ParamPlaces<'a> {
 }
 
 /// What resolving a modifier's names reads: each stat's place, the tags of the match, the
-/// tick rate, and its aura's modifier by name in its package.
+/// tick rate, and its aura's modifier and its player's by name in its package.
 #[derive(Debug)]
 pub struct SpecNames<'a, S, M> {
     pub stat: S,
@@ -161,6 +164,11 @@ impl ModifierSpec {
             shield,
             aura,
             affects: data.affects.as_ref().map(filter).transpose()?,
+            player: data
+                .player
+                .as_ref()
+                .map(|player| (names.modifier)(player.as_str()))
+                .transpose()?,
             state: StateSchema::new(
                 data.state
                     .iter()

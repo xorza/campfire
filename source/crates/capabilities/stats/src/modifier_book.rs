@@ -64,6 +64,9 @@ pub struct ModifierEntry {
     pub tags: TagSet,
     /// Whether it names a start action, which each of its instances runs as it starts.
     pub(crate) starts: bool,
+    /// Whether it names an expire action, which each of its instances runs as it runs out its
+    /// time.
+    pub(crate) expires: bool,
 }
 
 /// What a package's modifiers load with: the hooks each script defines, the match's tags, which
@@ -159,6 +162,7 @@ impl ModifierBookBuilder {
                 hooks: scripts.defines(modifier.script, ScriptRole::Modifier),
                 tags,
                 starts: modifier.data.start_action.is_some(),
+                expires: modifier.data.expire_action.is_some(),
             });
         }
         Ok(())
@@ -209,6 +213,11 @@ impl ModifierBook {
     /// Whether any of its modifiers names a start action.
     pub(crate) fn has_starts(&self) -> bool {
         self.0.entries.iter().any(|entry| entry.starts)
+    }
+
+    /// Whether any of its modifiers names an expire action.
+    pub(crate) fn has_expiries(&self) -> bool {
+        self.0.entries.iter().any(|entry| entry.expires)
     }
 
     /// Whether a modifier has an interval.
@@ -513,12 +522,14 @@ pub(crate) mod internals {
                     shield: None,
                     aura: None,
                     affects: None,
+                    player: None,
                     state: StateSchema::default(),
                 },
                 script: None,
                 hooks: HookSet::default(),
                 tags,
                 starts: false,
+                expires: false,
             });
             *self = book.build();
             id

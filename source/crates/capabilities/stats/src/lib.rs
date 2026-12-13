@@ -30,8 +30,10 @@ use crate::action_params::ActionParams;
 use crate::action_passives::ActionPassives;
 use crate::modifier_adds::HeldModifierAdds;
 use crate::modifier_carriers::ModifierCarriers;
+use crate::modifier_expiries::ModifierExpiries;
 use crate::modifier_intervals::{IntervalDue, OnInterval};
 use crate::modifier_starts::ModifierStarts;
+use crate::player_given::PlayerGiven;
 use crate::player_grants::PlayerGrants;
 use crate::stats_column::RowReads;
 use crate::stats_effect::StatsEffect;
@@ -70,6 +72,7 @@ mod modifier_dues;
 mod modifier_effect_data;
 mod modifier_ends;
 mod modifier_events;
+mod modifier_expiries;
 mod modifier_handle;
 mod modifier_hooks;
 mod modifier_intervals;
@@ -86,6 +89,7 @@ mod param_read;
 mod param_source;
 mod param_table;
 mod passive_data;
+mod player_given;
 mod player_grants;
 mod player_modifiers;
 mod pool_book;
@@ -292,6 +296,7 @@ impl Module for Stats {
         d.timed::<ModifierClocks>();
         d.scratch::<Due<IntervalDue>>();
         d.resource::<ModifierStarts>();
+        d.resource::<ModifierExpiries>();
         d.section::<ModifiersData>();
         d.section::<TypePoolsData>();
         d.section::<StatsData>();
@@ -313,6 +318,7 @@ impl Module for Stats {
         d.scratch::<Grants>();
         d.cache::<ModifierCarriers>();
         d.cache::<LiveCarriers>();
+        d.cache::<PlayerGiven>();
         d.derived::<UnitStats>();
         d.part::<Player, PlayerModifiers>(|_| Some(PlayerModifiers::default()));
         d.non_send::<ModifierEvents>(|world, role| Some(ModifierEvents::install(world, role)));
@@ -366,7 +372,8 @@ impl Module for Stats {
     /// derived again, and the components that hold their effect follow them; as each tick starts,
     /// the living units' pools regenerate. The grants the sources push apply as each tick starts,
     /// before attacks strike, before units die and as the tick ends. With no stat book, as before a
-    /// mode loads one, nothing changes. The modifiers' start actions run as the intervals come.
+    /// mode loads one, nothing changes. The modifiers' expire and start actions run as the
+    /// intervals come.
     /// The regen, the starts and the intervals install only in a match whose pools and modifiers
     /// have them (02-engine-core.md, Books before the install).
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
@@ -377,6 +384,9 @@ impl Module for Stats {
         let starts = cx
             .book::<ModifierBook>()
             .is_some_and(ModifierBook::has_starts);
+        let expiries = cx
+            .book::<ModifierBook>()
+            .is_some_and(ModifierBook::has_expiries);
         cx.add(StatsSystems::Expire, ModifierEnds::expire_modifiers);
         if regenerates {
             cx.add(StatsSystems::Regenerate, Refresh::regenerate);
@@ -412,6 +422,23 @@ impl Module for Stats {
             cx.unscripted(
                 StatsSystems::Interval,
                 ModifierStarts::clear.before(counted),
+            );
+        }
+        if expiries {
+            // An expiry comes before the starts, so a chain's next instance, which an expire
+            // action applies, starts in the tick its last ends.
+            let counted = ModifierIntervals::count_intervals;
+            cx.scripted(
+                StatsSystems::Interval,
+                ModifierExpiries::run
+                    .before(ModifierStarts::run)
+                    .before(counted),
+            );
+            cx.unscripted(
+                StatsSystems::Interval,
+                ModifierExpiries::clear
+                    .before(ModifierStarts::clear)
+                    .before(counted),
             );
         }
         if intervals {

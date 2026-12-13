@@ -71,8 +71,8 @@ pub enum ModifierActionError {
     /// A modifier's `interval_action` names an action of another kind.
     #[error("its interval action {0} is not of the `interval` kind")]
     NotInterval(DeclaredName),
-    /// A modifier's `start_action` names an action of another kind.
-    #[error("its start action {0} is not of the `start` kind")]
+    /// A modifier's `start_action` or `expire_action` names an action of another kind.
+    #[error("its start or expire action {0} is not of the `start` kind")]
     NotStart(DeclaredName),
     /// A modifier of no interval names an interval action.
     #[error("it names an interval action and has no interval")]

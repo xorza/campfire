@@ -27,6 +27,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
         interval_revival: IntervalRevival::Reset,
         interval_action: None,
         start_action: None,
+        expire_action: None,
         stacks_expire_ms: Some(param("stun_ms")),
         reapply: Reapply::Stack,
         held_sources: HeldSources::One,
@@ -56,6 +57,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
             modifier: name("chill"),
         }),
         affects: Some(FilterData::parse("allies:!rooted").unwrap()),
+        player: Some(name("chill")),
         params: BTreeMap::from([(name("bind_ms"), one.clone()), (name("slow"), one)]),
         state: BTreeMap::new(),
     };
@@ -110,6 +112,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
             modifier: ModifierId::new(7),
         }),
         affects: Some(filter("allies:!rooted")),
+        player: Some(ModifierId::new(7)),
         state: StateSchema::default(),
     };
     assert_eq!(spec, Ok(expected));

@@ -814,6 +814,7 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
         let actions = ModifierActions {
             interval: Some(action),
             start: None,
+            expire: None,
         };
         book.set(stung, actions);
     });
@@ -894,6 +895,7 @@ fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
         let actions = ModifierActions {
             interval: None,
             start: Some(action),
+            expire: None,
         };
         book.set(marked, actions);
     });
@@ -934,6 +936,77 @@ fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
     game.entity_mut(entity).remove::<Team>();
     Stats::apply(&mut game, caster, marked, Some(teamless));
     game.step();
+    assert_eq!(life(&game, caster), Num::int(498));
+    assert!(Abilities::failed_calls(&mut game).is_empty());
+}
+
+#[test]
+fn a_modifier_s_expiry_casts_its_action_as_it_runs_out_and_not_as_it_is_taken() {
+    // A fuse held 100 ms, 3 ticks at 30 a second, whose expiry casts `blast`, 2 of `true` damage
+    // to the unit it reaches.
+    let fuse = ModifierData {
+        duration_ms: Some(int(100)),
+        expire_action: Some(DeclaredName::new("blast").unwrap()),
+        ..scripted(None, &[])
+    };
+    let mut game = abilities_match_with_modifiers("", &[("fused", fuse)]);
+    let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let damage = DamageEffectData {
+        amount: int(2),
+        kind: DeclaredName::new("true").unwrap(),
+        death: None,
+    };
+    let data = ActionData {
+        section: Arc::new(StartActionData::default()),
+        on_resolve: vec![effect(Arc::new(damage), EffectTo::Reached)],
+        ..ActionData::of(all, CastData::default())
+    };
+    let action = Actions::load(&mut game, PackageIndex::MODE, "blast", &data, None, 1).unwrap();
+    Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
+    let fused = game
+        .resource::<ModifierBook>()
+        .names()
+        .named((PackageIndex::MODE, "fused"))
+        .unwrap();
+    ById::<ModifierId, ModifierActions>::amend(&mut game, |_, book| {
+        let actions = ModifierActions {
+            interval: None,
+            start: None,
+            expire: Some(action),
+        };
+        book.set(fused, actions);
+    });
+    let place = |game: &mut Match, x: i32, team| {
+        Spawn::named(game, "caster", (x, 0, 0))
+            .team(Team::new(team))
+            .place(game)
+    };
+    let caster = place(&mut game, 0, 0);
+    let target = place(&mut game, 3, 1);
+    let life = |game: &Match, id| game.part::<Life>(id).current();
+    let carries = |game: &Match| {
+        game.part::<Modifiers>(target)
+            .get(fused, Some(caster))
+            .is_some()
+    };
+    // Applied in tick 0, it holds its 3 ticks past it and ends as tick 4 starts, and its expiry
+    // casts it from its source at its carrier in that tick: 498.
+    Stats::apply(&mut game, target, fused, Some(caster));
+    game.steps(4);
+    assert!(carries(&game));
+    assert_eq!(life(&game, target), Num::int(500));
+    game.step();
+    assert!(!carries(&game));
+    assert_eq!(life(&game, target), Num::int(498));
+    // An instance taken before its end casts nothing.
+    Stats::apply(&mut game, target, fused, Some(caster));
+    game.step();
+    Stats::take_modifier(&mut game, target, fused, Some(caster));
+    game.steps(5);
+    assert_eq!(life(&game, target), Num::int(498));
+    // An instance of no source is its carrier's to cast, at itself.
+    Stats::apply(&mut game, caster, fused, None);
+    game.steps(5);
     assert_eq!(life(&game, caster), Num::int(498));
     assert!(Abilities::failed_calls(&mut game).is_empty());
 }

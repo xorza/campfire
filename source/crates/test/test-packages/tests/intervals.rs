@@ -52,7 +52,7 @@ fn stung() -> Place {
     entry("modifiers", "stung")
 }
 
-const FLAWS: [Flaw; 9] = [
+const FLAWS: [Flaw; 10] = [
     // A modifier's interval action is an action of its package of the `interval` kind, and the
     // modifier has an interval (04-capabilities/stats.md, A modifier's interval may cast an
     // action).
@@ -121,6 +121,17 @@ const FLAWS: [Flaw; 9] = [
     Flaw::of(
         MODE_DATA,
         Edit::Set("modifiers.marked.start_action", r#""sting""#),
+        MODE,
+        |problem| {
+            let error = ModifierActionError::NotStart(name("sting"));
+            rule_at(problem, &entry("modifiers", "marked"), &error)
+        },
+    ),
+    // A modifier's expire action is too (pilots-and-deploy.md, A modifier may act as it
+    // expires).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set("modifiers.marked.expire_action", r#""sting""#),
         MODE,
         |problem| {
             let error = ModifierActionError::NotStart(name("sting"));

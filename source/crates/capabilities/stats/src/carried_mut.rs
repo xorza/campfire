@@ -8,7 +8,7 @@ use campfire_sim::{SimWorld, StableId};
 use campfire_values::ModifierId;
 
 use crate::application::{Adding, Application, ApplyAt};
-use crate::instance::StatShare;
+use crate::instance::{Instance, StatShare};
 use crate::interval_revival::IntervalRevival;
 use crate::lifetime::Hold;
 use crate::modifier_book::ModifierBook;
@@ -97,9 +97,9 @@ impl<'w> CarriedMut<'w> {
     }
 
     /// See `Modifiers::expire`.
-    pub(crate) fn expire(&mut self, now: Tick) {
+    pub(crate) fn expire(&mut self, now: Tick, ended: impl FnMut(&Instance)) {
         let Parts { modifiers, clocks } = self.parts();
-        let touched = modifiers.expire(clocks, now);
+        let touched = modifiers.expire(clocks, now, ended);
         self.mark(touched);
     }
 

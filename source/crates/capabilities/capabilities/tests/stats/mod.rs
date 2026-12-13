@@ -9,11 +9,12 @@ use campfire_capabilities::internals::StatsFixtures;
 use campfire_capabilities::{Match, Release};
 use campfire_codec::Binary;
 use campfire_combat::{Combat, DamageCause, InSecondLife, SecondLife};
-use campfire_common::{DeclaredName, Tick, Ticks};
+use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::Scratch;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
+use campfire_players::Players;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{
     Capability, IdAllocator, Position, SimComponent, SimWorld, StableId, Unpredicted,
@@ -21,8 +22,8 @@ use campfire_sim::{
 use campfire_stats::*;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    Body, BodyUnit, Dead, DeliveryEntity, Life, MoveStep, PoolId, TagBook, TagData, TurnStep,
-    UnitTypeCore, Units,
+    Body, BodyUnit, Dead, DeliveryEntity, Life, MoveStep, Owner, PoolId, TagBook, TagData,
+    TurnStep, UnitTypeCore, Units,
 };
 use campfire_values::{
     Block, DamageKind, DeathKind, ModifierId, NameId, PackageIndex, Share, Tag, TagProperties,
@@ -1068,6 +1069,71 @@ fn a_modifier_another_capability_holds_lasts_only_its_tick() {
     assert!(game.resource::<HeldModifiers>().is_clear());
     game.step();
     assert!(!holds(&game));
+}
+
+#[test]
+fn a_modifier_gives_its_living_carriers_player_its_player_modifier_once() {
+    // `rally` gives its carrier's player `inspired`, which holds on every unit of the player.
+    // Player 0 holds two units that may carry it and a member, player 1 a foe.
+    let mut game = Match::builder(&[Capability::Stats]).build();
+    let book = StatBook::new(&Stats::rules(), Num::int(6));
+    book.load_into(&mut game);
+    Players::spawn(&mut game, 2, 0);
+    Stats::load_modifier(
+        &mut game,
+        PackageIndex::MODE,
+        "inspired",
+        &Stats::modifier_data(None),
+        None,
+    );
+    let rally = ModifierData {
+        player: Some(DeclaredName::new("inspired").unwrap()),
+        ..Stats::modifier_data(None)
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "rally", &rally, None);
+    let [inspired, rally] =
+        ["inspired", "rally"].map(|name| Stats::modifier(&game, PackageIndex::MODE, name).unwrap());
+    let plain = Units::load_next_type(&mut game, &UnitTypeCore::default());
+    let [first, second, member, foe] = [0, 0, 0, 1].map(|player| {
+        Spawn::of(plain, Vec3::ZERO)
+            .owner(PlayerSlot::new(player))
+            .place(&mut game)
+    });
+    let inspired_of = |game: &Match| {
+        [first, second, member, foe].map(|unit| {
+            let carried = Stats::carried_modifiers(game, unit);
+            carried.iter().filter(|&&(id, _)| id == inspired).count()
+        })
+    };
+    // A rally on the first gives player 0 `inspired`, from no source, on each of its units, the
+    // first's own among them, from the tick after the rally's: the carriers are read as the
+    // tick's holds come, after the player's grants.
+    Stats::apply(&mut game, first, rally, None);
+    game.step();
+    assert_eq!(inspired_of(&game), [0; 4]);
+    game.step();
+    assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
+    // A second rally gives it once.
+    Stats::apply(&mut game, second, rally, None);
+    game.steps(2);
+    assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
+    // It holds while a living carrier holds a rally: the first's taken, the second's dead, and
+    // it is gone, a dead unit's own as each player modifier.
+    Stats::take_modifier(&mut game, first, rally, None);
+    game.steps(2);
+    assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
+    let second_entity = game.unit_entity(second);
+    game.entity_mut(second_entity).insert(Dead);
+    game.steps(2);
+    assert_eq!(inspired_of(&game), [0; 4]);
+    // Its death took the second's rally; back to life under player 1, a rally again gives
+    // player 1 `inspired`.
+    game.entity_mut(second_entity).remove::<Dead>();
+    game.entity_mut(second_entity)
+        .insert(Owner::new(PlayerSlot::new(1)));
+    Stats::apply(&mut game, second, rally, None);
+    game.steps(2);
+    assert_eq!(inspired_of(&game), [0, 1, 0, 1]);
 }
 
 #[test]

@@ -292,9 +292,14 @@ impl Modifiers {
 
     /// Ends what no longer holds as tick `now` starts: each stack whose end it reached, then
     /// each instance, with its clock, that nothing keeps once its application's end is reached,
-    /// or whose stacks ending one by one all ended, but a passive, which stays with none;
-    /// whether any ended.
-    pub(crate) fn expire(&mut self, clocks: &mut ModifierClocks, now: Tick) -> Touched {
+    /// or whose stacks ending one by one all ended, but a passive, which stays with none, each
+    /// passed to `ended` as it ends; whether any ended.
+    pub(crate) fn expire(
+        &mut self,
+        clocks: &mut ModifierClocks,
+        now: Tick,
+        mut ended: impl FnMut(&Instance),
+    ) -> Touched {
         if self.next_end().is_none_or(|end| end > now) {
             return Touched::default();
         }
@@ -303,15 +308,15 @@ impl Modifiers {
         let mut at = 0;
         while at < self.instances.len() {
             let ends = starts.ends..starts.ends + usize::from(self.instances[at].ends);
-            let ended = self.ends[ends].partition_point(|end| end.until <= now);
-            let emptied = if ended > 0 {
+            let reached = self.ends[ends].partition_point(|end| end.until <= now);
+            let emptied = if reached > 0 {
                 let count: u32 = self
                     .ends
-                    .drain(starts.ends..starts.ends + ended)
+                    .drain(starts.ends..starts.ends + reached)
                     .map(|end| end.count)
                     .sum();
                 let instance = &mut self.instances[at];
-                instance.ends -= u16::try_from(ended).expect("a run's length fits u16");
+                instance.ends -= u16::try_from(reached).expect("a run's length fits u16");
                 instance.stacks -= count;
                 instance.stacks == 0
             } else {
@@ -328,6 +333,7 @@ impl Modifiers {
                 starts.shares += usize::from(instance.shares);
                 at += 1;
             } else {
+                ended(&self.instances[at]);
                 self.remove_run(clocks, at, starts);
                 removed = true;
             }

@@ -42,8 +42,8 @@ impl Fact for ModifierAppliers {}
 impl ModifierAppliers {
     /// What the actions and the modifiers of every package apply: an action's `hold`,
     /// `passive` and effect lists, and its script, with that action; a type that stands
-    /// its `passive` and its `upgrades`, and the mode's script, with none; an aura's modifier, and
-    /// a modifier's script, each way of that modifier.
+    /// its `passive` and its `upgrades`, the mode's script and a modifier's player modifier, with
+    /// none; an aura's modifier, and a modifier's script, each way of that modifier.
     pub(crate) fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let mut appliers = Self::default();
         for (package, source) in cx.packages() {
@@ -61,6 +61,9 @@ impl ModifierAppliers {
             for (id, modifier) in modifiers.into_iter().flat_map(|modifiers| &modifiers.0) {
                 if let Some(aura) = &modifier.aura {
                     appliers.pass(package, id, aura.modifier.as_str());
+                }
+                if let Some(player) = &modifier.player {
+                    appliers.apply(package, player.as_str(), Way::NoAction);
                 }
                 let Some(script) = &modifier.script else {
                     continue;
