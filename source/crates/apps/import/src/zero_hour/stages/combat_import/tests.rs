@@ -1783,10 +1783,12 @@ fn garrison_range() -> BonusData {
 }
 
 #[test]
-fn a_portable_structures_weapons_arm_its_carrier_by_its_upgrades_tag_past_its_own_slots() {
+fn a_portable_structures_weapons_arm_its_carrier_by_its_upgrades_tag_or_as_its_payload_always() {
     // A carrier of a cannon whose upgrade makes a turret of flak and missiles inside it, as the
     // Overlord's makes its Gattling cannon (09-zero-hour.md, A portable structure is a
-    // part of its carrier). The turret's model, drawn at a bone, holds the barrels of its own two
+    // part of its carrier), and which is made with a laser of a beam inside it, as the Avenger
+    // with its laser turret (containers-left.md, A payload's portable structure is a part of its
+    // carrier). The turret's model, drawn at a bone, holds the barrels of its own two
     // slots and the rounds of its first; a second structure's, which no weapon of the carrier's
     // is, holds one barrel (02-engine-core.md, A carried model's barrels are its carrier's).
     let objects = "Object Carrier
@@ -1798,6 +1800,10 @@ fn a_portable_structures_weapons_arm_its_carrier_by_its_upgrades_tag_past_its_ow
     UpgradeObject = OCL_Turret
     TriggeredBy = Upgrade_Turret
   End
+  Behavior = OverlordContain ModuleTag_02
+    Slots = 1
+    PayloadTemplateName = Laser
+  End
 End
 Object Turret
   KindOf = PORTABLE_STRUCTURE
@@ -1805,6 +1811,13 @@ Object Turret
     Conditions = None
     Weapon = PRIMARY Flak
     Weapon = SECONDARY Missiles
+  End
+End
+Object Laser
+  KindOf = PORTABLE_STRUCTURE
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Beam
   End
 End
 ";
@@ -1817,7 +1830,7 @@ End
     let gun = |name: &str| {
         format!("Weapon {name}\n  PrimaryDamage = 5\n  DelayBetweenShots = 100\nEnd\n")
     };
-    let guns: String = ["Cannon", "Flak", "Missiles"].map(gun).concat();
+    let guns: String = ["Cannon", "Flak", "Missiles", "Beam"].map(gun).concat();
     rules.weapons.read(guns.as_bytes()).unwrap();
     let mut names = ImportNames::default();
     let carrier = rules.objects.named("Carrier").unwrap();
@@ -1862,7 +1875,8 @@ End
     let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
     let additions = &stores.additions;
     // Its own cannon in its first slot, then the turret's two in the slots of a second set, each
-    // named for the turret and armed while it holds the upgrade's tag.
+    // named for the turret and armed while it holds the upgrade's tag, then the laser's beam in
+    // the first of a third, armed always.
     let slots = &additions
         .get(&TypeName::named("carrier"))
         .unwrap()
@@ -1876,6 +1890,8 @@ End
             vec![],
             named(&["weapon_flak_turret"]),
             named(&["weapon_missiles_turret"]),
+            vec![],
+            named(&["weapon_beam_laser"]),
         ]
     );
     let when = |weapon: &str| {
@@ -1895,6 +1911,7 @@ End
         when("weapon_missiles_turret"),
         Some("all:upgrade_turret_created".to_owned())
     );
+    assert_eq!(when("weapon_beam_laser"), None);
     // A look of the carrier's own model, then the turret's and the tower's at a bone, and a
     // variation of the turret's alone: the turret's barrels and rounds go to slots 3 and 4, of the
     // turret's model's place in each, 1 and 0; the tower's, of no slot, nowhere.

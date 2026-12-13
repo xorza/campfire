@@ -1,0 +1,48 @@
+# Containers left
+
+A slice's proposal, R14 of [the roadmap](../../.notes/ROADMAP.md). At its end, a player of a Zero Hour skirmish sees:
+
+- America's Avenger shoot aircraft down with the lasers of its turret;
+- GLA's tunnel network take units in at one tunnel and let them out at another, heal them inside, and lose them all as its last tunnel falls;
+- GLA's combat cycle take the weapon of its rider, and fall once its rider gets off;
+- China's Internet Center earn money by the hackers inside it;
+- a transport's riders fire at the target its player orders it to attack, and riders leave a container by its exit path.
+
+The Overlord's and the Helix's bunkers and portable structures already convert (09-zero-hour.md, An Overlord's bunker opens by its upgrade's tag; 09-zero-hour.md, A portable structure is a part of its carrier): of the roadmap's *Overlords*, the Avenger's turret is what is left. The railed transport, a map's train, waits for the slice that runs maps' scripts; parachutes and combat drops wait for R16.
+
+Its plan is `.notes/PLAN.md`'s R14. Its facts are [Zero Hour's containers left](../research/zero-hour-containers-left.md). When the slice ends, its lasting decisions fold into `04-capabilities/interaction.md` and `09-zero-hour.md`, and this document goes.
+
+## Decisions
+
+### The Avenger's turret
+
+- **A payload's portable structure is a part of its carrier.** The import folds the portable structure an `OverlordContain` makes inside its carrier as its payload, as the Avenger's laser turret, into the carrier as it folds one an upgrade makes (09-zero-hour.md, A portable structure is a part of its carrier), armed always, as the payload comes with its carrier, its weapons in the carrier's slots past its own and its model at its bone. Refused: the turret as a unit of its own riding the Avenger, the original's, a container of a unit that fights, which the slice of portable structures refused already.
+
+### The tunnel network
+
+- **A container may share its riders with its player's others.** A container's `enter` of `network = true` shares its riders with every container of a network its player holds: a unit enters any of them while their riders together leave room, and leaves by the one ordered to let it out, as `TunnelTracker` holds a player's riders whatever tunnel they entered. Each rider stays in the `Riders` of the container it entered, the one place it is held, and the network is the player's network containers in stable-id order. Refused: a list of the player's own, a second place a rider is held, which every capability that reads a container's riders would have to read beside it.
+- **A network's fallen container passes its riders on.** A network container that dies or leaves passes its riders to the first other network container of its player, and the last one takes them out of the match with no death, as `TunnelTracker::onTunnelDestroyed` destroys them; a sale of the last one lets them out, as `onSelling`.
+- **A tunnel heals by its riders' modifier.** The import converts `TimeForFullHeal` to the container's rider modifier of regen, a share of `1000 / TimeForFullHeal` of the most life a second, as a transport's `HealthRegen%PerSec` converts (04-capabilities/stats.md, A rider regenerates), which heals a rider whole in the time; the network's riders heal once whatever the count of its containers, as TheSuperHackers' fix of the stacked heal.
+- **The network's capacity is its containers'.** The import gives a tunnel's entry the capacity `MaxTunnelCapacity` of `GameData.ini`, 10, which the network counts whole.
+
+### The combat cycle
+
+- **A rider may change its container.** A container's `enter` of `changes = [{ riders, tag }]` gives its unit the tag of the first change whose filter its rider passes while the rider rides, which arms the weapons of its set by the tag, as `RiderChangeContain` sets its rider's weapon set condition; the import converts each `RiderN` to a change of the rider's type and the tag of its `WEAPON_RIDERn`, its locomotor set a loss.
+- **A container's level is its rider's.** A changing container takes its rider's level as the rider enters and gives the rider its own as it leaves, as `RiderChangeContain` swaps their veterancy.
+- **An empty container may fall.** A container's `enter` of `scuttle_ms` kills its unit that long after its last rider left it alive, as `RiderChangeContain` topples the bike `ScuttleDelay` after its rider got off.
+- **A container may hide as its rider does.** A type's stealth of `rider = true` holds its stealth while its first rider's stealth holds, as `UseRiderStealth` takes the rider as the stealth's owner.
+
+### The Internet Center
+
+- **A rider may work inside.** A container's `enter` of `work = true` keeps its riders' work going inside, as `InternetHackContain` orders each rider to hack as it enters; the import gives it to an `InternetHackContain`, its riders' hack the work. To be researched at its batch: how a hacker's hack runs and what inside must keep.
+
+### Attacks and exits
+
+- **A container's attack is its riders'.** An attack a player orders a container whose riders fire goes to each rider that fires as well, as `TransportAIUpdate` passes a player's attack to its passengers.
+- **A rider leaves by its container's exit path.** A container's exit is its type's exit, a start and an end of its frame, where its rider appears and from which it walks, as `OpenContain::exitObjectViaDoor` puts it at `ExitStart` and walks it to `ExitEnd`; the import converts the bones as it converts a producer's.
+
+## Losses
+
+- **The Avenger's one aim.** The Avenger's lasers fire with its own aim, so it designates a ground target or fires at an aircraft, where the original's turret, a unit of its own, fires at an aircraft as the Avenger designates.
+- **A payload on a wreck.** A carrier's wreck shows its payload's model, where the original's payload dies with its carrier.
+- **A bike's gait.** A combat cycle of the Terrorist moves as one of any rider, where the original's takes `SET_SLUGGISH`.

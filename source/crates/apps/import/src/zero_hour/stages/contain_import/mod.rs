@@ -120,6 +120,11 @@ impl ContainImport {
                     })
                 })
                 .flatten();
+            // An Overlord of no bunker holds its payload folded, and no rider of its own
+            // (containers-left.md, A payload's portable structure is a part of its carrier).
+            if bunker.is_none() && portable_structure::payload(rules, object).is_some() {
+                continue;
+            }
             let (entered, contain, open) = match bunker {
                 Some((carried, carried_contain, module)) => {
                     let tag = portable_structure::tag(module)?.expect("a module of a trigger");

@@ -36,6 +36,23 @@ pub(crate) fn structure<'r>(
     })
 }
 
+/// The portable structure `object` of `rules` is made with inside it, its Overlord contain's first
+/// payload of a portable structure, as the Avenger's laser turret (`OverlordContain::createPayload`),
+/// which the import folds into its object armed always (containers-left.md, A payload's portable
+/// structure is a part of its carrier); none for an object of no such payload.
+pub(crate) fn payload<'r>(rules: &'r ZeroHourRules, object: &IniObject) -> Option<&'r IniObject> {
+    let contain = object
+        .contain()
+        .filter(|contain| contain.class == ContainClass::Overlord)?;
+    contain.payload_templates.iter().find_map(|name| {
+        let structure = rules.objects.named(name)?;
+        let kinds = structure.kinds();
+        kinds
+            .holds(ObjectKind::PortableStructure)
+            .then_some(structure)
+    })
+}
+
 /// The transport an upgrade module `module` of `rules` makes inside its object, as
 /// `OCL_OverlordBattleBunker` makes the Overlord's battle bunker, a portable structure of a
 /// `TransportContain`, whose riders the import gives its object

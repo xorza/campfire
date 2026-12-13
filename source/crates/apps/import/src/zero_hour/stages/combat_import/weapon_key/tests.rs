@@ -16,7 +16,7 @@ fn a_keys_id_holds_its_weapon_its_form_and_its_preference() {
     };
     let carried = CarriedWeapons {
         by: DeclaredName::new("bunker").unwrap(),
-        tag: DeclaredName::new("upgrade_bunker").unwrap(),
+        tag: Some(DeclaredName::new("upgrade_bunker").unwrap()),
     };
     let names = RulesNames::default();
     let own = |held, lacked, lock| WeaponForm::Own {

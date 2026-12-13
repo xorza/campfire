@@ -179,6 +179,18 @@ Object Tower
     Slots = 1
   End
 End
+Object Avenger
+  KindOf = VEHICLE
+  Locomotor = SET_NORMAL TankTreads
+  Behavior = OverlordContain ModuleTag_06
+    Slots = 1
+    AllowInsideKindOf = PORTABLE_STRUCTURE
+    PayloadTemplateName = AvengerTurret
+  End
+End
+Object AvengerTurret
+  KindOf = PORTABLE_STRUCTURE
+End
 Object Helix
   KindOf = VEHICLE AIRCRAFT
   Locomotor = SET_NORMAL TankTreads
@@ -349,7 +361,9 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // each 100 ms apart, its infantry firing once it holds its passengers' upgrade's tag, the
     // upgrade's name suffixed `fire` (04-capabilities/interaction.md, A bunker is an entry a tag
     // opens; 04-capabilities/interaction.md, A rider's fire follows its container's tags). The
-    // tower of no bunker's upgrade goes.
+    // tower of no bunker's upgrade goes, and the Avenger takes no rider, its payload's turret
+    // folded into it (containers-left.md, A payload's portable structure is a part of its
+    // carrier).
     let opened = FilterTag {
         name: DeclaredName::new("upgrade_fortressbunker_created").unwrap(),
         negated: false,

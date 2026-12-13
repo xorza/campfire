@@ -43,11 +43,12 @@ pub(super) enum WeaponForm<'a> {
 }
 
 /// The weapons of a portable structure its carrier holds: the structure's name, which each of its
-/// actions takes after the weapon's, and the tag of the upgrade that makes it, which arms them.
+/// actions takes after the weapon's, and the tag of the upgrade that makes it, which arms them,
+/// none for its carrier's payload, armed always.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CarriedWeapons {
     pub(super) by: DeclaredName,
-    pub(super) tag: DeclaredName,
+    pub(super) tag: Option<DeclaredName>,
 }
 
 impl<'a> WeaponKey<'a> {
@@ -165,9 +166,10 @@ impl<'a> WeaponKey<'a> {
     }
 
     /// The test of its holder's tags the action takes: its set test's of `names`' tags of the set
-    /// conditions, then its lock's, then its arming tag, for a weapon of its own sets, none when they test nothing, of
-    /// the upgrade that makes its structure for a carried one, and none for a pulse, a death's, a
-    /// defense or a mine, which no slot holds.
+    /// conditions, then its lock's, then its arming tag, for a weapon of its own sets, none when
+    /// they test nothing; the tag of the upgrade that makes its structure for a carried one, none
+    /// for its carrier's payload; and none for a pulse, a death's, a defense or a mine, which no
+    /// slot holds.
     pub(super) fn when(&self, names: &RulesNames) -> Option<TagFilterData> {
         match self.form {
             WeaponForm::Own { test, lock, armed } => {
@@ -180,10 +182,12 @@ impl<'a> WeaponKey<'a> {
                 let mut tags = tags.peekable();
                 tags.peek().is_some().then(|| TagFilterData::new(tags))
             }
-            WeaponForm::Carried(carried) => Some(TagFilterData::new([FilterTag {
-                name: carried.tag.clone(),
-                negated: false,
-            }])),
+            WeaponForm::Carried(carried) => carried.tag.as_ref().map(|tag| {
+                TagFilterData::new([FilterTag {
+                    name: tag.clone(),
+                    negated: false,
+                }])
+            }),
             WeaponForm::Pulse | WeaponForm::Death | WeaponForm::Defense | WeaponForm::Mine => None,
         }
     }

@@ -25,7 +25,12 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R14. Containers left**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R14. Containers left**, as [its proposal](../docs/design/containers-left.md) ends it, in 6 batches, the first done:
+  - [ ] **Batch 2: the tunnel network.** Interaction's `network` entry, its fallen container's riders and the network's capacity, its panel's list; the import's `TunnelContain`, its heal and its capacity.
+  - [ ] **Batch 3: the combat cycle.** Interaction's `changes` and `scuttle_ms`, the level a container takes from its rider; stealth's `rider`; the import's `RiderChangeContain` and `UseRiderStealth`.
+  - [ ] **Batch 4: the Internet Center.** Interaction's `work`; the import's `InternetHackContain`.
+  - [ ] **Batch 5: attacks and exits.** Orders' attack of a container's riders; interaction's exit path; the import's exit bones of a container and `TransportAIUpdate`.
+  - [ ] **Batch 6: the end.** The Zero Hour check plays the Avenger's lasers at an aircraft, the tunnel network and the combat cycle; the slice's decisions fold.
 - [ ] **R15. The remaining upgrades**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R16. Strikes from the air**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R17. Superweapons**, as [the roadmap](ROADMAP.md) ends it.

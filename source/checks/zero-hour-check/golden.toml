@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "50065986c3e9fb7138dd00e3819f1fee50ea91af1465d6f1f8d92dac98f68592"
+game = "ee9bd65b3338744ab5c66c4467edd0455f25a7b15736f98ebf35e776055b2d20"
 rules = "358fc1cacd946dd6bd5fcdc240282ae9db27354adadec88a9a75aba360094212"
 
 [map]
@@ -81,7 +81,7 @@ transports = 55
 garrisons = 193
 fire_points = 159
 riders = 354
-dropped = [0, 0, 4, 1, 9, 0, 12, 6, 0, 0, 1, 0, 0, 0, 0, 0, 4]
+dropped = [0, 0, 4, 1, 9, 0, 12, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4]
 
 [crates]
 pickups = 9
@@ -127,17 +127,17 @@ commands = 8
 dropped = [1, 4, 2, 0, 0, 4, 61, 2, 5, 0]
 
 [sounds]
-sounds = 474
+sounds = 475
 lists = 278
-fires = 176
+fires = 178
 voiced = 489
-files = 1620
+files = 1622
 tracks = 33
 playlists = 13
-dropped = [3, 8, 0, 3, 35, 0, 7, 12, 177, 0]
+dropped = [3, 8, 0, 3, 35, 0, 7, 12, 178, 0]
 
 [fought]
-weapons = 251
+weapons = 253
 dropped = [0, 1, 0, 0, 2, 3, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 30, 0, 2, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38

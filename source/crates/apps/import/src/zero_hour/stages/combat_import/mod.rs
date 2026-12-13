@@ -32,7 +32,7 @@ use crate::zero_hour::format::ini::object_ini::set_condition::{
 };
 use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, WeaponIni};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
-use crate::zero_hour::looks::portable_structure;
+use crate::zero_hour::looks::carried_structure::CarriedStructure;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
 use crate::zero_hour::loss::import_loss::ImportLoss;
@@ -333,9 +333,10 @@ impl CombatImport {
             // ejection is a death action).
             import.ejections(holder, additions, losses)?;
             // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
-            // (09-zero-hour.md, The import converts a mob). A portable structure an upgrade makes
-            // inside it adds its starting set, of the slots past its own, armed by the upgrade's
-            // tag (09-zero-hour.md, A portable structure is a part of its carrier).
+            // (09-zero-hour.md, The import converts a mob). A portable structure it carries adds
+            // its starting set, of the slots past its own, armed by its upgrade's tag, or always
+            // as its payload (09-zero-hour.md, A portable structure is a part of its carrier;
+            // containers-left.md, A payload's portable structure is a part of its carrier).
             let sets = &fight.weapon_sets;
             let switch = WeaponSwitch::of(object, rules);
             let ability = AbilityLock::of(object, rules);
@@ -352,15 +353,10 @@ impl CombatImport {
                 };
                 sources.push((SetWeapon::of(sets, &choice), None, object));
             }
-            for module in object.upgrades() {
-                let Some(structure) = portable_structure::structure(rules, module) else {
-                    continue;
-                };
+            for CarriedStructure { structure, tag } in CarriedStructure::of(rules, object)? {
                 let carried_sets = &structure.fight().weapon_sets;
                 let choice = SetChoice::of(&structure.fight().weapon_conditions());
-                let set = choice.map(|choice| &carried_sets[choice.starting()]);
-                let tag = portable_structure::tag(module)?;
-                let (Some(set), Some(tag)) = (set, tag) else {
+                let Some(set) = choice.map(|choice| &carried_sets[choice.starting()]) else {
                     continue;
                 };
                 let carried = CarriedWeapons {

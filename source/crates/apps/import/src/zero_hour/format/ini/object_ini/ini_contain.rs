@@ -11,8 +11,9 @@ use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKi
 /// milliseconds between two exits, `ExitDelay`, the riders it is made with, `InitialPayload`, and
 /// the share of its riders' most health it heals each second, `HealthRegen%PerSec`; whether a
 /// garrison encloses its riders, `IsEnclosingContainer`, yes by default, and whether a missile's
-/// garrison kill spares its riders, `ImmuneToClearBuildingAttacks`; and the milliseconds a heal
-/// container takes to heal a rider whole, `TimeForFullHeal`, 0 by default.
+/// garrison kill spares its riders, `ImmuneToClearBuildingAttacks`; the milliseconds a heal
+/// container takes to heal a rider whole, `TimeForFullHeal`, 0 by default; and the objects an
+/// Overlord's is made with, `PayloadTemplateName`, each line one more.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniContain {
     pub(crate) class: ContainClass,
@@ -30,6 +31,7 @@ pub(crate) struct IniContain {
     pub(crate) enclosing: bool,
     pub(crate) clear_immune: bool,
     pub(crate) full_heal_ms: f32,
+    pub(crate) payload_templates: Vec<String>,
 }
 
 /// The class of a contain module, as `ModuleFactory` names it.
@@ -85,6 +87,7 @@ impl IniContain {
             enclosing: true,
             clear_immune: false,
             full_heal_ms: 0.0,
+            payload_templates: Vec::new(),
         }
     }
 
@@ -123,6 +126,9 @@ impl IniContain {
             }
             "immunetoclearbuildingattacks" if self.class == ContainClass::Garrison => {
                 self.clear_immune = at.yes()?;
+            }
+            "payloadtemplatename" if self.class == ContainClass::Overlord => {
+                self.payload_templates.push(at.value()?.to_owned());
             }
             "timeforfullheal" if self.class == ContainClass::Heal => {
                 self.full_heal_ms = at.real()?;
