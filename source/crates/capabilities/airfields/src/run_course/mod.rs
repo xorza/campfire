@@ -18,10 +18,13 @@ pub(crate) struct RunCourse {
     pub(crate) step: Num,
 }
 
-/// An aircraft of a run as it is laid: where it enters the map's bounds on the ground plane, the
-/// way it faces, and the ticks it flies from its start to get there.
+/// An aircraft of a run as it is laid: its place `index` in the formation and its `offset` there
+/// from the lead, where it enters the map's bounds on the ground plane, the way it faces, and the
+/// ticks it flies from its start to get there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Laid {
+    pub(crate) index: u8,
+    pub(crate) offset: [Num; 2],
     pub(crate) at: [Num; 2],
     pub(crate) facing: Facing,
     pub(crate) ticks: u64,
@@ -51,9 +54,10 @@ impl RunCourse {
         for i in 0..self.formation.count.get() {
             let arm = self.formation.spacing * Num::int(i64::from(i.div_ceil(2)));
             let [nx, nz] = if i % 2 == 1 { [dz, -dx] } else { [-dz, dx] };
+            let offset = [(dx + nx) * arm, (dz + nz) * arm];
             let start = [
-                edge[0] + (dx + nx) * arm - way[0] * self.lead,
-                edge[1] + (dz + nz) * arm - way[1] * self.lead,
+                edge[0] + offset[0] - way[0] * self.lead,
+                edge[1] + offset[1] - way[1] * self.lead,
             ];
             let Some(to_bounds) = self.bounds.entry(start, way) else {
                 continue;
@@ -71,6 +75,8 @@ impl RunCourse {
             let flown = self.step * Num::int(i64::try_from(ticks).expect("a count fits a Num"));
             let entered = [start[0] + way[0] * flown, start[1] + way[1] * flown];
             visit(Laid {
+                index: i,
+                offset,
                 at: self.bounds.clamp_ground(entered),
                 facing,
                 ticks,

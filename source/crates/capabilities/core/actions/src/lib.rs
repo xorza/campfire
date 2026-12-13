@@ -108,7 +108,7 @@ pub use crate::action_keys::{
     ActionKeys, ActionPassiveData, ChannelData, ChannelPaysData, ChargeUpData, ChargesData,
     SecondCost, ShareCost, Toggle,
 };
-pub use crate::action_kind::ActionKind;
+pub use crate::action_kind::{ActionKind, UnslottedAim};
 pub use crate::action_load::ActionLoad;
 pub use crate::action_names::ActionNames;
 pub use crate::action_parts::ActionParts;

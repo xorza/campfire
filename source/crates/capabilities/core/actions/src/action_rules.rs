@@ -111,6 +111,7 @@ impl Actions {
                     units: source.units,
                 };
                 at.kind(action)?;
+                at.unslotted(action, source.kind)?;
                 at.effects(action)?;
                 if let Some(delivery) = &action.delivery {
                     at.delivery(&**delivery)?;
@@ -141,7 +142,7 @@ impl Actions {
     }
 
     /// The rule of the unit types' slots: each of a kind the mode declares, holding actions of
-    /// its type's package, each once; and each action of an avatar package sits in a slot of the
+    /// its type's package of kinds a slot holds, each once; and each action of an avatar package sits in a slot of the
     /// avatar or of the package's types that stand.
     fn slots_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let kinds = cx.mode_section::<SlotKinds>();
@@ -161,6 +162,13 @@ impl Actions {
                 for id in ids {
                     if actions.is_none_or(|actions| !actions.0.contains_key(id)) {
                         return Err(unknown(ActionId::NAMES, id));
+                    }
+                    let unslotted = actions
+                        .and_then(|actions| actions.0.get(id))
+                        .is_some_and(|action| action.kind().unslotted().is_some());
+                    if unslotted {
+                        let problem = SlotError::Unslotted(id.clone());
+                        return Err(BookError::rule(unit.package, at(), problem));
                     }
                     if !slotted.insert(id) {
                         let problem = SlotError::Repeated(id.clone());
@@ -237,6 +245,22 @@ impl ActionAt<'_, '_> {
             .needs()
             .iter()
             .try_for_each(|&capability| self.require(capability))
+    }
+
+    /// An action of a kind that sits in no slot: in no loadout, as only what runs it names it, and
+    /// aiming as its runner gives its target (04-capabilities/actions.md, An action of no slot
+    /// aims as its runner gives).
+    fn unslotted(self, action: &ActionData, source: SourceKind<'_>) -> Result<(), BookError> {
+        let Some(aim) = action.kind().unslotted() else {
+            return Ok(());
+        };
+        if matches!(source, SourceKind::Loadout) {
+            return Err(self.problem(ActionProblem::LoadoutHolds));
+        }
+        if !aim.holds(&action.keys.targeting) {
+            return Err(self.problem(ActionProblem::UnslottedAims));
+        }
+        Ok(())
     }
 
     /// Its delivery: of the capability of its form, and a unit type of its package.
@@ -342,6 +366,16 @@ impl EffectRuleCx for ListRules<'_, '_> {
 
     fn package_type(&self, name: &DeclaredName) -> Option<&UnitTypeData> {
         self.at.units.get(name)
+    }
+
+    fn package_action(&self, name: &DeclaredName) -> Option<ActionKind> {
+        let actions = self
+            .at
+            .cx
+            .package(self.at.package)
+            .content
+            .get::<ActionsData>()?;
+        actions.0.get(name).map(ActionData::kind)
     }
 
     fn engine_tag(&self, tag: &DeclaredName) -> bool {

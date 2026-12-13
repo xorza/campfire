@@ -29,7 +29,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Ready
 
-- **Actions.** Three book rules state one rule apiece for an action that runs from no slot, `PickupSpec::rule`, combat's death actions' and `CrushSpec::rule`: each walks every unit type's slots and every loadout for an action of its kind, and each spells the walk and its errors anew.
 - **Import.** The heal import's healed kinds (`HealImport`'s filter of a mask) and the combat import's point defense targets (`CombatImport::defense_targets`) each turn a `KindOf` mask into tags by their own walk of `RulesNames::kind_tags`, beside `RulesNames::mask_tags`.
 - **Navigation.** A crusher crushes no static body: a wall, a sandbag pile or a news stand its crush selects parts it and brakes it, where Zero Hour's crusher drives over them.
 - **Navigation.** A flier spawned at its height holds neither `air_target` nor `on_wings` until the flight pass of its first tick ends, so in that tick it is no air target and a winged one stands still in the air.

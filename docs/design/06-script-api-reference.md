@@ -518,6 +518,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `research` | production | since 1.0 |
 | `build` | production | since 1.0 |
 | `gather` | production | since 1.0 |
+| `drop` | airfields | since 1.0 |
 | `use` | interaction | since 1.0 |
 | `enter` | interaction | since 1.0 |
 | `pickup` | interaction | since 1.0 |

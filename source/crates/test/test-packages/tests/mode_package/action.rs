@@ -1,5 +1,5 @@
 //! Each flaw a package can have fails the load of the MOBA packages with its own problem.
-use campfire_actions::{ActionField, ActionProblem, PipelineField};
+use campfire_actions::{ActionField, ActionProblem, PipelineField, SlotError};
 use campfire_combat::{CombatDataError, DeathError, DetonateError};
 use campfire_common::DeclaredName;
 use campfire_mode::{ModeDataError, ModeError};
@@ -154,14 +154,24 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         package: MODE,
         refused: |problem| {
             let name = DeclaredName::new("drop").unwrap();
-            rule_at(problem, &unit_type("melee_creep"), &DeathError::Named(name))
+            rule_at(
+                problem,
+                &unit_type("melee_creep"),
+                &SlotError::Unslotted(name),
+            )
         },
     },
     Flaw::of(
         MODE_DATA,
         Edit::Append("\n[actions.drop]\nkind = \"death\"\ntargeting = \"point\"\n"),
         MODE,
-        |problem| rule_at(problem, &entry("actions", "drop"), &DeathError::Aims),
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "drop"),
+                &ActionProblem::UnslottedAims,
+            )
+        },
     ),
     // A weapon's and a death action's death kinds are the mode's, and a detonation's weapon an
     // attack of its package of a splash and no projectile (04-capabilities/combat.md, A death
@@ -214,8 +224,11 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         },
     },
     Flaw::of(SPELLS, Edit::Append(DROP), "player-spells", |problem| {
-        let name = DeclaredName::new("drop").unwrap();
-        rule_at(problem, &entry("actions", "drop"), &DeathError::Named(name))
+        rule_at(
+            problem,
+            &entry("actions", "drop"),
+            &ActionProblem::LoadoutHolds,
+        )
     }),
     // A rate bonus speeds a period of the weapon's own, and a streak's stages are some, their
     // shots strictly growing, each a modifier of its package

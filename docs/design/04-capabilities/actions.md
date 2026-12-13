@@ -61,6 +61,7 @@
 | `craft` | `items`, planned | `use` |
 
 - **An item's action is a use.** An action in an item's slot is in the `use` group, whatever its kind ([Items](items.md)).
+- **An action of no slot aims as its runner gives.** A kind that runs from no slot, a death, a pickup, a crush, a modifier's interval or start, or a run's drop, states what it may aim at, and the actions' one rule keeps every action of such a kind out of slots and loadouts and holds its aim, as each kind's module had spelled the walk anew. Refused: a rule per kind, whose copies drifted apart.
 
 ## Deliveries
 

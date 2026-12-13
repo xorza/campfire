@@ -1,6 +1,7 @@
 //! A modifier's actions in the 3v3: a sting of the mode that a stung modifier's interval casts,
 //! and a mark that a marked modifier's start casts, which load, and each flaw of one, which fails
 //! the load with its own problem.
+use campfire_actions::{ActionProblem, SlotError};
 use campfire_package::{LoadProblem, Place};
 use campfire_stats::ModifierActionError;
 use campfire_test_packages::Edit;
@@ -90,7 +91,7 @@ const FLAWS: [Flaw; 10] = [
             rule_at(
                 problem,
                 &entry("actions", "sting"),
-                &ModifierActionError::Aims,
+                &ActionProblem::UnslottedAims,
             )
         },
     },
@@ -99,7 +100,7 @@ const FLAWS: [Flaw; 10] = [
         Edit::Set("units.wolf.slots.weapon", r#"["wolf_attack", "sting"]"#),
         MODE,
         |problem| {
-            let error = ModifierActionError::Named(name("sting"));
+            let error = SlotError::Unslotted(name("sting"));
             rule_at(problem, &Place::UnitType(name("wolf")), &error)
         },
     ),
@@ -111,7 +112,7 @@ const FLAWS: [Flaw; 10] = [
         ),
         "player-spells",
         |problem| {
-            let error = ModifierActionError::Named(name("prick"));
+            let error = ActionProblem::LoadoutHolds;
             rule_at(problem, &entry("actions", "prick"), &error)
         },
     ),
@@ -147,7 +148,7 @@ const FLAWS: [Flaw; 10] = [
             rule_at(
                 problem,
                 &entry("actions", "mark"),
-                &ModifierActionError::Aims,
+                &ActionProblem::UnslottedAims,
             )
         },
     },
@@ -156,7 +157,7 @@ const FLAWS: [Flaw; 10] = [
         Edit::Set("units.wolf.slots.weapon", r#"["wolf_attack", "mark"]"#),
         MODE,
         |problem| {
-            let error = ModifierActionError::Named(name("mark"));
+            let error = SlotError::Unslotted(name("mark"));
             rule_at(problem, &Place::UnitType(name("wolf")), &error)
         },
     ),

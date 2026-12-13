@@ -118,9 +118,8 @@ impl Interaction {
     }
 
     /// The rule of the pickups: each `pickup` section names an action of its package of the
-    /// `pickup` kind; no unit type's slots and no loadout name one, as it runs only as its taker
-    /// touches its pickup; and each aims at a unit its filter selects, its pickup. A name the
-    /// package does not have is the books' problem (04-capabilities/interaction.md, The taker
+    /// `pickup` kind, which the actions' rule keeps out of slots and loadouts. A name the package
+    /// does not have is the books' problem (04-capabilities/interaction.md, The taker
     /// acts).
     pub(crate) fn pickups_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let kind = |package, id| {
@@ -135,31 +134,6 @@ impl Interaction {
                 if kind.is_some_and(|kind| kind != ActionKind::Pickup) {
                     let problem = PickupError::NotPickup(pickup.action.clone());
                     return Err(BookError::rule(unit.package, at(), problem));
-                }
-            }
-            let slots = unit.data.section::<TypeSlotsData>().into_iter();
-            for id in slots.flat_map(|slots| slots.0.values()).flatten() {
-                if kind(unit.package, id) == Some(ActionKind::Pickup) {
-                    let problem = PickupError::Named(id.clone());
-                    return Err(BookError::rule(unit.package, at(), problem));
-                }
-            }
-        }
-        for (package, source) in cx.packages() {
-            let actions = source.content.get::<ActionsData>().into_iter();
-            let pickups = actions
-                .flat_map(|actions| &actions.0)
-                .filter(|(_, action)| action.kind() == ActionKind::Pickup);
-            for (id, action) in pickups {
-                let at = BookPlace::Entry {
-                    table: ActionsData::KEY,
-                    name: id.clone(),
-                };
-                if matches!(source.kind, SourceKind::Loadout) {
-                    return Err(BookError::rule(package, at, PickupError::Named(id.clone())));
-                }
-                if !matches!(action.keys.targeting, Targeting::Unit(_)) {
-                    return Err(BookError::rule(package, at, PickupError::Aims));
                 }
             }
         }

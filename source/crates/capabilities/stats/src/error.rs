@@ -65,9 +65,6 @@ pub enum ModifierDataError {
 /// an action).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ModifierActionError {
-    /// An interval or a start action that aims at something but a unit.
-    #[error("a modifier's action aims at a unit")]
-    Aims,
     /// A modifier's `interval_action` names an action of another kind.
     #[error("its interval action {0} is not of the `interval` kind")]
     NotInterval(DeclaredName),
@@ -77,10 +74,6 @@ pub enum ModifierActionError {
     /// A modifier of no interval names an interval action.
     #[error("it names an interval action and has no interval")]
     NoInterval,
-    /// Data other than a modifier names an interval or a start action: a unit type's slots or
-    /// a loadout.
-    #[error("names action {0}, a modifier's, which only a modifier names")]
-    Named(DeclaredName),
 }
 
 /// Why a mode's stats have no order the stats refresh computes them in.

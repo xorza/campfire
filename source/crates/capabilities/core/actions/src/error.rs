@@ -56,6 +56,12 @@ pub enum ActionProblem {
     /// An avatar's action in no slot of its package's unit types.
     #[error("in no slot of its package's unit types")]
     Unslotted,
+    /// An action of a kind that sits in no slot, in a loadout.
+    #[error("a loadout holds it, of a kind that runs from no slot")]
+    LoadoutHolds,
+    /// An action of a kind that sits in no slot, which aims as its runner gives no target.
+    #[error("it runs from no slot, and aims as its runner gives no target")]
+    UnslottedAims,
 }
 
 /// Why the mode's slot kinds do not load. Packages are untrusted, so each is an expected failure.
@@ -84,6 +90,9 @@ pub enum SlotError {
     /// An action in two of its slots.
     #[error("action {0} in two slots")]
     Repeated(DeclaredName),
+    /// An action of a kind that runs from no slot, in a slot.
+    #[error("action {0} in a slot, of a kind that runs from no slot")]
+    Unslotted(DeclaredName),
     /// More slots, its own and those its claims fill, than a unit holds.
     #[error("more slots than a unit holds")]
     TooMany,

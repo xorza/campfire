@@ -368,7 +368,13 @@ const PICKUP_FLAWS: [Flaw; 7] = [
         edit: Edit::Set("actions.grab.targeting", r#""none""#),
         also: &[],
         package: MODE,
-        refused: |problem| rule_at(problem, &entry("actions", "grab"), &PickupError::Aims),
+        refused: |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "grab"),
+                &ActionProblem::UnslottedAims,
+            )
+        },
     },
     // Only a pickup section names a pickup's action: no unit type's slots and no loadout entry.
     Flaw {
@@ -380,7 +386,7 @@ const PICKUP_FLAWS: [Flaw; 7] = [
             rule_at(
                 problem,
                 &Place::UnitType(name("wolf")),
-                &PickupError::Named(name("grab")),
+                &SlotError::Unslotted(name("grab")),
             )
         },
     },
@@ -396,7 +402,7 @@ const PICKUP_FLAWS: [Flaw; 7] = [
             rule_at(
                 problem,
                 &entry("actions", "snatch"),
-                &PickupError::Named(name("snatch")),
+                &ActionProblem::LoadoutHolds,
             )
         },
     },

@@ -9,6 +9,7 @@ use campfire_script::DataTable;
 use campfire_sim::Capability;
 use campfire_values::{NameKind, Number, PackageIndex};
 
+use crate::action_kind::ActionKind;
 use crate::amount::Amount;
 use crate::dyn_eq::DynEq;
 use crate::effect_names::EffectNames;
@@ -86,6 +87,9 @@ pub trait EffectRuleCx {
 
     /// The unit type `name` of the action's package, if it has one.
     fn package_type(&self, name: &DeclaredName) -> Option<&UnitTypeData>;
+
+    /// The kind of the action `name` of the action's package, if it has one.
+    fn package_action(&self, name: &DeclaredName) -> Option<ActionKind>;
 
     /// Whether `tag` is one only the engine gives.
     fn engine_tag(&self, tag: &DeclaredName) -> bool;

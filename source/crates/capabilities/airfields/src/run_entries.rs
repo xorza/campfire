@@ -7,7 +7,7 @@ use campfire_units::{Facing, FliesOff, SpawnAt, Spawner};
 use campfire_values::{Allegiance, UnitType};
 use serde::{Deserialize, Serialize};
 
-use crate::run::Run;
+use crate::run::{Run, RunDelivery};
 
 /// The aircraft of runs yet to enter the map, each where its flight from its start would be, by
 /// the tick each is due, in the order made on a tie. Bounded by the
@@ -16,7 +16,7 @@ use crate::run::Run;
 pub(crate) struct RunEntries(Vec<RunEntry>);
 
 /// An aircraft of a run yet to enter: due at `due`, the unit `id` of `unit_type` for `side`, at
-/// `at`, facing `facing`.
+/// `at`, facing `facing`, with its `run`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct RunEntry {
     pub(crate) due: Tick,
@@ -25,6 +25,7 @@ pub(crate) struct RunEntry {
     pub(crate) side: Allegiance,
     pub(crate) at: Vec3,
     pub(crate) facing: Facing,
+    pub(crate) run: Run,
 }
 
 impl RunEntries {
@@ -42,7 +43,7 @@ impl RunEntries {
 }
 
 impl RunEntry {
-    /// Spawns the aircraft, a run's that flies off.
+    /// Spawns the aircraft, which flies on along its heading as it approaches.
     pub(crate) fn enter(self, world: &mut World) {
         let at = SpawnAt {
             id: self.id,
@@ -52,16 +53,24 @@ impl RunEntry {
             angle: self.facing.degrees(),
             variation: None,
         };
-        Spawner::spawn(world, at, (Run, FliesOff));
+        Spawner::spawn(world, at, (self.run, FliesOff));
     }
 }
 
 impl SimResource for RunEntries {
     const NAME: &'static str = "airfields.run_entries";
 
-    /// Its entries go by their ticks, each at a place within the world's bound.
+    /// Its entries go by their ticks, each at a place within the world's bound, delivering at
+    /// places within it, with all its drops and no new approach.
     fn check(&self, _: &World) -> bool {
         self.0.is_sorted_by_key(|entry| entry.due)
-            && self.0.iter().all(|entry| entry.at.within_bound())
+            && self.0.iter().all(|entry| {
+                entry.at.within_bound()
+                    && entry.run.0.is_none_or(|delivery| {
+                        delivery == RunDelivery::new(delivery.drops, delivery.target, delivery.aim)
+                            && delivery.target.within_bound()
+                            && delivery.aim.within_bound()
+                    })
+            })
     }
 }

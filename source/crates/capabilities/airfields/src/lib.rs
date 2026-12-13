@@ -19,11 +19,15 @@ use crate::sorties::Sorties;
 mod airfield_data;
 mod airfield_spec;
 mod airfields_effect;
+mod drop_action_data;
+mod drops_data;
 mod error;
 mod formation_data;
 mod run;
 mod run_course;
+mod run_drops;
 mod run_effect_data;
+mod run_end;
 mod run_entries;
 mod run_flights;
 mod runways;
@@ -33,10 +37,13 @@ mod sorties;
 
 pub use crate::airfield_data::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
 pub use crate::airfield_spec::{AirfieldSpec, RunwaySpec};
+pub use crate::drop_action_data::DropActionData;
+pub use crate::drops_data::DropsData;
 pub use crate::error::{AirfieldDataError, RunError};
 pub use crate::formation_data::FormationData;
 pub use crate::run::Run;
 pub use crate::run_effect_data::RunEffectData;
+pub use crate::run_end::RunEnd;
 pub use crate::runways::Runways;
 pub use crate::sortie::Sortie;
 pub use crate::sortie_data::{SortieData, SortieSpec, StrandedData, StrandedLoss};
@@ -85,6 +92,7 @@ impl Module for Airfields {
         d.component::<Run>();
         d.resource::<RunEntries>();
         d.listed::<RunEffectData>();
+        d.listed::<DropActionData>();
         d.part::<BodyUnit, Runways>(|at| {
             at.of_type::<AirfieldSpec>()
                 .map(|airfield| Runways::free_of(airfield.runways.len()))
@@ -99,7 +107,8 @@ impl Module for Airfields {
     /// place into the air and back, on the server and in a predicting client alike; then, on the
     /// server, the units an airfield held as it died or as its sale started die, and each airfield
     /// heals the units that rest at it while each stranded unit loses its life; then, on the
-    /// server, the runs' aircraft that fly off past the bounds leave, and those due enter.
+    /// server, the runs' aircraft that fly off past the bounds leave, those due enter, and each
+    /// steps its delivery and drops.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.add(
             AirfieldsSystems::Sorties,
@@ -113,7 +122,7 @@ impl Module for Airfields {
         );
         cx.server(
             AirfieldsSystems::Runs,
-            (RunFlights::leave, RunFlights::enter).chain(),
+            (RunFlights::leave, RunFlights::enter, RunFlights::deliver).chain(),
         );
     }
 }

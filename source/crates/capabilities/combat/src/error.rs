@@ -84,13 +84,6 @@ pub enum DeathError {
     /// A name in `combat.deaths` of an action of another kind.
     #[error("`combat.deaths` names {0}, an action not of the kind `death`")]
     NotDeath(DeclaredName),
-    /// A slot or a loadout that names a death action, which runs from no slot.
-    #[error("names {0}, a death action, which runs from no slot")]
-    Named(DeclaredName),
-    /// A death action that aims at a point or a direction, where its targeting selects its
-    /// killer or nothing.
-    #[error("a death action aims at its killer or at nothing")]
-    Aims,
 }
 
 /// Why an action's detonation breaks a rule of combat (04-capabilities/combat.md, A detonation is

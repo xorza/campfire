@@ -3,13 +3,15 @@ use std::sync::Arc;
 
 use bevy_ecs::query::{With, Without};
 use campfire_abilities::{Abilities, CastData};
-use campfire_actions::{ActionData, ActionTarget, EffectTo, Targeting};
-use campfire_airfields::{FormationData, Run, RunEffectData};
+use campfire_actions::{ActionData, ActionTarget, EffectTo, SpawnEffectData, Targeting};
+use campfire_airfields::{DropActionData, DropsData, FormationData, Run, RunEffectData, RunEnd};
 use campfire_geometry::Bounds;
+use campfire_names::MatchNames;
 use campfire_navigation::{FlightData, Navigation, WingsData};
 use campfire_script::ScriptLimits;
 use campfire_sim::{MatchRate, Position};
 use campfire_units::{Deaths, Facing, MapBook};
+use campfire_values::Scalar;
 
 use super::*;
 use crate::abilities::effect;
@@ -34,16 +36,26 @@ fn aircraft(game: &mut Match) -> Vec<(Vec3, Num)> {
         .collect()
 }
 
-/// An aircraft at `(x, 8, z)`, facing 90°.
-const fn at(x: i64, z: i64) -> (Vec3, Num) {
-    (
-        Vec3::new(Num::int(x), Num::int(8), Num::int(z)),
-        Num::int(90),
-    )
+/// A run of 3 hawks 46 m back, 10 m apart, converging by `converge`, of `drops`.
+fn hawks(converge: Num, drops: Option<DropsData>) -> RunEffectData {
+    RunEffectData {
+        unit_type: DeclaredName::new("hawk").unwrap(),
+        lead: Num::int(46),
+        formation: FormationData {
+            count: NonZeroU8::new(3).unwrap(),
+            spacing: Num::int(10),
+            converge,
+            scatter: Num::ZERO,
+        },
+        drops,
+        delay_ms_max: None,
+    }
 }
 
-#[test]
-fn a_run_flies_in_from_the_edge_nearest_its_caster_in_its_v_and_leaves_past_the_bounds() {
+/// A match of bounds 100 m and a play area 50 m each way from the origin, whose caster at
+/// (0, 0, 40) casts `run` at (0, 0, −20) as it returns; hawks step 4 m a tick at 8 m on wings, and
+/// a bomb, a drop, spawns a crater where it is cast.
+fn cast_run(run: RunEffectData) -> Match {
     let mut game = Abilities::match_of(
         ScriptLimits::ROOMY,
         &[
@@ -65,14 +77,30 @@ fn a_run_flies_in_from_the_edge_nearest_its_caster_in_its_v_and_leaves_past_the_
     let wings = WingsData::new(hz, Num::int(10)).unwrap();
     let flight = FlightData::new(Num::int(8), hz, Num::int(3)).unwrap();
     Navigation::load_flight(&mut game, hawk, flight.winged(wings));
-    let run = RunEffectData {
-        unit_type: DeclaredName::new("hawk").unwrap(),
-        lead: Num::int(46),
-        formation: FormationData {
-            count: NonZeroU8::new(3).unwrap(),
-            spacing: Num::int(10),
-        },
+    Units::load_type(
+        &mut game,
+        TypeScope::Mode,
+        "crater",
+        &UnitTypeCore::default(),
+    );
+    let crater = SpawnEffectData {
+        unit_type: DeclaredName::new("crater").unwrap(),
+        team: None,
+        duration_ms: None,
+        duration_ms_max: None,
+        dies: false,
+        stick: None,
+        tethered: None,
+        border: None,
+        clear: None,
+        inherits: None,
     };
+    let bomb = ActionData {
+        section: Arc::new(DropActionData::default()),
+        on_resolve: vec![effect(Arc::new(crater), EffectTo::Reached)],
+        ..ActionData::of(Targeting::Point, CastData::default())
+    };
+    Abilities::load_weapon(&mut game, "bomb", &bomb);
     let data = ActionData {
         on_resolve: vec![effect(Arc::new(run), EffectTo::Reached)],
         ..ActionData::of(Targeting::Point, CastData::default())
@@ -82,13 +110,43 @@ fn a_run_flies_in_from_the_edge_nearest_its_caster_in_its_v_and_leaves_past_the_
         .parts(Abilities::caster_parts(strike, 1))
         .place(&mut game);
     game.step();
+    let point = ActionTarget::Point(Vec3::from((0, 0, -20)));
+    Abilities::cast(&mut game, caster, point);
+    game
+}
+
+/// The craters, by stable id: each one's place on the ground plane.
+fn craters(game: &mut Match) -> Vec<[Num; 2]> {
+    let crater = game
+        .resource::<MatchNames>()
+        .named((TypeScope::Mode, "crater"));
+    let crater: UnitType = crater.unwrap();
+    let mut units = game.query::<(&StableId, &UnitType, &Position)>();
+    let mut found: Vec<_> = units
+        .iter(game)
+        .filter(|&(_, &unit_type, _)| unit_type == crater)
+        .map(|(&id, _, position)| (id, [position.get().x, position.get().z]))
+        .collect();
+    found.sort_unstable_by_key(|&(id, _)| id);
+    found.into_iter().map(|(_, at)| at).collect()
+}
+
+/// An aircraft at `(x, 8, z)`, facing 90°.
+const fn at(x: i64, z: i64) -> (Vec3, Num) {
+    (
+        Vec3::new(Num::int(x), Num::int(8), Num::int(z)),
+        Num::int(90),
+    )
+}
+
+#[test]
+fn a_run_flies_in_from_the_edge_nearest_its_caster_in_its_v_and_leaves_past_the_bounds() {
+    let mut game = cast_run(hawks(Num::ZERO, None));
     // From (0, 40) toward (0, −20), the run comes from the play area's most z, at (0, 50): the
     // lead 46 back at (0, 96), within the bounds, enters the tick after the cast, at its flight's
     // 8 m; each arm starts 6 past the bounds' most z, at (±10, 106), and enters 2 ticks later, at
     // (±10, 98), where its flight would be, as the lead has flown 2 steps of 4 m since. Each
     // flies from the tick after it enters, once its height makes it on wings.
-    let point = ActionTarget::Point(Vec3::from((0, 0, -20)));
-    Abilities::cast(&mut game, caster, point);
     assert_eq!(aircraft(&mut game), []);
     game.step();
     assert_eq!(aircraft(&mut game), [at(0, 96)]);
@@ -113,4 +171,112 @@ fn a_run_flies_in_from_the_edge_nearest_its_caster_in_its_v_and_leaves_past_the_
     assert_eq!(aircraft(&mut game), []);
     assert_eq!(game.resource::<Deaths>().iter().count(), 0);
     assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+#[test]
+fn a_run_drops_within_reach_after_its_doors_every_interval_at_its_targets_then_vanishes() {
+    // Two bombs each, after doors of 100 ms, 3 ticks at 30 Hz, 166 ms apart, 5 ticks, within
+    // 30 m, or 40 closing in, then gone.
+    let drops = DropsData {
+        action: DeclaredName::new("bomb").unwrap(),
+        count: Number::Value(Scalar::Int(2)),
+        every_ms: Number::Value(Scalar::Int(166)),
+        door_ms: Some(Number::Value(Scalar::Int(100))),
+        reach: Num::int(30),
+        early: Num::int(10),
+        tries: None,
+        ends: RunEnd::Vanishes,
+    };
+    // With no convergence each aircraft drops at the point plus its offset in the V, the lead at
+    // (0, −20), the arms (±10, 10) off at (±10, −10), each along its own line, tested before it
+    // moves in each tick: the lead, entered in tick 1 at z = 96, flies from tick 2, at
+    // 104 − 4t in tick t, the arms, entered in tick 3 at 98, from tick 4, at 114 − 4t, each
+    // 124 − 4t off its target. Inbound from its third test, each comes within 40 in tick 22, 36
+    // off, drops in tick 25, 24 off, and 30, 4 off, and goes in tick 35. With all converging,
+    // the arms drop at the point too, √(10² + (134 − 4t)²) off: within 40 in tick 24, 38 along,
+    // they drop in ticks 27 and 32 and go in 37.
+    let at = |x: i64, z: i64| [Num::int(x), Num::int(z)];
+    let spread = vec![
+        (25, vec![at(0, -20), at(10, -10), at(-10, -10)]),
+        (30, vec![at(0, -20), at(10, -10), at(-10, -10)]),
+    ];
+    let converged = vec![
+        (25, vec![at(0, -20)]),
+        (27, vec![at(0, -20); 2]),
+        (30, vec![at(0, -20)]),
+        (32, vec![at(0, -20); 2]),
+    ];
+    let cases = [
+        (Num::ZERO, spread, [(34, 3), (35, 0)]),
+        (Num::ONE, converged, [(36, 2), (37, 0)]),
+    ];
+    for (converge, expected, flying) in cases {
+        let mut game = cast_run(hawks(converge, Some(drops.clone())));
+        let mut dropped = Vec::new();
+        let mut alive = Vec::new();
+        for tick in 1..=40 {
+            let before = craters(&mut game).len();
+            game.step();
+            let after = craters(&mut game);
+            if after.len() > before {
+                dropped.push((tick, after[before..].to_vec()));
+            }
+            alive.push((tick, aircraft(&mut game).len()));
+        }
+        assert_eq!(dropped, expected, "{converge:?}");
+        for (tick, count) in flying {
+            assert_eq!(alive[tick - 1], (tick, count), "{converge:?}");
+        }
+        assert_eq!(game.resource::<Deaths>().iter().count(), 0);
+        assert_eq!(Abilities::failed_calls(&mut game), []);
+    }
+}
+
+#[test]
+fn a_run_out_of_reach_with_drops_left_approaches_again_up_to_its_tries() {
+    // A lone hawk of two bombs 500 ms apart, 15 ticks, after the least doors of a tick, within
+    // 30 m, of `tries` new approaches, flying off at the end.
+    let lone = |tries: i64| RunEffectData {
+        formation: FormationData::default(),
+        drops: Some(DropsData {
+            action: DeclaredName::new("bomb").unwrap(),
+            count: Number::Value(Scalar::Int(2)),
+            every_ms: Number::Value(Scalar::Int(500)),
+            door_ms: None,
+            reach: Num::int(30),
+            early: Num::ZERO,
+            tries: Some(Number::Value(Scalar::Int(tries))),
+            ends: RunEnd::FliesOff,
+        }),
+        ..hawks(Num::ZERO, None)
+    };
+    // Within 30 of the point, 124 − 4t off in tick t, from tick 24, it drops in tick 25, 24 off;
+    // in tick 40 its next drop finds it 36 past. Of no try it flies on along −z, at 104 − 4t, and
+    // leaves in tick 51, as its next step would pass the bounds' −100. Of one, it turns at once,
+    // of no turn rate, flies back to the point on wings, drops its second bomb in tick 45, flies
+    // off along +z 15 ticks later and leaves in tick 81.
+    let at = [Num::ZERO, Num::int(-20)];
+    let cases = [
+        (0, vec![(25, vec![at])], Some(51)),
+        (1, vec![(25, vec![at]), (45, vec![at])], Some(81)),
+    ];
+    for (tries, expected, leaves) in cases {
+        let mut game = cast_run(lone(tries));
+        let mut dropped = Vec::new();
+        let mut gone = None;
+        for tick in 1..=300 {
+            let before = craters(&mut game).len();
+            game.step();
+            let after = craters(&mut game);
+            if after.len() > before {
+                dropped.push((tick, after[before..].to_vec()));
+            }
+            if gone.is_none() && aircraft(&mut game).is_empty() {
+                gone = Some(tick);
+            }
+        }
+        assert_eq!((dropped, gone), (expected, leaves), "{tries}");
+        assert_eq!(game.resource::<Deaths>().iter().count(), 0);
+        assert_eq!(Abilities::failed_calls(&mut game), []);
+    }
 }

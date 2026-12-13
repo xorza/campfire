@@ -1,8 +1,6 @@
-use campfire_actions::{ActionBook, ActionData, ActionKind, ActionsData, Targeting, TypeSlotsData};
+use campfire_actions::{ActionBook, ActionData, ActionKind, ActionsData};
 use campfire_common::DeclaredName;
-use campfire_declarations::{
-    BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId, Section, SourceKind,
-};
+use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId, Section};
 use campfire_names::UnknownName;
 use campfire_values::{ActionId, ModifierId, Named, PackageIndex};
 
@@ -28,9 +26,6 @@ impl PerId<ModifierId> for ModifierActions {
 }
 
 impl ModifierActions {
-    /// The kinds of the actions a modifier names, each as its field names one.
-    const KINDS: [ActionKind; 2] = [ActionKind::Interval, ActionKind::Start];
-
     /// The actions of each modifier that names any, actions of its package; an error for a name
     /// the package does not have.
     pub(crate) fn book(cx: &BookCx<'_>) -> Result<ById<ModifierId, Self>, BookError> {
@@ -75,9 +70,8 @@ impl ModifierActions {
 
     /// The rule of the modifiers' actions: a modifier's `interval_action` names an action of its
     /// package of the `interval` kind, and the modifier has an interval, and its `start_action`
-    /// and its `expire_action` one of the `start` kind; no unit type's slots and no loadout name an action of either
-    /// kind, as each runs only as its modifier's time comes; and each aims at a unit. A name the
-    /// package does not have is the books' problem.
+    /// and its `expire_action` one of the `start` kind, which the actions' rule keeps out of slots
+    /// and loadouts. A name the package does not have is the books' problem.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let kind = |package, id: &DeclaredName| {
             let actions = cx.package(package).content.get::<ActionsData>();
@@ -88,35 +82,6 @@ impl ModifierActions {
             let data = source.content.get::<ModifiersData>().into_iter();
             for (name, modifier) in data.flat_map(|data| &data.0) {
                 Self::modifier_rule(package, name, modifier, |id| kind(package, id))?;
-            }
-        }
-        for unit in cx.types() {
-            let slots = unit.data.section::<TypeSlotsData>().into_iter();
-            for id in slots.flat_map(|slots| slots.0.values()).flatten() {
-                if kind(unit.package, id).is_some_and(|kind| Self::KINDS.contains(&kind)) {
-                    let at = BookPlace::UnitType(unit.place());
-                    let problem = ModifierActionError::Named(id.clone());
-                    return Err(BookError::rule(unit.package, at, problem));
-                }
-            }
-        }
-        for (package, source) in cx.packages() {
-            let actions = source.content.get::<ActionsData>().into_iter();
-            let named = actions
-                .flat_map(|actions| &actions.0)
-                .filter(|(_, action)| Self::KINDS.contains(&action.kind()));
-            for (id, action) in named {
-                let at = BookPlace::Entry {
-                    table: ActionsData::KEY,
-                    name: id.clone(),
-                };
-                if matches!(source.kind, SourceKind::Loadout) {
-                    let problem = ModifierActionError::Named(id.clone());
-                    return Err(BookError::rule(package, at, problem));
-                }
-                if !matches!(action.keys.targeting, Targeting::Unit(_)) {
-                    return Err(BookError::rule(package, at, ModifierActionError::Aims));
-                }
             }
         }
         Ok(())

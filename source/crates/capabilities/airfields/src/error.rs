@@ -38,7 +38,14 @@ pub enum RunError {
     /// Its type does not fly on wings.
     #[error("the run's type `{0}` does not fly on wings")]
     Wings(DeclaredName),
-    /// Its lead or its formation's spacing lies below 0 or past the world's bound.
-    #[error("the run's lead or its formation's spacing lies below 0 or past the world's bound")]
+    /// Its lead, its formation's spacing or scatter, or its drops' reach or early reach lies
+    /// below 0 or past the world's bound.
+    #[error("the run's lead, spacing, scatter or reach lies below 0 or past the world's bound")]
     Reach,
+    /// Its formation's convergence lies outside 0 to 1.
+    #[error("the run's convergence lies outside 0 to 1")]
+    Converge,
+    /// Its drops name an action of another kind.
+    #[error("the run drops {0}, an action not of the kind `drop`")]
+    NotDrop(DeclaredName),
 }
