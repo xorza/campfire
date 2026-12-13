@@ -165,6 +165,24 @@ impl Bounds {
         nearest.1
     }
 
+    /// The corner farthest from `[x, z]` by each coordinate apart: the most `x` for a point of
+    /// less `x` than the middle's, else the least, and the least `z` for one of more `z`, else the
+    /// most, as Zero Hour's `findFarthestEdgePoint` takes its extent's high side for a point below
+    /// its half, its `y` the engine's `−z`.
+    pub fn farthest_corner(self, [x, z]: [Num; 2]) -> [Num; 2] {
+        let x = if x + x < self.min[0] + self.max[0] {
+            self.max[0]
+        } else {
+            self.min[0]
+        };
+        let z = if z + z > self.min[1] + self.max[1] {
+            self.min[1]
+        } else {
+            self.max[1]
+        };
+        [x, z]
+    }
+
     /// The point of the bounds nearest `[x, z]`.
     pub fn clamp_ground(self, [x, z]: [Num; 2]) -> [Num; 2] {
         [

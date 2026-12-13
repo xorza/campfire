@@ -11,8 +11,8 @@ use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 /// `MaxAttempts`, 1; `DropDelay` in milliseconds, 0; `DropOffset` and `DropVariance` on the game's
 /// axes, `z` up, 0; whether its items take its velocity, `InheritTransportVelocity`, and its
 /// parachutes aim at the target, `ParachuteDirectly`, no; its visible items,
-/// `VisibleItemsDroppedPerInterval`, 0, `VisiblePayloadTemplateName` and
-/// `VisiblePayloadWeaponTemplate`; whether it goes at once as it ends, `SelfDestructObject`, no;
+/// `VisibleItemsDroppedPerInterval` and `VisibleNumBones`, 0, the bone they leave from,
+/// `VisibleDropBoneBaseName`, `VisiblePayloadTemplateName` and `VisiblePayloadWeaponTemplate`; whether it goes at once as it ends, `SelfDestructObject`, no;
 /// and its dive, `DiveStartDistance` and `DiveEndDistance`, 0, its strafe's
 /// `StrafingWeaponSlot`, none, and `StrafeLength`, 0. The rest it skips.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +36,8 @@ pub(crate) struct IniDeliverPayload {
     pub(crate) inherits_velocity: bool,
     pub(crate) parachute_directly: bool,
     pub(crate) visible_per_drop: i32,
+    pub(crate) visible_bones: i32,
+    pub(crate) visible_bone: Option<String>,
     pub(crate) visible_payload: Option<String>,
     pub(crate) visible_weapon: Option<String>,
     pub(crate) self_destructs: bool,
@@ -75,6 +77,8 @@ impl IniDeliverPayload {
             inherits_velocity: false,
             parachute_directly: false,
             visible_per_drop: 0,
+            visible_bones: 0,
+            visible_bone: None,
             visible_payload: None,
             visible_weapon: None,
             self_destructs: false,
@@ -121,6 +125,8 @@ impl IniDeliverPayload {
             "inherittransportvelocity" => self.inherits_velocity = line.yes()?,
             "parachutedirectly" => self.parachute_directly = line.yes()?,
             "visibleitemsdroppedperinterval" => self.visible_per_drop = line.int()?,
+            "visiblenumbones" => self.visible_bones = line.int()?,
+            "visibledropbonebasename" => self.visible_bone = Some(name()?),
             "visiblepayloadtemplatename" => self.visible_payload = Some(name()?),
             "visiblepayloadweapontemplate" => self.visible_weapon = Some(name()?),
             "selfdestructobject" => self.self_destructs = line.yes()?,

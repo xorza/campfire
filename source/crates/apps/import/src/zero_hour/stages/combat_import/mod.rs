@@ -173,7 +173,9 @@ impl CombatImport {
     }
 
     /// The combat of `rules`, of the unit types `names` made, each type's weapons given it in the
-    /// additions of `stores`; the projectile types its weapons fire join `names`. An error for a
+    /// additions of `stores`, and the weapons the strikes' missiles set off, `payloads`, each a
+    /// weapon `CombatImport::payload_id` converts; the projectile types its weapons fire join
+    /// `names`. An error for a
     /// type whose armor no file defines by the name of its case, which the game's debug build
     /// stops at as wrong data and its release build takes as no armor
     /// (`INI::parseArmorTemplate`), and for a projectile type's name another object took.
@@ -181,6 +183,7 @@ impl CombatImport {
         rules: &'r ZeroHourRules,
         names: &mut ProjectileNames<'r>,
         stores: &mut Stores,
+        payloads: &BTreeSet<&str>,
     ) -> Result<Self, ZeroHourError> {
         let Stores {
             additions,
@@ -502,6 +505,13 @@ impl CombatImport {
                 }
             }
         }
+        // The weapons the strikes' missiles set off where they end (04-capabilities/combat.md, A
+        // detonation may go off at a point).
+        for &weapon in payloads {
+            let converted = Self::payload(weapon, rules);
+            let converted = converted.expect("a strike's payload converts, as its strike checks");
+            import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
+        }
         for (from, name, modifier) in import.needed.take_modifiers() {
             modifiers.insert(from, name, modifier)?;
         }
@@ -662,6 +672,25 @@ impl CombatImport {
         }
         self.take_bonus(converted.bonus.as_ref())?;
         Ok(converted)
+    }
+
+    /// The id of the attack of `weapon`, of `rules`, that a strike's missile sets off where it
+    /// ends, as `MissileAIUpdate` detonates its `VisiblePayloadWeaponTemplate`; none for a weapon
+    /// that does not convert, or of no splash, of a projectile or of an upgrade's bonus, which a
+    /// detonation does not hold (04-capabilities/combat.md, A detonation may go off at a point).
+    pub(crate) fn payload_id(weapon: &str, rules: &ZeroHourRules) -> Option<DeclaredName> {
+        Self::payload(weapon, rules).map(|converted| converted.id)
+    }
+
+    /// The attack `CombatImport::payload_id` names.
+    fn payload<'r>(weapon: &str, rules: &'r ZeroHourRules) -> Option<ConvertedWeapon<'r>> {
+        let ini = rules.weapons.get(weapon)?;
+        let key = WeaponKey::new(weapon, WeaponForm::Payload, None);
+        let converted = ConvertedWeapon::of(&key, ini, rules).ok()?;
+        let detonates = converted.weapon.attack.splash.is_some()
+            && converted.fired.is_none()
+            && converted.bonus.is_none();
+        detonates.then_some(converted)
     }
 
     /// The attack of `weapon`, of `rules`, its holder fires at its place as it dies, and the spawns

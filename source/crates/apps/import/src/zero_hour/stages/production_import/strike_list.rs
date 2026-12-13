@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::{NonZeroI32, NonZeroU8};
 
 use campfire_actions::{ActionKeys, Targeting};
+use campfire_airfields::RunEdge;
 use campfire_common::DeclaredName;
 
 use crate::zero_hour::format::ini::creation_list_ini::{Creation, CreationNugget, Disposition};
@@ -8,11 +10,13 @@ use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::looks::object_flight::ObjectFlight;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_import::power_strike::{
-    StrikeDrop, StrikeGas, StrikeParadrop, StrikeRun, StrikeTransport,
+    StrikeDrop, StrikeGas, StrikeMissile, StrikeParadrop, StrikeRun, StrikeTransport,
 };
 use crate::zero_hour::stages::production_import::{ImportedAction, MadeSection};
 use crate::zero_hour::types::additions::Additions;
@@ -38,8 +42,8 @@ struct PlannedRun<'r> {
 }
 
 /// What a run's drop delivers, as its conversion plans it: a bomb, its drop action, its falling
-/// projectile type and the gas it makes as it dies, if any; or a rider in a parachute, its drop
-/// action and the types of both.
+/// projectile type and the gas it makes as it dies, if any; a rider in a parachute, its drop
+/// action and the types of both; or missiles, its drop action and their projectile type.
 #[derive(Debug)]
 enum PlannedPayload<'r> {
     Bomb {
@@ -51,6 +55,10 @@ enum PlannedPayload<'r> {
         drop: StrikeParadrop,
         rider: PlannedType<'r>,
         parachute: PlannedType<'r>,
+    },
+    Missile {
+        drop: StrikeMissile,
+        missile: PlannedType<'r>,
     },
 }
 
@@ -73,11 +81,15 @@ pub(crate) struct StrikeMade {
 }
 
 impl<'r> StrikeList<'r> {
-    /// The list `list` of `rules`, each nugget a run of a transport that flies on wings and drops
-    /// one payload, as `PlannedRun::of` converts it, its drop's id `drop_<list>`,
-    /// `drop<n>_<list>` for its `n`th nugget past the first. The cause as an error for a list it
-    /// does not convert.
-    pub(crate) fn plan(rules: &'r ZeroHourRules, list: &str) -> Result<Self, PowerDropCause> {
+    /// The list `list` of `rules`, made at the play area's `edge`, each nugget a run of a
+    /// transport that flies on wings and drops one payload, as `PlannedRun::of` converts it, its
+    /// drop's id `drop_<list>`, `drop<n>_<list>` for its `n`th nugget past the first. The cause as
+    /// an error for a list it does not convert.
+    pub(crate) fn plan(
+        rules: &'r ZeroHourRules,
+        list: &str,
+        edge: RunEdge,
+    ) -> Result<Self, PowerDropCause> {
         let nuggets = rules.creation_lists.lists().get(list);
         let nuggets = nuggets.filter(|nuggets| !nuggets.is_empty());
         let nuggets = nuggets.ok_or(PowerDropCause::NoDelivery)?;
@@ -91,18 +103,18 @@ impl<'r> StrikeList<'r> {
             };
             let drop = ImportName::latin(list).id(&kind);
             let drop = drop.map_err(|_| PowerDropCause::LongName)?;
-            PlannedRun::of(rules, deliver, drop)
+            PlannedRun::of(rules, deliver, drop, edge)
         });
         Ok(Self {
             runs: runs.collect::<Result<_, _>>()?,
         })
     }
 
-    /// Makes its transports', its bombs' and their gases', its riders' and its parachutes' types
-    /// in `names`, and gives each bomb of a gas its death action in `additions`, once;
-    /// `Transport`, `Bomb` or `Payload` for one that another object took the name of, a bomb or a
-    /// gas another stage typed as a unit, which falls as none, a rider another typed as a
-    /// projectile, or a parachute another typed as no flier.
+    /// Makes its transports', its bombs' and their gases', its riders', its parachutes' and its
+    /// missiles' types in `names`, and gives each bomb of a gas its death action in `additions`,
+    /// once; `Transport`, `Bomb`, `Payload` or `Missile` for one that another object took the name
+    /// of, a bomb, a gas or a missile another stage typed as a unit, which flies as none, a rider
+    /// another typed as a projectile, or a parachute another typed as no flier.
     pub(crate) fn typed(
         self,
         names: &mut ProductionNames<'r>,
@@ -150,6 +162,13 @@ impl<'r> StrikeList<'r> {
                     }
                     MadeSection::Paradrop(drop)
                 }
+                PlannedPayload::Missile { drop, missile } => {
+                    let flew = names.admit(missile).map_err(|_| PowerDropCause::Missile)?;
+                    if !flew.imported.is_projectile() {
+                        return Err(PowerDropCause::Missile);
+                    }
+                    MadeSection::Missile(drop)
+                }
             };
             names
                 .admit(planned.flier)
@@ -167,14 +186,18 @@ impl<'r> StrikeList<'r> {
 }
 
 impl<'r> PlannedRun<'r> {
-    /// The run of `deliver`, of `rules`, whose drop action is `drop`: of one payload, of bombs as
-    /// `PlannedPayload::bomb` plans them, or in a parachute as `PlannedPayload::parachute` does.
-    /// Its losses: a drop's offset and variance, a transport that starts below its height or
-    /// speed, and its payload's.
+    /// The run of `deliver`, of `rules`, made at the play area's `edge`, whose drop action is
+    /// `drop`: of one payload, of bombs as `PlannedPayload::bomb` plans them, or in a parachute as
+    /// `PlannedPayload::parachute` does, a drop for each item; or of visible items alone, as
+    /// `PlannedPayload::missile` plans them. Its losses: a drop's offset and variance, a transport
+    /// that starts below its height or speed, a dive and a strafe, and its payload's. `Payload`
+    /// for a nugget of both, of other payloads, or of contained items that take the transport's
+    /// velocity.
     fn of(
         rules: &'r ZeroHourRules,
         deliver: &IniDeliverPayload,
         drop: DeclaredName,
+        edge: RunEdge,
     ) -> Result<Self, PowerDropCause> {
         let transport = deliver.transport.as_deref();
         let transport = transport.and_then(|name| rules.objects.named(name));
@@ -183,39 +206,46 @@ impl<'r> PlannedRun<'r> {
             .fight()
             .delivery
             .ok_or(PowerDropCause::Transport)?;
-        let [payload] = deliver.payloads.as_slice() else {
-            return Err(PowerDropCause::Payload);
-        };
         let visible = deliver.visible_payload.is_some() || deliver.visible_per_drop > 0;
-        let dives = deliver.dive != [0.0; 2] || deliver.strafe_slot.is_some();
-        if visible || dives || deliver.inherits_velocity {
-            return Err(PowerDropCause::Payload);
-        }
         let mut losses = Vec::new();
-        let planned = match deliver.container.as_deref() {
-            Some(container) => {
-                PlannedPayload::parachute(rules, deliver, &payload.object, container, &mut losses)?
+        let (planned, count) = match (deliver.payloads.as_slice(), visible) {
+            ([], true) if deliver.container.is_none() => {
+                let planned = PlannedPayload::missile(rules, deliver, &mut losses)?;
+                (planned, deliver.visible_bones / deliver.visible_per_drop)
             }
-            None => PlannedPayload::bomb(rules, &payload.object, &mut losses)?,
+            ([payload], false) if !deliver.inherits_velocity => {
+                let planned = match deliver.container.as_deref() {
+                    Some(container) => PlannedPayload::parachute(
+                        rules,
+                        deliver,
+                        &payload.object,
+                        container,
+                        &mut losses,
+                    )?,
+                    None => PlannedPayload::bomb(rules, &payload.object, &mut losses)?,
+                };
+                (planned, payload.count)
+            }
+            _ => return Err(PowerDropCause::Payload),
         };
         let flier = PlannedType::of(transport, rules).map_err(|_| PowerDropCause::Transport)?;
         if !flier.imported().flies_on_wings() {
             return Err(PowerDropCause::Transport);
         }
-        let run = StrikeRun::of(
-            deliver,
-            payload,
-            StrikeTransport {
-                unit_type: flier.name().declared().clone(),
-                door_ms,
-                drop: drop.clone(),
-            },
-        )?;
+        let transport = StrikeTransport {
+            unit_type: flier.name().declared().clone(),
+            door_ms,
+            drop: drop.clone(),
+        };
+        let run = StrikeRun::of(deliver, count, transport, edge)?;
         if deliver.drop_offset != [0.0; 3] || deliver.drop_variance != [0.0; 3] {
             losses.push(PowerDropCause::DropScatter);
         }
         if !deliver.starts_at_height || !deliver.starts_at_speed {
             losses.push(PowerDropCause::Start);
+        }
+        if deliver.dive != [0.0; 2] || deliver.strafe_slot.is_some() {
+            losses.push(PowerDropCause::Dive);
         }
         Ok(Self {
             run,
@@ -297,6 +327,56 @@ impl<'r> PlannedPayload<'r> {
             rider,
             parachute,
         })
+    }
+
+    /// The visible items of `deliver`, of `rules`: missiles of `VisiblePayloadTemplateName`,
+    /// `VisibleItemsDroppedPerInterval` a drop, which divides `VisibleNumBones`, each of the projectile type its object flies as the weapon
+    /// `VisiblePayloadWeaponTemplate` fires it, whose end sets off that weapon's attack, as
+    /// `DeliverPayloadAIUpdate` fires each at its target (strikes-from-the-air.md, A visible
+    /// payload is the drop's missiles); `losses` takes the bones they leave from, and the
+    /// transport's velocity they take. `StrikeNumber` for a count of none a drop, of more than
+    /// 255, or that does not divide the count of bones; `Missile` for an object of no file or that
+    /// flies as no projectile, or a weapon of no file or that its missile does not set off.
+    fn missile(
+        rules: &'r ZeroHourRules,
+        deliver: &IniDeliverPayload,
+        losses: &mut Vec<PowerDropCause>,
+    ) -> Result<Self, PowerDropCause> {
+        let per_drop = u8::try_from(deliver.visible_per_drop).ok();
+        let per_drop = per_drop.and_then(NonZeroU8::new);
+        let per_drop = per_drop.ok_or(PowerDropCause::StrikeNumber)?;
+        let bones = deliver.visible_bones;
+        let per = NonZeroI32::from(per_drop).get();
+        if bones <= 0 || bones % per != 0 {
+            return Err(PowerDropCause::StrikeNumber);
+        }
+        let object = deliver.visible_payload.as_deref();
+        let object = object.and_then(|name| rules.objects.named(name));
+        let object = object.ok_or(PowerDropCause::Missile)?;
+        let payload = deliver.visible_weapon.as_deref();
+        let payload = payload.ok_or(PowerDropCause::Missile)?;
+        let weapon = rules.weapons.get(payload).ok_or(PowerDropCause::Missile)?;
+        let flight = ObjectFlight::of(object, &rules.locomotors);
+        let flight = flight.ok_or(PowerDropCause::Missile)?;
+        let gravity = rules.game_data.gravity;
+        let projectile = flight.projectile(weapon, object, &rules.names, gravity);
+        let projectile = projectile.map_err(|_| PowerDropCause::Missile)?;
+        let id = CombatImport::payload_id(payload, rules).ok_or(PowerDropCause::Missile)?;
+        let missile = PlannedType::projectile(object, projectile, rules);
+        let missile = missile.map_err(|_| PowerDropCause::Missile)?;
+        if deliver.visible_bone.is_some() {
+            losses.push(PowerDropCause::Bones);
+        }
+        if deliver.inherits_velocity {
+            losses.push(PowerDropCause::Inherited);
+        }
+        let drop = StrikeMissile {
+            missile: missile.name().declared().clone(),
+            count: per_drop,
+            weapon: id,
+            payload: payload.to_owned(),
+        };
+        Ok(Self::Missile { drop, missile })
     }
 }
 

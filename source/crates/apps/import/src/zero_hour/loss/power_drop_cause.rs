@@ -17,9 +17,9 @@ pub enum PowerDropCause {
     /// no wings.
     Transport,
     /// Its delivery drops other than one payload of objects that fall by themselves or ride a
-    /// parachute: in a `PutInContainer` of another contain module, or of no flier of the import,
-    /// as visible items, in a dive, or of the transport's velocity; or its parachute's rider is
-    /// of no unit type, or a projectile.
+    /// parachute, or visible items alone: in a `PutInContainer` of another contain module, or of
+    /// no flier of the import, beside visible items, or of the transport's velocity; or its
+    /// parachute's rider is of no unit type, or a projectile.
     Payload,
     /// Its delivery's payload is of no file, or no bomb the engine drops: of a locomotor, of no
     /// `HeightDieUpdate`, of no `AerodynamicFriction`, of a fall the engine does not hold, of no
@@ -27,8 +27,9 @@ pub enum PowerDropCause {
     /// of another `CreateObjectDie`, or of no unit type.
     Bomb,
     /// Its delivery's number is one the engine does not hold: a formation of no transport or of
-    /// more than 255, a payload of none, a negative distance or count of tries, or a time of no
-    /// count of frames.
+    /// more than 255, a payload of none, visible items of none a drop, of more than 255, or that
+    /// do not divide their count, a negative distance or count of tries, or a time of no count of
+    /// frames.
     StrikeNumber,
     /// Its delivery's `DropOffset` or `DropVariance`, which no run's drop holds: each bomb
     /// leaves from its transport's center.
@@ -50,6 +51,21 @@ pub enum PowerDropCause {
     /// Its delivery's `ParachuteDirectly` of no, which aims its parachute at a free spot within
     /// 100 of where it falls: it sinks straight down.
     Drift,
+    /// Its delivery's visible items are no missiles the engine fires: of no file, of an object
+    /// that flies as no projectile, of no `VisiblePayloadWeaponTemplate`, or of one a missile does
+    /// not set off, of no splash, of a projectile or of an upgrade's bonus, or of an object
+    /// another stage typed as a unit.
+    Missile,
+    /// Its delivery's `VisibleDropBoneBaseName`, the bones of its transport its visible items
+    /// leave from: each leaves its transport's center.
+    Bones,
+    /// Its delivery's `InheritTransportVelocity` for its visible items, which pushes each by its
+    /// transport's velocity: each leaves at its own launch speed.
+    Inherited,
+    /// Its delivery's dive and strafe, `DiveStartDistance`, `DiveEndDistance` and
+    /// `StrafingWeaponSlot`: its transport flies level and fires no weapon of its own
+    /// (strikes-from-the-air.md, The A-10 dives and strafes, planned with its batch).
+    Dive,
     /// A list of its power makes other than one object of a single-burst `AutoHealBehavior`, or,
     /// alone, of a `DynamicShroudClearingRangeUpdate` and a clearing range above 0.
     NoMarker,

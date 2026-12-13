@@ -5,7 +5,7 @@ use campfire_actions::{
 use campfire_common::Ticks;
 use campfire_declarations::ById;
 use campfire_geometry::Shape;
-use campfire_math::Num;
+use campfire_math::{Num, Vec3};
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, Position, SimTick, SimWorld, StableId};
 use campfire_stats::UnitStats;
@@ -29,10 +29,11 @@ use crate::weapon::Weapon;
 /// A change to units' pools that a call queued, from its acting unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CombatEffect {
-    /// The splash of `weapon` about `unit`'s place, from the acting unit, of the roll `roll`,
-    /// held to go off at the next hits (04-capabilities/combat.md, A detonation is an effect).
+    /// The splash of `weapon` about a unit's place or at a point, from the acting unit, of the
+    /// roll `roll`, held to go off at the next hits (04-capabilities/combat.md, A detonation is an
+    /// effect).
     Detonate {
-        unit: StableId,
+        about: Detonated,
         weapon: ActionId,
         roll: Num,
         past_host: bool,
@@ -65,6 +66,14 @@ pub(crate) enum CombatEffect {
     },
     /// `unit`, dead and of a type that stays, back `ticks` after the call's tick starts.
     Respawn { unit: StableId, ticks: Ticks },
+}
+
+/// Where a detonation goes off: about a unit's place, or at a point, as an end reached
+/// (04-capabilities/combat.md, A detonation may go off at a point).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Detonated {
+    Unit(StableId),
+    Point(Vec3),
 }
 
 /// From the call's acting unit and its ability, at its depth of the chain of combat events.
@@ -138,7 +147,7 @@ impl Effect for CombatEffect {
                 world.entity_mut(entity).insert(Respawn { at });
             }
             Self::Detonate {
-                unit,
+                about,
                 weapon,
                 roll,
                 past_host,
@@ -148,31 +157,44 @@ impl Effect for CombatEffect {
                 let allegiance =
                     allegiance.expect("an action's list runs for its caster's allegiance");
                 let index = world.resource::<EntityIndex>();
-                let (Some(entity), Some(acting)) = (index.get(unit), index.get(source)) else {
-                    return;
-                };
+                let acting = index.get(source);
                 let weapons = world.resource::<ById<ActionId, Weapon>>();
                 let shot = weapons
                     .get(weapon)
                     .expect("a detonation's weapon is an attack");
-                // A splash at its source goes off about the acting unit, and one past its host
-                // about its unit's host's body, while that stands.
-                let at_source = shot.splash().is_some_and(|splash| splash.at_source);
-                let host = past_host
-                    .then(|| world.get::<Stuck>(entity))
-                    .flatten()
-                    .and_then(|stuck| index.get(stuck.host()));
-                let (about, shape) = match host {
-                    _ if at_source => (acting, Shape::POINT),
-                    Some(host) => (host, Body::shape_of(world.get::<Body>(host))),
-                    None => (entity, Shape::POINT),
+                // A splash at its source goes off about the acting unit, while it stands. One at a
+                // point goes off there whether its source stands, as an attack's shot ends at its
+                // point; one about a unit, while both stand, about the unit's host's body past its
+                // host, while that stands.
+                let place = |entity| {
+                    let position = world.get::<Position>(entity);
+                    position.expect("a unit has a position").get()
                 };
-                let position = world
-                    .get::<Position>(about)
-                    .expect("a unit has a position")
-                    .get();
-                let stats = world
-                    .get::<UnitStats>(acting)
+                let at_source = shot.splash().is_some_and(|splash| splash.at_source);
+                let (position, shape) = match about {
+                    _ if at_source => {
+                        let Some(acting) = acting else {
+                            return;
+                        };
+                        (place(acting), Shape::POINT)
+                    }
+                    Detonated::Point(point) => (point, Shape::POINT),
+                    Detonated::Unit(unit) => {
+                        let (Some(entity), Some(_)) = (index.get(unit), acting) else {
+                            return;
+                        };
+                        let host = past_host
+                            .then(|| world.get::<Stuck>(entity))
+                            .flatten()
+                            .and_then(|stuck| index.get(stuck.host()));
+                        match host {
+                            Some(host) => (place(host), Body::shape_of(world.get::<Body>(host))),
+                            None => (place(entity), Shape::POINT),
+                        }
+                    }
+                };
+                let stats = acting
+                    .and_then(|acting| world.get::<UnitStats>(acting))
                     .map_or(&[][..], UnitStats::values);
                 // A detonation fires its weapon at its first rank, as a pulse does.
                 let rank = Rank::FIRST;
@@ -189,7 +211,7 @@ impl Effect for CombatEffect {
                     },
                     position,
                     shape,
-                    kin: shot.kin(world.get::<UnitType>(acting).copied()),
+                    kin: shot.kin(acting.and_then(|acting| world.get::<UnitType>(acting).copied())),
                 };
                 let cause = DamageCause::Attack {
                     roll,

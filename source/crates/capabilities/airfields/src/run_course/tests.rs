@@ -6,6 +6,7 @@ use campfire_units::Facing;
 
 use crate::formation_data::FormationData;
 use crate::run_course::{Laid, RunCourse};
+use crate::run_edge::RunEdge;
 
 /// Square bounds of `half` meters each way from the origin.
 const fn square(half: i64) -> Bounds {
@@ -13,7 +14,7 @@ const fn square(half: i64) -> Bounds {
 }
 
 /// The course of a run `lead` meters back of `count` aircraft `spacing` apart, from the origin
-/// toward the origin, in a play area 50 m each way and bounds 100 m, at a step of 4 m a tick.
+/// toward the origin, in bounds 100 m each way, at a step of 4 m a tick.
 fn course(lead: i64, count: u8, spacing: i64) -> RunCourse {
     RunCourse {
         lead: Num::int(lead),
@@ -22,20 +23,20 @@ fn course(lead: i64, count: u8, spacing: i64) -> RunCourse {
             spacing: Num::int(spacing),
             ..FormationData::default()
         },
-        source: [Num::ZERO; 2],
+        edge: [Num::ZERO; 2],
         target: [Num::ZERO; 2],
-        play: square(50),
         bounds: square(100),
         step: Num::int(4),
     }
 }
 
-/// The aircraft `course` lays from `source` toward `target`.
+/// The aircraft `course` lays from the play area's side nearest `source` toward `target`.
 fn laid(course: RunCourse, source: [i64; 2], target: [i64; 2]) -> Vec<Laid> {
+    let (source, target) = (source.map(Num::int), target.map(Num::int));
     let mut laid = Vec::new();
     let course = RunCourse {
-        source: source.map(Num::int),
-        target: target.map(Num::int),
+        edge: RunEdge::NearSource.point(square(50), source, target),
+        target,
         ..course
     };
     course.lay(|aircraft| laid.push(aircraft));

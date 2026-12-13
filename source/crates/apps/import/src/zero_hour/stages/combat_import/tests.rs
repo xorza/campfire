@@ -531,7 +531,7 @@ fn a_designator_marks_its_target_and_a_shot_at_a_marked_one_gains_the_games_bonu
         names.unit_type(object, &rules).unwrap();
         let mut names = names.into_production().into_projectiles();
         let mut stores = Stores::default();
-        let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+        let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
         (import, stores.modifiers)
     };
     let (import, modifiers) = combat(1.5);
@@ -1045,7 +1045,7 @@ fn weapons_of_one_name_but_case_share_an_action_only_of_the_same_numbers() {
         }
         let mut stores = Stores::default();
         let mut names = names.into_production().into_projectiles();
-        let import = CombatImport::of(&rules, &mut names, &mut stores)?;
+        let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new())?;
         let armed: Vec<String> = (stores.additions.iter())
             .filter(|(_, added)| !added.weapons.is_empty())
             .map(|(name, _)| name.as_str().to_owned())
@@ -1194,7 +1194,7 @@ fn a_holder_of_a_line_of_sight_needs_a_clear_line_for_each_weapon_that_strikes_t
     }
     let mut names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let lines: Vec<(&str, Option<Ranked<Number>>)> = import
         .actions
         .iter()
@@ -1248,7 +1248,7 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     }
     let mut names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let Stores {
         additions, losses, ..
     } = stores;
@@ -1389,7 +1389,7 @@ fn an_assisting_type_fires_its_slot_alone_under_its_lock_and_a_weapon_of_a_range
     }
     let mut names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     // The battery's assisting slot fires while it holds its lock, the others while it does not,
     // and the missile calls for help within its 200 (04-capabilities/combat.md, An attack
     // may ask for help).
@@ -1483,7 +1483,7 @@ End
     names.unit_type(object, &rules).unwrap();
     let mut names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let added = stores.additions.get(&TypeName::named("defender")).unwrap();
     let weapons = added.weapons.iter().map(DeclaredName::as_str);
     assert_eq!(
@@ -1510,7 +1510,7 @@ fn a_living_type_takes_its_armor_by_the_name_of_its_case() {
         let object = rules.objects.named("Guard").unwrap();
         names.unit_type(object, &rules).unwrap();
         let mut names = names.into_production().into_projectiles();
-        CombatImport::of(&rules, &mut names, &mut Stores::default())
+        CombatImport::of(&rules, &mut names, &mut Stores::default(), &BTreeSet::new())
             .map(|import| import.armors.len())
     };
     // The fixture's two armors are written whatever the types name; an armor of another
@@ -1531,7 +1531,7 @@ End
 ";
     rules.armors.read(armors.as_bytes()).unwrap();
     let mut names = ImportNames::default().into_production().into_projectiles();
-    let refused = CombatImport::of(&rules, &mut names, &mut Stores::default());
+    let refused = CombatImport::of(&rules, &mut names, &mut Stores::default(), &BTreeSet::new());
     let clash = NameClash {
         space: NameSpace::Armor,
         first: "STEEL".to_owned(),
@@ -1580,7 +1580,8 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
             names.unit_type(object, &rules).unwrap();
         }
         let mut names = names.into_production().into_projectiles();
-        let combat = CombatImport::of(&rules, &mut names, &mut Stores::default())?;
+        let combat =
+            CombatImport::of(&rules, &mut names, &mut Stores::default(), &BTreeSet::new())?;
         let deliveries: Vec<(String, String)> = combat
             .actions
             .iter()
@@ -1872,7 +1873,7 @@ End
         ),
     ];
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let additions = &stores.additions;
     // Its own cannon in its first slot, then the turret's two in the slots of a second set, each
     // named for the turret and armed while it holds the upgrade's tag, then the laser's beam in
@@ -2041,7 +2042,7 @@ fn a_portable_structure_whose_slots_pass_its_carriers_drops_its_weapons() {
     names.unit_type(carrier, &rules).unwrap();
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let carrier = stores.additions.get(&TypeName::named("carrier"));
     assert_eq!(carrier.unwrap().weapon_slots.len(), 3 * 84 + 1);
     let dropped = stores.losses.dropped(|loss| match loss {
@@ -2081,7 +2082,7 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let pulses = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores
@@ -2218,7 +2219,7 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let added = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores
@@ -2360,7 +2361,7 @@ fn a_types_pilot_ejections_are_its_death_actions_by_level_or_drop_by_their_cause
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let added = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores
@@ -2481,7 +2482,7 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let defenses = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores
@@ -2639,7 +2640,7 @@ fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let mine = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores.additions.get(&name)?.mine.clone()
@@ -2796,7 +2797,7 @@ fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
     let responses = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         (stores.additions.get(&name)).map(|added| added.responses.clone())

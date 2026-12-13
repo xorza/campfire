@@ -98,14 +98,16 @@ pub enum ProjectileDeliveryError {
     /// Its projectile homes, and it aims at no unit, or launches more than one.
     #[error("a homing projectile flies one at a time, at a unit target")]
     Homing,
-    /// Its projectile flies a curve, and it aims along a direction, or launches more than one.
-    #[error("a curve flies one at a time, at a unit or a point")]
+    /// Its projectile flies a curve, and it aims along a direction, or spreads several.
+    #[error("a curve flies at a unit or a point, several of no spread together")]
     Curve,
-    /// Its projectile is steered, and it aims along a direction, or launches more than one.
-    #[error("a steered projectile flies one at a time, at a unit or a point")]
+    /// Its projectile is steered, and it aims along a direction, or spreads several.
+    #[error("a steered projectile flies at a unit or a point, several of no spread together")]
     Steered,
-    /// Its projectile falls, and it aims along a direction, or launches more than one.
-    #[error("a falling projectile falls one at a time, aimed at a unit, a point or nothing")]
+    /// Its projectile falls, and it aims along a direction, or spreads several.
+    #[error(
+        "a falling projectile falls aimed at a unit, a point or nothing, several of no spread together"
+    )]
     Fall,
     /// It has an `on_hit` list or hook, and its projectile hits nothing.
     #[error("an `on_hit`, and its projectile hits nothing")]

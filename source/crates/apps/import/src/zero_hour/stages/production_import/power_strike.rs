@@ -3,7 +3,7 @@ use std::num::NonZeroU8;
 
 use campfire_abilities::CastData;
 use campfire_actions::ActionKeys;
-use campfire_airfields::{DropActionData, RunEnd};
+use campfire_airfields::{DropActionData, RunEdge, RunEnd};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
@@ -15,11 +15,12 @@ use campfire_values::{FilterTag, Number, TagFilterData};
 use serde::Serialize;
 
 use crate::zero_hour::format::game_float;
-use crate::zero_hour::format::ini::deliver_payload_ini::{IniDeliverPayload, IniDeliveryPayload};
+use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::game_time;
+use crate::zero_hour::stages::combat_import::death_fire::Detonation;
 
 /// The section of a special power the import converts to a strike from the air
 /// (strikes-from-the-air.md, A strike power is a cast of a run): a cast at a point anywhere whose
@@ -41,12 +42,15 @@ pub(crate) struct StrikeLevel {
     pub(crate) runs: Vec<StrikeRun>,
 }
 
-/// A strike's run as data writes it, `run = { unit_type, lead, formation, drops, delay_ms_max }`:
-/// its transport's type, how far back of the play area's edge it enters, its formation, its
-/// drops, and the most a transport waits, none for none.
+/// A strike's run as data writes it, `run = { unit_type, edge, lead, formation, drops,
+/// delay_ms_max }`: its transport's type, the point of the play area's edge it enters at, the
+/// side nearest its source left out, how far back of it, its formation, its drops, and the most a
+/// transport waits, none for none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct StrikeRun {
     pub(crate) unit_type: DeclaredName,
+    #[serde(skip_serializing_if = "StrikeRun::near_source")]
+    pub(crate) edge: RunEdge,
     pub(crate) lead: Num,
     pub(crate) formation: StrikeFormation,
     pub(crate) drops: StrikeDrops,
@@ -98,6 +102,19 @@ pub(crate) struct StrikeParadrop {
     pub(crate) rider: DeclaredName,
     pub(crate) parachute: DeclaredName,
     pub(crate) directly: bool,
+}
+
+/// The drop action of a strike whose payload is visible missiles: its delivery, `count`
+/// projectiles of the type `missile` from the transport toward the drop's point, whose end sets
+/// off `weapon`, the attack of the game's weapon `payload`, as `DeliverPayloadAIUpdate` fires each
+/// visible item at the target with `VisiblePayloadWeaponTemplate` (strikes-from-the-air.md, A
+/// visible payload is the drop's missiles).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrikeMissile {
+    pub(crate) missile: DeclaredName,
+    pub(crate) count: NonZeroU8,
+    pub(crate) weapon: DeclaredName,
+    pub(crate) payload: String,
 }
 
 /// A paradrop's effect as data writes it, `{ spawn = { unit_type, inside }, to = "source" }`.
@@ -212,19 +229,21 @@ impl PowerStrike {
 }
 
 impl StrikeRun {
-    /// The run of `deliver`, a nugget of the one payload `payload`, of `transport`: its transports
-    /// enter `1.5 × DeliveryDistance` back, in its formation, its scatter its `WeaponErrorRadius` past 1 and none below, each waiting up to
-    /// `DelayDeliveryMax`, and drop their payload's count, every `DropDelay`, within
+    /// The run of `deliver`, a nugget of `count` drops, of `transport`, from the play area's
+    /// `edge`: its transports enter `1.5 × DeliveryDistance` back, in its formation, its scatter
+    /// its `WeaponErrorRadius` past 1 and none below, each waiting up to `DelayDeliveryMax`, and
+    /// drop `count` times, every `DropDelay`, within
     /// `DeliveryDistance`, or `PreOpenDistance` more as they close in, trying `MaxAttempts` times,
     /// then go at once at `SelfDestructObject`, else fly off, as `DeliverPayloadNugget::create`
     /// and `DeliverPayloadAIUpdate` fly them (strikes-from-the-air.md, A strike power is a cast of
     /// a run). `StrikeNumber` for a number the engine does not hold: a count of no transport or
-    /// of more than 255, of no payload, a negative distance or count of tries, or a time of no
+    /// of more than 255, of no drop, a negative distance or count of tries, or a time of no
     /// count of frames.
     pub(crate) fn of(
         deliver: &IniDeliverPayload,
-        payload: &IniDeliveryPayload,
+        count: i32,
         transport: StrikeTransport,
+        edge: RunEdge,
     ) -> Result<Self, PowerDropCause> {
         let number = |value: f32| {
             game_float::to_num(value)
@@ -238,11 +257,9 @@ impl StrikeRun {
                 i64::try_from(ms).expect("a time of an `Int` of frames fits"),
             ))
         };
-        let count = |count: i32| {
-            (count > 0)
-                .then(|| Number::from(i64::from(count)))
-                .ok_or(PowerDropCause::StrikeNumber)
-        };
+        let count = (count > 0)
+            .then(|| Number::from(i64::from(count)))
+            .ok_or(PowerDropCause::StrikeNumber)?;
         let formation = StrikeFormation {
             count: u8::try_from(deliver.formation_size)
                 .ok()
@@ -259,7 +276,7 @@ impl StrikeRun {
         let tries = i64::from(deliver.max_attempts);
         let drops = StrikeDrops {
             action: transport.drop,
-            count: count(payload.count)?,
+            count,
             every_ms: ms(deliver.drop_delay_ms)?,
             door_ms: Some(ms(transport.door_ms)?).filter(|door| *door != Number::from(0)),
             reach: number(deliver.distance)?,
@@ -275,11 +292,21 @@ impl StrikeRun {
         };
         Ok(Self {
             unit_type: transport.unit_type,
+            edge,
             lead: number(1.5 * deliver.distance)?,
             formation,
             drops,
             delay_ms_max: Some(ms(deliver.delay_max_ms)?).filter(|most| *most != Number::from(0)),
         })
+    }
+
+    /// Whether `edge` is the side nearest the source, which data leaves out.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `skip_serializing_if` passes the field by reference"
+    )]
+    const fn near_source(edge: &RunEdge) -> bool {
+        matches!(edge, RunEdge::NearSource)
     }
 }
 
@@ -296,6 +323,21 @@ impl StrikeGas {
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         let delivery = ProjectileDeliveryData::one(self.gas.clone());
         keys.table_delivering(&DeathActionData::default(), &delivery)
+    }
+}
+
+impl StrikeMissile {
+    /// Its table under `[actions]`: `keys`, a drop's section, its missiles' delivery, and the
+    /// detonation of its weapon at the point each ends.
+    pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
+        let delivery = ProjectileDeliveryData {
+            count: self.count,
+            ..ProjectileDeliveryData::one(self.missile.clone())
+        };
+        let mut table = keys.table_delivering(&DropActionData {}, &delivery);
+        let detonation = Detonation::of(&self.weapon, false);
+        table.insert("on_end".to_owned(), TomlValue::of(&[detonation]));
+        table
     }
 }
 

@@ -38,7 +38,7 @@ use crate::zero_hour::stages::production_import::plan_import::PlanImport;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
 use crate::zero_hour::stages::production_import::power_strike::{
-    PowerStrike, StrikeDrop, StrikeGas, StrikeParadrop,
+    PowerStrike, StrikeDrop, StrikeGas, StrikeMissile, StrikeParadrop,
 };
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
@@ -125,6 +125,7 @@ enum MadeSection {
     Strike(PowerStrike),
     Drop(StrikeDrop),
     Paradrop(StrikeParadrop),
+    Missile(StrikeMissile),
     Gas(StrikeGas),
     Toggle,
     Switch(SwitchCast),
@@ -146,6 +147,7 @@ impl ImportedAction {
             MadeSection::Strike(strike) => strike.table(&self.keys),
             MadeSection::Drop(drop) => drop.table(&self.keys),
             MadeSection::Paradrop(drop) => drop.table(&self.keys),
+            MadeSection::Missile(drop) => drop.table(&self.keys),
             MadeSection::Gas(gas) => gas.table(&self.keys),
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
             MadeSection::Switch(switch) => switch.table(&self.keys),
@@ -188,6 +190,7 @@ impl ImportedAction {
             | MadeSection::Strike(_)
             | MadeSection::Drop(_)
             | MadeSection::Paradrop(_)
+            | MadeSection::Missile(_)
             | MadeSection::Gas(_)
             | MadeSection::Toggle
             | MadeSection::Switch(_)
@@ -677,6 +680,17 @@ impl ProductionImport {
     /// Whether `action` of `producer`'s command slots comes of its upgraded command sets alone.
     pub(crate) fn upgraded_only(&self, producer: &DeclaredName, action: &DeclaredName) -> bool {
         (self.upgraded_actions.get(producer)).is_some_and(|actions| actions.contains(action))
+    }
+
+    /// The game's weapons its strikes' missiles set off where they end, each once
+    /// (04-capabilities/combat.md, A detonation may go off at a point).
+    pub(crate) fn payloads(&self) -> BTreeSet<&str> {
+        let made = self.actions.values().map(|action| &action.made);
+        let payloads = made.filter_map(|made| match made {
+            MadeSection::Missile(drop) => Some(drop.payload.as_str()),
+            _ => None,
+        });
+        payloads.collect()
     }
 
     /// The action of the power `power` of the producer `producer` made, as the game names the

@@ -140,8 +140,10 @@ impl<'a> ConvertedWeapon<'a> {
         let splashes = weapon.radius > 0.0 || weapon.secondary_radius > 0.0;
         // A radius of no projectile goes off about its target, its attacker its source, which
         // `NOT_SIMILAR` spares the allies of the attacker's own type of (`dealDamageInternal`;
-        // 04-capabilities/combat.md, A splash may spare its kin).
-        let spares_kin = weapon.affects.not_similar && weapon.affects.allies && object.is_none();
+        // 04-capabilities/combat.md, A splash may spare its kin); one a projectile sets off is
+        // the projectile's, whose kin, projectiles, no splash selects.
+        let by_projectile = object.is_some() || key.set_off_by_projectile();
+        let spares_kin = weapon.affects.not_similar && weapon.affects.allies && !by_projectile;
         let scatters = weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0;
         if scatters && object.is_none() {
             return Err(WeaponDropCause::Scatter);
@@ -150,7 +152,7 @@ impl<'a> ConvertedWeapon<'a> {
         // type: of a projectile, the projectile, which detonates as it goes off, so it changes
         // nothing; of no projectile, its attacker (`dealDamageInternal`), but for one fired as it
         // dies, dead already (04-capabilities/combat.md, An attack may spend its unit).
-        let suicide = (weapon.affects.suicide && object.is_none() && !key.fires_at_death())
+        let suicide = (weapon.affects.suicide && !by_projectile && !key.fires_at_death())
             .then(|| Num::int(DamageEffect::HUGE));
         // A radius dealt at its attacker's place goes off about it, which a pulse's or a death's
         // does already (04-capabilities/combat.md, A splash may go off at its source).

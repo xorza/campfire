@@ -119,7 +119,7 @@ fn bounds_hold_their_closed_rectangle_and_clamp_to_it() {
 }
 
 #[test]
-fn the_nearest_side_takes_its_coordinate_and_the_first_on_a_tie() {
+fn the_nearest_side_takes_the_first_on_a_tie_and_the_farthest_corner_the_opposite_halves() {
     let bounds = Bounds::new([Num::int(0), Num::int(-10)], [Num::int(20), Num::int(0)]).unwrap();
     let side = |x, z| bounds.nearest_side([Num::int(x), Num::int(z)]);
     // (3, −4): 4 to the most z, 17 to the most x, 6 to the least z, 3 to the least x.
@@ -132,6 +132,13 @@ fn the_nearest_side_takes_its_coordinate_and_the_first_on_a_tie() {
     assert_eq!(side(10, -5), [Num::int(10), Num::int(0)]);
     // Outside, (25, −3): 3 to the most z, 5 to the most x past it.
     assert_eq!(side(25, -3), [Num::int(25), Num::int(0)]);
+    // The farthest corner, by the middle (10, −5): (3, −4) is of less x and more z, so the most
+    // x and the least z; (15, −8) of more x and less z, the least x and the most z; the middle
+    // itself, of neither, the least x and the most z.
+    let corner = |x, z| bounds.farthest_corner([Num::int(x), Num::int(z)]);
+    assert_eq!(corner(3, -4), [Num::int(20), Num::int(-10)]);
+    assert_eq!(corner(15, -8), [Num::int(0), Num::int(0)]);
+    assert_eq!(corner(10, -5), [Num::int(0), Num::int(0)]);
     // Within: the bounds themselves and an inner box; a box past one edge is not.
     assert!(bounds.encloses(bounds));
     let inner = Bounds::new([Num::int(1), Num::int(-9)], [Num::int(19), Num::int(-1)]).unwrap();

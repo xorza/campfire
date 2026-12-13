@@ -36,6 +36,9 @@ ObjectCreationList OCL_TankTurret
     Payload = Bomb 3
     Payload = Shell
     DropOffset = X:0 Y:0 Z:-2
+    VisibleItemsDroppedPerInterval = 2
+    VisibleNumBones = 6
+    VisibleDropBoneBaseName = Wing
     DeliveryDecal
       Texture = Scorch
     End
@@ -90,8 +93,8 @@ fn a_list_reads_its_creations_and_counts_the_rest_by_kind() {
             ..Creation::new()
         })
     );
-    // A delivery reads its transport, each payload of its count or of 1, and its drop's
-    // offset; the rest stays as the nugget starts it.
+    // A delivery reads its transport, each payload of its count or of 1, its drop's offset and
+    // its visible items; the rest stays as the nugget starts it.
     let payload = |object: &str, count| IniDeliveryPayload {
         object: object.to_owned(),
         count,
@@ -104,6 +107,9 @@ fn a_list_reads_its_creations_and_counts_the_rest_by_kind() {
             starts_at_speed: true,
             payloads: vec![payload("Bomb", 3), payload("Shell", 1)],
             drop_offset: [0.0, 0.0, -2.0],
+            visible_per_drop: 2,
+            visible_bones: 6,
+            visible_bone: Some("Wing".to_owned()),
             ..IniDeliverPayload::new()
         })
     );

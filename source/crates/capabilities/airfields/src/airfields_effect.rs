@@ -12,16 +12,19 @@ use crate::formation_data::FormationData;
 use crate::run::{Run, RunDelivery};
 use crate::run_course::{Laid, RunCourse};
 use crate::run_drops::RunDrops;
+use crate::run_edge::RunEdge;
 use crate::run_entries::{RunEntries, RunEntry};
 
 /// A change to the match's aircraft that a call queued.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AirfieldsEffect {
-    /// A run of `unit_type`, `lead` meters back in `formation`, for `side`, from the acting
-    /// unit's place `source` toward `target`, of `drops`, each aircraft with its draw in the
-    /// formation's order (strikes-from-the-air.md, A run is an effect of airfields).
+    /// A run of `unit_type`, from the play area's `edge`, `lead` meters back in `formation`, for
+    /// `side`, from the acting unit's place `source` toward `target`, of `drops`, each aircraft
+    /// with its draw in the formation's order (strikes-from-the-air.md, A run is an effect of
+    /// airfields).
     Run {
         unit_type: UnitType,
+        edge: RunEdge,
         lead: Num,
         formation: FormationData,
         side: Allegiance,
@@ -56,6 +59,7 @@ impl Effect for AirfieldsEffect {
     fn apply(self, world: &mut World, _: &mut Frame) {
         let Self::Run {
             unit_type,
+            edge,
             lead,
             formation,
             side,
@@ -70,9 +74,8 @@ impl Effect for AirfieldsEffect {
         let course = RunCourse {
             lead,
             formation,
-            source: [source.x, source.z],
+            edge: edge.point(map.play, [source.x, source.z], [target.x, target.z]),
             target: [target.x, target.z],
-            play: map.play,
             bounds,
             step: steps.get(unit_type).map_or(Num::ZERO, |step| step.get()),
         };

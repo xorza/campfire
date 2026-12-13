@@ -180,7 +180,7 @@ impl<'r> GameWrite<'r> {
         let panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
         self.write_keys(&panel)?;
         let mut names = names.into_projectiles();
-        let combat = CombatImport::of(game, &mut names, &mut stores)?;
+        let combat = CombatImport::of(game, &mut names, &mut stores, &production.payloads())?;
         DecoyImport::convert(game, &mut names, &mut stores)?;
         let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
         let sources = UpgradeSources {

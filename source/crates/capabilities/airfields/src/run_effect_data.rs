@@ -18,11 +18,13 @@ use crate::drops_data::DropsData;
 use crate::error::RunError;
 use crate::formation_data::FormationData;
 use crate::run_drops::RunDrops;
+use crate::run_edge::RunEdge;
 use crate::run_end::RunEnd;
 
-/// `run = { unit_type, lead, formation, drops, delay_ms_max }`: aircraft of the type `unit_type`
-/// of the action's package, a winged flier, fly in from the play area's edge nearest the acting
-/// unit, `lead` meters back, toward the point the list reached or the unit it applies to, in
+/// `run = { unit_type, edge, lead, formation, drops, delay_ms_max }`: aircraft of the type
+/// `unit_type` of the action's package, a winged flier, fly in from the play area's `edge`, the
+/// side nearest the acting unit by default, `lead` meters back, toward the point the list reached
+/// or the unit it applies to, in
 /// their `formation`, each after a wait of whole ticks drawn from none to `delay_ms_max`, as
 /// `DelayDeliveryMax` disables each transport, deliver their `drops`, and
 /// fly on off the map, as Zero Hour's `DeliverPayloadNugget` makes its transports
@@ -32,6 +34,8 @@ use crate::run_end::RunEnd;
 #[serde(deny_unknown_fields)]
 pub struct RunEffectData {
     pub unit_type: DeclaredName,
+    #[serde(default)]
+    pub edge: RunEdge,
     #[serde(default)]
     pub lead: Num,
     #[serde(default)]
@@ -46,6 +50,7 @@ pub struct RunEffectData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct RunEffectSpec {
     unit_type: UnitType,
+    edge: RunEdge,
     lead: Num,
     formation: FormationData,
     drops: Option<DropsSpec>,
@@ -180,6 +185,7 @@ impl ListedEffect for RunEffectData {
         };
         Ok(Box::new(RunEffectSpec {
             unit_type,
+            edge: self.edge,
             lead: self.lead,
             formation: self.formation,
             drops,
@@ -258,6 +264,7 @@ impl ListedSpec for RunEffectSpec {
             .collect();
         frame.queue(AirfieldsEffect::Run {
             unit_type: self.unit_type,
+            edge: self.edge,
             lead: self.lead,
             formation: self.formation,
             side,

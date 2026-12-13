@@ -6,6 +6,9 @@
     reason = "a Bevy query names its data and its filters in one type"
 )]
 
+use std::iter;
+use std::num::NonZeroUsize;
+
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::world::World;
 use campfire_actions::{
@@ -201,9 +204,9 @@ impl Projectiles {
         EngineTag::new(6, "projectile", TagProperties::NONE.with_named_only());
 
     /// Launches the fan of `launcher`, which aimed at `target` from `from`: a homing projectile at
-    /// a unit for a homing type; a curve, a steered or a falling projectile from its caster's
-    /// center to its unit's center or to its point for a type that flies one, a falling one of no
-    /// target to the ground under it; or the fan's projectiles along lines spread evenly over its
+    /// a unit for a homing type; the fan's count of curve, steered or falling projectiles on one
+    /// flight from its caster's center to its unit's center or to its point for a type that flies
+    /// one, a falling one of no target to the ground under it; or the fan's projectiles along lines spread evenly over its
     /// spread around the aim, which for an action aimed at a point end there at the latest;
     /// nothing for another of no target, a unit that is gone, or an aim of no direction.
     fn deliver(world: &mut World, launcher: Launcher, from: Vec3, target: ActionTarget) {
@@ -249,7 +252,8 @@ impl Projectiles {
             };
             let launch = map.position(aim.from);
             let flight = Flight::aimed(aim, spec, map);
-            Self::push(world, by, unit_type, launch, None, [flight]);
+            let flights = iter::repeat_n(flight, NonZeroUsize::from(fan.count).get());
+            Self::push(world, by, unit_type, launch, None, flights);
             return;
         }
         let Some(at) = target.position(world) else {

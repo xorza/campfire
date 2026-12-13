@@ -47,8 +47,8 @@ impl Projectiles {
     }
 
     /// The rule of every action's projectile delivery: a unit type of the projectile section,
-    /// aimed; a homing one alone and at a unit, a curve, a steer or a fall alone and at a unit or
-    /// a point; one that
+    /// aimed; a homing one alone and at a unit, a curve, a steer or a fall at a unit or a point,
+    /// several of no spread flying together; one that
     /// hits a unit when the action has an `on_hit` list or hook, as a curve always meets what it
     /// aims at.
     pub(crate) fn deliveries_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
@@ -61,7 +61,7 @@ impl Projectiles {
                 let Some(ProjectileDeliveryData {
                     projectile: unit_type,
                     count,
-                    ..
+                    spread_deg,
                 }) = action.delivery()
                 else {
                     continue;
@@ -95,6 +95,9 @@ impl Projectiles {
                 let hooks_hit = hooks.is_some_and(|hooks| hooks.contains(ListHook::OnHit.hook()));
                 let kind = projectile.kind();
                 let several = count.get() > 1;
+                // Aimed flights of no spread fly together (04-capabilities/actions.md, Aimed
+                // projectiles of no spread fly together).
+                let fans = several && *spread_deg != Num::ZERO;
                 let problem = match kind {
                     ProjectileFlight::Homing
                     | ProjectileFlight::Line
@@ -107,11 +110,9 @@ impl Projectiles {
                     ProjectileFlight::Homing if !at_unit || several => {
                         ProjectileDeliveryError::Homing
                     }
-                    ProjectileFlight::Curve if along || several => ProjectileDeliveryError::Curve,
-                    ProjectileFlight::Steered if along || several => {
-                        ProjectileDeliveryError::Steered
-                    }
-                    ProjectileFlight::Fall if along || several => ProjectileDeliveryError::Fall,
+                    ProjectileFlight::Curve if along || fans => ProjectileDeliveryError::Curve,
+                    ProjectileFlight::Steered if along || fans => ProjectileDeliveryError::Steered,
+                    ProjectileFlight::Fall if along || fans => ProjectileDeliveryError::Fall,
                     ProjectileFlight::Line | ProjectileFlight::Homing
                         if *projectile.hits() == ProjectileHits::Nothing
                             && (hooks_hit || !action.on_hit.is_empty()) =>

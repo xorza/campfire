@@ -18,7 +18,8 @@ const UNITS: &str = "moba/modes/3v3/data/units.toml";
 const MODE: &str = "moba-3v3";
 
 /// The 3v3 with airfields and the production it needs, a hawk that flies on wings at 8 m, a bomb
-/// it drops, and a strike of the mode at a point, of three hawks 40 m back, 10 m apart, which
+/// it drops, and a strike of the mode at a point, of three hawks 40 m back of the play area's
+/// corner farthest from its aim, 10 m apart, which
 /// converge halfway and scatter 5 m, each dropping two bombs a second apart within 30 m; and a
 /// death that aims at nothing and lets a gas fall from where its unit died
 /// (strikes-from-the-air.md, A bomb's gas is its death's delivery).
@@ -38,7 +39,7 @@ const HAWKS: [(&str, Edit<'static>); 6] = [
         MODE_DATA,
         Edit::Set(
             "actions.air_strike",
-            r#"{ targeting = "point", on_resolve = [{ run = { unit_type = "hawk", lead = "40", formation = { count = 3, spacing = "10", converge = "0.5", scatter = "5" }, drops = { action = "bomb", count = 2, every_ms = 1000, reach = "30" }, delay_ms_max = 500 } }] }"#,
+            r#"{ targeting = "point", on_resolve = [{ run = { unit_type = "hawk", edge = "far_from_target", lead = "40", formation = { count = 3, spacing = "10", converge = "0.5", scatter = "5" }, drops = { action = "bomb", count = 2, every_ms = 1000, reach = "30" }, delay_ms_max = 500 } }] }"#,
         ),
     ),
     (

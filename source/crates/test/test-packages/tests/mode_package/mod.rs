@@ -219,11 +219,30 @@ fn a_weapon_or_an_action_at_a_unit_or_a_point_may_fly_a_curve_or_steer_and_one_a
         )
     };
     assert!(along(&error.problem), "{error:?}");
-    // The tower's weapon may be steered, and the husk's wraps may not.
+    // The tower's weapon may be steered, two of no spread flying together, though not spread,
+    // and the husk's wraps may not.
     let steer = r#"steer = { launch_speed = "2", acceleration = "10", turn_rate = "90", lock = "3", fuel_ms = 3000 }"#;
     let missile = format!(r#"{{ speed = "5", {steer} }}"#);
     let edit = Edit::Set("units.tower_bolt.projectile", &missile);
     assert!(load(&edited(&base, [(UNITS, edit)])).is_ok());
+    let volley = |delivery| {
+        let edits = [
+            (UNITS, Edit::Set("units.tower_bolt.projectile", &missile)),
+            (
+                MODE_DATA,
+                Edit::Set("actions.tower_attack.delivery", delivery),
+            ),
+        ];
+        load(&edited(&base, edits))
+    };
+    assert!(volley(r#"{ projectile = "tower_bolt", count = 2 }"#).is_ok());
+    let error = volley(r#"{ projectile = "tower_bolt", count = 2, spread_deg = "10" }"#);
+    let spread = rule_at(
+        &error.unwrap_err().problem,
+        &entry("actions", "tower_attack"),
+        &ProjectileDeliveryError::Steered,
+    );
+    assert!(spread);
     let wraps = format!(r#"{{ speed = "20", width = "1.6", {steer} }}"#);
     let edit = Edit::Set("units.grasping_wraps.projectile", &wraps);
     let error = load(&edited(&base, [(HUSK, edit)])).unwrap_err();

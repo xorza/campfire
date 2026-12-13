@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use campfire_actions::CooldownHolder;
+use campfire_airfields::RunEdge;
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_values::{FilterData, Stat, TagFilterData};
@@ -156,8 +157,9 @@ impl PowerImport {
     /// Converts the special power button `named` of the set of `producer` to a cast of its
     /// producer, made once (09-zero-hour.md, A power is a cast of its building): of an
     /// `OCLSpecialPower` of its power made where its player aims, whose list makes a marker, a
-    /// heal's burst or a scan's ping, or at the play area's edge nearest it, whose list delivers a
-    /// strike from the air, and of the power's first producer's lists alone; its action and the
+    /// heal's burst or a scan's ping, or at the play area's edge nearest it or farthest from the
+    /// aim, whose list delivers a strike from the air, and of the power's first producer's lists
+    /// alone; its action and the
     /// marker's object, which the cast's area is, unless it drops the button
     /// (strikes-from-the-air.md, A strike power is a cast of a run).
     pub(super) fn power<'r>(
@@ -189,12 +191,15 @@ impl PowerImport {
             .into_iter()
             .find(|module| module.power.as_deref() == Some(name))
             .ok_or(PowerDropCause::NoPower)?;
-        if !matches!(
-            module.location,
-            CreateLocation::AtLocation | CreateLocation::EdgeNearSource
-        ) {
-            return Err(PowerDropCause::NotAtLocation);
-        }
+        // A list at the play area's edge is a strike's, from the side nearest the building or
+        // the corner farthest from the aim (strikes-from-the-air.md, A run may enter at the
+        // corner farthest from its target).
+        let edge = match module.location {
+            CreateLocation::AtLocation => None,
+            CreateLocation::EdgeNearSource => Some(RunEdge::NearSource),
+            CreateLocation::EdgeFarthestFromTarget => Some(RunEdge::FarFromTarget),
+            _ => return Err(PowerDropCause::NotAtLocation),
+        };
         // A power is one action, of its first producer's lists: a producer of other lists drops
         // its button, written down (09-zero-hour.md, A power is a cast of its building).
         if self.lists.get(name).is_some_and(|first| first != module) {
@@ -206,9 +211,9 @@ impl PowerImport {
             module,
             button: named,
         };
-        let mut made = if module.location == CreateLocation::EdgeNearSource {
+        let mut made = if let Some(edge) = edge {
             let list = module.list.as_deref().ok_or(PowerDropCause::NoDelivery)?;
-            self.strike(cx, needed, producer, &at, list)?
+            self.strike(cx, needed, producer, &at, (list, edge))?
         } else {
             let list = module.list.as_deref().ok_or(PowerDropCause::NoMarker)?;
             match Marker::of(rules, list).ok_or(PowerDropCause::NoMarker)? {
@@ -338,8 +343,8 @@ impl PowerImport {
         Ok(at.made(cx, id, when, cast, Vec::new(), unit))
     }
 
-    /// The strike of the power `at`, whose list `list` delivers it from the play area's edge
-    /// nearest its producer (strikes-from-the-air.md, A strike power is a cast of a run), as
+    /// The strike of the power `at`, whose list `list` delivers it from the play area's `edge`
+    /// (strikes-from-the-air.md, A strike power is a cast of a run), as
     /// `StrikeList` converts it, and each `UpgradeOCL` a level of its list, whose science's perk
     /// gives its producer the level's tag, the perk's name (strikes-from-the-air.md, A strike's
     /// level is the first case its caster's tags hold); while its producer holds the tag of the
@@ -351,7 +356,7 @@ impl PowerImport {
         needed: &mut NeededUpgrades,
         producer: &NamedObject<'r>,
         at: &PowerAt<'r, '_>,
-        list: &str,
+        (list, edge): (&str, RunEdge),
     ) -> Result<MadePower<'r>, PowerDropCause> {
         let rules = cx.rules;
         let perk = |science: &str| {
@@ -359,9 +364,9 @@ impl PowerImport {
             perk.map_err(|_| PowerDropCause::LongName)
         };
         // Nothing is typed until every list converts, so a dropped strike leaves no type.
-        let own = StrikeList::plan(rules, list)?;
+        let own = StrikeList::plan(rules, list, edge)?;
         let levels = at.module.upgrades.iter().map(|upgrade| {
-            let list = StrikeList::plan(rules, &upgrade.list)?;
+            let list = StrikeList::plan(rules, &upgrade.list, edge)?;
             Ok((upgrade.science.as_str(), perk(&upgrade.science)?, list))
         });
         let levels = levels.collect::<Result<Vec<_>, PowerDropCause>>()?;
