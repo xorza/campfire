@@ -47,6 +47,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             energy: &EnergyImport::default(),
             crates: &CrateImport::default(),
             crush: &CrushImport::default(),
+            upgrades: &UpgradeImport::default(),
         }
         .data()
     };
@@ -128,6 +129,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         energy: &energy,
         crates: &CrateImport::default(),
         crush: &CrushImport::default(),
+        upgrades: &UpgradeImport::default(),
     }
     .data();
     assert!(

@@ -1,4 +1,4 @@
-data_version 142
+data_version 143
 actions.player_cooldowns e392c93f37f118db
 actions.progress faf2b4e83eecdf70
 actions.slot_times 64ae3f2de79539cf
@@ -108,6 +108,7 @@ sim.position fade50b9f1588dc0
 sim.tick 3328d301c5649b40
 stats.level ad5ac71447c2fd50
 stats.modifier_clocks 5af3c8c15034127c
+stats.modifier_starts 1660e34130547468
 stats.modifiers e95bd8efa4670cb2
 stats.player_modifiers a8df3177805e52f3
 stats.pools 7afa89e615deaaca

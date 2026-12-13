@@ -18,6 +18,9 @@ pub(crate) struct ImportedModifier {
     /// The action its source runs at its carrier each interval.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) interval_action: Option<DeclaredName>,
+    /// The action its carrier, or its source when it has one, runs at its carrier as it starts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) start_action: Option<DeclaredName>,
     /// The units a player's modifier holds on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) affects: Option<FilterData>,

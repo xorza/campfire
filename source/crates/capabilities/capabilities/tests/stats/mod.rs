@@ -243,6 +243,7 @@ fn share(id: u16, source: Option<StableId>, value: Num, reapply: Reapply) -> App
         },
         reapply,
         max_stacks: None,
+        starts: false,
     }
 }
 

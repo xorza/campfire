@@ -31,6 +31,7 @@ use crate::action_passives::ActionPassives;
 use crate::modifier_adds::HeldModifierAdds;
 use crate::modifier_carriers::ModifierCarriers;
 use crate::modifier_intervals::{IntervalDue, OnInterval};
+use crate::modifier_starts::ModifierStarts;
 use crate::player_grants::PlayerGrants;
 use crate::stats_column::RowReads;
 use crate::stats_effect::StatsEffect;
@@ -50,7 +51,6 @@ mod held_pass;
 mod hurt_data;
 mod instance;
 mod interval;
-mod interval_action;
 mod interval_action_data;
 mod interval_revival;
 mod level;
@@ -60,6 +60,7 @@ mod live_carriers;
 mod live_param;
 mod mode_pools_data;
 mod mode_stats_data;
+mod modifier_actions;
 mod modifier_adds;
 mod modifier_appliers;
 mod modifier_book;
@@ -75,6 +76,7 @@ mod modifier_intervals;
 mod modifier_param_table;
 mod modifier_params;
 mod modifier_spec;
+mod modifier_starts;
 mod modifier_ways;
 mod modifiers;
 mod modifiers_data;
@@ -94,6 +96,7 @@ mod purge_effect_data;
 mod refresh;
 mod refresh_scratch;
 mod restore_effect_data;
+mod start_action_data;
 mod stat_book;
 mod stat_books;
 mod stat_change;
@@ -121,7 +124,7 @@ pub use crate::applier::Applier;
 pub use crate::applier_param::ApplierParam;
 pub use crate::carried_mut::CarriedMut;
 pub use crate::error::{
-    AppliedError, EdgeError, IntervalActionError, ModifierDataError, ModifierError,
+    AppliedError, EdgeError, ModifierActionError, ModifierDataError, ModifierError,
     ModifierProblem, SpecError, StatGraphError, StatsRefusal, UnitStartError, Way,
 };
 pub use crate::grant_pass::GrantPass;
@@ -131,7 +134,6 @@ pub use crate::held_pass::HeldPass;
 pub use crate::hurt_data::HurtData;
 pub use crate::instance::{Instance, StackEnd, StatShare};
 pub use crate::interval::Interval;
-pub use crate::interval_action::IntervalAction;
 pub use crate::interval_action_data::IntervalActionData;
 pub use crate::interval_revival::IntervalRevival;
 pub use crate::level::Level;
@@ -141,6 +143,7 @@ pub use crate::live_carriers::LiveCarriers;
 pub use crate::live_param::{LiveParam, ParamOrigin};
 pub use crate::mode_pools_data::ModePoolsData;
 pub use crate::mode_stats_data::ModeStatsData;
+pub use crate::modifier_actions::ModifierActions;
 pub use crate::modifier_appliers::ModifierAppliers;
 pub use crate::modifier_book::{ModifierBook, ModifierEntry, ModifierLoad, PackageModifier};
 pub use crate::modifier_data::{AuraData, HeldSources, ModifierData, Reapply};
@@ -172,6 +175,7 @@ pub use crate::projection::{Affects, Projection};
 pub use crate::purge_effect_data::PurgeEffectData;
 pub use crate::refresh::Refresh;
 pub use crate::restore_effect_data::RestoreEffectData;
+pub use crate::start_action_data::StartActionData;
 pub use crate::stat_book::StatBook;
 pub use crate::stat_change::StatChange;
 pub use crate::stat_graph::StatGraph;
@@ -287,6 +291,7 @@ impl Module for Stats {
         d.timed::<Modifiers>();
         d.timed::<ModifierClocks>();
         d.scratch::<Due<IntervalDue>>();
+        d.resource::<ModifierStarts>();
         d.section::<ModifiersData>();
         d.section::<TypePoolsData>();
         d.section::<StatsData>();
@@ -320,8 +325,9 @@ impl Module for Stats {
         d.listed::<PurgeEffectData>();
         d.listed::<RestoreEffectData>();
         d.listed::<IntervalActionData>();
-        d.book::<ById<ModifierId, IntervalAction>>(IntervalAction::book);
-        d.rule(IntervalAction::rule);
+        d.listed::<StartActionData>();
+        d.book::<ById<ModifierId, ModifierActions>>(ModifierActions::book);
+        d.rule(ModifierActions::rule);
         d.fact::<ModifierAppliers>(ModifierAppliers::build);
         d.fact::<ModifierWays>(ModifierWays::build);
         d.rule(PassiveData::rule);
@@ -360,13 +366,17 @@ impl Module for Stats {
     /// derived again, and the components that hold their effect follow them; as each tick starts,
     /// the living units' pools regenerate. The grants the sources push apply as each tick starts,
     /// before attacks strike, before units die and as the tick ends. With no stat book, as before a
-    /// mode loads one, nothing changes. The regen and the intervals install only in a match whose
-    /// pools and modifiers have them (02-engine-core.md, Books before the install).
+    /// mode loads one, nothing changes. The modifiers' start actions run as the intervals come.
+    /// The regen, the starts and the intervals install only in a match whose pools and modifiers
+    /// have them (02-engine-core.md, Books before the install).
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         let regenerates = cx.book::<PoolBook>().is_some_and(PoolBook::regenerates);
         let intervals = cx
             .book::<ModifierBook>()
             .is_some_and(ModifierBook::has_intervals);
+        let starts = cx
+            .book::<ModifierBook>()
+            .is_some_and(ModifierBook::has_starts);
         cx.add(StatsSystems::Expire, ModifierEnds::expire_modifiers);
         if regenerates {
             cx.add(StatsSystems::Regenerate, Refresh::regenerate);
@@ -394,6 +404,16 @@ impl Module for Stats {
                 .chain(),
         );
         cx.add(StatsSystems::ClearDead, ModifierEnds::clear_dead_modifiers);
+        if starts {
+            // A start comes before the intervals, so a start action acts before its instance's
+            // first interval.
+            let counted = ModifierIntervals::count_intervals;
+            cx.scripted(StatsSystems::Interval, ModifierStarts::run.before(counted));
+            cx.unscripted(
+                StatsSystems::Interval,
+                ModifierStarts::clear.before(counted),
+            );
+        }
         if intervals {
             cx.add(StatsSystems::Interval, ModifierIntervals::count_intervals);
             cx.scripted(

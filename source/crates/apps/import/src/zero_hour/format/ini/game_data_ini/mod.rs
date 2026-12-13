@@ -71,6 +71,9 @@ pub(crate) struct GameDataIni {
     /// undamaged first, each 0 by default.
     pub(crate) base_regen_share: f32,
     pub(crate) base_regen_ms: f32,
+    /// `StandardMinefieldDistance`: how far from its object's center a minefield's rings reach
+    /// when its module names no `DistanceAroundObject`, 40 by default.
+    pub(crate) minefield_distance: f32,
     /// A short player's production speed: `MinLowEnergyProductionSpeed`,
     /// `MaxLowEnergyProductionSpeed` and `LowEnergyPenaltyModifier` (`calcTimeToBuild`).
     pub(crate) low_energy: LowEnergy,
@@ -183,6 +186,7 @@ impl Default for GameDataIni {
             },
             base_regen_share: 0.0,
             base_regen_ms: 0.0,
+            minefield_distance: 40.0,
             low_energy: LowEnergy {
                 min: 0.0,
                 max: 0.0,
@@ -335,6 +339,7 @@ impl GameDataIni {
                             "lowenergypenaltymodifier" => &mut self.low_energy.penalty,
                             "powerbarintervals" => &mut self.power_bar.intervals,
                             "baseregendelay" => &mut self.base_regen_ms,
+                            "standardminefielddistance" => &mut self.minefield_distance,
                             _ => continue,
                         };
                         *field = line.real()?;

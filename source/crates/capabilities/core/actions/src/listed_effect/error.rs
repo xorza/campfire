@@ -45,6 +45,15 @@ pub enum EffectRule {
     /// A spawn's death at its life's end with no life to end.
     #[error("a spawn's `dies` with no `duration_ms`")]
     SpawnDiesAlone,
+    /// A border of units stuck to a host, which stand at its place, not about it.
+    #[error("a spawn's `border` of units it sticks")]
+    SpawnBorderStuck,
+    /// A border's spacing of 0 or less, whose rings never part.
+    #[error("a spawn's `border` of a spacing of 0 or less")]
+    SpawnSpacing,
+    /// A clearance of a radius below 0.
+    #[error("a spawn's `clear` of a radius below 0")]
+    SpawnClearRadius,
     /// A purge of a tag only the engine gives.
     #[error("purges {0}, a tag only the engine gives")]
     EngineTag(DeclaredName),

@@ -1,8 +1,9 @@
+use campfire_codec::Toml;
+
 use super::*;
 use crate::zero_hour::error::NameClash;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierClash;
-use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::types::import_names::ImportNames;
 
@@ -31,9 +32,11 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     let object = |name: &str| rules.objects.named(name).unwrap();
     let (plain, plant, center) = (object("Plain"), object("Plant"), object("Center"));
     let bonuses = BTreeMap::new();
+    let types = ImportNames::default().into_production().into_projectiles();
     let sources = ModuleSources {
         rules: &rules,
         bonuses: &bonuses,
+        types: &types,
     };
     let module = |effect, triggers: &[&str]| IniUpgradeModule {
         effect,
@@ -54,7 +57,9 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         entry,
         effect,
         upgrades,
+        start,
     } = made(plain, &grown, &[]).unwrap();
+    assert!(start.is_none());
     assert_eq!(
         entry,
         UpgradeData {
@@ -204,8 +209,8 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     let fires = declared("upgrade_a_fire");
     assert_eq!(fire.effect, ImportedModifier::tagged(&fires));
     assert_eq!(fire.entry.modifier, fires);
-    // A camouflage gives the tag a stealth that is not innate requires (09-zero-hour.md, Camouflage is a
-    // tag).
+    // A camouflage gives the tag a stealth that is not innate requires (09-zero-hour.md, Camouflage
+    // is a tag).
     let camouflage = module(UpgradeEffect::Stealth, &["Upgrade_A"]);
     let camouflage = made(plain, &camouflage, &[]).unwrap();
     assert_eq!(
@@ -262,6 +267,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
             entry,
             effect,
             upgrades,
+            start: _,
         } = made(object, &radar(disable_proof), &[]).unwrap();
         assert_eq!(
             (entry.triggers, entry.all, entry.conflicts),
@@ -355,6 +361,125 @@ End
             }
         ),
         "{refused:?}"
+    );
+}
+
+/// A bunker of a minefield of its upgrade, a second of its trigger and mine that reaches further,
+/// one at its death, one of no circles, and one of a mine no file defines; a wall of a field of
+/// its own upgrade that reaches 80 and clears half a mine's radius; their mine, of a radius of
+/// 30.
+#[test]
+fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifier_starts() {
+    let field = |lines: &str| {
+        format!(
+            " Behavior = GenerateMinefieldBehavior M\n  MineName = Mine\n  SmartBorder = Yes\n  \
+             AlwaysCircular = Yes\n  TriggeredBy = Upgrade_Mines\n{lines} End\n"
+        )
+    };
+    let bunker = [
+        field(""),
+        field("  DistanceAroundObject = 80\n"),
+        field("  GenerateOnlyOnDeath = Yes\n"),
+        field("  AlwaysCircular = No\n"),
+        field("  MineName = Nothing\n"),
+    ]
+    .concat();
+    let bunker = format!("Object Bunker\n KindOf = STRUCTURE\n{bunker}End\n");
+    let wall = field("  DistanceAroundObject = 80\n  SkipIfThisMuchUnderStructure = 50%\n")
+        .replace("Upgrade_Mines", "Upgrade_Wall");
+    let wall = format!("Object Wall\n KindOf = STRUCTURE\n{wall}End\n");
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[
+        &bunker,
+        &wall,
+        "Object Mine\n Geometry = CYLINDER\n GeometryMajorRadius = 30.0\nEnd\n",
+    ]));
+    (rules
+        .upgrades
+        .read(b"Upgrade Upgrade_Mines\nEnd\nUpgrade Upgrade_Wall\nEnd\n"))
+    .unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Bunker", "Wall"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    // Production plans the mine, which no command set makes.
+    let mut names = names.into_production();
+    UpgradeImport::plan(&rules, &mut names).unwrap();
+    let names = names.into_projectiles();
+    assert!(names.has(&TypeName::named("mine")));
+    let (production, combat) = (ProductionImport::default(), CombatImport::default());
+    let sources = UpgradeSources {
+        rules: &rules,
+        production: &production,
+        combat: &combat,
+    };
+    let mut stores = Stores::default();
+    let upgrades = UpgradeImport::convert(sources, &names, &mut stores).unwrap();
+    // The bunker's entry gives the minefield's modifier once it is built, whose start casts the
+    // action of its name.
+    let id = declared("upgrade_mines_minefield");
+    let entries = stores.additions.get(&TypeName::named("bunker")).unwrap();
+    let entries = &entries.upgrades.as_ref().unwrap().0;
+    assert_eq!(
+        entries[..],
+        [UpgradeData {
+            triggers: vec![declared("upgrade_mines")],
+            all: false,
+            sources: NonZeroU32::MIN,
+            conflicts: Vec::new(),
+            when: Some(rules.names.built.clone()),
+            modifier: id.clone(),
+        }]
+    );
+    let given: Vec<_> = stores.modifiers.iter().collect();
+    let laying = |id: &DeclaredName| ImportedModifier {
+        start_action: Some(id.clone()),
+        ..ImportedModifier::default()
+    };
+    let nothing = ImportedModifier::default();
+    let wall_id = declared("upgrade_wall_minefield");
+    assert_eq!(
+        given,
+        [
+            (&declared("upgrade_mines"), &nothing),
+            (&id, &laying(&id)),
+            (&declared("upgrade_wall"), &nothing),
+            (&wall_id, &laying(&wall_id)),
+        ]
+    );
+    // Its action spawns the mine at the bunker in rings 2 · 30 = 60 apart out to the shipped 40,
+    // and none within 30 · 0.33 of a structure, each the game's `f32`.
+    // The wall's reaches 80 and clears 30 · 0.5 = 15.
+    let start = |id, reach, clear| {
+        assert_eq!(
+            Toml::write(&upgrades.starts[id]),
+            format!(
+                "kind = \"start\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n\
+                 [on_resolve.spawn]\nunit_type = \"mine\"\n\n[on_resolve.spawn.border]\n\
+                 reach = \"{reach}\"\nspacing = \"60\"\n\n[on_resolve.spawn.clear]\n\
+                 of = \"all:structure\"\nradius = \"{clear}\"\n"
+            )
+        );
+    };
+    assert_eq!(upgrades.starts.keys().collect::<Vec<_>>(), [&id, &wall_id]);
+    start(&id, 40, game_float::to_num(30.0 * 0.33).unwrap());
+    start(&wall_id, 80, Num::int(15));
+    // The field that reaches further, at its death, of no circles, and of no mine each drop by
+    // their causes.
+    let dropped = |cause| ImportLoss::UpgradeModule {
+        object: "Bunker".to_owned(),
+        class: "GenerateMinefieldBehavior".to_owned(),
+        cause,
+    };
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            UpgradeDropCause::FieldClash,
+            UpgradeDropCause::FieldAtDeath,
+            UpgradeDropCause::FieldShape,
+            UpgradeDropCause::NoMine,
+        ]
+        .map(dropped)
     );
 }
 

@@ -480,6 +480,7 @@ fn a_restore_check_refuses_modifiers_the_book_lacks() {
         },
         reapply: Reapply::Refresh,
         max_stacks: None,
+        starts: false,
     };
     let modifiers_of = |application| {
         let mut modifiers = Modifiers::default();
@@ -527,6 +528,7 @@ fn a_restore_check_refuses_modifiers_the_book_lacks() {
         },
         reapply: Reapply::Refresh,
         max_stacks: None,
+        starts: false,
     };
     let (at, life) = (Tick::LIMIT, Ticks::LIMIT);
     let cases = [

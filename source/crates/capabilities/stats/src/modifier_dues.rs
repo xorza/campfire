@@ -5,23 +5,30 @@ use bevy_ecs::world::World;
 use campfire_common::Tick;
 use campfire_sim::{DueIndex, DueUnit, StableId};
 
+use campfire_values::ModifierId;
+
+use crate::modifier_starts::{ModifierStart, ModifierStarts};
 use crate::modifiers::Modifiers;
 use crate::modifiers::modifier_clocks::ModifierClocks;
 
-/// The indexes of the modifiers' ends and intervals, as a system that changes a unit's modifiers
-/// takes them.
+/// The indexes of the modifiers' ends and intervals, and the starts their start actions wait in,
+/// none in a match that does not compute the state, whose server casts them, as a system that
+/// changes a unit's modifiers takes them.
 #[derive(SystemParam, Debug)]
 pub(crate) struct ModifierIndexes<'w> {
     ends: ResMut<'w, DueIndex<Modifiers>>,
     intervals: ResMut<'w, DueIndex<ModifierClocks>>,
+    starts: Option<ResMut<'w, ModifierStarts>>,
 }
 
 /// The indexes of the modifiers of the unit `id`, of `entity`, which each change of its
-/// modifiers or their clocks pushes it into.
+/// modifiers or their clocks pushes it into, and the starts its new instances wait in, none in a
+/// match that does not compute the state.
 #[derive(Debug)]
 pub(crate) struct ModifierDues<'a> {
     ends: &'a mut DueIndex<Modifiers>,
     intervals: &'a mut DueIndex<ModifierClocks>,
+    starts: Option<&'a mut ModifierStarts>,
     id: StableId,
     entity: Entity,
 }
@@ -44,6 +51,7 @@ impl ModifierIndexes<'_> {
         ModifierDues {
             ends: &mut self.ends,
             intervals: &mut self.intervals,
+            starts: self.starts.as_deref_mut(),
             id,
             entity,
         }
@@ -62,11 +70,24 @@ impl ModifierDues<'_> {
         }
     }
 
+    /// Holds the start of the unit's new instance of `id` from `source`, whose modifier names a
+    /// start action.
+    pub(crate) fn start(&mut self, id: ModifierId, source: Option<StableId>) {
+        if let Some(starts) = self.starts.as_deref_mut() {
+            starts.push(ModifierStart {
+                carrier: self.id,
+                id,
+                source,
+            });
+        }
+    }
+
     /// The same indexes, for a shorter borrow.
-    pub(crate) const fn reborrow(&mut self) -> ModifierDues<'_> {
+    pub(crate) fn reborrow(&mut self) -> ModifierDues<'_> {
         ModifierDues {
             ends: self.ends,
             intervals: self.intervals,
+            starts: self.starts.as_deref_mut(),
             id: self.id,
             entity: self.entity,
         }
@@ -80,16 +101,22 @@ impl ModifierDues<'_> {
         entity: Entity,
         change: impl FnOnce(&mut World, &mut ModifierDues<'_>) -> R,
     ) -> R {
-        world.resource_scope(|world, mut ends: Mut<'_, DueIndex<Modifiers>>| {
+        let mut starts = world.remove_resource::<ModifierStarts>();
+        let changed = world.resource_scope(|world, mut ends: Mut<'_, DueIndex<Modifiers>>| {
             world.resource_scope(|world, mut intervals: Mut<'_, DueIndex<ModifierClocks>>| {
                 let mut dues = ModifierDues {
                     ends: &mut ends,
                     intervals: &mut intervals,
+                    starts: starts.as_mut(),
                     id,
                     entity,
                 };
                 change(world, &mut dues)
             })
-        })
+        });
+        if let Some(starts) = starts {
+            world.insert_resource(starts);
+        }
+        changed
     }
 }

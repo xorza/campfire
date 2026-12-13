@@ -125,6 +125,7 @@ impl StatsFixtures for Stats {
             },
             reapply: Reapply::Refresh,
             max_stacks: None,
+            starts: false,
         }
     }
 

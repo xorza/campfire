@@ -772,6 +772,72 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         MODE,
         |problem| matches!(problem, LoadProblem::Unknown { of: Team::NAMES, name, .. } if name == "greens"),
     ),
+    // A border stands about its place, not stuck to a unit, its rings part, and a clearance
+    // reaches from 0 out, of the match's tags (demolitions-and-mines.md, A minefield is a border of
+    // spawns).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", stick = "rider", border = { spacing = "2", reach = "4" } } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnBorderStuck,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", border = { spacing = "0", reach = "4" } } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnSpacing,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", clear = { radius = "-1", of = "enemies" } } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnClearRadius,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", clear = { radius = "1", of = "enemies:unheard" } } }]"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { name, .. } if name == "enemies:unheard"),
+    ),
     // A resource's amounts and the levels an `xp` gives are whole counts, from 0, of an int
     // param or none, and the lists of a `first`'s cases keep each rule their effects hold; an
     // `xp` gives an amount or levels, one, and a case of a `first` has its `then`

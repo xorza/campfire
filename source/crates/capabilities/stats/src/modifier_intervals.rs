@@ -9,7 +9,7 @@ use campfire_units::{Dead, Due, TagBook, TagEffect, UnitsWorld};
 use campfire_values::{ActionId, ModifierId, TagSet, UnitTags};
 
 use crate::carried_mut::CarriedMut;
-use crate::interval_action::IntervalAction;
+use crate::modifier_actions::ModifierActions;
 use crate::modifier_book::ModifierBook;
 use crate::modifier_dues::ModifierIndexes;
 use crate::modifier_events::ModifierEvents;
@@ -121,7 +121,9 @@ impl ModifierIntervals {
         let due = world.resource_mut::<Due<IntervalDue>>().take();
         if let Some(hooks) = ModifierEvents::of(world).filter(|_| !due.is_empty()) {
             let now = world.resource::<SimTick>().start();
-            let actions = world.resource::<ById<ModifierId, IntervalAction>>().clone();
+            let actions = world
+                .resource::<ById<ModifierId, ModifierActions>>()
+                .clone();
             world.script_batch(|batch| {
                 let ctx = &batch.ctx().clone();
                 for &interval in &due {
@@ -130,7 +132,7 @@ impl ModifierIntervals {
                         id,
                         source,
                     } = interval;
-                    if let Some(&IntervalAction(action)) = actions.get(id)
+                    if let Some(action) = actions.get(id).and_then(|actions| actions.interval)
                         && let Some(cast) = Self::cast(batch.world(), action, interval)
                     {
                         let reached = ActionTarget::Unit(carrier);

@@ -160,6 +160,7 @@ impl Modifiers {
             instance: new,
             reapply,
             max_stacks,
+            starts: _,
         } = application;
         let at = match self.find(new.id, new.source) {
             Ok(at) => at,

@@ -24,6 +24,7 @@ use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
+use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
@@ -564,6 +565,18 @@ impl IniObject {
             .iter()
             .filter_map(|module| match &module.effect {
                 UpgradeEffect::AutoHeal(heal) => Some((module, heal)),
+                _ => None,
+            })
+    }
+
+    /// Its `GenerateMinefieldBehavior`s, in their order.
+    pub(crate) fn minefield_makers(
+        &self,
+    ) -> impl Iterator<Item = (&IniUpgradeModule, &IniMinefieldMaker)> {
+        self.upgrades
+            .iter()
+            .filter_map(|module| match &module.effect {
+                UpgradeEffect::Minefield(field) => Some((module, field)),
                 _ => None,
             })
     }

@@ -15,7 +15,9 @@ pub enum UpgradeDropCause {
     HealthChange,
     /// A module of no trigger, or of one no file defines.
     NoUpgrade,
-    /// A `MaxHealthUpgrade` whose `AddMaxHealth` is no whole number above 0.
+    /// A `MaxHealthUpgrade` whose `AddMaxHealth` is no whole number above 0, or a
+    /// `GenerateMinefieldBehavior` whose mine's radius is no number above 0 or whose distance or
+    /// share is no number from 0 the engine holds.
     BadNumber,
     /// A module of a fired projectile's type, which holds its flight alone (09-zero-hour.md, The
     /// import converts shells, splash, scatter, pitch, turrets and slow weapons).
@@ -26,6 +28,17 @@ pub enum UpgradeDropCause {
     /// An object's weapon sets or armor sets name more conditions than the import's choice among
     /// them takes, `SetChoice::MOST_NAMED`, by the object's name.
     Set,
+    /// A `GenerateMinefieldBehavior` that lays its mines as its object dies, `GenerateOnlyOnDeath`,
+    /// as the cluster mines' bomb does, which waits for the general's power that drops it.
+    FieldAtDeath,
+    /// A `GenerateMinefieldBehavior` of no `SmartBorder`, of no `AlwaysCircular`, or that lays a
+    /// mine at its center, none of which the game's upgrades lay.
+    FieldShape,
+    /// A `GenerateMinefieldBehavior` of no `MineName`, or of a mine no unit type converts.
+    NoMine,
+    /// A `GenerateMinefieldBehavior` that lays another field than the one a module of its first
+    /// trigger lays already, which its one modifier's start cannot cast.
+    FieldClash,
     /// A `HordeUpdate` whose `KindOf` names a kind of no tag or one the import does not read,
     /// which an aura's filter cannot take alike, or whose radius no number holds, by the object's
     /// name.

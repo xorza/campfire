@@ -169,6 +169,12 @@ End
         (ini.base_regen_share, ini.base_regen_ms),
         (0.3 / 100.0, 3000.0)
     );
+    // A minefield reaches 40 from its object's center by default; the shipped 40 too once it
+    // reads, here 55.
+    assert_eq!(ini.minefield_distance, 40.0);
+    ini.read(b"GameData\n  StandardMinefieldDistance = 55\nEnd\n")
+        .unwrap();
+    assert_eq!(ini.minefield_distance, 55.0);
     // The shroud: white, with clear cells whole, fogged ones at 127 and shrouded ones dark, until
     // a file sets them; a level past a byte refused.
     assert_eq!(

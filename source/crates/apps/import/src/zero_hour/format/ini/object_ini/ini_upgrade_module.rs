@@ -2,6 +2,7 @@ use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_countermeasures::IniCountermeasures;
+use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::module_class::UpgradeClass;
 
 /// An object's upgrade module, as `UpgradeMuxData` and its module's data read it: what it does, the
@@ -53,6 +54,8 @@ pub(crate) enum UpgradeEffect {
     AutoHeal(IniAutoHeal),
     /// `CountermeasuresBehavior`: its object throws decoys at the missiles fired at it.
     Countermeasures(IniCountermeasures),
+    /// `GenerateMinefieldBehavior`: its object lays mines about itself.
+    Minefield(IniMinefieldMaker),
     /// `CommandSetUpgrade`: its object takes the command set `set`, its `CommandSet`, none for
     /// none named, or the set `alt`, its `CommandSetAlt`, once its player or it holds its
     /// `TriggerAlt`, none for none named.
@@ -113,6 +116,7 @@ impl IniUpgradeModule {
             UpgradeClass::Countermeasures => {
                 UpgradeEffect::Countermeasures(IniCountermeasures::default())
             }
+            UpgradeClass::Minefield => UpgradeEffect::Minefield(IniMinefieldMaker::default()),
             UpgradeClass::CommandSet => UpgradeEffect::CommandSet {
                 set: None,
                 alt: None,
@@ -143,6 +147,7 @@ impl IniUpgradeModule {
             UpgradeEffect::Stealth => "StealthUpgrade",
             UpgradeEffect::AutoHeal(_) => "AutoHealBehavior",
             UpgradeEffect::Countermeasures(_) => "CountermeasuresBehavior",
+            UpgradeEffect::Minefield(_) => "GenerateMinefieldBehavior",
             UpgradeEffect::CommandSet { .. } => "CommandSetUpgrade",
             UpgradeEffect::Other(class) => class,
         }
@@ -181,6 +186,7 @@ impl IniUpgradeModule {
             }
             (word, UpgradeEffect::AutoHeal(heal)) => heal.field(word, at)?,
             (word, UpgradeEffect::Countermeasures(decoys)) => decoys.field(word, at)?,
+            (word, UpgradeEffect::Minefield(field)) => field.field(word, at)?,
             _ => {}
         }
         Ok(())

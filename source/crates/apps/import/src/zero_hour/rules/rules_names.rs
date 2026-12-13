@@ -247,6 +247,8 @@ pub(crate) struct RulesNames {
     pub(crate) enemy_structures: FilterData,
     pub(crate) allied_structures: FilterData,
     pub(crate) neutral_structures: FilterData,
+    /// Every structure.
+    pub(crate) structures: FilterData,
     /// Every vehicle of a friendly team but an aircraft.
     pub(crate) allied_ground_vehicles: FilterData,
     /// Every wall.
@@ -486,6 +488,7 @@ impl Default for RulesNames {
             enemy_structures: filter(RelationSet::Enemies, Some((&structure, false))),
             allied_structures: filter(RelationSet::Allies, Some((&structure, false))),
             neutral_structures: filter(RelationSet::Neutrals, Some((&structure, false))),
+            structures: filter(RelationSet::All, Some((&structure, false))),
             allied_ground_vehicles: FilterData {
                 relations: RelationSet::Allies,
                 tags: vec![

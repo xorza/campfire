@@ -43,15 +43,21 @@ impl<'w> CarriedMut<'w> {
         &self.modifiers
     }
 
-    /// See `Modifiers::apply`.
+    /// See `Modifiers::apply`; a new instance of a modifier of a start action waits for its
+    /// run among the starts.
     pub fn apply<S, T>(&mut self, application: Application<S, T>)
     where
         S: IntoIterator<Item = StatShare, IntoIter: ExactSizeIterator>,
         T: IntoIterator<Item = StateValue, IntoIter: ExactSizeIterator>,
     {
+        let (id, source) = (application.instance.id, application.instance.source);
+        let starts = application.starts && self.modifiers.position(id, source).is_none();
         let Parts { modifiers, clocks } = self.parts();
         let touched = modifiers.apply(clocks, application);
         self.mark(touched);
+        if starts && self.modifiers.position(id, source).is_some() {
+            self.dues.start(id, source);
+        }
     }
 
     /// Applies `adding` as `book` makes it `at`, as `Modifiers::apply` does: a new instance, or
@@ -304,6 +310,7 @@ mod tests {
             },
             reapply: Reapply::Refresh,
             max_stacks: None,
+            starts: false,
         };
         let mut world = World::new();
         world.init_resource::<EntityIndex>();

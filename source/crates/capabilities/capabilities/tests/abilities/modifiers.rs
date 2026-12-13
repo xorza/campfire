@@ -31,8 +31,8 @@ use campfire_script::{ApiError, CapabilityRefusal, FailureKind, ScriptLimits};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, EntityIndex, PredictionStarted, SimTick, SimWorld, Unpredicted};
 use campfire_stats::{
-    Applier, Hold, IntervalAction, IntervalActionData, IntervalRevival, ModifierBook,
-    ModifierClocks, ModifierData, Modifiers, Pools, PurgeEffectData, Stats,
+    Applier, Hold, IntervalActionData, IntervalRevival, ModifierActions, ModifierBook,
+    ModifierClocks, ModifierData, Modifiers, Pools, PurgeEffectData, StartActionData, Stats,
 };
 use campfire_units::internals::Spawn;
 use campfire_units::{Dead, Life, Owner, TagData, UnitTypeCore, Units};
@@ -810,8 +810,12 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
         .names()
         .named((PackageIndex::MODE, "stung"))
         .unwrap();
-    ById::<ModifierId, IntervalAction>::amend(&mut game, |_, book| {
-        book.set(stung, IntervalAction(action));
+    ById::<ModifierId, ModifierActions>::amend(&mut game, |_, book| {
+        let actions = ModifierActions {
+            interval: Some(action),
+            start: None,
+        };
+        book.set(stung, actions);
     });
     // Applied in tick 0, its interval comes in ticks 15 and 30, each 2 of the target's 500, and
     // it holds 30 ticks, through tick 30. Applied again in tick 20, it keeps its clock, so it
@@ -855,6 +859,83 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
         assert_eq!(changes, expected, "{again:?} {teamless:?}");
         assert!(Abilities::failed_calls(&mut game).is_empty());
     }
+}
+
+#[test]
+fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
+    // A mark held 100 ms, 3 ticks at 30 a second, whose start casts `mark`, 2 of `true` damage to
+    // the unit it reaches; beside a modifier of an interval, whose run the starts' comes before.
+    let mark = ModifierData {
+        duration_ms: Some(int(100)),
+        start_action: Some(DeclaredName::new("mark").unwrap()),
+        ..scripted(None, &[])
+    };
+    let ticking = scripted(Some(500), &[]);
+    let mut game = abilities_match_with_modifiers("", &[("marked", mark), ("ticking", ticking)]);
+    let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let damage = DamageEffectData {
+        amount: int(2),
+        kind: DeclaredName::new("true").unwrap(),
+        death: None,
+    };
+    let data = ActionData {
+        section: Arc::new(StartActionData::default()),
+        on_resolve: vec![effect(Arc::new(damage), EffectTo::Reached)],
+        ..ActionData::of(all, CastData::default())
+    };
+    let action = Actions::load(&mut game, PackageIndex::MODE, "mark", &data, None, 1).unwrap();
+    Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
+    let marked = game
+        .resource::<ModifierBook>()
+        .names()
+        .named((PackageIndex::MODE, "marked"))
+        .unwrap();
+    ById::<ModifierId, ModifierActions>::amend(&mut game, |_, book| {
+        let actions = ModifierActions {
+            interval: None,
+            start: Some(action),
+        };
+        book.set(marked, actions);
+    });
+    let place = |game: &mut Match, x: i32, team| {
+        Spawn::named(game, "caster", (x, 0, 0))
+            .team(Team::new(team))
+            .place(game)
+    };
+    let caster = place(&mut game, 0, 0);
+    let target = place(&mut game, 3, 1);
+    let life = |game: &Match, id| game.part::<Life>(id).current();
+    // Its start casts it in the tick after its application, from its source at its carrier: 498.
+    // An application that refreshes it starts nothing; once it ended, one starts it again: 496.
+    Stats::apply(&mut game, target, marked, Some(caster));
+    game.step();
+    assert_eq!(life(&game, target), Num::int(498));
+    Stats::apply(&mut game, target, marked, Some(caster));
+    game.step();
+    assert_eq!(life(&game, target), Num::int(498));
+    for _ in 0..4 {
+        game.step();
+    }
+    assert!(
+        game.part::<Modifiers>(target)
+            .get(marked, Some(caster))
+            .is_none()
+    );
+    Stats::apply(&mut game, target, marked, Some(caster));
+    game.step();
+    assert_eq!(life(&game, target), Num::int(496));
+    // An instance of no source is its carrier's to cast, at itself: the caster at 498. One of a
+    // source of no team casts nothing, as it acts for no one.
+    Stats::apply(&mut game, caster, marked, None);
+    game.step();
+    assert_eq!(life(&game, caster), Num::int(498));
+    let teamless = place(&mut game, 6, 0);
+    let entity = game.unit_entity(teamless);
+    game.entity_mut(entity).remove::<Team>();
+    Stats::apply(&mut game, caster, marked, Some(teamless));
+    game.step();
+    assert_eq!(life(&game, caster), Num::int(498));
+    assert!(Abilities::failed_calls(&mut game).is_empty());
 }
 
 #[test]

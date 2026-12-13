@@ -172,6 +172,7 @@ impl<'r> GameWrite<'r> {
         let production = ProductionImport::of(cx)?;
         let crates = CrateImport::plan(game, &mut names, &mut stores.losses)?;
         WeaponEnd::plan(game, &mut names)?;
+        UpgradeImport::plan(game, &mut names)?;
         let panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
         self.write_keys(&panel)?;
         let mut names = names.into_projectiles();
@@ -182,7 +183,7 @@ impl<'r> GameWrite<'r> {
             production: &production,
             combat: &combat,
         };
-        UpgradeImport::convert(sources, &names, &mut stores)?;
+        let upgrades = UpgradeImport::convert(sources, &names, &mut stores)?;
         PropagandaImport::convert(game, &names, &mut stores)?;
         HordeImport::convert(game, &names, &mut stores)?;
         let heals = HealImport::convert(game, &names, &mut stores)?;
@@ -251,6 +252,7 @@ impl<'r> GameWrite<'r> {
             energy: &energy,
             crates: &crates,
             crush: &types.crush(),
+            upgrades: &upgrades,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
         self.write_mode(mode, &units, &production.texts)?;

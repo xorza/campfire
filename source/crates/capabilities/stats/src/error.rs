@@ -60,22 +60,26 @@ pub enum ModifierDataError {
     EngineTag(DeclaredName),
 }
 
-/// Why a modifier's interval action breaks a rule of stats (04-capabilities/stats.md, A
-/// modifier's interval may cast an action).
+/// Why a modifier's interval or start action breaks a rule of stats (04-capabilities/stats.md, A
+/// modifier's interval may cast an action; demolitions-and-mines.md, A modifier's start may cast
+/// an action).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum IntervalActionError {
-    /// An interval action that aims at something but a unit.
-    #[error("an interval action aims at a unit")]
+pub enum ModifierActionError {
+    /// An interval or a start action that aims at something but a unit.
+    #[error("a modifier's action aims at a unit")]
     Aims,
     /// A modifier's `interval_action` names an action of another kind.
     #[error("its interval action {0} is not of the `interval` kind")]
     NotInterval(DeclaredName),
+    /// A modifier's `start_action` names an action of another kind.
+    #[error("its start action {0} is not of the `start` kind")]
+    NotStart(DeclaredName),
     /// A modifier of no interval names an interval action.
     #[error("it names an interval action and has no interval")]
     NoInterval,
-    /// Data other than a modifier's `interval_action` names an interval action: a unit type's
-    /// slots or a loadout.
-    #[error("names action {0}, an interval's, which only a modifier names")]
+    /// Data other than a modifier names an interval or a start action: a unit type's slots or
+    /// a loadout.
+    #[error("names action {0}, a modifier's, which only a modifier names")]
     Named(DeclaredName),
 }
 

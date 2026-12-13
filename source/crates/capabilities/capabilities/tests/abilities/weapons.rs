@@ -321,6 +321,8 @@ fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
         dies: false,
         stick: None,
         tethered: false,
+        border: None,
+        clear: None,
     });
     let blast = launch("blast", vec![effect(spawn, EffectTo::Reached)], Vec::new());
     let cannon = ActionData {
@@ -373,6 +375,8 @@ fn a_weapons_end_spawns_where_its_projectile_ends() {
         dies: false,
         stick: None,
         tethered: false,
+        border: None,
+        clear: None,
     });
     let cannon = ActionData {
         on_end: vec![effect(spawn, EffectTo::Reached)],

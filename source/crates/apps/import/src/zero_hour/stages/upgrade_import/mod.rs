@@ -1,12 +1,19 @@
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::num::NonZeroU32;
 
+use campfire_actions::{ActionKeys, Targeting};
+use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
-use campfire_stats::UpgradeData;
-use campfire_values::{Number, Stat};
+use campfire_math::Num;
+use campfire_stats::{StartActionData, UpgradeData};
+use campfire_values::{FilterData, Number, Stat};
+use serde::Serialize;
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameError, NameSpace};
+use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     HealthChange, IniUpgradeModule, UpgradeEffect,
@@ -18,10 +25,13 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
-use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
+use crate::zero_hour::types::import_names::{
+    NamedType, PlannedType, ProductionNames, ProjectileNames,
+};
 use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::upgrade_tag;
 
@@ -33,17 +43,47 @@ use crate::zero_hour::types::upgrade_tag;
 /// or what it adds to stats, shared by the modules of one first trigger and one effect, but for
 /// a second life of one type, which adds as the original's second module does; it gives each unit
 /// type its `upgrades`, an entry of each of its object's modules that converts, as additions,
-/// and writes the modules and the objects of sets it drops to the losses.
-#[derive(Debug)]
-pub(crate) struct UpgradeImport;
+/// and writes the modules and the objects of sets it drops to the losses; and the actions its
+/// modifiers' starts cast, by their ids.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct UpgradeImport {
+    pub(crate) starts: BTreeMap<DeclaredName, TomlTable>,
+}
 
-/// A module converted: its type's entry, the modifier of its effect, which the entry names, and
-/// the upgrades its triggers and its conflicts name.
+/// A module converted: its type's entry, the modifier of its effect, which the entry names, the
+/// upgrades its triggers and its conflicts name, and the table of the action its modifier's
+/// start casts, which the modifier names.
 #[derive(Debug)]
 struct ConvertedModule {
     entry: UpgradeData,
     effect: ImportedModifier,
     upgrades: Vec<DeclaredName>,
+    start: Option<TomlTable>,
+}
+
+/// A spawn of a minefield's start action as data writes it.
+#[derive(Debug, Serialize)]
+struct LaidMines<'a> {
+    spawn: LaidSpawn<'a>,
+}
+
+#[derive(Debug, Serialize)]
+struct LaidSpawn<'a> {
+    unit_type: &'a DeclaredName,
+    border: LaidBorder,
+    clear: LaidClear<'a>,
+}
+
+#[derive(Debug, Serialize)]
+struct LaidBorder {
+    spacing: Num,
+    reach: Num,
+}
+
+#[derive(Debug, Serialize)]
+struct LaidClear<'a> {
+    radius: Num,
+    of: &'a FilterData,
 }
 
 /// What the upgrades' conversion reads: the rules, the researches production converted, and the
@@ -55,12 +95,13 @@ pub(crate) struct UpgradeSources<'a> {
     pub(crate) combat: &'a CombatImport,
 }
 
-/// What a module's conversion reads: the rules, and the stats of the weapons' damage bonuses,
-/// each with what a `WeaponBonusUpgrade` adds to it.
+/// What a module's conversion reads: the rules, the stats of the weapons' damage bonuses, each
+/// with what a `WeaponBonusUpgrade` adds to it, and the unit types the stages made.
 #[derive(Debug, Clone, Copy)]
 struct ModuleSources<'a> {
     rules: &'a ZeroHourRules,
     bonuses: &'a BTreeMap<Stat, Number>,
+    types: &'a ProjectileNames<'a>,
 }
 
 impl UpgradeImport {
@@ -74,7 +115,7 @@ impl UpgradeImport {
         sources: UpgradeSources<'_>,
         names: &ProjectileNames<'_>,
         stores: &mut Stores,
-    ) -> Result<(), ZeroHourError> {
+    ) -> Result<Self, ZeroHourError> {
         let UpgradeSources {
             rules,
             production,
@@ -91,7 +132,9 @@ impl UpgradeImport {
         let sources = ModuleSources {
             rules,
             bonuses: &combat.bonuses,
+            types: names,
         };
+        let mut starts = BTreeMap::new();
         let upgrade = || (ModifierSource::Upgrade, ImportedModifier::default());
         for researched in production.actions.values() {
             if let Some(name) = researched.researched() {
@@ -117,11 +160,28 @@ impl UpgradeImport {
                 } else {
                     Self::module(sources, object, module, &entries)
                 };
+                // A start action of an id another module's start holds lays another field.
+                let converted = converted.and_then(|converted| {
+                    let (Some(id), Some(start)) =
+                        (&converted.effect.start_action, &converted.start)
+                    else {
+                        return Ok(converted);
+                    };
+                    match starts.entry(id.clone()) {
+                        Entry::Vacant(free) => {
+                            free.insert(start.clone());
+                            Ok(converted)
+                        }
+                        Entry::Occupied(held) if held.get() == start => Ok(converted),
+                        Entry::Occupied(_) => Err(UpgradeDropCause::FieldClash),
+                    }
+                });
                 match converted {
                     Ok(ConvertedModule {
                         entry,
                         effect,
                         upgrades,
+                        start: _,
                     }) => {
                         let effects = ModifierSource::UpgradeEffect;
                         (stores.modifiers).insert(effects, entry.modifier.clone(), effect)?;
@@ -146,6 +206,28 @@ impl UpgradeImport {
                     .extend(entries);
             }
         }
+        Ok(Self { starts })
+    }
+
+    /// Plans the unit type of the mine of each minefield of an object of a type of `names` whose
+    /// shape converts, as the crates plan theirs, so a minefield's start names a type. A mine that
+    /// gives no unit type is no type, and its fields drop as they convert. An error for a type's
+    /// name another object took.
+    pub(crate) fn plan<'r>(
+        rules: &'r ZeroHourRules,
+        names: &mut ProductionNames<'r>,
+    ) -> Result<(), ZeroHourError> {
+        let typed = names.typed_objects();
+        let fields = typed
+            .iter()
+            .flat_map(|typed| typed.object.minefield_makers());
+        let mines = fields.filter(|(_, field)| Self::field_shape(field).is_ok());
+        let mines = mines.filter_map(|(_, field)| rules.objects.named(field.mine.as_deref()?));
+        for mine in mines {
+            if let Ok(planned) = PlannedType::of(mine, rules) {
+                names.admit(planned).map_err(NameError::from)?;
+            }
+        }
         Ok(())
     }
 
@@ -164,7 +246,7 @@ impl UpgradeImport {
         module: &IniUpgradeModule,
         held: &[UpgradeData],
     ) -> Result<ConvertedModule, UpgradeDropCause> {
-        let ModuleSources { rules, bonuses } = sources;
+        let ModuleSources { rules, bonuses, .. } = sources;
         let modifier = |name: &str| {
             ImportName::latin(name)
                 .declared()
@@ -286,6 +368,7 @@ impl UpgradeImport {
                 ("decoys".to_owned(), ImportedModifier::tagged(&tag()?))
             }
             UpgradeEffect::AutoHeal(_) => unreachable!("a heal is the heals' stage's"),
+            UpgradeEffect::Minefield(_) => ("minefield".to_owned(), ImportedModifier::default()),
         };
         let adds = matches!(module.effect, UpgradeEffect::MaxHealth { .. });
         let mut name = ImportName::latin(first)
@@ -300,6 +383,21 @@ impl UpgradeImport {
             next += 1;
         }
         let upgrades = triggers.iter().chain(&conflicts).cloned().collect();
+        // A minefield's modifier lays its mines as it starts, by its start action of its own name,
+        // once its object is built, as no upgrade module runs under construction
+        // (`Object::updateUpgradeModules`; demolitions-and-mines.md, A minefield is a border of
+        // spawns).
+        let (effect, start, when) = match &module.effect {
+            UpgradeEffect::Minefield(field) => {
+                let start = Self::minefield(sources, field)?;
+                let effect = ImportedModifier {
+                    start_action: Some(name.clone()),
+                    ..effect
+                };
+                (effect, Some(start), Some(names.built.clone()))
+            }
+            _ => (effect, None, None),
+        };
         let (triggers, all, conflicts) = match module.effect {
             UpgradeEffect::Radar { disable_proof } => {
                 let short = (!disable_proof).then(|| names.underpowered.clone());
@@ -318,12 +416,73 @@ impl UpgradeImport {
                 all,
                 sources: NonZeroU32::MIN,
                 conflicts,
-                when: None,
+                when,
                 modifier: name,
             },
             effect,
             upgrades,
+            start,
         })
+    }
+
+    /// The start action of the minefield `field`: at the unit it starts on, it spawns its mine in
+    /// rings a mine's width apart about the unit's body out to its distance, the shipped
+    /// `StandardMinefieldDistance` for none, and none where a structure stands within its share
+    /// of a mine's radius, `SkipIfThisMuchUnderStructure`, as `placeMinesAroundCircle` and
+    /// `placeMineAt` lay them; why the import drops it.
+    fn minefield(
+        sources: ModuleSources<'_>,
+        field: &IniMinefieldMaker,
+    ) -> Result<TomlTable, UpgradeDropCause> {
+        let ModuleSources { rules, types, .. } = sources;
+        Self::field_shape(field)?;
+        let mine = (field.mine.as_deref())
+            .and_then(|mine| rules.objects.named(mine))
+            .ok_or(UpgradeDropCause::NoMine)?;
+        let mine_type = TypeName::of(mine).map_err(|_| UpgradeDropCause::NoMine)?;
+        if !types.has(&mine_type) {
+            return Err(UpgradeDropCause::NoMine);
+        }
+        let radius = mine.geometry().bounding_circle();
+        let num = |value: f32| {
+            game_float::to_num(value)
+                .ok()
+                .filter(|&value| value >= Num::ZERO)
+                .ok_or(UpgradeDropCause::BadNumber)
+        };
+        let spacing = num(radius * 2.0)?;
+        if spacing == Num::ZERO {
+            return Err(UpgradeDropCause::BadNumber);
+        }
+        let reach = num(field.distance.unwrap_or(rules.game_data.minefield_distance))?;
+        let clear = num(radius * field.under_structure)?;
+        let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
+        let mut table = keys.table(&StartActionData {});
+        let laid = LaidMines {
+            spawn: LaidSpawn {
+                unit_type: mine_type.declared(),
+                border: LaidBorder { spacing, reach },
+                clear: LaidClear {
+                    radius: clear,
+                    of: &rules.names.structures,
+                },
+            },
+        };
+        table.insert("on_resolve".to_owned(), TomlValue::of(&[laid]));
+        Ok(table)
+    }
+
+    /// Whether the import lays the minefield `field`: as its object's upgrade, in circles about
+    /// its body, with nothing at its center, as every one of the game's upgrades lays one; else
+    /// why it drops.
+    const fn field_shape(field: &IniMinefieldMaker) -> Result<(), UpgradeDropCause> {
+        if field.on_death {
+            Err(UpgradeDropCause::FieldAtDeath)
+        } else if !(field.smart_border && field.circular && field.skips_interior) {
+            Err(UpgradeDropCause::FieldShape)
+        } else {
+            Ok(())
+        }
     }
 }
 

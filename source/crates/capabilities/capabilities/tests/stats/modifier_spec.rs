@@ -26,6 +26,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
         interval_ms: Some(Number::Value(Scalar::Int(1500))),
         interval_revival: IntervalRevival::Reset,
         interval_action: None,
+        start_action: None,
         stacks_expire_ms: Some(param("stun_ms")),
         reapply: Reapply::Stack,
         held_sources: HeldSources::One,

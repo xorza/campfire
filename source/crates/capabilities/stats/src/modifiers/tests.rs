@@ -40,6 +40,7 @@ fn applied(
         },
         reapply,
         max_stacks: max_stacks.and_then(NonZeroU32::new),
+        starts: false,
     }
 }
 

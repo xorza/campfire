@@ -292,6 +292,11 @@ impl<'r> ProjectileNames<'r> {
         Ok(())
     }
 
+    /// Whether a stage made the unit type `name`.
+    pub(crate) fn has(&self, name: &TypeName) -> bool {
+        self.0.types.contains_key(name)
+    }
+
     /// The closed set of the unit types the stages made, which no stage after adds to.
     pub(crate) fn close(self) -> ImportedTypes {
         let types = self.0.types.into_iter();

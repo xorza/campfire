@@ -40,6 +40,7 @@ use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
 use crate::zero_hour::stages::science_import::ScienceImport;
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
+use crate::zero_hour::stages::upgrade_import::UpgradeImport;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::crush_import::CrushImport;
@@ -200,6 +201,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) energy: &'a EnergyImport,
     pub(crate) crates: &'a CrateImport,
     pub(crate) crush: &'a CrushImport,
+    pub(crate) upgrades: &'a UpgradeImport,
 }
 
 impl ModeImport<'_> {
@@ -231,6 +233,7 @@ impl ModeImport<'_> {
             energy,
             crates,
             crush,
+            upgrades,
         } = self;
         let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
         let text = |id: &str| TextId::new(id).expect("a message id the import gives");
@@ -397,6 +400,7 @@ impl ModeImport<'_> {
         let crush = crush.actions.iter().map(|(id, table)| (id, table.clone()));
         let intervals = (combat.intervals.iter()).map(|(id, table)| (id, table.clone()));
         let deaths = (combat.deaths.iter()).map(|(id, table)| (id, table.clone()));
+        let starts = (upgrades.starts.iter()).map(|(id, table)| (id, table.clone()));
         let actions = merged_actions(
             weapons
                 .chain(trains)
@@ -406,7 +410,8 @@ impl ModeImport<'_> {
                 .chain(crates)
                 .chain(crush)
                 .chain(intervals)
-                .chain(deaths),
+                .chain(deaths)
+                .chain(starts),
         );
         if !actions.is_empty() {
             writer.value::<ActionsData>(TomlValue::of(&actions));

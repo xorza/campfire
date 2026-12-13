@@ -26,6 +26,9 @@ pub struct ModifierData {
     /// The action of its package, of the `interval` kind, its source runs at its carrier each
     /// interval, before its hook.
     pub interval_action: Option<DeclaredName>,
+    /// The action of its package, of the `start` kind, its source, or its carrier for an
+    /// instance of no source, runs at its carrier as an instance of it starts.
+    pub start_action: Option<DeclaredName>,
     pub stacks_expire_ms: Option<Number>,
     #[serde(default)]
     pub reapply: Reapply,

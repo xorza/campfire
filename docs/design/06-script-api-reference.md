@@ -503,6 +503,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `interval` | stats | since 1.0 |
+| `start` | stats | since 1.0 |
 | `attack` | combat | since 1.0 |
 | `death` | combat | since 1.0 |
 | `crush` | navigation | since 1.0 |
@@ -524,6 +525,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `interval_ms` | stats | since 1.0 |
 | `interval_revival` | stats | since 1.0 |
 | `interval_action` | stats | since 1.0 |
+| `start_action` | stats | since 1.0 |
 | `stacks_expire_ms` | stats | since 1.0 |
 | `reapply` | stats | since 1.0 |
 | `held_sources` | stats | since 1.0 |

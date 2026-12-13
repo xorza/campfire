@@ -24,6 +24,9 @@ pub enum ActionKind {
     Crush,
     /// An action a modifier's source runs at its carrier each interval, which sits in no slot.
     Interval,
+    /// An action a modifier's source, or its carrier for one of no source, runs at its carrier
+    /// as its instance starts, which sits in no slot.
+    Start,
 }
 
 impl ActionKind {
@@ -39,6 +42,7 @@ impl ActionKind {
             Self::Death => panic!("a death action sits in no slot"),
             Self::Crush => panic!("a crush action sits in no slot"),
             Self::Interval => panic!("an interval action sits in no slot"),
+            Self::Start => panic!("a start action sits in no slot"),
         }
     }
 }

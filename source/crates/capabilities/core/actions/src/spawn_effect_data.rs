@@ -3,12 +3,13 @@ use std::sync::Arc;
 
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookError, Listed};
-use campfire_math::Num;
+use campfire_math::{Distance, Num, Rounding, SinCos, Vec3};
+use campfire_names::Filter;
 use campfire_script::{ApiBuilder, CallError, Frame, ScriptCall, View};
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, MatchRate};
 use campfire_units::{CollisionData, SpawnAt, Stick, Stuck};
-use campfire_values::{Allegiance, Named, Number, Team, TypeScope, UnitType};
+use campfire_values::{Allegiance, FilterData, Named, Number, Team, TypeScope, UnitType};
 use serde::Deserialize;
 
 use crate::action_target::ActionTarget;
@@ -33,7 +34,10 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 /// to it acts on it (demolitions-and-mines.md, A charge is a unit stuck to its target;
 /// demolitions-and-mines.md, A booby trap goes off as its building is used); under
 /// `tethered` it leaves as the acting unit dies, and its `kill_tethered` kills it
-/// (demolitions-and-mines.md, A remote charge waits for its maker).
+/// (demolitions-and-mines.md, A remote charge waits for its maker). Under `border` it spawns its
+/// units in rings about the body of the unit it applies to, and under `clear` none where a unit
+/// stands that it must stay clear of (demolitions-and-mines.md, A minefield is a border of
+/// spawns).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
@@ -47,6 +51,40 @@ pub struct SpawnEffectData {
     pub stick: Option<Stick>,
     #[serde(default)]
     pub tethered: bool,
+    #[serde(default)]
+    pub border: Option<SpawnBorder>,
+    #[serde(default)]
+    pub clear: Option<SpawnClearData>,
+}
+
+/// `border = { spacing, reach }`: rings of units about a body, `spacing` apart, the first
+/// touching the body's bound and each next `spacing` further out while it lies within `reach`
+/// of the body's center, the first ring however far, each of as many units as its round holds
+/// `spacing` apart, the first at the angle 0, as `GenerateMinefieldBehavior` lays its smart
+/// border; at most `SpawnBorder::MOST` units, the inner rings first, and none from a ring whose
+/// radius, count or point passes what a `Num` holds, which no map reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpawnBorder {
+    pub spacing: Num,
+    pub reach: Num,
+}
+
+/// `clear = { radius, of }`: a spawn makes no unit where a living target that `of` selects
+/// relative to its team has a body within `radius` of its place, as `placeMineAt` skips a mine
+/// mostly under a structure.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpawnClearData {
+    pub radius: Num,
+    pub of: FilterData,
+}
+
+/// A spawn's clearance, its filter resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SpawnClear {
+    radius: Distance,
+    of: Filter,
 }
 
 /// A listed spawn, its type and team resolved.
@@ -57,6 +95,8 @@ struct SpawnEffectSpec {
     life: Option<SpawnLife>,
     stick: Option<Stick>,
     tethered: bool,
+    border: Option<SpawnBorder>,
+    clear: Option<SpawnClear>,
 }
 
 /// A spawn's life: its least, the most a draw reaches, and whether its end is a death.
@@ -95,6 +135,50 @@ impl SpawnLife {
             .expect("every match with lists draws")
             .pick(span);
         Ticks::new(least.get() + u64::try_from(drawn).expect("a usize fits a u64"))
+    }
+}
+
+impl SpawnBorder {
+    /// The most units a border spawns, a bound no border of a body a map holds and a spacing a
+    /// unit's body takes reaches.
+    pub const MOST: usize = 1024;
+
+    /// Visits each point of the border about a body of `bound` at `center`, ring by ring from the
+    /// innermost, each from the angle 0 counter-clockwise seen from above, at most `MOST`, and
+    /// none from a ring whose radius, count or point passes what a `Num` holds.
+    fn visit(self, center: Vec3, bound: Num, mut visit: impl FnMut(Vec3)) {
+        debug_assert!(
+            self.spacing > Num::ZERO,
+            "the rule refuses a spacing of 0 or less"
+        );
+        let half = self.spacing.checked_div_int(2, Rounding::NearestEven);
+        let mut radius = bound.checked_add(half.expect("half a spacing fits"));
+        let mut left = Self::MOST;
+        while let Some(ring) = radius {
+            let Some(round) = Num::TAU.checked_mul_div(ring, self.spacing, Rounding::Ceiling)
+            else {
+                return;
+            };
+            let count = round.ceil().max(1);
+            for at in 0..count {
+                if left == 0 {
+                    return;
+                }
+                left -= 1;
+                let angle = Num::int(360)
+                    .checked_mul_div_int(at, count, Rounding::NearestEven)
+                    .expect("an angle below 360 fits");
+                let offset = Vec3::new(ring, Num::ZERO, Num::ZERO);
+                let Some(point) = center.checked_add(offset.rotated_y(SinCos::of_degrees(angle)))
+                else {
+                    return;
+                };
+                visit(point);
+            }
+            radius = ring
+                .checked_add(self.spacing)
+                .filter(|&next| next < self.reach);
+        }
     }
 }
 
@@ -160,6 +244,21 @@ impl ListedEffect for SpawnEffectData {
         if self.duration_ms.is_none() && self.dies {
             return Err(cx.fail(EffectRule::SpawnDiesAlone));
         }
+        if let Some(border) = self.border {
+            if self.stick.is_some() {
+                return Err(cx.fail(EffectRule::SpawnBorderStuck));
+            }
+            if border.spacing <= Num::ZERO {
+                return Err(cx.fail(EffectRule::SpawnSpacing));
+            }
+        }
+        if self
+            .clear
+            .as_ref()
+            .is_some_and(|clear| clear.radius < Num::ZERO)
+        {
+            return Err(cx.fail(EffectRule::SpawnClearRadius));
+        }
         Ok(())
     }
 
@@ -184,17 +283,27 @@ impl ListedEffect for SpawnEffectData {
             },
             stick: self.stick,
             tethered: self.tethered,
+            border: self.border,
+            clear: match &self.clear {
+                Some(clear) => Some(SpawnClear {
+                    radius: Distance::new(clear.radius)
+                        .expect("the rule refuses a negative radius"),
+                    of: cx.names().filter(&clear.of)?,
+                }),
+                None => None,
+            },
         }))
     }
 }
 
 impl ListedSpec for SpawnEffectSpec {
     /// Queues the unit where the acting unit stands, for a spawn to the source, or at the point
-    /// or the unit the list reached, on its team with no player, or of the caster's allegiance as
-    /// its action began, which a delivery's list keeps once its caster is gone, stuck to the unit
-    /// it applies to and tethered to the acting unit when it is so. A spawn to the source of a
-    /// caster gone spawns nothing, as it has no place, as the area of a land does, and nor does a
-    /// tethered spawn of a caster gone, which would leave at once.
+    /// or the unit the list reached, or a unit at each point of its border about that unit's
+    /// body, on its team with no player, or of the caster's allegiance as its action began, which
+    /// a delivery's list keeps once its caster is gone, stuck to the unit it applies to and
+    /// tethered to the acting unit when it is so, but where its clearance finds a unit. A spawn
+    /// to the source of a caster gone spawns nothing, as it has no place, as the area of a land
+    /// does, and nor does a tethered spawn of a caster gone, which would leave at once.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let tethered = match (self.tethered, frame.acting()) {
             (false, _) => None,
@@ -204,41 +313,113 @@ impl ListedSpec for SpawnEffectSpec {
         let allegiance = frame
             .allegiance()
             .expect("an action's list runs for its caster's allegiance");
-        let position = match (at.to, at.reached) {
+        let row = |id| view.row(id).expect("a list reaches a unit the view holds");
+        let (position, bound) = match (at.to, at.reached) {
             (EffectTo::Source, _) => {
                 let Some(source) = frame.acting().and_then(|id| view.row(id)) else {
                     return Ok(());
                 };
-                source.position
+                (source.position, source.shape.bound())
             }
-            (EffectTo::Reached, ActionTarget::Point(point)) => point,
+            (EffectTo::Reached, ActionTarget::Point(point)) => (point, Num::ZERO),
             (EffectTo::Reached, ActionTarget::Unit(id)) => {
-                view.row(id)
-                    .expect("a list reaches a unit the view holds")
-                    .position
+                let reached = row(id);
+                (reached.position, reached.shape.bound())
             }
             (EffectTo::Reached, ActionTarget::None) => {
                 unreachable!("the load lets a spawn reach no place only from the source")
             }
         };
-        let spawn = SpawnAt {
-            id: frame.take_id(),
-            unit_type: self.unit_type,
-            side: self
-                .team
-                .map_or(allegiance, |team| Allegiance { team, owner: None }),
-            position,
-            angle: Num::ZERO,
-            variation: None,
-        };
+        let side = self
+            .team
+            .map_or(allegiance, |team| Allegiance { team, owner: None });
         let stuck = self.stick.map(|stick| Stuck::to(at.unit(frame), stick));
-        let life = self.life.map(|life| life.end(frame, view.rate()));
-        frame.queue(ActionsEffect::Spawn {
-            at: spawn,
-            life,
-            stuck,
-            tethered,
-        });
+        let spawn = |position: Vec3, frame: &mut Frame| {
+            if self
+                .clear
+                .is_some_and(|clear| view.reaches_any(side.team, position, clear.radius, &clear.of))
+            {
+                return;
+            }
+            let spawn = SpawnAt {
+                id: frame.take_id(),
+                unit_type: self.unit_type,
+                side,
+                position,
+                angle: Num::ZERO,
+                variation: None,
+            };
+            let life = self.life.map(|life| life.end(frame, view.rate()));
+            frame.queue(ActionsEffect::Spawn {
+                at: spawn,
+                life,
+                stuck,
+                tethered,
+            });
+        };
+        match self.border {
+            None => spawn(position, frame),
+            Some(border) => border.visit(position, bound, |point| spawn(point, frame)),
+        }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_border_lays_its_rings_from_the_angle_0_and_stops_at_its_most() {
+        // About a body of bound 1 at (5, 0, 5), 2 apart, out to 3: one ring of radius 1 + 1 = 2,
+        // ⌈2π · 2 / 2⌉ = 7 points, the first at (7, 0, 5); the next ring, of radius 4, lies past
+        // the reach. A reach of 0 still lays the first ring.
+        let points = |border: SpawnBorder, bound| {
+            let mut points = Vec::new();
+            border.visit(Vec3::from((5, 0, 5)), bound, |point| points.push(point));
+            points
+        };
+        let border = SpawnBorder {
+            spacing: Num::int(2),
+            reach: Num::int(3),
+        };
+        let laid = points(border, Num::ONE);
+        assert_eq!(laid.len(), 7);
+        assert_eq!(laid[0], Vec3::from((7, 0, 5)));
+        let reach_0 = SpawnBorder {
+            reach: Num::ZERO,
+            ..border
+        };
+        assert_eq!(points(reach_0, Num::ONE), laid);
+        // A spacing of 2⁻²⁴ out to 1 would lay millions: the border stops at its most.
+        let dense = SpawnBorder {
+            spacing: Num::EPSILON,
+            reach: Num::ONE,
+        };
+        assert_eq!(points(dense, Num::ZERO).len(), SpawnBorder::MOST);
+        // A ring past what a `Num` holds lays none: of a radius past it, and of a count of
+        // 2π · 2³⁸ ÷ 2⁻²⁴ points.
+        let far = SpawnBorder {
+            spacing: Num::int(2),
+            reach: Num::MAX,
+        };
+        assert_eq!(points(far, Num::MAX).len(), 0);
+        let huge = Num::MAX.checked_div_int(2, Rounding::Floor).unwrap();
+        assert_eq!(points(dense, huge).len(), 0);
+        let edge = |border: SpawnBorder, bound| {
+            let mut points = Vec::new();
+            border.visit(Vec3::new(huge, Num::ZERO, Num::ZERO), bound, |point| {
+                points.push(point);
+            });
+            points
+        };
+        // A ring of radius 2³⁸ + 2³⁷ about a center at 2³⁸ holds ⌈2π · 1.5⌉ = 10 points, the
+        // first past the largest coordinate.
+        let wide = SpawnBorder {
+            spacing: huge,
+            reach: Num::MAX,
+        };
+        assert_eq!(edge(wide, huge).len(), 0);
+        assert_eq!(points(wide, huge).len(), 10);
     }
 }

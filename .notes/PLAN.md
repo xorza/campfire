@@ -23,8 +23,7 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R11. Demolitions and mines**, as [its proposal](../docs/design/demolitions-and-mines.md) ends it, in 9 batches:
-  - [ ] **Batch 7b: minefields.** A spawn's ring and a modifier's start action; `GenerateMinefieldBehavior` at an upgrade and a death; the client draws a mine's detonation. Actions, stats, the client and the import.
-  - [ ] **Batch 7c: a mine's life.** Its regeneration and its drain after its maker dies, a detection of mines alone and a dozer's clearing. Stats, vision, interaction and the import.
+  - [ ] **Batch 7c: a mine's life.** Its regeneration and its drain after its maker dies, a detection of mines alone and a dozer's clearing, China's EMP mines in place of the standard ones once their upgrade holds, and the client's draw of a mine's detonation. Stats, vision, interaction, the client and the import.
   - [ ] **Batch 8: the disguise.** A disguise's hiding and its look to the others; the Bomb Truck's disguise. Vision, the client and the import.
   - [ ] **Batch 9: the end.** The Zero Hour check plays a death weapon, a Terrorist, a charge and a mine; the slice's decisions fold.
 - [ ] **R12. Pilots, prone and deploy**, as [the roadmap](ROADMAP.md) ends it.
@@ -53,6 +52,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R11 Batch 7b: minefields.** A field at its object's death, the cluster mines' bomb's alone, drops and waits for R16's delivery of it, as its mine at the center and its rings about the mine need a border about another body than the spawn's host; the EMP mines that replace a field's mines, which need the mines' link to their maker, and the client's draw of a detonation, which goes with the mines' visibility, move to 7c. A minefield's entry holds once its building is built, as no upgrade module of the original runs under construction.
 - **R11 Batch 7: mines.** Split in three: the mine, the minefields that make them, and a mine's life after its maker dies with the mines' detection and clearing, each its own commit. The mine is combat's `combat.mine`, not an interaction section: it fires its weapon as a defense does, which the import converts already, and its life and damage are combat's; it sets off once until the toucher moves `RepeatDetonateMoveThresh`, the original's, not once per touch; and nothing reaches a mine in the game until 7b's minefields make them.
 - **R11 Batch 5: booby traps.** The trip is an action's `trips`, not every cast at the building, as the original's hack, steal and sabotage pass a booby trap by; it sets the trap off in the act's place, which goes back to its order, as the original lets the act go on only while both live and an entry made first would hide its unit from the blast; and a trap's blast counts from its building's edge, a detonation's `past_host`, where the original adds the building's bounding circle.
 - **R11 Batch 4: charges.** A charge's `HighlanderBody` is read as life under its invulnerable armor, not as no life: the engine's death actions are combat's, which holds only a unit that can die, so a charge must die to detonate, and its tag `charge` keeps every attack off it. A timed death, `TimedDeath`, joined the units' state beside `Lifespan`, as a timed charge dies where a summon leaves; the tie to the maker is `Tethered`, its effect `kill_tethered`, as the host's journal already holds a `Bound`; and the TNT's targets are the original's: a structure or a vehicle that is no aircraft.
@@ -77,7 +77,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 What several slices need and the engine lacks, found by reading the slices' *Takes* against the code on 11 December 2026. The first slice that needs one designs it for every slice listed, which its proposal names; the entry goes when it is built.
 
-- **Objects a list creates.** A death's actions and a weapon's end list what they leave (04-capabilities/combat.md, A death runs its type's death actions; 04-capabilities/combat.md, A weapon's end may run a list), but no object of gameplay comes of a power or an upgrade (09-zero-hour.md, Wrecks; 09-zero-hour.md, A supply drop zone's crates are lost). R11's mines, R12's ejected pilots, R16's to R18's powers, R20's holes, R27's deaths.
+- **Objects a list creates.** A death's actions and a weapon's end list what they leave (04-capabilities/combat.md, A death runs its type's death actions; 04-capabilities/combat.md, A weapon's end may run a list), but no object of gameplay comes of a power, and an upgrade's objects come only of a modifier's start (demolitions-and-mines.md, A modifier's start may cast an action; 09-zero-hour.md, Wrecks; 09-zero-hour.md, A supply drop zone's crates are lost). R12's ejected pilots, R16's to R18's powers, R20's holes, R27's deaths.
 - **Conditions as tags.** Of the original's object statuses and weapon set conditions only a few are tags: garrisoned, prone, detected, hijacked and each kind of disabled are not. R3, R10, R12, R15, R18.
 - **Deliveries from the map's edge.** No unit enters from the map's edge to deliver and leave. R16's strikes, R18's drops, R20's supply drop.
 - **Layers of the ground.** A walker walks one ground. R19's bridges, R21's pathfinder.
