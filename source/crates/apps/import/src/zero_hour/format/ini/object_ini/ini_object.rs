@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniCo
 use crate::zero_hour::format::ini::object_ini::ini_convert::{ConvertKind, IniConvert};
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
+use crate::zero_hour::format::ini::object_ini::ini_create_die::IniCreateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
@@ -110,6 +111,8 @@ pub(crate) struct IniObject {
     pub(super) slaved: Option<IniSlaved>,
     /// Its `UpgradeDie`s, in the order it gives them.
     pub(super) upgrade_dies: Vec<IniUpgradeDie>,
+    /// Its `CreateObjectDie`s, in the order it gives them.
+    pub(super) create_dies: Vec<IniCreateDie>,
     /// Its `OverchargeBehavior`, none when it has none.
     pub(super) overcharge: Option<IniOvercharge>,
     /// Its `RepairDockUpdate`, none when it has none.
@@ -660,6 +663,11 @@ impl IniObject {
     /// Its `UpgradeDie`s, in the order it gives them.
     pub(crate) fn upgrade_dies(&self) -> &[IniUpgradeDie] {
         &self.upgrade_dies
+    }
+
+    /// Its `CreateObjectDie`s, in the order it gives them.
+    pub(crate) fn create_dies(&self) -> &[IniCreateDie] {
+        &self.create_dies
     }
 
     /// Its `OverchargeBehavior`, none when it has none.

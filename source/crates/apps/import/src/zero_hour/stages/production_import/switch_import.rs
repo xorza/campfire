@@ -70,7 +70,7 @@ impl SwitchImport {
             message,
             text,
             action,
-            drops: BTreeMap::new(),
+            run_actions: BTreeMap::new(),
             sciences: Vec::new(),
             unit: None,
         })

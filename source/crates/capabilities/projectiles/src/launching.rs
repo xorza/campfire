@@ -95,6 +95,15 @@ impl Launching {
         }
     }
 
+    /// Spawns the launches of the tick's death actions, as `launch` does the shots'.
+    pub(super) fn launch_deaths(
+        spawner: DeliverySpawner<'_, '_>,
+        launches: ResMut<'_, ProjectileLaunches>,
+        specs: Res<'_, ById<UnitType, ProjectileSpec>>,
+    ) {
+        Self::launch(spawner, launches, specs);
+    }
+
     /// Spawns the tick's launches, in the order of their source's stable id and then the order
     /// launched, so each takes the same id in every run: a unit of its type, of its source's team
     /// and player, with its type's tags, and the turn its target's decoys drew for it, if one. A cast's projectiles share the id of its first as their

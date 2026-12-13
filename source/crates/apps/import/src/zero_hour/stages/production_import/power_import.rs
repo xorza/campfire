@@ -127,7 +127,7 @@ impl<'r> PowerAt<'r, '_> {
                 keys: cast.keys(when, self.reload(), &message),
                 made: MadeSection::Cast(cast),
             }),
-            drops: BTreeMap::new(),
+            run_actions: BTreeMap::new(),
             id,
             message,
             text,
@@ -138,16 +138,16 @@ impl<'r> PowerAt<'r, '_> {
 }
 
 /// What a power's, an overcharge's or a switch's button made: its action's id, its message and its
-/// text, the action and the drop actions its runs cast, by their ids, the first time it is made,
-/// the sciences it needs, and the object its marker is, which production visits as it does a
-/// trained unit.
+/// text, the action and the actions its runs deliver by, their drops and their bombs' deaths, by
+/// their ids, the first time it is made, the sciences it needs, and the object its marker is,
+/// which production visits as it does a trained unit.
 #[derive(Debug)]
 pub(super) struct MadePower<'r> {
     pub(super) id: DeclaredName,
     pub(super) message: String,
     pub(super) text: String,
     pub(super) action: Option<ImportedAction>,
-    pub(super) drops: BTreeMap<DeclaredName, ImportedAction>,
+    pub(super) run_actions: BTreeMap<DeclaredName, ImportedAction>,
     pub(super) sciences: Vec<String>,
     pub(super) unit: Option<NamedObject<'r>>,
 }
@@ -219,7 +219,7 @@ impl PowerImport {
         // A power is made once, of the first producer that holds its button.
         if self.lists.insert(name.to_owned(), module.clone()).is_some() {
             made.action = None;
-            made.drops.clear();
+            made.run_actions.clear();
         }
         Ok(made)
     }
@@ -376,13 +376,13 @@ impl PowerImport {
             let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
             when.map_err(|_| PowerDropCause::LongName)?
         };
-        let mut typed = own.typed(cx.names)?;
+        let mut typed = own.typed(cx.names, &mut cx.stores.additions)?;
         let mut strike_levels = Vec::new();
         let mut sciences: Vec<String> =
             science.iter().map(|(name, _)| (*name).to_owned()).collect();
         for (science, tag, list) in levels {
-            let level = list.typed(cx.names)?;
-            typed.drops.extend(level.drops);
+            let level = list.typed(cx.names, &mut cx.stores.additions)?;
+            typed.actions.extend(level.actions);
             typed.losses.extend(level.losses);
             sciences.push(science.to_owned());
             strike_levels.push(StrikeLevel {
@@ -408,7 +408,7 @@ impl PowerImport {
                 keys: at.reload().keys(when, &message),
                 made: MadeSection::Strike(PowerStrike::new(typed.runs, strike_levels)),
             }),
-            drops: typed.drops,
+            run_actions: typed.actions,
             id: names.id,
             message,
             text,
@@ -465,7 +465,7 @@ impl PowerImport {
             message,
             text,
             action,
-            drops: BTreeMap::new(),
+            run_actions: BTreeMap::new(),
             sciences: Vec::new(),
             unit: None,
         })

@@ -6,11 +6,11 @@ use bevy_ecs::system::Local;
 use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionTarget, UnslottedCast};
 use campfire_declarations::ById;
-use campfire_deliveries::{Deliverers, Delivering, Launcher};
+use campfire_deliveries::Deliveries;
 use campfire_math::{Num, Rounding, Vec3};
 use campfire_navigation::FlightData;
 use campfire_script::{ActionCast, ScriptsWorld};
-use campfire_sim::{MatchRate, Position, SimTick, SimWorld, StableId};
+use campfire_sim::{MatchRate, Position, SimTick, StableId};
 use campfire_units::{
     Dead, Destination, Facing, FliesOff, MapBook, MoveStep, TurnStep, UnitsWorld, Walk,
 };
@@ -216,30 +216,7 @@ impl RunFlights {
                 cast.run(batch, ctx);
             }
         });
-        for &UnslottedCast { cast, reached, .. } in &*casts {
-            let book = world.resource::<ActionBook>();
-            let Some(delivery) = book.get(cast.action).and_then(|action| action.delivery) else {
-                continue;
-            };
-            let from = world.entity_of(cast.caster).map(|entity| {
-                world
-                    .get::<Position>(entity)
-                    .expect("an aircraft stands")
-                    .get()
-            });
-            let Some(from) = from else {
-                continue;
-            };
-            let by = Delivering {
-                source: cast.caster,
-                action: cast.action,
-                rank: cast.rank,
-                start: None,
-                launch: None,
-            };
-            let deliver = world.resource::<Deliverers>().of(delivery.capability);
-            deliver(world, Launcher { by, delivery }, from, reached);
-        }
+        Deliveries::set_out(world, &casts);
     }
 
     /// Spawns each aircraft of a run whose entry is due, in the entries' order.

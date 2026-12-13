@@ -96,7 +96,14 @@ impl Projectiles {
                 let kind = projectile.kind();
                 let several = count.get() > 1;
                 let problem = match kind {
-                    _ if action.keys.targeting == Targeting::None => ProjectileDeliveryError::NoAim,
+                    ProjectileFlight::Homing
+                    | ProjectileFlight::Line
+                    | ProjectileFlight::Curve
+                    | ProjectileFlight::Steered
+                        if action.keys.targeting == Targeting::None =>
+                    {
+                        ProjectileDeliveryError::NoAim
+                    }
                     ProjectileFlight::Homing if !at_unit || several => {
                         ProjectileDeliveryError::Homing
                     }

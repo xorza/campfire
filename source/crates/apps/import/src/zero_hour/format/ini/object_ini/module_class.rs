@@ -44,6 +44,8 @@ pub(crate) enum ModuleClass {
     Slaved,
     /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
     UpgradeDie,
+    /// A `CreateObjectDie`, whose object makes a creation list as it dies.
+    CreateDie,
     Overcharge,
     /// A `PowerPlantUpdate`, whose plant's rods its upgrade extends.
     PowerPlant,
@@ -292,6 +294,7 @@ impl ModuleClass {
         ("hordeupdate", Self::Horde),
         ("slavedupdate", Self::Slaved),
         ("upgradedie", Self::UpgradeDie),
+        ("createobjectdie", Self::CreateDie),
         ("overchargebehavior", Self::Overcharge),
         ("powerplantupdate", Self::PowerPlant),
         ("repairdockupdate", Self::RepairDock),

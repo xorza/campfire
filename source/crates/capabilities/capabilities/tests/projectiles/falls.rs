@@ -1,6 +1,11 @@
 use bevy_ecs::entity::Entity;
+use campfire_abilities::Abilities;
+use campfire_actions::{ActionData, Targeting};
 use campfire_capabilities::Match;
+use campfire_capabilities::internals::AbilitiesFixtures;
 use campfire_combat::internals::Armed;
+use campfire_combat::{DeathActionData, DeathActions};
+use campfire_common::DeclaredName;
 use campfire_math::{Num, Vec3};
 use campfire_projectiles::*;
 use campfire_sim::internals::SimWorldInternals;
@@ -116,6 +121,34 @@ fn a_bomb_falls_toward_its_speed_and_ends_below_its_height_on_the_ground_or_on_a
     game.step();
     assert_eq!(died(&game), [None]);
     assert_eq!(Projectiles::projectiles(&game), [ended]);
+    game.step();
+    assert_eq!(Projectiles::projectiles(&game), [ended]);
+    // A bomb of life whose death action delivers a fall, of no aim, launches it where it died,
+    // as the tick it dies ends, and the fall goes from there to the ground under it, ½ m in the
+    // next tick, then 1¼ m, past the ground, where it ends, as a `CreateObjectDie` makes its
+    // gas `LIKE_EXISTING` and the gas falls.
+    let (mut game, bomb) = bombs(at_one, ProjectileHits::Nothing);
+    Armed::unarmed(Num::int(10)).give(&mut game, bomb);
+    let gas = Units::load_type(&mut game, TypeScope::Mode, "gas", &UnitTypeCore::default());
+    let at_ground = FreeFallData::new(Num::int(450), Num::ZERO).unwrap();
+    let data = ProjectileData::flying_as(Num::int(30), ProjectileFlightData::Fall(at_ground));
+    Projectiles::load_type(&mut game, gas, &data.hitting(ProjectileHits::Nothing));
+    let burst = ActionData {
+        delivery: Some(Box::new(ProjectileDeliveryData::one(
+            DeclaredName::new("gas").unwrap(),
+        ))),
+        ..ActionData::of(Targeting::None, DeathActionData::default())
+    };
+    let burst = Abilities::load_weapon(&mut game, "burst", &burst);
+    DeathActions::give(&mut game, bomb, &[burst]);
+    fire(&mut game, bomb, (10, 0, 0));
+    game.steps(6);
+    assert_eq!(died(&game), [None]);
+    assert_eq!(Projectiles::projectiles(&game), [ended, ended]);
+    game.step();
+    let half: Num = "0.5".parse().unwrap();
+    let falling = Vec3::new(Num::ZERO, fallen[4] - half, Num::ZERO);
+    assert_eq!(Projectiles::projectiles(&game), [ended, falling]);
     game.step();
     assert_eq!(Projectiles::projectiles(&game), [ended]);
     // Of an end at the ground, it ends there, held at 0, in its sixth.

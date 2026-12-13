@@ -91,8 +91,9 @@ pub enum ProjectileDeliveryError {
     /// It delivers a unit type with no `projectile` section.
     #[error("unit type {0} lacks the projectile section its delivery needs")]
     NotProjectile(DeclaredName),
-    /// It aims at nothing, and a projectile needs an aim.
-    #[error("it aims at nothing, and a projectile needs an aim")]
+    /// It aims at nothing, and a projectile but a fall, which falls under where it launches,
+    /// needs an aim.
+    #[error("it aims at nothing, and a projectile but a fall needs an aim")]
     NoAim,
     /// Its projectile homes, and it aims at no unit, or launches more than one.
     #[error("a homing projectile flies one at a time, at a unit target")]
@@ -104,7 +105,7 @@ pub enum ProjectileDeliveryError {
     #[error("a steered projectile flies one at a time, at a unit or a point")]
     Steered,
     /// Its projectile falls, and it aims along a direction, or launches more than one.
-    #[error("a falling projectile falls one at a time, aimed at a unit or a point")]
+    #[error("a falling projectile falls one at a time, aimed at a unit, a point or nothing")]
     Fall,
     /// It has an `on_hit` list or hook, and its projectile hits nothing.
     #[error("an `on_hit`, and its projectile hits nothing")]

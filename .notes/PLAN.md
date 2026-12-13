@@ -29,7 +29,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 - [ ] **R16. Strikes from the air**, as [its proposal](../docs/design/strikes-from-the-air.md) ends it, in 7 batches, 3 left:
   - [ ] **Batch 5: the import's strikes**, in four parts, the bombers done (the Air Force general's and China's carpet bombs, Anthrax):
-    - [ ] **5b: parachutes and levels.** Paradrop and the crate drop, the parachutes' free fall and drift as losses; a strike's `UpgradeOCL` levels, Paradrop 1–3's and the MOAB's; the Daisy Cutter, whose bomb's `CreateObjectDie` makes the gas that fires its weapons.
+    - [ ] **5b: parachutes.** Paradrop 1–3 and the crate drop, the parachutes' free fall and drift as losses.
     - [ ] **5c: visible payloads.** The A-10's missiles and its levels, and the barrage's shells from `CREATE_AT_EDGE_FARTHEST_FROM_TARGET`.
     - [ ] **5d: the supply drop zone's `OCLUpdate`.**
   - [ ] **Batch 6: dive and strafe.** The A-10's dive and its Vulcan's strafe.

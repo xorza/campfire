@@ -9,14 +9,15 @@
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionBook, ActionRange, ActionTarget, ActionsSystems, Aim, Delivery, DeliveryAims,
+    ActionBook, ActionKind, ActionRange, ActionTarget, ActionsSystems, Aim, Delivery, DeliveryAims,
 };
 use campfire_common::EnumAll;
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
-use campfire_deliveries::{Deliverers, Delivering, Launcher};
+use campfire_deliveries::{Deliverers, Delivering, DeliverySystems, Launcher};
 use campfire_geometry::Bounds;
 use campfire_math::{Num, Vec3};
 use campfire_sim::{Capability, Position, SimWorld, StableId};
+use campfire_stats::StatsSystems;
 use campfire_units::{Body, BodyUnit, MapBook, UnitGrid, UnitTypes};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
@@ -92,6 +93,9 @@ pub enum ProjectilesSystems {
     TakeShots,
     /// The tick's shots launch.
     Launch,
+    /// The launches of the tick's death actions, which run as units die, after the shots', take
+    /// off before the dead units' modifiers end.
+    LaunchDeaths,
 }
 
 impl ModuleSystems for ProjectilesSystems {
@@ -103,6 +107,9 @@ impl ModuleSystems for ProjectilesSystems {
             Self::Fly => SetPlace::at(ActionsSystems::Travel),
             Self::TakeShots => SetPlace::at(ActionsSystems::Fire),
             Self::Launch => SetPlace::at(ActionsSystems::Launch),
+            Self::LaunchDeaths => {
+                SetPlace::at(DeliverySystems::AfterDeaths).before(StatsSystems::ClearDead)
+            }
         }
     }
 }
@@ -150,11 +157,24 @@ impl Module for Projectiles {
     /// Adds projectiles to a match. In Hit, before attacks strike, each projectile flies a step,
     /// and its hits and its end run their action's `on_hit` and `on_end`; after attacks strike
     /// and casts resolve, the tick's launches take off, and fly from the next tick. A teleport
-    /// makes each projectile that homes on its unit lose it. A predicting client predicts no
-    /// delivery, so it takes no shot, launches none and flies none.
+    /// makes each projectile that homes on its unit lose it. In a match of a death action that
+    /// delivers a projectile, the launches of the tick's deaths take off after them, and fly from
+    /// the next tick too. A predicting client predicts no delivery, so it takes no shot,
+    /// launches none and flies none.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.server(ProjectilesSystems::TakeShots, Launching::take_shots);
         cx.server(ProjectilesSystems::Launch, Launching::launch);
+        let deaths = cx.book::<ActionBook>().is_some_and(|book| {
+            book.iter().any(|action| {
+                action.kind == ActionKind::Death
+                    && action
+                        .delivery
+                        .is_some_and(|delivery| delivery.capability == Capability::Projectiles)
+            })
+        });
+        if deaths {
+            cx.server(ProjectilesSystems::LaunchDeaths, Launching::launch_deaths);
+        }
         let decoys = cx
             .book::<ById<UnitType, DecoySpec>>()
             .is_some_and(|decoys| !decoys.is_empty());
@@ -182,9 +202,10 @@ impl Projectiles {
 
     /// Launches the fan of `launcher`, which aimed at `target` from `from`: a homing projectile at
     /// a unit for a homing type; a curve, a steered or a falling projectile from its caster's
-    /// center to its unit's center or to its point for a type that flies one; or the fan's projectiles along
-    /// lines spread evenly over its spread around the aim, which for an action aimed at a point end
-    /// there at the latest; nothing for no target, a unit that is gone, or an aim of no direction.
+    /// center to its unit's center or to its point for a type that flies one, a falling one of no
+    /// target to the ground under it; or the fan's projectiles along lines spread evenly over its
+    /// spread around the aim, which for an action aimed at a point end there at the latest;
+    /// nothing for another of no target, a unit that is gone, or an aim of no direction.
     fn deliver(world: &mut World, launcher: Launcher, from: Vec3, target: ActionTarget) {
         let Launcher {
             by,
@@ -207,10 +228,12 @@ impl Projectiles {
             ProjectileFlight::Curve | ProjectileFlight::Steered | ProjectileFlight::Fall
         ) {
             let map = world.resource::<MapBook>();
+            // A fall of no target, as a death's, falls to the ground under where it launches.
             let to = match target {
                 ActionTarget::Unit(unit) => Self::center(world, unit),
                 ActionTarget::Point(at) => Some(map.point(at)),
-                ActionTarget::None => None,
+                ActionTarget::None => (spec.flight() == ProjectileFlight::Fall)
+                    .then(|| map.point(Vec3::new(from.x, Num::ZERO, from.z))),
             };
             let Some(to) = to else {
                 return;

@@ -322,8 +322,8 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         |problem| read_fails(problem, "data/avatar.toml", "unknown field `fight`"),
     ),
     // An action delivers a projectile type of its own package, which homes only alone and at a
-    // unit, and needs an aim; a weapon's homes. A projectile type is a delivery type alone, a
-    // dependency's unit types are all delivery types, and only actions make projectiles.
+    // unit, and, but a fall, needs an aim; a weapon's homes. A projectile type is a delivery type
+    // alone, a dependency's unit types are all delivery types, and only actions make projectiles.
     Flaw::of(
         HUSK,
         Edit::Set("units.grasping_wraps.projectile.homing", "true"),

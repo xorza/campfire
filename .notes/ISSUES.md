@@ -28,8 +28,10 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Ready
 
+- **Actions.** A pickup, crush, interval or start action loads with a delivery, which none of its casts sets out: only a death's and a drop's do.
 - **Import.** The heal import's healed kinds (`HealImport`'s filter of a mask) and the combat import's point defense targets (`CombatImport::defense_targets`) each turn a `KindOf` mask into tags by their own walk of `RulesNames::kind_tags`, beside `RulesNames::mask_tags`.
 - **Navigation.** A crusher crushes no static body: a wall, a sandbag pile or a news stand its crush selects parts it and brakes it, where Zero Hour's crusher drives over them.
 - **Navigation.** A flier spawned at its height holds neither `air_target` nor `on_wings` until the flight pass of its first tick ends, so in that tick it is no air target and a winged one stands still in the air.
+- **Testing.** The tests of `campfire-test-packages` call `ModePackages::tag_names`, an `internals` item of `campfire-package`, whose dependency there enables no `internals`, so `cargo xtask test --in campfire-test-packages` fails to build them while the gate's unified features pass.
 - **Testing.** No test mode installs every capability, so `every_order_each_mode_relies_on_in_each_role_is_stated` checks no pair of systems of two capabilities that no one test mode holds together: the order production's `Finish` needed against vision's `Hide` showed first in the Zero Hour check.
 

@@ -5,6 +5,7 @@ use campfire_abilities::CastData;
 use campfire_actions::ActionKeys;
 use campfire_airfields::{DropActionData, RunEnd};
 use campfire_codec::{TomlTable, TomlValue};
+use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_projectiles::{
@@ -247,6 +248,22 @@ impl StrikeRun {
             drops,
             delay_ms_max: Some(ms(deliver.delay_max_ms)?).filter(|most| *most != Number::from(0)),
         })
+    }
+}
+
+/// The death action of a strike's bomb that makes a gas as it dies (strikes-from-the-air.md, A
+/// bomb's gas is its death's delivery): of no target, of every death, delivering the gas's falling
+/// projectile type from where the bomb died, as `CreateObjectDie` makes it there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrikeGas {
+    pub(crate) gas: DeclaredName,
+}
+
+impl StrikeGas {
+    /// Its table under `[actions]`: `keys`, a death's section, and its gas's delivery.
+    pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
+        let delivery = ProjectileDeliveryData::one(self.gas.clone());
+        keys.table_delivering(&DeathActionData::default(), &delivery)
     }
 }
 

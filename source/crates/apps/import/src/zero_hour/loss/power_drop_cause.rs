@@ -21,7 +21,8 @@ pub enum PowerDropCause {
     Payload,
     /// Its delivery's payload is of no file, or no bomb the engine drops: of a locomotor, of no
     /// `HeightDieUpdate`, of no `AerodynamicFriction`, of a fall the engine does not hold, of no
-    /// death weapon, as a `CreateObjectDie`'s list makes none yet, or of no unit type.
+    /// death weapon nor a gas its `CreateObjectDie` makes where it dies that falls and fires one,
+    /// of another `CreateObjectDie`, or of no unit type.
     Bomb,
     /// Its delivery's number is one the engine does not hold: a formation of no transport or of
     /// more than 255, a payload of none, a negative distance or count of tries, or a time of no
@@ -36,6 +37,8 @@ pub enum PowerDropCause {
     /// Its bomb's `SmartBombTargetHomingUpdate`, which steers it toward its target: it falls
     /// straight down.
     BombHoming,
+    /// Its bomb's `CreateObjectDie` list's `CreateDebris`, which no death of a projectile throws.
+    Debris,
     /// Its bomb's `TargetHeightIncludesStructures`: it falls to its height over the ground
     /// alone.
     StructureHeight,

@@ -35,6 +35,7 @@ pub(crate) mod ini_countermeasures;
 pub(crate) mod ini_crate_collide;
 pub(crate) mod ini_crate_die;
 pub(crate) mod ini_crate_template;
+pub(crate) mod ini_create_die;
 pub(crate) mod ini_crush;
 pub(crate) mod ini_death;
 pub(crate) mod ini_death_weapon;
@@ -221,6 +222,7 @@ impl ObjectFiles {
                 horde: None,
                 slaved: None,
                 upgrade_dies: Vec::new(),
+                create_dies: Vec::new(),
                 overcharge: None,
                 repair_dock: None,
                 stealth: None,

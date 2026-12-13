@@ -15,6 +15,7 @@ use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, NameSets, ServerForm,
     SetPlace,
 };
+use campfire_deliveries::DeliverySystems;
 use campfire_math::RngStream;
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimSystems, SimTick};
@@ -304,7 +305,8 @@ impl ModuleSystems for CombatSystems {
             Self::TypeHolds => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
                 .before(StatsSystems::ClearDead),
             Self::DeathActions => (SetPlace::stage(SimSystems::Resolve).after(Self::TypeHolds))
-                .before(StatsSystems::ClearDead),
+                .before(StatsSystems::ClearDead)
+                .before(DeliverySystems::AfterDeaths),
             Self::Despawn => SetPlace::stage(SimSystems::Vision).after(UnitsSystems::Leave),
         }
     }

@@ -2275,9 +2275,11 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     // a whole count of frames: 300 ms is 9 frames, 300 ms again. Its drop's offset and variance,
     // and its bomb's height over structures, are lost. Levels sends Carpet's run, or at
     // `SCIENCE_Carpet3` Heavy's two, whose first bomb homes and whose second bomber starts at
-    // rest, each lost. A dud of no death weapon, a payload in a parachute, a power above its
-    // point, a level of a list that makes more than its delivery, a list that does, a transport of
-    // no delivery and a formation of no aircraft drop.
+    // rest, each lost. Daisy's shell makes its gas as it dies, which falls and fires as it dies,
+    // its debris and the gas's height over structures lost. A dud of no death weapon, a payload
+    // in a parachute, a power above its point, a level of a list that makes more than its
+    // delivery, a list that does, a transport of no delivery, a formation of no aircraft and a
+    // shell whose gas is thrown drop.
     const OBJECTS: &str = "\
         Object Center\n CommandSet = CenterSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Carpet\n  OCL = Carpet\n End\n\
@@ -2292,7 +2294,10 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
          Behavior = OCLSpecialPower M6\n  SpecialPowerTemplate = Mixed\n  OCL = Mixed\n End\n\
          Behavior = OCLSpecialPower M7\n  SpecialPowerTemplate = Grounded\n  OCL = Grounded\n\
           End\n\
-         Behavior = OCLSpecialPower M8\n  SpecialPowerTemplate = Lone\n  OCL = Lone\n End\nEnd\n\
+         Behavior = OCLSpecialPower M8\n  SpecialPowerTemplate = Lone\n  OCL = Lone\n End\n\
+         Behavior = OCLSpecialPower M10\n  SpecialPowerTemplate = Daisy\n  OCL = Daisy\n End\n\
+         Behavior = OCLSpecialPower M11\n  SpecialPowerTemplate = Fizzle\n  OCL = Fizzle\n\
+          End\nEnd\n\
         Object Bomber\n KindOf = VEHICLE AIRCRAFT\n Locomotor = SET_NORMAL RaptorWings\n\
          Behavior = DeliverPayloadAIUpdate M1\n  DoorDelay = 500\n End\n\
          Geometry = CYLINDER\n GeometryMajorRadius = 6.5\n GeometryHeight = 20.0\nEnd\n\
@@ -2311,7 +2316,22 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
          Behavior = HeightDieUpdate M4\n  TargetHeight = 5.0\n End\n\
          Behavior = SmartBombTargetHomingUpdate M5\n End\nEnd\n\
         Object Dud\n Behavior = PhysicsBehavior M1\n  AerodynamicFriction = 1\n End\n\
-         Behavior = HeightDieUpdate M2\n  TargetHeight = 50.0\n End\nEnd\n";
+         Behavior = HeightDieUpdate M2\n  TargetHeight = 50.0\n End\nEnd\n\
+        Object Shell\n KindOf = PROJECTILE\n Locomotor = SET_NORMAL None\n\
+         Body = ActiveBody M1\n  MaxHealth = 100.0\n  InitialHealth = 100.0\n End\n\
+         Behavior = CreateObjectDie M2\n  CreationList = Explode\n End\n\
+         Behavior = PhysicsBehavior M3\n  AerodynamicFriction = 1\n End\n\
+         Behavior = HeightDieUpdate M4\n  TargetHeight = 50.0\n End\nEnd\n\
+        Object Flung\n KindOf = PROJECTILE\n\
+         Behavior = CreateObjectDie M1\n  CreationList = Fling\n End\n\
+         Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 1\n End\n\
+         Behavior = HeightDieUpdate M3\n  TargetHeight = 50.0\n End\nEnd\n\
+        Object Gas\n Body = ActiveBody M1\n  MaxHealth = 1.0\n  InitialHealth = 1.0\n End\n\
+         Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 7\n End\n\
+         Behavior = HeightDieUpdate M3\n  TargetHeight = 40.0\n\
+          TargetHeightIncludesStructures = Yes\n End\n\
+         Behavior = SlowDeathBehavior M4\n  DestructionDelay = 1000\n\
+          Weapon = FINAL GasWeapon\n End\nEnd\n";
     const LISTS: &str = "\
         ObjectCreationList Carpet\n DeliverPayload\n  Transport = Bomber\n  FormationSize = 3\n\
           FormationSpacing = 35.0\n  WeaponConvergenceFactor = 0.5\n  WeaponErrorRadius = 100\n\
@@ -2331,7 +2351,16 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         ObjectCreationList Grounded\n DeliverPayload\n  Transport = Center\n  Payload = Bomb\n\
          End\nEnd\n\
         ObjectCreationList Lone\n DeliverPayload\n  Transport = Bomber\n  FormationSize = 0\n\
-          Payload = Bomb\n End\nEnd\n";
+          Payload = Bomb\n End\nEnd\n\
+        ObjectCreationList Daisy\n DeliverPayload\n  Transport = Bomber\n  Payload = Shell\n\
+          StartAtMaxSpeed = Yes\n End\nEnd\n\
+        ObjectCreationList Fizzle\n DeliverPayload\n  Transport = Bomber\n  Payload = Flung\n\
+          StartAtMaxSpeed = Yes\n End\nEnd\n\
+        ObjectCreationList Explode\n CreateObject\n  ObjectNames = Gas\n\
+          Disposition = LIKE_EXISTING\n End\n CreateDebris\n  ModelNames = Shard\n  Count = 4\n\
+          Disposition = SEND_IT_FLYING\n End\nEnd\n\
+        ObjectCreationList Fling\n CreateObject\n  ObjectNames = Gas\n\
+          Disposition = SEND_IT_FLYING\n End\nEnd\n";
     const POWERS: &str = "\
         SpecialPower Carpet\n ReloadTime = 150000\n RequiredScience = SCIENCE_Carpet\n\
          SharedSyncedTimer = Yes\nEnd\n\
@@ -2342,10 +2371,13 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         SpecialPower Leveled\n ReloadTime = 1000\nEnd\n\
         SpecialPower Mixed\n ReloadTime = 1000\nEnd\n\
         SpecialPower Grounded\n ReloadTime = 1000\nEnd\n\
-        SpecialPower Lone\n ReloadTime = 1000\nEnd\n";
+        SpecialPower Lone\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Daisy\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Fizzle\n ReloadTime = 1000\nEnd\n";
     const SETS: &str = "CommandSet CenterSet\n 1 = Command_Carpet\n 2 = Command_Cutter\n\
          3 = Command_Para\n 4 = Command_Above\n 5 = Command_Levels\n 6 = Command_Mixed\n\
-         7 = Command_Grounded\n 8 = Command_Lone\n 9 = Command_Leveled\nEnd\n";
+         7 = Command_Grounded\n 8 = Command_Lone\n 9 = Command_Leveled\n 10 = Command_Daisy\n\
+         11 = Command_Fizzle\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Carpet\n Command = SPECIAL_POWER\n SpecialPower = Carpet\nEnd\n\
         CommandButton Command_Cutter\n Command = SPECIAL_POWER\n SpecialPower = Cutter\nEnd\n\
@@ -2355,7 +2387,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         CommandButton Command_Leveled\n Command = SPECIAL_POWER\n SpecialPower = Leveled\nEnd\n\
         CommandButton Command_Mixed\n Command = SPECIAL_POWER\n SpecialPower = Mixed\nEnd\n\
         CommandButton Command_Grounded\n Command = SPECIAL_POWER\n SpecialPower = Grounded\nEnd\n\
-        CommandButton Command_Lone\n Command = SPECIAL_POWER\n SpecialPower = Lone\nEnd\n";
+        CommandButton Command_Lone\n Command = SPECIAL_POWER\n SpecialPower = Lone\nEnd\n\
+        CommandButton Command_Daisy\n Command = SPECIAL_POWER\n SpecialPower = Daisy\nEnd\n\
+        CommandButton Command_Fizzle\n Command = SPECIAL_POWER\n SpecialPower = Fizzle\nEnd\n";
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
     };
@@ -2378,10 +2412,11 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     let import = ProductionImport::of(cx).unwrap();
     let carpet = PowerNames::of("Carpet").unwrap();
     let levels = PowerNames::of("Levels").unwrap();
+    let daisy = PowerNames::of("Daisy").unwrap();
     let drop = ImportName::latin("Carpet").id("drop").unwrap();
     assert_eq!(
         stores.additions.commands(&TypeName::named("center")),
-        [carpet.id.clone(), levels.id.clone()]
+        [carpet.id.clone(), levels.id.clone(), daisy.id]
     );
     let ms = |ms: i64| Number::from(ms);
     let run = StrikeRun {
@@ -2508,6 +2543,40 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         &ImportedType::projectile(flight, object, &rules).unwrap()
     );
     assert!(bomb_type.life().is_some());
+    // Daisy's shell dies with an action of no target, of every death, that delivers its gas of
+    // its own falling type from where it died; the gas fires as it dies.
+    let gas = ImportedAction {
+        keys: ActionKeys::new(Targeting::None),
+        made: MadeSection::Gas(StrikeGas {
+            gas: declared("gas"),
+        }),
+    };
+    let death = declared("death_explode");
+    assert_eq!(import.actions[&death], gas);
+    let table = Toml::write(&import.actions[&death].table());
+    for line in [
+        "kind = \"death\"",
+        "targeting = \"none\"",
+        "[delivery]\nprojectile = \"gas\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    assert!(!table.contains("deaths"), "{table}");
+    let shell = stores
+        .additions
+        .iter()
+        .find(|(name, _)| **name == TypeName::named("shell"));
+    assert_eq!(shell.unwrap().1.deaths, [death]);
+    let object = rules.objects.named("Gas").unwrap();
+    let fall = StrikeDrop::fall(object, rules.game_data.gravity).unwrap();
+    assert_eq!(
+        names.imported(&TypeName::named("gas")),
+        &ImportedType::projectile(fall, object, &rules).unwrap()
+    );
+    let drop_daisy = MadeSection::Drop(StrikeDrop {
+        bomb: declared("shell"),
+    });
+    assert_eq!(import.actions[&declared("drop_daisy")].made, drop_daisy);
     // The science's perk gives the power's tag; the bomber flies, the bomb falls, and the dud of
     // the dropped power is no type.
     assert_eq!(
@@ -2520,7 +2589,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         .into_iter()
         .map(|named| named.name.to_string())
         .collect();
-    assert_eq!(types, ["bomb", "bomber", "center", "smart"]);
+    assert_eq!(types, ["bomb", "bomber", "center", "gas", "shell", "smart"]);
     let dropped = stores.losses.dropped(|loss| match loss {
         ImportLoss::Power(dropped) => Some(dropped),
         _ => None,
@@ -2541,6 +2610,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             ("Command_Grounded", PowerDropCause::Transport),
             ("Command_Lone", PowerDropCause::StrikeNumber),
             ("Command_Leveled", PowerDropCause::NoDelivery),
+            ("Command_Daisy", PowerDropCause::Debris),
+            ("Command_Daisy", PowerDropCause::StructureHeight),
+            ("Command_Fizzle", PowerDropCause::Bomb),
         ]
     );
 }

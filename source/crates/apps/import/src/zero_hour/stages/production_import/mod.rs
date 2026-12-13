@@ -37,7 +37,9 @@ use crate::zero_hour::stages::production_import::plan_cast::PlanCast;
 use crate::zero_hour::stages::production_import::plan_import::PlanImport;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
-use crate::zero_hour::stages::production_import::power_strike::{PowerStrike, StrikeDrop};
+use crate::zero_hour::stages::production_import::power_strike::{
+    PowerStrike, StrikeDrop, StrikeGas,
+};
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
 use crate::zero_hour::stages::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
@@ -122,6 +124,7 @@ enum MadeSection {
     Cast(PowerCast),
     Strike(PowerStrike),
     Drop(StrikeDrop),
+    Gas(StrikeGas),
     Toggle,
     Switch(SwitchCast),
     Ability(AbilityCast),
@@ -141,6 +144,7 @@ impl ImportedAction {
             MadeSection::Cast(cast) => cast.table(&self.keys),
             MadeSection::Strike(strike) => strike.table(&self.keys),
             MadeSection::Drop(drop) => drop.table(&self.keys),
+            MadeSection::Gas(gas) => gas.table(&self.keys),
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
             MadeSection::Switch(switch) => switch.table(&self.keys),
             MadeSection::Ability(ability) => ability.table(&self.keys),
@@ -181,6 +185,7 @@ impl ImportedAction {
             | MadeSection::Cast(_)
             | MadeSection::Strike(_)
             | MadeSection::Drop(_)
+            | MadeSection::Gas(_)
             | MadeSection::Toggle
             | MadeSection::Switch(_)
             | MadeSection::Ability(_)
@@ -650,7 +655,7 @@ impl ProductionImport {
             message,
             text,
             action,
-            drops,
+            run_actions,
             sciences,
             unit,
         } = made;
@@ -658,7 +663,7 @@ impl ProductionImport {
         if let Some(action) = action {
             self.actions.insert(id.clone(), action);
         }
-        self.actions.extend(drops);
+        self.actions.extend(run_actions);
         self.sciences.extend(sciences);
         ButtonMade {
             action: Self::command(cx.stores.additions.type_mut(&producer.name), id),
