@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "6eed13a8249b2f63b38e71dcc7c38d3aab3fefef4cb511a87d3d21dfab772426"
+game = "f8a20ea76fd1b231069bf1e7929549e4e65760774b62c07574f7f24942f4410c"
 rules = "867de3e22375eff41560da6c719e5e12624ba136dedfb0af6954749561d59eee"
 
 [map]
@@ -15,7 +15,7 @@ object_looks = 22
 markers = 28
 walls = 286
 grid = [68, 85]
-seers = 585
+seers = 600
 trainable = 236
 untrainable = 0
 perks = 73
@@ -40,9 +40,9 @@ joins = 16
 dropped = [0, 0, 0, 0, 0]
 
 [looks]
-varied = 911
+varied = 926
 empty = 174
-states = 17456
+states = 18299
 untested = 172
 night = 15
 snowy = 17
@@ -58,16 +58,16 @@ dies = ["airngr_skl.airngr_dta", "airngr_skl.airngr_dtb"]
 
 [produced]
 trains = 245
-builds = 160
-sells = 173
+builds = 180
+sells = 188
 dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 0]
 casts = 176
-powers_dropped = [16, 25, 7, 0, 0, 0, 0, 0, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
+powers_dropped = [17, 25, 7, 0, 0, 0, 0, 0, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
 
 [upgraded]
-researches = 70
-entries = 1496
-dropped = [5, 0, 0, 0, 0, 16, 0, 0, 0, 0, 62, 0, 0, 0, 0, 0, 0, 6, 0]
+researches = 72
+entries = 1536
+dropped = [0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 62, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0]
 
 [supplied]
 nodes = 4
@@ -85,12 +85,12 @@ dropped = [0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4, 4]
 
 [crates]
 pickups = 9
-dying = 249
+dying = 264
 dropped = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0]
 
 [stealth]
-stealthy = 110
-camouflaged = 18
+stealthy = 115
+camouflaged = 23
 detectors = 82
 ranged = 40
 dropped = [0, 0, 0, 0, 0, 0]
@@ -114,23 +114,23 @@ fires = 165
 hits = 0
 trails = 18
 ends = 72
-deaths = 918
+deaths = 933
 bones = 2007
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 9, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 643
-keys = 643
-panels = 544
-places = 2838
+icons = 665
+keys = 665
+panels = 559
+places = 2868
 commands = 8
-dropped = [1, 4, 2, 0, 0, 4, 61, 2, 5, 0]
+dropped = [1, 4, 2, 0, 0, 4, 2, 0, 0]
 
 [sounds]
 sounds = 475
 lists = 278
 fires = 178
-voiced = 489
+voiced = 504
 files = 1622
 tracks = 33
 playlists = 13
@@ -149,7 +149,7 @@ unpreferred = 11
 retaliating = 293
 pulsing = 19
 exclusive = 4
-flammable = 719
+flammable = 734
 unflammable = 0
 assisting = 3
 unassisting = 2

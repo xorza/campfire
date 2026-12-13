@@ -82,6 +82,9 @@ pub(crate) struct ProductionImport {
     pub(crate) plans: PlanImport,
     /// The upgrades its buttons need, and the tags their producers hold for them.
     needed: NeededUpgrades,
+    /// The actions each producer's upgraded command sets alone make, which its base does not
+    /// make, as its own set is what it starts with (09-zero-hour.md, A base start).
+    upgraded_actions: BTreeMap<TypeName, BTreeSet<DeclaredName>>,
 }
 
 /// A button of a command set, by its name in `CommandButton.ini`.
@@ -228,7 +231,11 @@ impl ProductionImport {
                     );
                 }
             }
-            import.upgraded_panels(&mut cx, &producer);
+            made.extend(
+                import
+                    .upgraded_panels(&mut cx, &producer)
+                    .map_err(NameError::from)?,
+            );
             made.extend(import.supply_of(&mut cx, &producer));
             made.extend(cx.names.take_fresh());
             for named in made {
@@ -263,11 +270,24 @@ impl ProductionImport {
     }
 
     /// Places the panel of each `CommandSetUpgrade` of `producer` that names its set, which the
-    /// upgrade's tag swaps in for its own (02-engine-core.md, An upgrade swaps a look's panel), as
-    /// `PanelButtons::upgraded_place` places each button; the other set one also names is dropped.
-    fn upgraded_panels(&mut self, cx: &mut ProductionCx<'_, '_>, producer: &NamedObject<'_>) {
+    /// upgrade's tag swaps in for its own (02-engine-core.md, An upgrade swaps a look's panel), its
+    /// buttons its own set does not hold converted as its own set's are, once each, so it builds
+    /// what it shows (upgrades-left.md, An upgrade's set builds what it shows); the other set one
+    /// also names is dropped. The unit types its buttons make, or an error for one whose name
+    /// another object took.
+    fn upgraded_panels<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        producer: &NamedObject<'r>,
+    ) -> Result<Vec<NamedObject<'r>>, NameClash> {
         let rules = cx.rules;
-        let losses = &mut cx.stores.losses;
+        let own = producer.object.build().command_set.as_deref();
+        let own: BTreeSet<&str> = (own.and_then(|set| rules.sets.buttons(set)).into_iter())
+            .flatten()
+            .map(|(_, name)| name)
+            .collect();
+        let mut converted = BTreeSet::new();
+        let mut made = Vec::new();
         for module in producer.object.upgrades() {
             let UpgradeEffect::CommandSet {
                 set: Some(set),
@@ -280,18 +300,39 @@ impl ProductionImport {
                 continue;
             };
             if let Some(alt) = alt {
-                losses.drop(Dropped::of(alt, PanelDropCause::OtherSet));
+                (cx.stores.losses).drop(Dropped::of(alt, PanelDropCause::OtherSet));
             }
-            let buttons = rules.sets.buttons(set).into_iter().flatten();
-            let places = buttons.filter_map(|(place, name)| {
-                let button = rules.buttons.get(name)?;
+            let mut places = Vec::new();
+            for (place, name) in rules.sets.buttons(set).into_iter().flatten() {
+                let action = if own.contains(name) || !converted.insert(name) {
+                    self.panel.made_of(&producer.name, name)
+                } else {
+                    let ButtonMade { action, unit } = self.button(cx, producer, name)?;
+                    made.extend(unit);
+                    if let Some(action) = &action {
+                        (self.upgraded_actions.entry(producer.name.clone()))
+                            .or_default()
+                            .insert(action.clone());
+                    }
+                    action
+                };
+                let Some(button) = rules.buttons.get(name) else {
+                    continue;
+                };
+                let losses = &mut cx.stores.losses;
                 let placed = (place, name);
-                (self.panel).upgraded_place(losses, &rules.strings, &producer.name, placed, button)
-            });
-            let places = places.collect();
-            self.panel
-                .upgrade(losses, &producer.name, (tag, set), places);
+                places.extend((self.panel).upgraded_place(
+                    losses,
+                    &rules.strings,
+                    &producer.name,
+                    placed,
+                    button,
+                    action,
+                ));
+            }
+            (self.panel).upgrade(&mut cx.stores.losses, &producer.name, (tag, set), places);
         }
+        Ok(made)
     }
 
     /// Gives `seller`, whose command set holds a sale, its `sell` section: its `RefundValue` of
@@ -614,6 +655,11 @@ impl ProductionImport {
             action: Self::command(cx.stores.additions.type_mut(&producer.name), id),
             unit,
         }
+    }
+
+    /// Whether `action` of `producer`'s command slots comes of its upgraded command sets alone.
+    pub(crate) fn upgraded_only(&self, producer: &DeclaredName, action: &DeclaredName) -> bool {
+        (self.upgraded_actions.get(producer)).is_some_and(|actions| actions.contains(action))
     }
 
     /// The action of the power `power` of the producer `producer` made, as the game names the

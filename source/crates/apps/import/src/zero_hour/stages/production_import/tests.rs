@@ -2,6 +2,7 @@ use std::num::{NonZeroU8, NonZeroU32};
 
 use campfire_actions::{ChannelData, ChannelPaysData, CooldownHolder};
 use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
+use campfire_client_files::{PanelButton, PanelPlace, PanelPlaces, PanelUpgrade};
 use campfire_codec::Toml;
 use campfire_interaction::{EnterData, FireData, RiderCount, UseData};
 use campfire_math::Distance;
@@ -78,7 +79,8 @@ impl Produced {
 #[test]
 fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction_building() {
     // The dozer builds the center, which the start already holds, the barracks twice, by two
-    // buttons, and gathers, which makes nothing; the worker the barracks again and the factory.
+    // buttons, and gathers, which makes nothing; the worker the barracks again and the factory,
+    // and the fake, which its upgraded set alone builds, so its start does not.
     // The center trains the dozer, the barracks the ranger, the dozer again and the mortar, the
     // factory the tank, the truck, which gathers, the scout, the technical, the mob, which leads
     // rangers, and the rabble, whose rangers act on their own: the base is the barracks and the
@@ -128,6 +130,7 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
         ("build_barracks", build("barracks")),
         ("raise_barracks", build("barracks")),
         ("build_factory", build("factory")),
+        ("build_fake", build("fake")),
         ("train_dozer", train("dozer")),
         ("train_ranger", train("ranger")),
         ("train_tank", train("tank")),
@@ -146,7 +149,7 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
             "dozer",
             &["build_center", "build_barracks", "gather", "raise_barracks"][..],
         ),
-        ("worker", &["build_barracks", "build_factory"]),
+        ("worker", &["build_barracks", "build_factory", "build_fake"]),
         ("center", &["train_dozer"]),
         ("barracks", &["train_ranger", "train_dozer", "train_mortar"]),
         (
@@ -170,6 +173,8 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
         .supply
         .gathers
         .insert(name("gather"), ImportedGather::of_box());
+    let upgraded = BTreeSet::from([name("build_fake")]);
+    (import.upgraded_actions).insert(TypeName::named("worker"), upgraded);
     let money = DropOffData {
         resources: vec![name("money")],
         dock: None,
@@ -603,8 +608,12 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
 /// walk, so their own command sets convert too: the center trains the jeep and the rover, whose
 /// one variation, the scout, fields each, and whose set trains the wisp, a command of both; the
 /// wisp needs the lab, which no button makes and no map places, and whose set trains the ghost.
+/// The lab's upgraded set's buttons convert as its own set's do, once each: it trains the imp,
+/// which joins the walk, beside the ghost (upgrades-left.md, An upgrade's set builds what it
+/// shows).
 #[test]
-fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_refund() {
+fn a_variation_a_prerequisite_and_an_upgraded_set_convert_their_command_sets_and_a_sale_its_refund()
+{
     const OBJECTS: &str = "\
         Object Center\n BuildCost = 1001\n CommandSet = CenterSet\n\
          Behavior = ProductionUpdate M1\n End\nEnd\n\
@@ -615,18 +624,25 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
         Object Wisp\n Locomotor = SET_NORMAL TankTreads\n BuildCost = 100\n BuildTime = 1.0\n\
          Prerequisites\n  Object = Lab\n End\nEnd\n\
         Object Lab\n BuildCost = 1001\n RefundValue = 300\n CommandSet = LabSet\n\
-         Behavior = ProductionUpdate M1\n End\nEnd\n\
+         Behavior = ProductionUpdate M1\n End\n\
+         Behavior = CommandSetUpgrade M2\n  TriggeredBy = Upgrade_Lab\n  CommandSet = LabUpSet\n\
+         End\nEnd\n\
         Object Ghost\n Locomotor = SET_NORMAL TankTreads\n BuildCost = 100\n BuildTime = 1.0\n\
+        End\n\
+        Object Imp\n Locomotor = SET_NORMAL TankTreads\n BuildCost = 100\n BuildTime = 1.0\n\
         End\n";
     const SETS: &str = "CommandSet CenterSet\n 1 = Command_Jeep\n 2 = Command_Rover\n\
                          14 = Command_Sell\nEnd\n\
                         CommandSet ScoutSet\n 1 = Command_Wisp\nEnd\n\
-                        CommandSet LabSet\n 1 = Command_Ghost\n 14 = Command_Sell\nEnd\n";
+                        CommandSet LabSet\n 1 = Command_Ghost\n 14 = Command_Sell\nEnd\n\
+                        CommandSet LabUpSet\n 1 = Command_Ghost\n 2 = Command_Imp\n\
+                         3 = Command_Imp\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Jeep\n Command = UNIT_BUILD\n Object = Jeep\nEnd\n\
         CommandButton Command_Rover\n Command = UNIT_BUILD\n Object = Rover\nEnd\n\
         CommandButton Command_Wisp\n Command = UNIT_BUILD\n Object = Wisp\nEnd\n\
         CommandButton Command_Ghost\n Command = UNIT_BUILD\n Object = Ghost\nEnd\n\
+        CommandButton Command_Imp\n Command = UNIT_BUILD\n Object = Imp\nEnd\n\
         CommandButton Command_Sell\n Command = SELL\nEnd\n";
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
@@ -641,7 +657,13 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
     let produced = Produced::of(&rules, names, Additions::default());
     let import = &produced.import;
     let declared = declared;
-    for train in ["train_jeep", "train_rover", "train_wisp", "train_ghost"] {
+    for train in [
+        "train_jeep",
+        "train_rover",
+        "train_wisp",
+        "train_ghost",
+        "train_imp",
+    ] {
         assert!(
             import.actions.contains_key(&declared(train)),
             "{train}: {:?}, {:?}",
@@ -654,6 +676,22 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
         let commands = produced.stores.additions.commands(&TypeName::named(parent));
         assert_eq!(commands, wisp, "{parent}");
     }
+    let lab = TypeName::named("lab");
+    assert_eq!(
+        produced.stores.additions.commands(&lab),
+        [declared("train_ghost"), declared("train_imp")]
+    );
+    let at = |place: u8, action: &str| PanelPlace {
+        place: NonZeroU8::new(place).unwrap(),
+        button: PanelButton::Action(declared(action)),
+    };
+    let upgraded = [at(1, "train_ghost"), at(2, "train_imp"), at(3, "train_imp")];
+    let upgraded = PanelPlaces::try_from(upgraded.to_vec()).unwrap();
+    let tag = declared("upgrade_lab_commandset");
+    assert_eq!(
+        import.panel.upgraded[&lab],
+        [PanelUpgrade::new(tag, upgraded).unwrap()]
+    );
     // The center's sale gives back half of its 1001, 500.5 rounded down to 500; the lab's its
     // refund of 300, whatever its cost; each over 6 seconds. The scout's set holds no sale.
     let sale = |refund: u32| SellData {

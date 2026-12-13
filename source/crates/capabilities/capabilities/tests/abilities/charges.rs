@@ -7,8 +7,8 @@ use bevy_ecs::system::RunSystemOnce;
 use campfire_abilities::*;
 use campfire_actions::{
     ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, AttackAim, AttackTarget,
-    EffectTo, EndTetheredEffectData, ProgressDues, SlotKind, SpawnBorder, SpawnClearData,
-    SpawnEffectData, Targeting, Targets, TetheredEnd, TimedSlots,
+    EffectTo, EndTetheredEffectData, ProgressDues, ReplaceEffectData, SlotKind, SpawnBorder,
+    SpawnClearData, SpawnEffectData, Targeting, Targets, TetheredEnd, TimedSlots,
 };
 use campfire_capabilities::Match;
 use campfire_capabilities::internals::*;
@@ -24,10 +24,12 @@ use campfire_sim::{Position, SimWorld, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    Dead, Deaths, Disguise, Orphaned, Owner, StatusTags, Stick, Stuck, Tether, Tethered, Units,
-    UnitsWorld,
+    BodyForm, BodyShape, Dead, Deaths, Disguise, Facing, Layer, Orphaned, Owner, StatusTags, Stick,
+    Stuck, Tether, Tethered, UnitTypeCore, Units, UnitsWorld,
 };
-use campfire_values::{DamageKind, FilterData, Rank, Relation, Team, VisionShare};
+use campfire_values::{
+    Allegiance, DamageKind, FilterData, Rank, Relation, Team, TypeScope, UnitType, VisionShare,
+};
 use campfire_vision::DisguiseEffectData;
 
 use crate::abilities::{abilities_match, effect, int};
@@ -417,6 +419,79 @@ fn a_trap_goes_off_as_an_unfriendly_cast_trips_at_its_host_and_dies_after_its_ho
     game.step();
     assert!(dead(&game, second));
     assert_eq!(died(&game), [second]);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+/// Player 0's caster replaces player 1's combatant at (10, 0, 5), facing 90°, by a bunker, a box
+/// of 4 by 2 m: the combatant leaves as the tick ends, with no death, and the bunker stands whole
+/// in its place, at its facing, player 1's on its team. A replace of a dead combatant spawns
+/// nothing (upgrades-left.md, A replace is an effect).
+#[test]
+fn a_replace_takes_its_unit_out_with_no_death_and_spawns_its_type_whole_in_its_place() {
+    let mut game = abilities_match();
+    let bunker = Units::load_type(
+        &mut game,
+        TypeScope::Mode,
+        "bunker",
+        &UnitTypeCore::default(),
+    );
+    let body = BodyShape::box_sized([Num::int(4), Num::int(2)]).unwrap();
+    Units::give_type(&mut game, bunker, BodyForm::new(body, Layer::FIRST));
+    let replace = ReplaceEffectData {
+        unit_type: DeclaredName::new("bunker").unwrap(),
+    };
+    let data = ActionData {
+        on_resolve: vec![effect(Arc::new(replace), EffectTo::Reached)],
+        ..ActionData::of(
+            Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
+            CastData::default(),
+        )
+    };
+    let replace = Abilities::load_weapon(&mut game, "replace", &data);
+    let caster = Abilities::caster(&mut game, replace, 1);
+    let place = |game: &mut Match| {
+        Spawn::named(game, "combatant", (10, 0, 5))
+            .team(Team::new(1))
+            .angle(Num::int(90))
+            .parts(Owner::new(PlayerSlot::new(1)))
+            .place(game)
+    };
+    let host = place(&mut game);
+    game.step();
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(host));
+    let bunkers = |game: &mut Match| {
+        let mut units = game.query_filtered::<(&StableId, &UnitType), Without<Dead>>();
+        let found: Vec<StableId> = units
+            .iter(game)
+            .filter(|&(_, &of)| of == bunker)
+            .map(|(&id, _)| id)
+            .collect();
+        found
+    };
+    let [replaced] = bunkers(&mut game)[..] else {
+        panic!("one bunker");
+    };
+    assert_eq!(
+        game.part::<Position>(replaced).get(),
+        Vec3::from((10, 0, 5))
+    );
+    assert_eq!(game.part::<Facing>(replaced).degrees(), Num::int(90));
+    let side = Allegiance {
+        team: Team::new(1),
+        owner: Some(PlayerSlot::new(1)),
+    };
+    assert_eq!(game.allegiance_of(replaced), Some(side));
+    assert_eq!(game.part::<UnitType>(replaced), &bunker);
+    assert_eq!(game.entity_of(host), None);
+    assert_eq!(died(&game), []);
+    // A dead combatant is replaced by nothing.
+    let host = place(&mut game);
+    game.step();
+    game.drain_life(host);
+    game.step();
+    assert!(dead(&game, host));
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(host));
+    assert_eq!(bunkers(&mut game), [replaced]);
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 

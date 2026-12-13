@@ -109,6 +109,7 @@ pub(crate) enum UpgradeClass {
     UnpausePower,
     GrantScience,
     CostModifier,
+    ReplaceObject,
     AutoHeal,
     Countermeasures,
     Minefield,
@@ -268,6 +269,10 @@ impl ModuleClass {
         (
             "costmodifierupgrade",
             Self::Upgrade(UpgradeClass::CostModifier),
+        ),
+        (
+            "replaceobjectupgrade",
+            Self::Upgrade(UpgradeClass::ReplaceObject),
         ),
         ("stealthupgrade", Self::Upgrade(UpgradeClass::Stealth)),
         ("stealthupdate", Self::Stealth),

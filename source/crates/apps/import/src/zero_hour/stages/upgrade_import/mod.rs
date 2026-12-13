@@ -82,7 +82,8 @@ struct ConvertedModules {
 
 /// An effect of a module's start action as data writes it: of a minefield, the end of the mines
 /// of a field it replaces, or the spawn of its own; of a science's grant, its perk; of an
-/// unpause, the recharge of its power's action.
+/// unpause, the recharge of its power's action; of a removal, the purge of an upgrade's modifier;
+/// of a replace, its type's spawn in its object's place.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum StartEffect<'a> {
@@ -95,6 +96,16 @@ enum StartEffect<'a> {
     Recharge {
         actions: Vec<DeclaredName>,
     },
+    Purge(PurgedModifier),
+    Replace {
+        unit_type: DeclaredName,
+    },
+}
+
+/// A purge's modifier, `purge = { modifier }`.
+#[derive(Debug, Serialize)]
+struct PurgedModifier {
+    modifier: DeclaredName,
 }
 
 #[derive(Debug, Serialize)]
@@ -402,6 +413,14 @@ impl UpgradeImport {
             .map(|name| modifier(name))
             .collect::<Result<Vec<_>, _>>()?;
         let upgrades = (module.triggers.iter().chain(&module.conflicts))
+            .chain(&module.removes)
+            .filter(|name| upgrade(name))
+            .map(|name| declared(name))
+            .collect::<Result<Vec<_>, _>>()?;
+        // A module removes its upgrades from its object as it runs, before its effect, as
+        // `processUpgradeRemoval` does: its start purges each first (upgrades-left.md, An
+        // upgrade's set builds what it shows).
+        let removed = (module.removes.iter())
             .filter(|name| upgrade(name))
             .map(|name| declared(name))
             .collect::<Result<Vec<_>, _>>()?;
@@ -436,7 +455,7 @@ impl UpgradeImport {
                 .collect();
             return Ok(ConvertedModules {
                 converted,
-                upgrade_dropped: None,
+                upgrade_dropped: (!removed.is_empty()).then_some(UpgradeDropCause::Removes),
             });
         }
         let names = &rules.names;
@@ -488,6 +507,22 @@ impl UpgradeImport {
         let player = match &module.effect {
             &UpgradeEffect::CostModifier { kinds, share } => {
                 Some(Self::cost_change(names, kinds, share)?)
+            }
+            _ => None,
+        };
+        // A replace's type stands in its object's place, by a modifier named after the type,
+        // which every upgrade that replaces by it shares (upgrades-left.md, A replace is an
+        // effect).
+        let replacement = match &module.effect {
+            UpgradeEffect::ReplaceObject { object } => {
+                let object = (object.as_deref())
+                    .and_then(|object| rules.objects.named(object))
+                    .ok_or(UpgradeDropCause::NoReplacement)?;
+                let name = TypeName::of(object).map_err(|_| UpgradeDropCause::NoReplacement)?;
+                if !types.has(&name) {
+                    return Err(UpgradeDropCause::NoReplacement);
+                }
+                Some(name)
             }
             _ => None,
         };
@@ -595,6 +630,9 @@ impl UpgradeImport {
             UpgradeEffect::UnpausePower { .. } => {
                 ("unpause".to_owned(), ImportedModifier::default())
             }
+            UpgradeEffect::ReplaceObject { .. } => {
+                ("replace".to_owned(), ImportedModifier::default())
+            }
             UpgradeEffect::CostModifier { .. } => {
                 let given = player.as_ref().expect("a cost modifier's player modifier");
                 let effect = ImportedModifier {
@@ -614,10 +652,13 @@ impl UpgradeImport {
         let adds = matches!(module.effect, UpgradeEffect::MaxHealth { .. });
         // An unpause's modifier is named after its action, which every upgrade that unpauses it
         // shares.
-        let named = match (&drone, &unpaused) {
-            (Some(drone), _) => ImportName::of(drone.declared().as_str().as_bytes()),
-            (None, Some(action)) => ImportName::of(action.as_str().as_bytes()),
-            (None, None) => ImportName::latin(first),
+        let named = match (&drone, &unpaused, &replacement) {
+            (Some(drone), _, _) => ImportName::of(drone.declared().as_str().as_bytes()),
+            (None, Some(action), _) => ImportName::of(action.as_str().as_bytes()),
+            (None, None, Some(replacement)) => {
+                ImportName::of(replacement.declared().as_str().as_bytes())
+            }
+            (None, None, None) => ImportName::latin(first),
         };
         let mut name = named
             .suffixed(&suffix)
@@ -637,56 +678,73 @@ impl UpgradeImport {
         // in its place, which its own then conflicts with (09-zero-hour.md, EMP mines
         // replace a field).
         let mut upgrade_dropped = None;
+        // A start the module's own effect gives, after its purges, or of its purges alone; a
+        // field's and a drone's start purges nothing, as no module of the data that lays one
+        // removes an upgrade.
+        let starting = |own: Option<StartEffect<'_>>| {
+            let purges = (removed.iter()).map(|modifier| {
+                StartEffect::Purge(PurgedModifier {
+                    modifier: modifier.clone(),
+                })
+            });
+            let effects: Vec<StartEffect<'_>> = purges.chain(own).collect();
+            (!effects.is_empty()).then(|| Self::start(&effects))
+        };
+        let started = |effect: ImportedModifier| ImportedModifier {
+            start_action: Some(name.clone()),
+            ..effect
+        };
         let (effect, start, when, upgraded) = match (&module.effect, &drone) {
             (UpgradeEffect::Minefield(field), _) => {
                 Self::field_shape(field)?;
                 let mine = field.mine.as_deref().ok_or(UpgradeDropCause::NoMine)?;
                 let start = Self::minefield(sources, field, mine, None)?;
-                let effect = ImportedModifier {
-                    start_action: Some(name.clone()),
-                    ..effect
-                };
+                if !removed.is_empty() {
+                    upgrade_dropped = Some(UpgradeDropCause::Removes);
+                }
                 let upgraded = field
                     .upgradable
                     .then(|| Self::upgraded_field(sources, module, field, mine))
                     .and_then(|upgraded| {
                         upgraded.map_err(|cause| upgrade_dropped = Some(cause)).ok()
                     });
-                (effect, Some(start), Some(names.built.clone()), upgraded)
+                (
+                    started(effect),
+                    Some(start),
+                    Some(names.built.clone()),
+                    upgraded,
+                )
             }
             (_, Some(drone)) => {
                 let start = DroneImport::start(drone, types)?;
-                let effect = ImportedModifier {
-                    start_action: Some(name.clone()),
-                    ..effect
-                };
-                (effect, Some(start), None, None)
+                if !removed.is_empty() {
+                    upgrade_dropped = Some(UpgradeDropCause::Removes);
+                }
+                (started(effect), Some(start), None, None)
             }
             (UpgradeEffect::GrantScience { .. }, None) => {
                 let perk = granted.expect("a grant's perk");
-                let effect = ImportedModifier {
-                    start_action: Some(name.clone()),
-                    ..effect
-                };
-                (
-                    effect,
-                    Some(Self::start(&[StartEffect::Perk(perk)])),
-                    None,
-                    None,
-                )
+                let start = starting(Some(StartEffect::Perk(perk)));
+                (started(effect), start, None, None)
             }
             (UpgradeEffect::UnpausePower { .. }, None) => {
                 let action = unpaused.expect("an unpause's action");
-                let effect = ImportedModifier {
-                    start_action: Some(name.clone()),
-                    ..effect
-                };
                 let recharge = StartEffect::Recharge {
                     actions: vec![action],
                 };
-                (effect, Some(Self::start(&[recharge])), None, None)
+                (started(effect), starting(Some(recharge)), None, None)
             }
-            _ => (effect, None, None, None),
+            (UpgradeEffect::ReplaceObject { .. }, None) => {
+                let replacement = replacement.as_ref().expect("a replace's type");
+                let replace = StartEffect::Replace {
+                    unit_type: replacement.declared().clone(),
+                };
+                (started(effect), starting(Some(replace)), None, None)
+            }
+            _ => match starting(None) {
+                Some(start) => (started(effect), Some(start), None, None),
+                None => (effect, None, None, None),
+            },
         };
         // An entry stays once met, as `UpgradeMux` runs a module once, but a radar's, which falls
         // while its player is short of power (upgrades-left.md, An upgrade may stay;

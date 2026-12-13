@@ -280,10 +280,11 @@ fn a_transports_set_places_an_exit_at_each_of_its_places_and_its_evacuation() {
 }
 
 #[test]
-fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_commands() {
+fn an_upgrade_s_set_places_the_actions_its_buttons_made_and_its_commands() {
     // The Overlord's own set trains a bunker at 1; its bunker's set places that train at 1 again,
-    // an exit at 2, and a train its own set does not make at 3, which the panel drops, once of
-    // its name; a set of that train alone is dropped whole.
+    // an exit at 2, the train of a Gattling its set made at 3, which its producer's buttons then
+    // hold, and a train of no action at 4, which the panel leaves out, as its button's conversion
+    // counted why; a set of that train alone is dropped whole.
     let strings = strings();
     let overlord = TypeName::named("chinatankoverlord");
     let bunker = DeclaredName::new("upgrade_bunker").unwrap();
@@ -300,18 +301,26 @@ fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_comma
         &train,
         Some(bunker.clone()),
     );
-    let mut place = |at: u8, name: &str, button: &CommandButton| {
-        buttons.upgraded_place(&mut losses, &strings, &overlord, (at, name), button)
+    let made = buttons.made_of(&overlord, "Command_UpgradeBunker");
+    assert_eq!(made, Some(bunker.clone()));
+    let gattling_train = DeclaredName::new("train_gattling").unwrap();
+    let mut place = |at: u8, name: &str, button: &CommandButton, action| {
+        buttons.upgraded_place(&mut losses, &strings, &overlord, (at, name), button, action)
     };
     let places = [
-        place(1, "Command_UpgradeBunker", &train),
-        place(2, "Command_TransportExit", &exit),
-        place(3, "Command_UpgradeGattling", &train),
+        place(1, "Command_UpgradeBunker", &train, made),
+        place(2, "Command_TransportExit", &exit, None),
+        place(3, "Command_Gattling", &train, Some(gattling_train.clone())),
+        place(4, "Command_Lost", &train, None),
     ];
     let places = places.into_iter().flatten().collect();
     buttons.upgrade(&mut losses, &overlord, (tag.clone(), "BunkerSet"), places);
-    let placed = (1, "Command_UpgradeGattling");
-    let alone = buttons.upgraded_place(&mut losses, &strings, &overlord, placed, &train);
+    assert_eq!(
+        buttons.made_of(&overlord, "Command_Gattling"),
+        Some(gattling_train.clone())
+    );
+    let placed = (1, "Command_Lost");
+    let alone = buttons.upgraded_place(&mut losses, &strings, &overlord, placed, &train, None);
     let gattling = DeclaredName::new("upgrade_gattling_commandset").unwrap();
     buttons.upgrade(
         &mut losses,
@@ -326,6 +335,7 @@ fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_comma
     let panel = vec![
         at(1, PanelButton::Action(bunker.clone())),
         at(2, PanelButton::Command(PanelCommand::Exit)),
+        at(3, PanelButton::Action(gattling_train)),
     ];
     assert_eq!(
         buttons.upgraded[&overlord],
@@ -337,12 +347,6 @@ fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_comma
     );
     assert_eq!(
         causes(losses),
-        [
-            (
-                "Command_UpgradeGattling".to_owned(),
-                PanelDropCause::UpgradedAction
-            ),
-            ("GattlingSet".to_owned(), PanelDropCause::EmptySet),
-        ]
+        [("GattlingSet".to_owned(), PanelDropCause::EmptySet)]
     );
 }

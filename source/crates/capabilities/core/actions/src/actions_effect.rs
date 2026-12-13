@@ -3,10 +3,11 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::Without;
 use bevy_ecs::world::World;
 use campfire_common::Ticks;
+use campfire_math::Num;
 use campfire_script::{Effect, EffectKind, Frame};
-use campfire_sim::{SimWorld, StableId};
+use campfire_sim::{Position, SimWorld, StableId};
 use campfire_units::{
-    Dead, Lifespan, SpawnAt, SpawnLevel, Spawner, Stuck, Tethered, TimedDeath, TrackLevel,
+    Dead, Facing, Lifespan, SpawnAt, SpawnLevel, Spawner, Stuck, Tethered, TimedDeath, TrackLevel,
     TrackLevels, UnitsWorld,
 };
 use campfire_values::{TrackId, UnitType};
@@ -29,6 +30,14 @@ pub(crate) enum ActionsEffect {
     /// `unit` leaves the match as the tick ends, with no death, unless it is dead or its life
     /// ends sooner (04-capabilities/actions.md, A remove leaves no body).
     Remove { unit: StableId },
+    /// `unit` leaves the match as a removal does, and a unit of `unit_type` of the id `id` spawns
+    /// whole in its place, at its facing, of its team and its owner, unless it is dead
+    /// (upgrades-left.md, A replace is an effect).
+    Replace {
+        unit: StableId,
+        id: StableId,
+        unit_type: UnitType,
+    },
     /// Each living unit of `unit_type` tethered to `maker` ends as `end` says: it dies in this
     /// tick's Resolve stage, or the next's once that ran, or leaves as the tick ends, with no
     /// death, unless its end comes sooner (04-capabilities/actions.md, A remote charge waits for
@@ -105,6 +114,35 @@ impl Effect for ActionsEffect {
                 if let Some(entity) = world.entity_of(unit) {
                     world.end_life(entity, now);
                 }
+            }
+            Self::Replace {
+                unit,
+                id,
+                unit_type,
+            } => {
+                let living = world
+                    .entity_of(unit)
+                    .filter(|&entity| world.get::<Dead>(entity).is_none());
+                let Some(entity) = living else {
+                    return;
+                };
+                let side = world.allegiance_of(unit).expect("a unit stands on a team");
+                let position = world
+                    .get::<Position>(entity)
+                    .expect("a unit stands at a place");
+                let angle = world
+                    .get::<Facing>(entity)
+                    .map_or(Num::ZERO, |facing| facing.degrees());
+                let at = SpawnAt {
+                    id,
+                    unit_type,
+                    side,
+                    position: position.get(),
+                    angle,
+                    variation: None,
+                };
+                world.end_life(entity, now);
+                Spawner::spawn(world, at, ());
             }
             Self::EndTethered {
                 maker,

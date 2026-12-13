@@ -26,8 +26,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R15. The remaining upgrades**, as [its proposal](../docs/design/upgrades-left.md) ends it, in 9 batches, 7 to 9 left:
-  - [ ] **Batch 7: fake buildings.** The import converts an upgraded set's buttons and `RemovesUpgrades`; the actions' `replace`; the import's `ReplaceObjectUpgrade`.
+- [ ] **R15. The remaining upgrades**, as [its proposal](../docs/design/upgrades-left.md) ends it, in 9 batches, 8 to 9 left:
   - [ ] **Batch 8: the rods.** The import's power plant upgrade holds `power_plant_upgrading` for `RodsExtendTime` before `power_plant_upgraded`.
   - [ ] **Batch 9: the end.** The Zero Hour check plays the worker's shoes, Advanced Training, Supply Lines, a fake building made real and an upgrade kept through a capture; the slice's decisions fold.
 - [ ] **R16. Strikes from the air**, as [the roadmap](ROADMAP.md) ends it.

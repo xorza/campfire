@@ -53,6 +53,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         effect,
         triggers: triggers.iter().map(|&name| name.to_owned()).collect(),
         conflicts: vec!["Upgrade_B".to_owned(), "Upgrade_None".to_owned()],
+        removes: Vec::new(),
         all: false,
     };
     let life = |add, change| UpgradeEffect::MaxHealth { add, change };
@@ -1133,5 +1134,83 @@ fn a_gatherers_boost_adds_to_its_supply_bonus_while_its_player_holds_its_upgrade
             dropped("Chinook", UpgradeDropCause::NoUpgrade),
             dropped("Lazy", UpgradeDropCause::BadNumber),
         ]
+    );
+}
+
+#[test]
+fn a_removal_purges_its_upgrades_first_and_a_replace_spawns_its_object_in_its_place() {
+    let worker = "Object Worker\n Behavior = CommandSetUpgrade M1\n  TriggeredBy = Upgrade_Fake\n  \
+                  RemovesUpgrades = Upgrade_Real Upgrade_Nowhere\n  CommandSet = FakeSet\n End\n \
+                  Behavior = CommandSetUpgrade M2\n  TriggeredBy = Upgrade_Real\n  \
+                  RemovesUpgrades = Upgrade_Fake Upgrade_Real\n  CommandSet = RealSet\n End\nEnd\n";
+    let fake = "Object Fake\n Behavior = ReplaceObjectUpgrade M1\n  TriggeredBy = Upgrade_Become\n  \
+                ReplaceObject = Real\n End\n Behavior = ReplaceObjectUpgrade M2\n  \
+                TriggeredBy = Upgrade_Become\n  ReplaceObject = Nothing\n End\n \
+                Behavior = ReplaceObjectUpgrade M3\n  TriggeredBy = Upgrade_Become\n End\nEnd\n";
+    let real = "Object Real\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[worker, fake, real]));
+    for upgrade in ["Upgrade_Fake", "Upgrade_Real", "Upgrade_Become"] {
+        let text = format!("Upgrade {upgrade}\nEnd\n");
+        rules.upgrades.read(text.as_bytes()).unwrap();
+    }
+    let mut names = ImportNames::default();
+    for object in ["Worker", "Fake", "Real"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let names = names.into_production().into_projectiles();
+    let production = ProductionImport::default();
+    let combat = CombatImport::default();
+    let veterancy = VeterancyImport::default();
+    let sources = UpgradeSources {
+        rules: &rules,
+        production: &production,
+        combat: &combat,
+        veterancy: &veterancy,
+    };
+    let mut stores = Stores::default();
+    let upgrades = UpgradeImport::convert(sources, &names, &mut stores).unwrap();
+    // The fake set's start purges the real set's upgrade, and none no file defines; the real
+    // set's purges both, the fake's first, as the module lists them.
+    let started = |modifier: &str| stores.modifiers.of(modifier).start_action.clone();
+    let start = |modifier: &str| Toml::write(&upgrades.starts[&declared(modifier)]);
+    let purges = |modifiers: &[&str]| {
+        let purges = modifiers.iter().map(|modifier| {
+            format!("\n[[on_resolve]]\n\n[on_resolve.purge]\nmodifier = \"{modifier}\"\n")
+        });
+        format!(
+            "kind = \"start\"\ntargeting = \"all\"\n{}",
+            purges.collect::<String>()
+        )
+    };
+    for (modifier, purged) in [
+        ("upgrade_fake_commandset", &["upgrade_real"][..]),
+        ("upgrade_real_commandset", &["upgrade_fake", "upgrade_real"]),
+    ] {
+        assert_eq!(started(modifier), Some(declared(modifier)), "{modifier}");
+        assert_eq!(start(modifier), purges(purged), "{modifier}");
+    }
+    // The fake's replace, named after its type, spawns the real one in its place; a replace of
+    // an object no file defines, and one of none, drop.
+    let replace = "real_replace";
+    let added = stores.additions.get(&TypeName::named("fake")).unwrap();
+    let modifiers: Vec<_> = (added.upgrades.as_ref().unwrap().0.iter())
+        .map(|entry| entry.modifier.clone())
+        .collect();
+    assert_eq!(modifiers, [declared(replace)]);
+    assert_eq!(started(replace), Some(declared(replace)));
+    assert_eq!(
+        start(replace),
+        "kind = \"start\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n[on_resolve.replace]\n\
+         unit_type = \"real\"\n"
+    );
+    let dropped = |cause| ImportLoss::UpgradeModule {
+        object: "Fake".to_owned(),
+        class: "ReplaceObjectUpgrade".to_owned(),
+        cause,
+    };
+    assert_eq!(
+        stores.losses.finish(),
+        [dropped(UpgradeDropCause::NoReplacement),]
     );
 }

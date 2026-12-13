@@ -45,7 +45,7 @@ Its plan is `.notes/PLAN.md`'s R15. Its facts are [Zero Hour's upgrades left](..
 
 ### Fake buildings
 
-- **An upgrade's set builds what it shows.** The import converts the buttons of a `CommandSetUpgrade`'s set as it converts its object's own, so a GLA worker under its fake set builds the fake buildings and toggles back; `RemovesUpgrades` converts to a purge of those upgrades by its entry's modifier's start action.
+- **An upgrade's set builds what it shows.** The import converts the buttons of a `CommandSetUpgrade`'s set as it converts its object's own, once each, so a GLA worker under its fake set builds the fake buildings and toggles back, as do a command center's and a building's upgraded sets' powers and trains; `RemovesUpgrades` converts to a purge of each of those upgrades, first, by its entry's modifier's start action, as `processUpgradeRemoval` removes them before the module's effect. Refused: dropping a button its object's own set does not make, under which the fake set showed nothing.
 - **A replace is an effect.** `replace = { unit_type }` removes the unit it applies to with no death and spawns a unit of the type in its place, its facing and its owner's, whole, a box body in the place the old one left with no placement's checks, as `ReplaceObjectUpgrade` makes its replacement at its matrix and adds it to the pathfinding map unchecked. The import converts `ReplaceObjectUpgrade` to its entry's modifier's start action of that effect.
 
 ### The rods

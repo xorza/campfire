@@ -1077,6 +1077,7 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
         effect,
         triggers: names(triggers),
         conflicts: names(conflicts),
+        removes: Vec::new(),
         all,
     };
     let armor = "Upgrade_AmericaCompositeArmor";
@@ -1114,13 +1115,16 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
             module(UpgradeEffect::Armor, &["Upgrade_Lost"], false, &[]),
         ]
     );
-    // A command set's upgrade of the set it names, and of another set it names besides.
+    // A command set's upgrade of the set it names, and of another set it names besides, the
+    // upgrades it removes as its last line gives them; a replace of the object it names.
     let mut sets = ObjectFiles::default();
     sets.read(
         b"Object A
  Behavior = CommandSetUpgrade M1
   TriggeredBy = Upgrade_B
   CommandSet = BunkerSet
+  RemovesUpgrades = Upgrade_Lost
+  RemovesUpgrades = Upgrade_B Upgrade_C
  End
  Behavior = CommandSetUpgrade M2
   TriggeredBy = Upgrade_C
@@ -1128,6 +1132,9 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
   CommandSetAlt = AltSet
  End
  Behavior = CommandSetUpgrade M3
+ End
+ Behavior = ReplaceObjectUpgrade M4
+  ReplaceObject = RealA
  End
 End
 ",
@@ -1140,7 +1147,10 @@ End
     assert_eq!(
         sets.named("A").unwrap().upgrades(),
         [
-            module(set(Some("BunkerSet"), None), &["Upgrade_B"], false, &[]),
+            IniUpgradeModule {
+                removes: names(&["Upgrade_B", "Upgrade_C"]),
+                ..module(set(Some("BunkerSet"), None), &["Upgrade_B"], false, &[])
+            },
             module(
                 set(Some("OtherSet"), Some("AltSet")),
                 &["Upgrade_C"],
@@ -1148,6 +1158,14 @@ End
                 &[]
             ),
             module(set(None, None), &[], false, &[]),
+            module(
+                UpgradeEffect::ReplaceObject {
+                    object: Some("RealA".to_owned())
+                },
+                &[],
+                false,
+                &[]
+            ),
         ]
     );
     let text = "Object A\n Behavior = MaxHealthUpgrade M\n  ChangeType = HALF\n End\nEnd\n";

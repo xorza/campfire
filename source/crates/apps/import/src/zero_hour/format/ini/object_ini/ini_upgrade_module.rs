@@ -8,13 +8,14 @@ use crate::zero_hour::format::ini::object_ini::object_kinds::KindMask;
 
 /// An object's upgrade module, as `UpgradeMuxData` and its module's data read it: what it does, the
 /// upgrades any one of which, or with `all` every one, triggers it, `TriggeredBy` and
-/// `RequiresAllTriggers`, and those that keep it from triggering, `ConflictsWith`, each list as
-/// its last line gives it.
+/// `RequiresAllTriggers`, those that keep it from triggering, `ConflictsWith`, and those it
+/// removes from its object as it runs, `RemovesUpgrades`, each list as its last line gives it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniUpgradeModule {
     pub(crate) effect: UpgradeEffect,
     pub(crate) triggers: Vec<String>,
     pub(crate) conflicts: Vec<String>,
+    pub(crate) removes: Vec<String>,
     pub(crate) all: bool,
 }
 
@@ -79,6 +80,9 @@ pub(crate) enum UpgradeEffect {
     /// `CostModifierUpgrade`: its object's player pays for what it makes of every kind of
     /// `kinds`, its `EffectKindOf`, `share` more, its `Percentage` as a fraction of 1.
     CostModifier { kinds: KindMask, share: f32 },
+    /// `ReplaceObjectUpgrade`: its object goes and an object of the template `object`, its
+    /// `ReplaceObject`, none for none named, stands in its place.
+    ReplaceObject { object: Option<String> },
     /// Any other upgrade module, by its class's name as the object writes it.
     Other(String),
 }
@@ -145,12 +149,14 @@ impl IniUpgradeModule {
                 kinds: KindMask::NONE,
                 share: 0.0,
             },
+            UpgradeClass::ReplaceObject => UpgradeEffect::ReplaceObject { object: None },
             UpgradeClass::Other => UpgradeEffect::Other(token.to_owned()),
         };
         Self {
             effect,
             triggers: Vec::new(),
             conflicts: Vec::new(),
+            removes: Vec::new(),
             all: false,
         }
     }
@@ -178,6 +184,7 @@ impl IniUpgradeModule {
             UpgradeEffect::GrantScience { .. } => "GrantScienceUpgrade",
             UpgradeEffect::UnpausePower { .. } => "UnpauseSpecialPowerUpgrade",
             UpgradeEffect::CostModifier { .. } => "CostModifierUpgrade",
+            UpgradeEffect::ReplaceObject { .. } => "ReplaceObjectUpgrade",
             UpgradeEffect::Other(class) => class,
         }
     }
@@ -191,6 +198,7 @@ impl IniUpgradeModule {
         match (word, &mut self.effect) {
             ("triggeredby", _) => self.triggers = names(),
             ("conflictswith", _) => self.conflicts = names(),
+            ("removesupgrades", _) => self.removes = names(),
             ("requiresalltriggers", _) => self.all = at.yes()?,
             ("addmaxhealth", UpgradeEffect::MaxHealth { add, .. }) => *add = at.real()?,
             ("disableproof", UpgradeEffect::Radar { disable_proof }) => {
@@ -219,6 +227,9 @@ impl IniUpgradeModule {
             }
             ("effectkindof", UpgradeEffect::CostModifier { kinds, .. }) => kinds.set_by(at)?,
             ("percentage", UpgradeEffect::CostModifier { share, .. }) => *share = at.percent()?,
+            ("replaceobject", UpgradeEffect::ReplaceObject { object }) => {
+                *object = Some(at.value()?.to_owned());
+            }
             ("changetype", UpgradeEffect::MaxHealth { change, .. }) => {
                 *change = at.listed(&HealthChange::NAMED)?;
             }

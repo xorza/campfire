@@ -66,4 +66,11 @@ pub enum UpgradeDropCause {
     /// player modifier's filter can select (upgrades-left.md, A player's modifiers may change its
     /// prices).
     Kinds,
+    /// A `ReplaceObjectUpgrade` of no `ReplaceObject`, or of an object of no unit type the import
+    /// converts (upgrades-left.md, A replace is an effect).
+    NoReplacement,
+    /// The `RemovesUpgrades` of a module that lays a minefield or launches a drone, whose start
+    /// the import makes apart, so the module runs and removes nothing; no module of the data does
+    /// (upgrades-left.md, An upgrade's set builds what it shows).
+    Removes,
 }

@@ -676,6 +676,16 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         MODE,
         |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, name, .. } if name == "caster_creep_bolt"),
     ),
+    // A replace spawns a unit type of its own package that stands, as a spawn does.
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ replace = { unit_type = "caster_creep_bolt" } }]"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, name, .. } if name == "caster_creep_bolt"),
+    ),
     Flaw::of(
         MODE_DATA,
         Edit::Set(
