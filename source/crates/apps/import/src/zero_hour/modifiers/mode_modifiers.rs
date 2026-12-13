@@ -73,6 +73,8 @@ pub enum ModifierSource {
     Deploy,
     #[display("a hijack")]
     Hijack,
+    #[display("a rider")]
+    Rider,
     #[display("a battle plan")]
     BattlePlan,
 }

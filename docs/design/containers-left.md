@@ -27,9 +27,8 @@ Its plan is `.notes/PLAN.md`'s R14. Its facts are [Zero Hour's containers left](
 
 ### The combat cycle
 
-- **A rider may change its container.** A container's `enter` of `changes = [{ riders, tag }]` gives its unit the tag of the first change whose filter its rider passes while the rider rides, which arms the weapons of its set by the tag, as `RiderChangeContain` sets its rider's weapon set condition; the import converts each `RiderN` to a change of the rider's type and the tag of its `WEAPON_RIDERn`, its locomotor set a loss.
-- **A container's level is its rider's.** A changing container takes its rider's level as the rider enters and gives the rider its own as it leaves, as `RiderChangeContain` swaps their veterancy.
-- **An empty container may fall.** A container's `enter` of `scuttle_ms` kills its unit that long after its last rider left it alive, as `RiderChangeContain` topples the bike `ScuttleDelay` after its rider got off.
+- **A rider may change its container.** A container's `enter` of `changes = [{ unit, modifier }]` holds on its unit, each tick, the modifier of the change of its first rider's type, from the rider, as `RiderChangeContain` sets the conditions of the rider's template while it rides; it takes a rider of a change alone, in place of the one inside, as the original kicks its rider out. The import converts each `RiderN` to a change of the rider's type and a modifier that grants the tag of its `WEAPON_RIDERn`, which its weapon sets and its looks' `RIDERn` test. Refused: a filter of tags, where the original matches the rider's template; a tag the container gives itself, where a package's tags come to a unit by its modifiers alone.
+- **An empty container may fall.** A container's `enter` of `scuttle_ms` gives its unit a timed death that long after its last rider left it alive, and takes no rider while it waits, as `RiderChangeContain` topples the bike `ScuttleDelay` after its rider got off and refuses one that is scuttled.
 - **A container may hide as its rider does.** A type's stealth of `rider = true` holds its stealth while its first rider's stealth holds, as `UseRiderStealth` takes the rider as the stealth's owner.
 
 ### The Internet Center
@@ -45,4 +44,7 @@ Its plan is `.notes/PLAN.md`'s R14. Its facts are [Zero Hour's containers left](
 
 - **The Avenger's one aim.** The Avenger's lasers fire with its own aim, so it designates a ground target or fires at an aircraft, where the original's turret, a unit of its own, fires at an aircraft as the Avenger designates.
 - **A payload on a wreck.** A carrier's wreck shows its payload's model, where the original's payload dies with its carrier.
+- **A bike's own level.** A combat cycle and its rider keep their levels, where the original's bike takes its rider's and gives it its own as it leaves: a unit's level only rises, and its experience is progression's, which no capability lowers.
+- **A bike falls as any death.** A scuttled bike stands until its timed death and dies of no kind, where the original's topples and dies `TOPPLED`, of its hulk.
+- **A bike's rider's commands.** A combat cycle shows its own buttons whoever rides it, where the original's takes Jarmen Kell's command set while he rides.
 - **A bike's gait.** A combat cycle of the Terrorist moves as one of any rider, where the original's takes `SET_SLUGGISH`.

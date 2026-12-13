@@ -117,6 +117,21 @@ Object Hospital
     TimeForFullHeal = 2000
   End
 End
+Object Bike
+  KindOf = VEHICLE
+  Locomotor = SET_NORMAL TankTreads
+  Behavior = RiderChangeContain ModuleTag_16
+    Rider1 = Ranger RIDER1 WEAPON_RIDER1 STATUS_RIDER1 BikeCommandSet SET_NORMAL
+    Rider2 = Guard RIDER3 WEAPON_RIDER2 STATUS_RIDER2 BikeCommandSet SET_NORMAL
+    Rider3 = Chinook RIDER3 WEAPON_RIDER3 STATUS_RIDER3 BikeCommandSet SET_NORMAL
+    Rider4 = Burton RIDER4 WEAPON_RIDER4 STATUS_RIDER4 BikeCommandSet SET_SLUGGISH
+    ScuttleDelay = 1500
+    Slots = 1
+    InitialPayload = Ranger 1
+    AllowInsideKindOf = INFANTRY
+    ExitDelay = 250
+  End
+End
 Object Tunnel
   KindOf = STRUCTURE
   Behavior = TunnelContain ModuleTag_05
@@ -316,6 +331,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         assault: None,
         heals: false,
         network: false,
+        changes: Vec::new(),
+        scuttle_ms: None,
     };
     assert_eq!(enter("humvee"), humvee);
     // The loader takes 2 of infantry or of dozers, each a tag of the mode, lets them out at once,
@@ -446,6 +463,37 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             ..humvee.clone()
         }
     );
+    // The bike takes one infantry, of the Rangers it comes with and the Burtons, each its own
+    // weapon set's tag, the tag a modifier of its name gives, and falls 1,500 ms, 45 frames,
+    // after its rider got off (containers-left.md, A rider may change its container;
+    // containers-left.md, An empty container may fall). The Guard, of a model condition of
+    // another rider, and the Chinook, which does not ride, go, a loss of the bike's once.
+    let change = |unit: &str, tag: &str| ChangeData {
+        unit: type_name(unit).declared().clone(),
+        modifier: DeclaredName::new(tag).unwrap(),
+    };
+    assert_eq!(
+        enter("bike"),
+        EnterData {
+            capacity: 1,
+            damage: Share::NONE,
+            fire: FireData::None,
+            payload: vec![PayloadData {
+                unit: type_name("ranger").declared().clone(),
+                count: 1,
+            }],
+            changes: vec![
+                change("ranger", "set_rider_1"),
+                change("burton", "set_rider_4")
+            ],
+            scuttle_ms: Some(1500),
+            ..humvee.clone()
+        }
+    );
+    assert_eq!(
+        Toml::write(modifiers.of("set_rider_1")),
+        "tags = [\"set_rider_1\"]\n"
+    );
     assert_eq!(
         Toml::write(modifiers.of("tunnel_riders_heal")),
         "[stats]\nlife_regen_share = \"0.199999988079071044921875\"\n"
@@ -473,6 +521,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         assault: None,
         heals: false,
         network: false,
+        changes: Vec::new(),
+        scuttle_ms: None,
     };
     assert_eq!(enter("chapel"), chapel);
     // The bunker, a faction's, takes its allies alone, lasts until it dies, and lets its riders
@@ -508,6 +558,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     assert_eq!(
         dropped,
         [
+            ("Bike", ContainDropCause::RiderChange),
             ("Bomber", ContainDropCause::NoRider),
             ("Clinic", ContainDropCause::BadNumber),
             ("Empty", ContainDropCause::NoRoom),
@@ -527,6 +578,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     assert_eq!(
         converted,
         [
+            "bike",
             "bunker",
             "chapel",
             "chinook",

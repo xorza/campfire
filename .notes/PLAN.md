@@ -25,8 +25,8 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R14. Containers left**, as [its proposal](../docs/design/containers-left.md) ends it, in 6 batches, the first two done:
-  - [ ] **Batch 3: the combat cycle.** Interaction's `changes` and `scuttle_ms`, the level a container takes from its rider; stealth's `rider`; the import's `RiderChangeContain` and `UseRiderStealth`.
+- [ ] **R14. Containers left**, as [its proposal](../docs/design/containers-left.md) ends it, in 6 batches, the first three done but the rider's stealth:
+  - [ ] **Batch 3b: the rider's stealth.** Stealth's `rider`; the import's `UseRiderStealth`.
   - [ ] **Batch 4: the Internet Center.** Interaction's `work`; the import's `InternetHackContain`.
   - [ ] **Batch 5: attacks and exits.** Orders' attack of a container's riders; interaction's exit path; the import's exit bones of a container and `TransportAIUpdate`.
   - [ ] **Batch 6: the end.** The Zero Hour check plays the Avenger's lasers at an aircraft, the tunnel network and the combat cycle; the slice's decisions fold.
@@ -53,6 +53,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R14 Batch 3: the combat cycle.** A change holds a modifier, not a tag, by its rider's type, not a filter, as a package's tags reach a unit by its modifiers alone and the original matches the rider's template; a rider of a change takes the place of the one inside, as the original kicks it out; the level swap is a loss, as a unit's level only rises and its experience is progression's; and the rider's stealth splits to Batch 3b, as it reaches into vision.
 - **R13 Batch 3: the import's drones.** A weld converts at its full rate, not its mean over its turns, as the original heals every frame from its first weld on; the drone's death purges its upgrade's modifier by its id, as stats' `purge` now names a modifier beside a tag, where a tag on each such upgrade's modifier would have to be given alike by every stage that gives it; and a drone's modifier is named after its drone, shared by every upgrade that makes it, as the Laser general's vehicles make another drone by one upgrade.
 - **R12 Batch 5: the end.** The pilot play's Humvee turns veteran on player 2's ambulances, of America's base start too, as no unit that fights back dies to it alone and China's base start holds no supply truck; the deploy play's Nuke Cannon fires from where it leaves its war factory, as it stuck on its way out of China's base, which the issue log holds; and the battle plan play reads a plan's bonuses on the Crusader, a tick after the center holds the plan, as the issue log holds.
 - **R12 Batch 4: battle plans.** Split in three commits: stats' player-giving modifier and its expiry's action; combat's damage scale and vision's sight scale, which the plans' armor and sight scalars need and no system held; and the import. The scales are general options of their capabilities: a stat of a mode's `[combat] damage_scale`, which spares the kinds it names, as Zero Hour's damage scalar spares unresistable damage, and the engine stat `sight_scale` ([combat.md](../docs/design/04-capabilities/combat.md#damage-and-heals), [vision.md](../docs/design/04-capabilities/vision.md#grid-fog-of-war)).

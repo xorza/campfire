@@ -73,6 +73,22 @@ impl SetCondition {
         })
     }
 
+    /// The model condition a rider change gives its object with it, of a rider's condition,
+    /// `RIDERn` beside `WEAPON_RIDERn` (`RiderChangeContain`); none for another's.
+    pub(crate) const fn model_name(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Rider1 => "RIDER1",
+            Self::Rider2 => "RIDER2",
+            Self::Rider3 => "RIDER3",
+            Self::Rider4 => "RIDER4",
+            Self::Rider5 => "RIDER5",
+            Self::Rider6 => "RIDER6",
+            Self::Rider7 => "RIDER7",
+            Self::Rider8 => "RIDER8",
+            _ => return None,
+        })
+    }
+
     /// Its name in an armor set, as `ArmorSetFlags`' list gives it; none for one of the weapon's
     /// alone.
     const fn armor_name(self) -> Option<&'static str> {
@@ -91,7 +107,7 @@ impl SetCondition {
 
     /// The condition of `name` in a set of `kind`, of either case; none for a name its kind's
     /// flags do not list.
-    fn named(kind: SetKind, name: &str) -> Option<Self> {
+    pub(crate) fn named(kind: SetKind, name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|condition| {
             let listed = match kind {
                 SetKind::Weapon => condition.weapon_name(),

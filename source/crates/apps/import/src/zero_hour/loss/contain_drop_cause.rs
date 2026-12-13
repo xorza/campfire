@@ -13,7 +13,8 @@ pub enum ContainDropCause {
     InternetHack,
     /// A `RailedTransportContain`, a train.
     RailedTransport,
-    /// A `RiderChangeContain`, the combat cycle's rider.
+    /// A rider of a `RiderChangeContain`, the combat cycle's, of an object of no type that rides,
+    /// or whose model condition and weapon set condition are no rider's of one number.
     RiderChange,
     /// A `MobNexusContain`, a mob's members.
     MobNexus,

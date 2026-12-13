@@ -22,9 +22,12 @@ use serde::{Deserialize, Serialize};
 /// its life above which a rider leaves to fight as it is ordered to attack, none for riders that
 /// stay (04-capabilities/interaction.md, A transport may assault); whether it heals its riders
 /// whole, taking only a hurt one and letting each out once its life is whole
-/// (04-capabilities/interaction.md, A container may heal its riders whole); and whether it shares
+/// (04-capabilities/interaction.md, A container may heal its riders whole); whether it shares
 /// its riders with its player's other containers of a network, its capacity theirs together
-/// (containers-left.md, A container may share its riders with its player's others).
+/// (containers-left.md, A container may share its riders with its player's others); the
+/// modifiers of its package it holds by the type of its first rider (containers-left.md, A rider
+/// may change its container); and the milliseconds after its last rider left alive that it dies,
+/// none for one that stands empty (containers-left.md, An empty container may fall).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnterData {
@@ -59,6 +62,19 @@ pub struct EnterData {
     pub heals: bool,
     #[serde(default)]
     pub network: bool,
+    #[serde(default)]
+    pub changes: Vec<ChangeData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scuttle_ms: Option<u32>,
+}
+
+/// A change of a container by its rider: the modifier of its package it holds while its first
+/// rider is of the unit type `unit` of its package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeData {
+    pub unit: DeclaredName,
+    pub modifier: DeclaredName,
 }
 
 /// Where a container's riders fire from: nowhere; its own place, those of the tags of a filter;

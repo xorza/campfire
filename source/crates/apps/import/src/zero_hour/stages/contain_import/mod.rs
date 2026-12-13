@@ -5,7 +5,7 @@ use campfire_actions::{ActionKeys, ActionRange, RangeField, Targeting};
 use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
 use campfire_interaction::{
-    EnterActionData, EnterData, FireData, PayloadData, RiderCount, RidesData,
+    ChangeData, EnterActionData, EnterData, FireData, PayloadData, RiderCount, RidesData,
 };
 use campfire_math::{Num, Rounding};
 use campfire_values::{
@@ -20,6 +20,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniCo
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
+use crate::zero_hour::format::ini::object_ini::set_condition::SetKind;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::portable_structure;
 use crate::zero_hour::loss::contain_drop_cause::ContainDropCause;
@@ -184,6 +185,47 @@ impl ContainImport {
                 };
                 enter.fire = FireData::Center(tagged(&names.infantry));
                 enter.fire_when = Some(tagged(&tag));
+            }
+            // A rider change holds the tag of its rider's weapon set, which its looks test too,
+            // and falls once its rider got off (containers-left.md, A rider may change its
+            // container; containers-left.md, An empty container may fall).
+            if contain.class == ContainClass::RiderChange {
+                for change in &contain.changes {
+                    let rider = by_object.get(change.object.as_str()).copied();
+                    let rides = rider.filter(|&rider| {
+                        riders
+                            .rides
+                            .get(rider)
+                            .is_some_and(|added| added.rides.is_some())
+                    });
+                    let condition = change.weapon.filter(|condition| {
+                        condition
+                            .model_name()
+                            .is_some_and(|model| model.eq_ignore_ascii_case(&change.model))
+                    });
+                    let (Some(rider), Some(condition)) = (rides, condition) else {
+                        drop(ContainDropCause::RiderChange);
+                        continue;
+                    };
+                    let tag = names.set_condition(SetKind::Weapon, condition).clone();
+                    modifiers.insert(
+                        ModifierSource::Rider,
+                        tag.clone(),
+                        ImportedModifier::tagged(&tag),
+                    )?;
+                    enter.changes.push(ChangeData {
+                        unit: rider.declared().clone(),
+                        modifier: tag,
+                    });
+                }
+                let scuttle = game_time::of_duration(contain.scuttle_ms)
+                    .ok()
+                    .and_then(|ms| u32::try_from(ms).ok());
+                let Some(scuttle) = scuttle else {
+                    drop(ContainDropCause::BadNumber);
+                    continue;
+                };
+                enter.scuttle_ms = Some(scuttle);
             }
             // A payload of no rider makes none, as `createPayload` counts up to it.
             let payload = contain.payload.as_ref();
@@ -367,6 +409,8 @@ impl ContainImport {
                 .transpose()?,
             heals,
             network,
+            changes: Vec::new(),
+            scuttle_ms: None,
         })
     }
 
@@ -430,12 +474,12 @@ impl ContainImport {
             | ContainClass::Garrison
             | ContainClass::Helix
             | ContainClass::Heal
-            | ContainClass::Tunnel => return None,
+            | ContainClass::Tunnel
+            | ContainClass::RiderChange => return None,
             ContainClass::Open => ContainDropCause::Open,
             ContainClass::Cave => ContainDropCause::Cave,
             ContainClass::InternetHack => ContainDropCause::InternetHack,
             ContainClass::RailedTransport => ContainDropCause::RailedTransport,
-            ContainClass::RiderChange => ContainDropCause::RiderChange,
             ContainClass::MobNexus => ContainDropCause::MobNexus,
             ContainClass::Overlord => ContainDropCause::Overlord,
             ContainClass::Parachute => ContainDropCause::Parachute,

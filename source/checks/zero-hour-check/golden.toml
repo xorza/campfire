@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "b9c28c7d0abeed54df98985899e1b7948bf0231b0b5e01f6ff0a28076dbf34fb"
+game = "0226f56448f4dd43595fb4bb63dce87b7c7944f9c33b02ecef1bd6ef394fffa7"
 rules = "358fc1cacd946dd6bd5fcdc240282ae9db27354adadec88a9a75aba360094212"
 
 [map]
@@ -42,13 +42,13 @@ dropped = [0, 0, 0, 0, 0]
 [looks]
 varied = 911
 empty = 174
-states = 17285
-untested = 190
+states = 17456
+untested = 172
 night = 15
 snowy = 17
-animations = 2684
+animations = 2698
 dropped_animations = [47, 0, 1]
-dropped_states = [323, 24, 0]
+dropped_states = [322, 24, 0]
 
 [ranger]
 stands = ["airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_ida", "airngr_skl.airngr_idb"]
@@ -77,11 +77,11 @@ hacks = 5
 dropped = [0, 0, 0, 6, 0, 0, 0, 5, 5, 5, 5, 5, 4, 0]
 
 [contained]
-transports = 55
+transports = 64
 garrisons = 205
 fire_points = 159
 riders = 354
-dropped = [0, 0, 4, 1, 9, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4]
+dropped = [0, 0, 4, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4]
 
 [crates]
 pickups = 9
@@ -115,7 +115,7 @@ hits = 0
 trails = 18
 ends = 72
 deaths = 918
-bones = 1925
+bones = 2007
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 9, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
@@ -297,12 +297,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 16507
+ended = 15958
 standing = [0, 9]
 ranks = [3, 5]
 perks = [4, 8]
-think_ops = 20566
-stalls = 241
+think_ops = 20419
+stalls = 316
 
 [base.result]
 Won = 1
@@ -353,13 +353,13 @@ perk_refused = 15
 
 [[base.drops]]
 unread = 0
-untaken = 31
+untaken = 37
 
 [base.drops.unsent]
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 15
+no_target = 8
 no_place = 0
 no_stack = 0
 
@@ -393,10 +393,10 @@ no_sale = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 31
+perk_refused = 37
 
 [base.sight]
-seen = [915, 1491]
+seen = [1040, 1684]
 explored = [0, 0]
 words = 91
 

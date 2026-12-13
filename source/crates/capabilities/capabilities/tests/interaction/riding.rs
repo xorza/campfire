@@ -21,8 +21,8 @@ use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
     Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, FirePoint, FireSpec,
-    HeldFrom, Interaction, Rider, RiderCount, RiderPayload, RiderSize, Riders, Riding, UseSlot,
-    Using,
+    HeldFrom, Interaction, Rider, RiderChange, RiderCount, RiderPayload, RiderSize, Riders, Riding,
+    UseSlot, Using,
 };
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters, MatchNames, Teams};
@@ -48,7 +48,7 @@ use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, BreakTicks, Dead, Destination, FiringRider, GroundPoint, Layer, Leaving,
     Life, Lifespan, MapBook, MoveStep, Owner, RidersCalledOut, SeeingRider, SeenBy, StatId,
-    StatusTags, UnitTypeCore, Units, UnitsWorld,
+    StatusTags, TimedDeath, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
     ActionId, FilterData, FilterTag, ModifierId, Names, Number, PackageIndex, PackagePath, Rank,
@@ -65,8 +65,10 @@ use crate::interaction::{USES, order, users_match_with};
 /// as it falls, lets them out at 35 % of its own, and lets them see from it; a `crawler`, which
 /// comes with 2 walking casters; and a `hospital`, which stands, takes 2 of its allies' hurt
 /// riders, one each, and lets each out at once once its life is whole; and a `tunnel`, which
-/// stands and takes its allies' riders, one each, 3 of its player's network of tunnels together.
-/// Each is entered by `board`,
+/// stands and takes its allies' riders, one each, 3 of its player's network of tunnels together;
+/// and a `bike`, which takes one of its allies' walking casters, in place of the one it holds,
+/// holds the modifier `bike_ridden` while one rides, and dies 3 ticks after its rider got off. Each is
+/// entered by `board`,
 /// which reaches 1 m and winds up 100 ms, 3 ticks at 30 a second. The riders are the types `walking
 /// caster`, of size 1, which walks a meter a tick, and `caster`, of size 2, which stands;
 /// `combatant`, with a use slot and no size, rides nothing.
@@ -77,6 +79,8 @@ struct Rides {
     crawler: UnitType,
     hospital: UnitType,
     tunnel: UnitType,
+    bike: UnitType,
+    ridden: ModifierId,
 }
 
 impl Rides {
@@ -174,8 +178,30 @@ impl Rides {
             "tunnel",
             EnterSpec::builder(board, 3)
                 .counts(RiderCount::One)
-                .riders(allies)
+                .riders(allies.clone())
                 .network(true)
+                .build(),
+        );
+        let data = Toml::parse::<ModifierData>("stats = { attack_damage = { add = \"0.5\" } }");
+        Stats::load_modifier(
+            &mut game,
+            PackageIndex::MODE,
+            "bike_ridden",
+            &data.unwrap(),
+            None,
+        );
+        let ridden = Stats::modifier(&game, PackageIndex::MODE, "bike_ridden").unwrap();
+        let bike = container(
+            &mut game,
+            "bike",
+            EnterSpec::builder(board, 1)
+                .counts(RiderCount::One)
+                .riders(allies)
+                .changes(Box::new([RiderChange {
+                    unit_type: walking,
+                    modifier: ridden,
+                }]))
+                .scuttle(Some(Ticks::new(3)))
                 .build(),
         );
         let rides = Self {
@@ -184,6 +210,8 @@ impl Rides {
             crawler,
             hospital,
             tunnel,
+            bike,
+            ridden,
         };
         (game, rides)
     }
@@ -1279,6 +1307,48 @@ fn a_network_shares_its_riders_room_and_exits_and_passes_them_on_as_its_containe
     game.change_side(entity, owner, Team::new(0));
     assert_eq!(game.entity_of(foreign), None);
     assert_eq!(riders(&game, other), []);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_rider_changes_its_container_by_its_type_takes_its_place_and_dooms_it_as_it_gets_off() {
+    // A walking caster rides the bike: the bike holds `bike_ridden`, from it, as the tick's stats
+    // resolve (containers-left.md, A rider may change its container).
+    let (mut game, rides) = Rides::load();
+    let bike = container(&mut game, rides.bike, 0, 0, Some(0));
+    let [first, second] = [1, -1].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    let caster = rider(&mut game, "caster", -1, 0, 0);
+    enter(&mut game, 0, first, bike);
+    assert_eq!(riders(&game, bike), [first]);
+    game.step();
+    assert_eq!(
+        Stats::carried_modifiers(&game, bike),
+        [(rides.ridden, Some(first))]
+    );
+    // A caster, of no change, takes no seat; the second walking caster takes the first's, who
+    // comes out, and the bike holds `bike_ridden` from the second.
+    enter(&mut game, 0, caster, bike);
+    assert_eq!(riders(&game, bike), [first]);
+    enter(&mut game, 0, second, bike);
+    assert_eq!(riders(&game, bike), [second]);
+    assert!(!is_out(&mut game, first));
+    assert!(game.try_part::<TimedDeath>(bike).is_none());
+    game.step();
+    assert_eq!(
+        Stats::carried_modifiers(&game, bike),
+        [(rides.ridden, Some(second))]
+    );
+    // The second gets off: the bike holds `bike_ridden` no more, takes no rider, and dies 3 ticks
+    // after (containers-left.md, An empty container may fall).
+    order(&mut game, 0, bike, OrdersDirective::Exit { rider: second });
+    let off = game.now().get();
+    assert_eq!(riders(&game, bike), []);
+    assert_eq!(game.part::<TimedDeath>(bike).tick(), Tick::new(off + 2));
+    game.step();
+    assert_eq!(Stats::carried_modifiers(&game, bike), []);
+    enter(&mut game, 0, first, bike);
+    assert_eq!(riders(&game, bike), []);
+    assert!(game.try_part::<Dead>(bike).is_some());
     assert_eq!(failed(&mut game), []);
 }
 

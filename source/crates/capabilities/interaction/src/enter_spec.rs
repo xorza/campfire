@@ -1,5 +1,5 @@
 use campfire_actions::ActionBook;
-use campfire_common::{PlayerSlot, Ticks};
+use campfire_common::{DeclaredName, PlayerSlot, Ticks};
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
 use campfire_math::Num;
 use campfire_names::{Filter, Filters, UnknownName};
@@ -17,8 +17,9 @@ use crate::enter_data::{EnterData, FireData, RiderCount};
 /// life most its death deals it, the share of its own life at or below which it holds none, whether
 /// it takes its first rider's player, the riders it spawns with, where its riders fire from,
 /// whether they see from inside, the modifier each rider holds inside, the share of its life above
-/// which its riders assault, whether it heals its riders whole, and whether it shares its riders
-/// with its player's network.
+/// which its riders assault, whether it heals its riders whole, whether it shares its riders
+/// with its player's network, the modifiers it holds by its first rider's type, and the ticks
+/// after its last rider left alive that it dies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnterSpec {
     pub action: ActionId,
@@ -38,6 +39,16 @@ pub struct EnterSpec {
     pub assault: Option<Share>,
     pub heals: bool,
     pub network: bool,
+    pub changes: Box<[RiderChange]>,
+    pub scuttle: Option<Ticks>,
+}
+
+/// A change of a container by its rider: the modifier it holds while its first rider is of
+/// `unit_type` (containers-left.md, A rider may change its container).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RiderChange {
+    pub unit_type: UnitType,
+    pub modifier: ModifierId,
 }
 
 /// Where a container's riders fire from, its names resolved (04-capabilities/combat.md, A container
@@ -171,10 +182,24 @@ impl EnterSpec {
                 .fire_when
                 .as_ref()
                 .map(|when| Filter::resolve(when.filter(), tags));
-            let modifier = data.modifier.as_ref().map(|name| {
+            let named_modifier = |name: &DeclaredName| {
                 let modifier =
                     modifiers.and_then(|book| book.names().named((unit.package, name.as_str())));
                 modifier.ok_or_else(|| unknown(UnknownName::new(ModifierId::NAMES, name)))
+            };
+            let modifier = data.modifier.as_ref().map(named_modifier);
+            let changes = data.changes.iter().map(|change| {
+                let unit_type = cx.type_named(scope, change.unit.as_str());
+                let unit_type = unit_type
+                    .ok_or_else(|| unknown(UnknownName::new(UnitType::NAMES, &change.unit)))?;
+                Ok(RiderChange {
+                    unit_type,
+                    modifier: named_modifier(&change.modifier)?,
+                })
+            });
+            let scuttle = data.scuttle_ms.map(|ms| {
+                let ticks = cx.rate().ticks(u64::from(ms));
+                ticks.ok_or_else(|| BookError::rule(unit.package, at(), TimeTooLarge))
             });
             let spec = Self {
                 action,
@@ -194,6 +219,8 @@ impl EnterSpec {
                 assault: data.assault,
                 heals: data.heals,
                 network: data.network,
+                changes: changes.collect::<Result<_, BookError>>()?,
+                scuttle: scuttle.transpose()?,
             };
             book.set(unit.unit_type, spec);
         }
@@ -208,7 +235,7 @@ pub(crate) mod internals {
     use campfire_values::{ActionId, ModifierId, Share};
 
     use crate::enter_data::RiderCount;
-    use crate::enter_spec::{EnterSpec, FireSpec, RiderPayload};
+    use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload};
 
     impl EnterSpec {
         /// The builder of the spec of entry `action` and `capacity`.
@@ -231,14 +258,16 @@ pub(crate) mod internals {
                 assault: None,
                 heals: false,
                 network: false,
+                changes: Box::new([]),
+                scuttle: None,
             })
         }
     }
 
     /// An `EnterSpec` of its entry and capacity, each other field as a container of no `enter`
     /// field set has it: riders counted by size, none selected, no exit time, no damage or full
-    /// share, no capture, payload, fire, sight, modifier, open tags or assault, no heal, and no
-    /// network.
+    /// share, no capture, payload, fire, sight, modifier, open tags or assault, no heal, no
+    /// network, no change and no scuttle.
     #[derive(Debug, Clone)]
     pub struct EnterSpecBuilder(EnterSpec);
 
@@ -330,6 +359,18 @@ pub(crate) mod internals {
         #[must_use]
         pub const fn network(mut self, network: bool) -> Self {
             self.0.network = network;
+            self
+        }
+
+        #[must_use]
+        pub fn changes(mut self, changes: Box<[RiderChange]>) -> Self {
+            self.0.changes = changes;
+            self
+        }
+
+        #[must_use]
+        pub const fn scuttle(mut self, scuttle: Option<Ticks>) -> Self {
+            self.0.scuttle = scuttle;
             self
         }
 

@@ -11,6 +11,7 @@ use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::types::upgrade_tag;
 
@@ -41,6 +42,7 @@ pub(crate) struct LookFlags {
     continuous_fire: [DeclaredName; 3],
     aflame: DeclaredName,
     burned: DeclaredName,
+    riders: [DeclaredName; 8],
     upgraded: BTreeSet<DeclaredName>,
 }
 
@@ -93,6 +95,17 @@ impl LookFlags {
             ],
             aflame: names.aflame.clone(),
             burned: names.burned.clone(),
+            riders: [
+                SetCondition::Rider1,
+                SetCondition::Rider2,
+                SetCondition::Rider3,
+                SetCondition::Rider4,
+                SetCondition::Rider5,
+                SetCondition::Rider6,
+                SetCondition::Rider7,
+                SetCondition::Rider8,
+            ]
+            .map(|rider| names.set_condition(SetKind::Weapon, rider).clone()),
             upgraded,
         })
     }
@@ -140,6 +153,15 @@ impl LookFlags {
         Some(ConditionTest::Door { door, stage })
     }
 
+    /// The test of `flag` when it is a rider change's rider, `rider<n>` of the riders 1 to 8: the
+    /// tag of its weapon set's `WEAPON_RIDER<n>`, which the change holds beside it
+    /// (containers-left.md, A rider may change its container).
+    fn rider(&self, flag: &str) -> Option<ConditionTest> {
+        let number = flag.strip_prefix("rider")?.parse::<usize>().ok()?;
+        let tag = self.riders.get(number.checked_sub(1)?)?;
+        Some(ConditionTest::Tag { tag: tag.clone() })
+    }
+
     /// The condition of `flag`, a flag of a state in lowercase, and its test; an error for a
     /// flag that is no declared name.
     pub(crate) fn condition(&self, flag: &str) -> Result<FlagCondition, ZeroHourError> {
@@ -148,6 +170,7 @@ impl LookFlags {
         let test = match flag {
             attack if let Some(test) = Self::attack(attack) => test,
             door if let Some(test) = Self::door(door) => test,
+            rider if let Some(test) = self.rider(rider) => test,
             "night" | "snow" => ConditionTest::Map,
             "damaged" => ConditionTest::Life(self.damaged),
             "reallydamaged" => ConditionTest::Life(self.really_damaged),

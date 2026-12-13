@@ -20,7 +20,7 @@ use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
     Body, BreakTicks, Dead, Facing, FiringRider, FlightGoal, LeaveCause, Leaving, Life, MapBook,
     OpenCellAsk, OpenCellRun, OrderKind, Owner, RidersCalledOut, SeeingRider, SpawnAt, StatusTags,
-    TagBook, UnitOrdered, UnitsWorld, Walk,
+    TagBook, TimedDeath, UnitOrdered, UnitsWorld, Walk,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -172,6 +172,9 @@ type NetworkUnits<'w, 's> = Query<
     (Entity, &'static StableId, &'static Owner, &'static UnitType),
     (With<Riders>, Without<Dead>),
 >;
+
+/// The riders' types, out of the world.
+type RiderTypes<'w, 's> = Query<'w, 's, &'static UnitType, (With<Riding>, Allow<Disabled>)>;
 
 /// The riders' places, out of the world.
 type RiderPlaces<'w, 's> = Query<'w, 's, &'static mut Position, (With<Riding>, Allow<Disabled>)>;
@@ -361,7 +364,9 @@ impl Containers {
             .resource_mut::<DueIndex<Riders>>()
             .take_due(now, &mut taken);
         for &DueUnit { id, entity } in &*taken {
-            let Some(exit) = Self::spec(world, entity).map(|spec| spec.exit) else {
+            let Some((exit, scuttle)) =
+                Self::spec(world, entity).map(|spec| (spec.exit, spec.scuttle))
+            else {
                 continue;
             };
             if world.entity(entity).contains::<Dead>() {
@@ -378,6 +383,7 @@ impl Containers {
                 });
                 continue;
             }
+            let mut left = false;
             while let Some(rider) = world
                 .get_mut::<Riders>(entity)
                 .and_then(|mut riders| riders.leave(now, exit))
@@ -388,6 +394,20 @@ impl Containers {
                     .iter()
                     .len();
                 Self::put_out(world, entity, LeftRider { id: rider, inside });
+                left = true;
+            }
+            // A container its last rider left alive dies its scuttle's time after, as Zero Hour's
+            // `RiderChangeContain` topples the bike its rider got off (containers-left.md, An empty
+            // container may fall).
+            let empty = world.get::<Riders>(entity).expect("a container").is_empty();
+            if let Some(scuttle) = scuttle.filter(|_| left && empty) {
+                let at = now.after(scuttle);
+                let sooner = world
+                    .get::<TimedDeath>(entity)
+                    .is_none_or(|due| due.tick() > at);
+                if sooner {
+                    world.entity_mut(entity).insert(TimedDeath::at(at));
+                }
             }
             Self::emptied(world, entity);
             UnitDues::<Riders>::with(world, id, entity, |world, dues| {
@@ -652,9 +672,12 @@ impl Containers {
     }
 
     /// Holds each container's modifier on each of its riders this tick, from the container, in a
-    /// match with stats (04-capabilities/combat.md, A container's modifier holds on its riders).
+    /// match with stats (04-capabilities/combat.md, A container's modifier holds on its riders),
+    /// and on a container of changes the modifier of its first rider's type, from the rider
+    /// (containers-left.md, A rider may change its container).
     pub(crate) fn hold(
         containers: Query<'_, '_, (&StableId, &Riders, &UnitType), Without<Dead>>,
+        (index, rider_types): (Res<'_, EntityIndex>, RiderTypes<'_, '_>),
         specs: Res<'_, ById<UnitType, EnterSpec>>,
         held: Option<ResMut<'_, HeldModifiers>>,
     ) {
@@ -662,14 +685,34 @@ impl Containers {
             return;
         };
         for (&id, riders, &unit_type) in &containers {
-            let Some(modifier) = specs.get(unit_type).and_then(|spec| spec.modifier) else {
+            let Some(spec) = specs.get(unit_type) else {
                 continue;
             };
-            for rider in riders.iter() {
+            if let Some(modifier) = spec.modifier {
+                for rider in riders.iter() {
+                    held.hold(Held {
+                        target: rider.id,
+                        modifier,
+                        source: Some(id),
+                        action: None,
+                        rank: Rank::FIRST,
+                    });
+                }
+            }
+            let first = riders.iter().next().filter(|_| !spec.changes.is_empty());
+            let Some(first) = first else {
+                continue;
+            };
+            let typed = index
+                .get(first.id)
+                .and_then(|rider| rider_types.get(rider).ok());
+            let change = typed
+                .and_then(|&typed| spec.changes.iter().find(|change| change.unit_type == typed));
+            if let Some(change) = change {
                 held.hold(Held {
-                    target: rider.id,
-                    modifier,
-                    source: Some(id),
+                    target: id,
+                    modifier: change.modifier,
+                    source: Some(first.id),
                     action: None,
                     rank: Rank::FIRST,
                 });
@@ -792,6 +835,23 @@ impl Containers {
             Walk::go_to(world, unit, Some(to));
         }
         Some(unit)
+    }
+
+    /// Lets every rider of the container of `entity` out at once, in their order, as a rider that
+    /// comes takes their place (containers-left.md, A rider may change its container).
+    pub(crate) fn give_way(world: &mut World, entity: Entity) {
+        let riders = world
+            .get_mut::<Riders>(entity)
+            .expect("a container")
+            .empty();
+        let count = riders.len();
+        for (at, rider) in riders.into_iter().enumerate() {
+            let left = LeftRider {
+                id: rider.id,
+                inside: count - 1 - at,
+            };
+            Self::put_out(world, entity, left);
+        }
     }
 
     /// The center of the cell nearest `near` that a walker of `unit_type` may stand in, as a

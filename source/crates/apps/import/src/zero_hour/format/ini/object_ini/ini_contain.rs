@@ -1,6 +1,7 @@
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 
 /// An object's contain module, as `OpenContainModuleData` and the module's own data read it: its
 /// class; its `Slots` of a transport, its `ContainMax` of another; the kinds it takes,
@@ -12,8 +13,10 @@ use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKi
 /// the share of its riders' most health it heals each second, `HealthRegen%PerSec`; whether a
 /// garrison encloses its riders, `IsEnclosingContainer`, yes by default, and whether a missile's
 /// garrison kill spares its riders, `ImmuneToClearBuildingAttacks`; the milliseconds a heal
-/// container takes to heal a rider whole, `TimeForFullHeal`, 0 by default; and the objects an
-/// Overlord's is made with, `PayloadTemplateName`, each line one more.
+/// container takes to heal a rider whole, `TimeForFullHeal`, 0 by default; the objects an
+/// Overlord's is made with, `PayloadTemplateName`, each line one more; and a rider change's
+/// riders, `Rider1` to `Rider8`, and the milliseconds after its rider got off that it falls,
+/// `ScuttleDelay`, 0 by default.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniContain {
     pub(crate) class: ContainClass,
@@ -32,6 +35,18 @@ pub(crate) struct IniContain {
     pub(crate) clear_immune: bool,
     pub(crate) full_heal_ms: f32,
     pub(crate) payload_templates: Vec<String>,
+    pub(crate) changes: Vec<IniRiderChange>,
+    pub(crate) scuttle_ms: f32,
+}
+
+/// A rider a rider change takes, as `parseRiderInfo` reads it: its object, the model condition
+/// and the weapon set condition its container takes while it rides, none for a name of no weapon
+/// set's flag; its object status, command set and locomotor set go unread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct IniRiderChange {
+    pub(crate) object: String,
+    pub(crate) model: String,
+    pub(crate) weapon: Option<SetCondition>,
 }
 
 /// The class of a contain module, as `ModuleFactory` names it.
@@ -94,6 +109,8 @@ impl IniContain {
             clear_immune: false,
             full_heal_ms: 0.0,
             payload_templates: Vec::new(),
+            changes: Vec::new(),
+            scuttle_ms: 0.0,
         }
     }
 
@@ -103,7 +120,10 @@ impl IniContain {
         // `OverlordContain` derive from `TransportContain`).
         let transport = matches!(
             self.class,
-            ContainClass::Transport | ContainClass::Helix | ContainClass::Overlord
+            ContainClass::Transport
+                | ContainClass::Helix
+                | ContainClass::Overlord
+                | ContainClass::RiderChange
         );
         match word {
             "slots" if transport => self.capacity = at.int()?,
@@ -135,6 +155,23 @@ impl IniContain {
             }
             "payloadtemplatename" if self.class == ContainClass::Overlord => {
                 self.payload_templates.push(at.value()?.to_owned());
+            }
+            "rider1" | "rider2" | "rider3" | "rider4" | "rider5" | "rider6" | "rider7"
+            | "rider8"
+                if self.class == ContainClass::RiderChange =>
+            {
+                let token = |place: usize| {
+                    let token = at.tokens.get(place).copied();
+                    token.ok_or(IniError::NoValue { line: at.number })
+                };
+                self.changes.push(IniRiderChange {
+                    object: token(1)?.to_owned(),
+                    model: token(2)?.to_owned(),
+                    weapon: SetCondition::named(SetKind::Weapon, token(3)?),
+                });
+            }
+            "scuttledelay" if self.class == ContainClass::RiderChange => {
+                self.scuttle_ms = at.real()?;
             }
             "timeforfullheal"
                 if matches!(self.class, ContainClass::Heal | ContainClass::Tunnel) =>

@@ -45,6 +45,16 @@ fn each_flag_tests_its_part_of_a_unit_and_any_other_none() {
         ["aflame", "smoldering"].map(test),
         [names.aflame, names.burned].map(|tag| ConditionTest::Tag { tag })
     );
+    // A bike's first and last rider the tags of their weapon sets, which the bike holds beside
+    // them; a rider past the eighth, or of none, is none.
+    assert_eq!(
+        ["rider1", "rider8"].map(test),
+        ["set_rider_1", "set_rider_8"].map(|tag| ConditionTest::Tag {
+            tag: DeclaredName::new(tag).unwrap()
+        })
+    );
+    assert!(untested("rider9"));
+    assert!(untested("rider0"));
     // Dying, and rubble, the damage state of no life, which only a dead unit holds.
     assert_eq!(test("dying"), ConditionTest::Dead);
     assert_eq!(test("rubble"), ConditionTest::Dead);

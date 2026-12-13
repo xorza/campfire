@@ -5,7 +5,7 @@ use campfire_declarations::ById;
 use campfire_math::Vec3;
 use campfire_script::{CallError, Frame, View};
 use campfire_sim::{Position, StableId};
-use campfire_units::{Dead, Destination, FlightGoal, Life, Owner, UnitsWorld};
+use campfire_units::{Dead, Destination, FlightGoal, Life, Owner, TimedDeath, UnitsWorld};
 use campfire_values::{Share, TagSet, Team, UnitTags, UnitType};
 
 use crate::Interaction;
@@ -59,6 +59,13 @@ impl Riders {
                 .expect("a container holds who comes to it");
             boarding.wait(id);
             return false;
+        }
+        // A container of changes lets its rider out for the one that comes, as Zero Hour's
+        // `RiderChangeContain` kicks its rider out (containers-left.md, A rider may change its
+        // container).
+        let swaps = Self::spec(world, container).is_some_and(|spec| !spec.changes.is_empty());
+        if swaps {
+            Containers::give_way(world, container);
         }
         let rider_unit = world.entity(rider);
         let id = *rider_unit
@@ -132,9 +139,13 @@ impl Riders {
         let living = |unit: &EntityRef<'_>| {
             !unit.contains::<Dead>() && unit.get::<Life>().is_none_or(|life| !life.is_empty())
         };
+        // A container its scuttle dooms takes no rider (containers-left.md, An empty container
+        // may fall).
+        let scuttled = spec.scuttle.is_some() && container_unit.contains::<TimedDeath>();
         if rider == container
             || !living(&rider_unit)
             || !living(&container_unit)
+            || scuttled
             || rider_unit.contains::<Riding>()
         {
             return None;
@@ -172,8 +183,15 @@ impl Riders {
         let side = spec.sides(held_by, owner);
         let room = spec.counts.room_of(size.get());
         // A network's riders fill the capacity of each of its containers together
-        // (containers-left.md, A container may share its riders with its player's others).
+        // (containers-left.md, A container may share its riders with its player's others), and a
+        // container of changes takes a rider of a change in place of the one it holds
+        // (containers-left.md, A rider may change its container).
+        let changes = &spec.changes;
+        let changes_it = changes.is_empty()
+            || (rider_unit.get::<UnitType>())
+                .is_some_and(|&typed| changes.iter().any(|change| change.unit_type == typed));
         let held = match held_by.filter(|_| spec.network) {
+            _ if !changes.is_empty() => 0,
             Some(player) => {
                 let mut network = Network::default();
                 network.gather_world(world, player);
@@ -183,7 +201,7 @@ impl Riders {
         };
         let fits = held + u64::from(room) <= u64::from(spec.capacity);
         let hurt = spec.takes_life(rider_unit.get::<Life>());
-        (!full && spec.admits(relation, tags) && side && fits && hurt).then_some(room)
+        (!full && spec.admits(relation, tags) && side && fits && hurt && changes_it).then_some(room)
     }
 
     /// Whether the unit of `entity` stands on the ground, as a flier that landed does.
