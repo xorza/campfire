@@ -27,6 +27,7 @@ use campfire_values::{ActionId, Block, EngineTag, TagProperties, UnitType};
 use campfire_vision::{ByHolding, ByVision, TeamSight, VisionSystems};
 
 use crate::docks::Docks;
+use crate::followers::Followers;
 use crate::held_places::ProducerPlaces;
 use crate::holdings::Holdings;
 use crate::kept_spawns::KeptSpawns;
@@ -56,6 +57,10 @@ mod doors;
 mod doors_data;
 mod drop_off_data;
 mod error;
+mod follow_data;
+mod follow_spec;
+mod follower;
+mod followers;
 mod frame_point;
 mod gather_data;
 mod gather_loop;
@@ -145,6 +150,9 @@ pub use crate::doors::{DoorPhase, Doors, OpenedDoor};
 pub use crate::doors_data::DoorsData;
 pub use crate::drop_off_data::DropOffData;
 pub use crate::error::{PointPastBound, ProductionDataError, ProductionRefusal};
+pub use crate::follow_data::{FollowData, FollowGuardData, FollowMendData, FollowReachData};
+pub use crate::follow_spec::FollowSpec;
+pub use crate::follower::Follower;
 pub use crate::frame_point::FramePoint;
 pub use crate::gather_data::GatherData;
 pub use crate::gather_loop::GatherLoop;
@@ -177,7 +185,7 @@ pub use crate::queue_pace::QueuePace;
 pub use crate::queued_spec::QueuedSpec;
 pub use crate::rally::Rally;
 pub use crate::rally_target::RallyTarget;
-pub use crate::repair_data::{RepairData, RepairIdleData};
+pub use crate::repair_data::{RepairData, RepairIdleData, RepairRate};
 pub use crate::repair_spec::{RepairIdle, RepairSpec};
 pub use crate::repair_wait::RepairWait;
 pub use crate::repairer::{RepairOrder, Repairer};
@@ -215,7 +223,8 @@ pub enum ProductionSystems {
     Commands,
     /// The build orders that changed are checked, after the orders apply.
     CheckBuilds,
-    /// After the actions start: trains start, builds start, workers gather and repairers repair.
+    /// After the actions start: trains start, builds start, workers gather, followers follow and
+    /// repairers repair.
     Start,
     /// Sites progress, and the trains whose time ended spawn.
     Finish,
@@ -361,6 +370,10 @@ impl Module for Production {
         d.server_part::<Repairer, AtWork>();
         d.component::<RepairWait>();
         d.timed::<RepairWait>();
+        d.section::<FollowData>();
+        d.book::<ById<UnitType, FollowSpec>>(FollowSpec::book);
+        d.component::<Follower>();
+        d.timed::<Follower>();
         d.section::<DockData>();
         d.book::<ById<UnitType, DockSpec>>(DockSpec::book);
         d.book::<ById<UnitType, Docker>>(DockSpec::dockers);
@@ -393,6 +406,7 @@ impl Module for Production {
                 .idle
                 .map(|_| RepairWait::default())
         });
+        d.part::<BodyUnit, Follower>(|at| at.of_type::<FollowSpec>().map(|_| Follower::default()));
         d.part::<BodyUnit, Docker>(|at| at.of_type::<Docker>().copied());
         d.part::<BodyUnit, Leader>(|at| {
             at.of_type::<SpawnSpec>()
@@ -482,6 +496,12 @@ impl Module for Production {
         cx.server(
             ProductionSystems::Start,
             (Repairs::heal, Docks::heal).chain().after(Docks::run),
+        );
+        cx.server(
+            ProductionSystems::Start,
+            Followers::run
+                .after(GatherLoop::tag_gatherers)
+                .before(Repairs::forget_dead),
         );
         cx.server(ProductionSystems::Work, Builder::show_work);
         cx.server(

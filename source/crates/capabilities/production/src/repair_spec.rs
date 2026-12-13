@@ -3,17 +3,17 @@ use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, Per
 use campfire_math::Distance;
 use campfire_names::Filters;
 use campfire_units::UnitTypes;
-use campfire_values::{Share, TimeTooLarge, UnitType};
+use campfire_values::{TimeTooLarge, UnitType};
 
-use crate::repair_data::RepairData;
+use crate::repair_data::{RepairData, RepairRate};
 
 /// A unit type's `repair` as a match reads it, package data and not state
-/// (04-capabilities/production.md, Repair is a builder's own): the share of its target's most life
-/// it heals a second, the units it repairs, how near it comes to its target's body, and its search
+/// (04-capabilities/production.md, Repair is a builder's own): what it heals a second, the units it
+/// repairs, how near it comes to its target's body, and its search
 /// as it stands idle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepairSpec {
-    pub share: Share,
+    pub rate: RepairRate,
     pub targets: Filters,
     pub reach: Distance,
     pub idle: Option<RepairIdle>,
@@ -54,8 +54,11 @@ impl RepairSpec {
                     range: idle.range,
                 })
             });
+            let rate = data
+                .rate()
+                .map_err(|problem| BookError::rule(unit.package, at(), problem))?;
             let spec = Self {
-                share: data.share,
+                rate,
                 targets,
                 reach: data.reach,
                 idle: idle.transpose()?,

@@ -765,6 +765,7 @@ fn a_producers_door_opens_before_its_unit_leaves_and_closes_after_its_open_time(
 }
 
 mod construction;
+mod following;
 mod gathering;
 mod orders;
 mod places;

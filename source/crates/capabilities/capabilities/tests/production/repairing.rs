@@ -15,7 +15,7 @@ use crate::{halves, share};
 /// bodies, and the idle search of `idle`.
 fn repair(idle: Option<RepairIdle>) -> RepairSpec {
     RepairSpec {
-        share: share("0.25"),
+        rate: RepairRate::Share(share("0.25")),
         targets: Filters::from([Filter::of_release_relations(RelationSet::Allies)]),
         reach: Distance::new(Num::ONE).unwrap(),
         idle,

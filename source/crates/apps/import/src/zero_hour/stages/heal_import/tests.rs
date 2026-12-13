@@ -456,7 +456,8 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
     // frames of `BoredTime`, ⌊151 × 100 / 3⌋ = 5,033 ms. A worker of no `BoredRange` repairs 3 %,
     // the `f32` 0.0299999993…, 29,999,999 billionths, and never searches.
     let repair = |billionths, idle| RepairData {
-        share: Share::billionths(billionths).unwrap(),
+        share: Some(Share::billionths(billionths).unwrap()),
+        amount: None,
         targets: vec![
             FilterData::parse("allies:structure").unwrap(),
             FilterData::parse("neutrals:structure").unwrap(),

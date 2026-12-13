@@ -5,13 +5,14 @@ use bevy::camera::visibility::Visibility;
 use bevy::color::Color;
 use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
+use bevy::ecs::entity::Entity;
 use bevy::ecs::entity_disabling::Disabled;
 use bevy::ecs::message::MessageWriter;
 use bevy::ecs::query::{Allow, Or, With};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::schedule::SystemCondition;
-use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
+use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single, SystemParam};
 use bevy::input::ButtonInput;
 use bevy::input::common_conditions::{input_just_pressed, input_just_released};
 use bevy::input::keyboard::KeyCode;
@@ -23,9 +24,11 @@ use bevy::state::condition::in_state;
 use bevy::time::{Real, Time};
 use bevy::ui::{BackgroundColor, BorderColor, Node, PositionType, UiRect, Val};
 use campfire_client_files::Press;
+use campfire_declarations::ById;
 use campfire_mode::PlayerControl;
-use campfire_production::Sold;
+use campfire_production::{FollowSpec, Sold};
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
+use campfire_values::UnitType;
 
 use crate::input_map::InputMap;
 use crate::input_mode::InputMode;
@@ -73,18 +76,31 @@ struct Clicked {
 #[derive(Resource, Debug, Default)]
 struct LastClick(Option<Clicked>);
 
-/// The units their players sold, and those out of the world, as a rider is, which no selection
-/// holds, as Zero Hour's rider leaves its group as it enters.
-type Unselectable<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        Or<(With<Sold>, With<Disabled>)>,
-        Allow<Unpredicted>,
-        Allow<Disabled>,
-    ),
->;
+/// The units their players sold, and those out of the world, which a query sees.
+type OutOfSelection = (
+    Or<(With<Sold>, With<Disabled>)>,
+    Allow<Unpredicted>,
+    Allow<Disabled>,
+);
+
+/// The units no selection holds: those their players sold, those out of the world, as a rider is,
+/// as Zero Hour's rider leaves its group as it enters, and those of a type that follows its
+/// maker, as a drone is `NO_SELECT` (drones-and-slaves.md, A follower answers its maker alone).
+#[derive(SystemParam, Debug)]
+struct Unselectable<'w, 's> {
+    out: Query<'w, 's, (), OutOfSelection>,
+    types: Query<'w, 's, &'static UnitType, (Allow<Unpredicted>, Allow<Disabled>)>,
+    follows: Option<Res<'w, ById<UnitType, FollowSpec>>>,
+}
+
+impl Unselectable<'_, '_> {
+    fn contains(&self, unit: Entity) -> bool {
+        let follows = |follows: &Res<'_, ById<UnitType, FollowSpec>>| {
+            (self.types.get(unit)).is_ok_and(|&unit_type| follows.get(unit_type).is_some())
+        };
+        self.out.contains(unit) || self.follows.as_ref().is_some_and(follows)
+    }
+}
 
 /// The rectangle a drag draws, a node of the UI that takes no clicks.
 #[derive(Component, Debug)]
@@ -289,7 +305,13 @@ impl HeldPress {
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::SystemState;
+    use bevy::ecs::world::World;
     use bevy::state::app::StatesPlugin;
+    use campfire_common::{Tick, Ticks};
+    use campfire_declarations::ByIdBuilder;
+    use campfire_math::{Distance, Num};
+    use campfire_production::FollowGuardData;
 
     use super::*;
 
@@ -304,6 +326,44 @@ mod tests {
         };
         let controls = [PlayerControl::Units, PlayerControl::Avatar];
         assert_eq!(controls.map(held), [true, false]);
+    }
+
+    #[test]
+    fn no_selection_holds_a_unit_sold_out_of_the_world_or_of_a_type_that_follows() {
+        // Of a plain unit, a sold one, a disabled one and a drone, of the type that follows,
+        // only the first is selectable; with no follows, as in a mode of no production, the
+        // drone is too.
+        let mut world = World::new();
+        let [plain, drone] = [0, 1].map(UnitType::new);
+        let units = [
+            world.spawn(plain).id(),
+            world
+                .spawn((plain, Sold::new(Tick::ZERO, Ticks::new(1))))
+                .id(),
+            world.spawn((plain, Disabled)).id(),
+            world.spawn(drone).id(),
+        ];
+        let selectable = |world: &mut World| {
+            let mut state = SystemState::<Unselectable<'_, '_>>::new(world);
+            let unselectable = state.get(world).unwrap();
+            units.map(|unit| !unselectable.contains(unit))
+        };
+        assert_eq!(selectable(&mut world), [true, false, false, true]);
+        let meters = |m| Distance::new(Num::int(m)).unwrap();
+        let follow = FollowSpec {
+            period: Ticks::new(1),
+            guard: FollowGuardData {
+                range: meters(35),
+                settle: meters(15),
+            },
+            attack: None,
+            scout: None,
+            mend: None,
+        };
+        let mut follows = ByIdBuilder::default();
+        follows.set(drone, follow);
+        world.insert_resource(follows.build());
+        assert_eq!(selectable(&mut world), [true, false, false, false]);
     }
 
     #[test]

@@ -202,6 +202,8 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_orders::guarding::Guarding::watch",
         "campfire_production::builder::Builder::show_work",
         "campfire_production::docks::Docks::heal",
+        // The followers' looks, which walk drones a client hears of as they move.
+        "campfire_production::followers::Followers::run",
         "campfire_production::gather_loop::GatherLoop::despawn_empty_nodes",
         "campfire_production::kept_spawns::KeptSpawns::bring_back",
         "campfire_production::kept_spawns::KeptSpawns::follow_deaths",

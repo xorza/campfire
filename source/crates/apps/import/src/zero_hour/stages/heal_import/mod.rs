@@ -214,7 +214,8 @@ impl HealImport {
             Some(RepairIdleData { ms, range })
         };
         Ok(RepairData {
-            share,
+            share: Some(share),
+            amount: None,
             targets: vec![
                 names.allied_structures.clone(),
                 names.neutral_structures.clone(),

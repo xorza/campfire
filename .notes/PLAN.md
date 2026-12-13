@@ -24,8 +24,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R13. Drones and slaves**, as [its proposal](../docs/design/drones-and-slaves.md) ends it, in 4 batches, the first done:
-  - [ ] **Batch 2: following.** A type's `follow`, its mend, a repair of an amount, and a select that passes over a follower. Production, the players' select and the client's pick.
+- [ ] **R13. Drones and slaves**, as [its proposal](../docs/design/drones-and-slaves.md) ends it, in 4 batches, the first two done:
   - [ ] **Batch 3: the import's drones.** An `ObjectCreationUpgrade` of a slave as its modifier's spawn and the drone's type, `UpgradeDie` as a death action at the maker, and `SlavedUpdate` as a follow and a repair. The import.
   - [ ] **Batch 4: the end.** The Zero Hour check plays a Battle drone that follows, fights and mends, and falls with its vehicle; the slice's decisions fold.
 - [ ] **R14. Containers left**, as [the roadmap](ROADMAP.md) ends it.

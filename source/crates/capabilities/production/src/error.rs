@@ -51,6 +51,15 @@ pub enum ProductionDataError {
     /// A kept spawn of a type of no life, which would never die to come back.
     #[error("a kept spawn's type has no life")]
     SpawnUnliving,
+    /// A repair of neither `share` nor `amount`, or of both.
+    #[error("a repair heals by one of `share` and `amount`")]
+    RepairRates,
+    /// A repair of an amount below none, which would hurt.
+    #[error("a repair's amount is below 0")]
+    RepairHurts,
+    /// A follow that mends its maker, of a type that does not repair.
+    #[error("a follow mends its maker only of a type that repairs")]
+    MendUnrepaired,
     /// A leader of a life of its own, which a fight would wear down beside its spawns.
     #[error("a leader of its spawns has no life of its own")]
     LeaderLives,

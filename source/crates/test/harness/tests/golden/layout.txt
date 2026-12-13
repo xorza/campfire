@@ -1,4 +1,4 @@
-data_version 148
+data_version 149
 actions.player_cooldowns e392c93f37f118db
 actions.progress faf2b4e83eecdf70
 actions.slot_times 64ae3f2de79539cf
@@ -78,6 +78,7 @@ production.builder 26e6fd92ccae1e7e
 production.completed_sites a418e571afbca2f9
 production.docker 39d65649305b8d0c
 production.doors 84cdc2ec5b713bf5
+production.follower 7a57930e113e2eb0
 production.gatherer d610187bdebae0ad
 production.held_places 4232d80591188070
 production.kept_spawns a547cf3f5ad273a6
