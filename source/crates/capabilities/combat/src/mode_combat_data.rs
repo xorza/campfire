@@ -13,6 +13,7 @@ use campfire_values::{Named, Names, PackageIndex, Stat};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::armor::{Armor, ArmorShare};
+use crate::damage_scale_data::DamageScaleData;
 use crate::target_modifier_data::TargetModifierData;
 
 /// The mode's `[combat]` section: its damage kinds, its assist window, the pool that is life,
@@ -36,6 +37,8 @@ pub struct ModeCombatData {
     pub leech: Option<LeechData>,
     /// The stat that scales the heals its unit receives, by one plus its value.
     pub heal_scale: Option<Stat>,
+    /// The stat that scales the damage its unit takes past its armor, and the kinds it spares.
+    pub damage_scale: Option<DamageScaleData>,
     /// The modifier of the mode a damage that takes life applies to its target, for its own
     /// duration (04-capabilities/combat.md, A struck unit holds a modifier for a time).
     pub struck: Option<DeclaredName>,
@@ -65,6 +68,8 @@ pub struct ModeCombatPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heal_scale: Option<Stat>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub damage_scale: Option<DamageScaleData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub struck: Option<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_modifiers: Option<Vec<TargetModifierData>>,
@@ -84,6 +89,7 @@ impl Patched for ModeCombatData {
             life: patch.life,
             leech: patch.leech,
             heal_scale: patch.heal_scale,
+            damage_scale: patch.damage_scale,
             struck: patch.struck,
             target_modifiers: patch.target_modifiers.unwrap_or_default(),
             armors: patch.armors.unwrap_or_default(),
@@ -126,6 +132,7 @@ impl ModeCombatData {
             leech.and_then(|leech| leech.attack.as_ref()),
             leech.and_then(|leech| leech.other.as_ref()),
             self.heal_scale.as_ref(),
+            self.damage_scale.as_ref().map(|scale| &scale.stat),
         ]
         .into_iter()
         .flatten()

@@ -1428,9 +1428,12 @@ fn load_damage_stats(world: &mut World) {
     };
     let pools = Names::<PoolId>::unique([health.as_str()]);
     let life = combat.life_pool(&pools).unwrap();
-    let bound = CombatBook::new(&combat, Match::TEST_RATE, |stat| {
-        book.named(stat).ok_or_else(|| stat.clone())
-    });
+    let bound = CombatBook::new(
+        &combat,
+        Match::TEST_RATE,
+        |stat| book.named(stat).ok_or_else(|| stat.clone()),
+        |kind| Err(Stat::named(kind.as_str()).unwrap()),
+    );
     world.insert_resource(bound.unwrap());
     Stats::load_book(world, book);
     PoolBook::amend(world, |_, book| book.set_life(life));
@@ -1708,6 +1711,65 @@ fn damage_after_the_pass_waits_for_the_next_and_a_life_at_zero_acts_no_more() {
             .map(|death| (death.fallen.id, death.killer))
             .collect();
         assert_eq!(died, [(attacker, None)]);
+    }
+}
+
+#[test]
+fn a_damage_scale_scales_what_its_unit_takes_by_its_stat() {
+    // The mode scales the damage a unit takes by its `c_taken`: a unit of -0.25 takes 60 of
+    // 80, one of 0.5 takes 150 of a damage of 100 from its life of 300, one of -2, below a scale of 0, takes
+    // none of 50, and one of no value takes the whole. With the kind dealt spared, each takes the
+    // whole.
+    for spared in [false, true] {
+        let mut game = fight_match();
+        // The dummies' rate and damage come first, as the armed fixture gives them.
+        let [rate, damage, taken] =
+            ["a_rate", "b_damage", "c_taken"].map(|name| Stat::named(name).unwrap());
+        let rules = [&rate, &damage, &taken].map(|stat| (stat.clone(), StatRule::default()));
+        let book = StatBook::new(&BTreeMap::from(rules), Num::int(10));
+        let health = DeclaredName::new("health").unwrap();
+        let pure = DeclaredName::new("pure").unwrap();
+        let combat = ModeCombatData {
+            life: Some(health.clone()),
+            damage_scale: Some(DamageScaleData {
+                stat: taken,
+                spares: if spared { vec![pure] } else { Vec::new() },
+            }),
+            ..ModeCombatData::default()
+        };
+        let life = combat.life_pool(&Names::<PoolId>::unique([health.as_str()]));
+        let bound = CombatBook::new(
+            &combat,
+            Match::TEST_RATE,
+            |stat| book.named(stat).ok_or_else(|| stat.clone()),
+            |_| Ok(DamageKind::at(0)),
+        );
+        game.insert_resource(bound.unwrap());
+        Stats::load_book(&mut game, book);
+        PoolBook::amend(&mut game, |_, book| book.set_life(life.unwrap()));
+        let [guarded, exposed, immune, plain] =
+            [dummy(), combatant(300, 0, 0, 1, 0), dummy(), dummy()]
+                .map(|armed| armed.load(&mut game));
+        Stats::give_type_stats(&mut game, guarded, &[Num::ZERO, Num::ZERO, -Num::ONE / 4]);
+        Stats::give_type_stats(&mut game, immune, &[Num::ZERO, Num::ZERO, Num::int(-2)]);
+        Stats::give_type_stats(&mut game, exposed, &[Num::ZERO, Num::ZERO, Num::HALF]);
+        let [guarded, exposed, immune, plain] =
+            [(guarded, 0), (exposed, 2), (immune, 4), (plain, 6)]
+                .map(|(unit_type, x)| Spawn::of(unit_type, (x, 0, 0)).place(&mut game));
+        let effect = DamageCause::Effect {
+            death: DeathKind::FIRST,
+        };
+        Combat::damage(&mut game, None, guarded, 80, effect);
+        Combat::damage(&mut game, None, exposed, 100, effect);
+        Combat::damage(&mut game, None, immune, 50, effect);
+        Combat::damage(&mut game, None, plain, 50, effect);
+        game.run_until(1);
+        let life = |id| game.part::<Life>(id).current();
+        let [guarded_left, exposed_left] = if spared { [20, 200] } else { [40, 150] };
+        assert_eq!(life(guarded), Num::int(guarded_left));
+        assert_eq!(life(exposed), Num::int(exposed_left));
+        assert_eq!(life(immune), Num::int(if spared { 50 } else { 100 }));
+        assert_eq!(life(plain), Num::int(50));
     }
 }
 

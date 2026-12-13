@@ -3872,6 +3872,7 @@ dependencies = [
  "campfire-script",
  "campfire-sim",
  "campfire-states",
+ "campfire-stats",
  "campfire-units",
  "campfire-values",
  "campfire-visibility",

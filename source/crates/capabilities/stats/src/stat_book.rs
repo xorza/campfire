@@ -190,6 +190,22 @@ impl StatBook {
         self.engine[stat as usize].map(|at| values[at])
     }
 
+    /// Whether the mode declares `sight_scale`, which scales each unit's sight.
+    pub const fn scales_sight(&self) -> bool {
+        self.engine[EngineStat::SightScale as usize].is_some()
+    }
+
+    /// The sight of a unit with `values` whose type sees `base` meters: `base` times one plus its
+    /// `sight_scale`, rounded once, at least 0; `None` when the mode declares no sight scale
+    /// (pilots-and-deploy.md, A stat scales a unit's sight).
+    pub fn sight(&self, values: &[Num], base: Num) -> Option<Num> {
+        let scale = Num::ONE.saturating_add(self.engine(values, EngineStat::SightScale)?);
+        Some(
+            base.saturating_mul(scale, Rounding::NearestEven)
+                .max(Num::ZERO),
+        )
+    }
+
     /// How far a unit with `values` walks a tick at `rate`: its `move_speed`, from 0 to the
     /// manifest's `max_move_speed`, divided by the tick rate, rounded once; `None` when the mode
     /// declares no move speed.

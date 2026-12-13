@@ -27,6 +27,9 @@ pub enum EngineStat {
     /// How fast a walker of a movement model that keeps a velocity gathers speed, in meters a
     /// second squared (04-capabilities/navigation.md, A type moves by its movement model).
     Acceleration,
+    /// The share a unit's sight range gains over its type's, which it reaches times one plus the
+    /// share, never below 0 (pilots-and-deploy.md, A stat scales a unit's sight).
+    SightScale,
 }
 
 impl Stat {
@@ -96,6 +99,7 @@ mod tests {
         };
         assert_eq!(read("move_speed"), Stat::Engine(EngineStat::MoveSpeed));
         assert_eq!(read("turn_rate"), Stat::Engine(EngineStat::TurnRate));
+        assert_eq!(read("sight_scale"), Stat::Engine(EngineStat::SightScale));
         assert_eq!(read("armor"), armor);
     }
 }

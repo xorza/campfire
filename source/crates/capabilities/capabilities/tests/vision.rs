@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity_disabling::Disabled;
 use campfire_areas::{Area, AreaData, AreaInsideData, AreaTrigger, Areas};
@@ -6,6 +8,7 @@ use campfire_capabilities::{Match, Release};
 use campfire_combat::Combat;
 use campfire_common::PlayerSlot;
 use campfire_common::{Tick, Ticks};
+use campfire_declarations::ById;
 use campfire_deliveries::{Deliveries, Delivering};
 use campfire_geometry::{Bounds, Grid, Polygon};
 use campfire_math::{Distance, Num, Vec3};
@@ -16,14 +19,15 @@ use campfire_script::FailureKind;
 use campfire_script::{ApiError, Unit};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimResource, SimWorld, SnapshotError, StableId};
-use campfire_stats::Stats;
+use campfire_stats::{StatBook, StatRule, Stats};
 use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, BreakTicks, Dead, Disguise, Layer, Life, MoveStep, Orphaned, SeeingRider,
     StatusTags, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
-    PackageIndex, Rank, Relation, RelationSet, TagProperties, Team, TeamSet, TypeScope, VisionShare,
+    EngineStat, PackageIndex, Rank, Relation, RelationSet, Stat, TagProperties, Team, TeamSet,
+    TypeScope, UnitType, VisionShare,
 };
 use campfire_vision::*;
 
@@ -156,6 +160,36 @@ fn each_team_sees_the_cells_its_living_units_reveal() {
     let mut restored = vision_match();
     Release::restore_into(&game, &mut restored);
     assert_eq!(Vision::seen_by(&restored, new), team(2).with(Team::new(1)));
+}
+
+#[test]
+fn a_sight_scale_widens_a_units_sight_by_its_stats() {
+    // A seer of 1 m whose type gives `sight_scale` 2 sees 3 m: team 1's unit at (2, 0), whose
+    // cell's center lies √6.5 ≈ 2.55 m off, is seen by team 0, and its type's sight stays 1 m; a
+    // seer of 2 m at (−6, 0) whose type gives none keeps its 2 m and sees nothing of team 1's unit
+    // at (−4, 0), whose cell's center lies as far.
+    let mut game = vision_match();
+    let scale = Stat::Engine(EngineStat::SightScale);
+    let rules = BTreeMap::from([(scale, StatRule::default())]);
+    Stats::load_book(&mut game, StatBook::new(&rules, Num::MAX));
+    let scaled = Units::type_named(&game, &Vision::seer(Some(1))).unwrap();
+    Stats::give_type_stats(&mut game, scaled, &[Num::int(2)]);
+    let wide = Vision::spawn_seer(&mut game, 0, 0, Team::new(0), Some(1));
+    let seen = Vision::spawn_seer(&mut game, 2, 0, Team::new(1), None);
+    let narrow = Vision::spawn_seer(&mut game, -6, 0, Team::new(2), Some(2));
+    let unseen = Vision::spawn_seer(&mut game, -4, 0, Team::new(1), None);
+    game.step();
+    let range = |game: &Match, id| game.part::<Sight>(id).range();
+    assert_eq!(range(&game, wide), Num::int(3));
+    assert_eq!(range(&game, narrow), Num::int(2));
+    let team = |index| TeamSet::of(Team::new(index));
+    assert_eq!(Vision::seen_by(&game, seen), team(1).with(Team::new(0)));
+    assert_eq!(Vision::seen_by(&game, unseen), team(1));
+    let sights = game.resource::<ById<UnitType, Sight>>();
+    assert_eq!(
+        sights.get(scaled).map(|sight| sight.range()),
+        Some(Num::ONE)
+    );
 }
 
 #[test]

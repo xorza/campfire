@@ -236,12 +236,18 @@ impl DamagePass {
         (world.get::<Life>(entity).is_some() && world.lives(entity)).then_some(entity)
     }
 
-    /// What `damage` deals to `target` through the armor its type gives its tags, before the mode
-    /// weighs it: the whole for none.
+    /// What `damage` deals to `target` through the armor its type gives its tags, the whole for
+    /// none, then through the mode's damage scale of its stats, when the mode names one, before
+    /// the mode weighs it (pilots-and-deploy.md, A stat scales the damage a unit takes).
     fn armored(world: &World, target: Entity, damage: Damage) -> Num {
-        ArmorBook::of_unit(world, target).map_or(damage.amount, |armor| {
+        let armored = ArmorBook::of_unit(world, target).map_or(damage.amount, |armor| {
             armor.take(damage.kind, damage.amount)
-        })
+        });
+        let scale = world.resource::<CombatBook>().damage_scale.as_ref();
+        match (scale, world.get::<UnitStats>(target)) {
+            (Some(scale), Some(stats)) => scale.take(stats.values(), damage.kind, armored),
+            _ => armored,
+        }
     }
 
     /// The entity of `id`, when it is living and its tags let damage reach it.
@@ -498,11 +504,11 @@ impl DamagePass {
         if let Some((id, entity)) =
             source.and_then(|id| Self::living(world, id).map(|entity| (id, entity)))
         {
-            let bindings = *world.resource::<CombatBook>();
+            let book = world.resource::<CombatBook>();
             let stat = if damage.cause.is_attack() {
-                bindings.leech_attack
+                book.leech_attack
             } else {
-                bindings.leech_other
+                book.leech_other
             };
             let amount =
                 taken.saturating_mul(Self::stat(world, entity, stat), Rounding::NearestEven);
@@ -524,8 +530,8 @@ impl DamagePass {
     /// Heals the life pool of `entity`, a living unit, by `amount` times one plus its
     /// `heal_scale` stat.
     pub(super) fn heal(world: &mut World, entity: Entity, amount: Num) {
-        let bindings = *world.resource::<CombatBook>();
-        let scale = Self::stat(world, entity, bindings.heal_scale);
+        let heal_scale = world.resource::<CombatBook>().heal_scale;
+        let scale = Self::stat(world, entity, heal_scale);
         let received = Num::ONE.checked_add(scale).unwrap_or(Num::MAX);
         let amount = amount.saturating_mul(received, Rounding::NearestEven);
         if amount > Num::ZERO {

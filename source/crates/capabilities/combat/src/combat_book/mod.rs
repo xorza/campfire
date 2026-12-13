@@ -1,4 +1,5 @@
 use bevy_ecs::resource::Resource;
+use campfire_common::DeclaredName;
 use campfire_common::Ticks;
 use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
 use campfire_names::MatchNames;
@@ -6,9 +7,10 @@ use campfire_names::UnknownName;
 use campfire_sim::MatchRate;
 use campfire_stats::{ModifierBook, StatBook};
 use campfire_units::StatId;
-use campfire_values::{ModifierId, Named, PackageIndex, Stat};
+use campfire_values::{DamageKind, ModifierId, Named, PackageIndex, Stat};
 
 use crate::Combat;
+use crate::damage_scale::DamageScale;
 use crate::mode_combat_data::ModeCombatData;
 
 /// What the mode's `[combat]` binds besides its life pool: the places among the stats of leech from
@@ -17,14 +19,16 @@ use crate::mode_combat_data::ModeCombatData;
 /// ticks, without which no one assists; and how long a unit remembers a strike, `attackers_ms` in
 /// ticks, without which it does for as long as its attacker lives (04-capabilities/combat.md, A
 /// mode may bound how long a strike is remembered); and the modifier a damage that takes life
-/// applies to its target (04-capabilities/combat.md, A struck unit holds a modifier for a time).
-/// Package data, not state.
-#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// applies to its target (04-capabilities/combat.md, A struck unit holds a modifier for a time);
+/// and the stat that scales the damage a unit takes, with the kinds it spares
+/// (pilots-and-deploy.md, A stat scales the damage a unit takes). Package data, not state.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 #[component(immutable)]
 pub struct CombatBook {
     pub(crate) leech_attack: Option<StatId>,
     pub(crate) leech_other: Option<StatId>,
     pub(crate) heal_scale: Option<StatId>,
+    pub(crate) damage_scale: Option<DamageScale>,
     pub(crate) assist_window: Option<Ticks>,
     pub(crate) attackers_kept: Option<Ticks>,
     pub(crate) struck: Option<ModifierId>,
@@ -33,19 +37,28 @@ pub struct CombatBook {
 }
 
 impl CombatBook {
-    /// The book of `rules` at `rate`, each stat resolved by `stat`; the first error `stat`
-    /// gives. A window past what ticks can count covers the whole match.
+    /// The book of `rules` at `rate`, each stat resolved by `stat` and each damage kind by
+    /// `kind`; the first error either gives. A window past what ticks can count covers the whole
+    /// match.
     pub fn new<E>(
         rules: &ModeCombatData,
         rate: MatchRate,
         stat: impl Fn(&Stat) -> Result<StatId, E>,
+        kind: impl Fn(&DeclaredName) -> Result<DamageKind, E>,
     ) -> Result<Self, E> {
         let leech = rules.leech.as_ref();
         let bound = |held: Option<&Stat>| held.map(&stat).transpose();
+        let damage_scale = rules.damage_scale.as_ref().map(|scale| {
+            Ok(DamageScale {
+                stat: stat(&scale.stat)?,
+                spares: scale.spares.iter().map(&kind).collect::<Result<_, _>>()?,
+            })
+        });
         Ok(Self {
             leech_attack: bound(leech.and_then(|leech| leech.attack.as_ref()))?,
             leech_other: bound(leech.and_then(|leech| leech.other.as_ref()))?,
             heal_scale: bound(rules.heal_scale.as_ref())?,
+            damage_scale: damage_scale.transpose()?,
             assist_window: rules.assist_window_ms.map(|ms| rate.window(ms)),
             attackers_kept: rules.attackers_ms.map(|ms| rate.window(ms)),
             struck: None,
@@ -67,10 +80,24 @@ impl CombatBook {
         let none = ModeCombatData::default();
         let data = cx.mode_section::<ModeCombatData>().unwrap_or(&none);
         let stats = cx.book::<StatBook>()?;
+        let kinds = cx.names_if::<DamageKind>()?;
         let at = || BookPlace::Section(ModeCombatData::KEY);
-        let book = Self::new(data, cx.rate(), |stat| {
-            stats.named_in(PackageIndex::MODE, at(), stat)
-        })?;
+        let kind = |kind: &DeclaredName| {
+            let named = kinds.and_then(|kinds| kinds.named(kind.as_str()));
+            named.ok_or_else(|| {
+                BookError::unknown(
+                    PackageIndex::MODE,
+                    at(),
+                    UnknownName::new(DamageKind::NAMES, kind),
+                )
+            })
+        };
+        let book = Self::new(
+            data,
+            cx.rate(),
+            |stat| stats.named_in(PackageIndex::MODE, at(), stat),
+            kind,
+        )?;
         let Some(struck) = &data.struck else {
             return Ok(book);
         };

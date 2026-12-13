@@ -12,9 +12,11 @@ use campfire_common::EnumAll;
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_players::Player;
 use campfire_sim::{Capability, SimSystems, SimTick};
+use campfire_stats::StatBook;
 use campfire_units::{BreakTicks, Disguise, SeenBy, UnitEntity, UnitsSystems};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
+use crate::sight_scales::SightScales;
 use crate::vision_column::RowReads;
 
 #[cfg(feature = "internals")]
@@ -41,6 +43,7 @@ mod shown_range;
 mod shown_range_data;
 mod sight;
 mod sight_maps;
+mod sight_scales;
 mod stealth;
 mod stealth_clock;
 mod stealth_data;
@@ -120,7 +123,7 @@ impl ModuleSystems for VisionSystems {
 impl Module for Vision {
     const CAPABILITY: Option<Capability> = Some(Capability::Vision);
     const NEEDS: &'static [Capability] = &[];
-    const USES: &'static [Capability] = &[];
+    const USES: &'static [Capability] = &[Capability::Stats];
     type Systems = VisionSystems;
 
     fn declare<D: Declarations>(d: &mut D) {
@@ -186,6 +189,11 @@ impl Module for Vision {
             VisionSystems::Hide,
             Disguises::reveal.run_if(any_with_component::<Disguise>),
         );
+        // A unit's sight follows its stats wherever the mode scales it, as the orders read it
+        // with no grid too.
+        if cx.book::<StatBook>().is_some_and(StatBook::scales_sight) {
+            cx.server(VisionSystems::See, SightScales::scale.before(Seeing::see));
+        }
         if !cx.book::<VisionBook>().is_some_and(VisionBook::has_grid) {
             return;
         }
