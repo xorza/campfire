@@ -13,6 +13,7 @@ use crate::boarding::Boarding;
 use crate::containers::{ContainerFrame, Containers};
 use crate::enter_spec::EnterSpec;
 use crate::interaction_effect::InteractionEffect;
+use crate::network::Network;
 use crate::rider_size::RiderSize;
 use crate::riders::{HeldFrom, Riders};
 use crate::riding::{RiderParts, Riding};
@@ -170,7 +171,17 @@ impl Riders {
             .map(|owner| owner.player_slot());
         let side = spec.sides(held_by, owner);
         let room = spec.counts.room_of(size.get());
-        let fits = riders.room() + u64::from(room) <= u64::from(spec.capacity);
+        // A network's riders fill the capacity of each of its containers together
+        // (containers-left.md, A container may share its riders with its player's others).
+        let held = match held_by.filter(|_| spec.network) {
+            Some(player) => {
+                let mut network = Network::default();
+                network.gather_world(world, player);
+                network.room(world)
+            }
+            None => riders.room(),
+        };
+        let fits = held + u64::from(room) <= u64::from(spec.capacity);
         let hurt = spec.takes_life(rider_unit.get::<Life>());
         (!full && spec.admits(relation, tags) && side && fits && hurt).then_some(room)
     }

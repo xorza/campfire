@@ -17,7 +17,8 @@ use crate::enter_data::{EnterData, FireData, RiderCount};
 /// life most its death deals it, the share of its own life at or below which it holds none, whether
 /// it takes its first rider's player, the riders it spawns with, where its riders fire from,
 /// whether they see from inside, the modifier each rider holds inside, the share of its life above
-/// which its riders assault, and whether it heals its riders whole.
+/// which its riders assault, whether it heals its riders whole, and whether it shares its riders
+/// with its player's network.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnterSpec {
     pub action: ActionId,
@@ -36,6 +37,7 @@ pub struct EnterSpec {
     pub open: Option<Filter>,
     pub assault: Option<Share>,
     pub heals: bool,
+    pub network: bool,
 }
 
 /// Where a container's riders fire from, its names resolved (04-capabilities/combat.md, A container
@@ -191,6 +193,7 @@ impl EnterSpec {
                 open: open.transpose().map_err(unknown)?,
                 assault: data.assault,
                 heals: data.heals,
+                network: data.network,
             };
             book.set(unit.unit_type, spec);
         }
@@ -227,13 +230,15 @@ pub(crate) mod internals {
                 open: None,
                 assault: None,
                 heals: false,
+                network: false,
             })
         }
     }
 
     /// An `EnterSpec` of its entry and capacity, each other field as a container of no `enter`
     /// field set has it: riders counted by size, none selected, no exit time, no damage or full
-    /// share, no capture, payload, fire, sight, modifier, open tags or assault, and no heal.
+    /// share, no capture, payload, fire, sight, modifier, open tags or assault, no heal, and no
+    /// network.
     #[derive(Debug, Clone)]
     pub struct EnterSpecBuilder(EnterSpec);
 
@@ -319,6 +324,12 @@ pub(crate) mod internals {
         #[must_use]
         pub const fn heals(mut self, heals: bool) -> Self {
             self.0.heals = heals;
+            self
+        }
+
+        #[must_use]
+        pub const fn network(mut self, network: bool) -> Self {
+            self.0.network = network;
             self
         }
 

@@ -66,16 +66,22 @@ impl IniContain {
             ContainClass::Transport | ContainClass::Garrison => {
                 KindMask::of(ObjectKinds::of(&[ObjectKind::Infantry]))
             }
+            // A tunnel takes every unit but an aircraft (`TunnelContain::isValidContainerFor`).
+            ContainClass::Tunnel => KindMask::of(ObjectKinds::EVERY),
             _ => KindMask {
                 kinds: ObjectKinds::default(),
                 unread: true,
             },
         };
+        let forbid = match class {
+            ContainClass::Tunnel => KindMask::of(ObjectKinds::of(&[ObjectKind::Aircraft])),
+            _ => KindMask::default(),
+        };
         Self {
             class,
             capacity: 0,
             allow,
-            forbid: KindMask::default(),
+            forbid,
             allies: true,
             enemies: true,
             neutral: true,
@@ -130,7 +136,9 @@ impl IniContain {
             "payloadtemplatename" if self.class == ContainClass::Overlord => {
                 self.payload_templates.push(at.value()?.to_owned());
             }
-            "timeforfullheal" if self.class == ContainClass::Heal => {
+            "timeforfullheal"
+                if matches!(self.class, ContainClass::Heal | ContainClass::Tunnel) =>
+            {
                 self.full_heal_ms = at.real()?;
             }
             _ => {}

@@ -33,7 +33,7 @@ use campfire_capabilities::Order;
 use campfire_client_files::Chord;
 use campfire_common::Ticks;
 use campfire_declarations::ById;
-use campfire_interaction::Riders;
+use campfire_interaction::{EnterSpec, Network, Riders};
 use campfire_names::MatchNames;
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
@@ -179,6 +179,22 @@ type PanelUnits<'w, 's> = Query<
     ),
     (Without<Dead>, Allow<Unpredicted>),
 >;
+
+/// The containers a network gathers from: each one's entity, stable id, owner and type.
+type NetworkUnits<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static StableId, &'static Owner, &'static UnitType),
+    (With<Riders>, Without<Dead>, Allow<Unpredicted>),
+>;
+
+/// What the panel reads of a network: its containers, the containers' specs, and the network,
+/// scratch.
+type PanelNetwork<'w, 's> = (
+    NetworkUnits<'w, 's>,
+    Option<Res<'w, ById<UnitType, EnterSpec>>>,
+    Local<'s, Network>,
+);
 
 /// The types of the riders the client holds, out of the world.
 type RiderTypes<'w, 's> = Query<'w, 's, &'static UnitType, (Allow<Disabled>, Allow<Unpredicted>)>;
@@ -341,6 +357,7 @@ impl CommandPanelPlugin {
         (cells, queue_cells, site_rows, mut tooltips): PanelCells<'_, '_>,
         mut commands: Commands<'_, '_>,
         (mut line, mut riders): (Local<'_, String>, Local<'_, Vec<(StableId, UnitType)>>),
+        (members, specs, mut network): PanelNetwork<'_, '_>,
     ) {
         let player_slot = own.player_slot();
         let books = MakingBooks {
@@ -360,11 +377,27 @@ impl CommandPanelPlugin {
                 continue;
             }
             riders.clear();
-            let ridden = held_riders.into_iter().flat_map(Riders::iter);
-            riders.extend(ridden.filter_map(|rider| {
-                let unit_type = rider_types.get(index.get(rider.id)?).ok()?;
-                Some((rider.id, *unit_type))
-            }));
+            let mut take = |held: Option<&Riders>| {
+                riders.extend(held.into_iter().flat_map(Riders::iter).filter_map(|rider| {
+                    let unit_type = rider_types.get(index.get(rider.id)?).ok()?;
+                    Some((rider.id, *unit_type))
+                }));
+            };
+            // A network container lets out each rider of its player's network, by its
+            // containers' order (containers-left.md, A container may share its riders with its
+            // player's others).
+            let networked = specs
+                .as_deref()
+                .filter(|specs| specs.get(unit_type).is_some_and(|spec| spec.network));
+            if let (Some(specs), Some(owner)) = (networked, owner) {
+                network.gather(members.iter(), specs, owner.player_slot());
+                for container in network.entities() {
+                    let held = units.get(container).ok().and_then(|unit| unit.9);
+                    take(held);
+                }
+            } else {
+                take(held_riders);
+            }
             let held = PanelUnit {
                 unit_type,
                 slots,

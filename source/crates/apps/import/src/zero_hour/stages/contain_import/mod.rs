@@ -144,9 +144,12 @@ impl ContainImport {
                 }
             };
             // A container that heals its riders holds its heal on them, a modifier of its own
-            // (04-capabilities/stats.md, A rider regenerates): a heal container's whole life over
-            // its time, which it lives by, and a transport's share a second, which it may lose.
-            let share = match (enter.heals, contain.heal > 0.0) {
+            // (04-capabilities/stats.md, A rider regenerates): a heal container's or a tunnel's
+            // whole life over its time, which a heal container lives by (containers-left.md, A
+            // tunnel heals by its riders' modifier), and a transport's share a second, which it
+            // may lose.
+            let whole = enter.heals || (enter.network && contain.full_heal_ms > 0.0);
+            let share = match (whole, contain.heal > 0.0) {
                 (true, _) => Some(Self::full_heal(contain.full_heal_ms)),
                 (false, true) => Some(game_float::to_num(contain.heal / 100.0).ok()),
                 (false, false) => None,
@@ -226,10 +229,15 @@ impl ContainImport {
             return Err(cause);
         }
         let garrison = contain.class == ContainClass::Garrison;
-        let Some(capacity) = u32::try_from(contain.capacity)
-            .ok()
-            .filter(|&room| room > 0)
-        else {
+        // A tunnel's riders are its player's network's, its capacity the game's for the network
+        // (containers-left.md, The network's capacity is its containers').
+        let network = contain.class == ContainClass::Tunnel;
+        let capacity = if network {
+            Some(rules.game_data.tunnel_capacity)
+        } else {
+            u32::try_from(contain.capacity).ok()
+        };
+        let Some(capacity) = capacity.filter(|&room| room > 0) else {
             return Err(ContainDropCause::NoRoom);
         };
         let relations = match (garrison, contain.allies, contain.enemies, contain.neutral) {
@@ -252,7 +260,13 @@ impl ContainImport {
         let takes = |kinds: ObjectKinds, allow: ObjectKinds, forbid: ObjectKinds| {
             kinds.any_of(allow) && !kinds.any_of(forbid)
         };
-        let [allow_tagged, forbid_tagged] = [allow, forbid].map(|mask| mask.intersection(tagged));
+        // Every kind is a filter of no kind it takes, which the tags say whole.
+        let allow_tagged = if allow == ObjectKinds::EVERY {
+            allow
+        } else {
+            allow.intersection(tagged)
+        };
+        let forbid_tagged = forbid.intersection(tagged);
         let exact = riders
             .kinds
             .iter()
@@ -274,9 +288,14 @@ impl ContainImport {
                 negated: true,
             })
             .collect();
+        // A container of every kind takes by the kinds it refuses alone.
+        let every = (allow == ObjectKinds::EVERY).then(|| FilterData {
+            relations,
+            tags: refused.clone(),
+        });
         let filters = tags
             .iter()
-            .filter(|(kind, _)| allow.holds(*kind))
+            .filter(|(kind, _)| allow != ObjectKinds::EVERY && allow.holds(*kind))
             .map(|(_, tag)| {
                 let taken = FilterTag {
                     name: (*tag).clone(),
@@ -286,7 +305,8 @@ impl ContainImport {
                     relations,
                     tags: [taken].into_iter().chain(refused.iter().cloned()).collect(),
                 }
-            });
+            })
+            .chain(every);
         let share = |value: f32| game_float::to_share(value).ok_or(ContainDropCause::BadNumber);
         let damage = share(contain.damage)?;
         let lasts = object.kinds().holds(ObjectKind::GarrisonableUntilDestroyed);
@@ -323,8 +343,8 @@ impl ContainImport {
             action: names.enter.clone(),
             capacity,
             // A transport counts its riders' slots, and every other container each rider, as
-            // `OpenContain`'s `ContainMax` does.
-            counts: if garrison || heals {
+            // `OpenContain`'s `ContainMax` and `TunnelTracker`'s count do.
+            counts: if garrison || heals || network {
                 RiderCount::One
             } else {
                 RiderCount::Size
@@ -346,6 +366,7 @@ impl ContainImport {
                 .map(|ratio| game_float::to_share(ratio).ok_or(ContainDropCause::BadNumber))
                 .transpose()?,
             heals,
+            network,
         })
     }
 
@@ -408,14 +429,14 @@ impl ContainImport {
             ContainClass::Transport
             | ContainClass::Garrison
             | ContainClass::Helix
-            | ContainClass::Heal => return None,
+            | ContainClass::Heal
+            | ContainClass::Tunnel => return None,
             ContainClass::Open => ContainDropCause::Open,
             ContainClass::Cave => ContainDropCause::Cave,
             ContainClass::InternetHack => ContainDropCause::InternetHack,
             ContainClass::RailedTransport => ContainDropCause::RailedTransport,
             ContainClass::RiderChange => ContainDropCause::RiderChange,
             ContainClass::MobNexus => ContainDropCause::MobNexus,
-            ContainClass::Tunnel => ContainDropCause::Tunnel,
             ContainClass::Overlord => ContainDropCause::Overlord,
             ContainClass::Parachute => ContainDropCause::Parachute,
         })

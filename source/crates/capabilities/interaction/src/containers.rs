@@ -28,6 +28,7 @@ use crate::Interaction;
 use crate::boarding::Boarding;
 use crate::enter_spec::EnterSpec;
 use crate::fire_point::FirePoint;
+use crate::network::Network;
 use crate::rider_size::RiderSize;
 use crate::riders::{Rider, Riders};
 use crate::riding::{RiderParts, Riding, SpawnsInside};
@@ -164,6 +165,14 @@ impl ContainerFrame {
     }
 }
 
+/// The living containers a network gathers from: each one's entity, stable id, owner and type.
+type NetworkUnits<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static StableId, &'static Owner, &'static UnitType),
+    (With<Riders>, Without<Dead>),
+>;
+
 /// The riders' places, out of the world.
 type RiderPlaces<'w, 's> = Query<'w, 's, &'static mut Position, (With<Riding>, Allow<Disabled>)>;
 
@@ -171,56 +180,175 @@ type RiderPlaces<'w, 's> = Query<'w, 's, &'static mut Position, (With<Riding>, A
 #[derive(Debug, Default)]
 pub(crate) struct CarriedRiders(Vec<(Vec3, StableId)>);
 
-/// What an assault reads: the containers' specs, the riders' lives, out of the world as they ride,
-/// and the index of the units.
-type AssaultReads<'w, 's> = (
-    Res<'w, ById<UnitType, EnterSpec>>,
-    Query<'w, 's, &'static Life, Allow<Disabled>>,
-    Res<'w, EntityIndex>,
-);
-
 impl Containers {
-    /// The observer of an exit, an evacuation or an attack ordered to a container, on the server:
-    /// its rider, or each, or each of an assault transport whose life lies above its share, leaves
-    /// after the riders that leave before it, as its exits come due; an exit of a unit that does
-    /// not ride in it does nothing (04-capabilities/interaction.md, A transport may assault).
+    /// The observer of an order to a container, on the server, which keeps the exits' index: an
+    /// exit, an evacuation or an attack runs as the observers' commands apply.
     pub(crate) fn ordered(
         ordered: On<'_, '_, UnitOrdered>,
-        mut containers: Query<'_, '_, (&StableId, &UnitType, &mut Riders), Without<Dead>>,
-        (specs, lives, units): AssaultReads<'_, '_>,
-        index: Option<ResMut<'_, DueIndex<Riders>>>,
+        containers: Query<'_, '_, (), (With<Riders>, Without<Dead>)>,
+        index: Option<Res<'_, DueIndex<Riders>>>,
+        mut commands: Commands<'_, '_>,
     ) {
         // The exits are the server's, whose riders come back by replication.
-        let (Some(mut index), Ok((&id, &unit_type, mut riders))) =
-            (index, containers.get_mut(ordered.entity))
-        else {
+        let (entity, order) = (ordered.entity, ordered.order);
+        let exits = matches!(
+            order,
+            OrderKind::Exit { .. } | OrderKind::Evacuate | OrderKind::Attack
+        );
+        if exits && index.is_some() && containers.contains(entity) {
+            commands.queue(move |world: &mut World| Self::order(world, entity, order));
+        }
+    }
+
+    /// Runs `order` on the container of `entity`, while it lives: its rider, or each, or each of an
+    /// assault transport whose life lies above its share, leaves after the riders that leave
+    /// before it, as its exits come due; an exit of a unit that does not ride in it does nothing
+    /// (04-capabilities/interaction.md, A transport may assault). A network container gathers the
+    /// riders it lets out from its player's network first, as a rider of a network leaves by the
+    /// container ordered to let it out (containers-left.md, A container may share its riders with
+    /// its player's others).
+    fn order(world: &mut World, entity: Entity, order: OrderKind) {
+        let living = world
+            .get_entity(entity)
+            .is_ok_and(|unit| !unit.contains::<Dead>());
+        let Some(spec) = Self::spec(world, entity).filter(|_| living) else {
             return;
         };
-        match ordered.order {
-            OrderKind::Exit { rider } => {
-                if !riders.let_out(rider) {
-                    return;
-                }
-            }
-            OrderKind::Evacuate if !riders.is_empty() => riders.evacuate(),
-            OrderKind::Attack => {
-                let Some(share) = specs.get(unit_type).and_then(|spec| spec.assault) else {
-                    return;
-                };
-                let fit = |rider: StableId| {
-                    let life = units.get(rider).and_then(|rider| lives.get(rider).ok());
+        let (network, assault) = (spec.network, spec.assault);
+        let gathers = matches!(order, OrderKind::Exit { .. } | OrderKind::Evacuate);
+        if network && gathers {
+            Self::gather(world, entity, order);
+        }
+        let riders = world.get::<Riders>(entity).expect("a container");
+        let fit: Vec<StableId> = match (order, assault) {
+            (OrderKind::Attack, Some(share)) => {
+                let index = world.resource::<EntityIndex>();
+                let fits = |id: StableId| {
+                    let life = index.get(id).and_then(|rider| world.get::<Life>(rider));
                     life.is_some_and(|life| !Riders::at_most(life, share))
                 };
-                // The part is marked changed only as a rider is let out, so an order that lets
-                // none out sends nothing.
-                if !riders.bypass_change_detection().let_out_each(fit) {
-                    return;
-                }
-                riders.set_changed();
+                riders
+                    .iter()
+                    .map(|rider| rider.id)
+                    .filter(|&id| fits(id))
+                    .collect()
             }
-            _ => return,
+            _ => Vec::new(),
+        };
+        let id = *world
+            .get::<StableId>(entity)
+            .expect("a container has a stable id");
+        UnitDues::<Riders>::with(world, id, entity, |world, dues| {
+            let mut riders = world.get_mut::<Riders>(entity).expect("a container");
+            // The part is marked changed only as a rider is let out, so an order that lets none
+            // out sends nothing.
+            let held = riders.bypass_change_detection();
+            let any = match order {
+                OrderKind::Exit { rider } => held.let_out(rider),
+                OrderKind::Evacuate => held.let_out_each(|_| true),
+                _ => held.let_out_each(|rider| fit.contains(&rider)),
+            };
+            if any {
+                riders.set_changed();
+                dues.push(riders.exit_due());
+            }
+        });
+    }
+
+    /// Gathers into the network container of `entity` the riders of its player's network that
+    /// `order`, an exit or an evacuation, lets out: the rider an exit names, or every rider of an
+    /// evacuation, each from the container it rides in.
+    fn gather(world: &mut World, entity: Entity, order: OrderKind) {
+        debug_assert!(
+            matches!(order, OrderKind::Exit { .. } | OrderKind::Evacuate),
+            "an exit or an evacuation gathers"
+        );
+        let Some(player) = world.get::<Owner>(entity).map(|owner| owner.player_slot()) else {
+            return;
+        };
+        let mut network = Network::default();
+        network.gather_world(world, player);
+        let mut passed = Vec::new();
+        for from in network.entities().filter(|&from| from != entity) {
+            passed.clear();
+            let riders = world.get::<Riders>(from).expect("a network container");
+            passed.extend(
+                riders
+                    .iter()
+                    .map(|rider| rider.id)
+                    .filter(|&rider| match order {
+                        OrderKind::Exit { rider: named } => rider == named,
+                        _ => true,
+                    }),
+            );
+            for &rider in &passed {
+                Self::pass(world, rider, from, entity);
+            }
         }
-        UnitDues::new(&mut index, id, ordered.entity).push(riders.exit_due());
+    }
+
+    /// Passes the riders of the network container of `container` to the first other container
+    /// of its player's network but those of `but`, as Zero Hour's `TunnelTracker` counts a fallen
+    /// tunnel's riders in the first tunnel left; whether one took them, none of its player's last
+    /// (containers-left.md, A network's fallen container passes its riders on).
+    fn pass_on(world: &mut World, container: Entity, but: &[Entity]) -> bool {
+        let Some(player) = world
+            .get::<Owner>(container)
+            .map(|owner| owner.player_slot())
+        else {
+            return false;
+        };
+        let mut network = Network::default();
+        network.gather_world(world, player);
+        let Some(heir) = network.first_but(but) else {
+            return false;
+        };
+        let riders = world.get::<Riders>(container).expect("a container");
+        let passed: Vec<StableId> = riders.iter().map(|rider| rider.id).collect();
+        for rider in passed {
+            Self::pass(world, rider, container, heir);
+        }
+        true
+    }
+
+    /// Passes `rider` from the container of `from` to that of `to`, after its riders: it takes
+    /// the room its size takes of `to`, rides in `to` with the marks `to` gives a rider, and
+    /// `from` gives back what its riders took once empty (containers-left.md, A container may
+    /// share its riders with its player's others).
+    fn pass(world: &mut World, rider: StableId, from: Entity, to: Entity) {
+        let dropped = world
+            .get_mut::<Riders>(from)
+            .expect("a container")
+            .drop_rider(rider);
+        debug_assert!(dropped, "a rider passes from the container it rides in");
+        let unit = (world.resource::<EntityIndex>().get(rider)).expect("a rider the match holds");
+        let rider_unit = world.entity(unit);
+        let size = (rider_unit.get::<UnitType>())
+            .and_then(|&unit_type| world.resource::<ById<UnitType, RiderSize>>().get(unit_type));
+        let tags = (rider_unit.get::<UnitTags>()).map_or(TagSet::NONE, |tags| tags.tags);
+        let team = *rider_unit.get::<Team>().expect("a rider has a team");
+        let held = world
+            .get::<UnitTags>(to)
+            .map_or(TagSet::NONE, |tags| tags.tags);
+        let id = *world
+            .get::<StableId>(to)
+            .expect("a container has a stable id");
+        let spec = Self::spec(world, to).expect("a container takes riders by its spec");
+        let room = spec.counts.room_of(size.map_or(1, |size| size.get()));
+        let points = spec.fire.points().len();
+        let parts = RiderParts {
+            riding: Riding::new(id),
+            team,
+            fires: spec.rider_fires(tags, held),
+            sees: spec.sight,
+        };
+        let mut riders = world.get_mut::<Riders>(to).expect("a container");
+        riders.take(rider, room, points);
+        let mut out = world.entity_mut(unit);
+        out.remove::<(FiringRider, SeeingRider)>();
+        parts.give(&mut out);
+        Self::holding(world, to, true);
+        Self::emptied(world, from);
     }
 
     /// Lets out each rider whose exit came, of the containers the index holds due, by their stable
@@ -286,9 +414,19 @@ impl Containers {
         fallen.extend(dead.iter(world).map(|(entity, &id)| (id, entity)));
         fallen.sort_unstable();
         for &(_, container) in &*fallen {
-            let Some(damage) = Self::spec(world, container).map(|spec| spec.damage) else {
+            let Some(spec) = Self::spec(world, container) else {
                 continue;
             };
+            let (damage, network) = (spec.damage, spec.network);
+            // A network's container passes its riders on, its player's last takes them out of the
+            // match with no death (containers-left.md, A network's fallen container passes its
+            // riders on).
+            if network {
+                if !Self::pass_on(world, container, &[container]) {
+                    Self::remove_riders(world, &[container]);
+                }
+                continue;
+            }
             let riders = world
                 .get_mut::<Riders>(container)
                 .expect("a container holds riders")
@@ -731,16 +869,27 @@ impl Containers {
 
     /// The observer of a container's riders called out as its sale starts, on the server, which
     /// keeps the exits' index: each leaves at its exit time (04-capabilities/interaction.md, A sold
-    /// container lets its riders out).
+    /// container lets its riders out), but a network container's while another of its player's
+    /// network holds them, as Zero Hour's `TunnelContain::onSelling` lets them out of the last
+    /// tunnel alone (containers-left.md, A network's fallen container passes its riders on).
     pub(crate) fn called_out(
         called: On<'_, '_, RidersCalledOut>,
-        mut containers: Query<'_, '_, (&StableId, &mut Riders)>,
+        mut containers: Query<'_, '_, (&StableId, &UnitType, Option<&Owner>, &mut Riders)>,
+        (members, specs): (NetworkUnits<'_, '_>, Res<'_, ById<UnitType, EnterSpec>>),
         dues: Option<ResMut<'_, DueIndex<Riders>>>,
+        mut network: Local<'_, Network>,
     ) {
         let entity = called.entity;
-        let Ok((&id, mut riders)) = containers.get_mut(entity) else {
+        let Ok((&id, &unit_type, owner, mut riders)) = containers.get_mut(entity) else {
             return;
         };
+        let networked = specs.get(unit_type).is_some_and(|spec| spec.network);
+        if let Some(owner) = owner.filter(|_| networked) {
+            network.gather(members, &specs, owner.player_slot());
+            if network.first_but(&[entity]).is_some() {
+                return;
+            }
+        }
         if let Some(mut dues) = dues.filter(|_| !riders.is_empty()) {
             riders.evacuate();
             UnitDues::new(&mut dues, id, entity).push(riders.exit_due());
@@ -750,10 +899,22 @@ impl Containers {
     /// Interaction's leave callback, for the units of `entities` that leave the match, by a death
     /// or with none: a rider leaves its container's riders, and the riders still inside a container
     /// go with it, theirs with them, as Zero Hour's `OpenContain::onDelete` destroys them
-    /// (04-capabilities/interaction.md, A sold container lets its riders out). A change of owner
-    /// moves no rider.
+    /// (04-capabilities/interaction.md, A sold container lets its riders out), but those a network
+    /// container passes on. A change of owner moves no rider but a network container's, which
+    /// it passes to its old player's network, or takes out with it as their last, as Zero Hour's
+    /// capture of a tunnel takes it out of its old player's network (containers-left.md, A
+    /// network's fallen container passes its riders on).
     pub(crate) fn leave(world: &mut World, entities: &[Entity], cause: LeaveCause) {
+        let networks = |world: &World, entity: Entity| {
+            world.get_entity(entity).is_ok()
+                && Self::spec(world, entity).is_some_and(|spec| spec.network)
+        };
         if cause != LeaveCause::Match {
+            for &entity in entities {
+                if networks(world, entity) && !Self::pass_on(world, entity, entities) {
+                    Self::remove_riders(world, &[entity]);
+                }
+            }
             return;
         }
         for &entity in entities {
@@ -776,11 +937,22 @@ impl Containers {
                 });
             }
         }
-        // The riders of each container that leaves, then those of each rider among them that
-        // holds riders of its own: a unit rides in one container, so the list ends within the
-        // match's units, and it takes no memory where no container holds a rider.
-        let mut gone: Vec<Entity> = Vec::new();
         for &container in entities {
+            if networks(world, container) {
+                Self::pass_on(world, container, entities);
+            }
+        }
+        Self::remove_riders(world, entities);
+    }
+
+    /// Takes out of the match the riders of the containers of `containers`, then those of each
+    /// rider among them that holds riders of its own, as Zero Hour's `OpenContain::onDelete`
+    /// destroys them.
+    fn remove_riders(world: &mut World, containers: &[Entity]) {
+        // A unit rides in one container, so the list ends within the match's units, and it takes
+        // no memory where no container holds a rider.
+        let mut gone: Vec<Entity> = Vec::new();
+        for &container in containers {
             Self::take_riders(world, container, &mut gone);
         }
         let mut walked = 0;

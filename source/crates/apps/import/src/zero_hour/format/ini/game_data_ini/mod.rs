@@ -34,6 +34,8 @@ pub(crate) struct GameDataIni {
     pub(crate) really_damaged_threshold: f32,
     /// `MaxParticleCount`: the most particles alive at once.
     pub(crate) max_particles: u32,
+    /// `MaxTunnelCapacity`: how many riders a player's tunnel network holds, 0 by default.
+    pub(crate) tunnel_capacity: u32,
     /// `Gravity`: the acceleration a falling object takes, in world units a second squared, as
     /// `parseAccelerationReal` reads it; the game's default is −1 a frame squared.
     pub(crate) gravity: f32,
@@ -186,6 +188,7 @@ impl Default for GameDataIni {
             damaged_threshold: 0.5,
             really_damaged_threshold: 0.1,
             max_particles: 0,
+            tunnel_capacity: 0,
             gravity: -(game_frames::PER_SECOND * game_frames::PER_SECOND),
             ground_stiffness: 0.5,
             track_marks: false,
@@ -259,6 +262,11 @@ impl GameDataIni {
                     "maxterraintracks" => {
                         let count = u16::try_from(line.int()?).ok();
                         self.most_tracks = count.ok_or(IniError::Range { line: line.number })?;
+                    }
+                    "maxtunnelcapacity" => {
+                        let count = u32::try_from(line.int()?).ok();
+                        self.tunnel_capacity =
+                            count.ok_or(IniError::Range { line: line.number })?;
                     }
                     "maxparticlecount" => {
                         let count = u32::try_from(line.int()?).ok();

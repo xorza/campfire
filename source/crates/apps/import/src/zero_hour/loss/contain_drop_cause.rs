@@ -17,8 +17,6 @@ pub enum ContainDropCause {
     RiderChange,
     /// A `MobNexusContain`, a mob's members.
     MobNexus,
-    /// A `TunnelContain`, the GLA's tunnel network.
-    Tunnel,
     /// An `OverlordContain` of no upgrade that makes a transport inside it, as the Overlord's and
     /// the Emperor's battle bunker is.
     Overlord,

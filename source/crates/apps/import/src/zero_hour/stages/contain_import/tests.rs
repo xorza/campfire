@@ -117,6 +117,12 @@ Object Hospital
     TimeForFullHeal = 2000
   End
 End
+Object Tunnel
+  KindOf = STRUCTURE
+  Behavior = TunnelContain ModuleTag_05
+    TimeForFullHeal = 5000
+  End
+End
 Object Clinic
   KindOf = STRUCTURE
   Behavior = HealContain ModuleTag_05
@@ -191,6 +197,14 @@ End
 Object AvengerTurret
   KindOf = PORTABLE_STRUCTURE
 End
+Object Pod
+  KindOf = VEHICLE
+  Locomotor = SET_NORMAL TankTreads
+  Behavior = OverlordContain ModuleTag_06
+    Slots = 1
+    PayloadTemplateName = Ranger
+  End
+End
 Object Helix
   KindOf = VEHICLE AIRCRAFT
   Locomotor = SET_NORMAL TankTreads
@@ -227,7 +241,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     rules
         .game_data
         .read(
-            b"GameData\n UnitReallyDamagedThreshold = 0.35\n WeaponBonus = GARRISONED RANGE 133%\n \
+            b"GameData\n UnitReallyDamagedThreshold = 0.35\n MaxTunnelCapacity = 10\n \
+              WeaponBonus = GARRISONED RANGE 133%\n \
               WeaponBonus = GARRISONED DAMAGE 125%\nEnd\n",
         )
         .unwrap();
@@ -300,6 +315,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         open: None,
         assault: None,
         heals: false,
+        network: false,
     };
     assert_eq!(enter("humvee"), humvee);
     // The loader takes 2 of infantry or of dozers, each a tag of the mode, lets them out at once,
@@ -361,9 +377,9 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // each 100 ms apart, its infantry firing once it holds its passengers' upgrade's tag, the
     // upgrade's name suffixed `fire` (04-capabilities/interaction.md, A bunker is an entry a tag
     // opens; 04-capabilities/interaction.md, A rider's fire follows its container's tags). The
-    // tower of no bunker's upgrade goes, and the Avenger takes no rider, its payload's turret
-    // folded into it (containers-left.md, A payload's portable structure is a part of its
-    // carrier).
+    // tower of no bunker's upgrade goes, as does the pod, whose payload is no portable structure,
+    // and the Avenger takes no rider, its payload's turret folded into it (containers-left.md, A
+    // payload's portable structure is a part of its carrier).
     let opened = FilterTag {
         name: DeclaredName::new("upgrade_fortressbunker_created").unwrap(),
         negated: false,
@@ -410,6 +426,30 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         Toml::write(modifiers.of("hospital_riders_heal")),
         "[stats]\nlife_regen_share = \"0.5\"\n"
     );
+    // The tunnel takes any unit of its own player but an aircraft, one each, into its player's
+    // network of the game's 10, lets them out at once, and heals each whole in 5,000 ms, 150
+    // frames, a whole life ÷ 5 s = 0.2 of it a second, 3,355,443 ÷ 2²⁴ the nearest a number
+    // holds, with no exit (containers-left.md, A
+    // container may share its riders with its player's others; containers-left.md, A tunnel
+    // heals by its riders' modifier).
+    assert_eq!(
+        enter("tunnel"),
+        EnterData {
+            capacity: 10,
+            counts: RiderCount::One,
+            riders: filters(&["all:!aircraft"]),
+            exit_ms: 0,
+            damage: Share::NONE,
+            fire: FireData::None,
+            modifier: Some(DeclaredName::new("tunnel_riders_heal").unwrap()),
+            network: true,
+            ..humvee.clone()
+        }
+    );
+    assert_eq!(
+        Toml::write(modifiers.of("tunnel_riders_heal")),
+        "[stats]\nlife_regen_share = \"0.199999988079071044921875\"\n"
+    );
     // The chapel takes 10 infantry of anyone but those of `NO_GARRISON`, one each, all at once,
     // and none at the game's 0.35 of its life, 0.349999994… to the nearest billionth, or below;
     // it takes its first rider's side, holds the garrison's modifier on its riders, lets them see
@@ -432,6 +472,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         open: None,
         assault: None,
         heals: false,
+        network: false,
     };
     assert_eq!(enter("chapel"), chapel);
     // The bunker, a faction's, takes its allies alone, lasts until it dies, and lets its riders
@@ -474,6 +515,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             ("Locked", ContainDropCause::Relations),
             ("Odd", ContainDropCause::Kinds),
             ("Overfull", ContainDropCause::Payload),
+            ("Pod", ContainDropCause::Overlord),
             ("Tower", ContainDropCause::Overlord),
         ]
     );
@@ -496,7 +538,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             "hospital",
             "humvee",
             "loader",
-            "overfull"
+            "overfull",
+            "tunnel"
         ]
     );
     // The garrison's modifier adds the game's 1.33 less 1 to the range and 0.25 to the damage.

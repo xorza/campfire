@@ -118,6 +118,9 @@ pub(crate) struct KindMask {
 }
 
 impl ObjectKinds {
+    /// Every kind, as a container that refuses by its forbidden kinds alone takes them.
+    pub(crate) const EVERY: Self = Self(u64::MAX);
+
     /// The faction structures, `KINDOFMASK_FS`.
     const FACTION: Self = Self::of(&[
         ObjectKind::FsFactory,

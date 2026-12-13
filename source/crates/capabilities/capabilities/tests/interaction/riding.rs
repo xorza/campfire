@@ -64,7 +64,9 @@ use crate::interaction::{USES, order, users_match_with};
 /// anyone, one each, lets them out at once, takes its first rider's side, deals each all its life
 /// as it falls, lets them out at 35 % of its own, and lets them see from it; a `crawler`, which
 /// comes with 2 walking casters; and a `hospital`, which stands, takes 2 of its allies' hurt
-/// riders, one each, and lets each out at once once its life is whole. Each is entered by `board`,
+/// riders, one each, and lets each out at once once its life is whole; and a `tunnel`, which
+/// stands and takes its allies' riders, one each, 3 of its player's network of tunnels together.
+/// Each is entered by `board`,
 /// which reaches 1 m and winds up 100 ms, 3 ticks at 30 a second. The riders are the types `walking
 /// caster`, of size 1, which walks a meter a tick, and `caster`, of size 2, which stands;
 /// `combatant`, with a use slot and no size, rides nothing.
@@ -74,6 +76,7 @@ struct Rides {
     bunker: UnitType,
     crawler: UnitType,
     hospital: UnitType,
+    tunnel: UnitType,
 }
 
 impl Rides {
@@ -162,8 +165,17 @@ impl Rides {
             "hospital",
             EnterSpec::builder(board, 2)
                 .counts(RiderCount::One)
-                .riders(allies)
+                .riders(allies.clone())
                 .heals(true)
+                .build(),
+        );
+        let tunnel = container(
+            &mut game,
+            "tunnel",
+            EnterSpec::builder(board, 3)
+                .counts(RiderCount::One)
+                .riders(allies)
+                .network(true)
                 .build(),
         );
         let rides = Self {
@@ -171,6 +183,7 @@ impl Rides {
             bunker,
             crawler,
             hospital,
+            tunnel,
         };
         (game, rides)
     }
@@ -1188,6 +1201,84 @@ fn a_fall_lets_every_rider_out_dealt_its_containers_share_and_its_full_share_sta
     game.step();
     assert_eq!(Stats::health(&game, standing), 175);
     assert_eq!(riders(&game, standing), []);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_network_shares_its_riders_room_and_exits_and_passes_them_on_as_its_containers_go() {
+    // Player 0's three tunnels, of a network of 3 riders, and player 1's one
+    // (containers-left.md, A container may share its riders with its player's others).
+    let (mut game, rides) = Rides::load();
+    grid(&mut game, rides);
+    let [first, second, third] =
+        [-8, 0, 8].map(|x| container(&mut game, rides.tunnel, x, 0, Some(0)));
+    let other = container(&mut game, rides.tunnel, 4, 0, Some(1));
+    let [a, b, c, d] = [-7, -9, 1, 9].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    let foreign = rider(&mut game, "walking caster", 5, 1, 0);
+    // Two enter the first, one the second: the network is full, so the third takes none, while
+    // player 1's tunnel, of a network of its own, takes its rider.
+    enter(&mut game, 0, a, first);
+    enter(&mut game, 0, b, first);
+    enter(&mut game, 0, c, second);
+    enter(&mut game, 0, d, third);
+    enter(&mut game, 1, foreign, other);
+    assert_eq!(riders(&game, first), [a, b]);
+    assert_eq!(riders(&game, second), [c]);
+    assert_eq!(riders(&game, third), []);
+    assert_eq!(outside(&game, &[d]), [Some((18, 0))]);
+    assert_eq!(riders(&game, other), [foreign]);
+    // An exit the third is ordered of the second's rider lets it out at the third; an evacuation
+    // of the second, empty, lets out every rider of the network at the second.
+    order(&mut game, 0, third, OrdersDirective::Exit { rider: c });
+    assert_eq!(riders(&game, second), []);
+    assert_eq!(outside(&game, &[c]), [Some((15, -1))]);
+    order(&mut game, 0, second, OrdersDirective::Evacuate);
+    assert_eq!(riders(&game, first), []);
+    assert_eq!(outside(&game, &[a, b]), [Some((-1, -1)); 2]);
+    assert!(!holding(&game, first));
+    // The second takes them in again, the third the fourth caster. The second falls: its riders
+    // pass to the first tunnel left, by stable id, their lives whole, 500, and still ride.
+    enter(&mut game, 0, a, second);
+    enter(&mut game, 0, b, second);
+    enter(&mut game, 0, d, third);
+    Combat::queue_damage(&mut game, None, second, Num::int(500), "true");
+    game.step();
+    assert_eq!(riders(&game, first), [a, b]);
+    assert!(holding(&game, first));
+    assert_eq!(game.part::<Riding>(a).container(), first);
+    assert!(is_out(&mut game, a));
+    assert_eq!([a, b].map(|rider| Stats::health(&game, rider)), [500, 500]);
+    // The first leaves the match, as a sale's end takes it: its riders pass to the third, and the
+    // match restores.
+    let entity = game.unit_entity(first);
+    game.remove_units(&[entity]);
+    assert_eq!(riders(&game, third), [d, a, b]);
+    Release::restore_into(&game, &mut Rides::books().0);
+    // A sale starts of the third while a fourth stands: its riders stay; once the fourth is gone,
+    // a sale of the third, the last, lets them out.
+    let fourth = container(&mut game, rides.tunnel, -4, 0, Some(0));
+    let called = |game: &mut Match, tunnel: StableId| {
+        let entity = game.unit_entity(tunnel);
+        game.trigger(RidersCalledOut { entity });
+        game.step();
+    };
+    called(&mut game, third);
+    assert_eq!(riders(&game, third), [d, a, b]);
+    let entity = game.unit_entity(fourth);
+    game.remove_units(&[entity]);
+    called(&mut game, third);
+    assert_eq!(riders(&game, third), []);
+    // The last tunnel falls with a rider inside: the rider leaves the match with no death.
+    enter(&mut game, 0, d, third);
+    Combat::queue_damage(&mut game, None, third, Num::int(500), "true");
+    game.step();
+    assert_eq!(game.entity_of(d), None);
+    // Player 1's tunnel, its last, changes to player 0: its rider leaves the match with it.
+    let entity = game.unit_entity(other);
+    let owner = Some(Owner::new(PlayerSlot::new(0)));
+    game.change_side(entity, owner, Team::new(0));
+    assert_eq!(game.entity_of(foreign), None);
+    assert_eq!(riders(&game, other), []);
     assert_eq!(failed(&mut game), []);
 }
 

@@ -25,8 +25,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R14. Containers left**, as [its proposal](../docs/design/containers-left.md) ends it, in 6 batches, the first done:
-  - [ ] **Batch 2: the tunnel network.** Interaction's `network` entry, its fallen container's riders and the network's capacity, its panel's list; the import's `TunnelContain`, its heal and its capacity.
+- [ ] **R14. Containers left**, as [its proposal](../docs/design/containers-left.md) ends it, in 6 batches, the first two done:
   - [ ] **Batch 3: the combat cycle.** Interaction's `changes` and `scuttle_ms`, the level a container takes from its rider; stealth's `rider`; the import's `RiderChangeContain` and `UseRiderStealth`.
   - [ ] **Batch 4: the Internet Center.** Interaction's `work`; the import's `InternetHackContain`.
   - [ ] **Batch 5: attacks and exits.** Orders' attack of a container's riders; interaction's exit path; the import's exit bones of a container and `TransportAIUpdate`.
