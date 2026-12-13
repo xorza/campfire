@@ -60,12 +60,14 @@ pub(crate) mod ini_repair;
 pub(crate) mod ini_repair_dock;
 pub(crate) mod ini_sabotage;
 pub(crate) mod ini_shroud_change;
+pub(crate) mod ini_slaved;
 pub(crate) mod ini_special_ability;
 pub(crate) mod ini_stealth;
 pub(crate) mod ini_sticky_bomb;
 pub(crate) mod ini_stream_draw;
 pub(crate) mod ini_supply;
 pub(crate) mod ini_topple;
+pub(crate) mod ini_upgrade_die;
 pub(crate) mod ini_upgrade_module;
 pub(crate) mod ini_voices;
 pub(crate) mod module_class;
@@ -211,6 +213,8 @@ impl ObjectFiles {
                 crate_dies: Vec::new(),
                 propaganda: None,
                 horde: None,
+                slaved: None,
+                upgrade_dies: Vec::new(),
                 overcharge: None,
                 repair_dock: None,
                 stealth: None,

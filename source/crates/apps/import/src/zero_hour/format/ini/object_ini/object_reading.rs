@@ -36,12 +36,14 @@ use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_sabotage::IniSabotage;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
+use crate::zero_hour::format::ini::object_ini::ini_slaved::IniSlaved;
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
+use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
@@ -151,6 +153,10 @@ pub(super) enum ReadBlock {
     Propaganda,
     /// A `HordeUpdate`, whose objects fire faster together.
     Horde,
+    /// A `SlavedUpdate`, whose object follows its master.
+    Slaved,
+    /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
+    UpgradeDie,
     /// An `OverchargeBehavior`, which its plant toggles.
     Overcharge,
     /// A `RepairDockUpdate`, whose dock mends.
@@ -344,6 +350,14 @@ impl OpenObject {
                 self.object.horde = Some(IniHorde::default());
                 ReadBlock::Horde
             }
+            ModuleClass::Slaved => {
+                self.object.slaved = Some(IniSlaved::default());
+                ReadBlock::Slaved
+            }
+            ModuleClass::UpgradeDie => {
+                self.object.upgrade_dies.push(IniUpgradeDie::default());
+                ReadBlock::UpgradeDie
+            }
             ModuleClass::Overcharge => {
                 self.object.overcharge = Some(IniOvercharge::default());
                 ReadBlock::Overcharge
@@ -491,6 +505,8 @@ impl Reading {
             | ReadBlock::CrateDie
             | ReadBlock::Propaganda
             | ReadBlock::Horde
+            | ReadBlock::Slaved
+            | ReadBlock::UpgradeDie
             | ReadBlock::Overcharge
             | ReadBlock::RepairDock
             | ReadBlock::Stealth
@@ -796,6 +812,22 @@ impl Reading {
                 let horde = open.object.horde.as_mut();
                 let horde = horde.expect("a horde block opened its module");
                 if !horde.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Slaved => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let slaved = open.object.slaved.as_mut();
+                let slaved = slaved.expect("a slave's block opened its module");
+                if !slaved.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::UpgradeDie => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.upgrade_dies.last_mut();
+                let module = module.expect("an upgrade death's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

@@ -8,7 +8,7 @@ use campfire_common::DeclaredName;
 use campfire_interaction::{EnterData, PickupData, RidesData, TypeUsesData};
 use campfire_math::Distance;
 use campfire_production::{
-    DockData, DropOffData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
+    DockData, DropOffData, FollowData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
 };
 use campfire_progression::{ExperienceData, TypeTracksData};
 use campfire_projectiles::DecoysData;
@@ -49,6 +49,8 @@ pub(crate) struct TypeAdditions {
     /// The `repair` of a dozer or a worker (04-capabilities/production.md, Repair is a builder's
     /// own).
     pub(crate) repair: Option<RepairData>,
+    /// The `follow` of a slave (drones-and-slaves.md, A `SlavedUpdate` is a follow).
+    pub(crate) follow: Option<FollowData>,
     /// The `dock` of a repair dock (04-capabilities/production.md, A dock mends one unit at a
     /// time).
     pub(crate) repair_dock: Option<DockData>,

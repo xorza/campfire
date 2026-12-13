@@ -52,6 +52,7 @@ use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::contain_import::ContainImport;
 use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::decoy_import::DecoyImport;
+use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
 use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::horde_import::HordeImport;
@@ -175,6 +176,7 @@ impl<'r> GameWrite<'r> {
         WeaponEnd::plan(game, &mut names)?;
         Ejection::plan(game, &mut names)?;
         UpgradeImport::plan(game, &mut names)?;
+        DroneImport::plan(game, &mut names)?;
         let panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
         self.write_keys(&panel)?;
         let mut names = names.into_projectiles();
@@ -189,6 +191,7 @@ impl<'r> GameWrite<'r> {
         PropagandaImport::convert(game, &names, &mut stores)?;
         HordeImport::convert(game, &names, &mut stores)?;
         let heals = HealImport::convert(game, &names, &mut stores)?;
+        let drones = DroneImport::convert(game, &names, &mut stores)?;
         StealthImport::convert(&game.names, &names, &mut stores);
         (production.plans).members(&names, &game.names, &mut stores.additions);
         let energy = EnergyImport::of(game, &names, &mut stores)?;
@@ -256,6 +259,7 @@ impl<'r> GameWrite<'r> {
             crates: &crates,
             crush: &types.crush(),
             upgrades: &upgrades,
+            drones: &drones,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
         self.write_mode(mode, &units, &production.texts)?;

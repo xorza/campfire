@@ -28,6 +28,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
+use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::types::import_names::{
     NamedType, PlannedType, ProductionNames, ProjectileNames,
@@ -289,14 +290,20 @@ impl UpgradeImport {
     /// upgrade's conflict). A life its type holds an entry of already takes the next of `_2`, `_3`
     /// and so on after its name, as each `MaxHealthUpgrade` adds its own, where a tag or a weapon's
     /// bonus is a flag the original sets once however many modules set it. An upgradable field
-    /// whose upgraded field drops keeps its own mines past its upgraded trigger.
+    /// whose upgraded field drops keeps its own mines past its upgraded trigger. A drone's
+    /// modifier, named after its drone, spawns the drone as it starts.
     fn module(
         sources: ModuleSources<'_>,
         object: &IniObject,
         module: &IniUpgradeModule,
         held: &[UpgradeData],
     ) -> Result<ConvertedModules, UpgradeDropCause> {
-        let ModuleSources { rules, bonuses, .. } = sources;
+        let ModuleSources {
+            rules,
+            bonuses,
+            types,
+            ..
+        } = sources;
         let modifier = |name: &str| {
             ImportName::latin(name)
                 .declared()
@@ -323,6 +330,12 @@ impl UpgradeImport {
             .map(|name| modifier(name))
             .collect::<Result<Vec<_>, _>>()?;
         let names = &rules.names;
+        // A drone's upgrade spawns it as it starts, by a modifier named after its drone, which
+        // every upgrade that makes it shares, as one upgrade makes another drone of the Laser
+        // general's vehicles (drones-and-slaves.md, A drone is its upgrade's spawn).
+        let drone = DroneImport::drone(module, rules)
+            .map(|drone| TypeName::of(drone).map_err(|_| UpgradeDropCause::NoSlave))
+            .transpose()?;
         let tag = || {
             let tag = upgrade_tag::of(module).map_err(|_| UpgradeDropCause::LongName)?;
             tag.ok_or(UpgradeDropCause::NoCondition)
@@ -401,6 +414,9 @@ impl UpgradeImport {
                 let tag = tag.ok_or(UpgradeDropCause::NoCondition)?;
                 ("created".to_owned(), ImportedModifier::tagged(&tag))
             }
+            UpgradeEffect::ObjectCreation { .. } if drone.is_some() => {
+                ("launch".to_owned(), ImportedModifier::default())
+            }
             UpgradeEffect::PassengersFire => {
                 let tag =
                     portable_structure::fire_tag(module).map_err(|_| UpgradeDropCause::LongName)?;
@@ -421,7 +437,11 @@ impl UpgradeImport {
             UpgradeEffect::Minefield(_) => ("minefield".to_owned(), ImportedModifier::default()),
         };
         let adds = matches!(module.effect, UpgradeEffect::MaxHealth { .. });
-        let mut name = ImportName::latin(first)
+        let named = drone.as_ref().map_or_else(
+            || ImportName::latin(first),
+            |drone| ImportName::of(drone.declared().as_str().as_bytes()),
+        );
+        let mut name = named
             .suffixed(&suffix)
             .map_err(|_| UpgradeDropCause::LongName)?;
         let base = name.clone();
@@ -440,8 +460,8 @@ impl UpgradeImport {
         // in its place, which its own then conflicts with (09-zero-hour.md, EMP mines
         // replace a field).
         let mut upgrade_dropped = None;
-        let (effect, start, when, upgraded) = match &module.effect {
-            UpgradeEffect::Minefield(field) => {
+        let (effect, start, when, upgraded) = match (&module.effect, &drone) {
+            (UpgradeEffect::Minefield(field), _) => {
                 Self::field_shape(field)?;
                 let mine = field.mine.as_deref().ok_or(UpgradeDropCause::NoMine)?;
                 let start = Self::minefield(sources, field, mine, None)?;
@@ -456,6 +476,14 @@ impl UpgradeImport {
                         upgraded.map_err(|cause| upgrade_dropped = Some(cause)).ok()
                     });
                 (effect, Some(start), Some(names.built.clone()), upgraded)
+            }
+            (_, Some(drone)) => {
+                let start = DroneImport::start(drone, types)?;
+                let effect = ImportedModifier {
+                    start_action: Some(name.clone()),
+                    ..effect
+                };
+                (effect, Some(start), None, None)
             }
             _ => (effect, None, None, None),
         };

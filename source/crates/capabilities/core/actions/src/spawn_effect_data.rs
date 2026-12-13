@@ -308,13 +308,13 @@ impl ListedEffect for SpawnEffectData {
 
 impl ListedSpec for SpawnEffectSpec {
     /// Queues the unit where the acting unit stands, for a spawn to the source, where its maker
-    /// stands, for a spawn to the maker, or at the point or the unit the list reached, or a unit at each point of its border about that unit's
-    /// body, on its team with no player, or of the caster's allegiance as its action began, which
-    /// a delivery's list keeps once its caster is gone, stuck to the unit it applies to and
-    /// tethered to the acting unit when it is so, at that unit's level on the track it inherits,
-    /// but where its clearance finds a unit. A spawn to the source of a caster gone spawns
-    /// nothing, as it has no place, as the area of a land does, and nor does a tethered spawn of a
-    /// caster gone, which its tie would end at once.
+    /// stands, for a spawn to the maker, or at the point or the unit the list reached, or a unit
+    /// at each point of its border about that unit's body, on its team with no player, or of the
+    /// caster's allegiance as its action began, which a delivery's list keeps once its caster is
+    /// gone, stuck to the unit it applies to and tethered to the acting unit when it is so, at
+    /// that unit's level on the track it inherits, but where its clearance finds a unit. A spawn
+    /// to the source of a caster gone spawns nothing, as it has no place, as the area of a land
+    /// does, and nor does a tethered spawn of a caster gone, which its tie would end at once.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let tethered = match (self.tethered, frame.acting()) {
             (None, _) => None,

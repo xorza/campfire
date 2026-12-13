@@ -36,12 +36,14 @@ use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_sabotage::IniSabotage;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
+use crate::zero_hour::format::ini::object_ini::ini_slaved::IniSlaved;
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
+use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
@@ -93,6 +95,10 @@ pub(crate) struct IniObject {
     pub(super) propaganda: Option<IniPropaganda>,
     /// Its last `HordeUpdate`, none when it has none.
     pub(super) horde: Option<IniHorde>,
+    /// Its last `SlavedUpdate`, none when it has none.
+    pub(super) slaved: Option<IniSlaved>,
+    /// Its `UpgradeDie`s, in the order it gives them.
+    pub(super) upgrade_dies: Vec<IniUpgradeDie>,
     /// Its `OverchargeBehavior`, none when it has none.
     pub(super) overcharge: Option<IniOvercharge>,
     /// Its `RepairDockUpdate`, none when it has none.
@@ -616,6 +622,16 @@ impl IniObject {
     /// Its last `HordeUpdate`, none when it has none.
     pub(crate) const fn horde(&self) -> Option<&IniHorde> {
         self.horde.as_ref()
+    }
+
+    /// Its last `SlavedUpdate`, none when it has none.
+    pub(crate) const fn slaved(&self) -> Option<&IniSlaved> {
+        self.slaved.as_ref()
+    }
+
+    /// Its `UpgradeDie`s, in the order it gives them.
+    pub(crate) fn upgrade_dies(&self) -> &[IniUpgradeDie] {
+        &self.upgrade_dies
     }
 
     /// Its `OverchargeBehavior`, none when it has none.

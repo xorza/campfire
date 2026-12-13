@@ -15,6 +15,7 @@ Its plan is `.notes/PLAN.md`'s R13. Its facts are [Zero Hour's drones and slaves
 ### Ties
 
 - **A tie may die with its maker.** A `spawn`'s `tethered = "dies"` kills its unit as its maker dies or leaves, its death actions run with no killer, as a drone whose master falls is disabled and crashes to its death (`SlavedUpdate::update`) and StarCraft II's interceptors die with their carrier. Refused: `leaves`, under which a drone would go with no death, and none of its death actions would run.
+- **A purge may name its modifier.** A `purge` names a tag, `{ tag }`, or a modifier of its package, `{ modifier }`, and ends the instances no hold keeps of the modifiers that grant the tag or of that modifier, as StarCraft II's `CEffectRemoveBehavior` removes behaviors by their link or their categories and Unreal's ability system removes effects by their tags or their definition. Refused: a tag of each upgrade's modifier that a death frees, which every stage that gives the mode an upgrade's modifier would have to give alike, of the 256 tags a match holds.
 - **An effect may reach the acting unit's maker.** A listed effect's `to = "maker"` applies to the unit the acting unit is tethered to, and to none when it is tied to none or its maker is gone, as `UpgradeDie` removes its upgrade from its producer as the drone dies. Refused: an effect of its own that ends a modifier on the maker, a second way to reach a unit the lists reach already.
 
 ### Following
@@ -28,14 +29,15 @@ Its plan is `.notes/PLAN.md`'s R13. Its facts are [Zero Hour's drones and slaves
 
 ### The import
 
-- **A drone is its upgrade's spawn.** The import converts an `ObjectCreationUpgrade` whose list creates one object of a `SlavedUpdate` to its upgrade's modifier's start action, which spawns the object at the list's offset, of the vehicle's side, `tethered = "dies"`, as the list's nugget enslaves what it makes to its source; and the object's type joins the import as its upgrade reaches it. Refused: production's kept spawns, which come back by time, where a vehicle buys its drone again.
-- **A drone's death frees its upgrade.** The import converts an `UpgradeDie` to a death action of its object, of its `DeathTypes`, that purges its upgrade's modifier from its maker, as `UpgradeDie::onDie` removes the upgrade from its producer.
+- **A drone is its upgrade's spawn.** The import converts an `ObjectCreationUpgrade` whose list creates one object of a `SlavedUpdate` to its upgrade's modifier's start action, which spawns the object at the vehicle, of its side, `tethered = "dies"`, as the list's nugget enslaves what it makes to its source; the modifier is named after its drone and shared by every upgrade that makes it, as the Laser general's vehicles make another Battle drone by the same upgrade, and a name of the trigger and the drone passes the 64 bytes of a name for the Superweapon general's Point Defense drone; and the object's type joins the import as its upgrade reaches it. Refused: production's kept spawns, which come back by time, where a vehicle buys its drone again.
+- **A drone's death frees its upgrade.** The import converts an `UpgradeDie` to a death action of its object, of its `DeathTypes`, that purges its upgrade's modifier from its maker by its id, as `UpgradeDie::onDie` removes the upgrade from its producer.
 - **A `SlavedUpdate` is a follow.** The import converts its ranges to its type's follow, `SLAVED_UPDATE_RATE` its period, 7 frames, and the `CLOSE_ENOUGH` of 15 its settle; one of a `RepairRatePerSecond` above 0 its type's repair of its rate as an amount, and its `RepairWhenBelowHealth%` of `p` the mend's `below` of `(p + 1) / 100`, as the original truncates the health share to a whole percent before it compares.
-- **A weld is its mean.** A slave's repair converts at its rate times its mean weld over its mean weld and ready, 10 × 375 / 900 for the Battle drone, as the engine's repair heals each tick while within reach. Refused: the turns of ready and weld, a state of its own for one look.
+- **A weld heals at its full rate.** A slave's repair converts to its `RepairRatePerSecond` as an amount, from 12 of its master's body, as the original heals each frame from its first weld on while within reach, whatever its turn, `m_repairing` set ([Zero Hour's drones](../research/zero-hour-drones.md)). Refused: the rate times its mean weld over its mean weld and ready, 10 × 375 / 900, which read the turns as the only frames that heal.
 
 ## Losses
 
-- **A drone's weld.** A Battle drone heals its master at its mean rate in each tick it stands within reach, where the original welds by drawn turns, flies to its master at a drawn altitude and shows its sparks.
+- **A drone's weld.** A Battle drone heals its master from the first tick it stands within reach, where the original first unpacks, waits a drawn ready and extends, flies to its master at a drawn altitude and shows its sparks.
+- **A drone's place.** A drone spawns at its vehicle, where the original's list makes it 10 above it, or the Scout drone 8 behind.
 - **A drone's fall.** A drone dies where it flies as its master dies, where the original's falls to the ground first.
 - **A drone's spotting.** A Scout drone over its master's target gives its master no bonus, as the original's `DRONE_SPOTTING` gives none either: `GameData.ini` comments out its bonus.
 - **A slave's side.** A follower stays on its own side as its maker changes sides, where the original's defects to its master's team.

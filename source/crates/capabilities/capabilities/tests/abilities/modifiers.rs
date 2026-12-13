@@ -372,7 +372,7 @@ fn a_stun_a_script_applies_blocks_its_target_alike_in_every_run() {
 }
 
 #[test]
-fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag() {
+fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag_or_of_its_modifier() {
     // Two casters' lists purge `stunned` in tick 0, each from its own target. The first carries
     // a stun from each caster and a slow from the second: both stuns end, whatever their source,
     // and the slow, which grants `slowed`, stays, so its tags no longer stop it moving. The
@@ -403,9 +403,7 @@ fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag() {
     };
     let effects = BTreeMap::from([(DeclaredName::new("stunned").unwrap(), stunned)]);
     Units::seal_tags(&mut game, &effects);
-    let purge = Arc::new(PurgeEffectData {
-        tag: DeclaredName::new("stunned").unwrap(),
-    });
+    let purge = Arc::new(PurgeEffectData::Tag(DeclaredName::new("stunned").unwrap()));
     let data = ActionData {
         keys: ActionKeys {
             script: None,
@@ -417,6 +415,16 @@ fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag() {
     let action = Actions::load(&mut game, PackageIndex::MODE, "cleanse", &data, None, 1).unwrap();
     Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
     let [first, second] = [(); 2].map(|()| Abilities::caster(&mut game, action, 1));
+    let purge = Arc::new(PurgeEffectData::Modifier(
+        DeclaredName::new("slow").unwrap(),
+    ));
+    let data = ActionData {
+        on_resolve: vec![effect(purge, EffectTo::Reached)],
+        ..data
+    };
+    let action = Actions::load(&mut game, PackageIndex::MODE, "unslow", &data, None, 1).unwrap();
+    Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
+    let [third, fourth] = [(); 2].map(|()| Abilities::caster(&mut game, action, 1));
     let freed = Spawn::of(target, (1, 0, 0))
         .team(Team::new(1))
         .place(&mut game);
@@ -453,6 +461,18 @@ fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag() {
     );
     assert_eq!(Stats::carried_modifiers(&game, held), [(stun, Some(first))]);
     assert_eq!([stopped(&game, freed), stopped(&game, held)], [false, true]);
+    // A purge of the modifier `slow` ends the slow, which grants no tag it names, and spares the
+    // held stun's modifier, of another id.
+    Abilities::casts(
+        &mut game,
+        &[
+            (third, ActionTarget::Unit(freed)),
+            (fourth, ActionTarget::Unit(held)),
+        ],
+    );
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+    assert_eq!(Stats::carried_modifiers(&game, freed), []);
+    assert_eq!(Stats::carried_modifiers(&game, held), [(stun, Some(first))]);
 }
 
 #[test]

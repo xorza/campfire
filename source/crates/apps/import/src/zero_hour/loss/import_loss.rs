@@ -19,6 +19,7 @@ use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
 use crate::zero_hour::loss::skipped_model::SkippedModel;
+use crate::zero_hour::loss::slave_drop_cause::SlaveDropCause;
 use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::loss::stealth_drop_cause::StealthDropCause;
 use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
@@ -131,6 +132,9 @@ pub enum ImportLoss {
     /// An object's pilot ejection, by the object's name, the import does not convert
     /// (09-zero-hour.md, An ejection is a death action).
     Eject(Dropped<EjectDropCause>),
+    /// An object's `SlavedUpdate` or `UpgradeDie`, by the object's name, the import does not
+    /// convert (drones-and-slaves.md, A `SlavedUpdate` is a follow).
+    Slave(Dropped<SlaveDropCause>),
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -258,6 +262,12 @@ impl Display for ImportLoss {
             Self::Eject(dropped) => {
                 write!(f, "an object's pilot ejection is not imported: {dropped}")
             }
+            Self::Slave(dropped) => {
+                write!(
+                    f,
+                    "an object's slave or upgrade death is not imported: {dropped}"
+                )
+            }
         }
     }
 }
@@ -291,6 +301,7 @@ dropped_losses!(
     Stealth(StealthDropCause),
     Decoys(DecoyDropCause),
     Eject(EjectDropCause),
+    Slave(SlaveDropCause),
 );
 
 impl From<SkippedModel> for ImportLoss {

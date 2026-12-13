@@ -1006,6 +1006,21 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
     ),
     Flaw::of(
         RIME,
+        Edit::Replace(SLOWS, r#"{ purge = { modifier = "frost" } },"#),
+        "hero-rime",
+        |problem| matches!(problem, LoadProblem::Unknown { of: ModifierId::NAMES, at: Place::Entry { table: "actions", name: action }, name } if action == "fan_of_frost" && name == "frost"),
+    ),
+    Flaw::of(
+        RIME,
+        Edit::Replace(
+            SLOWS,
+            r#"{ purge = { tag = "slowed", modifier = "slow" } },"#,
+        ),
+        "hero-rime",
+        |problem| read_fails(problem, "data/avatar.toml", "wanted exactly 1 element"),
+    ),
+    Flaw::of(
+        RIME,
         Edit::Replace(SLOWS, r#"{ purge = { tag = "avatar" } },"#),
         "hero-rime",
         |problem| {

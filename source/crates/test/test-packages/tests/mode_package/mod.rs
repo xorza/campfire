@@ -496,9 +496,26 @@ fn an_effect_to_the_source_reads_and_any_other_to_does_not_and_a_purge_reads_its
         .iter()
         .find(|dependent| dependent.package.header.name == "hero-rime")
         .unwrap();
-    let purge: Arc<dyn ListedEffect> = Arc::new(PurgeEffectData {
-        tag: DeclaredName::new("slowed").unwrap(),
-    });
+    let purge: Arc<dyn ListedEffect> =
+        Arc::new(PurgeEffectData::Tag(DeclaredName::new("slowed").unwrap()));
+    assert_eq!(
+        rime.content.actions()["fan_of_frost"]
+            .on_hit
+            .last()
+            .map(|effect| &effect.does),
+        Some(&purge)
+    );
+    // Or a modifier of its package, Rime's slow.
+    let purge = Edit::Replace(SLOWS, r#"{ purge = { modifier = "slow" } },"#);
+    let packages = load(&edited(&base, [(RIME, purge)])).unwrap();
+    let rime = packages
+        .dependencies()
+        .iter()
+        .find(|dependent| dependent.package.header.name == "hero-rime")
+        .unwrap();
+    let purge: Arc<dyn ListedEffect> = Arc::new(PurgeEffectData::Modifier(
+        DeclaredName::new("slow").unwrap(),
+    ));
     assert_eq!(
         rime.content.actions()["fan_of_frost"]
             .on_hit

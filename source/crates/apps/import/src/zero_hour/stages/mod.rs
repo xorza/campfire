@@ -4,6 +4,7 @@ pub(crate) mod combat_import;
 pub(crate) mod contain_import;
 pub(crate) mod crate_import;
 pub(super) mod decoy_import;
+pub(crate) mod drone_import;
 pub(super) mod energy_import;
 pub(crate) mod heal_import;
 pub(super) mod horde_import;

@@ -97,6 +97,7 @@ mod pool_data;
 mod pools;
 mod projection;
 mod purge_effect_data;
+mod purged;
 mod refresh;
 mod refresh_scratch;
 mod restore_effect_data;

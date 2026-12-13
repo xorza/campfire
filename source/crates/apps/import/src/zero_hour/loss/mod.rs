@@ -19,6 +19,7 @@ pub(crate) mod part_error;
 pub(crate) mod power_drop_cause;
 pub(crate) mod road_drop_cause;
 pub(crate) mod skipped_model;
+pub(crate) mod slave_drop_cause;
 pub(crate) mod sound_drop_cause;
 pub(crate) mod state_drop_cause;
 pub(crate) mod stealth_drop_cause;

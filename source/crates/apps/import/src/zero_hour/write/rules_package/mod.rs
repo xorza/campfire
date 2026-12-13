@@ -33,6 +33,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
 use crate::zero_hour::stages::crate_import::CrateImport;
+use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
 use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
@@ -202,6 +203,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) crates: &'a CrateImport,
     pub(crate) crush: &'a CrushImport,
     pub(crate) upgrades: &'a UpgradeImport,
+    pub(crate) drones: &'a DroneImport,
 }
 
 impl ModeImport<'_> {
@@ -234,6 +236,7 @@ impl ModeImport<'_> {
             crates,
             crush,
             upgrades,
+            drones,
         } = self;
         let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
         let text = |id: &str| TextId::new(id).expect("a message id the import gives");
@@ -401,6 +404,7 @@ impl ModeImport<'_> {
         let intervals = (combat.intervals.iter()).map(|(id, table)| (id, table.clone()));
         let deaths = (combat.deaths.iter()).map(|(id, table)| (id, table.clone()));
         let starts = (upgrades.starts.iter()).map(|(id, table)| (id, table.clone()));
+        let releases = (drones.deaths.iter()).map(|(id, table)| (id, table.clone()));
         let actions = merged_actions(
             weapons
                 .chain(trains)
@@ -411,7 +415,8 @@ impl ModeImport<'_> {
                 .chain(crush)
                 .chain(intervals)
                 .chain(deaths)
-                .chain(starts),
+                .chain(starts)
+                .chain(releases),
         );
         if !actions.is_empty() {
             writer.value::<ActionsData>(TomlValue::of(&actions));

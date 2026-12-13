@@ -167,6 +167,7 @@ impl ImportedTypes {
             production,
             sell,
             repair,
+            follow,
             repair_dock,
             airfield,
             node,
@@ -195,6 +196,9 @@ impl ImportedTypes {
         }
         if let Some(repair) = repair {
             writer.section(repair);
+        }
+        if let Some(follow) = follow {
+            writer.section(follow);
         }
         if let Some(dock) = repair_dock {
             writer.section(dock);

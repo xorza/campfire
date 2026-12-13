@@ -44,6 +44,9 @@ pub enum UpgradeDropCause {
     /// `UpgradedTriggeredBy` or one no upgrade is, or of several triggers any one of which holds,
     /// which no entry of both its trigger and its upgraded one says.
     FieldUpgrade,
+    /// An `ObjectCreationUpgrade` whose list makes one object of a `SlavedUpdate`, of no unit
+    /// type the import converts (drones-and-slaves.md, A drone is its upgrade's spawn).
+    NoSlave,
     /// A `HordeUpdate` whose `KindOf` names a kind of no tag or one the import does not read,
     /// which an aura's filter cannot take alike, or whose radius no number holds, by the object's
     /// name.

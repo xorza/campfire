@@ -24,8 +24,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R13. Drones and slaves**, as [its proposal](../docs/design/drones-and-slaves.md) ends it, in 4 batches, the first two done:
-  - [ ] **Batch 3: the import's drones.** An `ObjectCreationUpgrade` of a slave as its modifier's spawn and the drone's type, `UpgradeDie` as a death action at the maker, and `SlavedUpdate` as a follow and a repair. The import.
+- [ ] **R13. Drones and slaves**, as [its proposal](../docs/design/drones-and-slaves.md) ends it, in 4 batches, the first three done:
   - [ ] **Batch 4: the end.** The Zero Hour check plays a Battle drone that follows, fights and mends, and falls with its vehicle; the slice's decisions fold.
 - [ ] **R14. Containers left**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R15. The remaining upgrades**, as [the roadmap](ROADMAP.md) ends it.
@@ -51,6 +50,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R13 Batch 3: the import's drones.** A weld converts at its full rate, not its mean over its turns, as the original heals every frame from its first weld on; the drone's death purges its upgrade's modifier by its id, as stats' `purge` now names a modifier beside a tag, where a tag on each such upgrade's modifier would have to be given alike by every stage that gives it; and a drone's modifier is named after its drone, shared by every upgrade that makes it, as the Laser general's vehicles make another drone by one upgrade.
 - **R12 Batch 5: the end.** The pilot play's Humvee turns veteran on player 2's ambulances, of America's base start too, as no unit that fights back dies to it alone and China's base start holds no supply truck; the deploy play's Nuke Cannon fires from where it leaves its war factory, as it stuck on its way out of China's base, which the issue log holds; and the battle plan play reads a plan's bonuses on the Crusader, a tick after the center holds the plan, as the issue log holds.
 - **R12 Batch 4: battle plans.** Split in three commits: stats' player-giving modifier and its expiry's action; combat's damage scale and vision's sight scale, which the plans' armor and sight scalars need and no system held; and the import. The scales are general options of their capabilities: a stat of a mode's `[combat] damage_scale`, which spares the kinds it names, as Zero Hour's damage scalar spares unresistable damage, and the engine stat `sight_scale` ([combat.md](../docs/design/04-capabilities/combat.md#damage-and-heals), [vision.md](../docs/design/04-capabilities/vision.md#grid-fog-of-war)).
 - **R11 Batch 9: the end.** The play found a charge of no range planted on no vehicle: a cast's walk to its target arrived short at the vehicle's body, which blocked it, so a cast at a unit beyond its range now walks into it, as Zero Hour's `SpecialAbilityUpdate` ignores its target on its way. The Terrorist blows up a Ranger, not a dozer, which stuck in its base; the mines lie round China's command center from its standard start, as a base start's defenders kill the Crusader that drives at them, and it is a Crusader that sets one off, as a dozer and infantry touch none.

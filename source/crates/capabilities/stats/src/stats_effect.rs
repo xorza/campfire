@@ -4,7 +4,7 @@ use campfire_math::Num;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::StableId;
 use campfire_units::PoolId;
-use campfire_values::{ModifierId, Tag};
+use campfire_values::ModifierId;
 
 use crate::Stats;
 use crate::applier::Applier;
@@ -12,6 +12,7 @@ use crate::carried_mut::CarriedMut;
 use crate::modifier_adds::{HeldModifierAdds, ModifierAdd};
 use crate::modifier_book::ModifierBook;
 use crate::modifier_handle::ModifierHandle;
+use crate::purged::Purged;
 use crate::stats_world::StatsWorld;
 
 /// A change to a unit's modifiers that a call queued.
@@ -33,9 +34,9 @@ pub(crate) enum StatsEffect {
         id: ModifierId,
         source: Option<StableId>,
     },
-    /// The end of the applications of `carrier`'s modifiers that grant `tag`, whatever their
+    /// The end of the applications of `carrier`'s modifiers that `ends` selects, whatever their
     /// source; an instance a hold keeps stays.
-    Purge { carrier: StableId, tag: Tag },
+    Purge { carrier: StableId, ends: Purged },
     /// `amount` of `unit`'s `pool`, unscaled, when it lives.
     Restore {
         unit: StableId,
@@ -95,10 +96,10 @@ impl StatsEffect {
             }
             // An instance no hold keeps ends, and one a passive, an aura, an area or a player
             // holds stays, as its holder would apply it again.
-            Self::Purge { carrier, tag } => {
+            Self::Purge { carrier, ends } => {
                 let book = world.resource::<ModifierBook>().clone();
                 CarriedMut::with_unit(world, carrier, |carried| {
-                    carried.purge(|id| book.tags(id).contains(tag));
+                    carried.purge(|id| ends.ends(id, book.tags(id)));
                 });
             }
             Self::Restore { unit, pool, amount } => Stats::restore(world, unit, pool, amount),

@@ -37,6 +37,10 @@ pub(crate) enum ModuleClass {
     Lifetime,
     PropagandaTower,
     Horde,
+    /// A `SlavedUpdate`, whose object follows its master.
+    Slaved,
+    /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
+    UpgradeDie,
     Overcharge,
     RepairDock,
     GrantUpgradeCreate,
@@ -195,6 +199,8 @@ impl ModuleClass {
         ("lifetimeupdate", Self::Lifetime),
         ("propagandatowerbehavior", Self::PropagandaTower),
         ("hordeupdate", Self::Horde),
+        ("slavedupdate", Self::Slaved),
+        ("upgradedie", Self::UpgradeDie),
         ("overchargebehavior", Self::Overcharge),
         ("repairdockupdate", Self::RepairDock),
         ("grantupgradecreate", Self::GrantUpgradeCreate),

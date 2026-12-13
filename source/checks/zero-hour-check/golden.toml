@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "f5b4e69b80191dea695f7c3b33bc368f0f131e7cd6c280d89ec3f4b94fa119ba"
+game = "50065986c3e9fb7138dd00e3819f1fee50ea91af1465d6f1f8d92dac98f68592"
 rules = "358fc1cacd946dd6bd5fcdc240282ae9db27354adadec88a9a75aba360094212"
 
 [map]
@@ -15,7 +15,7 @@ object_looks = 22
 markers = 28
 walls = 286
 grid = [68, 85]
-seers = 581
+seers = 585
 trainable = 236
 untrainable = 0
 perks = 73
@@ -40,13 +40,13 @@ joins = 16
 dropped = [0, 0, 0, 0, 0]
 
 [looks]
-varied = 907
+varied = 911
 empty = 174
-states = 17268
+states = 17285
 untested = 190
 night = 15
 snowy = 17
-animations = 2679
+animations = 2684
 dropped_animations = [47, 0, 1]
 dropped_states = [323, 24, 0]
 
@@ -66,8 +66,8 @@ powers_dropped = [16, 25, 7, 0, 0, 0, 0, 0, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
 
 [upgraded]
 researches = 70
-modules = 948
-dropped = [163, 0, 0, 7, 0, 16, 0, 0, 0, 0, 62, 0, 0, 0]
+modules = 1043
+dropped = [132, 0, 0, 7, 0, 16, 0, 0, 0, 0, 62, 0, 0, 0, 0]
 
 [supplied]
 nodes = 4
@@ -85,13 +85,13 @@ dropped = [0, 0, 4, 1, 9, 0, 12, 6, 0, 0, 1, 0, 0, 0, 0, 0, 4]
 
 [crates]
 pickups = 9
-dying = 244
+dying = 249
 dropped = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0]
 
 [stealth]
 stealthy = 102
 camouflaged = 18
-detectors = 81
+detectors = 82
 ranged = 40
 dropped = [0, 8, 0, 0, 0, 0, 0]
 
@@ -100,7 +100,7 @@ regenerating = 54
 healing = 71
 rider_healing = 29
 whole_healing = 15
-repairing = 16
+repairing = 18
 searching = 16
 docking = 16
 pointed = 9
@@ -110,12 +110,12 @@ dropped = [2, 0, 0, 0, 0, 0, 0]
 systems = 561
 lists = 398
 textures = 46
-fires = 163
+fires = 165
 hits = 0
 trails = 18
 ends = 72
-deaths = 914
-bones = 1916
+deaths = 918
+bones = 1925
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 9, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
@@ -127,17 +127,17 @@ commands = 8
 dropped = [1, 4, 2, 0, 0, 4, 61, 2, 5, 0]
 
 [sounds]
-sounds = 473
+sounds = 474
 lists = 278
-fires = 175
+fires = 176
 voiced = 489
 files = 1620
 tracks = 33
 playlists = 13
-dropped = [3, 8, 0, 3, 35, 0, 7, 12, 176, 0]
+dropped = [3, 8, 0, 3, 35, 0, 7, 12, 177, 0]
 
 [fought]
-weapons = 249
+weapons = 251
 dropped = [0, 1, 0, 0, 2, 3, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 30, 0, 2, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38
@@ -149,7 +149,7 @@ unpreferred = 11
 retaliating = 293
 pulsing = 19
 exclusive = 4
-flammable = 715
+flammable = 719
 unflammable = 0
 assisting = 3
 unassisting = 2
