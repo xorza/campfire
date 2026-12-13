@@ -272,7 +272,7 @@ impl ProductionImport {
     /// Places the panel of each `CommandSetUpgrade` of `producer` that names its set, which the
     /// upgrade's tag swaps in for its own (02-engine-core.md, An upgrade swaps a look's panel), its
     /// buttons its own set does not hold converted as its own set's are, once each, so it builds
-    /// what it shows (upgrades-left.md, An upgrade's set builds what it shows); the other set one
+    /// what it shows (09-zero-hour.md, An upgrade's set builds what it shows); the other set one
     /// also names is dropped. The unit types its buttons make, or an error for one whose name
     /// another object took.
     fn upgraded_panels<'r>(

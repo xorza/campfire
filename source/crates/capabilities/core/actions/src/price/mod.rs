@@ -2,8 +2,8 @@ use campfire_math::Num;
 use campfire_players::ResourceAmount;
 
 /// What a player pays of an action's cost in its resources: each amount times its scale, rounded
-/// down, as `calcCostToBuild` truncates (upgrades-left.md, A player's modifiers may change its
-/// prices). The scale is never below 0.
+/// down, as `calcCostToBuild` truncates (04-capabilities/production.md, A player's modifiers may
+/// change its prices). The scale is never below 0.
 ///
 /// A scale stands for a share data writes in decimals, as 10 % off, which a `Num` holds to half
 /// its last bit: a product that lies below a whole number by no more than that error times its

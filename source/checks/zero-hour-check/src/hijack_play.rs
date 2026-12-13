@@ -13,6 +13,10 @@ use crate::pins::HijackSteps;
 
 /// America's Crusader, and the stealth general's Hijacker who takes it.
 const CRUSADER: &str = "americatankcrusader";
+/// America's strategy center, its research of Advanced Training, and the stat it raises.
+const CENTER: &str = "americastrategycenter";
+const TRAINING: &str = "research_upgrade_americaadvancedtraining";
+const SCALE: &str = "xp_scale";
 const HIJACKER: &str = "slth_glainfantryhijacker";
 const HIJACK: &str = "hijack_slth_glainfantryhijacker";
 
@@ -26,8 +30,10 @@ const APART: i64 = 30;
 
 /// The hijack play on Tournament Desert (09-zero-hour.md, A hijack captures and spends its unit):
 /// player 1, America, and player 2, GLA's stealth general, each from its base start, ordered
-/// nothing but the play's orders. America's Crusader walks to the middle of the map and the
-/// Hijacker near it; ordered to hijack it, the Hijacker takes the Crusader for GLA and is gone.
+/// nothing but the play's orders. America's strategy center researches Advanced Training, which
+/// doubles its Crusader's gains of experience; the Crusader walks to the middle of the map and the
+/// Hijacker near it; ordered to hijack it, the Hijacker takes the Crusader for GLA and is gone,
+/// and the Crusader keeps its training (04-capabilities/stats.md, An upgrade may stay).
 #[derive(Debug)]
 pub(crate) struct HijackPlay;
 
@@ -40,18 +46,36 @@ impl HijackPlay {
         tools: PlayTools,
         failures: &mut Vec<CheckFailure>,
     ) -> Option<HijackSteps> {
-        let hijack = match_play::slot(&packages, HIJACKER, HIJACK)
-            .map_err(|failure| failures.push(failure))
-            .ok()?;
-        let played = BaseStarts::AMERICA_STEALTH_GLA
-            .play(packages, rate, tools, |play, _| Self::steps(play, hijack));
+        let slots = [(HIJACKER, HIJACK), (CENTER, TRAINING)]
+            .map(|(unit, action)| match_play::slot(&packages, unit, action));
+        let [Ok(hijack), Ok(training)] = slots else {
+            failures.extend(slots.into_iter().filter_map(Result::err));
+            return None;
+        };
+        let played = BaseStarts::AMERICA_STEALTH_GLA.play(packages, rate, tools, |play, _| {
+            Self::steps(play, [hijack, training])
+        });
         played.map_err(|failure| failures.push(failure)).ok()
     }
 
-    /// The play's steps in `play`, from its start's tick, the hijack in its slot `hijack`.
-    fn steps(play: &mut MatchPlay<'_>, hijack: u8) -> Result<HijackSteps, CheckFailure> {
+    /// The play's steps in `play`, from its start's tick, the hijack and the training in their
+    /// slots.
+    fn steps(
+        play: &mut MatchPlay<'_>,
+        [hijack, training]: [u8; 2],
+    ) -> Result<HijackSteps, CheckFailure> {
         play.step();
         let crusader = play.first_owned(CRUSADER, AMERICA)?;
+        let untrained = play.stat(crusader, SCALE)?;
+        let center = play.first_owned(CENTER, AMERICA)?;
+        let research = OrdersDirective::Slot {
+            slot: training,
+            target: ActionTarget::None,
+        };
+        play.until(center, research, |play| {
+            Ok(play.stat(crusader, SCALE)? != untrained)
+        })?;
+        let trained = play.stat(crusader, SCALE)?;
         let hijacker = play.first_owned(HIJACKER, GLA)?;
         let (one, two) = (play.start(1)?, play.start(2)?);
         let middle = GroundPoint {
@@ -80,9 +104,12 @@ impl HijackPlay {
         };
         play.order_as(GLA, &[Order::one(hijacker, order)]);
         let taken = play.run_until(|play| play.owner(crusader) == Some(GLA));
+        // A tick past the hijack, so an entry that holds no longer has gone.
+        play.step();
         Ok(HijackSteps {
             hijacked: taken.is_some(),
             spent: play.dead(hijacker),
+            scales: [untrained, trained, play.stat(crusader, SCALE)?],
         })
     }
 }

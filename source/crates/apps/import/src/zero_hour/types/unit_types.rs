@@ -64,7 +64,7 @@ impl ImportedTypes {
     /// The second lives of its types and the hurts of its movers, their modifiers, of `names`'
     /// life stat and tag, and the deploy's modifier of a type that deploys, given to `modifiers`,
     /// and the upgrade entry of each mover's hurt to its type's `additions`
-    /// (upgrades-left.md, A hurt is an upgrade entry); an error for a modifier's name
+    /// (04-capabilities/stats.md, A hurt is an upgrade entry); an error for a modifier's name
     /// another stage gave.
     pub(crate) fn modifiers(
         &self,

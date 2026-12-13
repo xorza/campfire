@@ -20,7 +20,7 @@ use crate::type_upgrades::{TypeUpgrades, UpgradeLasts};
 /// while its player's modifiers and its own, each counted by its sources, meet the entry, or for
 /// good from the first time they do for an entry that stays, from no source, at rank 1, while
 /// the unit lives (04-capabilities/stats.md, A unit type takes modifiers by upgrades;
-/// upgrades-left.md, An upgrade may stay).
+/// 04-capabilities/stats.md, An upgrade may stay).
 #[derive(Debug)]
 pub(crate) struct UpgradeGrants;
 

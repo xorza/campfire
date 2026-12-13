@@ -66,7 +66,7 @@ use crate::pins::{
     ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
     SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts, StealthSteps, SuppliedCounts,
     SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
-    UpgradeSteps, UpgradedCounts,
+    UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -85,6 +85,7 @@ use crate::supply_play::SupplyPlay;
 use crate::toxin_play::ToxinPlay;
 use crate::transport_play::TransportPlay;
 use crate::tunnel_play::TunnelPlay;
+use crate::worker_play::WorkerPlay;
 
 /// The checks of an import, a group at a time, each failure it finds kept: the import's report,
 /// its game package, the mode of `MAP` loaded from it, the values the golden file pins, none in
@@ -975,6 +976,7 @@ impl ImportCheck<'_> {
             info!(
                 ticks = ?helicopter.ticks,
                 load = helicopter.load,
+                lined = helicopter.lined,
                 "player 1's Comanche climbed, its Chinook delivered a load, and GLA's base shot the \
                  Comanche down"
             );
@@ -1278,6 +1280,19 @@ impl ImportCheck<'_> {
                 "player 1's worker walked into one tunnel network and out of another"
             );
         }
+        if let Some((played, tools)) = self.played(Play::Worker, rate)?
+            && let Some(worker) = WorkerPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(worker, WorkerSteps::expected()).map(CheckFailure::WorkerPlay));
+            info!(
+                speeds = ?worker.speeds,
+                bonus = %worker.bonus,
+                sets = ?worker.sets,
+                real = worker.real,
+                "player 1's worker got its shoes, toggled its sets, and made a fake barracks real"
+            );
+        }
         if let Some((played, tools)) = self.played(Play::Bike, rate)?
             && let Some(bike) = BikePlay::run(played, rate, tools, &mut self.failures)
         {
@@ -1310,6 +1325,7 @@ impl ImportCheck<'_> {
             info!(
                 hijacked = hijack.hijacked,
                 spent = hijack.spent,
+                scales = ?hijack.scales,
                 "player 2's Hijacker took player 1's Crusader"
             );
         }

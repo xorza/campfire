@@ -32,7 +32,7 @@ pub enum EngineStat {
     SightScale,
     /// The share a player's train or build of a type costs over its action's cost, of the
     /// player's modifiers that select the type, which it pays times one plus the share, never
-    /// below 0 (upgrades-left.md, A player's modifiers may change its prices).
+    /// below 0 (04-capabilities/production.md, A player's modifiers may change its prices).
     CostScale,
 }
 

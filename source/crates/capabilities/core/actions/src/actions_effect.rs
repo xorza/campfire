@@ -32,7 +32,7 @@ pub(crate) enum ActionsEffect {
     Remove { unit: StableId },
     /// `unit` leaves the match as a removal does, and a unit of `unit_type` of the id `id` spawns
     /// whole in its place, at its facing, of its team and its owner, unless it is dead
-    /// (upgrades-left.md, A replace is an effect).
+    /// (04-capabilities/actions.md, A replace is an effect).
     Replace {
         unit: StableId,
         id: StableId,

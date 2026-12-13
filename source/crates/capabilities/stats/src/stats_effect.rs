@@ -46,8 +46,8 @@ pub(crate) enum StatsEffect {
 }
 
 impl StatsEffect {
-    /// `ctx.remove_modifier(m)`: the effect that ends the instance of `handle`, which the call now sees
-    /// as gone.
+    /// `ctx.remove_modifier(m)`: the effect that ends the instance of `handle`, which the call now
+    /// sees as gone.
     pub(crate) fn removing(handle: &ModifierHandle) -> Self {
         let mut data = handle.data();
         data.removed = true;
@@ -97,7 +97,7 @@ impl StatsEffect {
             // An instance no hold keeps ends, and one a passive, an aura, an area or a player
             // holds stays, as its holder would apply it again; each upgrade that stays of a
             // modifier whose application ended lets go of its modifier
-            // (upgrades-left.md, A purge of a trigger lets its upgrades run again).
+            // (04-capabilities/stats.md, A purge of a trigger lets its upgrades run again).
             Self::Purge { carrier, ends } => {
                 let book = world.resource::<ModifierBook>().clone();
                 let mut purged = Vec::new();

@@ -17,7 +17,7 @@ use crate::pins::{
     ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
     ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts, StealthSteps,
     SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
-    UpgradeSteps, UpgradedCounts,
+    UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -95,6 +95,9 @@ pub(crate) enum CheckFailure {
     /// The imported mode has no unit type a play reads.
     #[display("the imported mode has no unit type {_0}")]
     NoType(&'static str),
+    /// The imported mode declares no stat a play reads.
+    #[display("the imported mode declares no stat {_0}")]
+    NoStat(&'static str),
     /// The imported mode has no perk the science play learns, or the play's player did not
     /// learn it.
     #[display("the science play's player holds no perk {_0}")]
@@ -268,6 +271,9 @@ pub(crate) enum CheckFailure {
     /// The tunnel play's network or exit differ from the expected.
     #[display("it played the tunnels as {_0}")]
     TunnelPlay(Box<Differs<TunnelSteps>>),
+    /// The worker play's shoes, sets or fake differ from the expected.
+    #[display("it played the worker as {_0}")]
+    WorkerPlay(Box<Differs<WorkerSteps>>),
     /// The combat cycle play's shot, seat or fall differ from the expected.
     #[display("it played the combat cycles as {_0}")]
     BikePlay(Box<Differs<BikeSteps>>),

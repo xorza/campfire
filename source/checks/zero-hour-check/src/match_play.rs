@@ -23,10 +23,11 @@ use campfire_protocol::PlayerSlotPlan;
 use campfire_runner::SessionWorld;
 use campfire_sim::MatchRate;
 use campfire_sim::{Position, SimWorld, StableId};
+use campfire_stats::Stats;
 use campfire_units::{
     BuildTarget, Destination, GroundPoint, Life, MapPoint, MoveStep, Owner, Units, UnitsWorld,
 };
-use campfire_values::{Block, ResourceId, UnitTags, UnitType};
+use campfire_values::{Block, ResourceId, Stat, UnitTags, UnitType};
 use campfire_vision::{CellBits, ExploredCells, SeenCells};
 use tracing::info;
 
@@ -226,6 +227,14 @@ pub(crate) struct BaseStarts {
 }
 
 impl BaseStarts {
+    pub(crate) const GLA_AMERICA: Self = Self {
+        picks: [
+            "0:faction=gla",
+            "0:start=base",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
     pub(crate) const AMERICA_GLA: Self = Self {
         picks: [
             "0:faction=america",
@@ -806,6 +815,13 @@ impl<'p> MatchPlay<'p> {
                 .filter(|&&unit| !units.unit(unit).contains::<Site>());
             Ok(built.len() == count && whole.count() == count)
         })
+    }
+
+    /// The value of the stat `name` of `unit`, as its modifiers leave it; a failure when the mode
+    /// declares no such stat.
+    pub(crate) fn stat(&self, unit: StableId, name: &'static str) -> Result<Num, CheckFailure> {
+        let stat = Stat::named(name).ok_or(CheckFailure::NoStat(name))?;
+        Stats::value(self.game(), unit, &stat).ok_or(CheckFailure::NoStat(name))
     }
 
     /// The life of `unit`, none once it is gone.

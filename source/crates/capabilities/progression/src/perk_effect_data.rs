@@ -15,7 +15,7 @@ use crate::progression_effect::ProgressionEffect;
 
 /// `perk = "<name>"`: the mode's perk `name` to the player of the unit it applies to, with no
 /// point and no requirement, as `ctx.grant_perk` gives it; a unit of no player takes none
-/// (upgrades-left.md, A perk is an effect).
+/// (04-capabilities/progression.md, A perk is an effect).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(transparent)]
 pub struct PerkEffectData(pub DeclaredName);

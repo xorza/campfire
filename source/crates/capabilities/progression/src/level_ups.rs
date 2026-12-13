@@ -39,7 +39,7 @@ pub struct LevelUp {
 impl LevelUps {
     /// Gives a unit the experience `gained` names, times one plus its stat that scales the
     /// track, at least 0, rounded down to the bit, as `grant` gives it; a track of no scale's as
-    /// it comes (upgrades-left.md, A track may scale its gains).
+    /// it comes (04-capabilities/progression.md, A track may scale its gains).
     pub(crate) fn gain(world: &mut World, gained: ExperienceGrant) {
         let ExperienceGrant {
             entity,

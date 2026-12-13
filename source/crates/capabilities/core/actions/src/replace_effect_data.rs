@@ -17,7 +17,8 @@ use crate::listed_effect::{EffectResolveCx, EffectRuleCx, ListedEffect, ListedEf
 /// death, and a unit of the type `unit_type` of the action's package spawns whole in its place, at
 /// its facing, of its team and its owner, a box body among them, with no placement's checks, as
 /// `ReplaceObjectUpgrade` makes its replacement at its object's matrix; nothing of a dead unit
-/// (upgrades-left.md, A replace is an effect). It gives scripts no call, as a spawn gives none.
+/// (04-capabilities/actions.md, A replace is an effect). It gives scripts no call, as a spawn gives
+/// none.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReplaceEffectData {

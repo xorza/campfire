@@ -46,7 +46,7 @@ pub enum UpgradeTest {
 }
 
 /// How long an upgrade holds its modifier: while it is met, or for good once met, by the hold
-/// `Kept` (upgrades-left.md, An upgrade may stay).
+/// `Kept` (04-capabilities/stats.md, An upgrade may stay).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpgradeLasts {
     WhileMet,
@@ -137,7 +137,7 @@ impl TypeUpgrades {
 
     /// The modifier of each upgrade that stays and that one of `purged` triggers, which a purge
     /// of it from the unit lets go of, as Zero Hour's `Object::removeUpgrade` resets each module
-    /// the upgrade triggers (upgrades-left.md, A purge of a trigger lets its upgrades run
+    /// the upgrade triggers (04-capabilities/stats.md, A purge of a trigger lets its upgrades run
     /// again).
     pub fn reset_by<'a>(
         &'a self,

@@ -79,6 +79,7 @@ mod supply_play;
 mod toxin_play;
 mod transport_play;
 mod tunnel_play;
+mod worker_play;
 
 /// Runs the check as its command line says, and gives the process's exit status.
 pub fn run() -> ExitCode {

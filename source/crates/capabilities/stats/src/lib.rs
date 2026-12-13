@@ -510,7 +510,7 @@ impl Stats {
 
     /// Lets go of the modifier unit `id` holds for good by each upgrade of its type that stays
     /// and that one of `purged` triggers, the modifiers a purge just ended the application of on
-    /// it, so the upgrade runs again once met (upgrades-left.md, A purge of a trigger lets
+    /// it, so the upgrade runs again once met (04-capabilities/stats.md, A purge of a trigger lets
     /// its upgrades run again).
     pub(crate) fn reset_upgrades(world: &mut World, id: StableId, purged: &[ModifierId]) {
         if purged.is_empty() {
@@ -577,6 +577,7 @@ pub mod internals {
     use crate::stat_op::StatOp;
     use crate::stat_rule::StatRule;
     use crate::stats_effect::StatsEffect;
+    use crate::unit_stats::UnitStats;
 
     impl Stats {
         /// The modifier `name` of `package`, as the match loaded it.
@@ -646,6 +647,15 @@ pub mod internals {
     }
 
     impl Stats {
+        /// The value of `stat` of unit `id`, as its modifiers left it; none when the mode
+        /// declares no such stat.
+        pub fn value(world: &World, id: StableId, stat: &Stat) -> Option<Num> {
+            let stat = world.resource::<StatBook>().named(stat)?;
+            let entity = world.entity_of(id).expect("a unit of the match");
+            let stats = world.get::<UnitStats>(entity).expect("a unit's stats");
+            Some(stats.values()[stat.index()])
+        }
+
         /// The life unit `id` has left, a whole amount.
         pub fn health(world: &World, id: StableId) -> i64 {
             world

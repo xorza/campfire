@@ -26,12 +26,12 @@ use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::types::import_names::NamedObject;
 use crate::zero_hour::types::imported_type::ImportedType;
 
-/// Zero Hour's supply, of the unit types production visits (09-zero-hour.md, A box is
-/// money): each dock a node of money, its boxes' worth; each supply center a drop-off of money;
-/// each gatherer that walks a gather of its own numbers; the free units of each producer, its
-/// one-shot spawns that walk; and each hacker's hack, by its type too. It gives each dock its `node`, each supply
-/// center its `drop_off` and each building that keeps spawns its `spawns`, as additions, and
-/// writes what it drops to the losses, as production's context holds both.
+/// Zero Hour's supply, of the unit types production visits (09-zero-hour.md, A box is money): each
+/// dock a node of money, its boxes' worth; each supply center a drop-off of money; each gatherer
+/// that walks a gather of its own numbers; the free units of each producer, its one-shot spawns
+/// that walk; and each hacker's hack, by its type too. It gives each dock its `node`, each supply
+/// center its `drop_off` and each building that keeps spawns its `spawns`, as additions, and writes
+/// what it drops to the losses, as production's context holds both.
 #[derive(Debug, Default)]
 pub(crate) struct SupplyImport {
     pub(crate) gathers: BTreeMap<DeclaredName, ImportedGather>,
@@ -64,9 +64,9 @@ pub(crate) const DOCK_RANGE: Num = Num::int(10);
 
 impl SupplyImport {
     /// The gather of `object`, a unit type of `cx`'s names, when it is a gatherer that walks, by
-    /// the box value of its rules: its action's name, which goes in its command slots. An AI module of
-    /// no box, as a Helix's `ChinookAIUpdate`, gathers nothing in the original either, so it is no
-    /// gatherer.
+    /// the box value of its rules: its action's name, which goes in its command slots. An AI module
+    /// of no box, as a Helix's `ChinookAIUpdate`, gathers nothing in the original either, so it is
+    /// no gatherer.
     pub(crate) fn gather<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
@@ -102,9 +102,9 @@ impl SupplyImport {
         Some(id)
     }
 
-    /// The hack of `object`, a unit type of `cx`'s names, when it is a hacker that walks: its action's
-    /// name, which goes in its command slots; its parts the engine does not hold are dropped
-    /// (04-capabilities/actions.md, A channel with no end).
+    /// The hack of `object`, a unit type of `cx`'s names, when it is a hacker that walks: its
+    /// action's name, which goes in its command slots; its parts the engine does not hold are
+    /// dropped (04-capabilities/actions.md, A channel with no end).
     pub(crate) fn hack<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
@@ -185,13 +185,13 @@ impl SupplyImport {
         })
     }
 
-    /// The gather of `gatherer`: of money, a box of the box value of `rules` at each windup of
-    /// its warehouse delay, up to its `boxes`, within the dock range of a dock, standing its
-    /// center delay at a drop-off, looking within its scan distance for another dock, aimed at
-    /// every unit, as the docks stand on the neutral team and the node book picks the docks
-    /// among them (09-zero-hour.md, A gatherer docks as a dozer builds), and of the supply bonus
-    /// for a gatherer of a boost, which its upgrade's entry gives (upgrades-left.md, A gatherer's
-    /// delivery may take a bonus); a cause for a number past what the engine holds.
+    /// The gather of `gatherer`: of money, a box of the box value of `rules` at each windup of its
+    /// warehouse delay, up to its `boxes`, within the dock range of a dock, standing its center
+    /// delay at a drop-off, looking within its scan distance for another dock, aimed at every unit,
+    /// as the docks stand on the neutral team and the node book picks the docks among them
+    /// (09-zero-hour.md, A gatherer docks as a dozer builds), and of the supply bonus for a
+    /// gatherer of a boost, which its upgrade's entry gives (04-capabilities/production.md, A
+    /// gatherer's delivery may take a bonus); a cause for a number past what the engine holds.
     fn imported(
         gatherer: SupplyGatherer,
         boxes: NonZeroU32,

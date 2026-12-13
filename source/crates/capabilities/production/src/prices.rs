@@ -6,8 +6,8 @@ use campfire_values::{EngineStat, UnitType};
 
 /// What a player pays of the cost of a unit it trains or builds: the cost times one plus the
 /// `cost_scale` its modifiers give a unit of the type's tags, as `calcCostToBuild` multiplies by
-/// the player's changes of the type's kinds (upgrades-left.md, A player's modifiers may change
-/// its prices).
+/// the player's changes of the type's kinds (04-capabilities/production.md, A player's modifiers
+/// may change its prices).
 #[derive(SystemParam, Debug)]
 pub struct Prices<'w, 's> {
     stats: PlayerTypeStats<'w, 's>,

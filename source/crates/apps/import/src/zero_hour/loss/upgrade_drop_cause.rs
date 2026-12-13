@@ -52,25 +52,25 @@ pub enum UpgradeDropCause {
     /// name.
     Horde,
     /// A `LocomotorSetUpgrade` of an object whose own set or whose `SET_NORMAL_UPGRADED` holds
-    /// no locomotor that drives it as a mover (upgrades-left.md, An upgraded locomotor is a
+    /// no locomotor that drives it as a mover (09-zero-hour.md, An upgraded locomotor is a
     /// modifier).
     Locomotor,
     /// A `GrantScienceUpgrade` of no `GrantScience`, of a science no file defines, or of a game
-    /// of no ranks, which holds no perk (upgrades-left.md, A perk is an effect).
+    /// of no ranks, which holds no perk (04-capabilities/progression.md, A perk is an effect).
     NoScience,
     /// An `UnpauseSpecialPowerUpgrade` of no `SpecialPowerTemplate`, or of a power that starts
-    /// paused and that no button of its object made an action of (upgrades-left.md, A recharge
-    /// may name its actions).
+    /// paused and that no button of its object made an action of (04-capabilities/actions.md, A
+    /// recharge may name its actions).
     NoPower,
-    /// A `CostModifierUpgrade` of a kind the import does not read or of no tag, which no
-    /// player modifier's filter can select (upgrades-left.md, A player's modifiers may change its
-    /// prices).
+    /// A `CostModifierUpgrade` of a kind the import does not read or of no tag, which no player
+    /// modifier's filter can select (04-capabilities/production.md, A player's modifiers may change
+    /// its prices).
     Kinds,
     /// A `ReplaceObjectUpgrade` of no `ReplaceObject`, or of an object of no unit type the import
-    /// converts (upgrades-left.md, A replace is an effect).
+    /// converts (04-capabilities/actions.md, A replace is an effect).
     NoReplacement,
     /// The `RemovesUpgrades` of a module that lays a minefield or launches a drone, whose start
     /// the import makes apart, so the module runs and removes nothing; no module of the data does
-    /// (upgrades-left.md, An upgrade's set builds what it shows).
+    /// (09-zero-hour.md, An upgrade's set builds what it shows).
     Removes,
 }

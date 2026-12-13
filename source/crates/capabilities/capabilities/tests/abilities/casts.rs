@@ -654,10 +654,10 @@ fn a_steal_takes_its_amount_or_all_its_victim_holds_for_the_casters_player() {
 #[test]
 fn a_sabotage_cuts_its_targets_power_restarts_its_casts_and_spends_its_caster() {
     // Player 1's combatant gives 5 power and holds strike and lunge, ready. Player 0's caster's
-    // sabotage, cast in tick 1, cuts player 1's power for 1000 ms, 30 ticks, to tick 31,
-    // restarts the combatant's strike and lunge, of 1001 ms, 31 ticks, to tick 32, and removes
-    // the caster as tick 1 ends, with no death. An unpause of lunge alone in tick 32 restarts
-    // lunge to tick 63 and leaves strike (upgrades-left.md, A recharge may name its actions).
+    // sabotage, cast in tick 1, cuts player 1's power for 1000 ms, 30 ticks, to tick 31, restarts
+    // the combatant's strike and lunge, of 1001 ms, 31 ticks, to tick 32, and removes the caster as
+    // tick 1 ends, with no death. An unpause of lunge alone in tick 32 restarts lunge to tick 63
+    // and leaves strike (04-capabilities/actions.md, A recharge may name its actions).
     let declared = [
         Capability::Stats,
         Capability::Combat,

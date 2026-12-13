@@ -39,7 +39,8 @@ pub(crate) struct RulesNames {
     /// weapon sums their bonuses (09-zero-hour.md, The horde's bonuses are one stat).
     pub(crate) horde_rate: Stat,
     /// The stat that scales the experience a unit gains on the veterancy track, which an
-    /// `ExperienceScalarUpgrade` adds to (upgrades-left.md, A track may scale its gains).
+    /// `ExperienceScalarUpgrade` adds to (04-capabilities/progression.md, A track may scale its
+    /// gains).
     pub(crate) xp_scale: Stat,
     /// The tag of a unit a designator marked, the stat a shot at such a unit adds to its
     /// shooter's rate of fire, and the modifier the shooter holds for it
@@ -147,11 +148,12 @@ pub(crate) struct RulesNames {
     pub(crate) damage_taken: Stat,
     pub(crate) sight_scale: Stat,
     /// The engine's stat of the share a player pays over a cost, which a `CostModifierUpgrade`'s
-    /// player modifier adds to (upgrades-left.md, A player's modifiers may change its prices).
+    /// player modifier adds to (04-capabilities/production.md, A player's modifiers may change its
+    /// prices).
     pub(crate) cost_scale: Stat,
-    /// The stat whose whole part a gatherer's player gains beside each delivery, which a
-    /// gatherer's boost adds to while its player holds its upgrade (upgrades-left.md, A gatherer's
-    /// delivery may take a bonus).
+    /// The stat whose whole part a gatherer's player gains beside each delivery, which a gatherer's
+    /// boost adds to while its player holds its upgrade (04-capabilities/production.md, A
+    /// gatherer's delivery may take a bonus).
     pub(crate) supply_bonus: Stat,
     /// The tag of a pilot, which enters an allied vehicle and gives it its levels
     /// (09-zero-hour.md, A pilot's entry is a use).

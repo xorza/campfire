@@ -29,12 +29,12 @@ const RESEARCHED: &str = "upgrade_infantrycapturebuilding_held";
 const AMERICA: u32 = 0;
 
 /// The capture play on Tournament Desert (09-zero-hour.md, A special ability is a cast;
-/// 04-capabilities/interaction.md, A capture is an effect): player 1, America, and player 2,
-/// China, each from its base start, ordered nothing but the play's orders. America's Ranger,
-/// ordered to capture the free oil derrick nearest America's start, does not, as its player lacks
-/// the research; its barracks researches the capture, whose countdown, paused till then, starts
-/// with it (upgrades-left.md, A recharge may name its actions), and the Ranger, ordered once
-/// it is ready, takes the derrick for America.
+/// 04-capabilities/interaction.md, A capture is an effect): player 1, America, and player 2, China,
+/// each from its base start, ordered nothing but the play's orders. America's Ranger, ordered to
+/// capture the free oil derrick nearest America's start, does not, as its player lacks the
+/// research; its barracks researches the capture, whose countdown, paused till then, starts with it
+/// (04-capabilities/actions.md, A recharge may name its actions), and the Ranger, ordered once it
+/// is ready, takes the derrick for America.
 #[derive(Debug)]
 pub(crate) struct CapturePlay;
 

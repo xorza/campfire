@@ -609,7 +609,7 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
 /// one variation, the scout, fields each, and whose set trains the wisp, a command of both; the
 /// wisp needs the lab, which no button makes and no map places, and whose set trains the ghost.
 /// The lab's upgraded set's buttons convert as its own set's do, once each: it trains the imp,
-/// which joins the walk, beside the ghost (upgrades-left.md, An upgrade's set builds what it
+/// which joins the walk, beside the ghost (09-zero-hour.md, An upgrade's set builds what it
 /// shows).
 #[test]
 fn a_variation_a_prerequisite_and_an_upgraded_set_convert_their_command_sets_and_a_sale_its_refund()

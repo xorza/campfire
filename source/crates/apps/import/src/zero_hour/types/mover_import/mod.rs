@@ -47,7 +47,7 @@ pub(crate) struct MoverChange {
 
 /// What an upgraded locomotor set changes a mover by: its upgraded locomotor's numbers less its
 /// own, and its upgraded hurt's change less its own's, which holds at the hurt's share, each none
-/// of no change (upgrades-left.md, An upgraded locomotor is a modifier).
+/// of no change (09-zero-hour.md, An upgraded locomotor is a modifier).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct UpgradedMover {
     pub(crate) moving: Option<MoverChange>,
@@ -208,7 +208,7 @@ impl MoverImport {
     }
 
     /// The upgrade entry of the hurt of `mover`, of no trigger, its share and the modifier of its
-    /// change; none for a mover of no hurt (upgrades-left.md, A hurt is an upgrade entry).
+    /// change; none for a mover of no hurt (04-capabilities/stats.md, A hurt is an upgrade entry).
     pub(crate) fn hurt(&self, mover: &ImportedMover) -> Option<UpgradeData> {
         let hurt = mover.hurt?;
         Some(UpgradeData {

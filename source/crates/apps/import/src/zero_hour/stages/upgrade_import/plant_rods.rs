@@ -7,7 +7,7 @@ use crate::zero_hour::stages::upgrade_import::{
 use crate::zero_hour::types::upgrade_tag;
 
 /// A plant's rods, which extend as its `PowerPlantUpgrade` comes, for its `RodsExtendTime` in
-/// milliseconds (upgrades-left.md, The rods extend for a time): its upgrade's start gives the
+/// milliseconds (09-zero-hour.md, The rods extend for a time): its upgrade's start gives the
 /// modifier of the extending tag for that time, whose expiry gives the modifier of the extended
 /// tag for good, each modifier and the expiry's action named after its tag, as
 /// `PowerPlantUpdate::extendRods` sets `POWER_PLANT_UPGRADING` and its `update` swaps it for

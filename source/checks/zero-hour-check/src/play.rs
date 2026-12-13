@@ -9,7 +9,8 @@ pub(crate) enum Play {
     Skirmish,
     /// China's free truck delivers supply.
     Supply,
-    /// America's Chinook delivers supply, and its Comanche falls to GLA's base.
+    /// America's Chinook delivers supply, and its Comanche falls to GLA's base; once Supply Lines
+    /// comes, the Chinook delivers more.
     Helicopter,
     /// America's Raptor takes off, strikes, lands and reloads.
     Jet,
@@ -62,10 +63,13 @@ pub(crate) enum Play {
     Avenger,
     /// GLA's worker walks into one tunnel network and out of another.
     Tunnel,
+    /// GLA's worker gets its shoes, toggles its fake set, and builds a fake barracks, which
+    /// becomes real.
+    Worker,
     /// GLA's combat cycle fires its Rebel's gun, Jarmen Kell takes another's seat, and an empty
     /// one falls.
     Bike,
-    /// GLA's Hijacker takes America's Crusader.
+    /// GLA's Hijacker takes America's Crusader, which keeps America's Advanced Training.
     Hijack,
     /// America's Humvee turns veteran, its pilot ejects as it dies, and enters its Crusader.
     Pilot,

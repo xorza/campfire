@@ -247,7 +247,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     // The rods of an object of an `EnergyBonus` of 8 add 8 to its power, of a modifier of that
     // bonus, once it is built (09-zero-hour.md, The Control Rods give power); its start gives the
     // extending tag for its `RodsExtendTime`, 600 ms, whose expiry gives the extended tag for good
-    // (upgrades-left.md, The rods extend for a time). A plant of no `PowerPlantUpdate` extends
+    // (09-zero-hour.md, The rods extend for a time). A plant of no `PowerPlantUpdate` extends
     // none, so its modifier starts nothing.
     let rods = module(UpgradeEffect::PowerPlant, &["Upgrade_A"]);
     let power = (rules.names.power.clone(), Number::from(8));

@@ -425,7 +425,7 @@ fn a_trap_goes_off_as_an_unfriendly_cast_trips_at_its_host_and_dies_after_its_ho
 /// Player 0's caster replaces player 1's combatant at (10, 0, 5), facing 90°, by a bunker, a box
 /// of 4 by 2 m: the combatant leaves as the tick ends, with no death, and the bunker stands whole
 /// in its place, at its facing, player 1's on its team. A replace of a dead combatant spawns
-/// nothing (upgrades-left.md, A replace is an effect).
+/// nothing (04-capabilities/actions.md, A replace is an effect).
 #[test]
 fn a_replace_takes_its_unit_out_with_no_death_and_spawns_its_type_whole_in_its_place() {
     let mut game = abilities_match();

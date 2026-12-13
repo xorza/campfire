@@ -17,8 +17,8 @@ use crate::abilities_effect::AbilitiesEffect;
 /// player's too for one its player keeps, as a sabotage restarts a building's powers; a charge is
 /// kept, and a unit of no slots takes nothing (04-capabilities/actions.md, A recharge starts each
 /// cooldown again). `actions = [...]` starts those of the actions of its package of those names
-/// alone, as an unpause starts one power's (upgrades-left.md, A recharge may name its actions).
-/// It gives scripts no call, as `ctx.cut_cooldown` changes a cooldown.
+/// alone, as an unpause starts one power's (04-capabilities/actions.md, A recharge may name its
+/// actions). It gives scripts no call, as `ctx.cut_cooldown` changes a cooldown.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RechargeEffectData {

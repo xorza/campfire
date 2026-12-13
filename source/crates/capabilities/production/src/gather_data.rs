@@ -14,11 +14,11 @@ use campfire_values::{Number, Ranked, Stat};
 use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `gather`: the mode's player resource it gathers, the most a
-/// trip carries, what each windup takes of it, the whole trip's when absent, how far from its
-/// node it looks for another, none when absent, how long its worker stands at a drop-off before
-/// its load joins its player's, no time when absent, and the stat of the mode whose whole part
-/// its worker's player gains beside each load of it, none when absent (04-capabilities/actions.md,
-/// Each kind owns its section; upgrades-left.md, A gatherer's delivery may take a bonus).
+/// trip carries, what each windup takes of it, the whole trip's when absent, how far from its node
+/// it looks for another, none when absent, how long its worker stands at a drop-off before its load
+/// joins its player's, no time when absent, and the stat of the mode whose whole part its worker's
+/// player gains beside each load of it, none when absent (04-capabilities/actions.md, Each kind
+/// owns its section; 04-capabilities/production.md, A gatherer's delivery may take a bonus).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GatherData {

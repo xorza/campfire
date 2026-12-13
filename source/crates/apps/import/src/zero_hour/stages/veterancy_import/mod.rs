@@ -34,12 +34,12 @@ const LEVEL_MODIFIERS: [&str; 3] = ["veteran", "elite", "heroic"];
 /// its modifier and none giving a point, and its share, to a hostile killer that has the track, of
 /// every death but a site's, as `Object::scoreTheKill` gives none to an ally or the neutral player
 /// and none for a victim `UNDER_CONSTRUCTION`. It gives the mode the modifiers of its levels, of
-/// `GameData.ini`'s bonuses, each of what it adds to a stat or the share it raises one by; gives each trainable type its entry on the track, of its own
-/// thresholds where they are not the track's and the levels its `VeterancyGainCreate` modules
-/// start it at, each always or by its science's perk's modifier
-/// (04-capabilities/progression.md, A start level by a modifier), and each type its
-/// `experience`, its `ExperienceValue` by level, as additions, and writes the trainable objects
-/// of thresholds that do not ascend from 0, which gain no level, to the losses.
+/// `GameData.ini`'s bonuses, each of what it adds to a stat or the share it raises one by; gives
+/// each trainable type its entry on the track, of its own thresholds where they are not the track's
+/// and the levels its `VeterancyGainCreate` modules start it at, each always or by its science's
+/// perk's modifier (04-capabilities/progression.md, A start level by a modifier), and each type its
+/// `experience`, its `ExperienceValue` by level, as additions, and writes the trainable objects of
+/// thresholds that do not ascend from 0, which gain no level, to the losses.
 #[derive(Debug, Default)]
 pub(crate) struct VeterancyImport {
     pub(crate) track: Option<(DeclaredName, TrackData)>,
@@ -132,7 +132,7 @@ impl VeterancyImport {
             given.insert(ModifierSource::Level, name.clone(), modifier)?;
         }
         // Each gain is times one plus the unit's scale, as `addExperiencePoints` multiplies by
-        // the experience scalar (upgrades-left.md, A track may scale its gains).
+        // the experience scalar (04-capabilities/progression.md, A track may scale its gains).
         let data = TrackData {
             modifiers,
             points: Some(vec![0; 4]),
@@ -153,7 +153,7 @@ impl VeterancyImport {
     /// The modifier of the level whose upgrade `upgrade` names, `Upgrade_Veterancy_<LEVEL>` of a
     /// level past regular, as `UpgradeCenter` makes one for each and
     /// `Object::onVeterancyLevelChanged` gives its object the one of its new level
-    /// (upgrades-left.md, A veterancy upgrade is its level's modifier); none for another name, or
+    /// (09-zero-hour.md, A veterancy upgrade is its level's modifier); none for another name, or
     /// for a mode of no track.
     pub(crate) fn level_modifier(&self, upgrade: &str) -> Option<&DeclaredName> {
         let level = upgrade.strip_prefix("Upgrade_Veterancy_")?;

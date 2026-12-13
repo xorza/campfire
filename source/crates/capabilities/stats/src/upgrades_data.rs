@@ -17,8 +17,8 @@ pub struct UpgradesData(pub Vec<UpgradeData>);
 /// held, each from `sources` sources at the least, 1 by default, none for an entry always met,
 /// its `conflicts`, none of which may be, the tags its unit must pass, `when`, the share of its
 /// unit's most life its life must be at most, `below`, and the `modifier` it then holds, while it
-/// is met, or for good once met under `stays` (upgrades-left.md, An upgrade may stay;
-/// upgrades-left.md, A hurt is an upgrade entry).
+/// is met, or for good once met under `stays` (04-capabilities/stats.md, An upgrade may stay;
+/// 04-capabilities/stats.md, A hurt is an upgrade entry).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpgradeData {

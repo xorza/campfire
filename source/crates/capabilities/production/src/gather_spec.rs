@@ -82,9 +82,9 @@ impl GatherSpec {
     }
 
     /// What a worker of `stats` delivers of `load`: its amount, and the whole part of the worker's
-    /// stat of its bonus, none below 0, beside a load of its resource, as Zero Hour's supply
-    /// center adds a gatherer's boost to each delivery whatever its boxes (upgrades-left.md, A
-    /// gatherer's delivery may take a bonus).
+    /// stat of its bonus, none below 0, beside a load of its resource, as Zero Hour's supply center
+    /// adds a gatherer's boost to each delivery whatever its boxes (04-capabilities/production.md,
+    /// A gatherer's delivery may take a bonus).
     pub(crate) fn delivery(self, load: Load, stats: Option<&UnitStats>) -> ResourceAmount {
         let bonus = self
             .bonus

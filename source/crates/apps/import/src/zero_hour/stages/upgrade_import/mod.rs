@@ -317,8 +317,8 @@ impl UpgradeImport {
                 }
             }
             // A gatherer's boost holds while its player holds the upgrade its class names, as
-            // `getUpgradedSupplyBoost` asks its player (upgrades-left.md, A gatherer's delivery
-            // may take a bonus).
+            // `getUpgradedSupplyBoost` asks its player (04-capabilities/production.md, A gatherer's
+            // delivery may take a bonus).
             let boost = object.supply().gatherer.and_then(SupplyGatherer::boost);
             if let Some(boost) = boost.filter(|_| production.supply.gather_of(name).is_some()) {
                 match Self::boost(rules, boost) {
@@ -369,11 +369,11 @@ impl UpgradeImport {
     }
 
     /// The entry of `module`, of `holder`'s type, with its trigger's and its conflicts' upgrades
-    /// and its effect's modifier; why the import drops it. A conflict no file defines is no
-    /// upgrade any player or object holds, so it keeps nothing from triggering, and goes; a
-    /// level's upgrade is the level's modifier, which no upgrade gives (upgrades-left.md, A
-    /// veterancy upgrade is its level's modifier). A radar of triggers its object grants itself as it is made holds from
-    /// its spawn, of no trigger, and one not `DisableProof` conflicts with its player's shortage of
+    /// and its effect's modifier; why the import drops it. A conflict no file defines is no upgrade
+    /// any player or object holds, so it keeps nothing from triggering, and goes; a level's upgrade
+    /// is the level's modifier, which no upgrade gives (09-zero-hour.md, A veterancy upgrade is its
+    /// level's modifier). A radar of triggers its object grants itself as it is made holds from its
+    /// spawn, of no trigger, and one not `DisableProof` conflicts with its player's shortage of
     /// power, as `Player::disableRadar` turns it off (09-zero-hour.md, The radar falls by an
     /// upgrade's conflict). A life its type holds an entry of already takes the next of `_2`, `_3`
     /// and so on after its name, as each `MaxHealthUpgrade` adds its own, where a tag or a weapon's
@@ -433,7 +433,7 @@ impl UpgradeImport {
             .map(|name| declared(name))
             .collect::<Result<Vec<_>, _>>()?;
         // A module removes its upgrades from its object as it runs, before its effect, as
-        // `processUpgradeRemoval` does: its start purges each first (upgrades-left.md, An
+        // `processUpgradeRemoval` does: its start purges each first (09-zero-hour.md, An
         // upgrade's set builds what it shows).
         let removed = (module.removes.iter())
             .filter(|name| upgrade(name))
@@ -485,7 +485,7 @@ impl UpgradeImport {
             tag.ok_or(UpgradeDropCause::NoCondition)
         };
         // A science's grant gives the perk of its science, of a game of ranks, which holds
-        // perks (upgrades-left.md, A perk is an effect).
+        // perks (04-capabilities/progression.md, A perk is an effect).
         let granted = match &module.effect {
             UpgradeEffect::GrantScience { science } => {
                 let science = (science.as_deref())
@@ -497,10 +497,10 @@ impl UpgradeImport {
             }
             _ => None,
         };
-        // An unpause starts its power's countdown again, the recharge of its object's action of
-        // the power, as `pauseCountdown(false)` ends the pause its power started with; one of a
-        // power that starts with none changes nothing (upgrades-left.md, A recharge may name its
-        // actions).
+        // An unpause starts its power's countdown again, the recharge of its object's action of the
+        // power, as `pauseCountdown(false)` ends the pause its power started with; one of a power
+        // that starts with none changes nothing (04-capabilities/actions.md, A recharge may name
+        // its actions).
         let unpaused = match &module.effect {
             UpgradeEffect::UnpausePower { power } => {
                 let power = power.as_deref().ok_or(UpgradeDropCause::NoPower)?;
@@ -515,10 +515,10 @@ impl UpgradeImport {
             }
             _ => None,
         };
-        // A cost modifier gives its carrier's player the modifier of its kinds and its share,
-        // which every module of the same pair gives, held once however many units give it, as
-        // `addKindOfProductionCostChange` counts a pair it holds (upgrades-left.md, A player's
-        // modifiers may change its prices).
+        // A cost modifier gives its carrier's player the modifier of its kinds and its share, which
+        // every module of the same pair gives, held once however many units give it, as
+        // `addKindOfProductionCostChange` counts a pair it holds (04-capabilities/production.md, A
+        // player's modifiers may change its prices).
         let player = match &module.effect {
             &UpgradeEffect::CostModifier { kinds, share } => {
                 Some(Self::cost_change(names, kinds, share)?)
@@ -526,13 +526,13 @@ impl UpgradeImport {
             _ => None,
         };
         // A plant's rods extend as its upgrade comes, those of a plant of no `PowerPlantUpdate`
-        // not at all (upgrades-left.md, The rods extend for a time).
+        // not at all (09-zero-hour.md, The rods extend for a time).
         let rods = match module.effect {
             UpgradeEffect::PowerPlant => object.rods_ms().map(PlantRods::new),
             _ => None,
         };
-        // A replace's type stands in its object's place, by a modifier named after the type,
-        // which every upgrade that replaces by it shares (upgrades-left.md, A replace is an
+        // A replace's type stands in its object's place, by a modifier named after the type, which
+        // every upgrade that replaces by it shares (04-capabilities/actions.md, A replace is an
         // effect).
         let replacement = match &module.effect {
             UpgradeEffect::ReplaceObject { object } => {
@@ -633,7 +633,7 @@ impl UpgradeImport {
             }
             UpgradeEffect::LocomotorSet => unreachable!("a locomotor set converts on its own"),
             // A scalar adds to the stat that scales the veterancy's gains, one modifier of each
-            // scalar (upgrades-left.md, A track may scale its gains).
+            // scalar (04-capabilities/progression.md, A track may scale its gains).
             UpgradeEffect::ExperienceScalar { add } => {
                 let add = game_float::to_num(add).map_err(|_| UpgradeDropCause::BadNumber)?;
                 let named = add.to_string().replace('-', "minus_").replace('.', "_");
@@ -775,7 +775,7 @@ impl UpgradeImport {
             },
         };
         // An entry stays once met, as `UpgradeMux` runs a module once, but a radar's, which falls
-        // while its player is short of power (upgrades-left.md, An upgrade may stay;
+        // while its player is short of power (04-capabilities/stats.md, An upgrade may stay;
         // 09-zero-hour.md, The radar falls by an upgrade's conflict).
         let stays = !matches!(module.effect, UpgradeEffect::Radar { .. });
         let (triggers, all, conflicts) = match module.effect {
@@ -979,7 +979,7 @@ impl UpgradeImport {
     /// The modifiers of an object's `LocomotorSetUpgrade`, of `mover`, its mover by its own set's
     /// first locomotor that drives it, and of the first of its `SET_NORMAL_UPGRADED` that does,
     /// each named after the upgraded locomotor and its own, as the types of one pair share one
-    /// change, its hurt's `_hurt` after (upgrades-left.md, An upgraded locomotor is a modifier);
+    /// change, its hurt's `_hurt` after (09-zero-hour.md, An upgraded locomotor is a modifier);
     /// why the import drops the module.
     fn upgraded_set<'r>(
         rules: &'r ZeroHourRules,

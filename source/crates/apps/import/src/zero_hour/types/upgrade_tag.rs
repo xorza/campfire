@@ -43,14 +43,14 @@ const EXTENDED: &str = "power_plant_upgraded";
 /// The condition `PowerPlantUpdate::extendRods` sets while its rods extend, before `EXTENDED`.
 const EXTENDING: &str = "power_plant_upgrading";
 
-/// The tag of a plant whose rods are out, `power_plant_upgraded` (upgrades-left.md, The rods
+/// The tag of a plant whose rods are out, `power_plant_upgraded` (09-zero-hour.md, The rods
 /// extend for a time).
 pub(crate) fn extended() -> DeclaredName {
     DeclaredName::new(EXTENDED).expect("a name of words")
 }
 
 /// The tag of a plant whose rods extend, `power_plant_upgrading`, which it holds for its
-/// `RodsExtendTime` before `extended` (upgrades-left.md, The rods extend for a time).
+/// `RodsExtendTime` before `extended` (09-zero-hour.md, The rods extend for a time).
 pub(crate) fn extending() -> DeclaredName {
     DeclaredName::new(EXTENDING).expect("a name of words")
 }

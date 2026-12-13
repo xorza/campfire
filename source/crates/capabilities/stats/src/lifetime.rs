@@ -32,7 +32,7 @@ pub enum Ends {
 /// while the carrier is at that level; the target its carrier fired at last, whose tags keep it;
 /// its carrier's assist, which keeps it while the carrier assists; or an upgrade that stays,
 /// which keeps it from the first time its entry is met until its carrier dies or a purge of a
-/// trigger of the entry (upgrades-left.md, An upgrade may stay). Every hold from one
+/// trigger of the entry (04-capabilities/stats.md, An upgrade may stay). Every hold from one
 /// source of one modifier is one hold: which of them holds it changes nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll)]
 pub enum Hold {

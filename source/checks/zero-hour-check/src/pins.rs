@@ -470,17 +470,23 @@ const TRUCK_LOAD: i64 = 4 * 75;
 /// What a delivery of a Chinook pays: its `MaxBoxes` of 8 boxes of `ValuePerSupplyBox`, 75.
 const CHINOOK_LOAD: i64 = 8 * 75;
 
+/// What a delivery of a Chinook pays beside its boxes once Supply Lines comes, its
+/// `UpgradedSupplyBoost`.
+const SUPPLY_LINES: i64 = 60;
+
 /// The riders a Troop Crawler comes with, its `InitialPayload` of 8 Red Guards.
 const CRAWLER_LOAD: usize = 8;
 
 /// The places of a Helix of Red Guards, one each.
 const HELIX_PLACES: usize = 5;
 
-/// The helicopter play's steps: its ticks, and what the Chinook's first load paid.
+/// The helicopter play's steps: its ticks, what the Chinook's first load paid, and what its first
+/// load once Supply Lines came paid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct HelicopterSteps {
     pub(crate) ticks: HelicopterTicks,
     pub(crate) load: i64,
+    pub(crate) lined: i64,
 }
 
 /// The ticks of the helicopter play's steps no closed form gives: the Comanche's from its start
@@ -759,6 +765,20 @@ pub(crate) struct TunnelSteps {
     pub(crate) out_by_second: bool,
 }
 
+/// The worker play's steps (09-zero-hour.md, An upgraded locomotor is a modifier;
+/// 04-capabilities/production.md, A gatherer's delivery may take a bonus; 09-zero-hour.md, An
+/// upgrade's set builds what it shows; 04-capabilities/actions.md, A replace is an effect): the
+/// worker's speed before and after its shoes, and its delivery's bonus after; whether it held its
+/// fake set's tag after taking its fake set, its own and its fake again; and whether the one new
+/// real barracks stood in the fake's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WorkerSteps {
+    pub(crate) speeds: [Num; 2],
+    pub(crate) bonus: Num,
+    pub(crate) sets: [bool; 3],
+    pub(crate) real: bool,
+}
+
 /// The combat cycle play's steps (04-capabilities/interaction.md, A rider may change its
 /// container): whether the first cycle fired its Rebel's gun; whether Kell alone rode the second
 /// once he took its seat, its Rebel off; and whether the first's Rebel stood off it as it fell.
@@ -769,12 +789,15 @@ pub(crate) struct BikeSteps {
     pub(crate) rebel_off: bool,
 }
 
-/// The hijack play's steps (09-zero-hour.md, A hijack captures and spends its unit): whether the
-/// Hijacker took the Crusader for GLA, and whether it was gone after.
+/// The hijack play's steps (09-zero-hour.md, A hijack captures and spends its unit;
+/// 04-capabilities/stats.md, An upgrade may stay): whether the Hijacker took the Crusader for GLA,
+/// and whether it was gone after; and the Crusader's experience scale before America's Advanced
+/// Training, after it, and once GLA's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct HijackSteps {
     pub(crate) hijacked: bool,
     pub(crate) spent: bool,
+    pub(crate) scales: [Num; 3],
 }
 
 /// The pilot play's steps (09-zero-hour.md, An ejection is a death action;
@@ -1512,6 +1535,21 @@ impl AvengerSteps {
     }
 }
 
+impl WorkerSteps {
+    /// The play's measures: the worker's `FastHumanLocomotor` speed of 25, then its
+    /// `WorkerShoesLocomotor`'s 30, and its `UpgradedSupplyBoost` of 8; its fake set's tag held,
+    /// purged by its own set, and held again, as each set's `RemovesUpgrades` names the other; and
+    /// the real barracks in the fake's place.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            speeds: [Num::int(25), Num::int(30)],
+            bonus: Num::int(8),
+            sets: [true, false, true],
+            real: true,
+        }
+    }
+}
+
 impl TunnelSteps {
     /// The play's measures: the worker came out by the second.
     pub(crate) const fn expected() -> Self {
@@ -1571,11 +1609,14 @@ impl MinesSteps {
 }
 
 impl HijackSteps {
-    /// The play's measures: the Crusader GLA's, and the Hijacker gone.
+    /// The play's measures: the Crusader GLA's, and the Hijacker gone; its experience scale 0,
+    /// then Advanced Training's `AddXPScalar` of 1, which it keeps under GLA, which lacks the
+    /// research, as an upgrade's module runs once.
     pub(crate) const fn expected() -> Self {
         Self {
             hijacked: true,
             spent: true,
+            scales: [Num::ZERO, Num::ONE, Num::ONE],
         }
     }
 }
@@ -1640,11 +1681,13 @@ impl GarrisonSteps {
 }
 
 impl HelicopterSteps {
-    /// The steps of `ticks`, a full load paying a Chinook's boxes.
+    /// The steps of `ticks`, a full load paying a Chinook's boxes, and one once Supply Lines came
+    /// its boost beside.
     pub(crate) const fn expected(ticks: HelicopterTicks) -> Self {
         Self {
             ticks,
             load: CHINOOK_LOAD,
+            lined: CHINOOK_LOAD + SUPPLY_LINES,
         }
     }
 }
