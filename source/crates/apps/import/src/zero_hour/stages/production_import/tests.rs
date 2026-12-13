@@ -1151,7 +1151,8 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     // defender of no `SECONDARY` weapon drops its button. A truck's disguise reaches its 1000000 m,
     // at any vehicle but an aircraft, a boat and a cliff jumper, and ends 100 m from its target,
     // as its stealth that disguises says; one of no such stealth drops its button. Each loss goes
-    // in the order the walk meets it.
+    // in the order the walk meets it. The ranger's power is its capture's, which an unpause
+    // names; the lotus's capture, dropped, has none, nor a power of another producer.
     const OBJECTS: &str = "\
         Object Ranger\n CommandSet = RangerSet\n\
          Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = RangerCapture\n\
@@ -1334,6 +1335,13 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
         };
         assert_eq!(produced.import.actions[&id], expected, "{unit}");
     }
+    let power = |unit, power| produced.import.power_action(&TypeName::named(unit), power);
+    assert_eq!(
+        power("ranger", "RangerCapture"),
+        Some(&declared("capture_ranger"))
+    );
+    assert_eq!(power("lotus", "LotusCapture"), None);
+    assert_eq!(power("hacker", "RangerCapture"), None);
     let table = |id: &str| Toml::write(&produced.import.actions[&declared(id)].table());
     let capture = table("capture_ranger");
     for line in [

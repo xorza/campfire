@@ -30,6 +30,9 @@ pub(crate) enum ModuleClass {
     BattlePlan,
     PointDefense,
     SpecialAbility,
+    /// A module of a class that derives `SpecialPowerModule` but `OCLSpecialPower`, whose power
+    /// may start paused.
+    PowerModule(PowerClass),
     Assist,
     Collapse,
     Upgrade(UpgradeClass),
@@ -103,6 +106,7 @@ pub(crate) enum UpgradeClass {
     CommandSet,
     LocomotorSet,
     ExperienceScalar,
+    UnpausePower,
     GrantScience,
     AutoHeal,
     Countermeasures,
@@ -127,6 +131,22 @@ pub(crate) enum CrateClass {
     Money,
     Veterancy,
     Unit,
+}
+
+/// A class that derives `SpecialPowerModule`, but `OCLSpecialPower`, which the import reads
+/// whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PowerClass {
+    SpecialPowerModule,
+    SpecialAbility,
+    BaikonurLaunch,
+    CashBounty,
+    CashHack,
+    CleanupArea,
+    Defector,
+    Demoralize,
+    FireWeapon,
+    SpyVision,
 }
 
 /// A production exit module's class, of those that name their points.
@@ -169,6 +189,40 @@ impl ModuleClass {
         ("battleplanupdate", Self::BattlePlan),
         ("pointdefenselaserupdate", Self::PointDefense),
         ("specialabilityupdate", Self::SpecialAbility),
+        (
+            "specialpowermodule",
+            Self::PowerModule(PowerClass::SpecialPowerModule),
+        ),
+        (
+            "specialability",
+            Self::PowerModule(PowerClass::SpecialAbility),
+        ),
+        (
+            "baikonurlaunchpower",
+            Self::PowerModule(PowerClass::BaikonurLaunch),
+        ),
+        ("cashbountypower", Self::PowerModule(PowerClass::CashBounty)),
+        (
+            "cashhackspecialpower",
+            Self::PowerModule(PowerClass::CashHack),
+        ),
+        (
+            "cleanupareapower",
+            Self::PowerModule(PowerClass::CleanupArea),
+        ),
+        (
+            "defectorspecialpower",
+            Self::PowerModule(PowerClass::Defector),
+        ),
+        (
+            "demoralizespecialpower",
+            Self::PowerModule(PowerClass::Demoralize),
+        ),
+        ("fireweaponpower", Self::PowerModule(PowerClass::FireWeapon)),
+        (
+            "spyvisionspecialpower",
+            Self::PowerModule(PowerClass::SpyVision),
+        ),
         ("assistedtargetingupdate", Self::Assist),
         ("structurecollapseupdate", Self::Collapse),
         ("armorupgrade", Self::Upgrade(UpgradeClass::Armor)),
@@ -205,6 +259,10 @@ impl ModuleClass {
         (
             "grantscienceupgrade",
             Self::Upgrade(UpgradeClass::GrantScience),
+        ),
+        (
+            "unpausespecialpowerupgrade",
+            Self::Upgrade(UpgradeClass::UnpausePower),
         ),
         ("stealthupgrade", Self::Upgrade(UpgradeClass::Stealth)),
         ("stealthupdate", Self::Stealth),

@@ -76,7 +76,8 @@ struct ConvertedModules {
 }
 
 /// An effect of a module's start action as data writes it: of a minefield, the end of the mines
-/// of a field it replaces, or the spawn of its own; of a science's grant, its perk.
+/// of a field it replaces, or the spawn of its own; of a science's grant, its perk; of an
+/// unpause, the recharge of its power's action.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum StartEffect<'a> {
@@ -86,6 +87,9 @@ enum StartEffect<'a> {
     },
     Spawn(LaidSpawn<'a>),
     Perk(DeclaredName),
+    Recharge {
+        actions: Vec<DeclaredName>,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -126,22 +130,24 @@ pub(crate) struct UpgradeSources<'a> {
     pub(crate) veterancy: &'a VeterancyImport,
 }
 
-/// What a module's conversion reads: the rules, the stats of the weapons' damage bonuses, each
-/// with what a `WeaponBonusUpgrade` adds to it, the unit types the stages made, those of them
-/// combat made a mine, and the veterancy's levels.
+/// What a module's conversion reads: the rules, production's actions of powers, the stats of the
+/// weapons' damage bonuses, each with what a `WeaponBonusUpgrade` adds to it, the unit types the
+/// stages made, those of them combat made a mine, and the veterancy's levels.
 #[derive(Debug, Clone, Copy)]
 struct ModuleSources<'a> {
     rules: &'a ZeroHourRules,
+    production: &'a ProductionImport,
     bonuses: &'a BTreeMap<Stat, Number>,
     types: &'a ProjectileNames<'a>,
     mines: &'a BTreeSet<TypeName>,
     veterancy: &'a VeterancyImport,
 }
 
-/// The type a module converts for: its object, its mover, and the entries of its modules before
-/// it.
+/// The type a module converts for: its name, its object, its mover, and the entries of its
+/// modules before it.
 #[derive(Debug, Clone, Copy)]
 struct ModuleHolder<'a> {
+    name: &'a TypeName,
     object: &'a IniObject,
     mover: Option<&'a ImportedMover>,
     held: &'a [UpgradeData],
@@ -194,6 +200,7 @@ impl UpgradeImport {
             .collect();
         let sources = ModuleSources {
             rules,
+            production,
             bonuses: &combat.bonuses,
             types: names,
             mines: &mines,
@@ -225,6 +232,7 @@ impl UpgradeImport {
                     Err(UpgradeDropCause::Projectile)
                 } else {
                     let holder = ModuleHolder {
+                        name,
                         object,
                         mover: imported.mover(),
                         held: &entries,
@@ -346,12 +354,14 @@ impl UpgradeImport {
     ) -> Result<ConvertedModules, UpgradeDropCause> {
         let ModuleSources {
             rules,
+            production,
             bonuses,
             types,
             veterancy,
             ..
         } = sources;
         let ModuleHolder {
+            name: object_name,
             object,
             mover,
             held,
@@ -442,6 +452,24 @@ impl UpgradeImport {
                     .ok_or(UpgradeDropCause::NoScience)?;
                 let perk = ScienceImport::perk_name(science);
                 Some(perk.map_err(|_| UpgradeDropCause::LongName)?)
+            }
+            _ => None,
+        };
+        // An unpause starts its power's countdown again, the recharge of its object's action of
+        // the power, as `pauseCountdown(false)` ends the pause its power started with; one of a
+        // power that starts with none changes nothing (upgrades-left.md, A recharge may name its
+        // actions).
+        let unpaused = match &module.effect {
+            UpgradeEffect::UnpausePower { power } => {
+                let power = power.as_deref().ok_or(UpgradeDropCause::NoPower)?;
+                if !object.starts_paused(power) {
+                    return Ok(ConvertedModules {
+                        converted: Vec::new(),
+                        upgrade_dropped: None,
+                    });
+                }
+                let action = production.power_action(object_name, power);
+                Some(action.ok_or(UpgradeDropCause::NoPower)?.clone())
             }
             _ => None,
         };
@@ -546,6 +574,9 @@ impl UpgradeImport {
                 let perk = granted.as_ref().expect("a grant's perk");
                 (perk.as_str().to_owned(), ImportedModifier::default())
             }
+            UpgradeEffect::UnpausePower { .. } => {
+                ("unpause".to_owned(), ImportedModifier::default())
+            }
             // Decoys draw while their tag holds (04-capabilities/actions.md, A type may
             // throw decoys).
             UpgradeEffect::Countermeasures(_) => {
@@ -555,10 +586,13 @@ impl UpgradeImport {
             UpgradeEffect::Minefield(_) => ("minefield".to_owned(), ImportedModifier::default()),
         };
         let adds = matches!(module.effect, UpgradeEffect::MaxHealth { .. });
-        let named = drone.as_ref().map_or_else(
-            || ImportName::latin(first),
-            |drone| ImportName::of(drone.declared().as_str().as_bytes()),
-        );
+        // An unpause's modifier is named after its action, which every upgrade that unpauses it
+        // shares.
+        let named = match (&drone, &unpaused) {
+            (Some(drone), _) => ImportName::of(drone.declared().as_str().as_bytes()),
+            (None, Some(action)) => ImportName::of(action.as_str().as_bytes()),
+            (None, None) => ImportName::latin(first),
+        };
         let mut name = named
             .suffixed(&suffix)
             .map_err(|_| UpgradeDropCause::LongName)?;
@@ -614,6 +648,17 @@ impl UpgradeImport {
                     None,
                     None,
                 )
+            }
+            (UpgradeEffect::UnpausePower { .. }, None) => {
+                let action = unpaused.expect("an unpause's action");
+                let effect = ImportedModifier {
+                    start_action: Some(name.clone()),
+                    ..effect
+                };
+                let recharge = StartEffect::Recharge {
+                    actions: vec![action],
+                };
+                (effect, Some(Self::start(&[recharge])), None, None)
             }
             _ => (effect, None, None, None),
         };

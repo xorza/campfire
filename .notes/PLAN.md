@@ -26,8 +26,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R15. The remaining upgrades**, as [its proposal](../docs/design/upgrades-left.md) ends it, in 9 batches, 4 to 9 left:
-  - [ ] **Batch 4: the unpause.** Abilities' `recharge` names its actions; the import's `UnpauseSpecialPowerUpgrade`.
+- [ ] **R15. The remaining upgrades**, as [its proposal](../docs/design/upgrades-left.md) ends it, in 9 batches, 5 to 9 left:
   - [ ] **Batch 5: prices.** Production pays its cost by the engine stat `cost_scale` of its player's modifiers; the import's `CostModifierUpgrade`.
   - [ ] **Batch 6: supply boosts.** Production's gather `bonus`; the import's `UpgradedSupplyBoost` of the worker and the Chinook.
   - [ ] **Batch 7: fake buildings.** The import converts an upgraded set's buttons and `RemovesUpgrades`; the actions' `replace`; the import's `ReplaceObjectUpgrade`.

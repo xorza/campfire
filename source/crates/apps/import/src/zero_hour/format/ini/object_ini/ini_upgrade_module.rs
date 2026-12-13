@@ -72,6 +72,9 @@ pub(crate) enum UpgradeEffect {
     /// `GrantScienceUpgrade`: its object's player gains the science `science`, its
     /// `GrantScience`, none for none named.
     GrantScience { science: Option<String> },
+    /// `UnpauseSpecialPowerUpgrade`: its object's power `power`, its `SpecialPowerTemplate`, none
+    /// for none named, starts its countdown again if it was paused.
+    UnpausePower { power: Option<String> },
     /// Any other upgrade module, by its class's name as the object writes it.
     Other(String),
 }
@@ -133,6 +136,7 @@ impl IniUpgradeModule {
             UpgradeClass::LocomotorSet => UpgradeEffect::LocomotorSet,
             UpgradeClass::ExperienceScalar => UpgradeEffect::ExperienceScalar { add: 0.0 },
             UpgradeClass::GrantScience => UpgradeEffect::GrantScience { science: None },
+            UpgradeClass::UnpausePower => UpgradeEffect::UnpausePower { power: None },
             UpgradeClass::Other => UpgradeEffect::Other(token.to_owned()),
         };
         Self {
@@ -164,6 +168,7 @@ impl IniUpgradeModule {
             UpgradeEffect::LocomotorSet => "LocomotorSetUpgrade",
             UpgradeEffect::ExperienceScalar { .. } => "ExperienceScalarUpgrade",
             UpgradeEffect::GrantScience { .. } => "GrantScienceUpgrade",
+            UpgradeEffect::UnpausePower { .. } => "UnpauseSpecialPowerUpgrade",
             UpgradeEffect::Other(class) => class,
         }
     }
@@ -199,6 +204,9 @@ impl IniUpgradeModule {
             ("addxpscalar", UpgradeEffect::ExperienceScalar { add }) => *add = at.real()?,
             ("grantscience", UpgradeEffect::GrantScience { science }) => {
                 *science = Some(at.value()?.to_owned());
+            }
+            ("specialpowertemplate", UpgradeEffect::UnpausePower { power }) => {
+                *power = Some(at.value()?.to_owned());
             }
             ("changetype", UpgradeEffect::MaxHealth { change, .. }) => {
                 *change = at.listed(&HealthChange::NAMED)?;

@@ -726,10 +726,12 @@ pub(crate) struct StealthSteps {
 
 /// The capture play's steps (09-zero-hour.md, A special ability is a cast;
 /// 04-capabilities/interaction.md, A capture is an effect): whether the Ranger refused its capture
-/// before its player held the research, and whether it took the derrick for America after.
+/// before its player held the research, the milliseconds from the research to the capture's
+/// readiness, and whether it took the derrick for America after.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CaptureSteps {
     pub(crate) refused: bool,
+    pub(crate) recharge_ms: u64,
     pub(crate) captured: bool,
 }
 
@@ -1491,10 +1493,13 @@ impl StealthSteps {
 }
 
 impl CaptureSteps {
-    /// The play's measures: the capture refused until the research, then the derrick America's.
+    /// The play's measures: the capture refused until the research, ready its power's
+    /// `ReloadTime` of 15000 ms after the tick after it, 15033 ms at 30 ticks a second, as a
+    /// modifier's start runs in the tick after the one it starts in, then the derrick America's.
     pub(crate) const fn expected() -> Self {
         Self {
             refused: true,
+            recharge_ms: 15_033,
             captured: true,
         }
     }

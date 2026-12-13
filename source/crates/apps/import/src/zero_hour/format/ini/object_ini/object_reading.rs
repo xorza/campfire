@@ -31,6 +31,7 @@ use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPrio
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
+use crate::zero_hour::format::ini::object_ini::ini_power_module::IniPowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
@@ -186,6 +187,8 @@ pub(super) enum ReadBlock {
     PointDefense,
     /// A `SpecialAbilityUpdate`, whose power its object runs at a target.
     SpecialAbility,
+    /// A power module but an `OCLSpecialPower`, whose power may start paused.
+    PowerModule,
     /// A `Sabotage*CrateCollide`, what its object does to a building it walks into.
     Sabotage,
     /// A `ConvertToHijackedVehicleCrateCollide` or a `ConvertToCarBombCrateCollide`, what
@@ -311,6 +314,10 @@ impl OpenObject {
             ModuleClass::SpecialAbility => {
                 (self.object.special_abilities).push(IniSpecialAbility::default());
                 ReadBlock::SpecialAbility
+            }
+            ModuleClass::PowerModule(_) => {
+                (self.object.power_modules).push(IniPowerModule::default());
+                ReadBlock::PowerModule
             }
             ModuleClass::Sabotage(kind) => {
                 self.object.sabotages.push(IniSabotage::new(kind));
@@ -523,6 +530,7 @@ impl Reading {
             | ReadBlock::BattlePlan
             | ReadBlock::PointDefense
             | ReadBlock::SpecialAbility
+            | ReadBlock::PowerModule
             | ReadBlock::Sabotage
             | ReadBlock::Convert
             | ReadBlock::Assist
@@ -926,6 +934,14 @@ impl Reading {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let module = open.object.special_abilities.last_mut();
                 let module = module.expect("a special ability's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::PowerModule => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.power_modules.last_mut();
+                let module = module.expect("a power's block opened its module");
                 if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }

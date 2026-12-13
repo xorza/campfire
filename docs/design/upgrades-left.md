@@ -35,7 +35,7 @@ Its plan is `.notes/PLAN.md`'s R15. Its facts are [Zero Hour's upgrades left](..
 
 ### Powers
 
-- **A recharge may name its actions.** `recharge = { actions = [...] }` starts again the cooldowns of those actions alone, as `UnpauseSpecialPowerUpgrade` unpauses the power of its template alone. The import converts an unpause to its entry's modifier's start action of that recharge, so the power is ready its whole reload after its upgrade, as the original's countdown paused since its object was made moves on by the pause.
+- **A recharge may name its actions.** `recharge = { actions = [...] }` starts again the cooldowns of those actions alone, as `UnpauseSpecialPowerUpgrade` unpauses the power of its template alone. The import converts an unpause to its entry's modifier's start action of that recharge, so the power is ready its whole reload after its upgrade, as the original's countdown paused since its object was made moves on by the pause; an unpause of a power its object does not start paused converts to nothing, as the original's changes nothing, and one of a power no button of its object made an action of drops. The modifier is named after its action, which every upgrade that unpauses it shares.
 
 ### Production
 

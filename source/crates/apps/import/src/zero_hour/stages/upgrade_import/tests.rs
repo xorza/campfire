@@ -40,8 +40,10 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     let types = ImportNames::default().into_production().into_projectiles();
     let mines = BTreeSet::new();
     let veterancy = VeterancyImport::default();
+    let production = ProductionImport::default();
     let sources = ModuleSources {
         rules: &rules,
+        production: &production,
         bonuses: &bonuses,
         types: &types,
         mines: &mines,
@@ -56,6 +58,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     let life = |add, change| UpgradeEffect::MaxHealth { add, change };
     let made = |object, module: &IniUpgradeModule, held: &[UpgradeData]| {
         let holder = ModuleHolder {
+            name: &TypeName::named("plain"),
             object,
             mover: None,
             held,
@@ -879,10 +882,12 @@ fn a_locomotor_set_upgrade_adds_its_sets_change_and_its_hurts_and_a_level_upgrad
     );
 }
 
-/// A hall of a scalar of 1, a scalar of −0.5, a grant of the MOAB's science, and a grant of a
-/// science no file defines, each by upgrade A.
+/// A hall of a scalar of 1, a scalar of −0.5, a grant of the MOAB's science, a grant of a
+/// science no file defines, and an unpause of no power, each by upgrade A; a ranger of the
+/// unpauses of its capture, which starts paused, of its drop, which does not, and of its scan,
+/// which starts paused and made no action, each by upgrade A.
 #[test]
-fn a_scalar_adds_to_the_scale_and_a_sciences_grant_starts_its_perk() {
+fn a_scalar_adds_to_the_scale_a_sciences_grant_starts_its_perk_and_an_unpause_its_recharge() {
     let module = |class: &str, field: &str| {
         format!(" Behavior = {class} M\n  TriggeredBy = Upgrade_A\n  {field}\n End\n")
     };
@@ -891,19 +896,39 @@ fn a_scalar_adds_to_the_scale_and_a_sciences_grant_starts_its_perk() {
         module("ExperienceScalarUpgrade", "AddXPScalar = -0.5"),
         module("GrantScienceUpgrade", "GrantScience = SCIENCE_MOAB"),
         module("GrantScienceUpgrade", "GrantScience = SCIENCE_None"),
+        module("UnpauseSpecialPowerUpgrade", ""),
     ]
     .concat();
     let hall = format!("Object Hall\n{hall}End\n");
-    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&hall]));
+    let power = |class: &str, power: &str, paused: &str| {
+        format!(" Behavior = {class} P\n  SpecialPowerTemplate = {power}\n  {paused}\n End\n")
+    };
+    let ranger = [
+        power("SpecialAbility", "Capture", "StartsPaused = Yes"),
+        power("OCLSpecialPower", "Drop", "StartsPaused = No"),
+        power("OCLSpecialPower", "Scan", "StartsPaused = Yes"),
+        module(
+            "UnpauseSpecialPowerUpgrade",
+            "SpecialPowerTemplate = Capture",
+        ),
+        module("UnpauseSpecialPowerUpgrade", "SpecialPowerTemplate = Drop"),
+        module("UnpauseSpecialPowerUpgrade", "SpecialPowerTemplate = Scan"),
+    ]
+    .concat();
+    let ranger = format!("Object Ranger\n{ranger}End\n");
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&hall, &ranger]));
     rules.upgrades.read(b"Upgrade Upgrade_A\nEnd\n").unwrap();
     rules.sciences.read(b"Science SCIENCE_MOAB\nEnd\n").unwrap();
     rules.ranks.read(b"Rank 1\nEnd\n").unwrap();
     let mut names = ImportNames::default();
-    names
-        .unit_type(rules.objects.named("Hall").unwrap(), &rules)
-        .unwrap();
+    for object in ["Hall", "Ranger"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
     let names = names.into_production().into_projectiles();
-    let (production, combat) = (ProductionImport::default(), CombatImport::default());
+    let capture = declared("capture_ranger");
+    let production = ProductionImport::powered(TypeName::named("ranger"), "Capture", capture);
+    let combat = CombatImport::default();
     let veterancy = VeterancyImport::default();
     let sources = UpgradeSources {
         rules: &rules,
@@ -915,7 +940,9 @@ fn a_scalar_adds_to_the_scale_and_a_sciences_grant_starts_its_perk() {
     let upgrades = UpgradeImport::convert(sources, &names, &mut stores).unwrap();
     // Each scalar a modifier of its own, that adds it to `xp_scale`, staying; the grant's starts
     // the action of its name, which gives its unit's player the science's perk, and the import
-    // keeps the science for the perks' stage.
+    // keeps the science for the perks' stage. The capture's unpause starts the action of its
+    // modifier's name, which recharges the capture; the drop's converts to nothing, as no pause
+    // waits for it; the scan's and the one of no power drop.
     let entry = |modifier: &str| UpgradeData {
         triggers: vec![declared("upgrade_a")],
         all: false,
@@ -953,12 +980,33 @@ fn a_scalar_adds_to_the_scale_and_a_sciences_grant_starts_its_perk() {
         "kind = \"start\"\ntargeting = \"all\"\n\n[[on_resolve]]\nperk = \"science_moab\"\n"
     );
     assert_eq!(upgrades.sciences, ["SCIENCE_MOAB".to_owned()].into());
+    let unpause = "capture_ranger_unpause";
+    let added = stores.additions.get(&TypeName::named("ranger")).unwrap();
+    assert_eq!(added.upgrades.as_ref().unwrap().0, [entry(unpause)]);
+    assert_eq!(
+        stores.modifiers.of(unpause),
+        &ImportedModifier {
+            start_action: Some(declared(unpause)),
+            ..ImportedModifier::default()
+        }
+    );
+    assert_eq!(
+        Toml::write(&upgrades.starts[&declared(unpause)]),
+        "kind = \"start\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n[on_resolve.recharge]\n\
+         actions = [\"capture_ranger\"]\n"
+    );
+    let dropped = |object: &str, class: &str, cause| ImportLoss::UpgradeModule {
+        object: object.to_owned(),
+        class: class.to_owned(),
+        cause,
+    };
+    let unpause = "UnpauseSpecialPowerUpgrade";
     assert_eq!(
         stores.losses.finish(),
-        [ImportLoss::UpgradeModule {
-            object: "Hall".to_owned(),
-            class: "GrantScienceUpgrade".to_owned(),
-            cause: UpgradeDropCause::NoScience,
-        }]
+        [
+            dropped("Hall", "GrantScienceUpgrade", UpgradeDropCause::NoScience),
+            dropped("Hall", unpause, UpgradeDropCause::NoPower),
+            dropped("Ranger", unpause, UpgradeDropCause::NoPower),
+        ]
     );
 }

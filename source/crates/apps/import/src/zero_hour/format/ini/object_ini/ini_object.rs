@@ -31,6 +31,7 @@ use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
+use crate::zero_hour::format::ini::object_ini::ini_power_module::IniPowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
@@ -163,6 +164,8 @@ pub(crate) struct IniObject {
     pub(super) point_defenses: Vec<IniPointDefense>,
     /// Its `SpecialAbilityUpdate`s, in the order it gives them.
     pub(super) special_abilities: Vec<IniSpecialAbility>,
+    /// Its power modules but its `OCLSpecialPower`s, in the order it gives them.
+    pub(super) power_modules: Vec<IniPowerModule>,
     /// Its `Sabotage*CrateCollide`s, in the order it gives them, the order the original tests
     /// them in.
     pub(super) sabotages: Vec<IniSabotage>,
@@ -709,6 +712,16 @@ impl IniObject {
     pub(crate) fn special_ability(&self, power: &str) -> Option<&IniSpecialAbility> {
         let mut abilities = self.special_abilities.iter();
         abilities.find(|ability| ability.power.as_deref() == Some(power))
+    }
+
+    /// Whether a power module of its of the power `power`, of its case, starts paused, which an
+    /// unpause then starts (`SpecialPowerModule::pauseCountdown`).
+    pub(crate) fn starts_paused(&self, power: &str) -> bool {
+        let ocl = (self.powers.ocl.iter()).map(|module| (module.power.as_deref(), module.paused));
+        let others =
+            (self.power_modules.iter()).map(|module| (module.power.as_deref(), module.paused));
+        ocl.chain(others)
+            .any(|(held, paused)| paused && held == Some(power))
     }
 
     /// Its `Sabotage*CrateCollide`s, in the order it gives them.

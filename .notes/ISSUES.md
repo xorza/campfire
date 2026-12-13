@@ -24,6 +24,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Orders.** A type that builds or gathers takes no idle scan, as its loops stand its unit idle between their steps, so Zero Hour's dozers and workers clear no mine while idle and their `Command_DisarmMinesAtPosition` drops.
 - **Orders.** `AttackMove::walk_on` runs on the server alone, while `AttackMove` is sent predicted: a predicting client keeps an attack-move the server ended.
 - **Stats.** A player modifier that a modifier's `player` gives reaches the player's units a tick after a modifier's `expire_action` applies the giver, as a battle plan's bonuses reach the Crusader of the Zero Hour check's battle plan play a tick after its strategy center holds the plan, where a cast's giver reaches them in its tick, as the plan's paralysis does.
+- **Stats.** A modifier that starts after the tick's run of the modifiers' starts casts its start action in the next tick, so an upgrade's unpause restarts its power a tick after the research, as the Zero Hour check's capture play measures 15033 ms from the research to the Ranger's capture, where the original's upgrade module runs in the research's frame.
 
 ## Ready
 

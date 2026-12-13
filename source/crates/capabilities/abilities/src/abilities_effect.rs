@@ -17,8 +17,8 @@ pub(crate) enum AbilitiesEffect {
     AddCharge { unit: StableId, action: ActionId },
     /// A rank more of the ability in the unit's slot `slot`, which has a rank above its rank.
     Learn { unit: StableId, slot: u8 },
-    /// The cooldown of each cast of the unit's slots starts again.
-    Recharge { unit: StableId },
+    /// The cooldown of each cast of the unit's slots that `slots` picks starts again.
+    Recharge { unit: StableId, slots: SlotSelect },
 }
 
 impl Effect for AbilitiesEffect {
@@ -30,7 +30,7 @@ impl Effect for AbilitiesEffect {
             Self::CutCooldown { unit, .. }
             | Self::AddCharge { unit, .. }
             | Self::Learn { unit, .. }
-            | Self::Recharge { unit } => unit,
+            | Self::Recharge { unit, .. } => unit,
         };
         let Some(entity) = world.entity_of(unit) else {
             return;
@@ -52,10 +52,10 @@ impl Effect for AbilitiesEffect {
                     .expect("a unit the view held with the ability has slots");
                 times.add_charge(slots, action, &book);
             }
-            Self::Recharge { .. } => {
+            Self::Recharge { slots: select, .. } => {
                 let book = world.resource::<ActionBook>().clone();
                 Cooldowns::with(world, entity, |slots, mut cooldowns| {
-                    cooldowns.restart(slots, &book, now);
+                    cooldowns.restart(slots, &book, select, now);
                 });
             }
             Self::Learn { slot, .. } => {

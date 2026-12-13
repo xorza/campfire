@@ -54,6 +54,7 @@ pub(crate) mod ini_overcharge;
 pub(crate) mod ini_point_defense;
 pub(crate) mod ini_poisoned;
 pub(crate) mod ini_power;
+pub(crate) mod ini_power_module;
 pub(crate) mod ini_propaganda;
 pub(crate) mod ini_recoil;
 pub(crate) mod ini_repair;
@@ -251,6 +252,7 @@ impl ObjectFiles {
                 battle_plan: None,
                 point_defenses: Vec::new(),
                 special_abilities: Vec::new(),
+                power_modules: Vec::new(),
                 sabotages: Vec::new(),
                 converts: Vec::new(),
                 assist: None,

@@ -58,4 +58,8 @@ pub enum UpgradeDropCause {
     /// A `GrantScienceUpgrade` of no `GrantScience`, of a science no file defines, or of a game
     /// of no ranks, which holds no perk (upgrades-left.md, A perk is an effect).
     NoScience,
+    /// An `UnpauseSpecialPowerUpgrade` of no `SpecialPowerTemplate`, or of a power that starts
+    /// paused and that no button of its object made an action of (upgrades-left.md, A recharge
+    /// may name its actions).
+    NoPower,
 }

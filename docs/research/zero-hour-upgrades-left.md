@@ -47,7 +47,8 @@ Each pair shares its appearance, its surfaces, its turn rates and its other numb
 ## The unpause
 
 - **A power starts recharging as its object is made.** `SpecialPowerModule::onObjectCreated` starts its recharge, so a power is ready its `ReloadTime` after its object is built, at once for `StartsReady`, which no object of the data sets, and a shared synced power only once its science is granted.
-- **A paused power holds its countdown.** A power of `StartsPaused = Yes` pauses at once; `pauseCountdown(false)` moves its ready frame on by the time it was paused, so it is ready its whole `ReloadTime` after the unpause.
+- **A paused power holds its countdown.** A power of `StartsPaused = Yes` pauses at once; `pauseCountdown(false)` moves its ready frame on by the time it was paused, so it is ready its whole `ReloadTime` after the unpause, and changes nothing of a power not paused. `StartsPaused` is a field of every module that derives `SpecialPowerModule`.
+- **Every unpause of the data finds its power paused.** The 38 `UnpauseSpecialPowerUpgrade`s of all the objects, those of the cinematics and the challenge generals' among them, each name a power their object's module starts paused: 32 of a `SpecialAbility`, 6 of an `OCLSpecialPower` (measured 2026-12-13 on the install's `Object/*.ini`).
 - **The upgrade unpauses one power.** `UnpauseSpecialPowerUpgrade` unpauses each power module of its `SpecialPowerTemplate`. The data's 31: the capture building of the Rangers, the Rebels and the Red Guards by `Upgrade_InfantryCaptureBuilding` (15 s), the Radar Van's scan by `Upgrade_GLARadarVanScan` (30 s), the Rebels' booby trap by `Upgrade_GLAInfantryRebelBoobyTrapAttack` (7.5 s), and the Helix's napalm (10 s) and nuke bombs by their upgrades.
 
 ## The cost change

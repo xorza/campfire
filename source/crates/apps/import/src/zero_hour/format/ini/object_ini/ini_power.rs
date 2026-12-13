@@ -8,14 +8,16 @@ pub(crate) struct IniPowers {
 }
 
 /// An `OCLSpecialPower`: its power's template, `SpecialPowerTemplate`, the creation list it makes,
-/// `OCL`, the list each science upgrades it to, `UpgradeOCL`, in their order, and whether it makes
-/// the list where its player aims, `CreateLocation = CREATE_AT_LOCATION`.
+/// `OCL`, the list each science upgrades it to, `UpgradeOCL`, in their order, whether it makes
+/// the list where its player aims, `CreateLocation = CREATE_AT_LOCATION`, and whether its
+/// countdown starts paused, `StartsPaused`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct IniOclPower {
     pub(crate) power: Option<String>,
     pub(crate) list: Option<String>,
     pub(crate) upgrades: Vec<UpgradeList>,
     pub(crate) at_location: bool,
+    pub(crate) paused: bool,
 }
 
 /// An `UpgradeOCL` line: the science and the creation list it makes in place of the power's own.
@@ -50,6 +52,7 @@ impl IniPowers {
             "createlocation" => {
                 power.at_location = at.value()?.eq_ignore_ascii_case("create_at_location");
             }
+            "startspaused" => power.paused = at.yes()?,
             _ => {}
         }
         Ok(())

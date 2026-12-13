@@ -5,7 +5,7 @@ use campfire_abilities::internals::{MANA, RAGE};
 use campfire_abilities::*;
 use campfire_actions::{
     ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget, Actions,
-    EffectTo, InProgress, OrderPhase, RangeField, RemoveEffectData, SlotAim, SlotKind,
+    EffectTo, InProgress, OrderPhase, RangeField, RemoveEffectData, SlotAim, SlotKind, SlotTimes,
     StartedOrder, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
@@ -653,10 +653,11 @@ fn a_steal_takes_its_amount_or_all_its_victim_holds_for_the_casters_player() {
 
 #[test]
 fn a_sabotage_cuts_its_targets_power_restarts_its_casts_and_spends_its_caster() {
-    // Player 1's combatant gives 5 power and holds strike, ready. Player 0's caster's sabotage,
-    // cast in tick 1, cuts player 1's power for 1000 ms, 30 ticks, to tick 31, restarts the
-    // combatant's strike, of 1001 ms, 31 ticks, to tick 32, and removes the caster as tick 1
-    // ends, with no death.
+    // Player 1's combatant gives 5 power and holds strike and lunge, ready. Player 0's caster's
+    // sabotage, cast in tick 1, cuts player 1's power for 1000 ms, 30 ticks, to tick 31,
+    // restarts the combatant's strike and lunge, of 1001 ms, 31 ticks, to tick 32, and removes
+    // the caster as tick 1 ends, with no death. An unpause of lunge alone in tick 32 restarts
+    // lunge to tick 63 and leaves strike (upgrades-left.md, A recharge may name its actions).
     let declared = [
         Capability::Stats,
         Capability::Combat,
@@ -677,6 +678,7 @@ fn a_sabotage_cuts_its_targets_power_restarts_its_casts_and_spends_its_caster() 
     };
     Production::slow_by_power(&mut game, StatId::new(0), &speed);
     let strike = Abilities::load(&mut game, "strike", &Abilities::strike(), STRIKE);
+    let lunge = Abilities::load(&mut game, "lunge", &Abilities::strike(), STRIKE);
     let any = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
     let data = ActionData {
         on_resolve: vec![
@@ -686,14 +688,26 @@ fn a_sabotage_cuts_its_targets_power_restarts_its_casts_and_spends_its_caster() 
                 }),
                 EffectTo::Reached,
             ),
-            effect(Arc::new(RechargeEffectData {}), EffectTo::Reached),
+            effect(Arc::new(RechargeEffectData::default()), EffectTo::Reached),
             effect(Arc::new(RemoveEffectData {}), EffectTo::Source),
         ],
         ..ActionData::of(any(), CastData::default())
     };
     let sabotage = Abilities::load_weapon(&mut game, "sabotage", &data);
     let saboteur = Abilities::caster(&mut game, sabotage, 1);
-    let slots = TimedSlots::new(ActionSlots::new([(strike, SlotKind::new(0), Rank::new(1))]));
+    let lunges = RechargeEffectData {
+        actions: Some(vec![DeclaredName::new("lunge").unwrap()]),
+    };
+    let data = ActionData {
+        on_resolve: vec![effect(Arc::new(lunges), EffectTo::Reached)],
+        ..ActionData::of(any(), CastData::default())
+    };
+    let unpause = Abilities::load_weapon(&mut game, "unpause", &data);
+    let unpauser = Abilities::caster(&mut game, unpause, 1);
+    let slots = TimedSlots::new(ActionSlots::new([
+        (strike, SlotKind::new(0), Rank::new(1)),
+        (lunge, SlotKind::new(0), Rank::new(1)),
+    ]));
     let victim = Spawn::named(&game, "combatant", (1, 0, 0))
         .team(Team::new(1))
         .parts((Owner::new(PlayerSlot::new(1)), slots))
@@ -708,10 +722,14 @@ fn a_sabotage_cuts_its_targets_power_restarts_its_casts_and_spends_its_caster() 
     };
     game.step();
     assert_eq!(given(&game), 5);
-    assert_eq!(Abilities::time(&game, victim).ready_at, Tick::ZERO);
+    let ready = |game: &Match| {
+        let times = game.part::<SlotTimes>(victim);
+        [0, 1].map(|slot| times.slot(slot).unwrap().ready_at.get())
+    };
+    assert_eq!(ready(&game), [0, 0]);
     Abilities::cast(&mut game, saboteur, ActionTarget::Unit(victim));
     assert_eq!(given(&game), 0);
-    assert_eq!(Abilities::time(&game, victim).ready_at, Tick::new(32));
+    assert_eq!(ready(&game), [32, 32]);
     assert_eq!(game.entity_of(saboteur), None);
     let living = game
         .entity_of(victim)
@@ -721,6 +739,8 @@ fn a_sabotage_cuts_its_targets_power_restarts_its_casts_and_spends_its_caster() 
     assert_eq!(given(&game), 0);
     game.step();
     assert_eq!(given(&game), 5);
+    Abilities::cast(&mut game, unpauser, ActionTarget::Unit(victim));
+    assert_eq!(ready(&game), [32, 63]);
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 

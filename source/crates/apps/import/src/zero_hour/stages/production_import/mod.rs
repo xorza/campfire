@@ -71,6 +71,9 @@ pub(crate) struct ProductionImport {
     pub(crate) sciences: BTreeSet<String>,
     /// The powers it converts to casts and the overcharges to toggles.
     pub(crate) powers: PowerImport,
+    /// The action of each power of a special power button, by its producer and the power's name
+    /// in the game, which an unpause names.
+    powered: BTreeMap<(TypeName, String), DeclaredName>,
     /// The switches it converts to casts.
     switches: SwitchImport,
     /// The special abilities it converts to casts.
@@ -421,6 +424,10 @@ impl ProductionImport {
                     Some(at) => (self.abilities).ability(cx, &mut self.needed, producer, named, at),
                     None => self.powers.power(cx, &mut self.needed, producer, named),
                 };
+                if let (Some(made), Some(power)) = (&made, power) {
+                    let at = (producer.name.clone(), power.to_owned());
+                    self.powered.insert(at, made.id.clone());
+                }
                 return Ok(
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );
@@ -609,6 +616,12 @@ impl ProductionImport {
         }
     }
 
+    /// The action of the power `power` of the producer `producer` made, as the game names the
+    /// power; none for a power no button of the producer made.
+    pub(crate) fn power_action(&self, producer: &TypeName, power: &str) -> Option<&DeclaredName> {
+        self.powered.get(&(producer.clone(), power.to_owned()))
+    }
+
     /// Converts the research button `named` of the set of `producer`: its action,
     /// made once, of the modifier its upgrade's name gives, for its producer's player or for its
     /// producer as the upgrade's type says, at its cost and after its time, and the producer's
@@ -769,6 +782,23 @@ mod switch_import;
 /// `action-` and the id, its `_` as `-`.
 fn action_message(id: &DeclaredName) -> String {
     format!("action-{}", id.as_str().replace('_', "-"))
+}
+
+#[cfg(test)]
+pub(crate) mod samples {
+    use campfire_common::DeclaredName;
+
+    use crate::zero_hour::rules::type_name::TypeName;
+    use crate::zero_hour::stages::production_import::ProductionImport;
+
+    impl ProductionImport {
+        /// Production that made the action `action` of the power `power` of `producer` alone.
+        pub(crate) fn powered(producer: TypeName, power: &str, action: DeclaredName) -> Self {
+            let mut made = Self::default();
+            made.powered.insert((producer, power.to_owned()), action);
+            made
+        }
+    }
 }
 
 #[cfg(test)]

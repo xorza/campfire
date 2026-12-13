@@ -1,4 +1,4 @@
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 
 use campfire_actions::ActionTarget;
 use campfire_capabilities::Order;
@@ -32,8 +32,9 @@ const AMERICA: u32 = 0;
 /// 04-capabilities/interaction.md, A capture is an effect): player 1, America, and player 2,
 /// China, each from its base start, ordered nothing but the play's orders. America's Ranger,
 /// ordered to capture the free oil derrick nearest America's start, does not, as its player lacks
-/// the research; its barracks researches the capture, and the Ranger, ordered again, takes the
-/// derrick for America.
+/// the research; its barracks researches the capture, whose countdown, paused till then, starts
+/// with it (upgrades-left.md, A recharge may name its actions), and the Ranger, ordered once
+/// it is ready, takes the derrick for America.
 #[derive(Debug)]
 pub(crate) struct CapturePlay;
 
@@ -56,13 +57,19 @@ impl CapturePlay {
         let slots = CaptureSlots::of(&packages)
             .map_err(|failure| failures.push(failure))
             .ok()?;
-        let played = BaseStarts::AMERICA_CHINA
-            .play(packages, rate, tools, |play, _| Self::steps(play, slots));
+        let played = BaseStarts::AMERICA_CHINA.play(packages, rate, tools, |play, _| {
+            Self::steps(play, slots, rate)
+        });
         played.map_err(|failure| failures.push(failure)).ok()
     }
 
-    /// The play's steps in `play`, from its start's tick, its actions in `slots`.
-    fn steps(play: &mut MatchPlay<'_>, slots: CaptureSlots) -> Result<CaptureSteps, CheckFailure> {
+    /// The play's steps in `play`, at `rate` ticks a second, from its start's tick, its actions
+    /// in `slots`.
+    fn steps(
+        play: &mut MatchPlay<'_>,
+        slots: CaptureSlots,
+        rate: NonZeroU32,
+    ) -> Result<CaptureSteps, CheckFailure> {
         play.step();
         // The second Ranger, as the base start encloses the first in its buildings.
         let [_, ranger, ..] = play.owned(RANGER, AMERICA)?[..] else {
@@ -87,11 +94,26 @@ impl CapturePlay {
         play.until(barracks, research, |play| {
             Ok(Self::researched(play, ranger))
         })?;
+        // The tick the research came in, the last run; the unpause restarts the capture's
+        // countdown as the tick after runs its modifier's start.
+        let researched = play.tick().get() - 1;
+        play.step();
+        let ready = play.times(ranger).slot(slots.capture);
+        let ready = ready.ok_or(CheckFailure::NoStep("the Ranger's capture slot"))?;
+        let ready = ready.ready_at.get();
+        let recharge_ms = (ready - researched) * 1000 / NonZeroU64::from(rate);
+        play.step_until("the Ranger's capture ready", |play| {
+            play.tick().get() >= ready
+        })?;
         let captured = play.until(ranger, capture, |play| {
             Ok(play.owner(derrick) == Some(AMERICA))
         });
         let captured = captured.is_ok();
-        Ok(CaptureSteps { refused, captured })
+        Ok(CaptureSteps {
+            refused,
+            recharge_ms,
+            captured,
+        })
     }
 
     /// The free oil derrick nearest `start`; a failure when the map holds none.
