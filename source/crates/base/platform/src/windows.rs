@@ -8,7 +8,9 @@ use std::net::Ipv4Addr;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
+use std::os::windows::process::CommandExt;
 use std::path::{self, Path};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::{io, process, ptr, thread};
@@ -45,7 +47,7 @@ use windows::Win32::System::SystemServices::{
     ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE, ACCESS_ALLOWED_COMPOUND_ACE_TYPE,
     ACCESS_ALLOWED_OBJECT_ACE_TYPE,
 };
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{GetCurrentProcess, IDLE_PRIORITY_CLASS, OpenProcessToken};
 use windows::core::{BOOL, Error, HSTRING, Owned, PWSTR};
 
 use crate::debug_split::{BuildVar, MoveBy, SplitMove};
@@ -95,6 +97,10 @@ const SHARE: FILE_SHARE_MODE =
 const LONG: usize = 248;
 
 impl Native {
+    pub(crate) fn set_background(command: &mut Command) {
+        command.creation_flags(IDLE_PRIORITY_CLASS.0);
+    }
+
     pub(crate) fn available_memory() -> io::Result<u64> {
         let mut status = MEMORYSTATUSEX {
             dwLength: u32::try_from(size_of::<MEMORYSTATUSEX>()).expect("a small struct"),
@@ -696,11 +702,44 @@ pub(crate) mod internals {
 
 #[cfg(test)]
 mod tests {
+    use std::os::windows::io::AsRawHandle;
     use std::path::Path;
+    use std::process::{Command, Stdio};
+
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, GetPriorityClass, IDLE_PRIORITY_CLASS,
+    };
 
     use super::{Reach, user_only};
+    use crate::background::Background;
     use crate::debug_split::{MoveBy, SplitMove};
     use crate::os::Native;
+
+    /// A background process starts in the idle class, which each process it starts inherits,
+    /// where a process of the same command started plainly runs in the test's own class, normal
+    /// in a run of normal priority.
+    #[test]
+    fn a_background_process_starts_in_the_idle_class() {
+        let class = |background: bool| {
+            // `cmd` waits on its open input, so its class is read while it runs.
+            let mut command = Command::new("cmd");
+            command.stdin(Stdio::piped()).stdout(Stdio::null());
+            if background {
+                Background::set(&mut command);
+            }
+            let mut child = command.spawn().unwrap();
+            // SAFETY: the handle is the running child's, which `child` keeps open.
+            let class = unsafe { GetPriorityClass(HANDLE(child.as_raw_handle())) };
+            child.kill().unwrap();
+            child.wait().unwrap();
+            class
+        };
+        // SAFETY: the current process's pseudo handle is always valid.
+        let own = unsafe { GetPriorityClass(GetCurrentProcess()) };
+        assert_eq!(class(true), IDLE_PRIORITY_CLASS.0);
+        assert_eq!(class(false), own);
+    }
 
     /// Each reach's descriptor is built once a process: a second ask reads the same words, and
     /// the two reaches hold two descriptors, the directory's of an entry its children inherit.

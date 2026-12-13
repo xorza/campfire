@@ -5,7 +5,7 @@ use campfire_store::InputFile;
 
 use crate::bench_jobs::BenchJobs;
 use crate::build_dirs::BuildDirs;
-use crate::build_step::{BuildStep, StepPace, StepVar, StepWork};
+use crate::build_step::{BuildStep, StepPace, StepPriority, StepVar, StepWork};
 use crate::installed_targets::InstalledTargets;
 use crate::lanes::{GENERATING, Lanes};
 
@@ -176,6 +176,12 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
         .map(|step| step.name.as_str())
         .collect();
     assert_eq!(alongside, ["lan"]);
+    // Every process of the gate runs in the background.
+    assert!(
+        (steps.iter())
+            .filter(|step| matches!(step.work, StepWork::Process(_)))
+            .all(|step| priority(step) == StepPriority::Background)
+    );
     let lan = PathBuf::from("w")
         .join("target")
         .join("debug")
@@ -290,8 +296,9 @@ fn a_package_builds_the_release_then_makes_its_directory_and_splits_each_binary(
     assert_eq!(moves.len(), 8);
 }
 
-/// A run of the benches builds each crate of a bench in the jobs the memory holds, then hands
-/// criterion its arguments whole; in CI the lockfile is held.
+/// A run of the benches builds each crate of a bench in the jobs the memory holds, in the
+/// background, then runs them at the user's priority with the same selection, so the run builds
+/// nothing, and hands criterion its arguments whole; in CI the lockfile is held.
 #[test]
 fn the_benches_build_their_crates_in_the_jobs_the_memory_holds() {
     let dirs = dirs();
@@ -299,13 +306,24 @@ fn the_benches_build_their_crates_in_the_jobs_the_memory_holds() {
     let criterion = ["--exact".into(), "atomic/root/floor_wide".into()];
     for (ci, lock) in [(false, ""), (true, " --locked")] {
         let lanes = Lanes { ci, dirs: &dirs };
-        let step = lanes.bench_run(&crates, BenchJobs::of(50 << 30), &criterion);
-        assert_eq!(step.name, "benches");
+        let [build, run] = lanes.bench_run(&crates, BenchJobs::of(50 << 30), &criterion);
+        let selection = format!("cargo bench -p a -p b --bench * --jobs 2{lock}");
+        assert_eq!(build.name, "bench-build");
+        assert_eq!(line(&build), format!("{selection} --no-run"));
+        assert_eq!(priority(&build), StepPriority::Background);
+        assert_eq!(run.name, "benches");
         assert_eq!(
-            line(&step),
-            format!(
-                "cargo bench -p a -p b --bench * --jobs 2{lock} -- --exact atomic/root/floor_wide"
-            )
+            line(&run),
+            format!("{selection} -- --exact atomic/root/floor_wide")
         );
+        assert_eq!(priority(&run), StepPriority::Normal);
     }
+}
+
+/// The priority of `step`'s process.
+fn priority(step: &BuildStep) -> StepPriority {
+    let StepWork::Process(process) = &step.work else {
+        panic!("{} runs no process", step.name);
+    };
+    process.priority
 }

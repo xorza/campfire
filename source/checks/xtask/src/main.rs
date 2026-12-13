@@ -74,7 +74,7 @@ fn run(args: Args, ci: bool) -> Result<ExitStatus, CheckError> {
         Args::Package => lanes.package(),
         Args::Benches { criterion } => {
             let available = AvailableMemory::bytes().map_err(CheckError::Memory)?;
-            vec![lanes.bench_run(&dirs.benched()?, BenchJobs::of(available), &criterion)]
+            Vec::from(lanes.bench_run(&dirs.benched()?, BenchJobs::of(available), &criterion))
         }
     };
     let runner = StepRunner { ci, dirs: &dirs };

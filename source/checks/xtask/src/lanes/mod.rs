@@ -214,15 +214,16 @@ impl Lanes<'_> {
         BuildStep::process("benches", "cargo", args)
     }
 
-    /// The bench profile's build and run of the benches of `crates`, each a crate with a
-    /// `[[bench]]` and its own features, in `jobs` at once, with `criterion`'s arguments
-    /// (02-engine-core.md, One selection for every run).
+    /// The bench profile's build of the benches of `crates`, each a crate with a `[[bench]]` and
+    /// its own features, in `jobs` at once, in the background, then their run with `criterion`'s
+    /// arguments at the user's priority, which builds nothing more (02-engine-core.md, One
+    /// selection for every run; 02-engine-core.md, A step runs in the background).
     pub(crate) fn bench_run(
         &self,
         crates: &[String],
         jobs: BenchJobs,
         criterion: &[OsString],
-    ) -> BuildStep {
+    ) -> [BuildStep; 2] {
         let mut args = words(["bench"]);
         for name in crates {
             args.extend(words(["-p", name.as_str()]));
@@ -230,9 +231,14 @@ impl Lanes<'_> {
         args.extend(words(["--bench", "*", "--jobs"]));
         args.push(jobs.get().to_string().into());
         args.extend(self.lock());
+        let mut build = args.clone();
+        build.push("--no-run".into());
         args.push("--".into());
         args.extend(criterion.iter().cloned());
-        BuildStep::process("benches", "cargo", args)
+        [
+            BuildStep::process("bench-build", "cargo", build),
+            BuildStep::process("benches", "cargo", args).at_normal_priority(),
+        ]
     }
 
     /// Nextest's run with every feature of the workspace's tests, or with `packages` of theirs and

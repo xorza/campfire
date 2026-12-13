@@ -24,7 +24,21 @@ const VERSION: usize = 2;
 const FLAGS: usize = 8;
 const ADDRS: usize = 12;
 
+/// The highest nice, the lowest priority POSIX lets a user give, which children inherit.
+const NICE_MAX: libc::c_int = 19;
+
 impl Native {
+    /// Gives the calling process nice 19, which a user's process cannot lower again.
+    pub(crate) fn lower_priority() -> io::Result<()> {
+        // SAFETY: `setpriority` of the calling process takes no pointer.
+        let status = unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, NICE_MAX) };
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
     /// The physical memory, `hw.memsize`, times the share of it the kernel's memory pressure
     /// counts available, `kern.memorystatus_level`, a percent.
     pub(crate) fn available_memory() -> io::Result<u64> {

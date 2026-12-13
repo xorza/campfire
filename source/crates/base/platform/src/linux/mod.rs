@@ -25,6 +25,19 @@ const RTF_UP: u32 = 0x1;
 const RTF_GATEWAY: u32 = 0x2;
 
 impl Native {
+    /// Moves the calling process to `SCHED_IDLE`, which runs it only on a core no other policy's
+    /// thread wants, and which a user's process cannot leave.
+    pub(crate) fn lower_priority() -> io::Result<()> {
+        let param = libc::sched_param { sched_priority: 0 };
+        // SAFETY: `param` is a valid `sched_param` that outlives the call.
+        let status = unsafe { libc::sched_setscheduler(0, libc::SCHED_IDLE, &raw const param) };
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
     pub(crate) fn available_memory() -> io::Result<u64> {
         let mut count = String::new();
         File::open(MEMINFO)?

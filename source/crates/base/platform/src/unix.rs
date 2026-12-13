@@ -6,7 +6,9 @@
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
 use std::mem::MaybeUninit;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::{io, ptr};
@@ -42,6 +44,13 @@ const STOP: [c_int; 3] = [SIGINT, SIGTERM, SIGHUP];
 const ROOT: u32 = 0;
 
 impl Native {
+    pub(crate) fn set_background(command: &mut Command) {
+        // SAFETY: the hook runs in the child between its fork and its exec, where only an
+        // async-signal-safe call may run, and it makes one system call and touches no memory of
+        // the parent's.
+        unsafe { command.pre_exec(Self::lower_priority) };
+    }
+
     pub(crate) fn share_port(socket: &Socket) -> io::Result<()> {
         socket.set_reuse_address(true)?;
         socket.set_reuse_port(true)

@@ -1,3 +1,7 @@
+use std::process::Command;
+
+use crate::background::Background;
+
 use super::*;
 
 #[test]
@@ -93,4 +97,26 @@ fn the_default_gateway_is_the_unscoped_default_route_else_the_first_scoped() {
     let masked = default(through, [192, 168, 0, 1], vec![5, 0, 0, 0, 128]);
     assert_eq!(Native::gateway_in(&[subnet, masked].concat()), None);
     assert_eq!(Native::gateway_in(&[]), None);
+}
+
+/// A background process runs at nice 19, and so does the process it starts, where a process of
+/// the same command started plainly runs at the test's own nice, 0 in a run of normal priority.
+#[test]
+fn a_background_process_and_each_it_starts_run_at_nice_19() {
+    let nice = |background: bool| {
+        // The inner shell is the outer one's child; `; true` keeps the outer from replacing
+        // itself with it.
+        let mut command = Command::new("sh");
+        command.args(["-c", "sh -c 'ps -o nice= -p $$'; true"]);
+        if background {
+            Background::set(&mut command);
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    // SAFETY: `getpriority` of the calling process takes no pointer.
+    let own = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+    assert_eq!(nice(true), "19");
+    assert_eq!(nice(false), own.to_string());
 }

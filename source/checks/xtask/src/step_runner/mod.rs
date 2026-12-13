@@ -3,10 +3,11 @@ use std::process::{self, Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use campfire_common::{ErrorReport, ExitStatus};
+use campfire_platform::Background;
 use campfire_store::{DurableDir, DurableFile, InputFile};
 
 use crate::build_dirs::BuildDirs;
-use crate::build_step::{BuildStep, StepPace, StepProcess, StepWork};
+use crate::build_step::{BuildStep, StepPace, StepPriority, StepProcess, StepWork};
 use crate::cargo_vars;
 use crate::error::StepError;
 
@@ -80,8 +81,8 @@ impl StepRunner<'_> {
     }
 
     /// The command of `process`: in the workspace's root, with no input, cargo's variables of the
-    /// xtask's run removed, the target directory the caller's cargo resolved, absolute, and the
-    /// process's own variables.
+    /// xtask's run removed, the target directory the caller's cargo resolved, absolute, the
+    /// process's own variables, and its priority.
     fn command(&self, process: &StepProcess) -> Command {
         let mut command = Command::new(&process.program);
         command
@@ -92,6 +93,9 @@ impl StepRunner<'_> {
         command.env("CARGO_TARGET_DIR", &self.dirs.target);
         for var in &process.vars {
             command.env(var.name, var.value);
+        }
+        if process.priority == StepPriority::Background {
+            Background::set(&mut command);
         }
         command
     }

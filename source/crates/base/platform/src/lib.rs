@@ -12,6 +12,7 @@
 )]
 
 mod available_memory;
+mod background;
 mod debug_split;
 mod default_gateway;
 mod dual_stack;
@@ -31,6 +32,7 @@ mod user_only;
 mod os;
 
 pub use crate::available_memory::AvailableMemory;
+pub use crate::background::Background;
 pub use crate::debug_split::{BuildVar, DebugSplit, MoveBy, SplitMove};
 pub use crate::default_gateway::DefaultGateway;
 pub use crate::dual_stack::DualStack;

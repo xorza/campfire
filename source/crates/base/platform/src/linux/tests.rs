@@ -1,3 +1,7 @@
+use std::process::Command;
+
+use crate::background::Background;
+
 use super::*;
 
 #[test]
@@ -82,4 +86,31 @@ fn the_available_memory_is_meminfos_line_in_bytes() {
     assert_eq!(Native::available_of("MemTotal:       65536000 kB\n"), None);
     assert_eq!(Native::available_of("MemAvailable:   lots kB\n"), None);
     assert_eq!(Native::available_of("MemAvailable:   12\n"), None);
+}
+
+/// A background process runs at `SCHED_IDLE`, 5, and so does the process it starts, where a
+/// process of the same command started plainly runs at the test's own policy, `SCHED_OTHER`, 0,
+/// in a run of normal priority.
+#[test]
+fn a_background_process_and_each_it_starts_run_idle() {
+    // The fields after the name's closing parenthesis start at the third, the state, and the
+    // policy is the 41st.
+    let policy_of = |stat: &str| {
+        let fields = stat.rsplit_once(')').unwrap().1;
+        fields.split_whitespace().nth(41 - 3).unwrap().to_owned()
+    };
+    let policy = |background: bool| {
+        // `; true` keeps the shell from replacing itself with `cat`, so `cat` is its child.
+        let mut command = Command::new("sh");
+        command.args(["-c", "cat /proc/self/stat; true"]);
+        if background {
+            Background::set(&mut command);
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success());
+        policy_of(&String::from_utf8(output.stdout).unwrap())
+    };
+    let own = policy_of(&std::fs::read_to_string("/proc/self/stat").unwrap());
+    assert_eq!(policy(true), libc::SCHED_IDLE.to_string());
+    assert_eq!(policy(false), own);
 }

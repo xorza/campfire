@@ -18,6 +18,17 @@ pub(crate) enum StepPace {
     Beside,
 }
 
+/// Which processor time a process takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StepPriority {
+    /// Only what no other process wants, so a build or a test run leaves a game its frames
+    /// (02-engine-core.md, A step runs in the background).
+    Background,
+    /// The user's, beside the user's own programs: a bench's run, which the background would
+    /// leave to every other process's interruptions.
+    Normal,
+}
+
 /// What a step does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StepWork {
@@ -38,6 +49,7 @@ pub(crate) struct StepProcess {
     pub(crate) args: Vec<OsString>,
     pub(crate) vars: Vec<StepVar>,
     pub(crate) pace: StepPace,
+    pub(crate) priority: StepPriority,
 }
 
 /// A variable a step's process takes.
@@ -61,6 +73,7 @@ impl BuildStep {
                 args: args.into_iter().collect(),
                 vars: Vec::new(),
                 pace: StepPace::InTurn,
+                priority: StepPriority::Background,
             }),
         }
     }
@@ -71,6 +84,15 @@ impl BuildStep {
             panic!("only a process runs beside others");
         };
         process.pace = StepPace::Beside;
+        self
+    }
+
+    /// This step at the user's priority; a step of no process takes none.
+    pub(crate) fn at_normal_priority(mut self) -> Self {
+        let StepWork::Process(process) = &mut self.work else {
+            panic!("only a process takes a priority");
+        };
+        process.priority = StepPriority::Normal;
         self
     }
 
