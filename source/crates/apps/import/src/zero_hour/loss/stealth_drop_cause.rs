@@ -8,9 +8,6 @@ use serde::{Deserialize, Serialize};
 pub enum StealthDropCause {
     /// It stealths only while its player holds a black market, `NO_BLACK_MARKET`.
     BlackMarket,
-    /// Its object stealths by its rider's stealth, `UseRiderStealth`, as the Combat Bike does,
-    /// which waits for the slice of the containers left.
-    RiderStealth,
     /// It tests its object's status, `RequiredStatus` or `ForbiddenStatus`.
     Status,
     /// A special power grants it, `GrantedBySpecialPower`, which waits for the GPS Scrambler's

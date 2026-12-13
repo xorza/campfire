@@ -27,6 +27,7 @@ pub(crate) mod riders_called_out;
 pub(crate) mod seen_by;
 pub(crate) mod spawn_level;
 pub(crate) mod stat_id;
+pub(crate) mod stealth_rider;
 pub(crate) mod stuck;
 pub(crate) mod teleported;
 pub(crate) mod tethered;

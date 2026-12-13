@@ -15,6 +15,7 @@ fn a_stealths_data_takes_ticks_and_steps_at_the_rate_and_tags_of_its_match() {
         breaks: vec![StealthBreak::Fire, StealthBreak::Move],
         speed_max: Speed::new(Num::int(6)),
         requires: TagFilterData::default(),
+        rider: false,
     };
     // 2.5 s at 30 Hz is 75 ticks, 6 m/s a fifth of a meter a tick.
     let stealth = Stealth::of(&data, &tags, rate).unwrap();

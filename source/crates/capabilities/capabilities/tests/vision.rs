@@ -23,7 +23,7 @@ use campfire_stats::{StatBook, StatRule, Stats};
 use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, BreakTicks, Dead, Disguise, Layer, Life, MoveStep, Orphaned, SeeingRider,
-    StatusTags, UnitTypeCore, Units, UnitsWorld,
+    StatusTags, StealthRider, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
     EngineStat, PackageIndex, Rank, Relation, RelationSet, Stat, TagProperties, Team, TeamSet,
@@ -610,6 +610,7 @@ fn a_unit_of_a_stealth_hides_once_no_break_held_for_its_delay() {
         breaks: breaks.iter().copied().collect(),
         step_max: Num::ONE,
         requires: all,
+        rider: false,
     };
     let every = [
         StealthBreak::Move,
@@ -710,6 +711,7 @@ fn a_stealth_waits_for_the_tags_it_requires() {
         breaks: Breaks::default(),
         step_max: Num::ZERO,
         requires,
+        rider: false,
     };
     load_stealthy(&mut game, "camo", stealth);
     let at = Vec3::new(Num::int(2), Num::ZERO, Num::ZERO);
@@ -731,6 +733,57 @@ fn a_stealth_waits_for_the_tags_it_requires() {
 }
 
 #[test]
+fn a_stealth_by_its_rider_takes_its_first_riders_rules_and_its_own_while_none_rides() {
+    // A bike, of no break and no delay of its own, hides in its first tick while empty. Led by
+    // a camouflaged rider, which lacks the tag its stealth requires in tick 1, it shows; once the
+    // rider holds it, the bike hides 3 ticks, the rider's delay, after the last it showed in, 1,
+    // in 4. Led by a rider of no stealth, it shows; empty again, it hides in the next tick
+    // (containers-left.md, A container may hide as its rider does).
+    let mut game = vision_match_of_teams(2);
+    Stats::load_test_modifiers(&mut game);
+    let all = Filter::of_match_relations(&game, RelationSet::All);
+    let bike = Stealth {
+        delay: Ticks::ZERO,
+        breaks: Breaks::default(),
+        step_max: Num::ZERO,
+        requires: all,
+        rider: true,
+    };
+    load_stealthy(&mut game, "bike", bike);
+    let camo = Stealth {
+        delay: Ticks::new(3),
+        requires: Filter::of_match(&game, "all:test_detects"),
+        rider: false,
+        ..bike
+    };
+    load_stealthy(&mut game, "camo", camo);
+    let core = UnitTypeCore::default();
+    let plain = Units::load_type(&mut game, TypeScope::Mode, "plain", &core);
+    Units::give_type(&mut game, plain, Life::full(Num::int(100)));
+    let spawn = |game: &mut Match, name: &str, x: i64| {
+        let at = Vec3::new(Num::int(x), Num::ZERO, Num::ZERO);
+        Spawn::named(game, name, at).team(Team::new(1)).place(game)
+    };
+    let bike = spawn(&mut game, "bike", 2);
+    let [camo, plain] = [("camo", 3), ("plain", 4)].map(|(name, x)| spawn(&mut game, name, x));
+    assert_eq!(game.part::<StealthRider>(bike).get(), None);
+    let step = |game: &mut Match| {
+        game.step();
+        hiding(game, bike)
+    };
+    assert!(step(&mut game));
+    *game.part_mut::<StealthRider>(bike) = StealthRider::new(Some(camo));
+    assert!(!step(&mut game));
+    Units::hold_properties(&mut game, camo, TagProperties::default().with_detects());
+    let hidden: Vec<bool> = (0..4).map(|_| step(&mut game)).collect();
+    assert_eq!(hidden, [false, false, true, true]);
+    *game.part_mut::<StealthRider>(bike) = StealthRider::new(Some(plain));
+    assert!(!step(&mut game));
+    *game.part_mut::<StealthRider>(bike) = StealthRider::default();
+    assert!(step(&mut game));
+}
+
+#[test]
 fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
     // Team 1's sneak, hidden at once, stands at (5, 0), its cell's center at (5.5, 0.5), √30.5 ≈
     // 5.52 m from team 0's detectors at (0, 0). One sees 6 m and detects 4: none shows it. One sees
@@ -746,6 +799,7 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
         breaks: Breaks::default(),
         step_max: Num::ZERO,
         requires: all,
+        rider: false,
     };
     load_stealthy(&mut game, "sneak", stealth);
     let core = UnitTypeCore::default();
@@ -939,6 +993,7 @@ fn an_area_of_sight_shows_its_casters_team_the_cells_round_it_while_it_lasts() {
         breaks: Breaks::default(),
         step_max: Num::ZERO,
         requires: all,
+        rider: false,
     };
     load_stealthy(&mut game, "sneak", stealth);
     let caster = Vision::spawn_seer(&mut game, -8, 0, Team::new(0), None);

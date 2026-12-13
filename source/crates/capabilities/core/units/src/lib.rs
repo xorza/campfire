@@ -60,6 +60,7 @@ pub use crate::contracts::riders_called_out::RidersCalledOut;
 pub use crate::contracts::seen_by::SeenBy;
 pub use crate::contracts::spawn_level::SpawnLevel;
 pub use crate::contracts::stat_id::StatId;
+pub use crate::contracts::stealth_rider::StealthRider;
 pub use crate::contracts::stuck::{Stick, Stuck};
 pub use crate::contracts::teleported::Teleported;
 pub use crate::contracts::tethered::{Tether, Tethered};

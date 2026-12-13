@@ -20,7 +20,7 @@ use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
     Body, BreakTicks, Dead, Facing, FiringRider, FlightGoal, LeaveCause, Leaving, Life, MapBook,
     OpenCellAsk, OpenCellRun, OrderKind, Owner, RidersCalledOut, SeeingRider, SpawnAt, StatusTags,
-    TagBook, TimedDeath, UnitOrdered, UnitsWorld, Walk,
+    StealthRider, TagBook, TimedDeath, UnitOrdered, UnitsWorld, Walk,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -738,6 +738,15 @@ impl Containers {
             if riders_of.iter().any(attacks) {
                 ticks.rider_attacks(now);
             }
+        }
+    }
+
+    /// Records on each container that hides by its rider's stealth its first rider, as this tick's
+    /// entries and exits left it (containers-left.md, A container may hide as its rider does).
+    pub(crate) fn lead(mut containers: Query<'_, '_, (&Riders, &mut StealthRider), Without<Dead>>) {
+        for (riders, mut lead) in &mut containers {
+            let first = riders.iter().next().map(|rider| rider.id);
+            lead.set_if_neq(StealthRider::new(first));
         }
     }
 

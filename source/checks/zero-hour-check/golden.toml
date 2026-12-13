@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "0226f56448f4dd43595fb4bb63dce87b7c7944f9c33b02ecef1bd6ef394fffa7"
+game = "64b8e037647b030bf245b6fbdef3874e5942eb45d892259c286435ed42c8ed70"
 rules = "358fc1cacd946dd6bd5fcdc240282ae9db27354adadec88a9a75aba360094212"
 
 [map]
@@ -89,11 +89,11 @@ dying = 249
 dropped = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0]
 
 [stealth]
-stealthy = 102
+stealthy = 110
 camouflaged = 18
 detectors = 82
 ranged = 40
-dropped = [0, 8, 0, 0, 0, 0, 0]
+dropped = [0, 0, 0, 0, 0, 0]
 
 [heals]
 regenerating = 54

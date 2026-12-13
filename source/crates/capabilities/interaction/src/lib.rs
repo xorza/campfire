@@ -2,7 +2,8 @@
 // in none (07-determinism-core.md, One step: an `i128`, rounded once).
 #![warn(clippy::float_arithmetic)]
 
-use bevy_ecs::schedule::SystemSet;
+use bevy_ecs::schedule::common_conditions::any_with_component;
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionSlots, SlotClaims};
 use campfire_common::EnumAll;
@@ -10,7 +11,7 @@ use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems
 use campfire_sim::{Breach, Capability, EntityIndex, SimEdgeSystems, SimSystems, StableId};
 use campfire_stats::StatsSystems;
 use campfire_units::{
-    BodyUnit, LeaveCallbacks, SpawnCallbacks, UnitEntity, UnitGrid, UnitsSystems,
+    BodyUnit, LeaveCallbacks, SpawnCallbacks, StealthRider, UnitEntity, UnitGrid, UnitsSystems,
 };
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
@@ -110,6 +111,8 @@ pub enum InteractionSystems {
     Heal,
     /// After the containers fell and healed: the riders whose exits came leave their containers.
     Exit,
+    /// After the riders left: each container that hides by its rider's stealth records its first.
+    Lead,
 }
 
 impl InteractionSystems {
@@ -148,6 +151,10 @@ impl ModuleSystems for InteractionSystems {
                 .before(Self::Exit),
             Self::Exit => SetPlace::gap(Self::RESOLVED)
                 .after(Self::Fall)
+                .before(StatsSystems::Refresh(Self::RESOLVED)),
+            // Before the units' stats derive again, as the exits it follows.
+            Self::Lead => SetPlace::gap(Self::RESOLVED)
+                .after(Self::Exit)
                 .before(StatsSystems::Refresh(Self::RESOLVED)),
         }
     }
@@ -276,6 +283,10 @@ impl Module for Interaction {
         cx.server(InteractionSystems::Fall, Containers::fall);
         cx.server(InteractionSystems::Heal, Containers::heal_out);
         cx.server(InteractionSystems::Exit, Containers::let_out);
+        cx.server(
+            InteractionSystems::Lead,
+            Containers::lead.run_if(any_with_component::<StealthRider>),
+        );
     }
 }
 

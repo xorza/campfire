@@ -13,7 +13,7 @@ use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems
 use campfire_players::Player;
 use campfire_sim::{Capability, SimSystems, SimTick};
 use campfire_stats::StatBook;
-use campfire_units::{BreakTicks, Disguise, SeenBy, UnitEntity, UnitsSystems};
+use campfire_units::{BreakTicks, Disguise, SeenBy, StealthRider, UnitEntity, UnitsSystems};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
 use crate::sight_scales::SightScales;
@@ -158,6 +158,11 @@ impl Module for Vision {
         d.component::<BreakTicks>();
         d.part::<UnitEntity, BreakTicks>(|at| {
             at.of_type::<Stealth>().map(|_| BreakTicks::default())
+        });
+        d.component::<StealthRider>();
+        d.part::<UnitEntity, StealthRider>(|at| {
+            let stealth = at.of_type::<Stealth>()?;
+            stealth.rider.then(StealthRider::default)
         });
         // What each team sees is the server's (10-replication-audiences.md, Prediction reads only
         // what its client holds): a predicting client holds none.

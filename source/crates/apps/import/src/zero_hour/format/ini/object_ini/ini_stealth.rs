@@ -7,9 +7,10 @@ use crate::zero_hour::format::ini::ini_text::{FlagList, FlagSet, IniLine};
 /// forbid it, `StealthForbiddenConditions`; the speed a second past which it moves,
 /// `MoveThresholdSpeed`; whether it stealths from its start, `InnateStealth`, or once an upgrade
 /// lets it; whether it disguises its object, `DisguisesAsTeam`, and how near its target its
-/// disguise ends, `RevealDistanceFromTarget`, 0 for never; and the fields the import does not
-/// convert: its rider's stealth, `UseRiderStealth`, a test of its status, `RequiredStatus` or
-/// `ForbiddenStatus`, and a grant of a special power's, `GrantedBySpecialPower`.
+/// disguise ends, `RevealDistanceFromTarget`, 0 for never; whether its rider's rules it,
+/// `UseRiderStealth`; and the fields the import does not convert: a test of its status,
+/// `RequiredStatus` or `ForbiddenStatus`, and a grant of a special power's,
+/// `GrantedBySpecialPower`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniStealth {
     pub(crate) delay_ms: f32,

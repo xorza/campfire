@@ -12,13 +12,16 @@ use crate::stealth_data::StealthData;
 
 /// A unit type's stealth as a match runs it, package data and not state: the ticks no break may
 /// hold before its unit hides, the breaks, the farthest a step of the `move` break goes in a tick,
-/// in meters, and the tags its unit holds to hide (04-capabilities/vision.md, A type may hide).
+/// in meters, and the tags its unit holds to hide (04-capabilities/vision.md, A type may hide); and
+/// whether its first rider's delay, breaks and tags rule it while one rides (containers-left.md, A
+/// container may hide as its rider does).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stealth {
     pub delay: Ticks,
     pub breaks: Breaks,
     pub step_max: Num,
     pub requires: Filter,
+    pub rider: bool,
 }
 
 impl PerId<UnitType> for Stealth {
@@ -40,6 +43,7 @@ impl Stealth {
             breaks: data.breaks.iter().copied().collect(),
             step_max: data.speed_max.map_or(Num::ZERO, |speed| speed.get() / hz),
             requires: Filter::resolve(data.requires.filter(), tags)?,
+            rider: data.rider,
         })
     }
 

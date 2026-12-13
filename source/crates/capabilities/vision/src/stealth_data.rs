@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 
 /// A unit type's `stealth` section, which hides its units from their enemies while none of
 /// `breaks` has held for `delay_ms`, counted from the unit's spawn too, and only while its tags
-/// pass `requires`, all of them when absent (04-capabilities/vision.md, A type may hide).
+/// pass `requires`, all of them when absent (04-capabilities/vision.md, A type may hide); of
+/// `rider`, while one rides it, by its first rider's delay, breaks and tags instead
+/// (containers-left.md, A container may hide as its rider does).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StealthData {
@@ -17,6 +19,8 @@ pub struct StealthData {
     pub speed_max: Option<Speed>,
     #[serde(default)]
     pub requires: TagFilterData,
+    #[serde(default)]
+    pub rider: bool,
 }
 
 /// What shows a unit of a stealth (04-capabilities/vision.md, The breaks).

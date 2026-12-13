@@ -195,6 +195,7 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_interaction::containers::Containers::heal_out",
         "campfire_interaction::containers::Containers::hold",
         "campfire_interaction::containers::Containers::land",
+        "campfire_interaction::containers::Containers::lead",
         "campfire_interaction::containers::Containers::let_out",
         "campfire_items::trade_orders::TradeOrders::trade_items",
         "campfire_orders::acquiring::Acquiring::scan",

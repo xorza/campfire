@@ -149,6 +149,7 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
         breaks: breaks.to_vec(),
         speed_max,
         requires,
+        rider: false,
     };
     // 2500 ms is 75 frames, 75 × 100 / 3 = 2500 ms; 33 ms rounds up to one frame, 33 ms. Each
     // slot's shot is the one break `fire`, listed once.
@@ -173,6 +174,13 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
         camouflaged,
     );
     assert_eq!(of("Rebel").stealth, Some(rebel));
+    // The bike takes its rider's rules while one rides, and its own, the defaults, while none
+    // does: innate, of no break, and of a delay of `UINT_MAX` frames that wraps to none.
+    let bike = StealthData {
+        rider: true,
+        ..stealth(0, &[], None, all.clone())
+    };
+    assert_eq!(of("Bike").stealth, Some(bike));
     let outpost = stealth(33, &[StealthBreak::Move, StealthBreak::Riders], None, all);
     assert_eq!(of("Outpost").stealth, Some(outpost));
     // The outpost detects within 300, the jet within its sight; neither stealth holds a tag.
@@ -191,9 +199,7 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
     assert_eq!(of("Outpost").detects, None);
     // A disguise's stealth hides nothing and drops nothing; each module of a field the import
     // does not convert drops whole, by its object's name.
-    for name in [
-        "Truck", "Market", "Bike", "Watcher", "Sapper", "Sentry", "Cannon",
-    ] {
+    for name in ["Truck", "Market", "Watcher", "Sapper", "Sentry", "Cannon"] {
         assert_eq!(of(name), TypeAdditions::default(), "{name}");
     }
     let mut dropped: Vec<(String, StealthDropCause)> = losses
@@ -205,7 +211,6 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
         .collect();
     dropped.sort();
     let expected = [
-        ("Bike", StealthDropCause::RiderStealth),
         ("Cannon", StealthDropCause::Contained),
         ("Market", StealthDropCause::BlackMarket),
         ("Sapper", StealthDropCause::Kinds),

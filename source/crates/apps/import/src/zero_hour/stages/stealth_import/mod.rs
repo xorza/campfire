@@ -76,7 +76,6 @@ impl StealthImport {
     /// not convert, or a number it does not hold.
     fn stealth(stealth: &IniStealth, rules: &RulesNames) -> Result<StealthData, StealthDropCause> {
         let dropped = [
-            (stealth.rider_stealth, StealthDropCause::RiderStealth),
             (stealth.tests_status, StealthDropCause::Status),
             (stealth.granted, StealthDropCause::Granted),
             (
@@ -126,6 +125,7 @@ impl StealthImport {
             breaks,
             speed_max,
             requires,
+            rider: stealth.rider_stealth,
         })
     }
 

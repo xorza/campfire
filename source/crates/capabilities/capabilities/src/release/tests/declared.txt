@@ -47,6 +47,7 @@ part UnitEntity Sight
 part UnitEntity DetectRange
 part UnitEntity StealthClock
 part UnitEntity BreakTicks
+part UnitEntity StealthRider
 part Player ExploredCells
 part BodyUnit Decoys
 part BodyUnit TrainQueue

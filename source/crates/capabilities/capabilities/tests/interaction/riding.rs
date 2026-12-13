@@ -48,7 +48,7 @@ use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, BreakTicks, Dead, Destination, FiringRider, GroundPoint, Layer, Leaving,
     Life, Lifespan, MapBook, MoveStep, Owner, RidersCalledOut, SeeingRider, SeenBy, StatId,
-    StatusTags, TimedDeath, UnitTypeCore, Units, UnitsWorld,
+    StatusTags, StealthRider, TimedDeath, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
     ActionId, FilterData, FilterTag, ModifierId, Names, Number, PackageIndex, PackagePath, Rank,
@@ -1313,11 +1313,15 @@ fn a_network_shares_its_riders_room_and_exits_and_passes_them_on_as_its_containe
 #[test]
 fn a_rider_changes_its_container_by_its_type_takes_its_place_and_dooms_it_as_it_gets_off() {
     // A walking caster rides the bike: the bike holds `bike_ridden`, from it, as the tick's stats
-    // resolve (containers-left.md, A rider may change its container).
+    // resolve (containers-left.md, A rider may change its container), and leads its stealth, as
+    // the tick's exits leave it (containers-left.md, A container may hide as its rider does).
     let (mut game, rides) = Rides::load();
     let bike = container(&mut game, rides.bike, 0, 0, Some(0));
+    game.insert_parts(bike, StealthRider::default());
+    let lead = |game: &Match| game.part::<StealthRider>(bike).get();
     let [first, second] = [1, -1].map(|x| rider(&mut game, "walking caster", x, 0, 0));
     let caster = rider(&mut game, "caster", -1, 0, 0);
+    assert_eq!(lead(&game), None);
     enter(&mut game, 0, first, bike);
     assert_eq!(riders(&game, bike), [first]);
     game.step();
@@ -1325,6 +1329,7 @@ fn a_rider_changes_its_container_by_its_type_takes_its_place_and_dooms_it_as_it_
         Stats::carried_modifiers(&game, bike),
         [(rides.ridden, Some(first))]
     );
+    assert_eq!(lead(&game), Some(first));
     // A caster, of no change, takes no seat; the second walking caster takes the first's, who
     // comes out, and the bike holds `bike_ridden` from the second.
     enter(&mut game, 0, caster, bike);
@@ -1338,6 +1343,7 @@ fn a_rider_changes_its_container_by_its_type_takes_its_place_and_dooms_it_as_it_
         Stats::carried_modifiers(&game, bike),
         [(rides.ridden, Some(second))]
     );
+    assert_eq!(lead(&game), Some(second));
     // The second gets off: the bike holds `bike_ridden` no more, takes no rider, and dies 3 ticks
     // after (containers-left.md, An empty container may fall).
     order(&mut game, 0, bike, OrdersDirective::Exit { rider: second });
@@ -1346,6 +1352,7 @@ fn a_rider_changes_its_container_by_its_type_takes_its_place_and_dooms_it_as_it_
     assert_eq!(game.part::<TimedDeath>(bike).tick(), Tick::new(off + 2));
     game.step();
     assert_eq!(Stats::carried_modifiers(&game, bike), []);
+    assert_eq!(lead(&game), None);
     enter(&mut game, 0, first, bike);
     assert_eq!(riders(&game, bike), []);
     assert!(game.try_part::<Dead>(bike).is_some());

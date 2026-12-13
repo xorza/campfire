@@ -843,6 +843,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         breaks: Vec::new(),
         speed_max: None,
         requires: TagFilterData::default(),
+        rider: false,
     };
     let hiding = TypeAdditions {
         stealth: Some(stealth),
