@@ -31,7 +31,9 @@ use crate::zero_hour::types::upgrade_tag;
 /// which their modifiers give; `AFLAME` and `SMOLDERING` the tags of a burning and of a unit
 /// burned out, as `FlammableUpdate` sets them (09-zero-hour.md, Aflame is a modifier,
 /// burned a tag); a flag an upgrade module of an object sets the tag of its name,
-/// which the module's modifier gives (09-zero-hour.md, An upgrade's look is a tag); and any other
+/// which the module's modifier gives, and `POWER_PLANT_UPGRADING`, which a plant's rods hold before
+/// its `PowerPlantUpgrade`'s (09-zero-hour.md, An upgrade's look is a tag; upgrades-left.md, The
+/// rods extend for a time); and any other
 /// flag none, a condition no test says, which a set counts (02-engine-core.md, A set counts the
 /// conditions no test says).
 #[derive(Debug)]
@@ -81,9 +83,14 @@ impl LookFlags {
                 UpgradeEffect::PowerPlant | UpgradeEffect::ModelCondition { .. }
             )
         });
-        let upgraded = flags
+        let mut upgraded: BTreeSet<DeclaredName> = flags
             .filter_map(|module| upgrade_tag::of(module).ok().flatten())
             .collect();
+        // A plant's rods extend under their own condition before its upgrade's (upgrades-left.md,
+        // The rods extend for a time).
+        if upgraded.contains(&upgrade_tag::extended()) {
+            upgraded.insert(upgrade_tag::extending());
+        }
         Ok(Self {
             damaged,
             really_damaged,

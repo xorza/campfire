@@ -142,6 +142,8 @@ pub(crate) struct IniObject {
     pub(super) powers: IniPowers,
     /// Whether it has a `BaseRegenerateUpdate`.
     pub(super) regenerates: bool,
+    /// Its last `PowerPlantUpdate`'s `RodsExtendTime`, in milliseconds; none when it has none.
+    pub(super) rods_ms: Option<u32>,
     /// Its `StickyBombUpdate`, which holds it to its target: a charge's or a trap's.
     pub(super) sticky: Option<IniStickyBomb>,
     /// Its last `DemoTrapUpdate`, which detonates it as an enemy comes near or at a switch.
@@ -575,6 +577,13 @@ impl IniObject {
     /// Its special powers.
     pub(crate) const fn powers(&self) -> &IniPowers {
         &self.powers
+    }
+
+    /// How long its rods take to extend as its `PowerPlantUpgrade` comes, in milliseconds, its
+    /// `PowerPlantUpdate`'s `RodsExtendTime`; none for an object of no `PowerPlantUpdate`, whose
+    /// rods do not extend (`PowerPlantUpgrade::upgradeImplementation`).
+    pub(crate) const fn rods_ms(&self) -> Option<u32> {
+        self.rods_ms
     }
 
     /// Whether it regenerates as a base's building does, by a `BaseRegenerateUpdate`.

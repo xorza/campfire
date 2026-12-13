@@ -238,6 +238,7 @@ impl ObjectFiles {
                 experience: IniExperience::default(),
                 powers: IniPowers::default(),
                 regenerates: false,
+                rods_ms: None,
                 sticky: None,
                 demo_trap: None,
                 minefield: None,

@@ -34,6 +34,7 @@ use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::science_import::ScienceImport;
+use crate::zero_hour::stages::upgrade_import::plant_rods::PlantRods;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::{
     NamedType, PlannedType, ProductionNames, ProjectileNames,
@@ -60,16 +61,23 @@ pub(crate) struct UpgradeImport {
 }
 
 /// A module converted: its type's entry, the modifier of its effect, which the entry names, the
-/// upgrades its triggers and its conflicts name, the table of the action its modifier's start
-/// casts, which the modifier names, and the player modifier it gives its carrier's player, which
-/// the modifier names too.
+/// upgrades its triggers and its conflicts name, the start actions its modifiers cast, its
+/// effect's first, and the other modifiers it gives: the player modifier its effect names, or
+/// the rods' its start gives.
 #[derive(Debug)]
 struct ConvertedModule {
     entry: UpgradeData,
     effect: ImportedModifier,
     upgrades: Vec<DeclaredName>,
-    start: Option<TomlTable>,
-    player: Option<NamedModifier>,
+    starts: Vec<NamedStart>,
+    modifiers: Vec<NamedModifier>,
+}
+
+/// A start action's table, by its id.
+#[derive(Debug)]
+struct NamedStart {
+    id: DeclaredName,
+    table: TomlTable,
 }
 
 /// The entries a module converts to, one but for an upgradable field's two, and why the import
@@ -83,7 +91,7 @@ struct ConvertedModules {
 /// An effect of a module's start action as data writes it: of a minefield, the end of the mines
 /// of a field it replaces, or the spawn of its own; of a science's grant, its perk; of an
 /// unpause, the recharge of its power's action; of a removal, the purge of an upgrade's modifier;
-/// of a replace, its type's spawn in its object's place.
+/// of a replace, its type's spawn in its object's place; of a plant's rods, a modifier.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum StartEffect<'a> {
@@ -100,6 +108,15 @@ enum StartEffect<'a> {
     Replace {
         unit_type: DeclaredName,
     },
+    Modifier(AppliedModifier),
+}
+
+/// A modifier a start applies, `modifier = { id, duration_ms }`.
+#[derive(Debug, Serialize)]
+struct AppliedModifier {
+    id: DeclaredName,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<Number>,
 }
 
 /// A purge's modifier, `purge = { modifier }`.
@@ -169,7 +186,8 @@ struct ModuleHolder<'a> {
     held: &'a [UpgradeData],
 }
 
-/// A modifier a module converts to, by its name: of an upgraded locomotor set, or a player's.
+/// A modifier a module converts to, by its name: of an upgraded locomotor set, a player's, or the
+/// rods'.
 #[derive(Debug)]
 struct NamedModifier {
     name: DeclaredName,
@@ -257,21 +275,18 @@ impl UpgradeImport {
                 };
                 // A start action of an id another module's start holds lays another field.
                 let converted = converted.and_then(|converted| {
-                    let starting = || {
-                        converted.converted.iter().filter_map(|converted| {
-                            Some((
-                                converted.effect.start_action.as_ref()?,
-                                converted.start.as_ref()?,
-                            ))
-                        })
-                    };
-                    let clash = starting()
-                        .any(|(id, start)| starts.get(id).is_some_and(|held| held != start));
+                    let starting =
+                        || (converted.converted.iter()).flat_map(|converted| &converted.starts);
+                    let clash = starting().any(|start| {
+                        starts
+                            .get(&start.id)
+                            .is_some_and(|held| held != &start.table)
+                    });
                     if clash {
                         return Err(UpgradeDropCause::FieldClash);
                     }
-                    for (id, start) in starting() {
-                        starts.entry(id.clone()).or_insert_with(|| start.clone());
+                    for start in starting() {
+                        (starts.entry(start.id.clone())).or_insert_with(|| start.table.clone());
                     }
                     Ok(converted)
                 });
@@ -448,8 +463,8 @@ impl UpgradeImport {
                         entry,
                         effect,
                         upgrades: upgrades.clone(),
-                        start: None,
-                        player: None,
+                        starts: Vec::new(),
+                        modifiers: Vec::new(),
                     })
                 })
                 .collect();
@@ -510,6 +525,12 @@ impl UpgradeImport {
             }
             _ => None,
         };
+        // A plant's rods extend as its upgrade comes, those of a plant of no `PowerPlantUpdate`
+        // not at all (upgrades-left.md, The rods extend for a time).
+        let rods = match module.effect {
+            UpgradeEffect::PowerPlant => object.rods_ms().map(PlantRods::new),
+            _ => None,
+        };
         // A replace's type stands in its object's place, by a modifier named after the type,
         // which every upgrade that replaces by it shares (upgrades-left.md, A replace is an
         // effect).
@@ -558,14 +579,10 @@ impl UpgradeImport {
             // The Control Rods add their object's `EnergyBonus` to its power, one modifier of each
             // bonus (09-zero-hour.md, The Control Rods give power).
             UpgradeEffect::PowerPlant => match object.energy_bonus() {
-                0 => ("power".to_owned(), ImportedModifier::tagged(&tag()?)),
+                0 => ("power".to_owned(), ImportedModifier::default()),
                 bonus => {
                     let power = (names.power.clone(), Number::from(i64::from(bonus)));
-                    let effect = ImportedModifier {
-                        tags: vec![tag()?],
-                        ..ImportedModifier::adding([power])
-                    };
-                    (format!("power_{bonus}"), effect)
+                    (format!("power_{bonus}"), ImportedModifier::adding([power]))
                 }
             },
             UpgradeEffect::Radar { .. } => {
@@ -741,6 +758,17 @@ impl UpgradeImport {
                 };
                 (started(effect), starting(Some(replace)), None, None)
             }
+            // A plant's upgrade runs once it is built, as no upgrade module runs under
+            // construction (`Object::updateUpgradeModules`), and extends its rods.
+            (UpgradeEffect::PowerPlant, None) => {
+                let start = starting(rods.map(PlantRods::extend));
+                let effect = if start.is_some() {
+                    started(effect)
+                } else {
+                    effect
+                };
+                (effect, start, Some(names.built.clone()), None)
+            }
             _ => match starting(None) {
                 Some(start) => (started(effect), Some(start), None, None),
                 None => (effect, None, None, None),
@@ -762,6 +790,16 @@ impl UpgradeImport {
             }
             _ => (triggers, module.all, conflicts),
         };
+        let own_start = |table| NamedStart {
+            id: name.clone(),
+            table,
+        };
+        let mut starts: Vec<NamedStart> = start.map(own_start).into_iter().collect();
+        let mut modifiers: Vec<NamedModifier> = player.into_iter().collect();
+        if rods.is_some() {
+            starts.push(PlantRods::expire());
+            modifiers.extend(PlantRods::modifiers());
+        }
         let Some(UpgradedField {
             trigger: upgrade,
             start: replaced,
@@ -780,8 +818,8 @@ impl UpgradeImport {
                 },
                 effect,
                 upgrades,
-                start,
-                player,
+                starts,
+                modifiers,
             }];
             return Ok(ConvertedModules {
                 converted,
@@ -803,12 +841,15 @@ impl UpgradeImport {
                 modifier: replacing.clone(),
             },
             effect: ImportedModifier {
-                start_action: Some(replacing),
+                start_action: Some(replacing.clone()),
                 ..ImportedModifier::default()
             },
             upgrades: vec![upgrade.clone()],
-            start: Some(replaced),
-            player: None,
+            starts: vec![NamedStart {
+                id: replacing,
+                table: replaced,
+            }],
+            modifiers: Vec::new(),
         };
         let own = ConvertedModule {
             entry: UpgradeData {
@@ -823,8 +864,8 @@ impl UpgradeImport {
             },
             effect,
             upgrades: upgrades.into_iter().chain([upgrade]).collect(),
-            start,
-            player,
+            starts,
+            modifiers,
         };
         Ok(ConvertedModules {
             converted: vec![own, upgraded],
@@ -832,9 +873,9 @@ impl UpgradeImport {
         })
     }
 
-    /// Keeps `converted`: its effect's modifier and its player's in `stores`, the modifier of
-    /// each upgrade it names, and its entry among `entries`; an error for a name another
-    /// modifier took.
+    /// Keeps `converted`: its effect's modifier and its others in `stores`, the modifier of each
+    /// upgrade it names, and its entry among `entries`; an error for a name another modifier
+    /// took.
     fn keep(
         stores: &mut Stores,
         converted: ConvertedModule,
@@ -844,12 +885,12 @@ impl UpgradeImport {
             entry,
             effect,
             upgrades,
-            start: _,
-            player,
+            starts: _,
+            modifiers,
         } = converted;
         let effects = ModifierSource::UpgradeEffect;
         (stores.modifiers).insert(effects, entry.modifier.clone(), effect)?;
-        if let Some(NamedModifier { name, effect }) = player {
+        for NamedModifier { name, effect } in modifiers {
             (stores.modifiers).insert(effects, name, effect)?;
         }
         for name in upgrades {
@@ -898,8 +939,8 @@ impl UpgradeImport {
             },
             effect: ImportedModifier::adding([bonus]),
             upgrades: vec![upgrade],
-            start: None,
-            player: None,
+            starts: Vec::new(),
+            modifiers: Vec::new(),
         })
     }
 
@@ -1095,6 +1136,8 @@ impl UpgradeImport {
         }
     }
 }
+
+mod plant_rods;
 
 #[cfg(test)]
 mod tests;

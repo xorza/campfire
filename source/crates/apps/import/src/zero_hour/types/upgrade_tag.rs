@@ -17,7 +17,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 /// trigger; an error past the bytes a name holds.
 pub(crate) fn of(module: &IniUpgradeModule) -> Result<Option<DeclaredName>, NameError> {
     let name = match &module.effect {
-        UpgradeEffect::PowerPlant => ImportName::latin("power_plant_upgraded"),
+        UpgradeEffect::PowerPlant => return Ok(Some(extended())),
         UpgradeEffect::ModelCondition { flag: Some(flag) } => ImportName::latin(flag),
         UpgradeEffect::SubObjects { .. } => match module.triggers.first() {
             Some(first) => return ImportName::latin(first).suffixed("subobjects").map(Some),
@@ -34,4 +34,23 @@ pub(crate) fn of(module: &IniUpgradeModule) -> Result<Option<DeclaredName>, Name
         _ => return Ok(None),
     };
     name.declared().map(Some)
+}
+
+/// The condition `PowerPlantUpdate::extendRods` sets once its rods are out, the tag of a
+/// `PowerPlantUpgrade`.
+const EXTENDED: &str = "power_plant_upgraded";
+
+/// The condition `PowerPlantUpdate::extendRods` sets while its rods extend, before `EXTENDED`.
+const EXTENDING: &str = "power_plant_upgrading";
+
+/// The tag of a plant whose rods are out, `power_plant_upgraded` (upgrades-left.md, The rods
+/// extend for a time).
+pub(crate) fn extended() -> DeclaredName {
+    DeclaredName::new(EXTENDED).expect("a name of words")
+}
+
+/// The tag of a plant whose rods extend, `power_plant_upgrading`, which it holds for its
+/// `RodsExtendTime` before `extended` (upgrades-left.md, The rods extend for a time).
+pub(crate) fn extending() -> DeclaredName {
+    DeclaredName::new(EXTENDING).expect("a name of words")
 }

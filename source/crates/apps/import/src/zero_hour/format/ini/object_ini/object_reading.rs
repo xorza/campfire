@@ -163,6 +163,8 @@ pub(super) enum ReadBlock {
     UpgradeDie,
     /// An `OverchargeBehavior`, which its plant toggles.
     Overcharge,
+    /// A `PowerPlantUpdate`, whose rods' time its upgrade reads.
+    PowerPlant,
     /// A `RepairDockUpdate`, whose dock mends.
     RepairDock,
     /// A `StealthUpdate`, whose object hides.
@@ -372,6 +374,11 @@ impl OpenObject {
                 self.object.overcharge = Some(IniOvercharge::default());
                 ReadBlock::Overcharge
             }
+            // `PowerPlantUpdateModuleData` starts its `RodsExtendTime` at 0.
+            ModuleClass::PowerPlant => {
+                self.object.rods_ms = Some(0);
+                ReadBlock::PowerPlant
+            }
             ModuleClass::RepairDock => {
                 self.object.repair_dock = Some(IniRepairDock::default());
                 ReadBlock::RepairDock
@@ -522,6 +529,7 @@ impl Reading {
             | ReadBlock::Slaved
             | ReadBlock::UpgradeDie
             | ReadBlock::Overcharge
+            | ReadBlock::PowerPlant
             | ReadBlock::RepairDock
             | ReadBlock::Stealth
             | ReadBlock::Detector
@@ -852,6 +860,18 @@ impl Reading {
                 let overcharge = overcharge.expect("an overcharge block opened its module");
                 if !overcharge.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::PowerPlant => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                match word {
+                    // `parseDurationUnsignedInt` reads whole milliseconds.
+                    "rodsextendtime" => {
+                        let ms = u32::try_from(at.int()?).map_err(|_| IniError::Range { line })?;
+                        open.object.rods_ms = Some(ms);
+                    }
+                    _ if ObjectFiles::opens(word, tokens) => self.stack.push(ReadBlock::Other),
+                    _ => {}
                 }
             }
             ReadBlock::RepairDock => {

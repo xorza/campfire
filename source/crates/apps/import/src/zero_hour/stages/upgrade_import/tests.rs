@@ -18,7 +18,9 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[
             "Object Bunker\n KindOf = PORTABLE_STRUCTURE\n Behavior = TransportContain M\n  Slots = 5\n End\nEnd\n",
-            "Object Plain\nEnd\nObject Plant\n EnergyBonus = 8\nEnd\n",
+            "Object Plain\nEnd\nObject Plant\n EnergyBonus = 8\n Behavior = PowerPlantUpdate M\n  \
+             RodsExtendTime = 600\n End\nEnd\nObject Dim\n EnergyBonus = 8\nEnd\n\
+             Object Bare\n Behavior = PowerPlantUpdate M\n End\nEnd\n",
             "Object Center\n Behavior = GrantUpgradeCreate M\n  UpgradeToGrant = Upgrade_A\n End\nEnd\n",
         ]))
     };
@@ -36,6 +38,10 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         .unwrap();
     let object = |name: &str| rules.objects.named(name).unwrap();
     let (plain, plant, center) = (object("Plain"), object("Plant"), object("Center"));
+    // A plant's rods take its `RodsExtendTime`, 0 when its update gives none, and a plant of no
+    // update has none.
+    let rods_ms = ["Plant", "Bare", "Dim"].map(|name| object(name).rods_ms());
+    assert_eq!(rods_ms, [Some(600), Some(0), None]);
     let bonuses = BTreeMap::new();
     let types = ImportNames::default().into_production().into_projectiles();
     let mines = BTreeSet::new();
@@ -78,11 +84,11 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         entry,
         effect,
         upgrades,
-        start,
-        player,
+        starts,
+        modifiers,
     } = made(plain, &grown, &[]).unwrap();
-    assert!(start.is_none());
-    assert!(player.is_none());
+    assert!(starts.is_empty());
+    assert!(modifiers.is_empty());
     assert_eq!(
         entry,
         UpgradeData {
@@ -177,19 +183,14 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     let held = [made(plain, &armor, &[]).unwrap().entry];
     let twice = made(plain, &armor, &held).unwrap().entry;
     assert_eq!(twice.modifier, held[0].modifier);
-    // A power plant's rods, a model condition and sub-objects each give the tag its look tests:
-    // the condition's, or for sub-objects, which set none, one of the first trigger's; a radar
-    // gives the tag the minimap shows by.
+    // A model condition and sub-objects each give the tag its look tests: the condition's, or for
+    // sub-objects, which set none, one of the first trigger's; a radar gives the tag the minimap
+    // shows by.
     let sub_objects = UpgradeEffect::SubObjects {
         show: vec!["Rods".to_owned()],
         hide: Vec::new(),
     };
     for (effect, modifier, tag) in [
-        (
-            UpgradeEffect::PowerPlant,
-            "upgrade_a_power",
-            "power_plant_upgraded",
-        ),
         (
             UpgradeEffect::ModelCondition {
                 flag: Some("user_1".to_owned()),
@@ -243,19 +244,71 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         ImportedModifier::tagged(&declared("can_stealth"))
     );
     assert_eq!(camouflage.entry.modifier, declared("upgrade_a_stealth"));
-    // The rods of an object of an `EnergyBonus` of 8 add 8 to its power beside the tag, of a
-    // modifier of that bonus (09-zero-hour.md, The Control Rods give power).
+    // The rods of an object of an `EnergyBonus` of 8 add 8 to its power, of a modifier of that
+    // bonus, once it is built (09-zero-hour.md, The Control Rods give power); its start gives the
+    // extending tag for its `RodsExtendTime`, 600 ms, whose expiry gives the extended tag for good
+    // (upgrades-left.md, The rods extend for a time). A plant of no `PowerPlantUpdate` extends
+    // none, so its modifier starts nothing.
     let rods = module(UpgradeEffect::PowerPlant, &["Upgrade_A"]);
-    let rods = made(plant, &rods, &[]).unwrap();
-    assert_eq!(rods.entry.modifier, declared("upgrade_a_power_8"));
     let power = (rules.names.power.clone(), Number::from(8));
+    let powered = declared("upgrade_a_power_8");
+    let [extending, extended] = ["power_plant_upgrading", "power_plant_upgraded"].map(declared);
+    let ConvertedModule {
+        entry,
+        effect,
+        upgrades: _,
+        starts,
+        modifiers,
+    } = made(plant, &rods, &[]).unwrap();
     assert_eq!(
-        rods.effect,
+        (&entry.modifier, &entry.when),
+        (&powered, &Some(rules.names.built.clone()))
+    );
+    assert_eq!(
+        effect,
         ImportedModifier {
-            tags: vec![declared("power_plant_upgraded")],
-            ..ImportedModifier::adding([power])
+            start_action: Some(powered.clone()),
+            ..ImportedModifier::adding([power.clone()])
         }
     );
+    let head = "kind = \"start\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n[on_resolve.modifier]\n";
+    let starts: Vec<_> = (starts.iter())
+        .map(|start| (start.id.clone(), Toml::write(&start.table)))
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            (
+                powered,
+                format!("{head}duration_ms = 600\nid = \"power_plant_upgrading\"\n")
+            ),
+            (
+                extended.clone(),
+                format!("{head}id = \"power_plant_upgraded\"\n")
+            ),
+        ]
+    );
+    let modifiers: Vec<_> = (modifiers.into_iter())
+        .map(|modifier| (modifier.name, modifier.effect))
+        .collect();
+    assert_eq!(
+        modifiers,
+        [
+            (
+                extending.clone(),
+                ImportedModifier {
+                    expire_action: Some(extended.clone()),
+                    ..ImportedModifier::tagged(&extending)
+                }
+            ),
+            (extended.clone(), ImportedModifier::tagged(&extended)),
+        ]
+    );
+    let dim = made(object("Dim"), &rods, &[]).unwrap();
+    assert_eq!(dim.effect, ImportedModifier::adding([power]));
+    assert!(dim.starts.is_empty());
+    assert!(dim.modifiers.is_empty());
+    assert_eq!(upgrade_tag::of(&rods), Ok(Some(extended)));
     // An armor's module sets no condition its look tests, nor a radar's, whose modifier gives
     // the radar's tag. A radar conflicts with its player's shortage of power, but one
     // `DisableProof`; one of an object that grants itself its trigger as it is made holds from its
@@ -292,8 +345,8 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
             entry,
             effect,
             upgrades,
-            start: _,
-            player: _,
+            starts: _,
+            modifiers: _,
         } = made(object, &radar(disable_proof), &[]).unwrap();
         assert_eq!(
             (entry.triggers, entry.all, entry.conflicts),

@@ -50,7 +50,7 @@ Its plan is `.notes/PLAN.md`'s R15. Its facts are [Zero Hour's upgrades left](..
 
 ### The rods
 
-- **The rods extend for a time.** The import's modifier of a `PowerPlantUpgrade` gives the power and a start action that holds `power_plant_upgrading` for `RodsExtendTime`, whose expiry gives `power_plant_upgraded` for good, as `PowerPlantUpdate::extendRods` sets one and then swaps it for the other, so the plant draws its rods' animation once before its upgraded states.
+- **The rods extend for a time.** The import's modifier of a `PowerPlantUpgrade` gives the power and a start action that applies the modifier `power_plant_upgrading`, of its tag, for the plant's `RodsExtendTime`, whose expiry gives the modifier `power_plant_upgraded`, of its tag, for good, as `PowerPlantUpdate::extendRods` sets one and then swaps it for the other, so the plant draws its rods' animation once before its upgraded states; a plant of no `PowerPlantUpdate` extends none, as `upgradeImplementation` finds no update to call. Refused: both tags at once with the upgrading state ranked first, which no state order of the original says. China's overcharge, which extends and retracts its plant's rods each toggle, stays a loss (09-zero-hour.md, Power).
 
 ## Losses
 

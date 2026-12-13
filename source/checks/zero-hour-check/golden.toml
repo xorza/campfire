@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "f8a20ea76fd1b231069bf1e7929549e4e65760774b62c07574f7f24942f4410c"
+game = "1df528f2217ed7c6cafae989b647093c62cca3d07bf881aa69e506bcd82883e2"
 rules = "867de3e22375eff41560da6c719e5e12624ba136dedfb0af6954749561d59eee"
 
 [map]
@@ -42,7 +42,7 @@ dropped = [0, 0, 0, 0, 0]
 [looks]
 varied = 926
 empty = 174
-states = 18299
+states = 18314
 untested = 172
 night = 15
 snowy = 17
