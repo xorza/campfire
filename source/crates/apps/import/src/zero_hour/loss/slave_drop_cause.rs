@@ -1,8 +1,8 @@
 use campfire_common::EnumAll;
 use serde::{Deserialize, Serialize};
 
-/// Why the import drops an object's `SlavedUpdate` or `UpgradeDie` (drones-and-slaves.md, A
-/// `SlavedUpdate` is a follow; drones-and-slaves.md, A drone's death frees its upgrade).
+/// Why the import drops an object's `SlavedUpdate` or `UpgradeDie` (09-zero-hour.md, A
+/// `SlavedUpdate` is a follow; 09-zero-hour.md, A drone's death frees its upgrade).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum SlaveDropCause {
     /// A `SlavedUpdate` of no `GuardMaxRange` that attacks, scouts or repairs, which a follow

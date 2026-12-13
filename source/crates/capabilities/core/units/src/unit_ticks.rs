@@ -96,18 +96,19 @@ impl UnitTicks {
         world.remove_units(&ended);
     }
 
-    /// Ends, as the tick ends, each living unit stuck to a host or tethered to a maker that died
-    /// or left: a trap whose host died, and a tie that dies with its maker, die in the next
-    /// tick's Resolve stage, unless their deaths come sooner, so their death actions run while
-    /// the body they followed stands, as Zero Hour's `onDie` sets off a booby trap and a drone
-    /// whose master falls crashes to its death; an orphan stays, its tie gone, marked and tagged
-    /// an orphan, as Zero Hour's mine finds its producer gone; every other leaves with no death,
-    /// as Zero Hour destroys a sticky bomb whose target is gone and the special objects of an
-    /// owner that dies (04-capabilities/actions.md, A charge is a unit stuck to its target;
+    /// Ends, as the tick ends, each living unit stuck to a host or tethered to a maker that died or
+    /// left: a trap whose host died, and a tie that dies with its maker, die in the next tick's
+    /// Resolve stage, unless their deaths come sooner, so their death actions run while the body
+    /// they followed stands, as Zero Hour's `onDie` sets off a booby trap and a drone whose master
+    /// falls crashes to its death; an orphan stays, its tie gone, marked and tagged an orphan, as
+    /// Zero Hour's mine finds its producer gone; every other leaves with no death, as Zero Hour
+    /// destroys a sticky bomb whose target is gone and the special objects of an owner that dies
+    /// (04-capabilities/actions.md, A charge is a unit stuck to its target;
     /// 04-capabilities/actions.md, A remote charge waits for its maker; 04-capabilities/actions.md,
     /// A booby trap goes off as its building is used; 04-capabilities/actions.md, A tie names its
-    /// end; drones-and-slaves.md, A tie may die with its maker). It visits the tied units alone, as few as their makers' casts left, in buffers it
-    /// keeps, and hands the leaving to the removal in stable-id order.
+    /// end; 04-capabilities/actions.md, A tie may die with its maker). It visits the tied units
+    /// alone, as few as their makers' casts left, in buffers it keeps, and hands the leaving to the
+    /// removal in stable-id order.
     pub(super) fn leave_ties(
         world: &mut World,
         units: &mut QueryState<TiedUnit<'_>, (Or<(With<Stuck>, With<Tethered>)>, Without<Dead>)>,

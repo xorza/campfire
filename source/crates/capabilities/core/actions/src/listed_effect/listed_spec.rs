@@ -26,7 +26,7 @@ impl ListedAt {
     /// Where the effect to `to` of a list that reached `reached` applies, in the call `frame`
     /// holds, which `view` sees; none for an effect to a maker the acting unit is tied to none
     /// of, or whose maker is gone, which applies to none
-    /// (drones-and-slaves.md, An effect may reach the acting unit's maker).
+    /// (04-capabilities/actions.md, An effect may reach the acting unit's maker).
     pub(crate) fn of(
         to: EffectTo,
         reached: ActionTarget,

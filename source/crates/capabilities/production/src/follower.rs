@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 use crate::follow_spec::FollowSpec;
 
 /// A unit that follows its maker, a part of each unit of a type of `follow`, the server's alone
-/// (drones-and-slaves.md, A tied unit may follow its maker): the tick it looks again, and its
-/// guard's offset from its maker, none until its first guard move draws one. Its hook pushes its
-/// unit into the index of the followers at each insert, a spawn's and a restore's alike.
+/// (04-capabilities/production.md, A tied unit may follow its maker): the tick it looks again, and
+/// its guard's offset from its maker, none until its first guard move draws one. Its hook pushes
+/// its unit into the index of the followers at each insert, a spawn's and a restore's alike.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[component(on_insert = DueIndex::<Self>::pushed)]
 pub struct Follower {

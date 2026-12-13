@@ -1,8 +1,8 @@
 use campfire_values::{ModifierId, Tag, TagSet};
 
 /// What a purge ends of a carrier's modifiers: those that grant a tag, or a modifier by its id
-/// (04-capabilities/actions.md, A purge spares what is held; drones-and-slaves.md, A purge may
-/// name its modifier).
+/// (04-capabilities/actions.md, A purge spares what is held; 04-capabilities/actions.md, A purge
+/// may name its modifier).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Purged {
     Tag(Tag),

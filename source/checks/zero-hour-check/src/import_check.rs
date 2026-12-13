@@ -41,6 +41,7 @@ use crate::decal_ground::DecalGround;
 use crate::defense_play::DefensePlay;
 use crate::demolitions_play::DemolitionsPlay;
 use crate::deploy_play::DeployPlay;
+use crate::drone_play::DronePlay;
 use crate::entry_play::EntryPlay;
 use crate::error::CheckError;
 use crate::failure::{CheckFailure, Differs};
@@ -57,12 +58,13 @@ use crate::orders_play::OrdersPlay;
 use crate::pilot_play::PilotPlay;
 use crate::pins::{
     CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps,
-    DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts,
-    GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts,
-    MinesSteps, OrdersSteps, PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook,
-    RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts,
-    StealSteps, StealthCounts, StealthSteps, SuppliedCounts, SupplySteps, TerrainCounts,
-    TerrainDrawn, ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
+    DrivenCounts, DroneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints,
+    FoughtCounts, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps,
+    LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps, ProducedCounts,
+    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps,
+    SkirmishTicks, SoundCounts, StealSteps, StealthCounts, StealthSteps, SuppliedCounts,
+    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, UpgradeSteps,
+    UpgradedCounts,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -1302,6 +1304,21 @@ impl ImportCheck<'_> {
             info!(
                 steps = ?plan,
                 "player 1's strategy center unpacked Bombardment, then changed to Hold the Line"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Drone, rate)?
+            && let Some(drone) = DronePlay::run(played, rate, tools, &mut self.failures)
+        {
+            let ticks = drone.ticks;
+            let expected = DroneSteps::expected(self.pinned(|golden| golden.drone, ticks));
+            self.failures
+                .extend(Differs::of(drone, expected).map(CheckFailure::DronePlay));
+            self.measured.drone = Some(ticks);
+            info!(
+                steps = ?drone,
+                "player 1's Crusader bought a Battle drone, which followed it, welded it, fought \
+                 beside it against player 2's Ranger, freed it to buy another as player 2's Missile \
+                 Defender shot it down, and fell with it"
             );
         }
         if let Some((played, tools)) = self.played(Play::Demolitions, rate)?

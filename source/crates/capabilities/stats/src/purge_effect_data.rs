@@ -17,7 +17,7 @@ use crate::stats_effect::StatsEffect;
 
 /// `purge = { tag }` or `purge = { modifier }`: the modifiers that grant the tag, of no engine's
 /// tag, or the modifier of its package of that id (04-capabilities/actions.md, A purge spares what
-/// is held; drones-and-slaves.md, A purge may name its modifier).
+/// is held; 04-capabilities/actions.md, A purge may name its modifier).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PurgeEffectData {

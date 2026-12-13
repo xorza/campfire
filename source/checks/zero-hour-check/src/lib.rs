@@ -41,6 +41,7 @@ mod decal_ground;
 mod defense_play;
 mod demolitions_play;
 mod deploy_play;
+mod drone_play;
 mod entry_play;
 mod error;
 mod failure;

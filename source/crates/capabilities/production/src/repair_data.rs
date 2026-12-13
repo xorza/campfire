@@ -25,8 +25,8 @@ pub struct RepairData {
 }
 
 /// What a repair heals a second: a share of its target's most life, as Zero Hour's dozer, or an
-/// amount of life, as its Battle Drone (drones-and-slaves.md, A repair's rate is a share or an
-/// amount).
+/// amount of life, as its Battle Drone (04-capabilities/production.md, A repair's rate is a share
+/// or an amount).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RepairRate {
     Share(Share),

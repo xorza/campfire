@@ -759,6 +759,35 @@ pub(crate) struct PilotSteps {
     pub(crate) crusader_level: u32,
 }
 
+/// The drone play's steps (04-capabilities/production.md, A tied unit may follow its maker;
+/// 04-capabilities/production.md, A follower mends its maker; 09-zero-hour.md, A drone's death
+/// frees its upgrade; 04-capabilities/actions.md, A tie may die with its maker): its ticks; whether
+/// the drone held its repair of its Crusader, and whether it fired at the Ranger; the ticks the
+/// next drone's launch took from its research's order; and those from the Crusader's death to that
+/// drone's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DroneSteps {
+    pub(crate) ticks: DroneTicks,
+    pub(crate) welded: bool,
+    pub(crate) fired: bool,
+    pub(crate) relaunched: u64,
+    pub(crate) fell: u64,
+}
+
+/// The ticks of the drone play's steps no closed form gives: the drone's launch from its
+/// research's order, its guard once its Crusader stood in the middle, the weld that made the
+/// Crusader whole, the Ranger's death from the Crusader's attack, and the Missile Defender's shot
+/// that downed the drone from its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DroneTicks {
+    pub(crate) launched: u64,
+    pub(crate) followed: u64,
+    pub(crate) mended: u64,
+    pub(crate) fought: u64,
+    pub(crate) downed: u64,
+}
+
 /// The deploy play's steps (04-capabilities/combat.md, A type may deploy to attack): the ticks the
 /// Nuke Cannon took to stand deployed from its order to fire, then to fire, then to stand packed
 /// from its order to walk, and whether it packed where it stood.
@@ -1489,6 +1518,22 @@ impl HijackSteps {
         Self {
             hijacked: true,
             spent: true,
+        }
+    }
+}
+
+impl DroneSteps {
+    /// The steps of `ticks` when the drone welds its Crusader and fires at the Ranger; its fall
+    /// frees the research, so the next launches as long after its order as the first; and the next
+    /// dies in the tick after its Crusader's death, as a tie that dies with its maker dies in the
+    /// next tick's Resolve stage.
+    pub(crate) const fn expected(ticks: DroneTicks) -> Self {
+        Self {
+            ticks,
+            welded: true,
+            fired: true,
+            relaunched: ticks.launched,
+            fell: 1,
         }
     }
 }

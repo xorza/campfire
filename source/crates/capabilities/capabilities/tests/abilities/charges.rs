@@ -289,9 +289,9 @@ fn a_tie_ends_by_its_detonation_its_removal_or_its_makers_death_and_an_orphan_ou
 /// A maker at 2 m launches a caster tethered to die with it, which spawns at the maker's place.
 /// Moved to 5 m, the tied caster casts a spawn to its maker, which stands at the maker's place and
 /// sticks to it, where an untied caster's same cast spawns nothing and fails no call
-/// (drones-and-slaves.md, An effect may reach the acting unit's maker). The maker's death leaves
-/// the tie alive in its tick, its rider gone with no death, and the tie dies of no killer in the
-/// next (drones-and-slaves.md, A tie may die with its maker).
+/// (04-capabilities/actions.md, An effect may reach the acting unit's maker). The maker's death
+/// leaves the tie alive in its tick, its rider gone with no death, and the tie dies of no killer in
+/// the next (04-capabilities/actions.md, A tie may die with its maker).
 #[test]
 fn a_tie_that_dies_falls_after_its_maker_and_an_effect_reaches_its_maker() {
     let mut game = abilities_match();

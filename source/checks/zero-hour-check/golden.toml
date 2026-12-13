@@ -285,6 +285,13 @@ paralysis = 152
 hold = 424
 holding = [false, true]
 
+[drone]
+launched = 152
+followed = 1
+mended = 662
+fought = 554
+downed = 181
+
 [bot]
 built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517

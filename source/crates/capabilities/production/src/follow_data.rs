@@ -5,9 +5,9 @@ use campfire_values::Share;
 use serde::{Deserialize, Serialize};
 
 /// A unit type's `follow` section, which makes each of its units tethered to a maker follow it
-/// (drones-and-slaves.md, A tied unit may follow its maker): every `period_ms` it goes over its
-/// maker's attack target by `attack`, toward its maker's goal by `scout`, or round its maker by
-/// `guard`, and mends its maker by `mend` with its type's `repair`.
+/// (04-capabilities/production.md, A tied unit may follow its maker): every `period_ms` it goes
+/// over its maker's attack target by `attack`, toward its maker's goal by `scout`, or round its
+/// maker by `guard`, and mends its maker by `mend` with its type's `repair`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FollowData {
@@ -38,7 +38,7 @@ pub struct FollowReachData {
 }
 
 /// A follower's mend: it repairs its maker first while the maker's life is below `below` of its
-/// most (drones-and-slaves.md, A follower mends its maker).
+/// most (04-capabilities/production.md, A follower mends its maker).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FollowMendData {

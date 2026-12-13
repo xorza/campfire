@@ -66,6 +66,9 @@ pub(crate) enum Play {
     Deploy,
     /// America's strategy center unpacks Bombardment, then changes to Hold the Line.
     Plan,
+    /// America's Crusader buys a Battle drone, which follows it, welds it and fights beside it,
+    /// frees it to buy another as it is shot down, and falls with it.
+    Drone,
     /// GLA's Terrorist blows up America's Ranger, Colonel Burton's timed charge GLA's Radar Van,
     /// and GLA's Bomb Truck, disguised as America's Crusader, the Crusader.
     Demolitions,

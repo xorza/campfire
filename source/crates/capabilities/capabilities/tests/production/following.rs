@@ -41,8 +41,8 @@ fn a_tied_follower_guards_round_its_maker_and_mends_it_by_its_amount_below_its_s
     // A builder of 100 life at the origin, and its drone 5 m off along x, tied to it. The drone
     // looks as the tick it spawned in runs: idle, 5 m from its point, its maker's place of no
     // offset, past its settle of 1 m, it draws an offset of 6 m on the ground and walks to its
-    // maker's place moved by it, and looks again 2 ticks on (drones-and-slaves.md, A tied unit
-    // may follow its maker).
+    // maker's place moved by it, and looks again 2 ticks on (04-capabilities/production.md, A tied
+    // unit may follow its maker).
     let Building { mut game, yard, .. } = Building::new(Rules::of(Style::Alone));
     Units::give_type(&mut game, yard.builder, Life::full(Num::int(100)));
     let drone_type = drone_type(&mut game);
@@ -65,10 +65,9 @@ fn a_tied_follower_guards_round_its_maker_and_mends_it_by_its_amount_below_its_s
     assert_eq!(game.part::<Repairer>(drone).order(), None);
 
     // Hurt to 60 of 100, below 0.61, its maker is mended at the drone's next look: it walks to
-    // reach it, holds it, and heals it its 30 life a second, a life a tick at 30 Hz, from the tick it
-    // holds it
-    // (drones-and-slaves.md, A follower mends its maker; drones-and-slaves.md, A repair's rate is a
-    // share or an amount).
+    // reach it, holds it, and heals it its 30 life a second, a life a tick at 30 Hz, from the tick
+    // it holds it (04-capabilities/production.md, A follower mends its maker;
+    // 04-capabilities/production.md, A repair's rate is a share or an amount).
     game.part_mut::<Life>(maker).take(Num::int(40));
     game.step();
     let ordered = RepairOrder {

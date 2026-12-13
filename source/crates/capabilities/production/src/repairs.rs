@@ -223,8 +223,9 @@ impl Repairs {
     /// Heals the target each repairer holds its repair's rate a second, its share of the target's
     /// most life or its amount, the tick rate's share a tick, the remainder carried as regen
     /// carries it, as Zero Hour's dozer adds its share of the most health each frame and its drone
-    /// its rate (04-capabilities/production.md, Repair is a builder's own; drones-and-slaves.md, A
-    /// repair's rate is a share or an amount): the server's, as a target's life is.
+    /// its rate (04-capabilities/production.md, Repair is a builder's own;
+    /// 04-capabilities/production.md, A repair's rate is a share or an amount): the server's, as a
+    /// target's life is.
     pub(crate) fn heal(
         (rate, units, specs): (
             Res<'_, MatchRate>,

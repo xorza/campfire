@@ -13,7 +13,7 @@ use crate::follower::Follower;
 use crate::repairer::{RepairOrder, Repairer};
 
 /// The system of the followers: each one's look at its maker as its period comes
-/// (drones-and-slaves.md, A tied unit may follow its maker).
+/// (04-capabilities/production.md, A tied unit may follow its maker).
 #[derive(Debug)]
 pub(crate) struct Followers;
 
@@ -53,12 +53,12 @@ type Makers<'w, 's> = Query<
 
 impl Followers {
     /// Steps each follower whose period came, in stable-id order, as its type's follow says, and
-    /// sets its next look a period on; one of a maker dead or gone waits, as its tie ends it.
-    /// A step that walks ends the follower's repair order and its attack target, so it fights by
-    /// its turret as it goes, as the original's drone moves under `SlavedUpdate` and fires from
-    /// its turret; a mend gives it its maker to repair, which repair's own run walks and heals
-    /// (drones-and-slaves.md, A tied unit may follow its maker; drones-and-slaves.md, A follower
-    /// mends its maker).
+    /// sets its next look a period on; one of a maker dead or gone waits, as its tie ends it. A
+    /// step that walks ends the follower's repair order and its attack target, so it fights by its
+    /// turret as it goes, as the original's drone moves under `SlavedUpdate` and fires from its
+    /// turret; a mend gives it its maker to repair, which repair's own run walks and heals
+    /// (04-capabilities/production.md, A tied unit may follow its maker;
+    /// 04-capabilities/production.md, A follower mends its maker).
     pub(crate) fn run(
         (tick, rng, units, specs): (
             Res<'_, SimTick>,

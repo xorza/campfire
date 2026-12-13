@@ -133,7 +133,7 @@ pub enum ImportLoss {
     /// (09-zero-hour.md, An ejection is a death action).
     Eject(Dropped<EjectDropCause>),
     /// An object's `SlavedUpdate` or `UpgradeDie`, by the object's name, the import does not
-    /// convert (drones-and-slaves.md, A `SlavedUpdate` is a follow).
+    /// convert (09-zero-hour.md, A `SlavedUpdate` is a follow).
     Slave(Dropped<SlaveDropCause>),
 }
 

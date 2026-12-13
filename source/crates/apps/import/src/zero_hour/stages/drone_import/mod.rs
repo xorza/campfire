@@ -37,9 +37,10 @@ use crate::zero_hour::types::import_names::{
 };
 use crate::zero_hour::types::stores::Stores;
 
-/// Zero Hour's drones (drones-and-slaves.md): each type's `SlavedUpdate` as its `follow` and its
-/// `repair`, and each `UpgradeDie` as a death action that purges its upgrade's modifier from its
-/// maker, by its id; the upgrades' spawns of them are the upgrade import's, of `DroneImport::start`.
+/// Zero Hour's drones: each type's `SlavedUpdate` as its `follow` and its `repair`, and each
+/// `UpgradeDie` as a death action that purges its upgrade's modifier from its maker, by its id; the
+/// upgrades' spawns of them are the upgrade import's, of `DroneImport::start` (09-zero-hour.md, A
+/// `SlavedUpdate` is a follow; 09-zero-hour.md, A drone's death frees its upgrade).
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct DroneImport {
     pub(crate) deaths: BTreeMap<DeclaredName, TomlTable>,
@@ -126,7 +127,7 @@ impl DroneImport {
     }
 
     /// The table of the start action of an upgrade that makes the drone of the type `name`: at
-    /// the unit it starts on, the drone, tied to that unit to die with it (drones-and-slaves.md, A
+    /// the unit it starts on, the drone, tied to that unit to die with it (09-zero-hour.md, A
     /// drone is its upgrade's spawn); `NoSlave` for a drone of no type of `types`.
     pub(crate) fn start(
         name: &TypeName,
@@ -211,7 +212,7 @@ impl DroneImport {
 
     /// The follow of `slaved`, and its repair when it repairs, of an object that `repairs`
     /// already or not; none for a slave of no range and no repair, which follows nothing, as the
-    /// Stinger Site's soldiers; why the import drops it (drones-and-slaves.md, A `SlavedUpdate`
+    /// Stinger Site's soldiers; why the import drops it (09-zero-hour.md, A `SlavedUpdate`
     /// is a follow).
     fn follow(slaved: &IniSlaved, repairs: bool) -> Result<Option<SlaveFollow>, SlaveDropCause> {
         let IniSlaved {
@@ -284,7 +285,7 @@ impl DroneImport {
     /// The share of its most life below which a slave mends its master first, of the whole
     /// percentage `percent` at or below which `SlavedUpdate::update` repairs first: `(percent +
     /// 1) / 100`, as it truncates the share of health to a whole percentage before it compares,
-    /// none below 0 and the whole above 99 (drones-and-slaves.md, A `SlavedUpdate` is a follow).
+    /// none below 0 and the whole above 99 (09-zero-hour.md, A `SlavedUpdate` is a follow).
     fn below(percent: i32) -> Share {
         let percent = (i64::from(percent) + 1).clamp(0, 100);
         let parts = u32::try_from(percent * 10_000_000).expect("a share of at most 10⁹");
@@ -313,7 +314,7 @@ impl DroneImport {
 
     /// The table of the death action of `deaths`' kinds, none for every death, that purges
     /// `upgrade` from its unit's maker, as `UpgradeDie::onDie` removes its upgrade from its
-    /// producer (drones-and-slaves.md, A drone's death frees its upgrade).
+    /// producer (09-zero-hour.md, A drone's death frees its upgrade).
     fn release(deaths: DeathTypes, upgrade: &DeclaredName) -> TomlTable {
         let deaths = if deaths == DeathTypes::ALL {
             Vec::new()

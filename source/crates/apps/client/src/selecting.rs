@@ -84,8 +84,8 @@ type OutOfSelection = (
 );
 
 /// The units no selection holds: those their players sold, those out of the world, as a rider is,
-/// as Zero Hour's rider leaves its group as it enters, and those of a type that follows its
-/// maker, as a drone is `NO_SELECT` (drones-and-slaves.md, A follower answers its maker alone).
+/// as Zero Hour's rider leaves its group as it enters, and those of a type that follows its maker,
+/// as a drone is `NO_SELECT` (04-capabilities/control.md, A follower answers its maker alone).
 #[derive(SystemParam, Debug)]
 struct Unselectable<'w, 's> {
     out: Query<'w, 's, (), OutOfSelection>,

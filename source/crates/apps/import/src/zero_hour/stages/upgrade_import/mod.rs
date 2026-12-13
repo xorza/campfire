@@ -332,7 +332,7 @@ impl UpgradeImport {
         let names = &rules.names;
         // A drone's upgrade spawns it as it starts, by a modifier named after its drone, which
         // every upgrade that makes it shares, as one upgrade makes another drone of the Laser
-        // general's vehicles (drones-and-slaves.md, A drone is its upgrade's spawn).
+        // general's vehicles (09-zero-hour.md, A drone is its upgrade's spawn).
         let drone = DroneImport::drone(module, rules)
             .map(|drone| TypeName::of(drone).map_err(|_| UpgradeDropCause::NoSlave))
             .transpose()?;

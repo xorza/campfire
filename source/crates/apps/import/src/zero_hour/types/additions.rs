@@ -49,7 +49,7 @@ pub(crate) struct TypeAdditions {
     /// The `repair` of a dozer or a worker (04-capabilities/production.md, Repair is a builder's
     /// own).
     pub(crate) repair: Option<RepairData>,
-    /// The `follow` of a slave (drones-and-slaves.md, A `SlavedUpdate` is a follow).
+    /// The `follow` of a slave (09-zero-hour.md, A `SlavedUpdate` is a follow).
     pub(crate) follow: Option<FollowData>,
     /// The `dock` of a repair dock (04-capabilities/production.md, A dock mends one unit at a
     /// time).

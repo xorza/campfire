@@ -9,9 +9,9 @@ use crate::follow_data::{FollowData, FollowGuardData, FollowReachData};
 use crate::repair_data::RepairData;
 
 /// A unit type's `follow` as a match reads it, package data and not state
-/// (drones-and-slaves.md, A tied unit may follow its maker): its period in whole ticks, at least
-/// one, its guard, its reaches toward its maker's target and goal, and the share of its maker's
-/// most life below which it mends its maker first.
+/// (04-capabilities/production.md, A tied unit may follow its maker): its period in whole ticks, at
+/// least one, its guard, its reaches toward its maker's target and goal, and the share of its
+/// maker's most life below which it mends its maker first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FollowSpec {
     pub period: Ticks,
@@ -93,8 +93,8 @@ impl FollowSpec {
     /// scout moves by their wander, its direction `turn` draws as a share of a whole turn, as is
     /// a new offset's. The ranges to a victim and a goal are measured on the ground between
     /// centres, and the guard's in space, as `SlavedUpdate` measures them; every point stands at
-    /// its maker's height (drones-and-slaves.md, A tied unit may follow its maker;
-    /// drones-and-slaves.md, A follower mends its maker).
+    /// its maker's height (04-capabilities/production.md, A tied unit may follow its maker;
+    /// 04-capabilities/production.md, A follower mends its maker).
     pub(crate) fn step(&self, at: &FollowAt, mut turn: impl FnMut() -> Num) -> FollowStep {
         let below = |share: Share| {
             at.life

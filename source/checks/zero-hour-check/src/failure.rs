@@ -10,8 +10,8 @@ use derive_more::Display;
 use crate::decal_ground::DecalGround;
 use crate::pins::{
     BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
-    DefenseTicks, DemolitionsSteps, DeploySteps, DrivenCounts, EffectCounts, EntrySteps,
-    FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HealCounts,
+    DefenseTicks, DemolitionsSteps, DeploySteps, DrivenCounts, DroneSteps, EffectCounts,
+    EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HealCounts,
     HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts, MinesSteps,
     MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps, ProducedCounts,
     ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps,
@@ -279,6 +279,9 @@ pub(crate) enum CheckFailure {
     /// The deploy play's unpack, shot or pack differ from the expected.
     #[display("it played the deploy as {_0}")]
     DeployPlay(Box<Differs<DeploySteps>>),
+    /// The drone play's launches, follow, weld, fire or fall differ from the expected.
+    #[display("it played the drone as {_0}")]
+    DronePlay(Box<Differs<DroneSteps>>),
     /// The battle plan play's plans or paralysis differ from the expected.
     #[display("it played the battle plans as {_0}")]
     PlanPlay(Box<Differs<PlanSteps>>),
