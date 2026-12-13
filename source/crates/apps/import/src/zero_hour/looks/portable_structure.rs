@@ -38,7 +38,7 @@ pub(crate) fn structure<'r>(
 
 /// The portable structure `object` of `rules` is made with inside it, its Overlord contain's first
 /// payload of a portable structure, as the Avenger's laser turret (`OverlordContain::createPayload`),
-/// which the import folds into its object armed always (containers-left.md, A payload's portable
+/// which the import folds into its object armed always (09-zero-hour.md, A payload's portable
 /// structure is a part of its carrier); none for an object of no such payload.
 pub(crate) fn payload<'r>(rules: &'r ZeroHourRules, object: &IniObject) -> Option<&'r IniObject> {
     let contain = object

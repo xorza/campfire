@@ -32,7 +32,9 @@ use campfire_vision::{GridData, StealthData, VisionData};
 use tracing::info;
 
 use crate::attack_play::AttackPlay;
+use crate::avenger_play::AvengerPlay;
 use crate::base_play::BasePlay;
+use crate::bike_play::BikePlay;
 use crate::capture_play::CapturePlay;
 use crate::cause_counts::CauseCounts;
 use crate::combat_play::CombatPlay;
@@ -57,14 +59,14 @@ use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
 use crate::pilot_play::PilotPlay;
 use crate::pins::{
-    CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps,
-    DrivenCounts, DroneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints,
-    FoughtCounts, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps,
-    LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps, ProducedCounts,
-    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, SetsSteps,
-    SkirmishTicks, SoundCounts, StealSteps, StealthCounts, StealthSteps, SuppliedCounts,
-    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, UpgradeSteps,
-    UpgradedCounts,
+    AvengerSteps, BikeSteps, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
+    DemolitionsSteps, DrivenCounts, DroneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps,
+    Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps,
+    LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps,
+    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
+    SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts, StealthSteps, SuppliedCounts,
+    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
+    UpgradeSteps, UpgradedCounts,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -82,6 +84,7 @@ use crate::stealth_play::StealthPlay;
 use crate::supply_play::SupplyPlay;
 use crate::toxin_play::ToxinPlay;
 use crate::transport_play::TransportPlay;
+use crate::tunnel_play::TunnelPlay;
 
 /// The checks of an import, a group at a time, each failure it finds kept: the import's report,
 /// its game package, the mode of `MAP` loaded from it, the values the golden file pins, none in
@@ -1247,6 +1250,40 @@ impl ImportCheck<'_> {
                 refused = capture.refused,
                 captured = capture.captured,
                 "player 1's Ranger captured an oil derrick once it researched the capture"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Avenger, rate)?
+            && let Some(avenger) = AvengerPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures.extend(
+                Differs::of(avenger, AvengerSteps::expected()).map(CheckFailure::AvengerPlay),
+            );
+            info!(
+                lasers = avenger.lasers,
+                "player 1's Avenger shot player 2's Comanche with its turret's lasers"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Tunnel, rate)?
+            && let Some(tunnel) = TunnelPlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(tunnel, TunnelSteps::expected()).map(CheckFailure::TunnelPlay));
+            info!(
+                out_by_second = tunnel.out_by_second,
+                "player 1's worker walked into one tunnel network and out of another"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Bike, rate)?
+            && let Some(bike) = BikePlay::run(played, rate, tools, &mut self.failures)
+        {
+            self.failures
+                .extend(Differs::of(bike, BikeSteps::expected()).map(CheckFailure::BikePlay));
+            info!(
+                rebel_fired = bike.rebel_fired,
+                changed = bike.changed,
+                rebel_off = bike.rebel_off,
+                "player 2's combat cycle fired its Rebel's gun, Kell took another's seat, and the \
+                 first fell once its Rebel got off"
             );
         }
         if let Some((played, tools)) = self.played(Play::Steal, rate)?

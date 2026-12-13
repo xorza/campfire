@@ -33,7 +33,7 @@ impl Stealths {
     /// required tags, which the rider's tags pass, and shows while that rider's type has no
     /// stealth, as Zero Hour's `StealthUpdate` of `UseRiderStealth` takes its rider's rules
     /// and status; a step is always its own's, as the speed is of the unit that moves
-    /// (containers-left.md, A container may hide as its rider does).
+    /// (04-capabilities/vision.md, A container may hide as its rider does).
     pub(crate) fn hide(
         (tick, book, index): (
             Res<'_, SimTick>,

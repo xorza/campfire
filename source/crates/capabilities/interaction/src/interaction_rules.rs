@@ -178,7 +178,7 @@ impl Interaction {
             return Err(EnterError::NoCapacity);
         }
         // A rider out of the world is no unit the scripts see, so its work aims at none of them
-        // and runs no script (containers-left.md, A rider may work inside).
+        // and runs no script (04-capabilities/interaction.md, A rider may work inside).
         let actions = cx.package(package).content.get::<ActionsData>();
         for work in &enter.work {
             let action = actions.and_then(|actions| actions.0.get(&work.action));

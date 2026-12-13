@@ -268,6 +268,17 @@ impl BaseStarts {
         ],
     };
 
+    /// GLA from its standard start, whose command center no unit defends, and America from its
+    /// own.
+    pub(crate) const STANDARD_GLA_AMERICA: Self = Self {
+        picks: [
+            "0:faction=gla",
+            "0:start=standard",
+            "1:faction=america",
+            "1:start=standard",
+        ],
+    };
+
     /// America from its base start, and China from its standard start, whose command center no
     /// unit defends.
     pub(crate) const AMERICA_STANDARD_CHINA: Self = Self {

@@ -209,8 +209,8 @@ impl Containers {
     /// before it, as its exits come due; an exit of a unit that does not ride in it does nothing
     /// (04-capabilities/interaction.md, A transport may assault). A network container gathers the
     /// riders it lets out from its player's network first, as a rider of a network leaves by the
-    /// container ordered to let it out (containers-left.md, A container may share its riders with
-    /// its player's others).
+    /// container ordered to let it out (04-capabilities/interaction.md, A container may share its
+    /// riders with its player's others).
     fn order(world: &mut World, entity: Entity, order: OrderKind) {
         let living = world
             .get_entity(entity)
@@ -294,7 +294,7 @@ impl Containers {
     /// Passes the riders of the network container of `container` to the first other container
     /// of its player's network but those of `but`, as Zero Hour's `TunnelTracker` counts a fallen
     /// tunnel's riders in the first tunnel left; whether one took them, none of its player's last
-    /// (containers-left.md, A network's fallen container passes its riders on).
+    /// (04-capabilities/interaction.md, A network's fallen container passes its riders on).
     fn pass_on(world: &mut World, container: Entity, but: &[Entity]) -> bool {
         let Some(player) = world
             .get::<Owner>(container)
@@ -317,8 +317,8 @@ impl Containers {
 
     /// Passes `rider` from the container of `from` to that of `to`, after its riders: it takes
     /// the room its size takes of `to`, rides in `to` with the marks `to` gives a rider, and
-    /// `from` gives back what its riders took once empty (containers-left.md, A container may
-    /// share its riders with its player's others).
+    /// `from` gives back what its riders took once empty (04-capabilities/interaction.md, A
+    /// container may share its riders with its player's others).
     fn pass(world: &mut World, rider: StableId, from: Entity, to: Entity) {
         let dropped = world
             .get_mut::<Riders>(from)
@@ -400,8 +400,8 @@ impl Containers {
                 left = true;
             }
             // A container its last rider left alive dies its scuttle's time after, as Zero Hour's
-            // `RiderChangeContain` topples the bike its rider got off (containers-left.md, An empty
-            // container may fall).
+            // `RiderChangeContain` topples the bike its rider got off
+            // (04-capabilities/interaction.md, An empty container may fall).
             let empty = world.get::<Riders>(entity).expect("a container").is_empty();
             if let Some(scuttle) = scuttle.filter(|_| left && empty) {
                 let at = now.after(scuttle);
@@ -442,8 +442,8 @@ impl Containers {
             };
             let (damage, network) = (spec.damage, spec.network);
             // A network's container passes its riders on, its player's last takes them out of the
-            // match with no death (containers-left.md, A network's fallen container passes its
-            // riders on).
+            // match with no death (04-capabilities/interaction.md, A network's fallen container
+            // passes its riders on).
             if network {
                 if !Self::pass_on(world, container, &[container]) {
                     Self::remove_riders(world, &[container]);
@@ -677,7 +677,7 @@ impl Containers {
     /// Holds each container's modifier on each of its riders this tick, from the container, in a
     /// match with stats (04-capabilities/combat.md, A container's modifier holds on its riders),
     /// and on a container of changes the modifier of its first rider's type, from the rider
-    /// (containers-left.md, A rider may change its container).
+    /// (04-capabilities/interaction.md, A rider may change its container).
     pub(crate) fn hold(
         containers: Query<'_, '_, (&StableId, &Riders, &UnitType), Without<Dead>>,
         (index, rider_types): (Res<'_, EntityIndex>, RiderTypes<'_, '_>),
@@ -745,7 +745,8 @@ impl Containers {
     }
 
     /// Records on each container that hides by its rider's stealth its first rider, as this tick's
-    /// entries and exits left it (containers-left.md, A container may hide as its rider does).
+    /// entries and exits left it (04-capabilities/vision.md, A container may hide as its rider
+    /// does).
     pub(crate) fn lead(mut containers: Query<'_, '_, (&Riders, &mut StealthRider), Without<Dead>>) {
         for (riders, mut lead) in &mut containers {
             let first = riders.iter().next().map(|rider| rider.id);
@@ -755,7 +756,7 @@ impl Containers {
 
     /// Records on each container whose riders may fire its riders that fire, as this tick's entries
     /// and exits left them and the last tick's arming marked them, for orders to pass the
-    /// container's attack to (containers-left.md, A container's attack is its riders').
+    /// container's attack to (04-capabilities/interaction.md, A container's attack is its riders').
     pub(crate) fn muster(
         index: Res<'_, EntityIndex>,
         mut containers: Query<'_, '_, (&Riders, &mut FiringRiders), Without<Dead>>,
@@ -773,7 +774,7 @@ impl Containers {
     /// Orders each rider that works inside its work, of no target, while nothing is under way, as
     /// Zero Hour's `InternetHackContain` orders its rider to hack as it enters and the hack runs
     /// until told otherwise; the entry's own cast ends after the effect that put the rider inside,
-    /// so the order waits for this pass (containers-left.md, A rider may work inside).
+    /// so the order waits for this pass (04-capabilities/interaction.md, A rider may work inside).
     pub(crate) fn work(mut riders: WorkingRiders<'_, '_>, mut indexes: ProgressIndexes<'_>) {
         for (entity, &id, work, slots, mut progress) in &mut riders {
             if progress.in_progress().is_some() {
@@ -849,10 +850,10 @@ impl Containers {
     /// the container's `ExitBlock`, where it comes out in the body; or, of a container of exit
     /// paths, at the free cell nearest the start of the next one in turn, faced as the container,
     /// walking to its end, as Zero Hour's `OpenContain::exitObjectViaDoor` puts it at `ExitStart`
-    /// and walks it to `ExitEnd` (containers-left.md, A rider leaves by its container's exit
-    /// path). Its entity, of a rider the match holds. A rider that worked inside ends its work at
-    /// once, as Zero Hour's hacker packs nothing as it leaves a building (containers-left.md, A
-    /// rider may work inside).
+    /// and walks it to `ExitEnd` (04-capabilities/interaction.md, A rider leaves by its container's
+    /// exit path). Its entity, of a rider the match holds. A rider that worked inside ends its work
+    /// at once, as Zero Hour's hacker packs nothing as it leaves a building
+    /// (04-capabilities/interaction.md, A rider may work inside).
     fn put_out(world: &mut World, entity: Entity, left: LeftRider) -> Option<Entity> {
         let LeftRider { id: rider, inside } = left;
         let at = world
@@ -914,7 +915,7 @@ impl Containers {
     }
 
     /// Lets every rider of the container of `entity` out at once, in their order, as a rider that
-    /// comes takes their place (containers-left.md, A rider may change its container).
+    /// comes takes their place (04-capabilities/interaction.md, A rider may change its container).
     pub(crate) fn give_way(world: &mut World, entity: Entity) {
         let riders = world
             .get_mut::<Riders>(entity)
@@ -1007,7 +1008,8 @@ impl Containers {
     /// keeps the exits' index: each leaves at its exit time (04-capabilities/interaction.md, A sold
     /// container lets its riders out), but a network container's while another of its player's
     /// network holds them, as Zero Hour's `TunnelContain::onSelling` lets them out of the last
-    /// tunnel alone (containers-left.md, A network's fallen container passes its riders on).
+    /// tunnel alone (04-capabilities/interaction.md, A network's fallen container passes its riders
+    /// on).
     pub(crate) fn called_out(
         called: On<'_, '_, RidersCalledOut>,
         mut containers: Query<'_, '_, (&StableId, &UnitType, Option<&Owner>, &mut Riders)>,
@@ -1038,8 +1040,8 @@ impl Containers {
     /// (04-capabilities/interaction.md, A sold container lets its riders out), but those a network
     /// container passes on. A change of owner moves no rider but a network container's, which
     /// it passes to its old player's network, or takes out with it as their last, as Zero Hour's
-    /// capture of a tunnel takes it out of its old player's network (containers-left.md, A
-    /// network's fallen container passes its riders on).
+    /// capture of a tunnel takes it out of its old player's network
+    /// (04-capabilities/interaction.md, A network's fallen container passes its riders on).
     pub(crate) fn leave(world: &mut World, entities: &[Entity], cause: LeaveCause) {
         let networks = |world: &World, entity: Entity| {
             world.get_entity(entity).is_ok()

@@ -561,7 +561,7 @@ impl Casts {
     /// The cast of `entity` checked again, its call to start at its rank, with its delivery for a
     /// dash it starts when it delivers at once; `None` when it no longer passes its checks. A
     /// caster out of the scripts' view, a rider that works inside, casts with no script, as its
-    /// container's load holds (containers-left.md, A rider may work inside).
+    /// container's load holds (04-capabilities/interaction.md, A rider may work inside).
     fn prepare(
         world: &World,
         ctx: &Ctx,

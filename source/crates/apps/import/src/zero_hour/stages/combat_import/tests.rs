@@ -1787,7 +1787,7 @@ fn a_portable_structures_weapons_arm_its_carrier_by_its_upgrades_tag_or_as_its_p
     // A carrier of a cannon whose upgrade makes a turret of flak and missiles inside it, as the
     // Overlord's makes its Gattling cannon (09-zero-hour.md, A portable structure is a
     // part of its carrier), and which is made with a laser of a beam inside it, as the Avenger
-    // with its laser turret (containers-left.md, A payload's portable structure is a part of its
+    // with its laser turret (09-zero-hour.md, A payload's portable structure is a part of its
     // carrier). The turret's model, drawn at a bone, holds the barrels of its own two
     // slots and the rounds of its first; a second structure's, which no weapon of the carrier's
     // is, holds one barrel (02-engine-core.md, A carried model's barrels are its carrier's).

@@ -55,7 +55,7 @@ pub(crate) struct ContainImport {
 
 /// What the containers are converted from: the game's rules, the names of the types the import
 /// makes, and the hack of each hacker's type, by its name, which an Internet Center's riders work
-/// (containers-left.md, A rider may work inside).
+/// (04-capabilities/interaction.md, A rider may work inside).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ContainSources<'a, 'n> {
     pub(crate) rules: &'a ZeroHourRules,
@@ -138,7 +138,7 @@ impl ContainImport {
                 })
                 .flatten();
             // An Overlord of no bunker holds its payload folded, and no rider of its own
-            // (containers-left.md, A payload's portable structure is a part of its carrier).
+            // (09-zero-hour.md, A payload's portable structure is a part of its carrier).
             if bunker.is_none() && portable_structure::payload(rules, object).is_some() {
                 continue;
             }
@@ -163,7 +163,8 @@ impl ContainImport {
             };
             // A container lets its riders out by its model's exit path, as `OpenContain`'s
             // `exitObjectViaDoor` does, but a garrison and an Overlord, which send them out their
-            // own way (containers-left.md, A rider leaves by its container's exit path).
+            // own way (04-capabilities/interaction.md, A rider leaves by its container's exit
+            // path).
             let unboned = ExitBones::default();
             let bones = additions
                 .get(typed.name)
@@ -186,7 +187,7 @@ impl ContainImport {
             }
             // A container that heals its riders holds its heal on them, a modifier of its own
             // (04-capabilities/stats.md, A rider regenerates): a heal container's or a tunnel's
-            // whole life over its time, which a heal container lives by (containers-left.md, A
+            // whole life over its time, which a heal container lives by (09-zero-hour.md, A
             // tunnel heals by its riders' modifier), and a transport's share a second, which it
             // may lose.
             let whole = enter.heals || (enter.network && contain.full_heal_ms > 0.0);
@@ -227,8 +228,8 @@ impl ContainImport {
                 enter.fire_when = Some(tagged(&tag));
             }
             // A rider change holds the tag of its rider's weapon set, which its looks test too,
-            // and falls once its rider got off (containers-left.md, A rider may change its
-            // container; containers-left.md, An empty container may fall).
+            // and falls once its rider got off (04-capabilities/interaction.md, A rider may change
+            // its container; 04-capabilities/interaction.md, An empty container may fall).
             if contain.class == ContainClass::RiderChange {
                 for change in &contain.changes {
                     let rider = by_object.get(change.object.as_str()).copied();
@@ -268,7 +269,8 @@ impl ContainImport {
                 enter.scuttle_ms = Some(scuttle);
             }
             // An Internet Center's riders hack inside, each by its type's hack, as
-            // `InternetHackContain` orders them to (containers-left.md, A rider may work inside).
+            // `InternetHackContain` orders them to (04-capabilities/interaction.md, A rider may
+            // work inside).
             if contain.class == ContainClass::InternetHack {
                 let takes = |kinds: ObjectKinds| {
                     kinds.any_of(contain.allow.kinds) && !kinds.any_of(contain.forbid.kinds)
@@ -329,7 +331,7 @@ impl ContainImport {
         }
         let garrison = contain.class == ContainClass::Garrison;
         // A tunnel's riders are its player's network's, its capacity the game's for the network
-        // (containers-left.md, The network's capacity is its containers').
+        // (09-zero-hour.md, The network's capacity is its containers').
         let network = contain.class == ContainClass::Tunnel;
         let capacity = if network {
             Some(rules.game_data.tunnel_capacity)

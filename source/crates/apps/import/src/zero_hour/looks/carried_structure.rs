@@ -7,7 +7,7 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 
 /// A portable structure the import folds into its carrier: the structure, and the tag that arms
 /// it, its upgrade's, none for the payload its carrier is made with, armed always
-/// (09-zero-hour.md, A portable structure is a part of its carrier; containers-left.md, A payload's
+/// (09-zero-hour.md, A portable structure is a part of its carrier; 09-zero-hour.md, A payload's
 /// portable structure is a part of its carrier).
 #[derive(Debug, Clone)]
 pub(crate) struct CarriedStructure<'r> {

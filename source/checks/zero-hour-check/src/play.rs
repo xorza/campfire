@@ -58,6 +58,13 @@ pub(crate) enum Play {
     Capture,
     /// China's Black Lotus steals money from America's supply center.
     Steal,
+    /// America's Avenger shoots player 2's Comanche with its turret's lasers.
+    Avenger,
+    /// GLA's worker walks into one tunnel network and out of another.
+    Tunnel,
+    /// GLA's combat cycle fires its Rebel's gun, Jarmen Kell takes another's seat, and an empty
+    /// one falls.
+    Bike,
     /// GLA's Hijacker takes America's Crusader.
     Hijack,
     /// America's Humvee turns veteran, its pilot ejects as it dies, and enters its Crusader.

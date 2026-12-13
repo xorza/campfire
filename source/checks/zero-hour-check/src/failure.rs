@@ -9,14 +9,15 @@ use derive_more::Display;
 
 use crate::decal_ground::DecalGround;
 use crate::pins::{
-    BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
-    DefenseTicks, DemolitionsSteps, DeploySteps, DrivenCounts, DroneSteps, EffectCounts,
-    EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HealCounts,
-    HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts, MinesSteps,
-    MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps, ProducedCounts,
-    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps,
-    SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts, StealthSteps, SuppliedCounts,
-    SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
+    AvengerSteps, BikeSteps, BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ContainedCounts,
+    CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DrivenCounts, DroneSteps,
+    EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
+    HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts,
+    MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps,
+    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
+    ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts, StealthSteps,
+    SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
+    UpgradeSteps, UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -261,6 +262,15 @@ pub(crate) enum CheckFailure {
     /// The capture play's refusal or capture differ from the expected.
     #[display("it played the capture as {_0}")]
     CapturePlay(Box<Differs<CaptureSteps>>),
+    /// The Avenger play's lasers differ from the expected.
+    #[display("it played the Avenger as {_0}")]
+    AvengerPlay(Box<Differs<AvengerSteps>>),
+    /// The tunnel play's network or exit differ from the expected.
+    #[display("it played the tunnels as {_0}")]
+    TunnelPlay(Box<Differs<TunnelSteps>>),
+    /// The combat cycle play's shot, seat or fall differ from the expected.
+    #[display("it played the combat cycles as {_0}")]
+    BikePlay(Box<Differs<BikeSteps>>),
     /// The steal play's money differs from the expected.
     #[display("it played the steal as {_0}")]
     StealPlay(Box<Differs<StealSteps>>),

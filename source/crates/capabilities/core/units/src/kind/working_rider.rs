@@ -11,9 +11,10 @@ use crate::kind::unit_entity::UnitEntity;
 
 /// Marks a rider that works inside its container, by the action it works, out of the world as
 /// every rider is: the casts and the channels name it, by `Casting`, beside the units in the world
-/// (containers-left.md, A rider may work inside). Interaction sets it as the rider enters, orders
-/// its work while nothing else is under way, and takes it as the rider leaves: interaction's
-/// state, kept here, as `FiringRider` is, so the casts name it with no dependency on interaction.
+/// (04-capabilities/interaction.md, A rider may work inside). Interaction sets it as the rider
+/// enters, orders its work while nothing else is under way, and takes it as the rider leaves:
+/// interaction's state, kept here, as `FiringRider` is, so the casts name it with no dependency on
+/// interaction.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable)]
 #[serde(transparent)]

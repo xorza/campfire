@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// `breaks` has held for `delay_ms`, counted from the unit's spawn too, and only while its tags
 /// pass `requires`, all of them when absent (04-capabilities/vision.md, A type may hide); of
 /// `rider`, while one rides it, by its first rider's delay, breaks and tags instead
-/// (containers-left.md, A container may hide as its rider does).
+/// (04-capabilities/vision.md, A container may hide as its rider does).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StealthData {

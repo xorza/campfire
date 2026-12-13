@@ -11,7 +11,7 @@ use crate::kind::unit_entity::UnitEntity;
 /// The first rider of a container that hides by its rider's stealth, which interaction writes as
 /// its riders change and vision reads to hide the container by the rider's stealth, as Zero Hour's
 /// `StealthUpdate` of `UseRiderStealth` takes its first rider as its stealth's owner
-/// (containers-left.md, A container may hide as its rider does).
+/// (04-capabilities/vision.md, A container may hide as its rider does).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct StealthRider(Option<StableId>);

@@ -155,7 +155,7 @@ impl LookFlags {
 
     /// The test of `flag` when it is a rider change's rider, `rider<n>` of the riders 1 to 8: the
     /// tag of its weapon set's `WEAPON_RIDER<n>`, which the change holds beside it
-    /// (containers-left.md, A rider may change its container).
+    /// (04-capabilities/interaction.md, A rider may change its container).
     fn rider(&self, flag: &str) -> Option<ConditionTest> {
         let number = flag.strip_prefix("rider")?.parse::<usize>().ok()?;
         let tag = self.riders.get(number.checked_sub(1)?)?;

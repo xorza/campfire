@@ -47,7 +47,7 @@ pub struct EnterSpec {
 }
 
 /// A rider's work inside a container: the action, of no target, a rider of `unit_type` casts as
-/// it enters and runs while it rides (containers-left.md, A rider may work inside).
+/// it enters and runs while it rides (04-capabilities/interaction.md, A rider may work inside).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RiderWork {
     pub unit_type: UnitType,
@@ -55,7 +55,7 @@ pub struct RiderWork {
 }
 
 /// A change of a container by its rider: the modifier it holds while its first rider is of
-/// `unit_type` (containers-left.md, A rider may change its container).
+/// `unit_type` (04-capabilities/interaction.md, A rider may change its container).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RiderChange {
     pub unit_type: UnitType,
@@ -119,7 +119,7 @@ impl EnterSpec {
     }
 
     /// The work of a rider of `unit_type` inside a container of it, none for a type of no work
-    /// (containers-left.md, A rider may work inside).
+    /// (04-capabilities/interaction.md, A rider may work inside).
     pub fn work_of(&self, unit_type: UnitType) -> Option<WorkingRider> {
         let work = self.work.iter().find(|work| work.unit_type == unit_type)?;
         Some(WorkingRider::new(work.action))

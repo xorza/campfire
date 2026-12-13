@@ -23,8 +23,8 @@ use crate::riding::Riding;
 /// A container's riders, in the order they entered, its owner's state
 /// (04-capabilities/interaction.md, A container keeps its riders in order): each with the room it
 /// takes and whether an exit waits for it; the first tick the next may leave; the exit path the
-/// next leaves by, of a container of exit paths (containers-left.md, A rider leaves by its
-/// container's exit path); and while a rider's player holds it, the player and the team it had
+/// next leaves by, of a container of exit paths (04-capabilities/interaction.md, A rider leaves by
+/// its container's exit path); and while a rider's player holds it, the player and the team it had
 /// before (04-capabilities/interaction.md, A free building takes its riders' side). Every unit of
 /// a container type holds one from its spawn.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

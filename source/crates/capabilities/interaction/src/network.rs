@@ -12,8 +12,8 @@ use crate::riders::Riders;
 
 /// The containers of one player's network, its living containers of an `enter` of `network`, by
 /// stable id, rising, as Zero Hour's `TunnelTracker` holds a player's tunnels: their riders are
-/// the network's, each in the container it entered (containers-left.md, A container may share its
-/// riders with its player's others). Scratch: its holder gathers it again for each read.
+/// the network's, each in the container it entered (04-capabilities/interaction.md, A container may
+/// share its riders with its player's others). Scratch: its holder gathers it again for each read.
 #[derive(Debug, Default)]
 pub struct Network {
     members: Vec<NetworkMember>,

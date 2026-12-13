@@ -24,14 +24,15 @@ use serde::{Deserialize, Serialize};
 /// whole, taking only a hurt one and letting each out once its life is whole
 /// (04-capabilities/interaction.md, A container may heal its riders whole); whether it shares
 /// its riders with its player's other containers of a network, its capacity theirs together
-/// (containers-left.md, A container may share its riders with its player's others); the
-/// modifiers of its package it holds by the type of its first rider (containers-left.md, A rider
-/// may change its container); the milliseconds after its last rider left alive that it dies,
-/// none for one that stands empty (containers-left.md, An empty container may fall); and the
-/// actions of its package its riders cast as they enter, by their types, and run inside
-/// (containers-left.md, A rider may work inside); and the paths its riders leave by, each in
-/// turn, 256 at most, none for riders that walk out behind it (containers-left.md, A rider leaves
-/// by its container's exit path).
+/// (04-capabilities/interaction.md, A container may share its riders with its player's others); the
+/// modifiers of its package it holds by the type of its first rider
+/// (04-capabilities/interaction.md, A rider may change its container); the milliseconds after its
+/// last rider left alive that it dies, none for one that stands empty
+/// (04-capabilities/interaction.md, An empty container may fall); and the actions of its package
+/// its riders cast as they enter, by their types, and run inside (04-capabilities/interaction.md, A
+/// rider may work inside); and the paths its riders leave by, each in turn, 256 at most, none for
+/// riders that walk out behind it (04-capabilities/interaction.md, A rider leaves by its
+/// container's exit path).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnterData {

@@ -1079,8 +1079,8 @@ fn riders_leave_by_their_containers_exit_paths_in_turn() {
     // to (0, 6): turned from x towards −z, the first runs from (0, −3) to (0, −6) and the second
     // from (3, 0) to (6, 0). Three riders leave by the first, the second and the first again,
     // each at the free cell nearest its path's start, the lower of those as near first, faced as
-    // the humvee, and walks to its end (containers-left.md, A rider leaves by its container's
-    // exit path). The riders are circles of half a meter, a walker of the grid.
+    // the humvee, and walks to its end (04-capabilities/interaction.md, A rider leaves by its
+    // container's exit path). The riders are circles of half a meter, a walker of the grid.
     let (mut game, rides) = Rides::load();
     grid(&mut game, rides);
     let point = |x: i64, z: i64| [Num::int(x), Num::int(z)];
@@ -1367,7 +1367,7 @@ fn a_fall_lets_every_rider_out_dealt_its_containers_share_and_its_full_share_sta
 #[test]
 fn a_network_shares_its_riders_room_and_exits_and_passes_them_on_as_its_containers_go() {
     // Player 0's three tunnels, of a network of 3 riders, and player 1's one
-    // (containers-left.md, A container may share its riders with its player's others).
+    // (04-capabilities/interaction.md, A container may share its riders with its player's others).
     let (mut game, rides) = Rides::load();
     grid(&mut game, rides);
     let [first, second, third] =
@@ -1445,8 +1445,9 @@ fn a_network_shares_its_riders_room_and_exits_and_passes_them_on_as_its_containe
 #[test]
 fn a_rider_changes_its_container_by_its_type_takes_its_place_and_dooms_it_as_it_gets_off() {
     // A walking caster rides the bike: the bike holds `bike_ridden`, from it, as the tick's stats
-    // resolve (containers-left.md, A rider may change its container), and leads its stealth, as
-    // the tick's exits leave it (containers-left.md, A container may hide as its rider does).
+    // resolve (04-capabilities/interaction.md, A rider may change its container), and leads its
+    // stealth, as the tick's exits leave it (04-capabilities/vision.md, A container may hide as its
+    // rider does).
     let (mut game, rides) = Rides::load();
     let bike = container(&mut game, rides.bike, 0, 0, Some(0));
     game.insert_parts(bike, StealthRider::default());
@@ -1477,7 +1478,7 @@ fn a_rider_changes_its_container_by_its_type_takes_its_place_and_dooms_it_as_it_
     );
     assert_eq!(lead(&game), Some(second));
     // The second gets off: the bike holds `bike_ridden` no more, takes no rider, and dies 3 ticks
-    // after (containers-left.md, An empty container may fall).
+    // after (04-capabilities/interaction.md, An empty container may fall).
     order(&mut game, 0, bike, OrdersDirective::Exit { rider: second });
     let off = game.now().get();
     assert_eq!(riders(&game, bike), []);
@@ -1495,8 +1496,8 @@ fn a_rider_changes_its_container_by_its_type_takes_its_place_and_dooms_it_as_it_
 fn a_rider_works_inside_from_its_entry_and_ends_its_work_at_once_as_it_leaves() {
     // A walking caster of the work enters the office, its entry resolving in tick 3, where the
     // work pass orders its work; out of the world, it winds up from tick 4, 3 ticks, resolves in
-    // 7 and channels from 8, a tick each 3, the first in 11 (containers-left.md, A rider may work
-    // inside).
+    // 7 and channels from 8, a tick each 3, the first in 11 (04-capabilities/interaction.md, A
+    // rider may work inside).
     let (mut game, rides) = Rides::load();
     let office = container(&mut game, rides.office, 0, 0, Some(0));
     let work = (rides.work, SlotKind::new(1), Some(Rank::FIRST));
@@ -1855,8 +1856,8 @@ fn a_rider_fires_from_its_container_as_its_fire_lets_it_with_the_containers_modi
     assert_eq!(lives(&game), [500, 425, 500]);
     assert!(game.try_part::<FiringRider>(placed[2].1).is_none());
     // The garrison humvee's rider attacks from it in the last of the 12 ticks, which its
-    // breaks records (04-capabilities/vision.md, A break comes by a contract); the closed one's, which does not
-    // fire from it, none.
+    // breaks records (04-capabilities/vision.md, A break comes by a contract); the closed one's,
+    // which does not fire from it, none.
     let attacking =
         |game: &Match, at: usize| game.part::<BreakTicks>(placed[at].0).riders_attacking();
     assert_eq!(attacking(&game, 1), Some(first.after(Ticks::new(11))));

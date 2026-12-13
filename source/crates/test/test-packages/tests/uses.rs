@@ -526,7 +526,7 @@ const ENTRY_FLAWS: [Flaw; 11] = [
         refused: |problem| rule_at(problem, &fountain(), &EnterError::Payload),
     },
     // A rider's work aims at nothing and runs no script, as the scripts see no rider
-    // (containers-left.md, A rider may work inside).
+    // (04-capabilities/interaction.md, A rider may work inside).
     Flaw {
         file: UNITS,
         edit: Edit::Set(

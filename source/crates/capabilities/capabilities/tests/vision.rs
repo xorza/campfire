@@ -738,7 +738,7 @@ fn a_stealth_by_its_rider_takes_its_first_riders_rules_and_its_own_while_none_ri
     // a camouflaged rider, which lacks the tag its stealth requires in tick 1, it shows; once the
     // rider holds it, the bike hides 3 ticks, the rider's delay, after the last it showed in, 1,
     // in 4. Led by a rider of no stealth, it shows; empty again, it hides in the next tick
-    // (containers-left.md, A container may hide as its rider does).
+    // (04-capabilities/vision.md, A container may hide as its rider does).
     let mut game = vision_match_of_teams(2);
     Stats::load_test_modifiers(&mut game);
     let all = Filter::of_match_relations(&game, RelationSet::All);

@@ -61,8 +61,8 @@ impl Riders {
             return false;
         }
         // A container of changes lets its rider out for the one that comes, as Zero Hour's
-        // `RiderChangeContain` kicks its rider out (containers-left.md, A rider may change its
-        // container).
+        // `RiderChangeContain` kicks its rider out (04-capabilities/interaction.md, A rider may
+        // change its container).
         let swaps = Self::spec(world, container).is_some_and(|spec| !spec.changes.is_empty());
         if swaps {
             Containers::give_way(world, container);
@@ -141,8 +141,8 @@ impl Riders {
         let living = |unit: &EntityRef<'_>| {
             !unit.contains::<Dead>() && unit.get::<Life>().is_none_or(|life| !life.is_empty())
         };
-        // A container its scuttle dooms takes no rider (containers-left.md, An empty container
-        // may fall).
+        // A container its scuttle dooms takes no rider (04-capabilities/interaction.md, An empty
+        // container may fall).
         let scuttled = spec.scuttle.is_some() && container_unit.contains::<TimedDeath>();
         if rider == container
             || !living(&rider_unit)
@@ -185,9 +185,9 @@ impl Riders {
         let side = spec.sides(held_by, owner);
         let room = spec.counts.room_of(size.get());
         // A network's riders fill the capacity of each of its containers together
-        // (containers-left.md, A container may share its riders with its player's others), and a
-        // container of changes takes a rider of a change in place of the one it holds
-        // (containers-left.md, A rider may change its container).
+        // (04-capabilities/interaction.md, A container may share its riders with its player's
+        // others), and a container of changes takes a rider of a change in place of the one it
+        // holds (04-capabilities/interaction.md, A rider may change its container).
         let changes = &spec.changes;
         let changes_it = changes.is_empty()
             || (rider_unit.get::<UnitType>())

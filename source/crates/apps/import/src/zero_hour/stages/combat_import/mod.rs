@@ -336,7 +336,7 @@ impl CombatImport {
             // (09-zero-hour.md, The import converts a mob). A portable structure it carries adds
             // its starting set, of the slots past its own, armed by its upgrade's tag, or always
             // as its payload (09-zero-hour.md, A portable structure is a part of its carrier;
-            // containers-left.md, A payload's portable structure is a part of its carrier).
+            // 09-zero-hour.md, A payload's portable structure is a part of its carrier).
             let sets = &fight.weapon_sets;
             let switch = WeaponSwitch::of(object, rules);
             let ability = AbilityLock::of(object, rules);

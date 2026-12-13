@@ -86,8 +86,8 @@ impl UnitOrders {
     /// scatter of a mode of no `[scatter]` to none. An attack of a container goes to each of its
     /// player's riders that fire from it and whose weapons select its aim too, and to the container
     /// only when its own do, as Zero Hour's `TransportAIUpdate` passes its attack to its riders
-    /// (containers-left.md, A container's attack is its riders'). Each drop goes in `dropped`,
-    /// with its cause.
+    /// (04-capabilities/interaction.md, A container's attack is its riders'). Each drop goes in
+    /// `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
         (tick, map, scatter, guard): (
             Res<'_, SimTick>,

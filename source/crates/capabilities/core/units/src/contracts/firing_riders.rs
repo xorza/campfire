@@ -11,7 +11,7 @@ use crate::kind::unit_entity::UnitEntity;
 /// The riders of a container that fire from it, in the order they entered, which interaction
 /// writes as its riders and their fire change and orders reads to pass an attack the container is
 /// ordered to them, as Zero Hour's `TransportAIUpdate` passes its attack to its riders
-/// (containers-left.md, A container's attack is its riders').
+/// (04-capabilities/interaction.md, A container's attack is its riders').
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct FiringRiders(Vec<StableId>);

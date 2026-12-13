@@ -453,7 +453,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // upgrade's name suffixed `fire` (04-capabilities/interaction.md, A bunker is an entry a tag
     // opens; 04-capabilities/interaction.md, A rider's fire follows its container's tags). The
     // tower of no bunker's upgrade goes, as does the pod, whose payload is no portable structure,
-    // and the Avenger takes no rider, its payload's turret folded into it (containers-left.md, A
+    // and the Avenger takes no rider, its payload's turret folded into it (09-zero-hour.md, A
     // payload's portable structure is a part of its carrier).
     let opened = FilterTag {
         name: DeclaredName::new("upgrade_fortressbunker_created").unwrap(),
@@ -504,8 +504,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // The tunnel takes any unit of its own player but an aircraft, one each, into its player's
     // network of the game's 10, lets them out at once, and heals each whole in 5,000 ms, 150
     // frames, a whole life ÷ 5 s = 0.2 of it a second, 3,355,443 ÷ 2²⁴ the nearest a number
-    // holds, with no exit (containers-left.md, A
-    // container may share its riders with its player's others; containers-left.md, A tunnel
+    // holds, with no exit (04-capabilities/interaction.md, A
+    // container may share its riders with its player's others; 09-zero-hour.md, A tunnel
     // heals by its riders' modifier).
     assert_eq!(
         enter("tunnel"),
@@ -523,9 +523,9 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     );
     // The bike takes one infantry, of the Rangers it comes with and the Burtons, each its own
     // weapon set's tag, the tag a modifier of its name gives, and falls 1,500 ms, 45 frames,
-    // after its rider got off (containers-left.md, A rider may change its container;
-    // containers-left.md, An empty container may fall). The Guard, of a model condition of
-    // another rider, and the Chinook, which does not ride, go, a loss of the bike's once.
+    // after its rider got off (04-capabilities/interaction.md, A rider may change its container;
+    // 04-capabilities/interaction.md, An empty container may fall). The Guard, of a model condition
+    // of another rider, and the Chinook, which does not ride, go, a loss of the bike's once.
     let change = |unit: &str, tag: &str| ChangeData {
         unit: type_name(unit).declared().clone(),
         modifier: DeclaredName::new(tag).unwrap(),
@@ -550,7 +550,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     );
     // The Internet Center takes 8 money hackers by their room, each 500 ms, 15 frames, apart,
     // deals each half its life as it dies, lets none fire, and has the hacker hack inside, by its
-    // hack, where the nerd, of no hack, only rides (containers-left.md, A rider may work inside).
+    // hack, where the nerd, of no hack, only rides (04-capabilities/interaction.md, A rider may
+    // work inside).
     assert_eq!(
         enter("internetcenter"),
         EnterData {

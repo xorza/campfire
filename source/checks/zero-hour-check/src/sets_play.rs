@@ -111,8 +111,8 @@ impl SetsPlay {
                 .all(|&guard| !play.riding(guard) && play.destination(guard).is_none())
         })?;
         // The crawler's exits spread its riders round it, so the play walks them together to the
-        // first's place for their horde (containers-left.md, A rider leaves by its container's
-        // exit path).
+        // first's place for their horde (04-capabilities/interaction.md, A rider leaves by its
+        // container's exit path).
         let at = MatchUnits::of(play.game()).position(horde);
         let together = GroundPoint { x: at.x, z: at.z };
         let gather: Vec<PlayWalk> = (guards.iter())

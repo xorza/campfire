@@ -29,9 +29,11 @@ use crate::pins::{Fingerprints, MAP};
 use crate::play_selection::PlaySelection;
 
 mod attack_play;
+mod avenger_play;
 mod base_play;
 #[cfg(feature = "internals")]
 pub mod bench;
+mod bike_play;
 mod capture_play;
 mod cause_counts;
 mod combat_play;
@@ -76,6 +78,7 @@ mod stealth_play;
 mod supply_play;
 mod toxin_play;
 mod transport_play;
+mod tunnel_play;
 
 /// Runs the check as its command line says, and gives the process's exit status.
 pub fn run() -> ExitCode {

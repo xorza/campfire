@@ -47,7 +47,7 @@ pub enum EnterError {
     #[error("it rides, and has no use slot to enter by")]
     RidesWithoutUses,
     /// An `enter` section's work names an action that aims at something, or runs a script, which
-    /// sees no rider (containers-left.md, A rider may work inside).
+    /// sees no rider (04-capabilities/interaction.md, A rider may work inside).
     #[error("its enter's work names action {0}, which aims at something or runs a script")]
     Work(DeclaredName),
 }

@@ -741,6 +741,32 @@ pub(crate) struct StealSteps {
     pub(crate) stolen: i64,
 }
 
+/// The Avenger play's steps (09-zero-hour.md, A payload's portable structure is a part of its
+/// carrier): whether a laser of the Avenger's turret fired by the time the Comanche it was ordered
+/// to attack was hurt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AvengerSteps {
+    pub(crate) lasers: bool,
+}
+
+/// The tunnel play's steps (04-capabilities/interaction.md, A container may share its riders with
+/// its player's others): whether the worker that entered the first tunnel came out nearer the
+/// second, which let it out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TunnelSteps {
+    pub(crate) out_by_second: bool,
+}
+
+/// The combat cycle play's steps (04-capabilities/interaction.md, A rider may change its
+/// container): whether the first cycle fired its Rebel's gun; whether Kell alone rode the second
+/// once he took its seat, its Rebel off; and whether the first's Rebel stood off it as it fell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BikeSteps {
+    pub(crate) rebel_fired: bool,
+    pub(crate) changed: bool,
+    pub(crate) rebel_off: bool,
+}
+
 /// The hijack play's steps (09-zero-hour.md, A hijack captures and spends its unit): whether the
 /// Hijacker took the Crusader for GLA, and whether it was gone after.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1470,6 +1496,33 @@ impl CaptureSteps {
         Self {
             refused: true,
             captured: true,
+        }
+    }
+}
+
+impl AvengerSteps {
+    /// The play's measures: a laser fired.
+    pub(crate) const fn expected() -> Self {
+        Self { lasers: true }
+    }
+}
+
+impl TunnelSteps {
+    /// The play's measures: the worker came out by the second.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            out_by_second: true,
+        }
+    }
+}
+
+impl BikeSteps {
+    /// The play's measures: every step held.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            rebel_fired: true,
+            changed: true,
+            rebel_off: true,
         }
     }
 }

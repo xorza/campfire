@@ -384,8 +384,8 @@ impl CommandPanelPlugin {
                 }));
             };
             // A network container lets out each rider of its player's network, by its
-            // containers' order (containers-left.md, A container may share its riders with its
-            // player's others).
+            // containers' order (04-capabilities/interaction.md, A container may share its riders
+            // with its player's others).
             let networked = specs
                 .as_deref()
                 .filter(|specs| specs.get(unit_type).is_some_and(|spec| spec.network));

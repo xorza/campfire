@@ -18,8 +18,8 @@ pub type UnitFilter = With<UnitEntity>;
 pub type Acting = (Allow<Disabled>, Or<(Without<Disabled>, With<FiringRider>)>);
 
 /// The units that cast: those in the world, and the riders that work inside their containers,
-/// which the casts and the channels name beside them (containers-left.md, A rider may work
-/// inside).
+/// which the casts and the channels name beside them (04-capabilities/interaction.md, A rider may
+/// work inside).
 pub type Casting = (Allow<Disabled>, Or<(Without<Disabled>, With<WorkingRider>)>);
 
 /// The units `Casting` passes over: the riders that do not work inside, whose progress a cast's
