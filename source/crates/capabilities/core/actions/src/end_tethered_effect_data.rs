@@ -12,28 +12,29 @@ use crate::listed_effect::effect_data::EffectData;
 use crate::listed_effect::error::EffectError;
 use crate::listed_effect::listed_spec::{ListedAt, ListedSpec};
 use crate::listed_effect::{EffectResolveCx, EffectRuleCx, ListedEffect, ListedEffects};
+use crate::tethered_end::TetheredEnd;
 
-/// `kill_tethered = { unit_type }`: each living unit of the type `unit_type` of the action's
-/// package, of no delivery, that a `spawn` tethered to the unit it applies to dies, after the
-/// tick's damage, so its death actions run, as Zero Hour's remote charges blow at their Colonel's
-/// command (demolitions-and-mines.md, A remote charge waits for its maker). It gives scripts no
-/// call.
+/// `end_tethered = { unit_type, end }`: each living unit of the type `unit_type` of the action's
+/// package, of no delivery, that a `spawn` tethered to the unit it applies to ends as `end` says
+/// (demolitions-and-mines.md, A remote charge waits for its maker). It gives scripts no call.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct KillTetheredEffectData {
+pub struct EndTetheredEffectData {
     pub unit_type: DeclaredName,
+    pub end: TetheredEnd,
 }
 
-/// A listed kill of the tethered, its type resolved.
+/// A listed end of the tethered, its type resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct KillTetheredEffectSpec {
+struct EndTetheredEffectSpec {
     unit_type: UnitType,
+    end: TetheredEnd,
 }
 
-impl Listed for KillTetheredEffectData {
+impl Listed for EndTetheredEffectData {
     type Set = ListedEffects;
 
-    const KEY: &'static str = "kill_tethered";
+    const KEY: &'static str = "end_tethered";
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
@@ -44,7 +45,7 @@ impl Listed for KillTetheredEffectData {
     fn api(_: &mut ApiBuilder<'_>) {}
 }
 
-impl ListedEffect for KillTetheredEffectData {
+impl ListedEffect for EndTetheredEffectData {
     fn needs(&self) -> Option<Capability> {
         None
     }
@@ -82,20 +83,22 @@ impl ListedEffect for KillTetheredEffectData {
     }
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
-        Ok(Arc::new(KillTetheredEffectSpec {
+        Ok(Arc::new(EndTetheredEffectSpec {
             unit_type: cx.names().named::<UnitType>((
                 TypeScope::of_package(cx.names().package()),
                 self.unit_type.as_str(),
             ))?,
+            end: self.end,
         }))
     }
 }
 
-impl ListedSpec for KillTetheredEffectSpec {
+impl ListedSpec for EndTetheredEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
-        frame.queue(ActionsEffect::KillTethered {
+        frame.queue(ActionsEffect::EndTethered {
             maker: at.unit(frame),
             unit_type: self.unit_type,
+            end: self.end,
         });
         Ok(())
     }

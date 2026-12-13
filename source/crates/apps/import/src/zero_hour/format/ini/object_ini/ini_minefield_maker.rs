@@ -7,8 +7,9 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 /// `StandardMinefieldDistance`; whether it lays them as its object dies rather than at its
 /// upgrade, `GenerateOnlyOnDeath`; whether it lays rings a mine's width apart about its object's
 /// footprint, `SmartBorder`, each a circle with `AlwaysCircular`, and a mine at its center unless
-/// `SmartBorderSkipInterior`; and the share of a mine's radius whose overlap with a structure
-/// skips the mine, `SkipIfThisMuchUnderStructure`.
+/// `SmartBorderSkipInterior`; the share of a mine's radius whose overlap with a structure
+/// skips the mine, `SkipIfThisMuchUnderStructure`; and whether it lays its field again of
+/// `UpgradedMineName` once `UpgradedTriggeredBy` holds, `Upgradable`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniMinefieldMaker {
     pub(crate) mine: Option<String>,
@@ -18,6 +19,9 @@ pub(crate) struct IniMinefieldMaker {
     pub(crate) circular: bool,
     pub(crate) skips_interior: bool,
     pub(crate) under_structure: f32,
+    pub(crate) upgradable: bool,
+    pub(crate) upgraded_mine: Option<String>,
+    pub(crate) upgraded_trigger: Option<String>,
 }
 
 impl Default for IniMinefieldMaker {
@@ -30,6 +34,9 @@ impl Default for IniMinefieldMaker {
             circular: false,
             skips_interior: true,
             under_structure: 0.33,
+            upgradable: false,
+            upgraded_mine: None,
+            upgraded_trigger: None,
         }
     }
 }
@@ -46,6 +53,9 @@ impl IniMinefieldMaker {
             "alwayscircular" => self.circular = at.yes()?,
             "smartborderskipinterior" => self.skips_interior = at.yes()?,
             "skipifthismuchunderstructure" => self.under_structure = at.real()? / 100.0,
+            "upgradable" => self.upgradable = at.yes()?,
+            "upgradedminename" => self.upgraded_mine = at.named()?.map(str::to_owned),
+            "upgradedtriggeredby" => self.upgraded_trigger = at.named()?.map(str::to_owned),
             _ => {}
         }
         Ok(())

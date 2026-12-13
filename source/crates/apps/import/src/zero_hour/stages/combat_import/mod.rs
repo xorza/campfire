@@ -918,7 +918,10 @@ impl CombatImport {
     /// of both `infantry` and `dozer`, but for `WorkersDetonate`, as `onCollide` skips them; its
     /// mines spent by `unresistable` damage, as `detonateOnce` lowers its health, down to
     /// `MIN_HEALTH`, 0.1, for a minefield that `Regenerates`, and to none for one that does not,
-    /// which `destroyObject` takes. A cause for a type of no life, a weapon that does not convert
+    /// which `destroyObject` takes; and one that regenerates and `StopsRegenAfterCreatorDies`
+    /// drains its `DegenPercentPerSecondAfterCreatorDies` once orphaned, as `update` drains it
+    /// (demolitions-and-mines.md, A mine regrows while its maker stands). A cause for a type of no
+    /// life, a weapon that does not convert
     /// or strikes at once no unit, and a minefield the conversion does not say.
     fn mine<'r>(
         &mut self,
@@ -982,6 +985,14 @@ impl CombatImport {
             .then(|| game_float::to_num(Self::MINE_LEAST_LIFE))
             .transpose()
             .map_err(|_| WeaponDropCause::BadNumber)?;
+        let drain = (field.regenerates && field.stops_regen)
+            .then(|| {
+                game_float::to_num(field.drain)
+                    .ok()
+                    .filter(|drain| *drain >= Num::ZERO)
+                    .ok_or(WeaponDropCause::BadNumber)
+            })
+            .transpose()?;
         let mine = MineData {
             weapon: converted.id.clone(),
             touchers,
@@ -989,6 +1000,7 @@ impl CombatImport {
             moved,
             spend: DamageType::Unresistable.kind(),
             least,
+            drain,
         };
         self.take_bonus(converted.bonus.as_ref())?;
         Ok((converted, mine))

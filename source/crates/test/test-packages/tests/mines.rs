@@ -5,7 +5,7 @@ use campfire_combat::MineError;
 use campfire_names::Filter;
 use campfire_package::{LoadProblem, Place};
 use campfire_test_packages::Edit;
-use campfire_values::{ActionId, DamageKind, Named};
+use campfire_values::{ActionId, DamageKind, ModifierId, Named};
 
 use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load, tree};
@@ -46,9 +46,10 @@ const fn mine(written: &'static str) -> Edit<'static> {
     Edit::Set("units.wolf.combat.mine", written)
 }
 
-const FLAWS: [Flaw; 9] = [
+const FLAWS: [Flaw; 11] = [
     // A mine names an attack of its package of no projectile and no speed, a toucher at least, of
-    // the match's tags, a damage kind of the match, and a move and a least life of 0 or more.
+    // the match's tags, a damage kind of the match, and a move, a least life and a drain of 0 or
+    // more; a type's own struck modifier is one of its package.
     Flaw::of(
         UNITS,
         mine(
@@ -117,6 +118,20 @@ const FLAWS: [Flaw; 9] = [
         ),
         MODE,
         |problem| rule_at(problem, &wolf(), &MineError::Negative),
+    ),
+    Flaw::of(
+        UNITS,
+        mine(
+            r#"{ weapon = "zap", touchers = ["enemies"], count = 4, moved = "2", spend = "true", drain = "-0.5" }"#,
+        ),
+        MODE,
+        |problem| rule_at(problem, &wolf(), &MineError::Negative),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Set("units.wolf.combat.struck", r#""unheard""#),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { at, of: ModifierId::NAMES, name } if *at == wolf() && name == "unheard"),
     ),
 ];
 

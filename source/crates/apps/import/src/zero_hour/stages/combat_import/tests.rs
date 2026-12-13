@@ -2479,11 +2479,13 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
 #[test]
 fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
     // A minefield of 100 life and a body of radius 30 of 8 mines that its enemies and neutrals set
-    // off once until they move 5, but a worker, which grows its mines back: its blast's speed of
-    // 99,999 crosses its 30 within a frame, 30 · 30 / 99,999 < 1, so it strikes at once. One that
-    // workers set off too, and its enemies alone, of the defaults otherwise: one mine, a move of 1,
-    // and none back. One whose blast's speed of 100 crosses its body in 9 frames; one its allies
-    // set off with its enemies, which no set says; and a ghost of no body.
+    // off once until they move 5, but a worker, which grows its mines back and drains 3.33 % a
+    // second once orphaned: its blast's speed of 99,999 crosses its 30 within a frame, 30 · 30 /
+    // 99,999 < 1, so it strikes at once. One that workers set off too, and its enemies alone, of
+    // the defaults otherwise: one mine, a move of 1, and none back. One that grows them back and
+    // goes on as its maker dies, which drains nothing. One whose blast's speed of 100 crosses its
+    // body in 9 frames; one its allies set off with its enemies, which no set says; and a ghost of
+    // no body.
     let field = |name: &str, lines: &str| {
         format!(
             "Object {name}\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
@@ -2495,7 +2497,13 @@ fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
         field(
             "Mine",
             "    DetonationWeapon = Blast\n    DetonatedBy = ENEMIES NEUTRAL\n    \
-             NumVirtualMines = 8\n    RepeatDetonateMoveThresh = 5.0\n    Regenerates = Yes\n",
+             NumVirtualMines = 8\n    RepeatDetonateMoveThresh = 5.0\n    Regenerates = Yes\n    \
+             DegenPercentPerSecondAfterCreatorDies = 3.33%\n",
+        ),
+        field(
+            "Kept",
+            "    DetonationWeapon = Blast\n    DetonatedBy = ENEMIES\n    Regenerates = Yes\n    \
+             StopsRegenAfterCreatorDies = No\n",
         ),
         field(
             "Workers",
@@ -2514,7 +2522,7 @@ fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
     rules.weapons.read(weapons.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Mine", "Workers", "Slow", "Allied", "Ghost"] {
+    for object in ["Mine", "Kept", "Workers", "Slow", "Allied", "Ghost"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -2549,6 +2557,22 @@ fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
             moved: Num::int(5),
             spend: unresistable.clone(),
             least: Some(game_float::to_num(0.1).unwrap()),
+            drain: Some(game_float::to_num(0.0333).unwrap()),
+        })
+    );
+    assert_eq!(
+        mine("Kept"),
+        Some(MineData {
+            weapon: declared("weapon_blast_mine"),
+            touchers: vec![
+                toucher(RelationSet::Hostiles, &["infantry"]),
+                toucher(RelationSet::Hostiles, &["dozer"]),
+            ],
+            count: NonZeroU16::MIN,
+            moved: Num::ONE,
+            spend: unresistable.clone(),
+            least: Some(game_float::to_num(0.1).unwrap()),
+            drain: None,
         })
     );
     assert_eq!(
@@ -2560,6 +2584,7 @@ fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
             moved: Num::ONE,
             spend: unresistable,
             least: None,
+            drain: None,
         })
     );
     for dropped in ["Slow", "Allied", "Ghost"] {

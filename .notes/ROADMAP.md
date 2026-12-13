@@ -176,7 +176,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the Particle Cannon, the Nuclear Missile and the Scud Storm charge, fire and strike;
     - every player sees their public timers;
     - the lobby's option limits superweapons.
-  - *Takes:* `ParticleUplinkCannonUpdate`, `NeutronMissileUpdate`, `NeutronBlastBehavior`, `NeutronMissileSlowDeathBehavior`, `MissileLauncherBuildingUpdate`, `SpecialPowerCompletionDie`, the public timers of the loss *Veterancy and generals*.
+  - *Takes:* `ParticleUplinkCannonUpdate`, `NeutronMissileUpdate`, `NeutronBlastBehavior`, with it China's EMP mines, whose weapon fires a neutron blast, `NeutronMissileSlowDeathBehavior`, `MissileLauncherBuildingUpdate`, `SpecialPowerCompletionDie`, the public timers of the loss *Veterancy and generals*.
 - **R18. The other powers.**
   - *End:* every remaining power works, each with its cursor of its radius:
     - the Spy Drone, and the CIA's intelligence and China's satellite hacks;

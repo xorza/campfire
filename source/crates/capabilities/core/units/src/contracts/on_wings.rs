@@ -11,7 +11,7 @@ pub struct OnWings;
 
 impl OnWings {
     /// The engine tag of a unit on wings in the air.
-    pub const TAG: EngineTag = EngineTag::new(3, "on_wings", TagProperties::NONE);
+    pub const TAG: EngineTag = EngineTag::new(4, "on_wings", TagProperties::NONE);
 
     /// Whether the unit of `status` flies on wings in the air.
     pub fn holds(status: Option<&StatusTags>) -> bool {

@@ -17,7 +17,9 @@ use crate::response_data::ResponseData;
 /// tags pass, whole with none; its unit runs the actions of the kind `death` that `deaths` names as
 /// it dies, fires each attack of `pulses` at its own place and each of `defenses` at the unit its
 /// scan tracks, is a field of mines by `mine`, answers the damage it takes by `responses`, and its
-/// allies' calls for help by `assists`. Its weapons are actions in its slots.
+/// allies' calls for help by `assists`, and holds its `struck` modifier as a damage takes its life
+/// (demolitions-and-mines.md, A type may hold its own struck modifier). Its weapons are actions in
+/// its slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CombatData {
     pub on_death: OnDeath,
@@ -29,6 +31,7 @@ pub struct CombatData {
     pub mine: Option<MineData>,
     pub responses: Vec<ResponseData>,
     pub assists: Option<AssistsData>,
+    pub struck: Option<DeclaredName>,
 }
 
 /// An armor of the mode's a unit takes damage through while its tags pass `when`
@@ -62,6 +65,8 @@ pub struct CombatPatch {
     pub responses: Option<Vec<ResponseData>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assists: Option<AssistsData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub struck: Option<DeclaredName>,
 }
 
 impl Patched for CombatData {
@@ -78,6 +83,7 @@ impl Patched for CombatData {
             mine: patch.mine,
             responses: patch.responses.unwrap_or_default(),
             assists: patch.assists,
+            struck: patch.struck,
         })
     }
 }

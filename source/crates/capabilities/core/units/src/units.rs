@@ -24,6 +24,7 @@ use crate::contracts::forced_move::ForcedMove;
 use crate::contracts::leave_callbacks::LeaveCallbacks;
 use crate::contracts::leaving::Leaving;
 use crate::contracts::lifespan::Lifespan;
+use crate::contracts::orphaned::Orphaned;
 use crate::contracts::stuck::Stuck;
 use crate::contracts::tethered::Tethered;
 use crate::contracts::timed_death::TimedDeath;
@@ -118,7 +119,7 @@ impl Module for Units {
     fn declare<D: Declarations>(d: &mut D) {
         d.calls::<SpawnCallbacks>();
         d.calls::<LeaveCallbacks>();
-        d.engine_tags(&[Avatar::TAG, Dead::TAG]);
+        d.engine_tags(&[Avatar::TAG, Dead::TAG, Orphaned::TAG]);
         d.section::<TypeTagsData>();
         d.section::<TypeParamsData>();
         d.section::<TypeStateData>();
@@ -148,6 +149,7 @@ impl Module for Units {
         d.timed::<TimedDeath>();
         d.component::<Stuck>();
         d.component::<Tethered>();
+        d.component::<Orphaned>();
         d.component::<MoveStep>();
         d.component::<TurnStep>();
         d.component::<AccelStep>();
@@ -288,6 +290,7 @@ impl Units {
         v.state::<BodyUnit, TimedDeath>();
         v.state::<BodyUnit, Stuck>();
         v.state::<BodyUnit, Tethered>();
+        v.state::<BodyUnit, Orphaned>();
         v.kind::<DeliveryEntity>();
     }
 

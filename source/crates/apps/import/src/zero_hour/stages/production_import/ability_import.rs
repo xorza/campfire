@@ -5,7 +5,7 @@ use campfire_actions::{ActionRange, Targeting};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseData;
 use campfire_math::Distance;
-use campfire_units::Stick;
+use campfire_units::{Stick, Tether};
 use campfire_values::{FilterData, FilterTag, RelationSet, TagFilterData};
 
 use crate::zero_hour::format::game_float;
@@ -238,7 +238,7 @@ impl AbilityImport {
                 unit_type,
                 stick: kind.stick(),
                 life_ms: life_ms.transpose()?,
-                tethered: !module.objects_outlive_owner,
+                tethered: (!module.objects_outlive_owner).then_some(Tether::Leaves),
             };
             let kinds = kind.targets(names);
             let targets = relations.iter().flat_map(|&relations| {

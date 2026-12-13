@@ -1566,16 +1566,24 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
 #[test]
 fn a_damage_that_takes_life_renews_the_struck_modifier_from_no_source() {
     // `struck` of 100 ms, 3 ticks at 30 a second, which a damage applies from no source in the
-    // tick it lands (04-capabilities/combat.md, A struck unit holds a modifier for a time).
+    // tick it lands (04-capabilities/combat.md, A struck unit holds a modifier for a time), and a
+    // type's own of 200 ms, 6 ticks, beside it (demolitions-and-mines.md, A type may hold its own
+    // struck modifier).
     let mut game = fight_match();
-    let data = ModifierData {
-        duration_ms: Some(Number::Value(Scalar::Int(100))),
+    let lasting = |ms| ModifierData {
+        duration_ms: Some(Number::Value(Scalar::Int(ms))),
         ..ModifierData::default()
     };
-    Stats::load_modifier(&mut game, PackageIndex::MODE, "struck", &data, None);
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "own", &lasting(200), None);
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "struck", &lasting(100), None);
     let struck = Stats::modifier(&game, PackageIndex::MODE, "struck").unwrap();
+    let own = Stats::modifier(&game, PackageIndex::MODE, "own").unwrap();
     CombatBook::amend(&mut game, |_, book| book.set_struck(Some(struck)));
-    let [dummy] = load_types(&mut game, [dummy()]);
+    let [dummy, owner] = load_types(&mut game, [dummy(), dummy()]);
+    Units::give_type(&mut game, owner, TypeStruck(own));
+    let holder = Spawn::of(owner, (5, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
     let spawn =
         |game: &mut Match, x: i32| Spawn::of(dummy, (x, 0, 0)).team(Team::new(1)).place(game);
     let [hit, healed, spared, killed] = [0, 1, 2, 3].map(|x| spawn(&mut game, x));
@@ -1586,20 +1594,26 @@ fn a_damage_that_takes_life_renews_the_struck_modifier_from_no_source() {
         game.insert_parts(id, BreakTicks::default());
     }
     let struck_at = |game: &Match, id: StableId| game.part::<BreakTicks>(id).struck();
-    let until = |game: &Match, id: StableId| {
+    let held_until = |game: &Match, id: StableId, modifier| {
         let modifiers = game.try_part::<Modifiers>(id)?;
-        let instance = modifiers.get(struck, None)?;
+        let instance = modifiers.get(modifier, None)?;
         Some(instance.lifetime.until())
     };
+    let until = |game: &Match, id: StableId| held_until(game, id, struck);
     // In tick 0 the hit unit takes 10 from the attacker and the killed one 100; the spared one
     // takes 0, and the healed one is healed. Only the hit one holds `struck`, from no source,
-    // to the end of tick 3.
+    // to the end of tick 3; the holder of its type's own, hit too, holds both, its own to the
+    // end of tick 6.
     Combat::damage(&mut game, Some(attacker), hit, 10, ATTACK);
+    Combat::damage(&mut game, Some(attacker), holder, 10, ATTACK);
     Combat::damage(&mut game, Some(attacker), killed, 100, ATTACK);
     Combat::damage(&mut game, Some(attacker), spared, 0, ATTACK);
     Combat::heal_unit(&mut game, healed, 5);
     game.run_until(1);
     assert_eq!(until(&game, hit), Some(Some(Tick::new(4))));
+    assert_eq!(held_until(&game, hit, own), None);
+    assert_eq!(until(&game, holder), Some(Some(Tick::new(4))));
+    assert_eq!(held_until(&game, holder, own), Some(Some(Tick::new(7))));
     assert_eq!([healed, spared].map(|id| until(&game, id)), [None, None]);
     assert!(game.try_part::<Dead>(killed).is_some());
     let strikes = [hit, healed, spared].map(|id| struck_at(&game, id));

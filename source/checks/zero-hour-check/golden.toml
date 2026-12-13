@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "d7828d3bffa6a3fe43d533882bf06b7d37039e67d4e06b55a63cb3807827383e"
+game = "8639be64464a167d1acb6910fd268b1b94563c1290523088bce313e020af2564"
 rules = "964dff9c8218727d40ecf4cd91a2e7de751565cfc1d0de5327a268ca060f0e24"
 
 [map]
@@ -40,9 +40,9 @@ joins = 16
 dropped = [0, 0, 0, 0, 0]
 
 [looks]
-varied = 906
+varied = 907
 empty = 174
-states = 17266
+states = 17268
 untested = 190
 night = 15
 snowy = 17
@@ -66,8 +66,8 @@ powers_dropped = [19, 25, 7, 0, 0, 0, 0, 0, 3, 0, 27, 0, 1, 0, 0, 0, 11, 0]
 
 [upgraded]
 researches = 70
-modules = 946
-dropped = [163, 0, 0, 7, 0, 16, 0, 0, 0, 0, 0, 0, 0]
+modules = 948
+dropped = [163, 0, 0, 7, 0, 16, 0, 0, 0, 0, 62, 0, 0, 0]
 
 [supplied]
 nodes = 4
@@ -89,7 +89,7 @@ dying = 226
 dropped = [0, 0, 0, 0, 0, 0, 0, 2, 5, 1, 0, 0, 0, 0]
 
 [stealth]
-stealthy = 101
+stealthy = 102
 camouflaged = 18
 detectors = 66
 ranged = 40
@@ -97,14 +97,14 @@ dropped = [0, 5, 8, 0, 0, 15, 4, 0, 0]
 
 [heals]
 regenerating = 54
-healing = 69
+healing = 71
 rider_healing = 29
 whole_healing = 15
 repairing = 16
 searching = 16
 docking = 16
 pointed = 9
-dropped = [2, 1, 0, 0, 0, 0, 0]
+dropped = [2, 0, 0, 0, 0, 0, 0]
 
 [effects]
 systems = 561
@@ -138,7 +138,7 @@ dropped = [3, 8, 0, 3, 35, 0, 7, 12, 176, 0]
 
 [fought]
 weapons = 247
-dropped = [0, 0, 0, 0, 2, 3, 0, 3, 0, 0, 2, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 30, 0, 2, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0]
+dropped = [0, 1, 0, 0, 2, 3, 0, 3, 0, 0, 2, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 30, 0, 2, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38
 unliving = 26

@@ -5,7 +5,7 @@ use campfire_common::DeclaredName;
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
 use campfire_math::{Distance, Num, Rounding};
 use campfire_names::{Filters, UnknownName};
-use campfire_units::{Life, UnitTypes};
+use campfire_units::{Life, Orphaned, UnitTypes};
 use campfire_values::{ActionId, DamageKind, Named, UnitType};
 
 use crate::combat_data::CombatData;
@@ -15,8 +15,10 @@ use crate::weapon::Weapon;
 
 /// A unit type's mine as a match reads it, package data and not state: its attack, the filters
 /// any of which selects a unit that sets it off, its count of mines, how far a toucher moves
-/// before it sets it off again, the damage kind of its spends and the least life a spend leaves
-/// it (demolitions-and-mines.md, A mine is a unit its toucher sets off).
+/// before it sets it off again, the damage kind of its spends, the least life a spend leaves it
+/// and the share of its whole life it loses a second once orphaned, its least gone
+/// (demolitions-and-mines.md, A mine is a unit its toucher sets off; demolitions-and-mines.md, A
+/// mine regrows while its maker stands).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MineSpec {
     pub action: ActionId,
@@ -25,6 +27,7 @@ pub struct MineSpec {
     pub moved: Distance,
     pub spend: DamageKind,
     pub least: Option<Num>,
+    pub drain: Option<Num>,
 }
 
 impl PerId<UnitType> for MineSpec {
@@ -35,7 +38,7 @@ impl MineSpec {
     /// The mine of each unit type that stands with a `combat.mine`: an attack of its package of no
     /// projectile and no speed, touchers of the match's tags, a spend of a damage kind the match
     /// has. An error for a name the package or the match does not have, a weapon that breaks the
-    /// rule, no toucher, or a move or a least life below 0.
+    /// rule, no toucher, or a move, a least life or a drain below 0.
     pub(crate) fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let actions = cx.book::<ActionBook>()?;
         let weapons = cx.book::<ById<ActionId, Weapon>>()?;
@@ -56,6 +59,7 @@ impl MineSpec {
                 moved,
                 spend,
                 least,
+                drain,
             } = mine;
             let at = || BookPlace::UnitType(unit.place());
             let broken = |problem| BookError::rule(unit.package, at(), problem);
@@ -74,7 +78,11 @@ impl MineSpec {
             let spend =
                 spend.ok_or_else(|| unknown(UnknownName::new(DamageKind::NAMES, &mine.spend)))?;
             let moved = Distance::new(*moved).ok_or_else(|| broken(MineError::Negative))?;
-            if least.is_some_and(|least| least < Num::ZERO) {
+            if [least, drain]
+                .into_iter()
+                .flatten()
+                .any(|value| *value < Num::ZERO)
+            {
                 return Err(broken(MineError::Negative));
             }
             let spec = Self {
@@ -84,6 +92,7 @@ impl MineSpec {
                 moved,
                 spend,
                 least: *least,
+                drain: *drain,
             };
             book.set(unit.unit_type, spec);
         }
@@ -132,10 +141,18 @@ impl MineSpec {
         u16::try_from(held.min(i128::from(count))).expect("a share of the count fits the count")
     }
 
+    /// The least life of its mine, `orphan` when it is one: none for an orphan of a drain.
+    pub(crate) const fn least_of(&self, orphan: Option<&Orphaned>) -> Option<Num> {
+        match (orphan, self.drain) {
+            (Some(_), Some(_)) => None,
+            _ => self.least,
+        }
+    }
+
     /// The life a mine of `max` life holds with `left` of its mines: their share of the whole,
     /// rounded up, so `held_rising` gives `left` back and `held_falling` no fewer, and a spend
-    /// sets off no mine of its own; at least its least life.
-    pub(crate) fn life_of(&self, left: u16, max: Num) -> Num {
+    /// sets off no mine of its own; at least `least`.
+    pub(crate) fn life_of(&self, left: u16, max: Num, least: Option<Num>) -> Num {
         let share = max
             .checked_mul_div_int(
                 i64::from(left),
@@ -143,6 +160,6 @@ impl MineSpec {
                 Rounding::Ceiling,
             )
             .expect("a share of a life fits");
-        self.least.map_or(share, |least| share.max(least))
+        least.map_or(share, |least| share.max(least))
     }
 }

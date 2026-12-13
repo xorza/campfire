@@ -411,7 +411,7 @@ impl Module for Navigation {
 impl Navigation {
     /// The engine tag of a flier whose height above the ground passes its type's airborne height
     /// (04-capabilities/stats.md, Airborne is a tag of height).
-    pub const AIR_TARGET: EngineTag = EngineTag::new(2, "air_target", TagProperties::NONE);
+    pub const AIR_TARGET: EngineTag = EngineTag::new(3, "air_target", TagProperties::NONE);
 
     /// Gives `world` its map's pathing grid, when the map has one, for the kinds of walker its
     /// book holds.

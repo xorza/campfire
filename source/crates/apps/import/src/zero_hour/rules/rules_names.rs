@@ -204,6 +204,9 @@ pub(crate) struct RulesNames {
     weapon_locks: [DeclaredName; WeaponSlot::ALL.len()],
     /// The test of a unit that is no site, of no engine tag `constructing`.
     pub(crate) built: TagFilterData,
+    /// The test of a unit no orphan, of no engine tag `orphaned` (demolitions-and-mines.md, A tie
+    /// names its end).
+    pub(crate) unorphaned: TagFilterData,
     /// The tags of the markers the players start at and their starting units rally at, which a
     /// map's `Player_<n>_Start` and `Player_<n>_Rally` waypoints carry, and their param, the
     /// player slot, from 0 (09-zero-hour.md, A skirmish starts with the faction's start objects).
@@ -531,6 +534,7 @@ impl Default for RulesNames {
                 WeaponSlot::Tertiary => name("weapon_lock_tertiary"),
             }),
             built: tagged(&name("constructing"), true),
+            unorphaned: tagged(&name("orphaned"), true),
             second_life,
             armor_upgrade,
             weapon_upgrade,
@@ -573,6 +577,7 @@ mod tests {
         }
         for (filter, text) in [
             (&names.built, "all:!constructing"),
+            (&names.unorphaned, "all:!orphaned"),
             (&names.camouflaged, "all:can_stealth"),
             (&names.shown, "all:!hiding"),
             (&names.exposed, "all:!hiding:!constructing"),

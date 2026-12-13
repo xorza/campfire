@@ -1,4 +1,4 @@
-data_version 143
+data_version 144
 actions.player_cooldowns e392c93f37f118db
 actions.progress faf2b4e83eecdf70
 actions.slot_times 64ae3f2de79539cf
@@ -128,6 +128,7 @@ units.life 1465bdd26b9c182e
 units.lifespan 0db406d8bacb40e8
 units.living_spawns 6f3024d2b20a5ad7
 units.move_step 3d0d7b40666bb0c3
+units.orphaned 38f27f78ec03c9db
 units.owner 9d77d0186c3d6499
 units.pace 4aba2b53627fb03f
 units.relations b9d987aebd309938
@@ -142,7 +143,7 @@ units.state_team bb893eb5c628a6cd
 units.status_tags 3e444a3cd31382e4
 units.stuck 91699282da09600c
 units.team f240546704223ad0
-units.tethered 40d5a1a780ea4a74
+units.tethered 34c0c3bed53fa295
 units.timed_death 032f229cb7a6c352
 units.turn_step 7804eda888eebc63
 units.unit 38f27f78ec03c9db

@@ -8,9 +8,9 @@ pub enum HealDropCause {
     /// It heals every unit of its player, `AffectsWholePlayer`, as the tech hospital and the tech
     /// repair bay do, which wait for the tech buildings' slice.
     WholePlayer,
-    /// It heals first a time after its last damage, `StartHealingDelay`, as a mine does, which
-    /// waits for the mines' slice.
-    StartDelay,
+    /// A heal of no radius whose `StartHealingDelay` is other than an earlier heal's of its object,
+    /// which the one struck modifier of its type cannot hold; no object of the game holds one.
+    StartDelays,
     /// It names no trigger and does not start active, so it never heals.
     Inactive,
     /// A trigger no file defines.

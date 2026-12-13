@@ -4,8 +4,9 @@ use bevy_ecs::query::Without;
 
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionData, ActionKeys, ActionSlots, ActionTarget, EffectTo, KillTetheredEffectData,
-    ProgressDues, SlotKind, SpawnBorder, SpawnClearData, SpawnEffectData, Targeting, TimedSlots,
+    ActionData, ActionKeys, ActionSlots, ActionTarget, EffectTo, EndTetheredEffectData,
+    ProgressDues, SlotKind, SpawnBorder, SpawnClearData, SpawnEffectData, Targeting, TetheredEnd,
+    TimedSlots,
 };
 use campfire_capabilities::Match;
 use campfire_capabilities::internals::*;
@@ -14,15 +15,17 @@ use campfire_math::{Num, Vec3};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_units::internals::Spawn;
-use campfire_units::{Dead, Deaths, Owner, Stick, Stuck, Tethered, UnitsWorld};
+use campfire_units::{
+    Dead, Deaths, Orphaned, Owner, StatusTags, Stick, Stuck, Tether, Tethered, UnitsWorld,
+};
 use campfire_values::{FilterData, Rank, Team};
 
 use crate::abilities::{abilities_match, effect, int};
 
 /// A cast at any unit whose resolve spawns a combatant on its target: stuck to it as `stick`
-/// says, tethered to the caster under `tethered`, and dying 100 ms, 3 ticks, after it spawns
+/// says, tethered to the caster as `tethered` ends it, and dying 100 ms, 3 ticks, after it spawns
 /// under `timed`.
-fn plant(stick: Stick, tethered: bool, timed: bool) -> ActionData {
+fn plant(stick: Stick, tethered: Option<Tether>, timed: bool) -> ActionData {
     let spawn = SpawnEffectData {
         unit_type: DeclaredName::new("combatant").unwrap(),
         team: None,
@@ -43,10 +46,11 @@ fn plant(stick: Stick, tethered: bool, timed: bool) -> ActionData {
     }
 }
 
-/// A cast of no target that kills the combatants tethered to its caster.
-fn detonate() -> ActionData {
-    let kill = KillTetheredEffectData {
+/// A cast of no target that ends the combatants tethered to its caster as `end` says.
+fn end_tethered(end: TetheredEnd) -> ActionData {
+    let kill = EndTetheredEffectData {
         unit_type: DeclaredName::new("combatant").unwrap(),
+        end,
     };
     ActionData {
         on_resolve: vec![effect(Arc::new(kill), EffectTo::Source)],
@@ -95,8 +99,8 @@ fn cast_slot(game: &mut Match, caster: StableId, slot: u8, target: ActionTarget)
 #[test]
 fn a_stuck_spawn_follows_its_host_dies_at_its_time_and_leaves_with_its_host() {
     let mut game = abilities_match();
-    let timed = Abilities::load_weapon(&mut game, "timed", &plant(Stick::Rider, false, true));
-    let stay = Abilities::load_weapon(&mut game, "stay", &plant(Stick::Rider, false, false));
+    let timed = Abilities::load_weapon(&mut game, "timed", &plant(Stick::Rider, None, true));
+    let stay = Abilities::load_weapon(&mut game, "stay", &plant(Stick::Rider, None, false));
     let caster = Abilities::caster(&mut game, timed, 1);
     let host = Spawn::named(&game, "combatant", (1, 0, 0))
         .team(Team::new(1))
@@ -141,12 +145,21 @@ fn a_stuck_spawn_follows_its_host_dies_at_its_time_and_leaves_with_its_host() {
 /// the first: the first caster's detonation, of no target, kills its two in the tick it
 /// resolves, in that tick's deaths, and spares the second caster's (demolitions-and-mines.md, A
 /// remote charge waits for its maker). Then the second caster's death takes its tethered combatant
-/// out with no death as the tick ends.
+/// out with no death as the tick ends. A third caster's orphan outlives it, its tie gone, marked
+/// and tagged an orphan, and a fourth's removal of its tethered takes them out with no death as
+/// the tick ends (demolitions-and-mines.md, A tie names its end).
 #[test]
-fn a_detonation_kills_its_casters_bound_spawns_and_its_casters_death_takes_them() {
+fn a_tie_ends_by_its_detonation_its_removal_or_its_makers_death_and_an_orphan_outlives_it() {
     let mut game = abilities_match();
-    let remote = Abilities::load_weapon(&mut game, "remote", &plant(Stick::Rider, true, false));
-    let blow = Abilities::load_weapon(&mut game, "detonate", &detonate());
+    let remote = Abilities::load_weapon(
+        &mut game,
+        "remote",
+        &plant(Stick::Rider, Some(Tether::Leaves), false),
+    );
+    let blow = Abilities::load_weapon(&mut game, "detonate", &end_tethered(TetheredEnd::Dies));
+    let tie = |tether| plant(Stick::Rider, Some(tether), false);
+    let orphaning = Abilities::load_weapon(&mut game, "orphaning", &tie(Tether::Orphans));
+    let clear = Abilities::load_weapon(&mut game, "clear", &end_tethered(TetheredEnd::Leaves));
     let slots = TimedSlots::new(ActionSlots::new([
         (remote, SlotKind::new(0), Rank::new(1)),
         (blow, SlotKind::new(1), Rank::new(1)),
@@ -197,6 +210,46 @@ fn a_detonation_kills_its_casters_bound_spawns_and_its_casters_death_takes_them(
     assert!(dead(&game, other));
     assert_eq!(game.entity_of(kept), None);
     assert_eq!(died(&game), [other]);
+
+    let parent = Abilities::caster(&mut game, orphaning, 1);
+    Abilities::cast(&mut game, parent, ActionTarget::Unit(second));
+    let [orphan] = tethered_to(&mut game, parent)[..] else {
+        panic!("one tie of the parent");
+    };
+    let orphaned = |game: &Match| {
+        let entity = game.entity_of(orphan).expect("an orphan stays");
+        let tags = game.get::<StatusTags>(entity).unwrap().get();
+        [
+            game.get::<Orphaned>(entity).is_some(),
+            tags.contains(Orphaned::TAG.tag()),
+            game.get::<Tethered>(entity).is_some(),
+        ]
+    };
+    assert_eq!(orphaned(&game), [false, false, true]);
+    game.drain_life(parent);
+    game.step();
+    assert!(dead(&game, parent));
+    assert!(!dead(&game, orphan));
+    assert_eq!(orphaned(&game), [true, true, false]);
+    game.step();
+    assert_eq!(orphaned(&game), [true, true, false]);
+
+    let slots = TimedSlots::new(ActionSlots::new([
+        (remote, SlotKind::new(0), Rank::new(1)),
+        (clear, SlotKind::new(1), Rank::new(1)),
+    ]));
+    let sweeper = Spawn::named(&game, "caster", Vec3::ZERO)
+        .parts((Owner::new(PlayerSlot::new(0)), slots))
+        .place(&mut game);
+    game.step();
+    Abilities::cast(&mut game, sweeper, ActionTarget::Unit(second));
+    let [swept] = tethered_to(&mut game, sweeper)[..] else {
+        panic!("one charge of the sweeper");
+    };
+    cast_slot(&mut game, sweeper, 1, ActionTarget::None);
+    assert_eq!(game.entity_of(swept), None);
+    assert_eq!(died(&game), []);
+    assert!(game.entity_of(orphan).is_some());
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 
@@ -210,14 +263,14 @@ fn a_detonation_kills_its_casters_bound_spawns_and_its_casters_death_takes_them(
 #[test]
 fn a_trap_goes_off_as_an_unfriendly_cast_trips_at_its_host_and_dies_after_its_host() {
     let mut game = abilities_match();
-    let trap = Abilities::load_weapon(&mut game, "trap", &plant(Stick::Trap, false, false));
-    let ride = Abilities::load_weapon(&mut game, "ride", &plant(Stick::Rider, false, false));
+    let trap = Abilities::load_weapon(&mut game, "trap", &plant(Stick::Trap, None, false));
+    let ride = Abilities::load_weapon(&mut game, "ride", &plant(Stick::Rider, None, false));
     let tripping = ActionData {
         keys: ActionKeys {
             trips: true,
-            ..plant(Stick::Rider, false, false).keys
+            ..plant(Stick::Rider, None, false).keys
         },
-        ..plant(Stick::Rider, false, false)
+        ..plant(Stick::Rider, None, false)
     };
     let trip = Abilities::load_weapon(&mut game, "trip", &tripping);
     let caster = |game: &mut Match, action, team| {
@@ -291,7 +344,7 @@ fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit
         duration_ms_max: None,
         dies: false,
         stick: None,
-        tethered: false,
+        tethered: None,
         border: Some(SpawnBorder {
             spacing: Num::int(2),
             reach: Num::int(4),

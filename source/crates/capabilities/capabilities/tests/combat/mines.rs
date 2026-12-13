@@ -2,6 +2,7 @@
 
 use campfire_math::Distance;
 use campfire_names::Filters;
+use campfire_units::Orphaned;
 
 use super::*;
 
@@ -22,9 +23,15 @@ fn mine_weapon(game: &mut Match, splash: bool) -> ActionId {
 }
 
 /// A field of 4 mines of `weapon` at the origin of team 0, of a body of radius 2 and 100 life,
-/// that an enemy sets off once until it moves 2 m, its spends never below `least`; an enemy of a
-/// body of radius 1 2 m off, which touches it, an ally that touches it, and an enemy 8 m off.
-fn place_mine(game: &mut Match, weapon: ActionId, least: Option<Num>) -> [StableId; 4] {
+/// that an enemy sets off once until it moves 2 m, its spends never below `least`, but once
+/// orphaned with a `drain`, which it then loses a second; an enemy of a body of radius 1 2 m off,
+/// which touches it, an ally that touches it, and an enemy 8 m off.
+fn place_mine(
+    game: &mut Match,
+    weapon: ActionId,
+    least: Option<Num>,
+    drain: Option<Num>,
+) -> [StableId; 4] {
     let [mine, unit] = load_types(game, [dummy(), dummy()]);
     for (unit_type, radius) in [(mine, 2), (unit, 1)] {
         let body = BodyShape::circle(Num::int(radius)).unwrap();
@@ -37,6 +44,7 @@ fn place_mine(game: &mut Match, weapon: ActionId, least: Option<Num>) -> [Stable
         moved: Distance::new(Num::int(2)).unwrap(),
         spend: DamageKind::new(0),
         least,
+        drain,
     };
     Units::give_type(game, mine, spec);
     let mine = Spawn::of(mine, (0, 0, 0)).place(game);
@@ -67,7 +75,7 @@ fn a_mine_goes_off_at_each_toucher_once_until_it_moves_and_spends_its_life() {
     // off.
     let mut game = fight_match();
     let weapon = mine_weapon(&mut game, false);
-    let [mine, toucher, ally, far] = place_mine(&mut game, weapon, None);
+    let [mine, toucher, ally, far] = place_mine(&mut game, weapon, None, None);
     game.run_until(1);
     assert_eq!(
         healths(&game, [mine, toucher, ally, far]),
@@ -102,7 +110,7 @@ fn a_mine_goes_off_at_each_toucher_once_until_it_moves_and_spends_its_life() {
     // toucher's moves set off no more.
     let mut game = fight_match();
     let weapon = mine_weapon(&mut game, false);
-    let [mine, toucher, ..] = place_mine(&mut game, weapon, Some(Num::ONE));
+    let [mine, toucher, ..] = place_mine(&mut game, weapon, Some(Num::ONE), None);
     game.run_until(1);
     for tick in [1, 3, 5, 7, 9] {
         move_to(&mut game, toucher, (0, 0, 10));
@@ -132,7 +140,7 @@ fn a_mine_sets_off_the_mines_its_life_loses_and_holds_those_it_heals() {
     // about the toucher's center would reach; the mine at 75, 3 left.
     let mut game = fight_match();
     let weapon = mine_weapon(&mut game, true);
-    let [mine, toucher, ally, far] = place_mine(&mut game, weapon, Some(Num::ONE));
+    let [mine, toucher, ally, far] = place_mine(&mut game, weapon, Some(Num::ONE), None);
     move_to(&mut game, toucher, (3, 0, 0));
     move_to(&mut game, far, (7, 0, 0));
     game.run_until(1);
@@ -167,4 +175,37 @@ fn a_mine_sets_off_the_mines_its_life_loses_and_holds_those_it_heals() {
     game.run_until(7);
     assert_eq!(healths(&game, [mine, toucher]), [50, 70]);
     assert_eq!(game.part::<Mines>(mine).left(), 2);
+}
+
+#[test]
+fn an_orphaned_mine_of_a_drain_ditches_the_mines_it_drains_and_keeps_no_least() {
+    // A mine of a splash, a least of 1 and a drain of 3 a second, 100 · 3 / 30 = 10 a tick once
+    // orphaned; the enemy at (4, 0, 0), 1 m off its body, is within the splash of a mine that goes
+    // off about its place. Not orphaned, it drains nothing.
+    let mut game = fight_match();
+    let weapon = mine_weapon(&mut game, true);
+    let [mine, toucher, ..] = place_mine(&mut game, weapon, Some(Num::ONE), Some(Num::int(3)));
+    move_to(&mut game, toucher, (4, 0, 0));
+    game.run_until(2);
+    assert_eq!(healths(&game, [mine, toucher]), [100, 100]);
+    assert_eq!(game.part::<Mines>(mine).left(), 4);
+
+    // Orphaned, it drains 10 a tick: in 3 ticks to 70, ⌈4 · 70 / 100⌉ = 3 mines, in 8 to 20, 1
+    // mine, and the 3 it lost go with no detonation, the enemy whole.
+    let entity = game.unit_entity(mine);
+    game.entity_mut(entity).insert(Orphaned);
+    game.run_until(5);
+    assert_eq!(healths(&game, [mine, toucher]), [70, 100]);
+    assert_eq!(game.part::<Mines>(mine).left(), 3);
+    game.run_until(10);
+    assert_eq!(healths(&game, [mine, toucher]), [20, 100]);
+    assert_eq!(game.part::<Mines>(mine).left(), 1);
+
+    // The enemy touches it: its last mine goes off, 10 to the enemy, and its spend, of no least
+    // for an orphan, takes the 20 its life held with the tick's drain: it dies in this tick, where
+    // the drain alone would have taken two.
+    move_to(&mut game, toucher, (3, 0, 0));
+    game.run_until(11);
+    assert_eq!(healths(&game, [mine, toucher]), [0, 90]);
+    assert!(game.get::<Dead>(game.unit_entity(mine)).is_some());
 }

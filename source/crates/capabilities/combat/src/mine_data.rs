@@ -11,7 +11,10 @@ use serde::{Deserialize, Serialize};
 /// attack of its package, at itself, once until it moves `moved` from where it set it off. Its
 /// mines are its life: each detonation spends a share by a damage of the kind `spend`, which
 /// never takes it below `least`, and with none its last mine's takes its whole life
-/// (demolitions-and-mines.md, A mine is a unit its toucher sets off).
+/// (demolitions-and-mines.md, A mine is a unit its toucher sets off). Of a `drain`, once orphaned
+/// it holds no least and loses that share of its whole life a second, by a damage of its spend
+/// kind, the mines that takes going with no detonation (demolitions-and-mines.md, A mine regrows
+/// while its maker stands).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MineData {
@@ -22,4 +25,6 @@ pub struct MineData {
     pub spend: DeclaredName,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub least: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drain: Option<Num>,
 }

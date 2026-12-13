@@ -158,6 +158,7 @@ impl ImportedTypes {
             mine: _,
             responses: _,
             assists: _,
+            struck: _,
             production,
             sell,
             repair,

@@ -34,11 +34,16 @@ pub enum UpgradeDropCause {
     /// A `GenerateMinefieldBehavior` of no `SmartBorder`, of no `AlwaysCircular`, or that lays a
     /// mine at its center, none of which the game's upgrades lay.
     FieldShape,
-    /// A `GenerateMinefieldBehavior` of no `MineName`, or of a mine no unit type converts.
+    /// A `GenerateMinefieldBehavior` of no `MineName`, or of a mine no unit type converts or
+    /// whose `MinefieldBehavior` does not; an upgradable one's of its `UpgradedMineName`.
     NoMine,
     /// A `GenerateMinefieldBehavior` that lays another field than the one a module of its first
     /// trigger lays already, which its one modifier's start cannot cast.
     FieldClash,
+    /// An `Upgradable` `GenerateMinefieldBehavior` of no `UpgradedMineName`, of no
+    /// `UpgradedTriggeredBy` or one no upgrade is, or of several triggers any one of which holds,
+    /// which no entry of both its trigger and its upgraded one says.
+    FieldUpgrade,
     /// A `HordeUpdate` whose `KindOf` names a kind of no tag or one the import does not read,
     /// which an aura's filter cannot take alike, or whose radius no number holds, by the object's
     /// name.

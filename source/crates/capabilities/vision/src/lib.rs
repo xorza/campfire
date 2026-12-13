@@ -186,7 +186,7 @@ impl Module for Vision {
 impl Vision {
     /// The engine tag of a unit its stealth hides: hidden, so only its own group and a group that
     /// detects it see it (04-capabilities/vision.md, A hiding unit holds an engine tag).
-    pub const HIDING: EngineTag = EngineTag::new(4, "hiding", TagProperties::NONE.with_hidden());
+    pub const HIDING: EngineTag = EngineTag::new(5, "hiding", TagProperties::NONE.with_hidden());
 }
 
 #[cfg(feature = "internals")]

@@ -36,6 +36,7 @@ use crate::recent_attack::RecentAttack;
 use crate::recent_attackers::RecentAttackers;
 use crate::response_limits::{HeardDamage, ResponseLimits};
 use crate::second_life::SecondLife;
+use crate::type_struck::TypeStruck;
 use crate::weapon::Weapon;
 use crate::weighers::{Weigh, Weighers};
 
@@ -427,11 +428,19 @@ impl DamagePass {
         }
         let killed = !living(world);
         // From no source, so that every damage renews one instance (04-capabilities/combat.md, A
-        // struck unit holds a modifier for a time).
+        // struck unit holds a modifier for a time; demolitions-and-mines.md, A type may hold its
+        // own struck modifier).
         if taken > Num::ZERO && !killed {
             let struck = world.resource::<CombatBook>().struck;
             if let Some(struck) = struck {
                 Stats::apply(world, damage.target, struck, None);
+            }
+            let own = world.get::<UnitType>(entity).and_then(|&unit_type| {
+                let book = world.resource::<ById<UnitType, TypeStruck>>();
+                book.get(unit_type).copied()
+            });
+            if let Some(TypeStruck(own)) = own {
+                Stats::apply(world, damage.target, own, None);
             }
             let heard = HeardDamage {
                 kind: damage.kind,

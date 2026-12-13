@@ -6,11 +6,13 @@ use campfire_common::Ticks;
 use campfire_sim::{DueIndex, DueUnit, EntityIndex, Keyed, Ordered, Position, SimTick, StableId};
 
 use crate::contracts::lifespan::Lifespan;
+use crate::contracts::orphaned::Orphaned;
 use crate::contracts::stuck::{Stick, Stuck};
-use crate::contracts::tethered::Tethered;
+use crate::contracts::tethered::{Tether, Tethered};
 use crate::contracts::timed_death::TimedDeath;
 use crate::kind::dead::Dead;
 use crate::spawning::new_unit_states::NewUnitStates;
+use crate::types::status_tags::StatusTags;
 use crate::units_world::UnitsWorld;
 
 /// The core's systems of each tick: the stuck units that follow their hosts, the timed deaths
@@ -97,18 +99,20 @@ impl UnitTicks {
     /// Ends, as the tick ends, each living unit stuck to a host or tethered to a maker that died
     /// or left: a trap whose host died dies in the next tick's Resolve stage, unless its death
     /// comes sooner, so its death actions run while its host's body stands, as Zero Hour's
-    /// `onDie` sets off a booby trap; every other leaves with no death, as Zero Hour destroys a
-    /// sticky bomb whose target is gone and the special objects of an owner that dies
-    /// (demolitions-and-mines.md, A charge is a unit stuck to its target;
+    /// `onDie` sets off a booby trap; an orphan stays, its tie gone, marked and tagged an orphan,
+    /// as Zero Hour's mine finds its producer gone; every other leaves with no death, as Zero
+    /// Hour destroys a sticky bomb whose target is gone and the special objects of an owner that
+    /// dies (demolitions-and-mines.md, A charge is a unit stuck to its target;
     /// demolitions-and-mines.md, A remote charge waits for its maker; demolitions-and-mines.md, A
-    /// booby trap goes off as its building is used). It visits the tied units alone, as few as
-    /// their makers' casts left, in buffers it keeps, and hands the leaving to the removal in
-    /// stable-id order.
+    /// booby trap goes off as its building is used; demolitions-and-mines.md, A tie names its
+    /// end). It visits the tied units alone, as few as their makers' casts left, in buffers it
+    /// keeps, and hands the leaving to the removal in stable-id order.
     pub(super) fn leave_ties(
         world: &mut World,
         units: &mut QueryState<TiedUnit<'_>, (Or<(With<Stuck>, With<Tethered>)>, Without<Dead>)>,
-        (mut order, mut gone, mut dying): (
+        (mut order, mut gone, mut dying, mut orphans): (
             Local<'_, Ordered>,
+            Local<'_, Vec<Entity>>,
             Local<'_, Vec<Entity>>,
             Local<'_, Vec<Entity>>,
         ),
@@ -120,21 +124,30 @@ impl UnitTicks {
             Some(world.entity(entity).contains::<Dead>())
         };
         dying.clear();
+        orphans.clear();
         let tied = units
             .iter(world)
             .filter_map(|(entity, &id, stuck, tethered, death)| {
                 let host = stuck.map(|stuck| (stuck.stick(), at(stuck.host())));
-                let maker = tethered.is_some_and(|tethered| at(tethered.maker()) != Some(false));
-                match host {
-                    _ if maker => {}
+                let cut = tethered
+                    .filter(|tethered| at(tethered.maker()) != Some(false))
+                    .map(|tethered| tethered.tether());
+                let stays = match host {
+                    _ if cut == Some(Tether::Leaves) => false,
                     Some((Stick::Trap, Some(true))) => {
                         if death.is_none_or(|death| death.tick() > next) {
                             dying.push(entity);
                         }
-                        return None;
+                        true
                     }
-                    Some((_, None | Some(true))) => {}
-                    Some((_, Some(false))) | None => return None,
+                    Some((_, None | Some(true))) => false,
+                    Some((_, Some(false))) | None => true,
+                };
+                if stays && cut == Some(Tether::Orphans) {
+                    orphans.push(entity);
+                }
+                if stays {
+                    return None;
                 }
                 Some(Keyed { id, entity })
             });
@@ -142,6 +155,14 @@ impl UnitTicks {
         gone.extend(order.sort(tied).iter().map(|keyed| keyed.entity));
         for &entity in &*dying {
             world.entity_mut(entity).insert(TimedDeath::at(next));
+        }
+        for &entity in &*orphans {
+            let mut orphan = world.entity_mut(entity);
+            orphan.remove::<Tethered>().insert(Orphaned);
+            let mut status = orphan
+                .get_mut::<StatusTags>()
+                .expect("a tied unit is a body unit");
+            *status = status.turned(Orphaned::TAG, true);
         }
         world.remove_units(&gone);
     }

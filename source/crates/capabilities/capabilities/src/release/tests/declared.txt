@@ -132,6 +132,7 @@ book combat ById<UnitType, SecondLife>
 book combat ById<UnitType, Pulses>
 book combat ById<UnitType, MineSpec>
 book combat ById<UnitType, Responses>
+book combat ById<UnitType, TypeStruck>
 book navigation ById<UnitType, Walker>
 book navigation WalkerBook
 book navigation ById<UnitType, UnitNavigationData>
@@ -243,6 +244,7 @@ server Builder AtWork
 server Repairer AtWork
 engine_tag avatar
 engine_tag dead
+engine_tag orphaned
 engine_tag air_target
 engine_tag on_wings
 engine_tag hiding

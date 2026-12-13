@@ -8,7 +8,7 @@ use campfire_names::Filter;
 use campfire_script::{ApiBuilder, CallError, Frame, ScriptCall, View};
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, MatchRate};
-use campfire_units::{CollisionData, SpawnAt, Stick, Stuck};
+use campfire_units::{CollisionData, SpawnAt, Stick, Stuck, Tether, Tethered};
 use campfire_values::{Allegiance, FilterData, Named, Number, Team, TypeScope, UnitType};
 use serde::Deserialize;
 
@@ -30,14 +30,14 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 /// `duration_ms_max`, or dying then under `dies` (04-capabilities/actions.md, A spawn may name its
 /// team; 04-capabilities/actions.md, A spawn's life may be drawn; demolitions-and-mines.md, A timed
 /// charge is a spawn's life). Under `stick` it stands on the unit the effect applies to, a rider
-/// that leaves as that unit dies or a trap that dies with it and goes off as a unit not friendly
-/// to it acts on it (demolitions-and-mines.md, A charge is a unit stuck to its target;
-/// demolitions-and-mines.md, A booby trap goes off as its building is used); under
-/// `tethered` it leaves as the acting unit dies, and its `kill_tethered` kills it
-/// (demolitions-and-mines.md, A remote charge waits for its maker). Under `border` it spawns its
-/// units in rings about the body of the unit it applies to, and under `clear` none where a unit
-/// stands that it must stay clear of (demolitions-and-mines.md, A minefield is a border of
-/// spawns).
+/// that leaves as that unit dies or a trap that dies with it and goes off as a unit not friendly to
+/// it acts on it (demolitions-and-mines.md, A charge is a unit stuck to its target;
+/// demolitions-and-mines.md, A booby trap goes off as its building is used); under `tethered` it is
+/// tied to the acting unit, which it leaves or is orphaned by as that unit dies or leaves, as the
+/// tie names, and that unit's `end_tethered` ends it (demolitions-and-mines.md, A remote charge
+/// waits for its maker; demolitions-and-mines.md, A tie names its end). Under `border` it spawns
+/// its units in rings about the body of the unit it applies to, and under `clear` none where a unit
+/// stands that it must stay clear of (demolitions-and-mines.md, A minefield is a border of spawns).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
@@ -50,7 +50,7 @@ pub struct SpawnEffectData {
     #[serde(default)]
     pub stick: Option<Stick>,
     #[serde(default)]
-    pub tethered: bool,
+    pub tethered: Option<Tether>,
     #[serde(default)]
     pub border: Option<SpawnBorder>,
     #[serde(default)]
@@ -94,7 +94,7 @@ struct SpawnEffectSpec {
     team: Option<Team>,
     life: Option<SpawnLife>,
     stick: Option<Stick>,
-    tethered: bool,
+    tethered: Option<Tether>,
     border: Option<SpawnBorder>,
     clear: Option<SpawnClear>,
 }
@@ -303,12 +303,12 @@ impl ListedSpec for SpawnEffectSpec {
     /// a delivery's list keeps once its caster is gone, stuck to the unit it applies to and
     /// tethered to the acting unit when it is so, but where its clearance finds a unit. A spawn
     /// to the source of a caster gone spawns nothing, as it has no place, as the area of a land
-    /// does, and nor does a tethered spawn of a caster gone, which would leave at once.
+    /// does, and nor does a tethered spawn of a caster gone, which its tie would end at once.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let tethered = match (self.tethered, frame.acting()) {
-            (false, _) => None,
-            (true, Some(maker)) => Some(maker),
-            (true, None) => return Ok(()),
+            (None, _) => None,
+            (Some(tether), Some(maker)) => Some(Tethered::to(maker, tether)),
+            (Some(_), None) => return Ok(()),
         };
         let allegiance = frame
             .allegiance()

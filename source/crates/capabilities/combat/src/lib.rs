@@ -113,6 +113,7 @@ mod target_modifier_book;
 mod target_modifier_data;
 mod turret;
 mod type_armor;
+mod type_struck;
 mod unanswered_deaths;
 mod unit_offset;
 mod volley;
@@ -189,6 +190,7 @@ pub use crate::turret::Turret;
 pub use crate::turret::turret_aim::TurretAim;
 pub use crate::turret::turret_data::{TurretData, TurretPatch, TurretPitchData};
 pub use crate::type_armor::{TaggedArmor, TypeArmor};
+pub use crate::type_struck::TypeStruck;
 pub use crate::unanswered_deaths::{DeathCall, OnUnitDeath, UnansweredDeaths};
 pub use crate::unit_offset::UnitOffset;
 pub use crate::weapon::{
@@ -375,6 +377,7 @@ impl Module for Combat {
         d.extend::<ModifierAppliers>(ShotStreak::applied_ways);
         d.extend::<ModifierAppliers>(ModeCombatData::applied_ways);
         d.extend::<ModifierAppliers>(Responses::applied_ways);
+        d.extend::<ModifierAppliers>(TypeStruck::applied_ways);
         d.rule(Self::rule);
         d.rule(Self::attacks_rule);
         d.listed::<DeathActionData>();
@@ -429,6 +432,7 @@ impl Module for Combat {
         // A unit of a type of a mine holds its mines, from its spawn on, on a server.
         d.part::<BodyUnit, Mines>(|at| at.of_type::<MineSpec>().map(Mines::full));
         d.book::<ById<UnitType, Responses>>(Responses::book);
+        d.book::<ById<UnitType, TypeStruck>>(TypeStruck::book);
         d.component::<ResponseLimits>();
         d.part::<BodyUnit, ResponseLimits>(|at| {
             at.of_type::<Responses>().map(ResponseLimits::start)
@@ -471,9 +475,10 @@ impl Module for Combat {
         let pulses = cx
             .book::<ById<UnitType, Pulses>>()
             .is_some_and(|pulses| !pulses.is_empty());
-        let mines = cx
-            .book::<ById<UnitType, MineSpec>>()
-            .is_some_and(|mines| !mines.is_empty());
+        let mine_specs = cx.book::<ById<UnitType, MineSpec>>();
+        let mines = mine_specs.is_some_and(|mines| !mines.is_empty());
+        let drains =
+            mine_specs.is_some_and(|mines| mines.iter().any(|(_, mine)| mine.drain.is_some()));
         let barrels = cx
             .book::<ById<UnitType, Barrels>>()
             .is_some_and(|barrels| !barrels.is_empty());
@@ -565,7 +570,15 @@ impl Module for Combat {
                 UnitGrid::before_reading(PulseTimes::fire).after(strike),
             );
         }
-        if mines {
+        // An orphan's drain ditches the mines it takes before a toucher sets one off.
+        if drains {
+            cx.server(
+                CombatSystems::Strike,
+                UnitGrid::before_reading((Mines::drain, Mines::touch).chain())
+                    .after(strike)
+                    .after(PulseTimes::fire),
+            );
+        } else if mines {
             cx.server(
                 CombatSystems::Strike,
                 UnitGrid::before_reading(Mines::touch)

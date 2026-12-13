@@ -9,7 +9,7 @@ use campfire_production::{
     DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
 };
 use campfire_stats::{UpgradeData, UpgradesData};
-use campfire_units::Stick;
+use campfire_units::{Stick, Tether};
 use campfire_values::{FilterData, FilterTag, RelationSet, Scalar, Stat, TagFilterData};
 
 use super::*;
@@ -1450,7 +1450,13 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
     let made = [
         (
             "remote_charge_colonel",
-            cast(targets(""), touch, 5500, 0, plant("remotebomb", None, true)),
+            cast(
+                targets(""),
+                touch,
+                5500,
+                0,
+                plant("remotebomb", None, Some(Tether::Leaves)),
+            ),
         ),
         (
             "detonate_colonel",
@@ -1471,7 +1477,7 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
                 touch,
                 5500,
                 0,
-                plant("timedbomb", Some([20_000; 2]), false),
+                plant("timedbomb", Some([20_000; 2]), None),
             ),
         ),
         (
@@ -1481,7 +1487,7 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
                 ActionRange::meters(Num::int(5)),
                 0,
                 7500,
-                plant("sticky", Some([10_000; 2]), false),
+                plant("sticky", Some([10_000; 2]), None),
             ),
         ),
         (
@@ -1495,7 +1501,7 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
                     unit_type: declared("booby"),
                     stick: Stick::Trap,
                     life_ms: None,
-                    tethered: false,
+                    tethered: None,
                 },
             ),
         ),
@@ -1524,7 +1530,7 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
     let remote = table("remote_charge_colonel");
     for line in [
         "trips = true",
-        "[on_resolve.spawn]\nstick = \"rider\"\ntethered = true\nunit_type = \"remotebomb\"",
+        "[on_resolve.spawn]\nstick = \"rider\"\ntethered = \"leaves\"\nunit_type = \"remotebomb\"",
     ] {
         assert!(remote.contains(line), "{line} of {remote}");
     }
@@ -1532,7 +1538,7 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
     assert!(!detonate.contains("trips"), "{detonate}");
     for line in [
         "targeting = \"none\"",
-        "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.kill_tethered]\nunit_type = \"remotebomb\"",
+        "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.end_tethered]\nend = \"dies\"\nunit_type = \"remotebomb\"",
     ] {
         assert!(detonate.contains(line), "{line} of {detonate}");
     }

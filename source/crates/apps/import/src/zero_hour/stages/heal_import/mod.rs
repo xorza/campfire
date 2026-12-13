@@ -4,7 +4,7 @@ use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num, Rounding};
 use campfire_production::{DockData, FramePoint, RepairData, RepairIdleData};
 use campfire_stats::{HeldSources, UpgradeData};
-use campfire_values::{FilterData, FilterTag, Number, RelationSet};
+use campfire_values::{FilterData, FilterTag, Number, RelationSet, TagFilterData};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
@@ -46,12 +46,14 @@ pub(crate) struct HealImport {
 }
 
 /// A heal module converted: its type's entry, the modifiers it gives the mode by their names,
-/// and the upgrades its triggers and its conflicts name.
+/// the upgrades its triggers and its conflicts name, and the struck modifier of its start delay,
+/// its type's.
 #[derive(Debug)]
 struct ConvertedHeal {
     entry: UpgradeData,
     modifiers: Vec<(DeclaredName, ImportedModifier)>,
     upgrades: Vec<DeclaredName>,
+    struck: Option<DeclaredName>,
 }
 
 impl HealImport {
@@ -83,14 +85,35 @@ impl HealImport {
                 regenerated = true;
                 entries.push(base.entry.clone());
             }
+            // A mine that regrows until its maker goes stops its first heal for good as it does
+            // (demolitions-and-mines.md, A mine regrows while its maker stands).
+            let stops = object
+                .minefield()
+                .is_some_and(|field| field.regenerates && field.stops_regen);
+            let first = object.auto_heals().next().map(|(module, _)| module);
             let heals = object.auto_heals().filter(|(_, heal)| !heal.single_burst);
             for (at, (module, heal)) in heals.enumerate() {
-                match Self::heal(rules, name, at, (module, heal)) {
+                let stopped = stops && first.is_some_and(|first| std::ptr::eq(first, module));
+                let when = stopped.then_some(&rules.names.unorphaned);
+                let own = stores
+                    .additions
+                    .get(name)
+                    .and_then(|added| added.struck.as_ref());
+                let converted = Self::heal(rules, name, at, (module, heal), when);
+                let converted = converted.and_then(|converted| match (&converted.struck, own) {
+                    (Some(struck), Some(own)) if struck != own => Err(HealDropCause::StartDelays),
+                    _ => Ok(converted),
+                });
+                match converted {
                     Ok(ConvertedHeal {
                         entry,
                         modifiers,
                         upgrades,
+                        struck,
                     }) => {
+                        if struck.is_some() {
+                            stores.additions.type_mut(name).struck = struck;
+                        }
                         for (modifier, given) in modifiers {
                             (stores.modifiers).insert(ModifierSource::Heal, modifier, given)?;
                         }
@@ -166,6 +189,7 @@ impl HealImport {
                 (names.struck.clone(), struck),
             ],
             upgrades: Vec::new(),
+            struck: None,
         })
     }
 
@@ -269,22 +293,24 @@ impl HealImport {
 
     /// The heal `heal` of `module`, the `at`th of the type of `name` that is no single burst:
     /// its entry, of its triggers and its conflicts, of no trigger for one that starts active,
-    /// and its modifiers, its heal of its amount over its delay's frames a second, held from one
-    /// source, named of the two, and for a radius above 0 its aura on the allies of its kind,
-    /// within it, but those of its forbidden kinds, and but itself when it skips itself, named of
-    /// its type; why the import drops it.
+    /// held while its unit passes `when`, and its modifiers, its heal of its amount over its
+    /// delay's frames a second, held from one source, named of the two, and for a radius above 0
+    /// its aura on the allies of its kind, within it, but those of its forbidden kinds, and but
+    /// itself when it skips itself, named of its type; and for a start delay of no radius, the
+    /// struck modifier `struck_<ms>` of that time, its type's, which it conflicts with, as
+    /// `AutoHealBehavior::onDamage` sleeps it after each damage and ignores the delay of a radius
+    /// (demolitions-and-mines.md, A type may hold its own struck modifier); why the import drops
+    /// it.
     fn heal(
         rules: &ZeroHourRules,
         name: &TypeName,
         at: usize,
         (module, heal): (&IniUpgradeModule, &IniAutoHeal),
+        when: Option<&TagFilterData>,
     ) -> Result<ConvertedHeal, HealDropCause> {
         let names = &rules.names;
         if heal.whole_player {
             return Err(HealDropCause::WholePlayer);
-        }
-        if heal.start_delay_ms > 0.0 {
-            return Err(HealDropCause::StartDelay);
         }
         if module.triggers.is_empty() && !heal.starts_active {
             return Err(HealDropCause::Inactive);
@@ -343,17 +369,35 @@ impl HealImport {
             heal_name
         };
         let upgrades = triggers.iter().chain(&conflicts).cloned().collect();
+        let struck = if heal.start_delay_ms > 0.0 && heal.radius <= 0.0 {
+            let ms = game_time::of_duration(heal.start_delay_ms)
+                .ok()
+                .and_then(|ms| i64::try_from(ms).ok())
+                .ok_or(HealDropCause::BadNumber)?;
+            let struck = ImportName::of(format!("struck_{ms}").as_bytes())
+                .declared()
+                .map_err(|_| HealDropCause::LongName)?;
+            let held = ImportedModifier {
+                duration_ms: Some(Number::from(ms)),
+                ..ImportedModifier::default()
+            };
+            modifiers.push((struck.clone(), held));
+            Some(struck)
+        } else {
+            None
+        };
         Ok(ConvertedHeal {
             entry: UpgradeData {
                 triggers,
                 all: module.all,
                 sources: NonZeroU32::MIN,
-                conflicts,
-                when: None,
+                conflicts: conflicts.into_iter().chain(struck.clone()).collect(),
+                when: when.cloned(),
                 modifier,
             },
             modifiers,
             upgrades,
+            struck,
         })
     }
 

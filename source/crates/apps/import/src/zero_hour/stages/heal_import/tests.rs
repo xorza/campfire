@@ -11,15 +11,17 @@ use crate::zero_hour::types::import_names::ImportNames;
 
 /// A barracks that regenerates; an ambulance that heals infantry 4 a second and vehicles but
 /// aircraft 5 a second within 100, not itself; a technical that heals itself 2 a second once
-/// `Upgrade_GLAJunkRepair` is held, but while `Upgrade_Gone`, which no file defines, is; and the
-/// heals the import drops: a hospital's of its whole player, a mine's after its last damage, one
-/// that never starts, one of two kinds, and one of no file's trigger; a marker's single burst,
-/// the power's; a dozer that repairs 2 % a second and searches within 150 after 5,000 ms idle, a
-/// worker that repairs 3 % and does not search, and a dozer whose repair of 150 % the import drops;
-/// a war factory whose dock heals a vehicle whole in 5 s at its model's `DockAction` inside its
-/// box, a yard and a ring whose `DockAction` lies outside and inside their bodies, a pad whose
-/// dock of no time heals one in a frame at its body, one of 0 that heals one at once, and a pad
-/// of a time below 0 the import drops.
+/// `Upgrade_GLAJunkRepair` is held, but while `Upgrade_Gone`, which no file defines, is; a mine
+/// that heals 2 each 5 s from 15 s after its last damage until its maker goes; a unit that heals 2
+/// a second from 1 s after its last damage and 6 a second about it within 50, whose delay a radius
+/// ignores; and the heals the import drops: a hospital's of its whole player, that unit's second of
+/// another start delay, one that never starts, one of two kinds, and one of no file's trigger; a
+/// marker's single burst, the power's; a dozer that repairs 2 % a second and searches within 150
+/// after 5,000 ms idle, a worker that repairs 3 % and does not search, and a dozer whose repair of
+/// 150 % the import drops; a war factory whose dock heals a vehicle whole in 5 s at its model's
+/// `DockAction` inside its box, a yard and a ring whose `DockAction` lies outside and inside their
+/// bodies, a pad whose dock of no time heals one in a frame at its body, one of 0 that heals one at
+/// once, and a pad of a time below 0 the import drops.
 const HEALS: &str = "Object Barracks
   KindOf = STRUCTURE
   Behavior = BaseRegenerateUpdate ModuleTag_01
@@ -70,6 +72,32 @@ Object Mine
     HealingAmount = 2
     HealingDelay = 5000
     StartHealingDelay = 15000
+  End
+  Behavior = MinefieldBehavior ModuleTag_02
+    Regenerates = Yes
+  End
+End
+Object Twice
+  KindOf = VEHICLE
+  Behavior = AutoHealBehavior ModuleTag_01
+    StartsActive = Yes
+    HealingAmount = 2
+    HealingDelay = 1000
+    StartHealingDelay = 1000
+  End
+  Behavior = AutoHealBehavior ModuleTag_02
+    StartsActive = Yes
+    HealingAmount = 4
+    HealingDelay = 1000
+    StartHealingDelay = 2000
+  End
+  Behavior = AutoHealBehavior ModuleTag_03
+    StartsActive = Yes
+    HealingAmount = 6
+    HealingDelay = 1000
+    StartHealingDelay = 3000
+    Radius = 50.0
+    KindOf = INFANTRY
   End
 End
 Object Idle
@@ -179,12 +207,14 @@ End
 const FACTORY_DOCK: [f32; 2] = [30.0, -5.0];
 const RING_DOCK: [f32; 2] = [6.0, -8.0];
 
-/// The rules of `HEALS`, the entries of the upgrades its import gave each type, the repair and the
-/// dock it gave each, the modifiers it gave the mode, what it dropped, and its result.
+/// The rules of `HEALS`, the entries of the upgrades its import gave each type, its struck
+/// modifier, the repair and the dock it gave each, the modifiers it gave the mode, what it
+/// dropped, and its result.
 #[derive(Debug)]
 struct Heals {
     rules: ZeroHourRules,
     upgrades: BTreeMap<TypeName, Vec<UpgradeData>>,
+    struck: BTreeMap<TypeName, DeclaredName>,
     repairs: BTreeMap<TypeName, RepairData>,
     docks: BTreeMap<TypeName, DockData>,
     modifiers: ModeModifiers,
@@ -209,6 +239,7 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
         "Technical",
         "Hospital",
         "Mine",
+        "Twice",
         "Idle",
         "Wide",
         "Lost",
@@ -239,6 +270,9 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
     let upgrades = (stores.additions.iter())
         .filter_map(|(name, added)| Some((name.clone(), added.upgrades.clone()?.0)))
         .collect();
+    let struck = (stores.additions.iter())
+        .filter_map(|(name, added)| Some((name.clone(), added.struck.clone()?)))
+        .collect();
     let repairs = (stores.additions.iter())
         .filter_map(|(name, added)| Some((name.clone(), added.repair.clone()?)))
         .collect();
@@ -248,6 +282,7 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
     Ok(Heals {
         rules,
         upgrades,
+        struck,
         repairs,
         docks,
         modifiers: stores.modifiers,
@@ -261,6 +296,7 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
     let Heals {
         rules,
         upgrades,
+        struck,
         repairs,
         docks,
         modifiers,
@@ -297,10 +333,59 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
             ),
             (TypeName::named("barracks"), vec![base]),
             (
+                TypeName::named("mine"),
+                vec![UpgradeData {
+                    conflicts: vec![declared("struck_15000")],
+                    when: Some(names.unorphaned.clone()),
+                    ..entry(&[], "heal_2_per_5000")
+                }]
+            ),
+            (
                 TypeName::named("technical"),
                 vec![entry(&["upgrade_glajunkrepair"], "heal_2_per_1000")]
             ),
+            (
+                TypeName::named("twice"),
+                vec![
+                    UpgradeData {
+                        conflicts: vec![declared("struck_1000")],
+                        ..entry(&[], "heal_2_per_1000")
+                    },
+                    entry(&[], "twice_heal_3"),
+                ]
+            ),
         ])
+    );
+    // The mine's struck modifier holds 15,000 ms, 450 frames, after each damage that takes its
+    // life, and the twice-healing unit's 1,000 ms, 30 frames; no other type holds one.
+    assert_eq!(
+        struck,
+        BTreeMap::from([
+            (TypeName::named("mine"), declared("struck_15000")),
+            (TypeName::named("twice"), declared("struck_1000")),
+        ])
+    );
+    for (name, ms) in [("struck_15000", 15_000), ("struck_1000", 1000)] {
+        assert_eq!(
+            modifiers.of(name),
+            &ImportedModifier {
+                duration_ms: Some(Number::from(ms)),
+                ..ImportedModifier::default()
+            },
+            "{name}"
+        );
+    }
+    assert_eq!(
+        modifiers.of("twice_heal_3"),
+        &ImportedModifier {
+            aura: Some(ImportedAura {
+                radius: Number::from(Num::int(50)),
+                affects: FilterData::parse("allies:infantry").unwrap(),
+                spares_source: false,
+                modifier: declared("heal_6_per_1000"),
+            }),
+            ..ImportedModifier::default()
+        }
     );
     // A heal adds its amount over its delay of 30 frames a second to the life regained, from one
     // healer at a time; an aura holds it on the allies of its kind within 100 m, the vehicles'
@@ -330,6 +415,7 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         ("heal_2_per_1000", 2),
         ("heal_4_per_1000", 4),
         ("heal_5_per_1000", 5),
+        ("heal_6_per_1000", 6),
     ] {
         assert_eq!(modifiers.of(name), &heal(amount), "{name}");
     }
@@ -352,7 +438,18 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         modifiers.of("upgrade_glajunkrepair"),
         &ImportedModifier::default()
     );
-    assert_eq!(modifiers.iter().len(), 8);
+    // The mine's 2 each 5,000 ms is 0.4 a second.
+    assert_eq!(
+        modifiers.of("heal_2_per_5000"),
+        &ImportedModifier {
+            held_sources: Some(HeldSources::One),
+            ..ImportedModifier::adding([(
+                names.life_regen.clone(),
+                Number::from(Num::int(2).checked_div_int(5, Rounding::Floor).unwrap()),
+            )])
+        }
+    );
+    assert_eq!(modifiers.iter().len(), 13);
     // A dozer repairs 2 % of its target's most life a second, an allied or a neutral structure,
     // from 10 m: the game's `f32` of 0.02, 0.0199999995…, is 20,000,000 billionths to the
     // nearest. Idle, it searches within 150 m from the end of the 151st frame, past its 150
@@ -413,15 +510,15 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
     assert!(exit_points::frame(FACTORY_DOCK).is_some());
     assert!(exit_points::frame([40.0, -5.0]).is_some());
     assert!(exit_points::frame([12.0, -16.0]).is_some());
-    // The heals of the whole player, after a damage, of no start, of two kinds and of no file's
-    // trigger drop, as the repair of more than the whole life a second and the dock of a time
-    // below 0 do; the marker's burst is the power's, and no loss.
+    // The heals of the whole player, of a second start delay, of no start, of two kinds and of no
+    // file's trigger drop, as the repair of more than the whole life a second and the dock of a
+    // time below 0 do; the marker's burst is the power's, and no loss.
     let dropped = |object: &str, cause| ImportLoss::Heal(Dropped::of(object, cause));
     let mut losses = losses;
     losses.sort();
     let mut expected = vec![
         dropped("Hospital", HealDropCause::WholePlayer),
-        dropped("Mine", HealDropCause::StartDelay),
+        dropped("Twice", HealDropCause::StartDelays),
         dropped("Idle", HealDropCause::Inactive),
         dropped("Wide", HealDropCause::Kinds),
         dropped("Lost", HealDropCause::NoUpgrade),
@@ -445,7 +542,7 @@ fn a_game_of_no_base_regeneration_gives_no_struck_modifier_and_a_bad_number_fail
     assert_eq!(import.struck, None);
     assert!(!upgrades.contains_key(&TypeName::named("barracks")));
     assert!(upgrades.contains_key(&TypeName::named("ambulance")));
-    assert_eq!(modifiers.iter().len(), 6);
+    assert_eq!(modifiers.iter().len(), 11);
     // A share past what a `Num` holds, or a delay below 0, fails the import.
     for (share, delay) in [(f32::INFINITY, 3000.0), (0.003, -1.0)] {
         assert!(matches!(heals(share, delay), Err(ZeroHourError::BaseRegen)));

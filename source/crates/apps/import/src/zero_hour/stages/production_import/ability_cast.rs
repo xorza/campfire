@@ -1,9 +1,9 @@
 use campfire_abilities::CastData;
-use campfire_actions::{ActionKeys, ActionRange, ChannelData, RangeField, Targeting};
+use campfire_actions::{ActionKeys, ActionRange, ChannelData, RangeField, Targeting, TetheredEnd};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseActionData;
-use campfire_units::Stick;
+use campfire_units::{Stick, Tether};
 use campfire_values::{Number, Ranked, TagFilterData, TextId};
 use serde::Serialize;
 
@@ -92,14 +92,15 @@ pub(crate) enum AbilityEffect {
     /// slot's lock (09-zero-hour.md, A laser lock is an assist of the unit's own).
     Attack { modifier: DeclaredName },
     /// A unit of `unit_type` stuck to it as `stick` says, of its unit's side, tethered to its unit
-    /// unless the charges outlive their maker, and dying after `life_ms`, a draw between its
-    /// least and most, when it has one (demolitions-and-mines.md, A charge is a unit stuck to its
-    /// target; demolitions-and-mines.md, A booby trap goes off as its building is used).
+    /// as `tethered` ends it, none for the charges that outlive their maker, and dying after
+    /// `life_ms`, a draw between its least and most, when it has one (demolitions-and-mines.md, A
+    /// charge is a unit stuck to its target; demolitions-and-mines.md, A booby trap goes off as its
+    /// building is used).
     Plant {
         unit_type: DeclaredName,
         stick: Stick,
         life_ms: Option<[u64; 2]>,
-        tethered: bool,
+        tethered: Option<Tether>,
     },
     /// The death of each unit of `unit_type` tethered to its unit (demolitions-and-mines.md, A
     /// remote charge waits for its maker).
@@ -180,11 +181,12 @@ enum Effect<'a> {
         #[serde(skip_serializing_if = "is_false")]
         dies: bool,
         stick: Stick,
-        #[serde(skip_serializing_if = "is_false")]
-        tethered: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tethered: Option<Tether>,
     },
-    KillTethered {
+    EndTethered {
         unit_type: &'a DeclaredName,
+        end: TetheredEnd,
     },
 }
 
@@ -274,7 +276,10 @@ impl AbilityEffect {
                 tethered: *tethered,
             },
             Self::Detonate { unit_type } => {
-                let kill = Effect::KillTethered { unit_type };
+                let kill = Effect::EndTethered {
+                    unit_type,
+                    end: TetheredEnd::Dies,
+                };
                 return vec![Listed {
                     effect: kill,
                     to: Some(To::Source),

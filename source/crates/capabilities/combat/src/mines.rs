@@ -1,20 +1,21 @@
+use core::num::NonZeroI64;
 use core::ops::ControlFlow;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Changed, Without};
+use bevy_ecs::query::{Changed, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, Targets};
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
-use campfire_math::{Distance, Num, RngStream, Vec3};
+use campfire_math::{Distance, Num, RngStream, Rounding, Vec3};
 use campfire_script::LivingUnit;
-use campfire_sim::{Position, SimComponent, SimRng, StableId, TickClock};
+use campfire_sim::{MatchRate, Position, SimComponent, SimRng, StableId, TickClock};
 use campfire_states::{NotSent, Replication};
 use campfire_stats::UnitStats;
 use campfire_units::{
-    Acting, Body, Dead, Due, Layer, Life, Owner, Unfinished, UnitEntity, UnitsNear,
+    Acting, Body, Dead, Due, Layer, Life, Orphaned, Owner, Unfinished, UnitEntity, UnitsNear,
 };
 use campfire_values::{ActionId, Allegiance, TagSet, Team, UnitTags, UnitType};
 use campfire_visibility::DataKind;
@@ -63,7 +64,19 @@ type MineUnit = (
         Option<&'static UnitTags>,
     ),
     (&'static UnitType, &'static Team, Option<&'static Owner>),
-    (Option<&'static UnitStats>, Option<&'static Life>),
+    (
+        Option<&'static UnitStats>,
+        Option<&'static Life>,
+        Option<&'static Orphaned>,
+    ),
+    &'static mut Mines,
+);
+
+/// What the drain reads of an orphaned mine.
+type DrainedMine = (
+    &'static StableId,
+    &'static UnitType,
+    &'static Life,
     &'static mut Mines,
 );
 
@@ -100,7 +113,8 @@ impl Mines {
     /// toucher, about the point of the mine's body nearest it, as `clipPointToFootprint` clips it,
     /// with the roll it draws, of the attack at the first rank whatever its period; then it holds
     /// a mine less, and spends its share of its life, by a damage of its `spend` kind of no source
-    /// down to the life `MineSpec::life_of` gives, as `detonateOnce` lowers its health. Every mine
+    /// down to the life `MineSpec::life_of` gives, as `detonateOnce` lowers its health, no lower
+    /// than the least life of an orphan its `MineSpec::least_of` gives. Every mine
     /// a pass visits each tick, as each unit's move may bring it to one, as Zero Hour tests each
     /// collision every frame.
     pub(crate) fn touch(
@@ -123,8 +137,13 @@ impl Mines {
         mut mines: Query<'_, '_, MineUnit, (Without<Dead>, Without<Unfinished>, Acting)>,
     ) {
         let now = clock.start();
-        for (&id, (position, body, tags), (&unit_type, &team, owner), (stats, life), mut mines) in
-            &mut mines
+        for (
+            &id,
+            (position, body, tags),
+            (&unit_type, &team, owner),
+            (stats, life, orphan),
+            mut mines,
+        ) in &mut mines
         {
             let spec = specs
                 .get(unit_type)
@@ -204,7 +223,7 @@ impl Mines {
                     now,
                 );
                 if let Some(current) = &mut life {
-                    let kept = spec.life_of(mines.left, current.max());
+                    let kept = spec.life_of(mines.left, current.max(), spec.least_of(orphan));
                     let spent = current.current() - kept;
                     if spent > Num::ZERO {
                         let spend = Damage {
@@ -230,6 +249,58 @@ impl Mines {
             if !mines.touched.iter().all(touches) {
                 mines.touched.retain(touches);
             }
+        }
+    }
+
+    /// Drains, before its touchers set it off, each living orphan of a mine of a `drain` by that
+    /// share of its whole life a second, a tick's share, by a damage of its spend kind of no
+    /// source, with the mines the drained life no longer holds gone with no detonation, as
+    /// `MinefieldBehavior::onDamage` ditches the mines its own drain takes
+    /// (demolitions-and-mines.md, A mine regrows while its maker stands). It visits the orphans
+    /// alone.
+    pub(crate) fn drain(
+        (clock, rate, specs): (
+            TickClock<'_>,
+            Res<'_, MatchRate>,
+            Res<'_, ById<UnitType, MineSpec>>,
+        ),
+        mut queue: ResMut<'_, PassQueue>,
+        mut mines: Query<'_, '_, DrainedMine, (With<Orphaned>, Without<Dead>)>,
+    ) {
+        let now = clock.start();
+        let hz = Num::from_int(NonZeroI64::from(rate.hz()).get()).expect("a tick rate is a number");
+        for (&id, &unit_type, &life, mut mines) in &mut mines {
+            let spec = specs
+                .get(unit_type)
+                .expect("a unit of mines is of a type of a mine");
+            let Some(drain) = spec.drain else {
+                continue;
+            };
+            // A drain past what a number holds takes more than any life.
+            let amount = life
+                .max()
+                .checked_mul_div(drain, hz, Rounding::NearestEven)
+                .unwrap_or_else(|| life.current());
+            if amount <= Num::ZERO || life.current() <= Num::ZERO {
+                continue;
+            }
+            let mut drained = life;
+            drained.meter_mut().take(amount);
+            let held = spec.held_falling(drained);
+            if held < mines.left {
+                mines.left = held;
+            }
+            let damage = Damage {
+                source: None,
+                target: id,
+                amount,
+                kind: spec.spend,
+                cause: DamageCause::Upkeep,
+                action: None,
+                depth: 0,
+                hit: None,
+            };
+            queue.push_damage(damage, now);
         }
     }
 

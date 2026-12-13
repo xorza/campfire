@@ -495,7 +495,7 @@ impl Production {
     /// The engine tag of a site, a building under construction: it blocks its attacks, casts and
     /// uses, so no action of its starts.
     pub const CONSTRUCTING: EngineTag = EngineTag::new(
-        7,
+        8,
         "constructing",
         TagProperties::NONE
             .with_block(Block::Attack)
@@ -504,14 +504,14 @@ impl Production {
             .with_block(Block::Produce),
     );
     /// The engine tag of node types, which workers gather from.
-    pub const NODE: EngineTag = EngineTag::new(8, "node", TagProperties::NONE);
+    pub const NODE: EngineTag = EngineTag::new(9, "node", TagProperties::NONE);
     /// The engine tag of drop-off types, which workers take their loads to.
-    pub const DROP_OFF: EngineTag = EngineTag::new(9, "drop_off", TagProperties::NONE);
+    pub const DROP_OFF: EngineTag = EngineTag::new(10, "drop_off", TagProperties::NONE);
     /// The engine tag of a worker in its gather loop, which another such worker passes through.
     pub const GATHERING: EngineTag =
-        EngineTag::new(10, "gathering", TagProperties::NONE.with_passes());
+        EngineTag::new(11, "gathering", TagProperties::NONE.with_passes());
     /// The engine tag of a site that grew in the tick, as a builder builds it.
-    pub const BEING_BUILT: EngineTag = EngineTag::new(11, "being_built", TagProperties::NONE);
+    pub const BEING_BUILT: EngineTag = EngineTag::new(12, "being_built", TagProperties::NONE);
 
     /// Production's leave callback, for each of `entities` that is still in the match, in their
     /// order. By either cause the unit's owner gains what its train queue's entries paid, and the

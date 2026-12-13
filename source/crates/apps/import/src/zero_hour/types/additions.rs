@@ -102,6 +102,9 @@ pub(crate) struct TypeAdditions {
     /// How its unit answers its allies' calls for help, its `combat.assists`
     /// (04-capabilities/combat.md, An attack may ask for help).
     pub(crate) assists: Option<AssistsData>,
+    /// The modifier each damage that takes its unit's life gives it, its `combat.struck`, of its
+    /// heals' start delay (demolitions-and-mines.md, A type may hold its own struck modifier).
+    pub(crate) struck: Option<DeclaredName>,
     /// Its `decoys`, of its `CountermeasuresBehavior` (04-capabilities/actions.md, A type may
     /// throw decoys).
     pub(crate) decoys: Option<DecoysData>,

@@ -758,7 +758,7 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         MODE_DATA,
         Edit::Set(
             "actions.tower_attack.on_hit",
-            r#"[{ kill_tethered = { unit_type = "caster_creep_bolt" } }]"#,
+            r#"[{ end_tethered = { unit_type = "caster_creep_bolt", end = "dies" } }]"#,
         ),
         MODE,
         |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, name, .. } if name == "caster_creep_bolt"),

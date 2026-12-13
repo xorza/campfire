@@ -1,12 +1,12 @@
-use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, Targeting, TetheredEnd};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_stats::{StartActionData, UpgradeData};
+use campfire_units::Tether;
 use campfire_values::{FilterData, Number, Stat};
 use serde::Serialize;
 
@@ -61,17 +61,40 @@ struct ConvertedModule {
     start: Option<TomlTable>,
 }
 
-/// A spawn of a minefield's start action as data writes it.
+/// The entries a module converts to, one but for an upgradable field's two, and why the import
+/// drops the field an upgradable one lays in its place when it does.
+#[derive(Debug)]
+struct ConvertedModules {
+    converted: Vec<ConvertedModule>,
+    upgrade_dropped: Option<UpgradeDropCause>,
+}
+
+/// An effect of a minefield's start action as data writes it: the end of the mines of a field
+/// it replaces, or the spawn of its own.
 #[derive(Debug, Serialize)]
-struct LaidMines<'a> {
-    spawn: LaidSpawn<'a>,
+#[serde(rename_all = "snake_case")]
+enum LaidEffect<'a> {
+    EndTethered {
+        unit_type: DeclaredName,
+        end: TetheredEnd,
+    },
+    Spawn(LaidSpawn<'a>),
 }
 
 #[derive(Debug, Serialize)]
 struct LaidSpawn<'a> {
-    unit_type: &'a DeclaredName,
+    unit_type: DeclaredName,
     border: LaidBorder,
     clear: LaidClear<'a>,
+    tethered: Tether,
+}
+
+/// The field an `Upgradable` minefield lays in place of its own: the upgrade it holds by, and
+/// the table of the start action that lays it.
+#[derive(Debug)]
+struct UpgradedField {
+    trigger: DeclaredName,
+    start: TomlTable,
 }
 
 #[derive(Debug, Serialize)]
@@ -96,12 +119,14 @@ pub(crate) struct UpgradeSources<'a> {
 }
 
 /// What a module's conversion reads: the rules, the stats of the weapons' damage bonuses, each
-/// with what a `WeaponBonusUpgrade` adds to it, and the unit types the stages made.
+/// with what a `WeaponBonusUpgrade` adds to it, the unit types the stages made, and those of
+/// them combat made a mine.
 #[derive(Debug, Clone, Copy)]
 struct ModuleSources<'a> {
     rules: &'a ZeroHourRules,
     bonuses: &'a BTreeMap<Stat, Number>,
     types: &'a ProjectileNames<'a>,
+    mines: &'a BTreeSet<TypeName>,
 }
 
 impl UpgradeImport {
@@ -129,10 +154,15 @@ impl UpgradeImport {
                 return Err(clash.into());
             }
         }
+        let mines = (stores.additions.iter())
+            .filter(|(_, added)| added.mine.is_some())
+            .map(|(name, _)| name.clone())
+            .collect();
         let sources = ModuleSources {
             rules,
             bonuses: &combat.bonuses,
             types: names,
+            mines: &mines,
         };
         let mut starts = BTreeMap::new();
         let upgrade = || (ModifierSource::Upgrade, ImportedModifier::default());
@@ -162,40 +192,54 @@ impl UpgradeImport {
                 };
                 // A start action of an id another module's start holds lays another field.
                 let converted = converted.and_then(|converted| {
-                    let (Some(id), Some(start)) =
-                        (&converted.effect.start_action, &converted.start)
-                    else {
-                        return Ok(converted);
+                    let starting = || {
+                        converted.converted.iter().filter_map(|converted| {
+                            Some((
+                                converted.effect.start_action.as_ref()?,
+                                converted.start.as_ref()?,
+                            ))
+                        })
                     };
-                    match starts.entry(id.clone()) {
-                        Entry::Vacant(free) => {
-                            free.insert(start.clone());
-                            Ok(converted)
-                        }
-                        Entry::Occupied(held) if held.get() == start => Ok(converted),
-                        Entry::Occupied(_) => Err(UpgradeDropCause::FieldClash),
+                    let clash = starting()
+                        .any(|(id, start)| starts.get(id).is_some_and(|held| held != start));
+                    if clash {
+                        return Err(UpgradeDropCause::FieldClash);
                     }
+                    for (id, start) in starting() {
+                        starts.entry(id.clone()).or_insert_with(|| start.clone());
+                    }
+                    Ok(converted)
                 });
+                let dropped = |cause| ImportLoss::UpgradeModule {
+                    object: object.name.clone(),
+                    class: module.class().to_owned(),
+                    cause,
+                };
                 match converted {
-                    Ok(ConvertedModule {
-                        entry,
-                        effect,
-                        upgrades,
-                        start: _,
+                    Ok(ConvertedModules {
+                        converted,
+                        upgrade_dropped,
                     }) => {
-                        let effects = ModifierSource::UpgradeEffect;
-                        (stores.modifiers).insert(effects, entry.modifier.clone(), effect)?;
-                        for name in upgrades {
-                            let (from, nothing) = upgrade();
-                            stores.modifiers.insert(from, name, nothing)?;
+                        if let Some(cause) = upgrade_dropped {
+                            stores.losses.drop(dropped(cause));
                         }
-                        entries.push(entry);
+                        for ConvertedModule {
+                            entry,
+                            effect,
+                            upgrades,
+                            start: _,
+                        } in converted
+                        {
+                            let effects = ModifierSource::UpgradeEffect;
+                            (stores.modifiers).insert(effects, entry.modifier.clone(), effect)?;
+                            for name in upgrades {
+                                let (from, nothing) = upgrade();
+                                stores.modifiers.insert(from, name, nothing)?;
+                            }
+                            entries.push(entry);
+                        }
                     }
-                    Err(cause) => stores.losses.drop(ImportLoss::UpgradeModule {
-                        object: object.name.clone(),
-                        class: module.class().to_owned(),
-                        cause,
-                    }),
+                    Err(cause) => stores.losses.drop(dropped(cause)),
                 }
             }
             if !entries.is_empty() {
@@ -210,7 +254,8 @@ impl UpgradeImport {
     }
 
     /// Plans the unit type of the mine of each minefield of an object of a type of `names` whose
-    /// shape converts, as the crates plan theirs, so a minefield's start names a type. A mine that
+    /// shape converts, and of the mine an upgradable one lays in its place, as the crates plan
+    /// theirs, so a minefield's start names a type. A mine that
     /// gives no unit type is no type, and its fields drop as they convert. An error for a type's
     /// name another object took.
     pub(crate) fn plan<'r>(
@@ -222,7 +267,11 @@ impl UpgradeImport {
             .iter()
             .flat_map(|typed| typed.object.minefield_makers());
         let mines = fields.filter(|(_, field)| Self::field_shape(field).is_ok());
-        let mines = mines.filter_map(|(_, field)| rules.objects.named(field.mine.as_deref()?));
+        let mines = mines.flat_map(|(_, field)| {
+            let upgraded = field.upgraded_mine.as_deref().filter(|_| field.upgradable);
+            [field.mine.as_deref(), upgraded].into_iter().flatten()
+        });
+        let mines = mines.filter_map(|mine| rules.objects.named(mine));
         for mine in mines {
             if let Ok(planned) = PlannedType::of(mine, rules) {
                 names.admit(planned).map_err(NameError::from)?;
@@ -239,13 +288,14 @@ impl UpgradeImport {
     /// power, as `Player::disableRadar` turns it off (09-zero-hour.md, The radar falls by an
     /// upgrade's conflict). A life its type holds an entry of already takes the next of `_2`, `_3`
     /// and so on after its name, as each `MaxHealthUpgrade` adds its own, where a tag or a weapon's
-    /// bonus is a flag the original sets once however many modules set it.
+    /// bonus is a flag the original sets once however many modules set it. An upgradable field
+    /// whose upgraded field drops keeps its own mines past its upgraded trigger.
     fn module(
         sources: ModuleSources<'_>,
         object: &IniObject,
         module: &IniUpgradeModule,
         held: &[UpgradeData],
-    ) -> Result<ConvertedModule, UpgradeDropCause> {
+    ) -> Result<ConvertedModules, UpgradeDropCause> {
         let ModuleSources { rules, bonuses, .. } = sources;
         let modifier = |name: &str| {
             ImportName::latin(name)
@@ -386,17 +436,28 @@ impl UpgradeImport {
         // A minefield's modifier lays its mines as it starts, by its start action of its own name,
         // once its object is built, as no upgrade module runs under construction
         // (`Object::updateUpgradeModules`; demolitions-and-mines.md, A minefield is a border of
-        // spawns).
-        let (effect, start, when) = match &module.effect {
+        // spawns), and an upgradable one's, of its upgraded trigger too, lays the upgraded field
+        // in its place, which its own then conflicts with (demolitions-and-mines.md, EMP mines
+        // replace a field).
+        let mut upgrade_dropped = None;
+        let (effect, start, when, upgraded) = match &module.effect {
             UpgradeEffect::Minefield(field) => {
-                let start = Self::minefield(sources, field)?;
+                Self::field_shape(field)?;
+                let mine = field.mine.as_deref().ok_or(UpgradeDropCause::NoMine)?;
+                let start = Self::minefield(sources, field, mine, None)?;
                 let effect = ImportedModifier {
                     start_action: Some(name.clone()),
                     ..effect
                 };
-                (effect, Some(start), Some(names.built.clone()))
+                let upgraded = field
+                    .upgradable
+                    .then(|| Self::upgraded_field(sources, module, field, mine))
+                    .and_then(|upgraded| {
+                        upgraded.map_err(|cause| upgrade_dropped = Some(cause)).ok()
+                    });
+                (effect, Some(start), Some(names.built.clone()), upgraded)
             }
-            _ => (effect, None, None),
+            _ => (effect, None, None, None),
         };
         let (triggers, all, conflicts) = match module.effect {
             UpgradeEffect::Radar { disable_proof } => {
@@ -410,39 +471,125 @@ impl UpgradeImport {
             }
             _ => (triggers, module.all, conflicts),
         };
-        Ok(ConvertedModule {
+        let Some(UpgradedField {
+            trigger: upgrade,
+            start: replaced,
+        }) = upgraded
+        else {
+            let converted = vec![ConvertedModule {
+                entry: UpgradeData {
+                    triggers,
+                    all,
+                    sources: NonZeroU32::MIN,
+                    conflicts,
+                    when,
+                    modifier: name,
+                },
+                effect,
+                upgrades,
+                start,
+            }];
+            return Ok(ConvertedModules {
+                converted,
+                upgrade_dropped,
+            });
+        };
+        let replacing = ImportName::of(upgrade.as_str().as_bytes())
+            .suffixed(&suffix)
+            .map_err(|_| UpgradeDropCause::LongName)?;
+        let upgraded = ConvertedModule {
+            entry: UpgradeData {
+                triggers: triggers.iter().chain([&upgrade]).cloned().collect(),
+                all: true,
+                sources: NonZeroU32::MIN,
+                conflicts: conflicts.clone(),
+                when: when.clone(),
+                modifier: replacing.clone(),
+            },
+            effect: ImportedModifier {
+                start_action: Some(replacing),
+                ..ImportedModifier::default()
+            },
+            upgrades: vec![upgrade.clone()],
+            start: Some(replaced),
+        };
+        let own = ConvertedModule {
             entry: UpgradeData {
                 triggers,
                 all,
                 sources: NonZeroU32::MIN,
-                conflicts,
+                conflicts: conflicts.into_iter().chain([upgrade.clone()]).collect(),
                 when,
                 modifier: name,
             },
             effect,
-            upgrades,
+            upgrades: upgrades.into_iter().chain([upgrade]).collect(),
             start,
+        };
+        Ok(ConvertedModules {
+            converted: vec![own, upgraded],
+            upgrade_dropped: None,
         })
     }
 
-    /// The start action of the minefield `field`: at the unit it starts on, it spawns its mine in
-    /// rings a mine's width apart about the unit's body out to its distance, the shipped
-    /// `StandardMinefieldDistance` for none, and none where a structure stands within its share
-    /// of a mine's radius, `SkipIfThisMuchUnderStructure`, as `placeMinesAroundCircle` and
-    /// `placeMineAt` lay them; why the import drops it.
+    /// The field the upgradable minefield `field` of `module`, of the mine `mine`, lays in its
+    /// place: its `UpgradedTriggeredBy`, and its start action, which ends the mines of `mine`
+    /// tethered to its unit with no death, as `GenerateMinefieldBehavior::update` destroys them,
+    /// and lays the field of its `UpgradedMineName`; why the import drops the module.
+    fn upgraded_field(
+        sources: ModuleSources<'_>,
+        module: &IniUpgradeModule,
+        field: &IniMinefieldMaker,
+        mine: &str,
+    ) -> Result<UpgradedField, UpgradeDropCause> {
+        let rules = sources.rules;
+        let trigger = (field.upgraded_trigger.as_deref())
+            .filter(|&trigger| rules.upgrades.get(trigger).is_some())
+            .ok_or(UpgradeDropCause::FieldUpgrade)?;
+        let upgraded = field
+            .upgraded_mine
+            .as_deref()
+            .ok_or(UpgradeDropCause::FieldUpgrade)?;
+        if module.triggers.len() > 1 && !module.all {
+            return Err(UpgradeDropCause::FieldUpgrade);
+        }
+        let trigger = ImportName::latin(trigger)
+            .declared()
+            .map_err(|_| UpgradeDropCause::LongName)?;
+        let start = Self::minefield(sources, field, upgraded, Some(mine))?;
+        Ok(UpgradedField { trigger, start })
+    }
+
+    /// The start action of the minefield `field` of the mine `mine`: at the unit it starts on, it
+    /// ends with no death the mines of `replaces` tethered to it when it is given, and spawns
+    /// its mine, tethered to it as an orphan, in rings a mine's width apart about the unit's body
+    /// out to its distance, the shipped `StandardMinefieldDistance` for none, and none where a
+    /// structure stands within its share of a mine's radius, `SkipIfThisMuchUnderStructure`, as
+    /// `placeMinesAroundCircle` and `placeMineAt` lay them and `MinefieldBehavior` finds its
+    /// producer (demolitions-and-mines.md, A tie names its end); why the import drops it.
     fn minefield(
         sources: ModuleSources<'_>,
         field: &IniMinefieldMaker,
+        mine: &str,
+        replaces: Option<&str>,
     ) -> Result<TomlTable, UpgradeDropCause> {
-        let ModuleSources { rules, types, .. } = sources;
-        Self::field_shape(field)?;
-        let mine = (field.mine.as_deref())
-            .and_then(|mine| rules.objects.named(mine))
-            .ok_or(UpgradeDropCause::NoMine)?;
-        let mine_type = TypeName::of(mine).map_err(|_| UpgradeDropCause::NoMine)?;
-        if !types.has(&mine_type) {
-            return Err(UpgradeDropCause::NoMine);
-        }
+        let ModuleSources {
+            rules,
+            types,
+            mines,
+            ..
+        } = sources;
+        let typed = |mine: &str| {
+            let object = rules.objects.named(mine).ok_or(UpgradeDropCause::NoMine)?;
+            let name = TypeName::of(object).map_err(|_| UpgradeDropCause::NoMine)?;
+            if types.has(&name) && mines.contains(&name) {
+                Ok((object, name.declared().clone()))
+            } else {
+                Err(UpgradeDropCause::NoMine)
+            }
+        };
+        let (mine, mine_type) = typed(mine)?;
+        let ended = replaces.map(typed).transpose()?;
         let radius = mine.geometry().bounding_circle();
         let num = |value: f32| {
             game_float::to_num(value)
@@ -458,17 +605,21 @@ impl UpgradeImport {
         let clear = num(radius * field.under_structure)?;
         let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
         let mut table = keys.table(&StartActionData {});
-        let laid = LaidMines {
-            spawn: LaidSpawn {
-                unit_type: mine_type.declared(),
-                border: LaidBorder { spacing, reach },
-                clear: LaidClear {
-                    radius: clear,
-                    of: &rules.names.structures,
-                },
+        let ended = ended.map(|(_, unit_type)| LaidEffect::EndTethered {
+            unit_type,
+            end: TetheredEnd::Leaves,
+        });
+        let laid = LaidEffect::Spawn(LaidSpawn {
+            unit_type: mine_type,
+            border: LaidBorder { spacing, reach },
+            clear: LaidClear {
+                radius: clear,
+                of: &rules.names.structures,
             },
-        };
-        table.insert("on_resolve".to_owned(), TomlValue::of(&[laid]));
+            tethered: Tether::Orphans,
+        });
+        let effects: Vec<_> = ended.into_iter().chain([laid]).collect();
+        table.insert("on_resolve".to_owned(), TomlValue::of(&effects));
         Ok(table)
     }
 
