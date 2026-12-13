@@ -1,6 +1,6 @@
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::system::SystemState;
-use campfire_stats::{PlayerModifiers, StatsWorld};
+use campfire_stats::StatsWorld;
 use campfire_values::ModifierId;
 
 use super::*;

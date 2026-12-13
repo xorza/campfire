@@ -7,7 +7,7 @@ use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_stats::{StartActionData, UpgradeData};
 use campfire_units::Tether;
-use campfire_values::{FilterData, Number, Stat};
+use campfire_values::{FilterData, Number, RelationSet, Stat};
 use serde::Serialize;
 
 use crate::zero_hour::error::ZeroHourError;
@@ -18,6 +18,7 @@ use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     HealthChange, IniUpgradeModule, UpgradeEffect,
 };
+use crate::zero_hour::format::ini::object_ini::object_kinds::KindMask;
 use crate::zero_hour::looks::portable_structure;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
@@ -25,6 +26,7 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
@@ -57,14 +59,16 @@ pub(crate) struct UpgradeImport {
 }
 
 /// A module converted: its type's entry, the modifier of its effect, which the entry names, the
-/// upgrades its triggers and its conflicts name, and the table of the action its modifier's
-/// start casts, which the modifier names.
+/// upgrades its triggers and its conflicts name, the table of the action its modifier's start
+/// casts, which the modifier names, and the player modifier it gives its carrier's player, which
+/// the modifier names too.
 #[derive(Debug)]
 struct ConvertedModule {
     entry: UpgradeData,
     effect: ImportedModifier,
     upgrades: Vec<DeclaredName>,
     start: Option<TomlTable>,
+    player: Option<NamedModifier>,
 }
 
 /// The entries a module converts to, one but for an upgradable field's two, and why the import
@@ -153,9 +157,9 @@ struct ModuleHolder<'a> {
     held: &'a [UpgradeData],
 }
 
-/// A modifier of an upgraded locomotor set, by its name.
+/// A modifier a module converts to, by its name: of an upgraded locomotor set, or a player's.
 #[derive(Debug)]
-struct SetModifier {
+struct NamedModifier {
     name: DeclaredName,
     effect: ImportedModifier,
 }
@@ -164,8 +168,8 @@ struct SetModifier {
 /// changes its hurt by, each none of no change.
 #[derive(Debug)]
 struct UpgradedSet {
-    moving: Option<SetModifier>,
-    hurt: Option<SetModifier>,
+    moving: Option<NamedModifier>,
+    hurt: Option<NamedModifier>,
 }
 
 impl UpgradeImport {
@@ -283,10 +287,14 @@ impl UpgradeImport {
                             effect,
                             upgrades,
                             start: _,
+                            player,
                         } in converted
                         {
                             let effects = ModifierSource::UpgradeEffect;
                             (stores.modifiers).insert(effects, entry.modifier.clone(), effect)?;
+                            if let Some(NamedModifier { name, effect }) = player {
+                                (stores.modifiers).insert(effects, name, effect)?;
+                            }
                             for name in upgrades {
                                 let (from, nothing) = upgrade();
                                 stores.modifiers.insert(from, name, nothing)?;
@@ -407,7 +415,7 @@ impl UpgradeImport {
             let converted = [(set.moving, None), (set.hurt, Some(below))]
                 .into_iter()
                 .filter_map(|(modifier, below)| {
-                    let SetModifier { name, effect } = modifier?;
+                    let NamedModifier { name, effect } = modifier?;
                     let entry = UpgradeData {
                         triggers: triggers.clone(),
                         all: module.all,
@@ -423,6 +431,7 @@ impl UpgradeImport {
                         effect,
                         upgrades: upgrades.clone(),
                         start: None,
+                        player: None,
                     })
                 })
                 .collect();
@@ -470,6 +479,16 @@ impl UpgradeImport {
                 }
                 let action = production.power_action(object_name, power);
                 Some(action.ok_or(UpgradeDropCause::NoPower)?.clone())
+            }
+            _ => None,
+        };
+        // A cost modifier gives its carrier's player the modifier of its kinds and its share,
+        // which every module of the same pair gives, held once however many units give it, as
+        // `addKindOfProductionCostChange` counts a pair it holds (upgrades-left.md, A player's
+        // modifiers may change its prices).
+        let player = match &module.effect {
+            &UpgradeEffect::CostModifier { kinds, share } => {
+                Some(Self::cost_change(names, kinds, share)?)
             }
             _ => None,
         };
@@ -576,6 +595,14 @@ impl UpgradeImport {
             }
             UpgradeEffect::UnpausePower { .. } => {
                 ("unpause".to_owned(), ImportedModifier::default())
+            }
+            UpgradeEffect::CostModifier { .. } => {
+                let given = player.as_ref().expect("a cost modifier's player modifier");
+                let effect = ImportedModifier {
+                    player: Some(given.name.clone()),
+                    ..ImportedModifier::default()
+                };
+                ("cost".to_owned(), effect)
             }
             // Decoys draw while their tag holds (04-capabilities/actions.md, A type may
             // throw decoys).
@@ -697,6 +724,7 @@ impl UpgradeImport {
                 effect,
                 upgrades,
                 start,
+                player,
             }];
             return Ok(ConvertedModules {
                 converted,
@@ -723,6 +751,7 @@ impl UpgradeImport {
             },
             upgrades: vec![upgrade.clone()],
             start: Some(replaced),
+            player: None,
         };
         let own = ConvertedModule {
             entry: UpgradeData {
@@ -738,11 +767,44 @@ impl UpgradeImport {
             effect,
             upgrades: upgrades.into_iter().chain([upgrade]).collect(),
             start,
+            player,
         };
         Ok(ConvertedModules {
             converted: vec![own, upgraded],
             upgrade_dropped: None,
         })
+    }
+
+    /// The player modifier of a `CostModifierUpgrade` of `kinds` and `share`: of `names`' cost
+    /// scale, that `share` adds to, held on the friendly units of every tag of `kinds`, as
+    /// `TEST_KINDOFMASK_MULTI` tests a type's kinds, and named after them and the share, as the
+    /// shortest decimal that reads back as it.
+    fn cost_change(
+        names: &RulesNames,
+        kinds: KindMask,
+        share: f32,
+    ) -> Result<NamedModifier, UpgradeDropCause> {
+        let tags = names
+            .mask_tags(kinds, false)
+            .ok_or(UpgradeDropCause::Kinds)?;
+        let named = share.to_string().replace('-', "minus_").replace('.', "_");
+        let share = game_float::to_num(share).map_err(|_| UpgradeDropCause::BadNumber)?;
+        let mut name = "cost".to_owned();
+        for tag in &tags {
+            name.push('_');
+            name.push_str(tag.name.as_str());
+        }
+        let name = ImportName::latin(&format!("{name}_{named}"))
+            .declared()
+            .map_err(|_| UpgradeDropCause::LongName)?;
+        let effect = ImportedModifier {
+            affects: Some(FilterData {
+                relations: RelationSet::Allies,
+                tags,
+            }),
+            ..ImportedModifier::adding([(names.cost_scale.clone(), Number::from(share))])
+        };
+        Ok(NamedModifier { name, effect })
     }
 
     /// The modifiers of an object's `LocomotorSetUpgrade`, of `mover`, its mover by its own set's
@@ -778,14 +840,14 @@ impl UpgradeImport {
         let long = |_| UpgradeDropCause::LongName;
         let moving = change.moving.map(|moving| {
             let name = name.declared().map_err(long)?;
-            Ok(SetModifier {
+            Ok(NamedModifier {
                 name,
                 effect: moving.modifier(),
             })
         });
         let hurt = change.hurt.map(|hurt| {
             let name = name.suffixed("hurt").map_err(long)?;
-            Ok(SetModifier {
+            Ok(NamedModifier {
                 name,
                 effect: hurt.modifier(),
             })

@@ -20,12 +20,13 @@ use crate::builder::{BuildOrder, Builder};
 use crate::construction::step::{StartingBuild, Step};
 use crate::holdings::{Holdings, OwnedUnits};
 use crate::placement::Placement;
+use crate::prices::Prices;
 use crate::requirement_book::RequirementBook;
 use crate::site::Site;
 
-/// What a build order reads of the match: the books, the players' resources and modifiers, the
-/// life pool, the placement, the builders, the sites, and the units the players own, which the
-/// holdings read.
+/// What a build order reads of the match: the books, the players' resources, modifiers and
+/// prices, the life pool, the placement, the builders, the sites, and the units the players own,
+/// which the holdings read.
 #[derive(SystemParam, Debug)]
 pub(crate) struct BuildView<'w, 's, S: TeamSight> {
     pub(super) tick: Res<'w, SimTick>,
@@ -37,6 +38,7 @@ pub(crate) struct BuildView<'w, 's, S: TeamSight> {
     pub(super) resources: PlayerRows<'w, 's, PlayerResources>,
     pub(super) life: Option<Res<'w, PoolBook>>,
     pub modifiers: PlayerRows<'w, 's, PlayerModifiers>,
+    pub(super) prices: Prices<'w, 's>,
     pub(super) placement: Placement<'w, 's, S>,
     pub(super) builders: Query<
         'w,
@@ -153,7 +155,8 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
         };
         let placed = self.placed(building, by, order.target)?;
         let life = self.life.as_deref().and_then(PoolBook::life);
-        let purse = Purse::of(pools.of(life), self.resources.of(owner));
+        let price = self.prices.of(owner, building.spec.unit_type);
+        let purse = Purse::of(pools.of(life), self.resources.of(owner)).priced(price);
         let modifiers = self.modifiers.of(owner);
         let owner = owner.map(|owner| owner.player_slot());
         let aim = SlotAim {
@@ -185,6 +188,7 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
             position: placed.position,
             angle,
             cost: checked.values.cost,
+            price,
             cooldown: checked.values.cooldown,
             charges: checked.values.charges,
             rank: checked.rank,

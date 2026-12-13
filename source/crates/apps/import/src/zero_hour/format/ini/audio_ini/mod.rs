@@ -114,7 +114,7 @@ impl AudioIni {
                     for line in &block.fields {
                         match line.word() {
                             "filename" => line.value()?.clone_into(&mut track.file),
-                            "volume" => track.volume = percent(line.real()?),
+                            "volume" => track.volume = line.percent()?,
                             _ => {}
                         }
                     }
@@ -152,7 +152,7 @@ impl AudioIni {
                             "zoomsoundvolumepercentageamount" => &mut settings.zoom_share,
                             _ => continue,
                         };
-                        *field = percent(line.real()?);
+                        *field = line.percent()?;
                         continue;
                     }
                 };
@@ -183,12 +183,12 @@ impl IniAudioEvent {
             "soundsnight" | "soundsevening" | "soundsmorning" => {
                 self.time_of_day |= !sounds(line).is_empty();
             }
-            "volume" => self.volume = percent(line.real()?),
-            "volumeshift" => self.volume_shift = percent(line.real()?),
-            "minvolume" => self.min_volume = percent(line.real()?),
-            "lowpasscutoff" => self.low_pass = percent(line.real()?),
+            "volume" => self.volume = line.percent()?,
+            "volumeshift" => self.volume_shift = line.percent()?,
+            "minvolume" => self.min_volume = line.percent()?,
+            "lowpasscutoff" => self.low_pass = line.percent()?,
             "pitchshift" => {
-                let shift = |at| line.real_at(at).map(|shift| 1.0 + percent(shift));
+                let shift = |at| line.percent_at(at).map(|shift| 1.0 + shift);
                 self.pitch = [shift(1)?, shift(2)?];
             }
             "delay" => self.delay_ms = [line.int_at(1)?, line.int_at(2)?],
@@ -260,11 +260,6 @@ impl FlagSet for SoundControl {
         *flag = on;
         true
     }
-}
-
-/// `value` in percent as a fraction of 1, as `parsePercentToReal` reads `90` and `90%`.
-fn percent(value: f32) -> f32 {
-    value / 100.0
 }
 
 /// The stems of a field of sounds, as `parseSoundsList` reads them, cut at every space, tab, `,`

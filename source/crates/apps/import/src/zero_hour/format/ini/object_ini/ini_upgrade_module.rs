@@ -4,6 +4,7 @@ use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_countermeasures::IniCountermeasures;
 use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::module_class::UpgradeClass;
+use crate::zero_hour::format::ini::object_ini::object_kinds::KindMask;
 
 /// An object's upgrade module, as `UpgradeMuxData` and its module's data read it: what it does, the
 /// upgrades any one of which, or with `all` every one, triggers it, `TriggeredBy` and
@@ -75,6 +76,9 @@ pub(crate) enum UpgradeEffect {
     /// `UnpauseSpecialPowerUpgrade`: its object's power `power`, its `SpecialPowerTemplate`, none
     /// for none named, starts its countdown again if it was paused.
     UnpausePower { power: Option<String> },
+    /// `CostModifierUpgrade`: its object's player pays for what it makes of every kind of
+    /// `kinds`, its `EffectKindOf`, `share` more, its `Percentage` as a fraction of 1.
+    CostModifier { kinds: KindMask, share: f32 },
     /// Any other upgrade module, by its class's name as the object writes it.
     Other(String),
 }
@@ -137,6 +141,10 @@ impl IniUpgradeModule {
             UpgradeClass::ExperienceScalar => UpgradeEffect::ExperienceScalar { add: 0.0 },
             UpgradeClass::GrantScience => UpgradeEffect::GrantScience { science: None },
             UpgradeClass::UnpausePower => UpgradeEffect::UnpausePower { power: None },
+            UpgradeClass::CostModifier => UpgradeEffect::CostModifier {
+                kinds: KindMask::NONE,
+                share: 0.0,
+            },
             UpgradeClass::Other => UpgradeEffect::Other(token.to_owned()),
         };
         Self {
@@ -169,6 +177,7 @@ impl IniUpgradeModule {
             UpgradeEffect::ExperienceScalar { .. } => "ExperienceScalarUpgrade",
             UpgradeEffect::GrantScience { .. } => "GrantScienceUpgrade",
             UpgradeEffect::UnpausePower { .. } => "UnpauseSpecialPowerUpgrade",
+            UpgradeEffect::CostModifier { .. } => "CostModifierUpgrade",
             UpgradeEffect::Other(class) => class,
         }
     }
@@ -208,6 +217,8 @@ impl IniUpgradeModule {
             ("specialpowertemplate", UpgradeEffect::UnpausePower { power }) => {
                 *power = Some(at.value()?.to_owned());
             }
+            ("effectkindof", UpgradeEffect::CostModifier { kinds, .. }) => kinds.set_by(at)?,
+            ("percentage", UpgradeEffect::CostModifier { share, .. }) => *share = at.percent()?,
             ("changetype", UpgradeEffect::MaxHealth { change, .. }) => {
                 *change = at.listed(&HealthChange::NAMED)?;
             }

@@ -17,9 +17,8 @@ use campfire_projectiles::{Decoys, DecoysData, Projectiles};
 use campfire_sim::MatchRate;
 use campfire_sim::Position;
 use campfire_sim::SnapshotError;
-use campfire_stats::Stats;
 use campfire_units::{FlightGoal, ForcedMove, ForcedStep, Lifespan, Unfinished, UnitsWorld};
-use campfire_values::{DamageKind, DeathKind, FilterData};
+use campfire_values::{DamageKind, DeathKind};
 
 use super::*;
 

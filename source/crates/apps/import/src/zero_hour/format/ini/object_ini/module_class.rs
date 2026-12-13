@@ -108,6 +108,7 @@ pub(crate) enum UpgradeClass {
     ExperienceScalar,
     UnpausePower,
     GrantScience,
+    CostModifier,
     AutoHeal,
     Countermeasures,
     Minefield,
@@ -263,6 +264,10 @@ impl ModuleClass {
         (
             "unpausespecialpowerupgrade",
             Self::Upgrade(UpgradeClass::UnpausePower),
+        ),
+        (
+            "costmodifierupgrade",
+            Self::Upgrade(UpgradeClass::CostModifier),
         ),
         ("stealthupgrade", Self::Upgrade(UpgradeClass::Stealth)),
         ("stealthupdate", Self::Stealth),

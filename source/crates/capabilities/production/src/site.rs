@@ -150,8 +150,8 @@ impl SimComponent for Site {
     type Host = UnitEntity;
 
     // A build the book lacks, or of a rank past its ranks, has no time to grow toward, and a time
-    // other than its build's would grow another site; one that paid other than its build's cost
-    // at its rank would refund what nobody paid.
+    // other than its build's would grow another site; one that paid other than its player's
+    // price may make of its build's cost at its rank would refund what nobody paid.
     fn check(&self, world: &World, _: Entity) -> bool {
         world
             .resource::<ActionBook>()
@@ -160,7 +160,7 @@ impl SimComponent for Site {
                 action.kind == ActionKind::Build
                     && action.has_rank(self.rank)
                     && action.windup_ticks(self.rank) == Some(self.time)
-                    && action.resource_cost(self.rank) == self.paid
+                    && ResourceAmount::priced(action.resource_cost(self.rank), &self.paid)
             })
     }
 }

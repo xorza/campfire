@@ -231,6 +231,17 @@ impl<'a> IniLine<'a> {
         IniLine::real_of(self.value()?, self.number)
     }
 
+    /// The value of a field of a percent as a fraction of 1, as `parsePercentToReal` reads `90`
+    /// and `90%`.
+    pub(crate) fn percent(&self) -> Result<f32, IniError> {
+        Ok(self.real()? / 100.0)
+    }
+
+    /// The percent of its token at `at` as a fraction of 1, as `percent` reads a field's value.
+    pub(crate) fn percent_at(&self, at: usize) -> Result<f32, IniError> {
+        Ok(self.real_at(at)? / 100.0)
+    }
+
     /// The whole number of its token at `at`, as `int` reads a field's value.
     pub(crate) fn int_at(&self, at: usize) -> Result<i32, IniError> {
         let token = self

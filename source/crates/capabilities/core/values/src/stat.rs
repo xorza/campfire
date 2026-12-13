@@ -30,6 +30,10 @@ pub enum EngineStat {
     /// The share a unit's sight range gains over its type's, which it reaches times one plus the
     /// share, never below 0 (04-capabilities/vision.md, A stat scales a unit's sight).
     SightScale,
+    /// The share a player's train or build of a type costs over its action's cost, of the
+    /// player's modifiers that select the type, which it pays times one plus the share, never
+    /// below 0 (upgrades-left.md, A player's modifiers may change its prices).
+    CostScale,
 }
 
 impl Stat {
@@ -100,6 +104,7 @@ mod tests {
         assert_eq!(read("move_speed"), Stat::Engine(EngineStat::MoveSpeed));
         assert_eq!(read("turn_rate"), Stat::Engine(EngineStat::TurnRate));
         assert_eq!(read("sight_scale"), Stat::Engine(EngineStat::SightScale));
+        assert_eq!(read("cost_scale"), Stat::Engine(EngineStat::CostScale));
         assert_eq!(read("armor"), armor);
     }
 }

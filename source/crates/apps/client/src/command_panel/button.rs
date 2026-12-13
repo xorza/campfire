@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use campfire_actions::{ActionBook, ActionSlots, ActionTarget};
+use campfire_actions::{ActionBook, ActionSlots, ActionTarget, Price};
 use campfire_capabilities::Order;
 use campfire_client_files::{Chord, GridCell, Key, PanelCommand};
 use campfire_common::{Tick, Ticks};
@@ -81,12 +81,14 @@ pub(super) struct PanelUnit<'a> {
     pub(super) riders: &'a [(StableId, UnitType)],
 }
 
-/// What a button's cost shows: its action's cost and its time in whole seconds, rounded up; that
-/// its research is held; or nothing, for an action its unit has not learned and a command.
+/// What a button's cost shows: its action's cost at its player's price and its time in whole
+/// seconds, rounded up; that its research is held; or nothing, for an action its unit has not
+/// learned and a command.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum ButtonValue<'a> {
     Costs {
         costs: &'a [ResourceAmount],
+        price: Price,
         seconds: u64,
     },
     /// A cast on its cooldown, ready in whole seconds, rounded up.
@@ -161,8 +163,9 @@ impl Button {
         }
     }
 
-    /// Whether its player may press it, its cost `value`, as `affords` says of a cost: a command
-    /// always; an action its player can pay, not a research held or an action unlearned.
+    /// Whether its player may press it, its cost `value`, as `affords` says of a cost at its
+    /// price: a command always; an action its player can pay, not a research held or an action
+    /// unlearned.
     pub(super) fn enabled(
         self,
         value: ButtonValue<'_>,
@@ -170,7 +173,9 @@ impl Button {
     ) -> bool {
         match (self.does, value) {
             (Does::Command(_) | Does::Exit { .. }, _) => true,
-            (Does::Action { .. }, ButtonValue::Costs { costs, .. }) => affords(costs),
+            (Does::Action { .. }, ButtonValue::Costs { costs, price, .. }) => {
+                costs.iter().all(|&cost| affords(&[price.of(cost)]))
+            }
             (
                 Does::Action { .. },
                 ButtonValue::Cooling { .. } | ButtonValue::Done | ButtonValue::Nothing,
@@ -300,13 +305,18 @@ impl Makes {
 }
 
 impl ButtonValue<'_> {
-    /// Appends to `out` each cost's amount, then the seconds; a cooling cast's time until it is
-    /// ready; that its research is held; or nothing, in `text`'s words.
+    /// Appends to `out` each cost's amount at its price, then the seconds; a cooling cast's time
+    /// until it is ready; that its research is held; or nothing, in `text`'s words.
     pub(super) fn write(self, text: &EngineText, out: &mut String) {
         match self {
-            Self::Costs { costs, seconds } => {
-                for cost in costs {
-                    write!(out, "{}  ", cost.amount).expect("a String takes any text");
+            Self::Costs {
+                costs,
+                price,
+                seconds,
+            } => {
+                for &cost in costs {
+                    let paid = price.of(cost).amount;
+                    write!(out, "{paid}  ").expect("a String takes any text");
                 }
                 text.write(EngineMessage::Seconds, &[("seconds", &seconds)], out);
             }

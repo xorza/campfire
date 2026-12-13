@@ -10,12 +10,11 @@ use campfire_navigation::{Navigation, Walker};
 use campfire_orders::OrdersDirective;
 use campfire_production::internals::TestBuild;
 use campfire_sim::{EntityIndex, Position, SnapshotError};
-use campfire_stats::{StatRule, Stats};
 use campfire_units::{
     BuildTarget, Deaths, GroundPoint, Leader, Life, Lifespan, LivingSpawns, MapBook, SeenBy,
     SpawnOf, StatId, UnitsWorld, Wall,
 };
-use campfire_values::{DeathKind, RelationSet, Share, Stat, TeamSet};
+use campfire_values::{DeathKind, RelationSet, Share, TeamSet};
 use campfire_vision::{ByVision, Sight, Vision};
 
 use super::*;
@@ -223,9 +222,13 @@ fn a_build_walks_into_range_pays_and_places_a_site_that_grows_to_its_life() {
             assert_eq!(site.time(), Num::int(4));
             assert!(of_time(Num::int(4)).check(&game, entity));
             assert!(!of_time(Num::int(5)).check(&game, entity));
-            // A site paid its build's cost, the 15 gold a cancel refunds: one that paid 1, 16 or
-            // nothing fails.
-            for paid in [&[gold(1)][..], &[gold(16)], &[]] {
+            // A site paid what its player's price made of its build's cost, the 15 gold a
+            // cancel refunds: one that paid 1 or 16 passes, as a price may make each, and one
+            // that paid nothing, or less than none, fails.
+            for paid in [&[gold(1)][..], &[gold(16)]] {
+                assert!(of(Num::int(4), paid).check(&game, entity));
+            }
+            for paid in [&[gold(-1)][..], &[]] {
                 assert!(!of(Num::int(4), paid).check(&game, entity));
             }
             let longer = of_time(Num::int(8));
@@ -1063,6 +1066,38 @@ fn a_cancel_refunds_its_share_rounded_down_a_site_sells_nothing_and_one_that_die
     );
     let no_site = [(Some(depot), ProductionDropCause::NoSite, true)];
     assert_eq!(production_drops(&game), no_site);
+
+    // A player whose `thrift` takes half off its every build's cost pays 15 at half, 7.5 rounded
+    // down to 7, and a cancel gives back half of the 7 it paid, 3.5 rounded down to 3.
+    let Building {
+        mut game,
+        shop,
+        yard,
+    } = Building::new(Rules::of(Style::Alone));
+    let cost_scale = Stat::Engine(EngineStat::CostScale);
+    Stats::load_rules(
+        &mut game,
+        &BTreeMap::from([(cost_scale.clone(), StatRule::default())]),
+    );
+    let half_off = StatChange {
+        op: StatOp::Add,
+        value: Number::from(-Num::HALF),
+    };
+    let thrift = ModifierData {
+        stats: BTreeMap::from([(cost_scale, half_off)]),
+        ..ModifierData::default()
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "thrift", &thrift, None);
+    let mut held = PlayerModifiers::default();
+    held.add(Stats::modifier(&game, PackageIndex::MODE, "thrift").unwrap());
+    let player = game.player_entity(PlayerSlot::new(0)).unwrap();
+    game.entity_mut(player).insert(held);
+    let builder = yard.builder(&mut game, halves(-6, 0), Team::new(0), 0);
+    Production::build_at(&mut game, builder, 0, 0);
+    let [depot] = <[StableId; 1]>::try_from(shop.depots(&mut game)).unwrap();
+    assert_eq!(shop.gold(&game), 93);
+    Production::tick_ordering(&mut game, 0, depot, ProductionDirective::CancelBuild);
+    assert_eq!(shop.gold(&game), 96);
 }
 
 /// A placement the rules refuse: its name, the rules, a change to the match before the build, and

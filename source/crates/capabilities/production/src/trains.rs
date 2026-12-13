@@ -6,11 +6,11 @@ use bevy_ecs::system::{Local, ParamSet, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
     ActionBook, ActionCheck, ActionKind, ActionProgress, ActionSlots, Caster, CheckRank, Cooldowns,
-    Payer, ProgressIndexes, Purse, SlotCommit, SlotTimes, StartChecked,
+    Payer, Price, ProgressIndexes, Purse, SlotCommit, SlotTimes, StartChecked,
 };
 use campfire_common::Tick;
 use campfire_declarations::{ById, RoleForm};
-use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut, PlayersWorld};
+use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut, PlayersWorld, ResourceAmount};
 use campfire_sim::{DueIndex, DueUnit, EntityIndex, Keyed, Ordered, SimTick, StableId, UnitDues};
 use campfire_stats::{PlayerModifiers, PoolBook, Stats, StatsWorld, UnitPools};
 use campfire_units::{Dead, Owner};
@@ -22,6 +22,7 @@ use crate::holdings::{Holdings, OwnedUnits};
 use crate::made_at::MadeAt;
 use crate::player_power::PlayerPower;
 use crate::power_book::PowerBook;
+use crate::prices::Prices;
 use crate::producer_spec::ProducerSpec;
 use crate::production_books::{ProductionBooks, TrainAdmission, TrainAsk};
 use crate::queue_pace::{QueuePace, QueuePaces};
@@ -62,9 +63,9 @@ impl Trains {
     /// checks, finds a place in its unit's queue, meets its `requires`, as a train with supply
     /// finds room under its player's cap and as a research finds neither its modifier nor one its
     /// upgrades' conflicts hold back held or queued, pays its whole cost, in pools and player
-    /// resources, goes on cooldown, and joins the queue, where a train holds its supply
-    /// (04-capabilities/production.md, Tags block production). The order ends either way, and the
-    /// unit stays free. The holdings follow the units as each run starts, so the supply and the
+    /// resources, a train's resources at its player's price of its type, goes on cooldown, and
+    /// joins the queue, where a train holds its supply (04-capabilities/production.md, Tags block
+    /// production). The order ends either way, and the unit stays free. The holdings follow the units as each run starts, so the supply and the
     /// units a requirement finds are those of the match as it stands, and each train that joins
     /// holds its supply at once. A predicting client's form `F` pays nothing, as the unit's pools
     /// and its player's resources are the server's.
@@ -89,7 +90,13 @@ impl Trains {
         >,
         mut held: Local<'_, Vec<DueUnit>>,
         mut holdings: ResMut<'_, Holdings>,
-        (mut indexes, mut queues, paces): (ProgressIndexes<'_>, QueueIndex<'_>, QueuePaces<'_, '_>),
+        (mut indexes, mut queues, paces, prices): (
+            ProgressIndexes<'_>,
+            QueueIndex<'_>,
+            QueuePaces<'_, '_>,
+            Prices<'_, '_>,
+        ),
+        mut paid: Local<'_, Vec<ResourceAmount>>,
     ) {
         let book = &books.actions;
         let now = tick.start();
@@ -148,7 +155,10 @@ impl Trains {
             ) = training.get_mut(entity).expect("a unit in the order");
             let pools = pools.of(life.as_deref().and_then(PoolBook::life));
             progress.end(&mut indexes.of(id, entity));
-            let purse = Purse::of(pools.read(), resources.of(held_by));
+            let price = made
+                .train()
+                .map_or(Price::FULL, |train| prices.of(held_by, train.unit_type));
+            let purse = Purse::of(pools.read(), resources.of(held_by)).priced(price);
             let owner = held_by.map(|owner| owner.player_slot());
             let no_target = |_| Relation::Friendly;
             let started = times.start(
@@ -182,7 +192,8 @@ impl Trains {
                 continue;
             }
             let values = checked.values;
-            let paid = checked.action.resource_cost(checked.rank);
+            price.of_all(checked.action.resource_cost(checked.rank), &mut paid);
+            let paid = &*paid;
             if !F::PREDICTS {
                 let mut paying = resources.of_mut(held_by);
                 let payer = Payer::of(pools, paying.as_deref_mut());

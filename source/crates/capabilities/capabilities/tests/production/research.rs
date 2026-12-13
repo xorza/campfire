@@ -3,13 +3,9 @@ use std::num::NonZeroU32;
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::system::SystemState;
 use campfire_actions::{ActionData, Actions, Targeting};
-use campfire_common::DeclaredName;
 use campfire_names::Filter;
-use campfire_stats::{
-    ModifierData, PlayerModifiers, Stats, StatsWorld, TypeUpgrade, TypeUpgrades, UpgradeLasts,
-    UpgradeTest,
-};
-use campfire_values::{ModifierId, PackageIndex, RelationSet};
+use campfire_stats::{StatsWorld, TypeUpgrade, TypeUpgrades, UpgradeLasts, UpgradeTest};
+use campfire_values::{ModifierId, RelationSet};
 
 use super::*;
 

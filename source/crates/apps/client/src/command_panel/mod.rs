@@ -28,7 +28,7 @@ use bevy::state::state::{NextState, OnExit};
 use bevy::text::TextColor;
 use bevy::ui::widget::{ImageNode, Text};
 use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, Val};
-use campfire_actions::{ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, SlotTimes};
+use campfire_actions::{ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes};
 use campfire_capabilities::Order;
 use campfire_client_files::Chord;
 use campfire_common::Ticks;
@@ -39,8 +39,8 @@ use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
 use campfire_players::PlayerRows;
 use campfire_production::{
-    BuildBook, HeldPlaces, ProductionDirective, QueuedSpec, RequirementBook, SellSpec, Site,
-    SiteProgress, TrainQueue,
+    BuildBook, HeldPlaces, Prices, ProductionDirective, QueuedSpec, RequirementBook, SellSpec,
+    Site, SiteProgress, TrainQueue,
 };
 use campfire_sim::{EntityIndex, MatchRate, SimTick, StableId, Unpredicted};
 use campfire_stats::Modifiers;
@@ -346,10 +346,11 @@ impl CommandPanelPlugin {
             ResMut<'_, Pressable>,
         ),
         (tick, rate, text): (Res<'_, SimTick>, Res<'_, MatchRate>, Res<'_, EngineText>),
-        (setup, requirements, cooldowns): (
+        (setup, requirements, cooldowns, prices): (
             Res<'_, PanelSetup>,
             Res<'_, RequirementBook>,
             PlayerRows<'_, '_, PlayerCooldowns>,
+            Prices<'_, '_>,
         ),
         (mut shown, mut next): (ResMut<'_, Shown>, Local<'_, Shown>),
         (root, rows, funds): PanelNodes<'_, '_>,
@@ -425,7 +426,7 @@ impl CommandPanelPlugin {
             return;
         };
         root.set_if_neq(Visibility::Inherited);
-        let Ok((_, &unit_type, slots, queue, site, progress, carried, _, times, _, places)) =
+        let Ok((owner, &unit_type, slots, queue, site, progress, carried, _, times, _, places)) =
             units.get(unit)
         else {
             return;
@@ -471,10 +472,22 @@ impl CommandPanelPlugin {
                             seconds: left.div_ceil(hz),
                         }
                     }
-                    Some((action, rank)) => ButtonValue::Costs {
-                        costs: action.resource_cost(rank),
-                        seconds: action.values(rank).windup.get().div_ceil(hz),
-                    },
+                    Some((action, rank)) => {
+                        // A train and a build cost their player's price of what they make.
+                        let made = match making {
+                            Makes::Train => (held.and_then(|held| held.action))
+                                .and_then(|action| queued.get(action)?.train())
+                                .map(|train| train.unit_type),
+                            Makes::Build(building) => Some(building),
+                            Makes::Research(_) | Makes::Cast(_) => None,
+                        };
+                        let price = made.map_or(Price::FULL, |made| prices.of(owner, made));
+                        ButtonValue::Costs {
+                            costs: action.resource_cost(rank),
+                            price,
+                            seconds: action.values(rank).windup.get().div_ceil(hz),
+                        }
+                    }
                     None => ButtonValue::Nothing,
                 }
             }

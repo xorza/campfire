@@ -185,6 +185,11 @@ impl StatBook {
         self.names.named(stat.name())
     }
 
+    /// The id of engine stat `stat`; `None` when the mode does not declare it.
+    pub(crate) fn engine_id(&self, stat: EngineStat) -> Option<StatId> {
+        self.engine[stat as usize].map(StatId::at)
+    }
+
     /// Engine stat `stat` among `values`; `None` when the mode does not declare it.
     pub(crate) fn engine(&self, values: &[Num], stat: EngineStat) -> Option<Num> {
         self.engine[stat as usize].map(|at| values[at])

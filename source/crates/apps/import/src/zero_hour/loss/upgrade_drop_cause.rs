@@ -62,4 +62,8 @@ pub enum UpgradeDropCause {
     /// paused and that no button of its object made an action of (upgrades-left.md, A recharge
     /// may name its actions).
     NoPower,
+    /// A `CostModifierUpgrade` of a kind the import does not read or of no tag, which no
+    /// player modifier's filter can select (upgrades-left.md, A player's modifiers may change its
+    /// prices).
+    Kinds,
 }

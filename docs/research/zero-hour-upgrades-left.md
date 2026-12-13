@@ -56,6 +56,7 @@ Each pair shares its appearance, its surfaces, its turn rates and its other numb
 - **A change of the player's price by kind.** `CostModifierUpgrade` adds its `Percentage` for its `EffectKindOf` to its object's controlling player; `onCapture` moves it to the new owner and `onDelete` takes it off (`CostModifierUpgrade.cpp`).
 - **One change of a kind and percentage counts once.** `Player::addKindOfProductionCostChange` counts a second identical change by a reference, and `getProductionCostChangeBasedOnKindOf` multiplies `1 + percent` of each distinct change whose kinds the template has; `ThingTemplate::calcCostToBuild` multiplies the build cost by it and truncates to an integer.
 - **The data's one.** `TechOilRefinery` grants itself `Upgrade_CostReduction` as it is made (`GrantUpgradeCreate`) and takes 10 % off its player's `VEHICLE`s.
+- **The float's product.** `Percentage = -10%` reads as the `f32` −0.100000001490116, so the factor is the `f32` 0.89999998; 800 times it is 719.99998, which rounds to the `f32` 720 before the truncation, and 25 times it 22.4999994, which rounds to 22.5 and truncates to 22. The factor's nearest 24-bit fixed point, 15099494 / 2^24, gives 719.99998 for 800 too, short of 720 by less than 800 halves of its last bit (2026-12-13).
 
 ## Supply boosts
 

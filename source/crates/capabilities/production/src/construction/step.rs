@@ -1,5 +1,5 @@
 use bevy_ecs::entity::Entity;
-use campfire_actions::ChargeRule;
+use campfire_actions::{ChargeRule, Price};
 use campfire_common::Ticks;
 use campfire_math::{Num, Vec3};
 use campfire_units::PoolCost;
@@ -20,13 +20,15 @@ pub enum Step {
     Start(StartingBuild),
 }
 
-/// A build that starts: the building's type and place, and what it pays and spends.
+/// A build that starts: the building's type and place, and what it pays and spends, its
+/// resources at its player's price.
 #[derive(Debug, Clone, Copy)]
 pub struct StartingBuild {
     pub(super) unit_type: UnitType,
     pub position: Vec3,
     pub(super) angle: Num,
     pub(super) cost: PoolCost,
+    pub(super) price: Price,
     pub(super) cooldown: Ticks,
     pub(super) charges: Option<ChargeRule>,
     pub rank: Rank,

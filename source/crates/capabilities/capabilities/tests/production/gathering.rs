@@ -11,7 +11,6 @@ use campfire_navigation::{FlightData, Navigation, Walker};
 use campfire_orders::OrdersDirective;
 use campfire_players::PlayerResources;
 use campfire_sim::{EntityIndex, MatchRate, Position};
-use campfire_stats::Stats;
 use campfire_units::{GroundPoint, MapBook};
 use campfire_values::{Block, RelationSet};
 

@@ -146,6 +146,9 @@ pub(crate) struct RulesNames {
     pub(crate) plan_rate: Stat,
     pub(crate) damage_taken: Stat,
     pub(crate) sight_scale: Stat,
+    /// The engine's stat of the share a player pays over a cost, which a `CostModifierUpgrade`'s
+    /// player modifier adds to (upgrades-left.md, A player's modifiers may change its prices).
+    pub(crate) cost_scale: Stat,
     /// The tag of a pilot, which enters an allied vehicle and gives it its levels
     /// (09-zero-hour.md, A pilot's entry is a use).
     pub(crate) pilot: DeclaredName,
@@ -500,6 +503,7 @@ impl Default for RulesNames {
             plan_rate: stat(&name("plan_rate")),
             damage_taken: stat(&name("damage_taken")),
             sight_scale: stat(&name("sight_scale")),
+            cost_scale: stat(&name("cost_scale")),
             veterancy: name("veterancy"),
             car_bombable: name("car_bombable"),
             car_bomb: name("car_bomb"),

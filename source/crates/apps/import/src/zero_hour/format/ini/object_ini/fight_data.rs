@@ -313,11 +313,6 @@ impl IniTurret {
     }
 }
 
-/// `percent`, as `parsePercentToReal` reads `50%`: a fraction of 1.
-const fn percent(percent: f32) -> f32 {
-    percent / 100.0
-}
-
 impl FightData {
     /// Its body of life: an active, a structure or an undead one of more than 0 health; none
     /// of another kind, which keeps its object alive by rules of its own (09-zero-hour.md, Life
@@ -448,8 +443,8 @@ impl FightData {
                 match field {
                     "firstheight" => shell.first_height = at.real()?,
                     "secondheight" => shell.second_height = at.real()?,
-                    "firstpercentindent" => shell.first_indent = percent(at.real()?),
-                    "secondpercentindent" => shell.second_indent = percent(at.real()?),
+                    "firstpercentindent" => shell.first_indent = at.percent()?,
+                    "secondpercentindent" => shell.second_indent = at.percent()?,
                     "flightpathadjustdistpersecond" => shell.follow = at.real()?,
                     "maxlifespan" => shell.lifespan_ms = at.int()?,
                     field => shell.garrison_kill.field(field, at)?,
@@ -491,7 +486,7 @@ impl FightData {
                 self.deploy_mut().pack_ms = at.int()?;
             }
             (FightBlock::Ai, "outofammodamagepersecond") if self.jet.is_some() => {
-                self.jet_mut().out_of_ammo_damage = percent(at.real()?);
+                self.jet_mut().out_of_ammo_damage = at.percent()?;
             }
             // `parseTurret` reads the first turret; an `AltTurret` is a second, which the import
             // leaves.
