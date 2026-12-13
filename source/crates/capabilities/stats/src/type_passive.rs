@@ -2,10 +2,9 @@ use bevy_ecs::change_detection::{DetectChanges, Ref};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::system::{Query, Res, ResMut};
 use bevy_ecs::world::World;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_sim::StableId;
-use campfire_values::{ModifierId, Named, Rank, UnitType};
+use campfire_values::{ModifierId, Named, Rank, UnitType, UnknownName};
 
 use crate::applier::Applier;
 use crate::grants::{GrantFrom, Grants};
@@ -32,8 +31,7 @@ impl TypePassive {
             };
             let named = modifiers.names().named((unit.package, passive.0.as_str()));
             let unknown = || UnknownName::new(ModifierId::NAMES, &passive.0);
-            let at = || BookPlace::UnitType(unit.place());
-            let id = named.ok_or_else(|| BookError::unknown(unit.package, at(), unknown()))?;
+            let id = named.ok_or_else(|| unit.at().unknown(unknown()))?;
             passives.set(unit.unit_type, Self(id));
         }
         Ok(passives.build())

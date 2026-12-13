@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, Fact};
+use campfire_declarations::{BookCx, BookError, Fact};
 use campfire_sim::Capability;
 use campfire_values::UnitType;
 
@@ -43,7 +43,7 @@ impl SlotClaims {
         let kinds = &cx.book::<SlotKindBook>()?.0;
         let fail = |unit_type, problem| {
             let unit = cx.type_of(unit_type);
-            BookError::rule(unit.package, BookPlace::UnitType(unit.place()), problem)
+            unit.at().rule(problem)
         };
         let mut claimed: BTreeMap<&DeclaredName, Capability> = BTreeMap::new();
         for claim in &claims.0 {

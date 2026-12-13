@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 
 use campfire_actions::{ActionKind, ActionsData, SlotClaim, SlotClaims};
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, NamedTexts, Section};
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, NamedTexts, Section};
 use campfire_players::ResourceBook;
 use campfire_sim::Capability;
 use campfire_values::PackageIndex;
@@ -28,7 +28,7 @@ impl Items {
                 table: ItemsData::KEY,
                 name: id.clone(),
             };
-            messages.name(PackageIndex::MODE, at, &item.name);
+            messages.name(BookAt::mode(at), &item.name);
         }
         Ok(())
     }
@@ -60,8 +60,11 @@ impl Items {
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         for (package, source) in cx.packages().skip(1) {
             if source.content.get::<ItemsData>().is_some() {
-                let at = BookPlace::Section(ItemsData::KEY);
-                return Err(BookError::rule(package, at, ItemsDataError::OutsideMode));
+                let at = BookAt {
+                    package,
+                    place: BookPlace::Section(ItemsData::KEY),
+                };
+                return Err(at.rule(ItemsDataError::OutsideMode));
             }
         }
         let mode = cx.package(PackageIndex::MODE);
@@ -72,7 +75,7 @@ impl Items {
                 table: ItemsData::KEY,
                 name: item.clone(),
             };
-            Err(BookError::rule(PackageIndex::MODE, at, problem))
+            Err(BookAt::mode(at).rule(problem))
         };
         let actions = mode.content.get::<ActionsData>().map(|actions| &actions.0);
         for (name, item) in items {
@@ -109,9 +112,8 @@ impl Items {
                 costs.any(|resource| *resource != shop.resource)
             };
             if let Some(item) = shop.items.iter().find(other) {
-                let at = BookPlace::UnitType(unit.place());
                 let problem = ItemsDataError::ShopResource(item.clone());
-                return Err(BookError::rule(unit.package, at, problem));
+                return Err(unit.at().rule(problem));
             }
         }
         Ok(())

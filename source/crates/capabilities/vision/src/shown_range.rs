@@ -1,4 +1,4 @@
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Num;
 use campfire_names::Filter;
 use campfire_units::UnitTypes;
@@ -37,9 +37,8 @@ impl ShownRange {
             else {
                 continue;
             };
-            let requires = Filter::resolve(shown.requires.filter(), tags).map_err(|name| {
-                BookError::unknown(unit.package, BookPlace::UnitType(unit.place()), name)
-            })?;
+            let requires = Filter::resolve(shown.requires.filter(), tags)
+                .map_err(|name| unit.at().unknown(name))?;
             book.set(
                 unit.unit_type,
                 Self {

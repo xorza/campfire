@@ -1,11 +1,10 @@
 use std::ops::Range;
 
 use campfire_actions::{ActionBook, ShotLaunch};
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::{Num, SinCos, Vec3};
-use campfire_names::UnknownName;
 use campfire_units::Facing;
-use campfire_values::{ActionId, Named, UnitType};
+use campfire_values::{ActionId, UnitType};
 
 use crate::barrels::barrels_data::BarrelsData;
 
@@ -53,11 +52,10 @@ impl Barrels {
             let mut weapons = Vec::with_capacity(data.0.len());
             let mut barrels = Vec::new();
             for (name, of_weapon) in &data.0 {
-                let action = actions.names().named((unit.package, name.as_str()));
-                let action = action.ok_or_else(|| {
-                    let at = BookPlace::UnitType(unit.place());
-                    BookError::unknown(unit.package, at, UnknownName::new(ActionId::NAMES, name))
-                })?;
+                let action = actions
+                    .names()
+                    .try_named((unit.package, name.as_str()))
+                    .map_err(|name| unit.at().unknown(name))?;
                 let start = u32::try_from(barrels.len()).expect("a type's barrels fit a u32");
                 barrels.extend(of_weapon.iter().map(|barrel| {
                     Barrel {

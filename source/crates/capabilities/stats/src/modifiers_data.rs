@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, Section, SectionTable, StateFields};
-use campfire_names::UnknownName;
+use campfire_declarations::{
+    BookAt, BookCx, BookError, BookPlace, Section, SectionTable, StateFields,
+};
 use campfire_script::{ApiVersion, Status};
 use campfire_units::DeclaredTags;
-use campfire_values::{EngineTag, ModifierId, Named};
+use campfire_values::{EngineTag, ModifierId, Named, UnknownName};
 use serde::Deserialize;
 
 use crate::error::ModifierDataError;
@@ -68,20 +69,23 @@ impl ModifiersData {
                 continue;
             };
             for (id, modifier) in &modifiers.0 {
-                let at = || BookPlace::Entry {
-                    table: Self::KEY,
-                    name: id.clone(),
+                let at = || BookAt {
+                    package,
+                    place: BookPlace::Entry {
+                        table: Self::KEY,
+                        name: id.clone(),
+                    },
                 };
                 let mut tags = modifier.tags.iter();
                 if let Some(tag) = tags.find(|tag| EngineTag::named(engine, tag.as_str()).is_some())
                 {
                     let problem = ModifierDataError::EngineTag(tag.clone());
-                    return Err(BookError::rule(package, at(), problem));
+                    return Err(at().rule(problem));
                 }
                 let aura = modifier.aura.as_ref().map(|aura| &aura.modifier);
                 if let Some(aura) = aura.filter(|aura| !modifiers.0.contains_key(*aura)) {
                     let name = UnknownName::new(ModifierId::NAMES, aura);
-                    return Err(BookError::unknown(package, at(), name));
+                    return Err(at().unknown(name));
                 }
             }
         }

@@ -1,10 +1,9 @@
 use campfire_declarations::{
-    BookCx, BookError, BookPlace, ById, ByIdBuilder, Fact, NamesListError, SourceType,
+    BookCx, BookError, ById, ByIdBuilder, Fact, NamesListError, SourceType,
 };
 use campfire_math::Num;
-use campfire_names::UnknownName;
 use campfire_units::{Life, Meter, PoolId};
-use campfire_values::{NameId, Named, Stat, UnitType};
+use campfire_values::{NameId, Named, Stat, UnitType, UnknownName};
 
 use crate::error::UnitStartError;
 use crate::life_pool::LifePool;
@@ -33,9 +32,8 @@ impl TypePools {
             let repeated =
                 (pools.0.iter().enumerate()).find(|&(at, name)| pools.0[..at].contains(name));
             if let Some((_, name)) = repeated {
-                let at = BookPlace::UnitType(unit.place());
                 let problem = NamesListError::Repeated(name.clone());
-                return Err(BookError::rule(unit.package, at, problem));
+                return Err(unit.at().rule(problem));
             }
         }
         Ok(())
@@ -56,14 +54,13 @@ impl TypePools {
             let Some(pools) = unit.data.section::<TypePoolsData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
             let mut maxes = Vec::new();
             let mut full_life = None;
             let values = stats.base_values(unit.unit_type, 1);
             for name in &pools.0 {
                 let pool = names.named(name.as_str());
                 let unknown = || UnknownName::new(PoolId::NAMES, name);
-                let pool = pool.ok_or_else(|| BookError::unknown(unit.package, at(), unknown()))?;
+                let pool = pool.ok_or_else(|| unit.at().unknown(unknown()))?;
                 let max = &data.expect("the mode declares its pools").0[name].max;
                 let meter = Self::max(stats, unit, &values, max)?;
                 if Some(pool) == life {
@@ -101,7 +98,7 @@ impl TypePools {
         values: &[Num],
         max: &Stat,
     ) -> Result<Meter, BookError> {
-        let fail = |error| BookError::rule(unit.package, BookPlace::UnitType(unit.place()), error);
+        let fail = |error| unit.at().rule(error);
         let id = stats
             .named(max)
             .expect("the pool book resolves each pool's stats");

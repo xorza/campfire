@@ -1,10 +1,11 @@
 use bevy_ecs::resource::Resource;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section, SectionTable, Sections};
+use campfire_declarations::{
+    Book, BookAt, BookCx, BookError, BookPlace, Section, SectionTable, Sections,
+};
 use campfire_geometry::{Bounds, Metric};
 use campfire_math::{Num, Vec3};
 use campfire_names::MatchNames;
 use campfire_script::{ApiVersion, Status};
-use campfire_values::PackageIndex;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{GroundLoadError, MapPointError, PlayAreaError};
@@ -100,10 +101,10 @@ impl MapBook {
         let sections = cx.source().map;
         let book = Self::of(sections, cx.given::<HeightGrid>());
         let at = BookPlace::MapSection(GroundData::KEY);
-        let book = book.map_err(|problem| BookError::rule(PackageIndex::MODE, at, problem))?;
+        let book = book.map_err(|problem| BookAt::mode(at).rule(problem))?;
         if !book.bounds.encloses(book.play) {
             let at = BookPlace::MapSection(PlayData::KEY);
-            return Err(BookError::rule(PackageIndex::MODE, at, PlayAreaError));
+            return Err(BookAt::mode(at).rule(PlayAreaError));
         }
         Ok(book)
     }

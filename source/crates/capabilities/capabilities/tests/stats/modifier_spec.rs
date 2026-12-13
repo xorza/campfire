@@ -4,12 +4,12 @@ use std::num::NonZeroU32;
 use campfire_capabilities::{Match, Release};
 use campfire_common::Ticks;
 use campfire_math::Num;
-use campfire_names::{Filter, UnknownName};
+use campfire_names::Filter;
 use campfire_script::StateSchema;
 use campfire_stats::*;
 use campfire_units::{StatId, UnitTypes};
 use campfire_values::{
-    FilterData, ModifierId, NameId, Named, Names, Number, Param, Ranked, Scalar, Stat,
+    FilterData, ModifierId, NameId, Named, Names, Number, Param, Ranked, Scalar, Stat, UnknownName,
 };
 
 use crate::name;

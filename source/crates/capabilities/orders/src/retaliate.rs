@@ -1,5 +1,5 @@
 use campfire_actions::{ActionBook, ActionSlots};
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
 use campfire_navigation::Walker;
 use campfire_values::UnitType;
@@ -32,8 +32,7 @@ impl Retaliate {
             let Some(data) = unit.data.section::<RetaliateData>() else {
                 continue;
             };
-            let rule =
-                |error| BookError::rule(unit.package, BookPlace::UnitType(unit.place()), error);
+            let rule = |error| unit.at().rule(error);
             let held = slots.get(unit.unit_type);
             if held.is_none_or(|held| !held.holds_weapon(actions)) {
                 return Err(rule(RetaliationError::NoWeapon));

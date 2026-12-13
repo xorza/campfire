@@ -4,12 +4,11 @@ use campfire_common::DeclaredName;
 use campfire_declarations::{
     BookCx, BookError, NameSets, PatchError, Patched, Section, SectionTable,
 };
-use campfire_names::UnknownName;
 use campfire_script::{ApiVersion, Status};
 use campfire_script::{DataSection, DataTable};
 use campfire_stats::{ModifierAppliers, Way};
 use campfire_units::PoolId;
-use campfire_values::{Named, Names, PackageIndex, Stat};
+use campfire_values::{Named, Names, PackageIndex, Stat, UnknownName};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::armor::{Armor, ArmorShare};
@@ -119,10 +118,7 @@ impl ModeCombatData {
         let Some(life) = &self.life else {
             return Ok(None);
         };
-        let pool = pools.named(life.as_str());
-        Ok(Some(
-            pool.ok_or_else(|| UnknownName::new(PoolId::NAMES, life))?,
-        ))
+        Ok(Some(pools.try_named(life.as_str())?))
     }
 
     /// Every stat its rules read.

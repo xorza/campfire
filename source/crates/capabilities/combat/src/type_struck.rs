@@ -1,7 +1,6 @@
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_stats::{ModifierAppliers, ModifierBook, Way};
-use campfire_values::{ModifierId, Named, UnitType};
+use campfire_values::{ModifierId, Named, UnitType, UnknownName};
 
 use crate::combat_data::CombatData;
 
@@ -31,12 +30,8 @@ impl TypeStruck {
             };
             let modifier = modifiers.names().named((unit.package, struck.as_str()));
             let modifier = modifier.ok_or_else(|| {
-                let at = BookPlace::UnitType(unit.place());
-                BookError::unknown(
-                    unit.package,
-                    at,
-                    UnknownName::new(ModifierId::NAMES, struck),
-                )
+                unit.at()
+                    .unknown(UnknownName::new(ModifierId::NAMES, struck))
             })?;
             book.set(unit.unit_type, Self(modifier));
         }

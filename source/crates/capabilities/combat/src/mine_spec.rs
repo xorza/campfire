@@ -2,11 +2,11 @@ use std::num::{NonZeroI64, NonZeroU16};
 
 use campfire_actions::ActionBook;
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::{Distance, Num, Rounding};
-use campfire_names::{Filters, UnknownName};
+use campfire_names::Filters;
 use campfire_units::{Life, Orphaned, UnitTypes};
-use campfire_values::{ActionId, DamageKind, Named, UnitType};
+use campfire_values::{ActionId, DamageKind, Named, UnitType, UnknownName};
 
 use crate::combat_data::CombatData;
 use crate::error::MineError;
@@ -61,12 +61,12 @@ impl MineSpec {
                 least,
                 drain,
             } = mine;
-            let at = || BookPlace::UnitType(unit.place());
-            let broken = |problem| BookError::rule(unit.package, at(), problem);
-            let unknown = |name| BookError::unknown(unit.package, at(), name);
-            let action = actions.names().named((unit.package, weapon.as_str()));
-            let action =
-                action.ok_or_else(|| unknown(UnknownName::new(ActionId::NAMES, weapon)))?;
+            let broken = |problem| unit.at().rule(problem);
+            let unknown = |name| unit.at().unknown(name);
+            let action = actions
+                .names()
+                .try_named((unit.package, weapon.as_str()))
+                .map_err(unknown)?;
             if let Some(problem) = Self::problem(weapon, weapons.get(action)) {
                 return Err(broken(problem));
             }

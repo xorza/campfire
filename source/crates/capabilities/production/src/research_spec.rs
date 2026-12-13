@@ -1,8 +1,7 @@
 use campfire_actions::{ActionsData, LoadedAction};
 use campfire_declarations::{BookCx, BookError};
-use campfire_names::UnknownName;
 use campfire_stats::{ModifierAppliers, ModifierBook, Way};
-use campfire_values::{ModifierId, Named};
+use campfire_values::{ModifierId, Named, UnknownName};
 
 use crate::research_data::{ResearchData, ResearchHolder};
 
@@ -28,8 +27,11 @@ impl ResearchSpec {
                 .names()
                 .named((action.package, data.modifier.as_str()))
         });
-        let modifier = named
-            .ok_or_else(|| action.unknown(UnknownName::new(ModifierId::NAMES, &data.modifier)))?;
+        let modifier = named.ok_or_else(|| {
+            action
+                .at()
+                .unknown(UnknownName::new(ModifierId::NAMES, &data.modifier))
+        })?;
         Ok(Some(Self {
             modifier,
             holder: data.holder,

@@ -1,9 +1,9 @@
 use bevy_ecs::resource::Resource;
 use campfire_common::Ticks;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_math::{Distance, Num, Rounding};
 use campfire_names::MatchNames;
-use campfire_values::{PackageIndex, TimeTooLarge};
+use campfire_values::TimeTooLarge;
 
 use crate::error::GuardError;
 use crate::mode_guard_data::ModeGuardData;
@@ -60,13 +60,7 @@ impl GuardBook {
         let Some(data) = cx.mode_section::<ModeGuardData>() else {
             return Ok(Self(None));
         };
-        let rule = |error| {
-            BookError::rule(
-                PackageIndex::MODE,
-                BookPlace::Section(ModeGuardData::KEY),
-                error,
-            )
-        };
+        let rule = |error| BookAt::mode(BookPlace::Section(ModeGuardData::KEY)).rule(error);
         if data.inner < Num::ZERO {
             return Err(rule(GuardError::Negative));
         }

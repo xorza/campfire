@@ -1,12 +1,11 @@
 use std::num::NonZeroI64;
 
 use campfire_actions::{ActionSlots, SlotKind, SlotKindBook, TurretMount};
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::{Num, Rounding, SinCos, Vec3};
-use campfire_names::UnknownName;
 use campfire_sim::MatchRate;
 use campfire_units::TurnStep;
-use campfire_values::{Named, UnitType};
+use campfire_values::UnitType;
 
 use crate::barrels::Barrel;
 use crate::turret::turret_aim::TurretAim;
@@ -143,11 +142,10 @@ impl Turret {
             let Some(turret) = unit.data.section::<TurretData>() else {
                 continue;
             };
-            let slot = kinds.names().named(turret.slot.as_str()).ok_or_else(|| {
-                let at = BookPlace::UnitType(unit.place());
-                let name = UnknownName::new(SlotKind::NAMES, &turret.slot);
-                BookError::unknown(unit.package, at, name)
-            })?;
+            let slot = kinds
+                .names()
+                .try_named(turret.slot.as_str())
+                .map_err(|name| unit.at().unknown(name))?;
             book.set(unit.unit_type, Self::of(turret, slot, cx.rate()));
         }
         Ok(book.build())

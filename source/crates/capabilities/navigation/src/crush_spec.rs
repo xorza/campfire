@@ -1,8 +1,8 @@
-use campfire_actions::{ActionBook, ActionData, ActionKind, ActionsData};
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::{Filter, UnknownName};
+use campfire_actions::{ActionBook, ActionKind, ActionsData};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
+use campfire_names::Filter;
 use campfire_units::UnitTypes;
-use campfire_values::{ActionId, Named, Relations, TagSet, Team, UnitType};
+use campfire_values::{ActionId, Relations, TagSet, Team, UnitType};
 
 use crate::crush_data::CrushData;
 use crate::error::CrushError;
@@ -42,16 +42,16 @@ impl CrushSpec {
                 continue;
             };
             let spec = || {
-                let action = actions.names().named((unit.package, data.action.as_str()));
-                let action =
-                    action.ok_or_else(|| UnknownName::new(ActionId::NAMES, &data.action))?;
+                let action = actions
+                    .names()
+                    .try_named((unit.package, data.action.as_str()));
+                let action = action?;
                 Ok(Self {
                     crushes: Filter::resolve(&data.crushes, tags)?,
                     action,
                 })
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let spec = spec().map_err(|name| BookError::unknown(unit.package, at(), name))?;
+            let spec = spec().map_err(|name| unit.at().unknown(name))?;
             book.set(unit.unit_type, spec);
         }
         Ok(book.build())
@@ -61,18 +61,12 @@ impl CrushSpec {
     /// `crush` kind, which the actions' rule keeps out of slots and loadouts. A name the package
     /// does not have is the books' problem (04-capabilities/navigation.md, A crush is the crusher's action).
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
-        let kind = |package, id| {
-            let actions = cx.package(package).content.get::<ActionsData>();
-            let action = actions.and_then(|actions| actions.0.get(id));
-            action.map(ActionData::kind)
-        };
         for unit in cx.types() {
-            let at = || BookPlace::UnitType(unit.place());
             if let Some(crush) = unit.data.section::<CrushData>() {
-                let kind = kind(unit.package, &crush.action);
+                let kind = ActionsData::kind_of(cx, unit.package, &crush.action);
                 if kind.is_some_and(|kind| kind != ActionKind::Crush) {
                     let problem = CrushError::NotCrush(crush.action.clone());
-                    return Err(BookError::rule(unit.package, at(), problem));
+                    return Err(unit.at().rule(problem));
                 }
             }
         }

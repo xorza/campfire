@@ -123,7 +123,7 @@ fn a_perk_names_what_the_mode_has_and_a_level_of_a_player_track() {
         table: ModePerksData::KEY,
         name: name(perk),
     };
-    let rule = |error| BookError::rule(PackageIndex::MODE, entry("march"), error);
+    let rule = |error| BookAt::mode(entry("march")).rule(error);
     let flawed = |march: PerkData, tracks: &TrackBook| {
         let mut perks = perks();
         perks.insert(name("march"), march);
@@ -165,12 +165,12 @@ fn a_perk_names_what_the_mode_has_and_a_level_of_a_player_track() {
     );
     // A cost where the player tracks give no point, `drill`'s the first.
     let unpaid = PerkBook::new(&perks(), &tracks([0, 0]), &modifiers()).err();
-    let drill = BookError::rule(PackageIndex::MODE, entry("drill"), PerkError::NoPoints);
+    let drill = BookAt::mode(entry("drill")).rule(PerkError::NoPoints);
     assert_eq!(unpaid, Some(drill));
     // A perk, a track and a modifier the mode lacks.
     let unknown = |kind, text| {
         let at = entry("march");
-        BookError::unknown(PackageIndex::MODE, at, UnknownName::new(kind, &name(text)))
+        BookAt::mode(at).unknown(UnknownName::new(kind, &name(text)))
     };
     let requires = PerkData {
         requires: vec![name("parade")],

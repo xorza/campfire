@@ -7,7 +7,7 @@ use campfire_sim::{DueIndex, DueUnit, StableId};
 
 use campfire_values::ModifierId;
 
-use crate::modifier_starts::{ModifierStart, ModifierStarts};
+use crate::modifier_cues::{ModifierCues, ModifierStart};
 use crate::modifiers::Modifiers;
 use crate::modifiers::modifier_clocks::ModifierClocks;
 
@@ -18,7 +18,7 @@ use crate::modifiers::modifier_clocks::ModifierClocks;
 pub(crate) struct ModifierIndexes<'w> {
     ends: ResMut<'w, DueIndex<Modifiers>>,
     intervals: ResMut<'w, DueIndex<ModifierClocks>>,
-    starts: Option<ResMut<'w, ModifierStarts>>,
+    starts: Option<ResMut<'w, ModifierCues<ModifierStart>>>,
 }
 
 /// The indexes of the modifiers of the unit `id`, of `entity`, which each change of its
@@ -28,7 +28,7 @@ pub(crate) struct ModifierIndexes<'w> {
 pub(crate) struct ModifierDues<'a> {
     ends: &'a mut DueIndex<Modifiers>,
     intervals: &'a mut DueIndex<ModifierClocks>,
-    starts: Option<&'a mut ModifierStarts>,
+    starts: Option<&'a mut ModifierCues<ModifierStart>>,
     id: StableId,
     entity: Entity,
 }
@@ -101,7 +101,7 @@ impl ModifierDues<'_> {
         entity: Entity,
         change: impl FnOnce(&mut World, &mut ModifierDues<'_>) -> R,
     ) -> R {
-        let mut starts = world.remove_resource::<ModifierStarts>();
+        let mut starts = world.remove_resource::<ModifierCues<ModifierStart>>();
         let changed = world.resource_scope(|world, mut ends: Mut<'_, DueIndex<Modifiers>>| {
             world.resource_scope(|world, mut intervals: Mut<'_, DueIndex<ModifierClocks>>| {
                 let mut dues = ModifierDues {

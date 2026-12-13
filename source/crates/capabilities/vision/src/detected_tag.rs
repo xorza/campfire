@@ -1,7 +1,6 @@
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_units::UnitTypes;
-use campfire_values::{Named, Tag, UnitType};
+use campfire_values::{Tag, UnitType};
 
 use crate::vision_data::VisionData;
 
@@ -25,10 +24,9 @@ impl DetectedTag {
             let Some(detects) = vision.and_then(|vision| vision.detects.as_ref()) else {
                 continue;
             };
-            let tag = tags.named(detects.as_str()).ok_or_else(|| {
-                let at = BookPlace::UnitType(unit.place());
-                BookError::unknown(unit.package, at, UnknownName::new(Tag::NAMES, detects))
-            })?;
+            let tag = tags
+                .try_named(detects.as_str())
+                .map_err(|name| unit.at().unknown(name))?;
             book.set(unit.unit_type, Self(tag));
         }
         Ok(book.build())

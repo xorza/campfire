@@ -2,10 +2,9 @@ use std::mem;
 
 use campfire_actions::{ActionsData, DeliveryAim, DeliveryAims, Targeting};
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, Section, TypePlace};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, Section, TypePlace};
 use campfire_stats::{ModifierAppliers, ModifiersData, Way};
-use campfire_values::{ModifierId, Named};
+use campfire_values::{ModifierId, Named, UnknownName};
 
 use crate::Areas;
 use crate::area_data::AreaData;
@@ -50,7 +49,7 @@ impl Areas {
                     if !modifiers.is_some_and(|modifiers| modifiers.0.contains_key(modifier)) {
                         let at = BookPlace::UnitType(TypePlace::Declared(unit_type.clone()));
                         let name = UnknownName::new(ModifierId::NAMES, modifier);
-                        return Err(BookError::unknown(package, at, name));
+                        return Err(BookAt { package, place: at }.unknown(name));
                     }
                     appliers.apply(package, modifier.as_str(), Way::Action(id.clone()));
                 }
@@ -69,11 +68,14 @@ impl Areas {
             };
             for (id, action) in &actions.0 {
                 let fail = |problem| {
-                    let at = BookPlace::Entry {
-                        table: ActionsData::KEY,
-                        name: id.clone(),
+                    let at = BookAt {
+                        package,
+                        place: BookPlace::Entry {
+                            table: ActionsData::KEY,
+                            name: id.clone(),
+                        },
                     };
-                    Err(BookError::rule(package, at, problem))
+                    Err(at.rule(problem))
                 };
                 let not_area = |name: &&DeclaredName| {
                     let unit = source.units.get(*name);

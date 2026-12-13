@@ -1,9 +1,8 @@
 use campfire_values::{
     Article, FilterData, FilterSyntax, NameKind, NameScope, Named, Relation, RelationSet, Tag,
-    TagSet,
+    TagSet, UnknownName,
 };
 
-use crate::error::UnknownName;
 use crate::tag_names::TagNames;
 
 /// A filter as a match runs it: a set of relations, the tags a unit must have, and those it must

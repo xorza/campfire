@@ -1,5 +1,5 @@
 use campfire_common::Ticks;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::{Distance, Num, SinCos, Vec3};
 use campfire_units::Life;
 use campfire_values::{Share, TimeTooLarge, UnitType};
@@ -61,12 +61,11 @@ impl FollowSpec {
             let Some(&data) = unit.data.section::<FollowData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
             let period = cx.rate().ticks(u64::from(data.period_ms));
-            let period = period.ok_or_else(|| BookError::rule(unit.package, at(), TimeTooLarge))?;
+            let period = period.ok_or_else(|| unit.at().rule(TimeTooLarge))?;
             if data.mend.is_some() && unit.data.section::<RepairData>().is_none() {
                 let problem = ProductionDataError::MendUnrepaired;
-                return Err(BookError::rule(unit.package, at(), problem));
+                return Err(unit.at().rule(problem));
             }
             let spec = Self {
                 // A look each tick at the least, as a period of none would look again within its

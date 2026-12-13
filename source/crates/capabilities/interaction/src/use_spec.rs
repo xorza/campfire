@@ -1,8 +1,8 @@
 use campfire_actions::ActionBook;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::{Filter, UnknownName};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
+use campfire_names::Filter;
 use campfire_units::UnitTypes;
-use campfire_values::{ActionId, Named, Relation, TagSet, UnitType};
+use campfire_values::{ActionId, Relation, TagSet, UnitType, UnknownName};
 
 use crate::use_data::{TypeUsesData, UseData};
 
@@ -100,17 +100,17 @@ impl UseSpecs {
                 continue;
             };
             let spec = |data: &UseData| {
-                let action = actions.names().named((unit.package, data.action.as_str()));
-                let action =
-                    action.ok_or_else(|| UnknownName::new(ActionId::NAMES, &data.action))?;
+                let action = actions
+                    .names()
+                    .try_named((unit.package, data.action.as_str()));
+                let action = action?;
                 let users = Filter::resolve(&data.users, tags)?;
                 let open = data.open.as_ref();
                 let open = open.map(|open| Filter::resolve(open.filter(), tags));
                 Ok(UseSpec::new(action, users, open.transpose()?))
             };
-            let at = || BookPlace::UnitType(unit.place());
             let specs: Result<Self, UnknownName> = data.0.iter().map(spec).collect();
-            let specs = specs.map_err(|name| BookError::unknown(unit.package, at(), name))?;
+            let specs = specs.map_err(|name| unit.at().unknown(name))?;
             book.set(unit.unit_type, specs);
         }
         Ok(book.build())

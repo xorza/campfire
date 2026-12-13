@@ -149,9 +149,8 @@ impl MatchNames {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
-    use campfire_values::FilterData;
+    use campfire_values::{FilterData, UnknownName};
 
-    use crate::error::UnknownName;
     use crate::filter::Filter;
     use crate::match_names::MatchNames;
 

@@ -2110,7 +2110,6 @@ dependencies = [
  "campfire-deliveries",
  "campfire-geometry",
  "campfire-math",
- "campfire-names",
  "campfire-navigation",
  "campfire-production",
  "campfire-projectiles",
@@ -2501,7 +2500,6 @@ dependencies = [
  "campfire-logging",
  "campfire-math",
  "campfire-mode",
- "campfire-names",
  "campfire-net-core",
  "campfire-orders",
  "campfire-package",
@@ -2750,7 +2748,6 @@ dependencies = [
  "campfire-common",
  "campfire-names",
  "campfire-values",
- "thiserror 2.0.21",
 ]
 
 [[package]]

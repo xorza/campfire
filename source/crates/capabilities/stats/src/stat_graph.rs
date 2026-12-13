@@ -1,7 +1,6 @@
-use campfire_declarations::{BookCx, BookError, BookPlace, Fact, Section};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, Fact, Section};
 use campfire_units::StatId;
-use campfire_values::{NameId, Named, PackageIndex, Param, Stat};
+use campfire_values::{NameId, Named, Param, Stat, UnknownName};
 
 use crate::error::{EdgeError, StatGraphError};
 use crate::mode_stats_data::ModeStatsData;
@@ -50,11 +49,14 @@ impl StatGraph {
                         .and_then(|name| modifier.params.get(name));
                     for read in own.into_iter().flat_map(Param::stats) {
                         graph.add(read, changed).map_err(|error| {
-                            let at = BookPlace::Entry {
-                                table: ModifiersData::KEY,
-                                name: id.clone(),
+                            let at = BookAt {
+                                package,
+                                place: BookPlace::Entry {
+                                    table: ModifiersData::KEY,
+                                    name: id.clone(),
+                                },
                             };
-                            BookError::unknown(package, at, error.name())
+                            at.unknown(error.name())
                         })?;
                     }
                 }
@@ -68,7 +70,7 @@ impl StatGraph {
     pub fn order_in(cx: &BookCx<'_>) -> Result<Vec<StatId>, BookError> {
         cx.fact::<Self>()?.order().map_err(|stats| {
             let at = BookPlace::Section(ModeStatsData::KEY);
-            BookError::rule(PackageIndex::MODE, at, StatGraphError::Loop(stats))
+            BookAt::mode(at).rule(StatGraphError::Loop(stats))
         })
     }
 

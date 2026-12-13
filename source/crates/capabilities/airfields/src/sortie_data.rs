@@ -1,16 +1,13 @@
 use std::num::NonZeroI64;
 
 use campfire_common::{DeclaredName, Ticks};
-use campfire_declarations::{
-    BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId, Section, SectionTable,
-};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId, Section, SectionTable};
 use campfire_math::{Num, Rounding};
-use campfire_names::UnknownName;
 use campfire_navigation::FlightData;
 use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use campfire_sim::MatchRate;
 use campfire_units::ForcedStep;
-use campfire_values::{DamageKind, Named, UnitType};
+use campfire_values::{DamageKind, Named, UnitType, UnknownName};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AirfieldDataError;
@@ -75,8 +72,7 @@ impl SortieSpec {
             let Some(data) = unit.data.section::<SortieData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let broken = |problem| BookError::rule(unit.package, at(), problem);
+            let broken = |problem| unit.at().rule(problem);
             if unit.data.section::<FlightData>().is_none() {
                 return Err(broken(AirfieldDataError::SortieFlight));
             }
@@ -90,7 +86,7 @@ impl SortieSpec {
                     let kind = kinds.and_then(|kinds| kinds.named(stranded.kind.as_str()));
                     let kind = kind.ok_or_else(|| {
                         let name = UnknownName::new(DamageKind::NAMES, &stranded.kind);
-                        BookError::unknown(unit.package, at(), name)
+                        unit.at().unknown(name)
                     })?;
                     Ok(StrandedLoss {
                         share: stranded.share,

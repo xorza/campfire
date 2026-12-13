@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, Fact, Section};
-use campfire_names::{KindNames, TagNames, UnknownName};
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, Fact, Section};
+use campfire_names::{KindNames, TagNames};
 use campfire_units::{ScriptBook, StatId, UnitTypes};
-use campfire_values::{ActionId, Named, Names, PackageIndex, Param};
+use campfire_values::{ActionId, Named, Names, PackageIndex, Param, UnknownName};
 
 use crate::action_book::{ActionBook, ActionBookBuilder, PackageAction};
 use crate::action_data::ActionData;
@@ -92,9 +92,12 @@ impl ActionLoading {
             data,
             ranks,
         } = loaded;
-        let at = || BookPlace::Entry {
-            table: ActionsData::KEY,
-            name: id.clone(),
+        let at = || BookAt {
+            package: index,
+            place: BookPlace::Entry {
+                table: ActionsData::KEY,
+                name: id.clone(),
+            },
         };
         let script = data.keys.script.as_ref().map(|path| cx.script(index, path));
         let script = script.transpose()?;
@@ -120,11 +123,7 @@ impl ActionLoading {
             .flatten()
             .find(|stat| stats.is_none_or(|stats| stats.named(stat.name()).is_none()));
         if let Some(stat) = unknown {
-            return Err(BookError::unknown(
-                index,
-                at(),
-                UnknownName::new(StatId::NAMES, stat),
-            ));
+            return Err(at().unknown(UnknownName::new(StatId::NAMES, stat)));
         }
         // A kind whose own effect ends its `on_resolve` holds a list though its data writes none.
         let lists =
@@ -140,13 +139,14 @@ impl ActionLoading {
 impl ActionLoad {
     /// The book error of `error`, which the data of `action` of the package at `package` gives.
     fn error(package: PackageIndex, action: &DeclaredName, error: ActionError) -> BookError {
-        let at = BookPlace::Entry {
+        let place = BookPlace::Entry {
             table: ActionsData::KEY,
             name: action.clone(),
         };
+        let at = BookAt { package, place };
         match error {
-            ActionError::Problem(problem) => BookError::rule(package, at, problem),
-            ActionError::Unknown(name) => BookError::unknown(package, at, name),
+            ActionError::Problem(problem) => at.rule(problem),
+            ActionError::Unknown(name) => at.unknown(name),
         }
     }
 

@@ -1,10 +1,9 @@
 use campfire_common::Ticks;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_players::ResourceBook;
 use campfire_stats::StatBook;
 use campfire_units::StatId;
-use campfire_values::{Named, ResourceId, UnitType};
+use campfire_values::{Named, ResourceId, UnitType, UnknownName};
 
 use crate::error::IncomeError;
 use crate::income_data::{IncomeData, IncomePays};
@@ -38,28 +37,22 @@ impl TypeIncome {
             let Some(data) = unit.data.section::<IncomeData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let resource = resources.0.named(data.resource.as_str()).ok_or_else(|| {
-                let name = UnknownName::new(ResourceId::NAMES, &data.resource);
-                BookError::unknown(unit.package, at(), name)
-            })?;
+            let resource = resources
+                .0
+                .try_named(data.resource.as_str())
+                .map_err(|name| unit.at().unknown(name))?;
             let pays = match &data.pays {
                 IncomePays::Amount(amount) => TypePays::Amount(*amount),
                 IncomePays::AmountStat(stat) => {
-                    let stats = stats.ok_or_else(|| {
-                        BookError::unknown(
-                            unit.package,
-                            at(),
-                            UnknownName::new(StatId::NAMES, stat),
-                        )
-                    })?;
-                    TypePays::Stat(stats.named_in(unit.package, at(), stat)?)
+                    let stats = stats
+                        .ok_or_else(|| unit.at().unknown(UnknownName::new(StatId::NAMES, stat)))?;
+                    TypePays::Stat(stats.named_in(unit.at(), stat)?)
                 }
             };
             let period = cx
                 .rate()
                 .duration(data.period_ms)
-                .ok_or_else(|| BookError::rule(unit.package, at(), IncomeError::Period))?;
+                .ok_or_else(|| unit.at().rule(IncomeError::Period))?;
             let income = Self {
                 resource,
                 pays,

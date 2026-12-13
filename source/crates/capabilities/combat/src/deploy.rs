@@ -1,8 +1,7 @@
 use campfire_common::Ticks;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_stats::{ModifierAppliers, ModifierBook, Way};
-use campfire_values::{ModifierId, Named, TimeTooLarge, UnitType};
+use campfire_values::{ModifierId, TimeTooLarge, UnitType};
 
 use crate::combat_data::CombatData;
 use crate::error::DeployError;
@@ -33,18 +32,14 @@ impl Deploy {
             let Some(data) = combat.and_then(|combat| combat.deploy.as_ref()) else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
             let modifier = modifiers
                 .names()
-                .named((unit.package, data.modifier.as_str()));
-            let modifier = modifier.ok_or_else(|| {
-                let unknown = UnknownName::new(ModifierId::NAMES, &data.modifier);
-                BookError::unknown(unit.package, at(), unknown)
-            })?;
+                .try_named((unit.package, data.modifier.as_str()))
+                .map_err(|name| unit.at().unknown(name))?;
             let ticks = |ms| {
-                cx.rate().ticks(ms).ok_or_else(|| {
-                    BookError::rule(unit.package, at(), DeployError::from(TimeTooLarge))
-                })
+                cx.rate()
+                    .ticks(ms)
+                    .ok_or_else(|| unit.at().rule(DeployError::from(TimeTooLarge)))
             };
             let deploy = Self {
                 unpack: ticks(data.unpack_ms)?,

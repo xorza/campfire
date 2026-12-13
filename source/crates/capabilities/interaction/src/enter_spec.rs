@@ -1,12 +1,13 @@
 use campfire_actions::ActionBook;
 use campfire_common::{DeclaredName, PlayerSlot, Ticks};
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Num;
-use campfire_names::{Filter, Filters, UnknownName};
+use campfire_names::{Filter, Filters};
 use campfire_stats::ModifierBook;
 use campfire_units::{Life, UnitTypes, WorkingRider};
 use campfire_values::{
     ActionId, ModifierId, Named, Relation, Share, TagSet, TimeTooLarge, TypeScope, UnitType,
+    UnknownName,
 };
 
 use crate::enter_data::{EnterData, ExitPathData, FireData, RiderCount};
@@ -168,14 +169,14 @@ impl EnterSpec {
             let Some(data) = unit.data.section::<EnterData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let unknown = |name| BookError::unknown(unit.package, at(), name);
-            let action = actions.names().named((unit.package, data.action.as_str()));
-            let action =
-                action.ok_or_else(|| unknown(UnknownName::new(ActionId::NAMES, &data.action)))?;
+            let unknown = |name| unit.at().unknown(name);
+            let action = actions
+                .names()
+                .try_named((unit.package, data.action.as_str()))
+                .map_err(unknown)?;
             let riders = Filters::resolve(&data.riders, tags).map_err(unknown)?;
             let exit = cx.rate().ticks(u64::from(data.exit_ms));
-            let exit = exit.ok_or_else(|| BookError::rule(unit.package, at(), TimeTooLarge))?;
+            let exit = exit.ok_or_else(|| unit.at().rule(TimeTooLarge))?;
             let scope = TypeScope::of_package(unit.package);
             let payload = data.payload.iter().map(|payload| {
                 let unit_type = cx.type_named(scope, payload.unit.as_str());
@@ -220,14 +221,15 @@ impl EnterSpec {
                 let unit_type = cx.type_named(scope, work.unit.as_str());
                 let unit_type = unit_type
                     .ok_or_else(|| unknown(UnknownName::new(UnitType::NAMES, &work.unit)))?;
-                let action = actions.names().named((unit.package, work.action.as_str()));
-                let action = action
-                    .ok_or_else(|| unknown(UnknownName::new(ActionId::NAMES, &work.action)))?;
+                let action = actions
+                    .names()
+                    .try_named((unit.package, work.action.as_str()))
+                    .map_err(unknown)?;
                 Ok(RiderWork { unit_type, action })
             });
             let scuttle = data.scuttle_ms.map(|ms| {
                 let ticks = cx.rate().ticks(u64::from(ms));
-                ticks.ok_or_else(|| BookError::rule(unit.package, at(), TimeTooLarge))
+                ticks.ok_or_else(|| unit.at().rule(TimeTooLarge))
             });
             let spec = Self {
                 action,

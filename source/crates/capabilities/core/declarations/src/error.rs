@@ -3,9 +3,8 @@ use std::error::Error;
 use std::fmt;
 
 use campfire_common::DeclaredName;
-use campfire_names::UnknownName;
 use campfire_sim::Capability;
-use campfire_values::{PackageIndex, PackageName, PackagePath};
+use campfire_values::{PackageIndex, PackageName, PackagePath, UnknownName};
 use thiserror::Error;
 
 /// Why a patch does not make its value whole.
@@ -26,8 +25,7 @@ pub enum BookError {
     /// Data at `at` names what the mode or its packages do not have.
     #[error("{at}")]
     Unknown {
-        package: PackageIndex,
-        at: BookPlace,
+        at: BookAt,
         #[source]
         name: UnknownName,
     },
@@ -45,40 +43,14 @@ pub enum BookError {
     },
     /// Data at `at` uses `capability`, which the mode does not declare.
     #[error("{at} uses {capability:?}, which the mode does not declare")]
-    Undeclared {
-        package: PackageIndex,
-        at: BookPlace,
-        capability: Capability,
-    },
+    Undeclared { at: BookAt, capability: Capability },
     /// Data at `at` breaks a rule of the module that reads it.
     #[error("{at}")]
     Rule {
-        package: PackageIndex,
-        at: BookPlace,
+        at: BookAt,
         #[source]
         problem: Problem,
     },
-}
-
-impl BookError {
-    /// The error of `problem`, a rule of a module that data at `at` of the package at `package`
-    /// breaks.
-    pub fn rule<E: Error + Clone + PartialEq + Send + Sync + 'static>(
-        package: PackageIndex,
-        at: BookPlace,
-        problem: E,
-    ) -> Self {
-        Self::Rule {
-            package,
-            at,
-            problem: Problem(Box::new(problem)),
-        }
-    }
-
-    /// The error of `name`, which data at `at` of the package at `package` names.
-    pub const fn unknown(package: PackageIndex, at: BookPlace, name: UnknownName) -> Self {
-        Self::Unknown { package, at, name }
-    }
 }
 
 /// Why a list of names the mode declares, as its pools or its players' resources, does not load.
@@ -185,6 +157,11 @@ impl<E: Error + Clone + PartialEq + Send + Sync + 'static> ProblemValue for E {
 }
 
 impl Problem {
+    /// `problem`, a module's error.
+    pub(crate) fn new<E: Error + Clone + PartialEq + Send + Sync + 'static>(problem: E) -> Self {
+        Self(Box::new(problem))
+    }
+
     /// The module's error, if it is an `E`.
     pub fn get<E: 'static>(&self) -> Option<&E> {
         let problem: &dyn Any = &*self.0;
@@ -223,5 +200,46 @@ impl fmt::Display for Problem {
 impl Error for Problem {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         self.0.source()
+    }
+}
+
+/// Where a book finds what it refuses: a place of the package at `package` among the match's
+/// packages, the mode's 0.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookAt {
+    pub package: PackageIndex,
+    pub place: BookPlace,
+}
+
+impl BookAt {
+    /// The place `place` of the mode's own package.
+    pub const fn mode(place: BookPlace) -> Self {
+        Self {
+            package: PackageIndex::MODE,
+            place,
+        }
+    }
+
+    /// The error of `problem`, a rule of a module that data here breaks.
+    pub fn rule<E: Error + Clone + PartialEq + Send + Sync + 'static>(
+        self,
+        problem: E,
+    ) -> BookError {
+        BookError::Rule {
+            at: self,
+            problem: Problem::new(problem),
+        }
+    }
+
+    /// The error of `name`, which data here names and the match does not have.
+    pub const fn unknown(self, name: UnknownName) -> BookError {
+        BookError::Unknown { at: self, name }
+    }
+}
+
+/// Its place, as a data file names it.
+impl fmt::Display for BookAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.place, f)
     }
 }

@@ -4,9 +4,9 @@ use bevy_ecs::resource::Resource;
 use campfire_actions::LoadedAction;
 use campfire_common::DeclaredName;
 use campfire_declarations::{Book, BookCx, BookError};
-use campfire_names::{MatchNames, UnknownName};
+use campfire_names::MatchNames;
 use campfire_stats::ModifierBook;
-use campfire_values::{ActionId, ModifierId, Named, TypeScope, UnitType};
+use campfire_values::{ActionId, ModifierId, Named, TypeScope, UnitType, UnknownName};
 
 use crate::build_data::BuildData;
 use crate::research_data::ResearchData;
@@ -131,14 +131,14 @@ impl RequirementBook {
                 types.collect::<Result<Vec<UnitType>, UnknownName>>()
             });
             let units = units.collect::<Result<Vec<Vec<UnitType>>, UnknownName>>();
-            let units = units.map_err(|name| action.unknown(name))?;
+            let units = units.map_err(|name| action.at().unknown(name))?;
             let held = requires.modifiers.iter().map(|name| {
                 let modifier = modifiers
                     .and_then(|modifiers| modifiers.names().named((action.package, name.as_str())));
                 modifier.ok_or_else(|| UnknownName::new(ModifierId::NAMES, name))
             });
             let held = held.collect::<Result<Vec<ModifierId>, UnknownName>>();
-            let held = held.map_err(|name| action.unknown(name))?;
+            let held = held.map_err(|name| action.at().unknown(name))?;
             book.push(action.action, units, held);
         }
         Ok(book)

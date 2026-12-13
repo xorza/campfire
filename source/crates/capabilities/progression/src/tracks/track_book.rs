@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_math::Num;
 use campfire_names::MatchNames;
 use campfire_stats::{Level, StatBook};
 use campfire_units::StatId;
-use campfire_values::{NameId, Names, PackageIndex, Stat, TrackId};
+use campfire_values::{NameId, Names, Stat, TrackId};
 
 use crate::error::TrackError;
 use crate::tracks::mode_tracks_data::ModeTracksData;
@@ -235,7 +235,7 @@ impl TrackBook {
         let stat = |stat: &Stat| stats?.named(stat);
         Self::new(tracks, stat).map_err(|error| {
             let at = BookPlace::Section(ModeTracksData::KEY);
-            BookError::rule(PackageIndex::MODE, at, error)
+            BookAt::mode(at).rule(error)
         })
     }
 }

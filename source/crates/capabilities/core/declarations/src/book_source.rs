@@ -6,7 +6,7 @@ use campfire_sim::MatchRate;
 use campfire_values::{EngineTag, PackageIndex, PackagePath, TypeScope, UnitType};
 
 use crate::capability_set::CapabilitySet;
-use crate::error::TypePlace;
+use crate::error::{BookAt, BookPlace, TypePlace};
 use crate::section::sections::Sections;
 use crate::unit_type_data::UnitTypeData;
 
@@ -95,6 +95,14 @@ impl SourceType<'_> {
     pub fn place(&self) -> TypePlace {
         self.declared
             .map_or(TypePlace::Avatar, |name| TypePlace::Declared(name.clone()))
+    }
+
+    /// Its place in its package, as a book error names it.
+    pub fn at(&self) -> BookAt {
+        BookAt {
+            package: self.package,
+            place: BookPlace::UnitType(self.place()),
+        }
     }
 
     /// Whether it is the avatar its package stands as.

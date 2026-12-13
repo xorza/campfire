@@ -1,8 +1,9 @@
-use campfire_actions::{ActionBook, ActionData, ActionKind, ActionsData};
+use campfire_actions::{ActionBook, ActionKind, ActionsData};
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId, Section};
-use campfire_names::UnknownName;
-use campfire_values::{ActionId, ModifierId, Named, PackageIndex};
+use campfire_declarations::{
+    BookAt, BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId, Section,
+};
+use campfire_values::{ActionId, ModifierId, Named, PackageIndex, UnknownName};
 
 use crate::error::ModifierActionError;
 use crate::modifier_book::ModifierBook;
@@ -54,7 +55,11 @@ impl ModifierActions {
                     let id = actions.names().named((package, action.as_str()));
                     id.map(Some).ok_or_else(|| {
                         let unknown = UnknownName::new(ActionId::NAMES, action);
-                        BookError::unknown(package, Self::at(name), unknown)
+                        BookAt {
+                            package,
+                            place: Self::at(name),
+                        }
+                        .unknown(unknown)
                     })
                 };
                 let names = Self {
@@ -73,15 +78,12 @@ impl ModifierActions {
     /// and its `expire_action` one of the `start` kind, which the actions' rule keeps out of slots
     /// and loadouts. A name the package does not have is the books' problem.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
-        let kind = |package, id: &DeclaredName| {
-            let actions = cx.package(package).content.get::<ActionsData>();
-            let action = actions.and_then(|actions| actions.0.get(id));
-            action.map(ActionData::kind)
-        };
         for (package, source) in cx.packages() {
             let data = source.content.get::<ModifiersData>().into_iter();
             for (name, modifier) in data.flat_map(|data| &data.0) {
-                Self::modifier_rule(package, name, modifier, |id| kind(package, id))?;
+                Self::modifier_rule(package, name, modifier, |id| {
+                    ActionsData::kind_of(cx, package, id)
+                })?;
             }
         }
         Ok(())
@@ -95,7 +97,13 @@ impl ModifierActions {
         modifier: &ModifierData,
         kind: impl Fn(&DeclaredName) -> Option<ActionKind>,
     ) -> Result<(), BookError> {
-        let broken = |problem| BookError::rule(package, Self::at(name), problem);
+        let broken = |problem| {
+            BookAt {
+                package,
+                place: Self::at(name),
+            }
+            .rule(problem)
+        };
         if let Some(action) = &modifier.interval_action {
             if kind(action).is_some_and(|kind| kind != ActionKind::Interval) {
                 return Err(broken(ModifierActionError::NotInterval(action.clone())));

@@ -114,7 +114,7 @@ impl ListedEffect for ResourceEffectData {
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         Ok(Box::new(ResourceEffectSpec {
-            resource: cx.names().named::<ResourceId>(self.name.as_str())?,
+            resource: cx.names().try_named::<ResourceId>(self.name.as_str())?,
             least: cx.amount(&self.amount)?,
             most: cx.amount_if(self.amount_max.as_ref())?,
         }))

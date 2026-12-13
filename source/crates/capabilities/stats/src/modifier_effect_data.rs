@@ -120,7 +120,7 @@ impl ListedEffect for ModifierEffectData {
         Ok(Box::new(ModifierEffectSpec {
             id: cx
                 .names()
-                .named::<ModifierId>((cx.names().package(), self.id.as_str()))?,
+                .try_named::<ModifierId>((cx.names().package(), self.id.as_str()))?,
             duration_ms: cx.amount_if(self.duration_ms.as_ref())?,
         }))
     }

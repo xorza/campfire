@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, NamesListError, Section};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, NamesListError, Section};
 use campfire_names::MatchNames;
-use campfire_values::{Names, NamesError, PackageIndex, ResourceId};
+use campfire_values::{Names, NamesError, ResourceId};
 
 use crate::resources_data::ResourcesData;
 
@@ -25,8 +25,8 @@ impl ResourceBook {
                     NamesError::Full => NamesListError::TooMany,
                     NamesError::Repeated => NamesListError::Repeated(name.clone()),
                 };
-                let at = BookPlace::Section(ResourcesData::KEY);
-                BookError::rule(PackageIndex::MODE, at, error)
+                let at = BookAt::mode(BookPlace::Section(ResourcesData::KEY));
+                at.rule(error)
             })?;
         }
         Ok(Self(Arc::new(names)))

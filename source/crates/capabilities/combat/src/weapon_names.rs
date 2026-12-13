@@ -4,13 +4,13 @@ use campfire_actions::{Action, DeliveryAim, LoadedAction, RangeBonus};
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::BookError;
 use campfire_math::{Distance, Num};
-use campfire_names::{Filter, TagNames, UnknownName};
+use campfire_names::{Filter, TagNames};
 use campfire_sim::MatchRate;
 use campfire_stats::{ModifierBook, StatBook};
 use campfire_units::StatId;
 use campfire_values::{
     DamageKind, DeathKind, ModifierId, NameKind, Named, Names, Number, Rank, Ranked, Scalar, Stat,
-    Tag, TimeTooLarge,
+    Tag, TimeTooLarge, UnknownName,
 };
 
 use crate::attack_data::{AttackData, SplashData, StreakData, WeaponValue};
@@ -41,7 +41,7 @@ impl WeaponNames<'_> {
     /// The weapon `data` gives, as its rules allow it.
     pub(crate) fn weapon(self, data: &AttackData) -> Result<Weapon, BookError> {
         self.rule(data)
-            .map_err(|problem| self.loaded.broken(problem))?;
+            .map_err(|problem| self.loaded.at().rule(problem))?;
         let bonus = |bonus: &BonusData| {
             let stats = bonus.stats().iter().map(|stat| self.stat(stat));
             stats.collect::<Result<BonusStats, BookError>>()
@@ -49,7 +49,7 @@ impl WeaponNames<'_> {
         let rate = match (&data.rate, &data.rate_bonus) {
             (WeaponValue::Stat(stat), None) => Rate::Stat(self.stat(stat)?),
             (WeaponValue::Stat(_), Some(_)) => {
-                return Err(self.loaded.broken(CombatDataError::RateBonus));
+                return Err(self.loaded.at().rule(CombatDataError::RateBonus));
             }
             (WeaponValue::Own(periods), sped) => Rate::Period {
                 ticks: self.at_ranks(|rank| {
@@ -66,7 +66,7 @@ impl WeaponNames<'_> {
         let damage = match (&data.damage, &data.damage_bonus) {
             (WeaponValue::Stat(stat), None) => WeaponDamage::Stat(self.stat(stat)?),
             (WeaponValue::Stat(_), Some(_)) => {
-                return Err(self.loaded.broken(CombatDataError::DamageBonus));
+                return Err(self.loaded.at().rule(CombatDataError::DamageBonus));
             }
             (WeaponValue::Own(amounts), scaled) => WeaponDamage::Amount {
                 amounts: self.at_ranks(|rank| {
@@ -129,7 +129,7 @@ impl WeaponNames<'_> {
         // A speed delays the hit of a weapon of no delivery (04-capabilities/combat.md, A slow
         // weapon delays its damage).
         let delivery = match (&self.action.delivery, data.speed) {
-            (Some(_), Some(_)) => return Err(self.loaded.broken(CombatDataError::Speed)),
+            (Some(_), Some(_)) => return Err(self.loaded.at().rule(CombatDataError::Speed)),
             (None, Some(speed)) => WeaponDelivery::Slow(speed),
             (None, None) => WeaponDelivery::AtOnce,
             (Some(_), None) => WeaponDelivery::Projectile {
@@ -149,7 +149,7 @@ impl WeaponNames<'_> {
                 .as_ref()
                 .map(|prefers| Filter::resolve(prefers.filter(), self.tags))
                 .transpose()
-                .map_err(|name| self.loaded.unknown(name))?,
+                .map_err(|name| self.loaded.at().unknown(name))?,
             clip: clip.transpose()?,
             pitch: data.pitch_deg.map(|pitch| Pitch::of(pitch.low, pitch.high)),
             streak: streak.transpose()?,
@@ -187,7 +187,7 @@ impl WeaponNames<'_> {
         Ok(Splash {
             radius: Distance::new(data.radius).expect("a splash's data holds a radius from 0"),
             affects: Filter::resolve(&data.affects, self.tags)
-                .map_err(|name| self.loaded.unknown(name))?,
+                .map_err(|name| self.loaded.at().unknown(name))?,
             spares_source: data.spares_source,
             at_source: data.at_source,
             spares_kin: data.spares_kin,
@@ -198,7 +198,7 @@ impl WeaponNames<'_> {
     /// The streak `data` gives, its coast and its fall's hold in ticks, each stage's modifier and
     /// its fall's one of its package's, and its stages as `Stages::new` takes them.
     fn streak(self, data: &StreakData) -> Result<Streak, BookError> {
-        let broken = |problem| self.loaded.broken(problem);
+        let broken = |problem| self.loaded.at().rule(problem);
         let coast = self.ticks(data.coast_ms).map_err(broken)?;
         let stages = data.stages.iter().map(|stage| {
             let names = self.modifiers.map(ModifierBook::names);
@@ -264,7 +264,8 @@ impl WeaponNames<'_> {
         self,
         at: impl Fn(Rank) -> Result<T, CombatDataError>,
     ) -> Result<PerRank<T>, BookError> {
-        PerRank::try_new(self.action.ranks.len(), at).map_err(|problem| self.loaded.broken(problem))
+        PerRank::try_new(self.action.ranks.len(), at)
+            .map_err(|problem| self.loaded.at().rule(problem))
     }
 
     /// `ms` in ticks at the match's rate.
@@ -276,7 +277,7 @@ impl WeaponNames<'_> {
         let Some(stats) = self.stats else {
             return Err(self.unknown(StatId::NAMES, stat));
         };
-        stats.named_in(self.loaded.package, self.loaded.place(), stat)
+        stats.named_in(self.loaded.at(), stat)
     }
 
     fn tag(self, name: &DeclaredName) -> Result<Tag, BookError> {
@@ -286,7 +287,7 @@ impl WeaponNames<'_> {
 
     /// The error of `name`, a name of kind `of` that the match does not have.
     fn unknown(self, of: NameKind, name: &(impl ToString + ?Sized)) -> BookError {
-        self.loaded.unknown(UnknownName::new(of, name))
+        self.loaded.at().unknown(UnknownName::new(of, name))
     }
 }
 

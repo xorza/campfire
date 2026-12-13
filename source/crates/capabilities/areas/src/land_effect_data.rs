@@ -98,16 +98,16 @@ impl ListedEffect for LandEffectData {
             return Err(cx.unknown(UnitType::NAMES, &self.area));
         };
         if area.section::<AreaData>().is_none() {
-            return Err(cx
-                .at()
-                .broken(AreaDeliveryError::NotArea(self.area.clone())));
+            return Err(cx.at().rule(AreaDeliveryError::NotArea(self.area.clone())));
         }
         cx.lists(&self.lists)
     }
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let scope = TypeScope::of_package(cx.names().package());
-        let area = cx.names().named::<UnitType>((scope, self.area.as_str()))?;
+        let area = cx
+            .names()
+            .try_named::<UnitType>((scope, self.area.as_str()))?;
         Ok(Box::new(LandEffectSpec {
             area,
             launch: cx.launch(&self.lists)?,

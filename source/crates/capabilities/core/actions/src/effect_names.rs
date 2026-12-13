@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use campfire_common::DeclaredName;
-use campfire_names::{Filter, KindNames, TagNames, UnknownName};
-use campfire_values::{FilterData, NameId, NameKey, Named, PackageIndex, Param};
+use campfire_names::{Filter, KindNames, TagNames};
+use campfire_values::{FilterData, NameId, NameKey, Named, PackageIndex, Param, UnknownName};
 
 /// The match's ids of the names an action's effect lists give, by the match's name tables and its
 /// tags, and the action's params by their places: what an action's lists resolve their names by,
@@ -45,13 +45,12 @@ impl<'a> EffectNames<'a> {
         param.ok_or_else(|| UnknownName::new(Param::NAMES, name))
     }
 
-    /// The id of type `I` named `key`.
-    pub fn named<I: NameId + Named + 'static>(
+    /// The id of type `I` named `key`; an error for a name the match does not have.
+    pub fn try_named<I: NameId + Named + 'static>(
         &self,
         key: impl NameKey<I::Scope>,
     ) -> Result<I, UnknownName> {
-        let id = self.tables.named::<I>(key);
-        id.ok_or_else(|| UnknownName::new(I::NAMES, key.text()))
+        self.tables.try_named::<I>(key)
     }
 
     /// The filter `filter` gives, its tags resolved.

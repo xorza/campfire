@@ -1,9 +1,9 @@
 use bevy_ecs::resource::Resource;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
-use campfire_names::{MatchNames, UnknownName};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
+use campfire_names::MatchNames;
 use campfire_stats::{ModifierAppliers, ModifierBook, StatBook, Way};
 use campfire_units::StatId;
-use campfire_values::{ModifierId, Named, PackageIndex};
+use campfire_values::{ModifierId, PackageIndex};
 
 use crate::mode_power_data::ModePowerData;
 use crate::power_speed::PowerSpeed;
@@ -47,20 +47,19 @@ impl PowerBook {
         };
         let at = || BookPlace::Section(ModePowerData::KEY);
         let stats = cx.book::<StatBook>()?;
-        let stat = stats.named_in(PackageIndex::MODE, at(), &data.stat)?;
+        let stat = stats.named_in(BookAt::mode(at()), &data.stat)?;
         let short = match &data.short {
             None => None,
             Some(name) => {
                 let modifiers = cx.book::<ModifierBook>()?;
-                let named = modifiers.names().named((PackageIndex::MODE, name.as_str()));
-                Some(named.ok_or_else(|| {
-                    let name = UnknownName::new(ModifierId::NAMES, name);
-                    BookError::unknown(PackageIndex::MODE, at(), name)
-                })?)
+                let named = modifiers
+                    .names()
+                    .try_named((PackageIndex::MODE, name.as_str()));
+                Some(named.map_err(|name| BookAt::mode(at()).unknown(name))?)
             }
         };
         let speed = data.speed.as_ref().map(PowerSpeed::new).transpose();
-        let speed = speed.map_err(|problem| BookError::rule(PackageIndex::MODE, at(), problem))?;
+        let speed = speed.map_err(|problem| BookAt::mode(at()).rule(problem))?;
         Ok(Self(Some(PowerRules { stat, short, speed })))
     }
 

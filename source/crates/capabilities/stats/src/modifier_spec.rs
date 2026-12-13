@@ -3,11 +3,11 @@ use std::num::NonZeroU32;
 
 use campfire_common::{DeclaredName, Ticks};
 use campfire_math::Num;
-use campfire_names::{Filter, TagNames, UnknownName};
+use campfire_names::{Filter, TagNames};
 use campfire_script::{Audience, StateSchema};
 use campfire_sim::MatchRate;
 use campfire_units::StatId;
-use campfire_values::{FilterData, ModifierId, Names, Number, Param, Stat};
+use campfire_values::{FilterData, ModifierId, Names, Number, Param, Stat, UnknownName};
 
 use crate::applier_param::ApplierParam;
 use crate::error::{ModifierProblem, SpecError};

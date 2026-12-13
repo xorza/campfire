@@ -4,12 +4,12 @@ use std::sync::Arc;
 use bevy_ecs::resource::Resource;
 use campfire_actions::ActionBook;
 use campfire_common::DeclaredName;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
-use campfire_names::{MatchNames, UnknownName};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
+use campfire_names::MatchNames;
 use campfire_players::{ResourceAmount, ResourceBook};
 use campfire_stats::ModifierBook;
 use campfire_values::{
-    ActionId, ItemId, ModifierId, NameId, Named, Names, PackageIndex, ResourceId,
+    ActionId, ItemId, ModifierId, NameId, Names, PackageIndex, ResourceId, UnknownName,
 };
 
 use crate::error::ItemError;
@@ -145,25 +145,23 @@ impl ItemBook {
         for (name, item) in &items.0 {
             let spec = || {
                 let cost = item.cost.iter().map(|(resource, &amount)| {
-                    let found = resources.named(resource.as_str());
                     Ok(ResourceAmount {
-                        resource: found
-                            .ok_or_else(|| UnknownName::new(ResourceId::NAMES, resource))?,
+                        resource: resources.try_named(resource.as_str())?,
                         amount: i64::from(amount),
                     })
                 });
-                let components = item.components.iter().map(|component| {
-                    let found = ids.named(component.as_str());
-                    found.ok_or_else(|| UnknownName::new(ItemId::NAMES, component))
-                });
-                let held = item.modifiers.iter().map(|modifier| {
-                    let found = modifiers.names().named((index, modifier.as_str()));
-                    found.ok_or_else(|| UnknownName::new(ModifierId::NAMES, modifier))
-                });
-                let action = item.action.as_ref().map(|action| {
-                    let found = actions.names().named((index, action.as_str()));
-                    found.ok_or_else(|| UnknownName::new(ActionId::NAMES, action))
-                });
+                let components = item
+                    .components
+                    .iter()
+                    .map(|component| ids.try_named(component.as_str()));
+                let held = item
+                    .modifiers
+                    .iter()
+                    .map(|modifier| modifiers.names().try_named((index, modifier.as_str())));
+                let action = item
+                    .action
+                    .as_ref()
+                    .map(|action| actions.names().try_named((index, action.as_str())));
                 Ok(ItemSpec {
                     cost: cost.collect::<Result<_, UnknownName>>()?,
                     components: components.collect::<Result<_, UnknownName>>()?,
@@ -173,11 +171,14 @@ impl ItemBook {
                     action: action.transpose()?,
                 })
             };
-            let at = BookPlace::Entry {
-                table: ItemsData::KEY,
-                name: name.clone(),
+            let at = BookAt {
+                package: index,
+                place: BookPlace::Entry {
+                    table: ItemsData::KEY,
+                    name: name.clone(),
+                },
             };
-            specs.push(spec().map_err(|name| BookError::unknown(index, at, name))?);
+            specs.push(spec().map_err(|name| at.unknown(name))?);
         }
         Self::new(ids, specs).map_err(|error| {
             let (ItemError::StackCost(item) | ItemError::CheaperThanComponents(item)) = error;
@@ -190,7 +191,11 @@ impl ItemBook {
                 table: ItemsData::KEY,
                 name: name.clone(),
             };
-            BookError::rule(index, at, error)
+            BookAt {
+                package: index,
+                place: at,
+            }
+            .rule(error)
         })
     }
 

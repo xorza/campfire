@@ -1,6 +1,5 @@
-use campfire_values::{FilterData, Relation, TagSet};
+use campfire_values::{FilterData, Relation, TagSet, UnknownName};
 
-use crate::error::UnknownName;
 use crate::filter::Filter;
 use crate::tag_names::TagNames;
 

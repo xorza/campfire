@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
 use campfire_names::Filter;
 use campfire_units::{MoveStep, UnitTypes};
@@ -36,9 +36,8 @@ impl DockSpec {
             let Some(data) = unit.data.section::<DockData>() else {
                 continue;
             };
-            let at = BookPlace::UnitType(unit.place());
-            let filter = Filter::resolve(&data.filter, tags)
-                .map_err(|name| BookError::unknown(unit.package, at, name))?;
+            let filter =
+                Filter::resolve(&data.filter, tags).map_err(|name| unit.at().unknown(name))?;
             let spec = Self {
                 filter,
                 ms: data.ms,

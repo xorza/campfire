@@ -16,7 +16,7 @@ use campfire_values::{
 use crate::book::Book;
 use crate::book_source::{BookSource, SourceKind, SourcePackage, SourceType};
 use crate::built_books::BuiltBooks;
-use crate::error::{BookError, BookPlace};
+use crate::error::{BookAt, BookError};
 use crate::fact::Fact;
 use crate::section::{Section, SectionTable};
 
@@ -178,19 +178,17 @@ impl<'a> BookCx<'a> {
         self.source.tick_rate
     }
 
-    /// Whether the match declares `capability`; an error, of data at `at` of the package at
-    /// `package` that uses it, when it does not.
+    /// Whether the match declares `capability`; an error, of data at `at` that uses it, when it
+    /// does not.
     pub fn require(
         &self,
         capability: Capability,
-        package: PackageIndex,
-        at: impl FnOnce() -> BookPlace,
+        at: impl FnOnce() -> BookAt,
     ) -> Result<(), BookError> {
         if self.source.set.contains(capability) {
             return Ok(());
         }
         Err(BookError::Undeclared {
-            package,
             at: at(),
             capability,
         })

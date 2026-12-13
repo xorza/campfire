@@ -1,8 +1,8 @@
 use bevy_ecs::resource::Resource;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, ById, ByIdBuilder};
-use campfire_names::{MatchNames, UnknownName};
+use campfire_declarations::{Book, BookCx, BookError, ById, ByIdBuilder};
+use campfire_names::MatchNames;
 use campfire_players::ResourceBook;
-use campfire_values::{ResourceId, UnitType};
+use campfire_values::{ResourceId, UnitType, UnknownName};
 
 use crate::Production;
 use crate::drop_off_data::DropOffData;
@@ -69,8 +69,7 @@ impl NodeBook {
         let mut drop_offs = ByIdBuilder::default();
         let mut docks = ByIdBuilder::default();
         for unit in cx.standing() {
-            let unknown =
-                |name| BookError::unknown(unit.package, BookPlace::UnitType(unit.place()), name);
+            let unknown = |name| unit.at().unknown(name);
             if let Some(node) = unit.data.section::<NodeData>() {
                 let resource = Production::resource(resources, &node.resource).map_err(unknown)?;
                 let empty = node.empty;

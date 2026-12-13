@@ -1,7 +1,6 @@
 use campfire_geometry::PolygonError;
-use campfire_names::UnknownName;
 use campfire_units::MapPointError;
-use campfire_values::TimeTooLarge;
+use campfire_values::{TimeTooLarge, UnknownName};
 use thiserror::Error;
 
 /// Why the map's vision grid breaks a rule of vision. Packages are untrusted, so each is an

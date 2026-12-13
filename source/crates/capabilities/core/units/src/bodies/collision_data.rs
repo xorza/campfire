@@ -1,10 +1,9 @@
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, Section, SectionTable, SourceType};
+use campfire_declarations::{BookCx, BookError, Section, SectionTable, SourceType};
 use campfire_math::Num;
-use campfire_names::UnknownName;
 use campfire_script::{ApiVersion, Status};
 use campfire_script::{DataSection, DataTable};
-use campfire_values::Named;
+use campfire_values::{Named, UnknownName};
 use serde::de::Error;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -101,8 +100,7 @@ impl CollisionData {
                 let layers = cx.names_if::<Layer>()?;
                 let named = layers.and_then(|layers| layers.named(name.as_str()));
                 let unknown = || UnknownName::new(Layer::NAMES, name);
-                let at = || BookPlace::UnitType(unit.place());
-                named.ok_or_else(|| BookError::unknown(unit.package, at(), unknown()))?
+                named.ok_or_else(|| unit.at().unknown(unknown()))?
             }
             None => Layer::FIRST,
         };

@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 
 use campfire_common::{DeclaredName, Ticks};
-use campfire_declarations::{
-    BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId, Section, SectionTable,
-};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId, Section, SectionTable};
 use campfire_players::{ResourceAmount, ResourceBook};
 use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use campfire_values::{TimeTooLarge, UnitType};
@@ -39,17 +37,16 @@ impl SellSpec {
             let Some(data) = unit.data.section::<SellData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
             let refund = data.refund.iter().map(|(name, &amount)| {
                 let resource = Production::resource(resources, name)
-                    .map_err(|name| BookError::unknown(unit.package, at(), name))?;
+                    .map_err(|name| unit.at().unknown(name))?;
                 Ok(ResourceAmount {
                     resource,
                     amount: i64::from(amount),
                 })
             });
             let time = cx.rate().ticks(u64::from(data.time_ms));
-            let time = time.ok_or_else(|| BookError::rule(unit.package, at(), TimeTooLarge))?;
+            let time = time.ok_or_else(|| unit.at().rule(TimeTooLarge))?;
             let spec = Self {
                 refund: refund.collect::<Result<_, BookError>>()?,
                 time,

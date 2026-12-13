@@ -96,7 +96,7 @@ impl ListedEffect for RestoreEffectData {
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         Ok(Box::new(RestoreEffectSpec {
-            pool: cx.names().named::<PoolId>(self.pool.as_str())?,
+            pool: cx.names().try_named::<PoolId>(self.pool.as_str())?,
             amount: cx.amount(&self.amount)?,
         }))
     }

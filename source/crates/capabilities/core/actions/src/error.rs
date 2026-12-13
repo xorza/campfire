@@ -1,7 +1,6 @@
 use campfire_common::DeclaredName;
-use campfire_names::UnknownName;
 use campfire_sim::Capability;
-use campfire_values::TimeTooLarge;
+use campfire_values::{TimeTooLarge, UnknownName};
 use thiserror::Error;
 
 use crate::list_hook::ListHook;

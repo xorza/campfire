@@ -1,5 +1,5 @@
 use campfire_common::Ticks;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Num;
 use campfire_names::{Filter, TagNames};
 use campfire_sim::MatchRate;
@@ -56,10 +56,9 @@ impl Stealth {
             let Some(data) = unit.data.section::<StealthData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
             let stealth = Self::of(data, tags, cx.rate()).map_err(|error| match error {
-                StealthDataError::Time(error) => BookError::rule(unit.package, at(), error),
-                StealthDataError::Unknown(name) => BookError::unknown(unit.package, at(), name),
+                StealthDataError::Time(error) => unit.at().rule(error),
+                StealthDataError::Unknown(name) => unit.at().unknown(name),
             })?;
             book.set(unit.unit_type, stealth);
         }

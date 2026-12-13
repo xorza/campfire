@@ -1,5 +1,5 @@
 use campfire_common::Ticks;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
 use campfire_names::Filters;
 use campfire_units::UnitTypes;
@@ -41,12 +41,11 @@ impl RepairSpec {
             let Some(data) = unit.data.section::<RepairData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let targets = Filters::resolve(&data.targets, tags)
-                .map_err(|name| BookError::unknown(unit.package, at(), name))?;
+            let targets =
+                Filters::resolve(&data.targets, tags).map_err(|name| unit.at().unknown(name))?;
             let idle = data.idle.map(|idle| {
                 let wait = cx.rate().ticks(u64::from(idle.ms));
-                let wait = wait.ok_or_else(|| BookError::rule(unit.package, at(), TimeTooLarge))?;
+                let wait = wait.ok_or_else(|| unit.at().rule(TimeTooLarge))?;
                 Ok(RepairIdle {
                     // A search each tick at the least, as a time of none would search again
                     // within the tick it found none.
@@ -54,9 +53,7 @@ impl RepairSpec {
                     range: idle.range,
                 })
             });
-            let rate = data
-                .rate()
-                .map_err(|problem| BookError::rule(unit.package, at(), problem))?;
+            let rate = data.rate().map_err(|problem| unit.at().rule(problem))?;
             let spec = Self {
                 rate,
                 targets,

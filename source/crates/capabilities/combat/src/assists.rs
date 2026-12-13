@@ -8,13 +8,12 @@ use campfire_actions::{
     ActionProgress, AttackAim, AttackTarget, ProgressIndexes, SlotTimes, TargetSource,
 };
 use campfire_common::Tick;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_geometry::Placed;
-use campfire_names::UnknownName;
 use campfire_sim::{Position, SimTick, StableId};
 use campfire_stats::{Hold, ModifierAppliers, ModifierBook, Way};
 use campfire_units::{Acting, Dead, ForcedMove, MapBook, Owner, UnitsNear};
-use campfire_values::{ActionId, Block, ModifierId, Motion, Named, UnitTags, UnitType};
+use campfire_values::{ActionId, Block, ModifierId, Motion, UnitTags, UnitType};
 
 use crate::combat_data::CombatData;
 use crate::fired_units::{FiredUnit, FiredUnits};
@@ -55,12 +54,10 @@ impl Assists {
                 continue;
             };
             let modifier = assists.modifier.as_ref().map(|modifier| {
-                let named = modifiers.names().named((unit.package, modifier.as_str()));
-                named.ok_or_else(|| {
-                    let at = BookPlace::UnitType(unit.place());
-                    let unknown = UnknownName::new(ModifierId::NAMES, modifier);
-                    BookError::unknown(unit.package, at, unknown)
-                })
+                modifiers
+                    .names()
+                    .try_named((unit.package, modifier.as_str()))
+                    .map_err(|name| unit.at().unknown(name))
             });
             book.set(
                 unit.unit_type,

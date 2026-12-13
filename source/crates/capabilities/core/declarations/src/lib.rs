@@ -58,7 +58,7 @@ pub use crate::declarations::{ColumnFill, Declarations};
 pub use crate::entity_kind::{EntityKind, KindAudience};
 pub use crate::entity_parts::EntityParts;
 pub use crate::error::{
-    BookError, BookPlace, DefaultsError, NamesListError, PatchError, Problem, TypePlace,
+    BookAt, BookError, BookPlace, DefaultsError, NamesListError, PatchError, Problem, TypePlace,
 };
 pub use crate::fact::Fact;
 pub use crate::install_cx::{InstallCx, InstallFacts};

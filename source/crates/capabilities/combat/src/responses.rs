@@ -1,11 +1,10 @@
 use std::slice;
 
 use campfire_common::Ticks;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Num;
-use campfire_names::UnknownName;
 use campfire_stats::{ModifierAppliers, ModifierBook, Way};
-use campfire_values::{DamageKind, ModifierId, Named, UnitType};
+use campfire_values::{DamageKind, ModifierId, Named, UnitType, UnknownName};
 
 use crate::combat_data::CombatData;
 use crate::error::ResponseError;
@@ -78,19 +77,20 @@ impl Responses {
             if data.responses.is_empty() {
                 continue;
             }
-            let at = || BookPlace::UnitType(unit.place());
-            let unknown = |unknown| BookError::unknown(unit.package, at(), unknown);
+            let unknown = |unknown| unit.at().unknown(unknown);
             let response = |data: &ResponseData| {
                 if data.limit < Num::ZERO {
-                    return Err(BookError::rule(unit.package, at(), ResponseError::Negative));
+                    return Err(unit.at().rule(ResponseError::Negative));
                 }
                 let kinds = data.kinds.iter().map(|kind| {
                     let named = kinds.and_then(|kinds| kinds.named(kind.as_str()));
                     named.ok_or_else(|| unknown(UnknownName::new(DamageKind::NAMES, kind)))
                 });
                 let modifiers = data.modifiers.iter().map(|modifier| {
-                    let named = modifiers.names().named((unit.package, modifier.as_str()));
-                    named.ok_or_else(|| unknown(UnknownName::new(ModifierId::NAMES, modifier)))
+                    modifiers
+                        .names()
+                        .try_named((unit.package, modifier.as_str()))
+                        .map_err(unknown)
                 });
                 Ok(Response {
                     kinds: kinds.collect::<Result<_, _>>()?,

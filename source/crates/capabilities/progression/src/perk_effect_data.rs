@@ -80,7 +80,7 @@ impl ListedEffect for PerkEffectData {
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         Ok(Box::new(PerkEffectSpec {
-            perk: cx.names().named::<PerkId>(self.0.as_str())?,
+            perk: cx.names().try_named::<PerkId>(self.0.as_str())?,
         }))
     }
 }

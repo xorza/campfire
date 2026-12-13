@@ -108,9 +108,8 @@ impl PlannedBot {
 #[cfg(test)]
 mod tests {
     use campfire_bots::BotScriptError;
-    use campfire_names::UnknownName;
     use campfire_test_packages::TestMode;
-    use campfire_values::{Named as _, UnitType};
+    use campfire_values::{Named as _, UnitType, UnknownName};
 
     use super::*;
 

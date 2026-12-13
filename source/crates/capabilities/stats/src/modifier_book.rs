@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_math::Num;
-use campfire_names::{MatchNames, TagNames, UnknownName};
+use campfire_names::{MatchNames, TagNames};
 use campfire_script::{HookSet, ParamProblem, ScriptId, ScriptRole, StateValue};
 use campfire_sim::MatchRate;
 use campfire_units::{ScriptBook, StatId, StatusTags, UnitTypes};
 use campfire_values::{
-    ActionId, ModifierId, NameId, Named, Names, PackageIndex, Rank, Stat, TagSet,
+    ActionId, ModifierId, NameId, Names, PackageIndex, Rank, Stat, TagSet, UnknownName,
 };
 
 use crate::application::{Adding, Application, ApplyAt, NewInstance};
@@ -135,10 +135,7 @@ impl ModifierBookBuilder {
                 let at = modifiers.binary_search_by(|modifier| modifier.name.as_str().cmp(name));
                 match at {
                     Ok(at) => Ok(ModifierId::at(start + at)),
-                    Err(_) => self
-                        .names
-                        .named((package, name))
-                        .ok_or_else(|| UnknownName::new(ModifierId::NAMES, name)),
+                    Err(_) => self.names.try_named((package, name)),
                 }
             },
         };
@@ -413,10 +410,7 @@ impl ModifierBook {
             let load = ModifierLoad {
                 scripts,
                 tags,
-                stat: |stat: &Stat| {
-                    let found = stats.named(stat);
-                    found.ok_or_else(|| UnknownName::new(StatId::NAMES, stat))
-                },
+                stat: |stat: &Stat| stats.try_named(stat),
                 tick_rate: cx.rate(),
             };
             book.load(load, index, &modifiers)
@@ -426,8 +420,16 @@ impl ModifierBook {
                         name: modifier,
                     };
                     match error {
-                        SpecError::Problem(problem) => BookError::rule(index, at, problem),
-                        SpecError::Unknown(name) => BookError::unknown(index, at, name),
+                        SpecError::Problem(problem) => BookAt {
+                            package: index,
+                            place: at,
+                        }
+                        .rule(problem),
+                        SpecError::Unknown(name) => BookAt {
+                            package: index,
+                            place: at,
+                        }
+                        .unknown(name),
                     }
                 })?;
         }
@@ -453,10 +455,9 @@ impl Book for ModifierBook {
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
     use campfire_math::Num;
-    use campfire_names::UnknownName;
     use campfire_script::{HookSet, StateSchema};
     use campfire_units::StatId;
-    use campfire_values::{ModifierId, NameId, PackageIndex, Stat, TagSet};
+    use campfire_values::{ModifierId, NameId, PackageIndex, Stat, TagSet, UnknownName};
 
     use crate::interval_revival::IntervalRevival;
     use crate::modifier_book::{

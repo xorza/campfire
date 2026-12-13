@@ -5,14 +5,16 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Local, Query, Res, SystemState};
 use bevy_ecs::world::World;
 use campfire_actions::Targets;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, ById, ByIdBuilder, Section};
+use campfire_declarations::{
+    Book, BookAt, BookCx, BookError, BookPlace, ById, ByIdBuilder, Section,
+};
 use campfire_geometry::Placed;
 use campfire_math::{Distance, Num, Rounding};
-use campfire_names::{Filter, MatchNames, UnknownName};
+use campfire_names::{Filter, MatchNames};
 use campfire_sim::{EntityIndex, Position, StableId};
 use campfire_stats::Level;
 use campfire_units::{Deaths, Owner, UnitTypes, UnitsNear};
-use campfire_values::{Named, PackageIndex, Team, TrackId, UnitTags, UnitType};
+use campfire_values::{Team, TrackId, UnitTags, UnitType};
 
 use crate::error::ExperienceError;
 use crate::experience::Experience;
@@ -88,17 +90,15 @@ impl ExperienceBook {
         let at = || BookPlace::Section(ModeExperienceData::KEY);
         let shares = mode.map_or(&[][..], |mode| &mode.0);
         let tags = cx.fact::<UnitTypes>()?.tags();
-        let resolve = |filter| {
-            Filter::resolve(filter, tags)
-                .map_err(|name| BookError::unknown(PackageIndex::MODE, at(), name))
-        };
+        let resolve =
+            |filter| Filter::resolve(filter, tags).map_err(|name| BookAt::mode(at()).unknown(name));
         let shares = shares
             .iter()
             .map(|share| {
-                let track = book.names().named(share.track.as_str()).ok_or_else(|| {
-                    let name = UnknownName::new(TrackId::NAMES, &share.track);
-                    BookError::unknown(PackageIndex::MODE, at(), name)
-                })?;
+                let track = book
+                    .names()
+                    .try_named(share.track.as_str())
+                    .map_err(|name| BookAt::mode(at()).unknown(name))?;
                 let to = match &share.to {
                     ExperienceTo::Killer { killer } => To::Killer {
                         killer: resolve(killer)?,
@@ -114,7 +114,7 @@ impl ExperienceBook {
                 let to_player = matches!(to, To::Player { .. });
                 if to_player != (book.holder(track) == TrackHolder::Player) {
                     let error = ExperienceError::ShareHolder;
-                    return Err(BookError::rule(PackageIndex::MODE, at(), error));
+                    return Err(BookAt::mode(at()).rule(error));
                 }
                 Ok(ExperienceShare {
                     track,
@@ -128,15 +128,14 @@ impl ExperienceBook {
             let Some(data) = unit.data.section::<ExperienceData>() else {
                 continue;
             };
-            let place = || BookPlace::UnitType(unit.place());
             if shares.is_empty() {
                 let error = ExperienceError::NoModeExperience;
-                return Err(BookError::rule(unit.package, place(), error));
+                return Err(unit.at().rule(error));
             }
             if let Gives::ByLevel(values) = &data.gives {
                 let Some(track) = book.level_track() else {
                     let error = ExperienceError::NoLevelTrack;
-                    return Err(BookError::rule(unit.package, place(), error));
+                    return Err(unit.at().rule(error));
                 };
                 let levels = book.levels(track);
                 if values.len() != levels {
@@ -144,7 +143,7 @@ impl ExperienceBook {
                         given: values.len(),
                         levels,
                     };
-                    return Err(BookError::rule(unit.package, place(), error));
+                    return Err(unit.at().rule(error));
                 }
             }
             gives.set(unit.unit_type, data.gives.clone());

@@ -1,8 +1,5 @@
-use std::error::Error;
-
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, Section};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_values::{ActionId, PackageIndex};
 
 use crate::action_book::ActionBook;
@@ -57,16 +54,11 @@ impl<'c> LoadedAction<'c> {
         }
     }
 
-    /// The error of `name`, which it names and the match does not have.
-    pub fn unknown(self, name: UnknownName) -> BookError {
-        BookError::unknown(self.package, self.place(), name)
-    }
-
-    /// The error of `problem`, a rule of its kind's capability that it breaks.
-    pub fn broken<E: Error + Clone + PartialEq + Send + Sync + 'static>(
-        self,
-        problem: E,
-    ) -> BookError {
-        BookError::rule(self.package, self.place(), problem)
+    /// Its place among the match's packages, as a book error names it.
+    pub fn at(self) -> BookAt {
+        BookAt {
+            package: self.package,
+            place: self.place(),
+        }
     }
 }

@@ -1,7 +1,6 @@
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_stats::{Level, ModifierBook};
-use campfire_values::{ModifierId, Named, PackageIndex, TrackId, UnitType};
+use campfire_values::{ModifierId, PackageIndex, TrackId, UnitType, UnknownName};
 
 use crate::error::TrackError;
 use crate::tracks::track_book::TrackBook;
@@ -90,11 +89,10 @@ impl TypeTracks {
             if data.0.is_empty() {
                 continue;
             }
-            let at = || BookPlace::UnitType(unit.place());
             let resolved = Self::resolve(data, tracks, modifiers, unit.package);
             let tracks = resolved.map_err(|refusal| match refusal {
-                TracksRefusal::Unknown(unknown) => BookError::unknown(unit.package, at(), unknown),
-                TracksRefusal::Rule(error) => BookError::rule(unit.package, at(), error),
+                TracksRefusal::Unknown(unknown) => unit.at().unknown(unknown),
+                TracksRefusal::Rule(error) => unit.at().rule(error),
             })?;
             book.set(unit.unit_type, tracks);
         }
@@ -112,9 +110,10 @@ impl TypeTracks {
         let mut own = Vec::new();
         let mut starts = Vec::new();
         for entry in &data.0 {
-            let track = tracks.names().named(entry.track.as_str()).ok_or_else(|| {
-                TracksRefusal::Unknown(UnknownName::new(TrackId::NAMES, &entry.track))
-            })?;
+            let track = tracks
+                .names()
+                .try_named(entry.track.as_str())
+                .map_err(TracksRefusal::Unknown)?;
             if tracks.holder(track) == TrackHolder::Player {
                 return Err(TracksRefusal::Rule(TrackError::PlayerTrack(
                     entry.track.clone(),
@@ -140,10 +139,10 @@ impl TypeTracks {
                     .requires
                     .as_ref()
                     .map(|requires| {
-                        let named = modifiers.names().named((package, requires.as_str()));
-                        named.ok_or_else(|| {
-                            TracksRefusal::Unknown(UnknownName::new(ModifierId::NAMES, requires))
-                        })
+                        modifiers
+                            .names()
+                            .try_named((package, requires.as_str()))
+                            .map_err(TracksRefusal::Unknown)
                     })
                     .transpose()?;
                 starts.push(TrackStart {

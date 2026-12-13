@@ -1,13 +1,12 @@
 use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
 use campfire_common::Ticks;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_names::MatchNames;
-use campfire_names::UnknownName;
 use campfire_sim::MatchRate;
 use campfire_stats::{ModifierBook, StatBook};
 use campfire_units::StatId;
-use campfire_values::{DamageKind, ModifierId, Named, PackageIndex, Stat};
+use campfire_values::{DamageKind, ModifierId, Named, PackageIndex, Stat, UnknownName};
 
 use crate::Combat;
 use crate::damage_scale::DamageScale;
@@ -85,17 +84,13 @@ impl CombatBook {
         let kind = |kind: &DeclaredName| {
             let named = kinds.and_then(|kinds| kinds.named(kind.as_str()));
             named.ok_or_else(|| {
-                BookError::unknown(
-                    PackageIndex::MODE,
-                    at(),
-                    UnknownName::new(DamageKind::NAMES, kind),
-                )
+                BookAt::mode(at()).unknown(UnknownName::new(DamageKind::NAMES, kind))
             })
         };
         let book = Self::new(
             data,
             cx.rate(),
-            |stat| stats.named_in(PackageIndex::MODE, at(), stat),
+            |stat| stats.named_in(BookAt::mode(at()), stat),
             kind,
         )?;
         let Some(struck) = &data.struck else {
@@ -104,8 +99,8 @@ impl CombatBook {
         let modifiers = cx.book::<ModifierBook>()?;
         let struck = modifiers
             .names()
-            .named((PackageIndex::MODE, struck.as_str()))
-            .ok_or_else(|| Combat::unknown(UnknownName::new(ModifierId::NAMES, struck)))?;
+            .try_named((PackageIndex::MODE, struck.as_str()))
+            .map_err(|name| Combat::mode_at().unknown(name))?;
         Ok(Self {
             struck: Some(struck),
             ..book

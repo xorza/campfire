@@ -4,13 +4,11 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_common::DeclaredName;
-use campfire_declarations::{
-    Book, BookCx, BookError, BookPlace, ById, ByIdBuilder, NamesListError,
-};
+use campfire_declarations::{Book, BookCx, BookError, ById, ByIdBuilder, NamesListError};
 use campfire_math::Num;
-use campfire_names::{Filter, MatchNames, UnknownName};
+use campfire_names::{Filter, MatchNames};
 use campfire_units::UnitTypes;
-use campfire_values::{DamageKind, NameId, Named, Names, TagSet, UnitTags, UnitType};
+use campfire_values::{DamageKind, NameId, Named, Names, TagSet, UnitTags, UnitType, UnknownName};
 
 use crate::Combat;
 use crate::armor::{Armor, ArmorId, ArmorShare};
@@ -60,8 +58,8 @@ impl ArmorBook {
         let mut ids = BTreeMap::new();
         for (name, shares) in &data.armors {
             let id = book.push(shares, kinds).map_err(|error| match error {
-                ArmorRowError::Unknown(name) => Combat::unknown(name),
-                ArmorRowError::TooMany => Combat::mode_error(NamesListError::TooMany),
+                ArmorRowError::Unknown(name) => Combat::mode_at().unknown(name),
+                ArmorRowError::TooMany => Combat::mode_at().rule(NamesListError::TooMany),
             })?;
             ids.insert(name, id);
         }
@@ -74,9 +72,7 @@ impl ArmorBook {
             if combat.armor.is_none() && combat.armors.is_empty() {
                 continue;
             }
-            let fail = |unknown| {
-                BookError::unknown(unit.package, BookPlace::UnitType(unit.place()), unknown)
-            };
+            let fail = |unknown| unit.at().unknown(unknown);
             let named = |name: &DeclaredName| {
                 let armor = ids.get(name).copied();
                 armor.ok_or_else(|| fail(UnknownName::new(Armor::NAMES, name)))

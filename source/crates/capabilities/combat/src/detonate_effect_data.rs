@@ -5,7 +5,7 @@ use campfire_actions::{
     ListedEffect, ListedEffects, ListedSpec,
 };
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, Listed, Section};
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, ById, Listed, Section};
 use campfire_script::{ApiBuilder, ApiVersion, CallError, Frame, ScriptCall, Status, View};
 use campfire_sim::Capability;
 use campfire_values::{ActionId, Number};
@@ -84,7 +84,7 @@ impl DetonateEffectData {
                         table: ActionsData::KEY,
                         name: id.clone(),
                     };
-                    return Err(BookError::rule(package, at, problem));
+                    return Err(BookAt { package, place: at }.rule(problem));
                 }
             }
         }
@@ -127,7 +127,7 @@ impl ListedEffect for DetonateEffectData {
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let names = cx.names();
-        let weapon = names.named::<ActionId>((names.package(), self.weapon.as_str()))?;
+        let weapon = names.try_named::<ActionId>((names.package(), self.weapon.as_str()))?;
         Ok(Box::new(DetonateEffectSpec {
             weapon,
             past_host: self.past_host,

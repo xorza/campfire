@@ -1,19 +1,13 @@
-use std::error::Error;
 use std::sync::Arc;
 
-use campfire_actions::{
-    ActionBook, ActionData, ActionKind, ActionsData, LoadedAction, RangeBonus, Targeting,
-};
+use campfire_actions::{ActionBook, ActionKind, ActionsData, LoadedAction, RangeBonus, Targeting};
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookCx, BookError, BookPlace, ById, ByIdBuilder, NamesListError, Section,
+    BookAt, BookCx, BookError, BookPlace, ById, ByIdBuilder, NamesListError, Section,
 };
-use campfire_names::UnknownName;
 use campfire_stats::{LifePool, ModifierBook, StatBook, TypePoolsData, UnitStartError};
 use campfire_units::{PoolId, UnitTypes};
-use campfire_values::{
-    ActionId, DamageKind, DeathKind, NameId, Names, NamesError, PackageIndex, UnitType,
-};
+use campfire_values::{ActionId, DamageKind, DeathKind, NameId, Names, NamesError, UnitType};
 
 use crate::Combat;
 use crate::attack_data::AttackData;
@@ -29,18 +23,14 @@ impl Combat {
     /// package of the kind `death`, which the actions' rule keeps out of slots and loadouts. A
     /// name the package does not have is the books' problem.
     pub(crate) fn deaths_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
-        let kind = |package, id| {
-            let actions = cx.package(package).content.get::<ActionsData>();
-            let action = actions.and_then(|actions| actions.0.get(id));
-            action.map(ActionData::kind)
-        };
         for unit in cx.types() {
-            let at = || BookPlace::UnitType(unit.place());
             let deaths = unit.data.section::<CombatData>().into_iter();
             for id in deaths.flat_map(|combat| &combat.deaths) {
-                if kind(unit.package, id).is_some_and(|kind| kind != ActionKind::Death) {
+                if ActionsData::kind_of(cx, unit.package, id)
+                    .is_some_and(|kind| kind != ActionKind::Death)
+                {
                     let problem = DeathError::NotDeath(id.clone());
-                    return Err(BookError::rule(unit.package, at(), problem));
+                    return Err(unit.at().rule(problem));
                 }
             }
         }
@@ -61,7 +51,7 @@ impl Combat {
                     table: ActionsData::KEY,
                     name: id.clone(),
                 };
-                return Err(BookError::rule(package, at, problem));
+                return Err(BookAt { package, place: at }.rule(problem));
             }
         }
         Ok(())
@@ -85,7 +75,7 @@ impl Combat {
         };
         problem.map_or(Ok(()), |problem| {
             let at = BookPlace::Section(ModeCombatData::KEY);
-            Err(BookError::rule(PackageIndex::MODE, at, problem))
+            Err(BookAt::mode(at).rule(problem))
         })
     }
 
@@ -115,7 +105,7 @@ impl Combat {
                     NamesError::Full => NamesListError::TooMany,
                     NamesError::Repeated => NamesListError::Repeated(name.clone()),
                 };
-                Self::mode_error(error)
+                Self::mode_at().rule(error)
             })?;
         }
         Ok(Arc::new(names))
@@ -128,28 +118,15 @@ impl Combat {
             return Ok(LifePool(None));
         };
         let pools = cx.names::<PoolId>()?;
-        let life = data.life_pool(pools).map_err(Self::unknown)?;
+        let life = data
+            .life_pool(pools)
+            .map_err(|name| Self::mode_at().unknown(name))?;
         Ok(LifePool(life))
     }
 
-    /// The error of `name`, which the mode's `[combat]` names and the mode does not declare.
-    pub(crate) const fn unknown(name: UnknownName) -> BookError {
-        BookError::unknown(
-            PackageIndex::MODE,
-            BookPlace::Section(ModeCombatData::KEY),
-            name,
-        )
-    }
-
-    /// The error of `problem`, a rule the mode's `[combat]` breaks.
-    pub(crate) fn mode_error<E: Error + Clone + PartialEq + Send + Sync + 'static>(
-        problem: E,
-    ) -> BookError {
-        BookError::rule(
-            PackageIndex::MODE,
-            BookPlace::Section(ModeCombatData::KEY),
-            problem,
-        )
+    /// The place of the mode's `[combat]`, as a book error names it.
+    pub(crate) const fn mode_at() -> BookAt {
+        BookAt::mode(BookPlace::Section(ModeCombatData::KEY))
     }
 }
 
@@ -233,8 +210,7 @@ impl OnDeath {
                     pool.is_some() && pool == life
                 })
             });
-            let fail =
-                |error| BookError::rule(unit.package, BookPlace::UnitType(unit.place()), error);
+            let fail = |error| unit.at().rule(error);
             let on_death = match (unit.data.section::<CombatData>(), lives) {
                 (Some(_), true) if unit.is_avatar() => Self::Stay,
                 (Some(combat), true) => combat.on_death,

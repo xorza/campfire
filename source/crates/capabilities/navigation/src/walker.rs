@@ -1,4 +1,4 @@
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::{Distance, Num};
 use campfire_units::{Body, BodyForm, Layer, MoveStep, Variations};
 use campfire_values::UnitType;
@@ -59,10 +59,7 @@ impl Walker {
             if steps.get(unit.unit_type).is_none() {
                 continue;
             }
-            let boxed = || {
-                let at = BookPlace::UnitType(unit.place());
-                BookError::rule(unit.package, at, NavigationDataError::BoxWalks)
-            };
+            let boxed = || unit.at().rule(NavigationDataError::BoxWalks);
             let walker = Self::of_form(bodies.get(unit.unit_type).copied()).ok_or_else(boxed)?;
             let of_type = variations.and_then(|variations| variations.get(unit.unit_type));
             if of_type.is_some_and(|forms| forms.iter().any(|form| form.shape().is_box())) {

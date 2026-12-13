@@ -157,7 +157,7 @@ impl ListedEffect for XpEffectData {
             XpGives::Levels(levels) => XpGivesSpec::Levels(cx.amount(levels)?),
         };
         Ok(Box::new(XpEffectSpec {
-            track: cx.names().named::<TrackId>(self.track.as_str())?,
+            track: cx.names().try_named::<TrackId>(self.track.as_str())?,
             gives,
         }))
     }

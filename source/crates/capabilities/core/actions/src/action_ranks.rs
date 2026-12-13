@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookCx, BookError, BookPlace, Fact, Section, SourceKind, UnitTypeData,
+    BookAt, BookCx, BookError, BookPlace, Fact, Section, SourceKind, UnitTypeData,
 };
 use campfire_values::PackageIndex;
 
@@ -92,10 +92,13 @@ impl ActionRanks {
     }
 
     fn error(package: PackageIndex, action: &DeclaredName) -> BookError {
-        let at = BookPlace::Entry {
-            table: ActionsData::KEY,
-            name: action.clone(),
+        let at = BookAt {
+            package,
+            place: BookPlace::Entry {
+                table: ActionsData::KEY,
+                name: action.clone(),
+            },
         };
-        BookError::rule(package, at, ActionProblem::SlottedRanks)
+        at.rule(ActionProblem::SlottedRanks)
     }
 }

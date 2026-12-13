@@ -76,7 +76,7 @@ impl ListedEffect for RechargeEffectData {
         let names = cx.names();
         let actions = self.actions.as_ref().map(|actions| {
             let named =
-                |name: &DeclaredName| names.named::<ActionId>((names.package(), name.as_str()));
+                |name: &DeclaredName| names.try_named::<ActionId>((names.package(), name.as_str()));
             actions.iter().map(named).collect::<Result<Vec<_>, _>>()
         });
         Ok(Box::new(RechargeEffectSpec {

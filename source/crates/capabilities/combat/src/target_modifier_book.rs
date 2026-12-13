@@ -1,9 +1,9 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError};
-use campfire_names::{Filter, MatchNames, UnknownName};
+use campfire_names::{Filter, MatchNames};
 use campfire_stats::ModifierBook;
 use campfire_units::UnitTypes;
-use campfire_values::{ModifierId, Named, PackageIndex, TagSet};
+use campfire_values::{ModifierId, PackageIndex, TagSet};
 
 use crate::Combat;
 use crate::error::CombatDataError;
@@ -58,18 +58,19 @@ impl TargetModifierBook {
             return Ok(Self::default());
         }
         if listed.len() > Self::MOST {
-            return Err(Combat::mode_error(CombatDataError::TargetModifiers));
+            return Err(Combat::mode_at().rule(CombatDataError::TargetModifiers));
         }
         let tags = cx.fact::<UnitTypes>()?.tags();
         let modifiers = cx.book::<ModifierBook>()?.names();
         listed
             .iter()
             .map(|target| {
-                let when = Filter::resolve(target.when.filter(), tags).map_err(Combat::unknown)?;
+                let when = Filter::resolve(target.when.filter(), tags)
+                    .map_err(|name| Combat::mode_at().unknown(name))?;
                 let name = target.modifier.as_str();
-                let modifier = modifiers.named((PackageIndex::MODE, name)).ok_or_else(|| {
-                    Combat::unknown(UnknownName::new(ModifierId::NAMES, &target.modifier))
-                })?;
+                let modifier = modifiers
+                    .try_named((PackageIndex::MODE, name))
+                    .map_err(|name| Combat::mode_at().unknown(name))?;
                 Ok(TargetModifier { when, modifier })
             })
             .collect()

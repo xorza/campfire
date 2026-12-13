@@ -4,13 +4,12 @@ use std::num::{NonZeroU8, NonZeroU32, NonZeroUsize};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_actions::{ActionSlots, ProgressDues, SlotKind, SlotKindBook, SlotsMutItem, UseGroup};
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
+use campfire_actions::{ActionSlots, ProgressDues, SlotKindBook, SlotsMutItem, UseGroup};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_sim::SimComponent;
 use campfire_states::{Replication, SentOnChange};
 use campfire_units::UnitEntity;
-use campfire_values::{ItemId, Named, ResourceId, UnitType};
+use campfire_values::{ItemId, ResourceId, UnitType};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
@@ -335,11 +334,10 @@ impl Inventory {
             let Some(data) = unit.data.section::<InventoryData>() else {
                 continue;
             };
-            let kind = kinds.names().named(data.kind.as_str()).ok_or_else(|| {
-                let at = BookPlace::UnitType(unit.place());
-                let name = UnknownName::new(SlotKind::NAMES, &data.kind);
-                BookError::unknown(unit.package, at, name)
-            })?;
+            let kind = kinds
+                .names()
+                .try_named(data.kind.as_str())
+                .map_err(|name| unit.at().unknown(name))?;
             book.set(unit.unit_type, UseGroup::new(kind));
         }
         Ok(book.build())

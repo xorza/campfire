@@ -3,10 +3,10 @@ use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_names::MatchNames;
 use campfire_units::{PoolId, StatId};
-use campfire_values::{Names, PackageIndex, Stat};
+use campfire_values::{Names, Stat};
 
 use crate::life_pool::LifePool;
 use crate::mode_pools_data::ModePoolsData;
@@ -102,7 +102,7 @@ impl PoolBook {
                 table: ModePoolsData::KEY,
                 name: pool.clone(),
             };
-            stats.named_in(PackageIndex::MODE, at, stat)
+            stats.named_in(BookAt::mode(at), stat)
         })
     }
 }

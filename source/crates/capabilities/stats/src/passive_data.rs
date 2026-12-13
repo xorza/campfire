@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use campfire_actions::ActionsData;
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, Section, SectionTable};
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, Section, SectionTable};
 use campfire_script::{ApiVersion, Status};
 use serde::Deserialize;
 
@@ -45,7 +45,11 @@ impl PassiveData {
                         modifier: modifier.clone(),
                         first: first.clone(),
                     };
-                    return Err(BookError::rule(package, holder, problem));
+                    return Err(BookAt {
+                        package,
+                        place: holder,
+                    }
+                    .rule(problem));
                 }
                 held.insert(modifier, holder);
             }

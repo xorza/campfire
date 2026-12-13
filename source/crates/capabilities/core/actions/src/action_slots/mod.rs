@@ -4,13 +4,12 @@ use std::slice;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
-use campfire_names::UnknownName;
 use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::UnitEntity;
-use campfire_values::{ActionId, Named, Rank, Relation, TagSet, Team, UnitType};
+use campfire_values::{ActionId, Rank, Relation, TagSet, Team, UnitType};
 use campfire_visibility::DataKind;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -92,17 +91,16 @@ impl ActionSlots {
             let Some(slots) = unit.data.section::<TypeSlotsData>() else {
                 continue;
             };
-            let unknown =
-                |name| BookError::unknown(unit.package, BookPlace::UnitType(unit.place()), name);
+            let unknown = |name| unit.at().unknown(name);
             let mut held = Vec::new();
             for (kind, ids) in &slots.0 {
-                let named = kinds.names().named(kind.as_str());
-                let kind = named.ok_or_else(|| unknown(UnknownName::new(SlotKind::NAMES, kind)))?;
+                let kind = kinds.names().try_named(kind.as_str()).map_err(unknown)?;
                 let rank = kinds.first_rank(kind);
                 for id in ids {
-                    let action = actions.names().named((unit.package, id.as_str()));
-                    let action =
-                        action.ok_or_else(|| unknown(UnknownName::new(ActionId::NAMES, id)))?;
+                    let action = actions
+                        .names()
+                        .try_named((unit.package, id.as_str()))
+                        .map_err(unknown)?;
                     held.push((action, kind, rank));
                 }
             }

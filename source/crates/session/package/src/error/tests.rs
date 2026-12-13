@@ -2,9 +2,9 @@ use std::error::Error;
 
 use campfire_actions::ActionProblem;
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookError, BookPlace, Problem};
+use campfire_declarations::{BookAt, BookError, BookPlace, Problem};
 use campfire_package_format::ContentError;
-use campfire_values::{PackageIndex, PackagePath};
+use campfire_values::PackagePath;
 
 use super::*;
 use crate::error::locale_problem::LocaleProblem;
@@ -24,7 +24,7 @@ fn chain(error: &(dyn Error + 'static)) -> Vec<String> {
 
 /// The problem of a module's rule that `error` gives.
 fn rule(error: ActionProblem) -> Problem {
-    match BookError::rule(PackageIndex::MODE, BookPlace::Map, error) {
+    match BookAt::mode(BookPlace::Map).rule(error) {
         BookError::Rule { problem, .. } => problem,
         other => panic!("a rule's error, not {other:?}"),
     }

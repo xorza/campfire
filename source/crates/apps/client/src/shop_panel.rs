@@ -59,7 +59,10 @@ impl Plugin for ShopPanelPlugin {
         app.add_systems(Startup, Self::spawn);
         app.add_systems(
             Update,
-            (Self::toggle.run_if(InputMap::on(&[Act::Shop])), Self::show)
+            (
+                Panel::<Self>::toggle.run_if(InputMap::on(&[Act::Shop])),
+                Self::show,
+            )
                 .chain()
                 .after(ViewSystems),
         );
@@ -69,15 +72,6 @@ impl Plugin for ShopPanelPlugin {
 impl ShopPanelPlugin {
     fn spawn(mut commands: Commands<'_, '_>) {
         Panel::<Self>::spawn(&mut commands, Corner::TopRight, 280.0);
-    }
-
-    fn toggle(mut panel: Single<'_, '_, &mut Visibility, With<Panel<Self>>>) {
-        let shown = **panel == Visibility::Hidden;
-        **panel = if shown {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
     }
 
     /// Shows the shop the panel reads for the own avatar, while it is open: its rows, made again
@@ -200,26 +194,8 @@ fn is_dimmed(service: Service, purchase: Option<Purchase>, amount: i64) -> bool 
 
 #[cfg(test)]
 mod tests {
-    use bevy::ecs::system::RunSystemOnce;
-    use bevy::ecs::world::World;
 
     use super::*;
-
-    #[test]
-    fn p_shows_the_panel_and_p_again_hides_it() {
-        // The panel is hidden as it spawns.
-        let mut world = World::new();
-        world.run_system_once(ShopPanelPlugin::spawn).unwrap();
-        let shown = |world: &mut World| {
-            let mut panel = world.query_filtered::<&Visibility, With<Panel<ShopPanelPlugin>>>();
-            *panel.single(world).unwrap() != Visibility::Hidden
-        };
-        assert!(!shown(&mut world));
-        for open in [true, false] {
-            world.run_system_once(ShopPanelPlugin::toggle).unwrap();
-            assert_eq!(shown(&mut world), open);
-        }
-    }
 
     #[test]
     fn an_item_is_dimmed_out_of_a_shop_too_dear_or_with_no_room() {

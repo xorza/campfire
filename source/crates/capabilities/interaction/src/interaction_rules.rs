@@ -1,8 +1,7 @@
 use campfire_actions::{
-    ActionData, ActionKind, ActionsData, SlotClaim, SlotClaims, SpawnEffectData, Targeting,
-    TypeSlotsData,
+    ActionKind, ActionsData, SlotClaim, SlotClaims, SpawnEffectData, Targeting, TypeSlotsData,
 };
-use campfire_declarations::{BookCx, BookError, BookPlace, Section, SourceKind};
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, Section, SourceKind};
 use campfire_math::Vec3;
 use campfire_sim::Capability;
 use campfire_values::{PackageIndex, TypeScope};
@@ -44,46 +43,40 @@ impl Interaction {
     /// object; and each aims at a unit its filter selects. A name the package does not have is the
     /// books' problem.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
-        let kind = |package, id| {
-            let actions = cx.package(package).content.get::<ActionsData>();
-            let action = actions.and_then(|actions| actions.0.get(id));
-            action.map(ActionData::kind)
-        };
         for unit in cx.types() {
-            let at = || BookPlace::UnitType(unit.place());
             let uses = unit.data.section::<TypeUsesData>().into_iter();
             for usable in uses.flat_map(|uses| &uses.0) {
-                let used = kind(unit.package, &usable.action);
+                let used = ActionsData::kind_of(cx, unit.package, &usable.action);
                 if used.is_some_and(|used| used != ActionKind::Use) {
                     let problem = UseError::NotUse(usable.action.clone());
-                    return Err(BookError::rule(unit.package, at(), problem));
+                    return Err(unit.at().rule(problem));
                 }
             }
             if let Some(enter) = unit.data.section::<EnterData>() {
-                let entered = kind(unit.package, &enter.action);
+                let entered = ActionsData::kind_of(cx, unit.package, &enter.action);
                 if entered.is_some_and(|entered| entered != ActionKind::Enter) {
                     let problem = EnterError::NotEnter(enter.action.clone());
-                    return Err(BookError::rule(unit.package, at(), problem));
+                    return Err(unit.at().rule(problem));
                 }
                 Self::enter_rule(cx, unit.package, enter)
-                    .map_err(|problem| BookError::rule(unit.package, at(), problem))?;
+                    .map_err(|problem| unit.at().rule(problem))?;
             }
             if unit.data.section::<RidesData>().is_some()
                 && unit.data.section::<UsesData>().is_none()
             {
                 let problem = EnterError::RidesWithoutUses;
-                return Err(BookError::rule(unit.package, at(), problem));
+                return Err(unit.at().rule(problem));
             }
             let slots = unit.data.section::<TypeSlotsData>().into_iter();
             for id in slots.flat_map(|slots| slots.0.values()).flatten() {
-                match kind(unit.package, id) {
+                match ActionsData::kind_of(cx, unit.package, id) {
                     Some(ActionKind::Use) => {
                         let problem = UseError::Named(id.clone());
-                        return Err(BookError::rule(unit.package, at(), problem));
+                        return Err(unit.at().rule(problem));
                     }
                     Some(ActionKind::Enter) => {
                         let problem = EnterError::Named(id.clone());
-                        return Err(BookError::rule(unit.package, at(), problem));
+                        return Err(unit.at().rule(problem));
                     }
                     _ => {}
                 }
@@ -99,18 +92,17 @@ impl Interaction {
             for (id, action) in objects {
                 let aims = matches!(action.keys.targeting, Targeting::Unit(_));
                 let loadout = matches!(source.kind, SourceKind::Loadout);
-                let at = BookPlace::Entry {
+                let place = BookPlace::Entry {
                     table: ActionsData::KEY,
                     name: id.clone(),
                 };
+                let at = BookAt { package, place };
                 let error = match (action.kind(), aims, loadout) {
                     (_, true, false) => continue,
-                    (ActionKind::Use, false, _) => BookError::rule(package, at, UseError::Aims),
-                    (ActionKind::Use, true, true) => {
-                        BookError::rule(package, at, UseError::Named(id.clone()))
-                    }
-                    (_, false, _) => BookError::rule(package, at, EnterError::Aims),
-                    (_, true, true) => BookError::rule(package, at, EnterError::Named(id.clone())),
+                    (ActionKind::Use, false, _) => at.rule(UseError::Aims),
+                    (ActionKind::Use, true, true) => at.rule(UseError::Named(id.clone())),
+                    (_, false, _) => at.rule(EnterError::Aims),
+                    (_, true, true) => at.rule(EnterError::Named(id.clone())),
                 };
                 return Err(error);
             }
@@ -123,18 +115,12 @@ impl Interaction {
     /// does not have is the books' problem (04-capabilities/interaction.md, The taker
     /// acts).
     pub(crate) fn pickups_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
-        let kind = |package, id| {
-            let actions = cx.package(package).content.get::<ActionsData>();
-            let action = actions.and_then(|actions| actions.0.get(id));
-            action.map(ActionData::kind)
-        };
         for unit in cx.types() {
-            let at = || BookPlace::UnitType(unit.place());
             if let Some(pickup) = unit.data.section::<PickupData>() {
-                let kind = kind(unit.package, &pickup.action);
+                let kind = ActionsData::kind_of(cx, unit.package, &pickup.action);
                 if kind.is_some_and(|kind| kind != ActionKind::Pickup) {
                     let problem = PickupError::NotPickup(pickup.action.clone());
-                    return Err(BookError::rule(unit.package, at(), problem));
+                    return Err(unit.at().rule(problem));
                 }
             }
         }
@@ -157,14 +143,17 @@ impl Interaction {
                     else {
                         continue;
                     };
-                    let at = || BookPlace::Entry {
-                        table: ActionsData::KEY,
-                        name: id.clone(),
+                    let at = || BookAt {
+                        package,
+                        place: BookPlace::Entry {
+                            table: ActionsData::KEY,
+                            name: id.clone(),
+                        },
                     };
                     let container = source.units.get(&inside.unit_type);
                     let Some(enter) = container.and_then(|unit| unit.section::<EnterData>()) else {
                         let problem = InsideError::NotContainer(inside.unit_type.clone());
-                        return Err(BookError::rule(package, at(), problem));
+                        return Err(at().rule(problem));
                     };
                     let scope = TypeScope::of_package(package);
                     let riders = enter
@@ -174,7 +163,7 @@ impl Interaction {
                         .chain([(spawn.unit_type.as_str(), 1)]);
                     if Self::room(cx, scope, enter, riders).is_none() {
                         let problem = InsideError::NoRoom(inside.unit_type.clone());
-                        return Err(BookError::rule(package, at(), problem));
+                        return Err(at().rule(problem));
                     }
                 }
             }

@@ -1,10 +1,10 @@
 use bevy_ecs::resource::Resource;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section, Sections};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section, Sections};
 use campfire_geometry::{Bounds, Grid, Polygon};
 use campfire_math::{Num, Rounding};
 use campfire_names::MatchNames;
 use campfire_units::MapBook;
-use campfire_values::{PackageIndex, Team};
+use campfire_values::Team;
 
 use crate::brush_map::BrushMap;
 use crate::error::VisionDataError;
@@ -40,7 +40,7 @@ impl VisionBook {
         if cx.map_section::<GridData>().is_none() {
             let problem = VisionDataError::NoGrid;
             let at = BookPlace::MapSection(GridData::KEY);
-            return Err(BookError::rule(PackageIndex::MODE, at, problem));
+            return Err(BookAt::mode(at).rule(problem));
         }
         Ok(())
     }
@@ -55,7 +55,7 @@ impl VisionBook {
         let teams = cx.names::<Team>()?.len();
         let book = Self::of(map, cx.source().map, teams);
         let at = BookPlace::MapSection(GridData::KEY);
-        book.map_err(|problem| BookError::rule(PackageIndex::MODE, at, problem))
+        book.map_err(|problem| BookAt::mode(at).rule(problem))
     }
 
     /// The book of a map of `sections`, as `map` places its points, for `teams` teams; an error

@@ -1,4 +1,4 @@
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::{Num, Rounding, Vec3};
 use campfire_production::{FramePoint, ProductionData};
 use campfire_values::UnitType;
@@ -42,9 +42,7 @@ impl AirfieldSpec {
                 .data
                 .section::<ProductionData>()
                 .map_or(0, |production| production.places.len());
-            let spec = Self::of(data, places).map_err(|problem| {
-                BookError::rule(unit.package, BookPlace::UnitType(unit.place()), problem)
-            })?;
+            let spec = Self::of(data, places).map_err(|problem| unit.at().rule(problem))?;
             book.set(unit.unit_type, spec);
         }
         Ok(book.build())

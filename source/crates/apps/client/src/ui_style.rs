@@ -8,7 +8,8 @@ use bevy::color::Color;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
-use bevy::ecs::system::{Commands, Query};
+use bevy::ecs::query::With;
+use bevy::ecs::system::{Commands, Query, Single};
 use bevy::text::{TextColor, TextFont};
 use bevy::ui::widget::Text;
 use bevy::ui::{BackgroundColor, FlexDirection, Node, PositionType, UiRect, Val};
@@ -109,6 +110,15 @@ impl<P: Send + Sync + 'static> Panel<P> {
         commands.spawn((rows, ChildOf(root), PanelRows::<P>(PhantomData)));
         root
     }
+
+    /// Shows the panel of `P` when it is hidden, and hides it when it shows.
+    pub(crate) fn toggle(mut panel: Single<'_, '_, &mut Visibility, With<Self>>) {
+        **panel = if **panel == Visibility::Hidden {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
 }
 
 impl PanelRow {
@@ -128,5 +138,36 @@ impl PanelRow {
         let name = cell(Text::new(name));
         let value = cell(Text::default());
         Self { row, name, value }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::ecs::world::World;
+
+    use super::*;
+
+    #[derive(Debug)]
+    struct Shown;
+
+    #[test]
+    fn a_toggle_shows_a_hidden_panel_and_hides_a_shown_one() {
+        // The panel is hidden as it spawns.
+        let mut world = World::new();
+        world
+            .run_system_once(|mut commands: Commands<'_, '_>| {
+                Panel::<Shown>::spawn(&mut commands, Corner::TopRight, 280.0);
+            })
+            .unwrap();
+        let shown = |world: &mut World| {
+            let mut panel = world.query_filtered::<&Visibility, With<Panel<Shown>>>();
+            *panel.single(world).unwrap() != Visibility::Hidden
+        };
+        assert!(!shown(&mut world));
+        for open in [true, false] {
+            world.run_system_once(Panel::<Shown>::toggle).unwrap();
+            assert_eq!(shown(&mut world), open);
+        }
     }
 }

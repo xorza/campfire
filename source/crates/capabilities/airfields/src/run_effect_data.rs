@@ -124,7 +124,7 @@ impl ListedEffect for RunEffectData {
         };
         let flight = flying.section::<FlightData>();
         if flight.and_then(FlightData::wings).is_none() {
-            return Err(cx.at().broken(RunError::Wings(self.unit_type.clone())));
+            return Err(cx.at().rule(RunError::Wings(self.unit_type.clone())));
         }
         let within = |meters: Num| Num::ZERO <= meters && meters <= Vec3::BOUND;
         let FormationData {
@@ -142,24 +142,24 @@ impl ListedEffect for RunEffectData {
             .chain(reaches)
             .all(within)
         {
-            return Err(cx.at().broken(RunError::Reach));
+            return Err(cx.at().rule(RunError::Reach));
         }
         if !(Num::ZERO..=Num::ONE).contains(&converge) {
-            return Err(cx.at().broken(RunError::Converge));
+            return Err(cx.at().rule(RunError::Converge));
         }
         if let Some(drops) = &self.drops {
             let Some(kind) = cx.package_action(&drops.action) else {
                 return Err(cx.unknown(ActionId::NAMES, &drops.action));
             };
             if kind != ActionKind::Drop {
-                return Err(cx.at().broken(RunError::NotDrop(drops.action.clone())));
+                return Err(cx.at().rule(RunError::NotDrop(drops.action.clone())));
             }
         }
         Ok(())
     }
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
-        let unit_type = cx.names().named::<UnitType>((
+        let unit_type = cx.names().try_named::<UnitType>((
             TypeScope::of_package(cx.names().package()),
             self.unit_type.as_str(),
         ))?;
@@ -167,7 +167,7 @@ impl ListedEffect for RunEffectData {
             Some(drops) => Some(DropsSpec {
                 action: cx
                     .names()
-                    .named::<ActionId>((cx.names().package(), drops.action.as_str()))?,
+                    .try_named::<ActionId>((cx.names().package(), drops.action.as_str()))?,
                 count: cx.amount(&drops.count)?,
                 every: cx.amount(&drops.every_ms)?,
                 door: cx.amount_if(drops.door_ms.as_ref())?,

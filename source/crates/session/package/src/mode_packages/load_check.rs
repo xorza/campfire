@@ -4,10 +4,10 @@ use campfire_actions::{ActionData, ActionKind};
 use campfire_capabilities::{Books, CheckedBooksError, LoadNames, PackageContent, Release};
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookError, BookPlace, ScriptParams, SectionReaders, SectionTable, TypePlace,
+    BookAt, BookError, BookPlace, ScriptParams, SectionReaders, SectionTable, TypePlace,
 };
 use campfire_mode::{ChoiceId, TimerId};
-use campfire_names::{Filter, UnknownName};
+use campfire_names::Filter;
 use campfire_script::{
     ApiHolder, ApiVersion, CtxMisuse, DataTable, EnumRecord, EnumString, Hook, MemberKind,
     MemberUse, ScriptFacts, ScriptFunction, ScriptName, ScriptRole, Status,
@@ -15,6 +15,7 @@ use campfire_script::{
 use campfire_sim::{Capability, MatchRate};
 use campfire_values::{
     ActionId, FilterData, ModifierId, Named, PackageIndex, PackagePath, Param, Tag, Team, TextId,
+    UnknownName,
 };
 
 use crate::dependent::{Dependent, DependentKind};
@@ -106,8 +107,8 @@ impl<'a> LoadCheck<'a> {
         let base = self.base;
         let of_package = |package: PackageIndex| package == view.index;
         for named in self.names.texts() {
-            if of_package(named.package) {
-                let at = book_place(base, view.index, named.at.clone());
+            if of_package(named.at.package) {
+                let at = book_place(base, named.at.clone());
                 text(view.package, &named.text, &at)?;
             }
         }
@@ -667,26 +668,21 @@ impl<'a> LoadCheck<'a> {
 fn book_error(base: &ModeBase, error: BookError) -> LoadError {
     let (package, problem) = match error {
         BookError::Unknown {
-            package,
             at,
             name: UnknownName { of, name },
         } => (
-            package,
+            at.package,
             LoadProblem::Unknown {
-                at: book_place(base, package, at),
+                at: book_place(base, at),
                 name,
                 of,
             },
         ),
-        BookError::Undeclared {
-            package,
-            at,
-            capability,
-        } => (
-            package,
+        BookError::Undeclared { at, capability } => (
+            at.package,
             LoadProblem::Undeclared {
                 capability,
-                at: book_place(base, package, at),
+                at: book_place(base, at),
             },
         ),
         BookError::Script { package, path } => (
@@ -697,14 +693,10 @@ fn book_error(base: &ModeBase, error: BookError) -> LoadError {
             },
         ),
         BookError::ScriptPackage { package, name } => (package, LoadProblem::ScriptPackage(name)),
-        BookError::Rule {
-            package,
-            at,
-            problem,
-        } => (
-            package,
+        BookError::Rule { at, problem } => (
+            at.package,
             LoadProblem::Rule {
-                at: book_place(base, package, at),
+                at: book_place(base, at),
                 problem,
             },
         ),
@@ -712,9 +704,9 @@ fn book_error(base: &ModeBase, error: BookError) -> LoadError {
     LoadError::of(&base.package(package).package.header.name, problem)
 }
 
-/// The place of `at`, of the package at `package`, as a load error names it.
-fn book_place(base: &ModeBase, package: PackageIndex, at: BookPlace) -> Place {
-    match at {
+/// The place of `at`, as a load error names it.
+fn book_place(base: &ModeBase, BookAt { package, place }: BookAt) -> Place {
+    match place {
         BookPlace::UnitType(TypePlace::Avatar) => {
             Place::Avatar(base.package(package).package.header.name.clone())
         }

@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Sections};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Sections};
 use campfire_geometry::Grid;
 use campfire_math::Vec3;
 use campfire_names::MatchNames;
 use campfire_units::{MapBook, MapPoint};
-use campfire_values::{Names, PackageIndex, PathId};
+use campfire_values::{Names, PathId};
 
 use crate::error::NavigationDataError;
 use crate::map_navigation_data::MapNavigationData;
@@ -45,7 +45,7 @@ impl NavigationBook {
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let map = cx.book::<MapBook>()?;
         let book = Self::of(map, cx.source().map);
-        book.map_err(|problem| BookError::rule(PackageIndex::MODE, BookPlace::Map, problem))
+        book.map_err(|problem| BookAt::mode(BookPlace::Map).rule(problem))
     }
 
     /// The book of a map of `sections`, as `map` places its points; an error as `build` gives.

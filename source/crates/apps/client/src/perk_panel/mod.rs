@@ -85,7 +85,7 @@ impl Plugin for PerkPanelPlugin {
         app.add_systems(
             Update,
             (
-                Self::toggle.run_if(InputMap::on(&[Act::Perks])),
+                Panel::<Self>::toggle.run_if(InputMap::on(&[Act::Perks])),
                 Self::lay.run_if(not(resource_exists::<Laid>)),
                 Self::show.run_if(resource_exists::<Laid>),
             )
@@ -98,15 +98,6 @@ impl Plugin for PerkPanelPlugin {
 impl PerkPanelPlugin {
     fn spawn(mut commands: Commands<'_, '_>) {
         Panel::<Self>::spawn(&mut commands, Corner::TopRight, 280.0);
-    }
-
-    fn toggle(mut panel: Single<'_, '_, &mut Visibility, With<Panel<Self>>>) {
-        let shown = **panel == Visibility::Hidden;
-        **panel = if shown {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
     }
 
     /// Lays the own player's rows, once its pick is known: the perks of the pages of its value

@@ -169,11 +169,10 @@ pub mod internals {
     use campfire_common::DeclaredName;
     use campfire_declarations::ById;
     use campfire_declarations::internals::BookLoad;
-    use campfire_names::UnknownName;
     use campfire_sim::MatchRate;
     use campfire_stats::Stats;
     use campfire_units::{UnitTypeBook, Units};
-    use campfire_values::{ModifierId, Named, PackageIndex, UnitType};
+    use campfire_values::{ModifierId, Named, PackageIndex, UnitType, UnknownName};
 
     use crate::Areas;
     use crate::area_data::AreaData;

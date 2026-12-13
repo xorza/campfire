@@ -1,6 +1,6 @@
-use campfire_values::{PackageIndex, TextId};
+use campfire_values::TextId;
 
-use crate::error::BookPlace;
+use crate::error::BookAt;
 use crate::fact::Fact;
 
 /// The texts the packages' data names, each at its place, which the package's own language
@@ -9,21 +9,19 @@ use crate::fact::Fact;
 #[derive(Debug, Default)]
 pub struct NamedTexts(Vec<NamedText>);
 
-/// The text `text`, which data of the package at `package` names at `at`.
+/// The text `text`, which data names at `at`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedText {
-    pub package: PackageIndex,
-    pub at: BookPlace,
+    pub at: BookAt,
     pub text: TextId,
 }
 
 impl Fact for NamedTexts {}
 
 impl NamedTexts {
-    /// Adds that data of the package at `package` names `text` at `at`.
-    pub fn name(&mut self, package: PackageIndex, at: BookPlace, text: &TextId) {
+    /// Adds that data names `text` at `at`.
+    pub fn name(&mut self, at: BookAt, text: &TextId) {
         self.0.push(NamedText {
-            package,
             at,
             text: text.clone(),
         });

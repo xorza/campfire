@@ -1,7 +1,7 @@
 use std::mem;
 
 use campfire_actions::{ActionsData, DeliveryAims, ListHook, Targeting};
-use campfire_declarations::{BookCx, BookError, BookPlace, Section};
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_math::Num;
 use campfire_script::ScriptRole;
 use campfire_stats::MoveSpeedCap;
@@ -23,10 +23,7 @@ impl Projectiles {
             let Some(projectile) = unit.data.section::<ProjectileData>() else {
                 continue;
             };
-            let fail = |problem| {
-                let at = BookPlace::UnitType(unit.place());
-                Err(BookError::rule(unit.package, at, problem))
-            };
+            let fail = |problem| Err(unit.at().rule(problem));
             let wide = projectile.width() > Num::ZERO;
             let hits_aside = match projectile.flight() {
                 ProjectileFlightData::Line(line) | ProjectileFlightData::Homing(line)
@@ -70,11 +67,14 @@ impl Projectiles {
                     continue;
                 };
                 let fail = |problem| {
-                    let at = BookPlace::Entry {
-                        table: ActionsData::KEY,
-                        name: id.clone(),
+                    let at = BookAt {
+                        package,
+                        place: BookPlace::Entry {
+                            table: ActionsData::KEY,
+                            name: id.clone(),
+                        },
                     };
-                    Err(BookError::rule(package, at, problem))
+                    Err(at.rule(problem))
                 };
                 // A type the package does not have is the actions' problem.
                 let Some(unit) = source.units.get(unit_type) else {

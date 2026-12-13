@@ -9,12 +9,12 @@ use campfire_geometry::{Bounds, GridReach, GridReachError};
 use campfire_items::ItemBook;
 use campfire_math::{Num, Vec3};
 use campfire_mode::{InputBook, InputType, MarkerSpec};
-use campfire_names::{Filter, UnknownName};
+use campfire_names::Filter;
 use campfire_progression::PerkBook;
 use campfire_units::{GroundPoint, MapBook, RefMap, UnitTypeBook};
 use campfire_values::{
     ActionId, Article, FilterData, ItemId, NameKind, NameScope, Named as _, PerkId, TypeScope,
-    UnitType,
+    UnitType, UnknownName,
 };
 
 use crate::bot_script::error::BotScriptError;
@@ -86,8 +86,7 @@ impl<'b> BotNames<'b> {
     /// The unit type `name` names in the mode's scope.
     pub(crate) fn unit_type(&self, name: &DeclaredName) -> Result<UnitType, BotScriptError> {
         let types = self.types.types();
-        let found = types.named((TypeScope::Mode, name.as_str()));
-        Ok(found.ok_or_else(|| UnknownName::new(UnitType::NAMES, name))?)
+        Ok(types.try_named((TypeScope::Mode, name.as_str()))?)
     }
 
     /// The map of a script's names to a bot's references.

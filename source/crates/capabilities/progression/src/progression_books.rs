@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use campfire_actions::SlotKinds;
-use campfire_declarations::{BookCx, BookError, BookPlace, Section};
-use campfire_values::{Names, PackageIndex, PerkId, TrackId};
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, Section};
+use campfire_values::{Names, PerkId, TrackId};
 
 use crate::Progression;
 use crate::error::TrackError;
@@ -26,9 +26,9 @@ impl Progression {
         });
         match leveled {
             Some(kind) if !level_track => {
-                let at = BookPlace::Section(SlotKinds::KEY);
+                let at = BookAt::mode(BookPlace::Section(SlotKinds::KEY));
                 let problem = TrackError::RankLevels(kind.name.clone());
-                Err(BookError::rule(PackageIndex::MODE, at, problem))
+                Err(at.rule(problem))
             }
             _ => Ok(()),
         }

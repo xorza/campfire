@@ -158,9 +158,7 @@ pub use crate::listed_effect::effect_data::{EffectData, LaunchLists};
 pub use crate::listed_effect::effect_spec::EffectSpec;
 pub use crate::listed_effect::error::{EffectError, EffectRule};
 pub use crate::listed_effect::listed_spec::{EffectTo, ListedAt, ListedSpec};
-pub use crate::listed_effect::{
-    EffectResolveCx, EffectRuleCx, ListedEffect, ListedEffects, RuleAt,
-};
+pub use crate::listed_effect::{EffectResolveCx, EffectRuleCx, ListedEffect, ListedEffects};
 pub use crate::lists_of::{ListsOf, ReachHook};
 pub use crate::loaded_action::LoadedAction;
 pub use crate::loadout_ranks::LoadoutRanks;

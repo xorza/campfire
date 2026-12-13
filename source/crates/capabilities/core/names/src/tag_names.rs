@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use campfire_values::{EngineTag, Names, Tag, TagSet};
+use campfire_values::{EngineTag, Names, Tag, TagSet, UnknownName};
 
 /// The match's tags as a filter reads them: each tag's name, the engine's first, and the engine's
 /// tags that a filter selects only when it names one.
@@ -37,6 +37,11 @@ impl TagNames {
     /// The tag named `name`.
     pub fn named(&self, name: &str) -> Option<Tag> {
         self.names.named(name)
+    }
+
+    /// The tag named `name`; an error for a name the match does not have.
+    pub fn try_named(&self, name: &str) -> Result<Tag, UnknownName> {
+        self.names.try_named(name)
     }
 
     /// The engine's tags that a filter selects only when it names one.

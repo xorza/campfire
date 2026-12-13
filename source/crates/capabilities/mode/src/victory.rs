@@ -4,12 +4,12 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::Local;
 use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
-use campfire_names::{MatchNames, UnknownName};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
+use campfire_names::MatchNames;
 use campfire_players::{HeldOut, PlayersWorld};
 use campfire_sim::{Capability, SimResource, SimTick, StableId};
 use campfire_units::{Dead, Life, Owner, UnitTypes, UnitsWorld, lives};
-use campfire_values::{Named, PackageIndex, Tag, Team, UnitTags};
+use campfire_values::{Tag, Team, UnitTags};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -63,17 +63,13 @@ impl VictoryBook {
         let Some(data) = cx.mode_section::<VictoryData>() else {
             return Ok(Self(None));
         };
-        cx.require(Capability::Combat, PackageIndex::MODE, || {
-            BookPlace::Section(VictoryData::KEY)
+        cx.require(Capability::Combat, || {
+            BookAt::mode(BookPlace::Section(VictoryData::KEY))
         })?;
         let tags = cx.fact::<UnitTypes>()?.tags();
-        let counts = tags.named(data.counts.as_str()).ok_or_else(|| {
+        let counts = tags.try_named(data.counts.as_str()).map_err(|name| {
             let at = BookPlace::Section(VictoryData::KEY);
-            BookError::unknown(
-                PackageIndex::MODE,
-                at,
-                UnknownName::new(Tag::NAMES, &data.counts),
-            )
+            BookAt::mode(at).unknown(name)
         })?;
         Ok(Self(Some(Victory {
             counts,

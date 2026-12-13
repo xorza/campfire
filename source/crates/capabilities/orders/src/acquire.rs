@@ -1,6 +1,6 @@
 use campfire_actions::{ActionBook, ActionKind, ActionSlots};
 use campfire_common::Ticks;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_names::{Filter, Filters};
 use campfire_units::UnitTypes;
 use campfire_values::{TimeTooLarge, UnitType};
@@ -34,8 +34,7 @@ impl Acquire {
             let Some(data) = unit.data.section::<AcquireData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let rule = |error| BookError::rule(unit.package, at(), error);
+            let rule = |error| unit.at().rule(error);
             let period = cx.rate().duration(data.scan_ms);
             let period = period.ok_or_else(|| rule(AcquireError::Time(TimeTooLarge)))?;
             if data.targets.is_empty() {
@@ -54,7 +53,7 @@ impl Acquire {
             if works {
                 return Err(rule(AcquireError::Works));
             }
-            let unknown = |name| BookError::unknown(unit.package, at(), name);
+            let unknown = |name| unit.at().unknown(name);
             let targets = Filters::resolve(&data.targets, tags).map_err(unknown)?;
             let requires = Filter::resolve(data.requires.filter(), tags).map_err(unknown)?;
             book.set(

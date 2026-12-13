@@ -3,12 +3,12 @@ use std::num::NonZeroI64;
 use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, ByIdBuilder};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, ByIdBuilder};
 use campfire_math::{Num, Rounding};
-use campfire_names::{MatchNames, UnknownName};
+use campfire_names::MatchNames;
 use campfire_sim::MatchRate;
 use campfire_units::{AccelStep, MoveStep, StatId, TurnStep, UnitSteps};
-use campfire_values::{EngineStat, NameId, Named, Names, PackageIndex, Stat, UnitType};
+use campfire_values::{EngineStat, NameId, Named, Names, Stat, UnitType, UnknownName};
 
 use crate::mode_stats_data::ModeStatsData;
 use crate::move_speed_cap::MoveSpeedCap;
@@ -185,6 +185,11 @@ impl StatBook {
         self.names.named(stat.name())
     }
 
+    /// The id of `stat`; an error for a stat the mode does not declare.
+    pub fn try_named(&self, stat: &Stat) -> Result<StatId, UnknownName> {
+        self.names.try_named(stat.name())
+    }
+
     /// The id of engine stat `stat`; `None` when the mode does not declare it.
     pub(crate) fn engine_id(&self, stat: EngineStat) -> Option<StatId> {
         self.engine[stat as usize].map(StatId::at)
@@ -271,24 +276,17 @@ impl StatBook {
             let Some(stats) = unit.data.section::<StatsData>() else {
                 continue;
             };
-            book.add_type(unit.unit_type, stats).map_err(|name| {
-                BookError::unknown(unit.package, BookPlace::UnitType(unit.place()), name)
-            })?;
+            book.add_type(unit.unit_type, stats)
+                .map_err(|name| unit.at().unknown(name))?;
         }
         let order = StatGraph::order_in(cx)?;
         Ok(book.with_order(order))
     }
 
-    /// The id of `stat`, which data at `at` of the package at `package` names; an error for a
-    /// stat the mode does not declare.
-    pub fn named_in(
-        &self,
-        package: PackageIndex,
-        at: BookPlace,
-        stat: &Stat,
-    ) -> Result<StatId, BookError> {
-        let found = self.named(stat);
-        found.ok_or_else(|| BookError::unknown(package, at, UnknownName::new(StatId::NAMES, stat)))
+    /// The id of `stat`, which data at `at` names; an error for a stat the mode does not
+    /// declare.
+    pub fn named_in(&self, at: BookAt, stat: &Stat) -> Result<StatId, BookError> {
+        self.try_named(stat).map_err(|name| at.unknown(name))
     }
 }
 

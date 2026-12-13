@@ -1,7 +1,6 @@
 use campfire_actions::{ActionSlots, SlotKind, SlotKindBook};
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
-use campfire_values::{Named, UnitType};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
+use campfire_values::UnitType;
 
 use crate::uses_data::UsesData;
 
@@ -40,11 +39,10 @@ impl UseSlot {
             let Some(data) = unit.data.section::<UsesData>() else {
                 continue;
             };
-            let kind = kinds.names().named(data.kind.as_str()).ok_or_else(|| {
-                let at = BookPlace::UnitType(unit.place());
-                let name = UnknownName::new(SlotKind::NAMES, &data.kind);
-                BookError::unknown(unit.package, at, name)
-            })?;
+            let kind = kinds
+                .names()
+                .try_named(data.kind.as_str())
+                .map_err(|name| unit.at().unknown(name))?;
             book.set(unit.unit_type, Self::new(kind));
         }
         Ok(book.build())

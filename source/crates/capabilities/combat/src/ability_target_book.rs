@@ -1,8 +1,8 @@
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError};
-use campfire_names::{MatchNames, UnknownName};
+use campfire_names::MatchNames;
 use campfire_stats::ModifierBook;
-use campfire_values::{ModifierId, Named};
+use campfire_values::ModifierId;
 
 use crate::Combat;
 use crate::attack_effect_data::AttackEffectData;
@@ -41,9 +41,9 @@ impl AbilityTargetBook {
             .into_iter()
             .map(|(package, attack)| {
                 let name = attack.modifier.as_str();
-                modifiers.named((package, name)).ok_or_else(|| {
-                    Combat::unknown(UnknownName::new(ModifierId::NAMES, &attack.modifier))
-                })
+                modifiers
+                    .try_named((package, name))
+                    .map_err(|name| Combat::mode_at().unknown(name))
             })
             .collect()
     }

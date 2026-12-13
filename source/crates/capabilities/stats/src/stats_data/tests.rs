@@ -1,8 +1,7 @@
 use std::str::FromStr;
 
-use campfire_names::UnknownName;
 use campfire_units::StatId;
-use campfire_values::{NameId, Named, UnitType};
+use campfire_values::{NameId, Named, UnitType, UnknownName};
 
 use super::*;
 use crate::stat_book::StatBook;

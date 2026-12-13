@@ -1,13 +1,13 @@
 use std::num::NonZeroI64;
 
 use campfire_common::Ticks;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_geometry::Radius;
 use campfire_math::{Num, Rounding, SinCos};
-use campfire_names::{Filters, TagNames, UnknownName};
+use campfire_names::{Filters, TagNames};
 use campfire_sim::MatchRate;
 use campfire_units::UnitTypes;
-use campfire_values::UnitType;
+use campfire_values::{UnitType, UnknownName};
 
 use crate::free_fall_data::FreeFallData;
 use crate::projectile_data::{
@@ -288,9 +288,8 @@ impl ProjectileSpec {
             let Some(projectile) = unit.data.section::<ProjectileData>() else {
                 continue;
             };
-            let spec = Self::of(projectile, tags, cx.rate()).map_err(|name| {
-                BookError::unknown(unit.package, BookPlace::UnitType(unit.place()), name)
-            })?;
+            let spec =
+                Self::of(projectile, tags, cx.rate()).map_err(|name| unit.at().unknown(name))?;
             book.set(unit.unit_type, spec);
         }
         Ok(book.build())

@@ -30,9 +30,8 @@ use crate::action_params::ActionParams;
 use crate::action_passives::ActionPassives;
 use crate::modifier_adds::HeldModifierAdds;
 use crate::modifier_carriers::ModifierCarriers;
-use crate::modifier_expiries::ModifierExpiries;
+use crate::modifier_cues::{ModifierCues, ModifierExpiry, ModifierStart};
 use crate::modifier_intervals::{IntervalDue, OnInterval};
-use crate::modifier_starts::ModifierStarts;
 use crate::player_given::PlayerGiven;
 use crate::player_grants::PlayerGrants;
 use crate::stats_column::RowReads;
@@ -66,19 +65,18 @@ mod modifier_adds;
 mod modifier_appliers;
 mod modifier_book;
 mod modifier_carriers;
+mod modifier_cues;
 mod modifier_data;
 mod modifier_dues;
 mod modifier_effect_data;
 mod modifier_ends;
 mod modifier_events;
-mod modifier_expiries;
 mod modifier_handle;
 mod modifier_hooks;
 mod modifier_intervals;
 mod modifier_param_table;
 mod modifier_params;
 mod modifier_spec;
-mod modifier_starts;
 mod modifier_ways;
 mod modifiers;
 mod modifiers_data;
@@ -296,8 +294,8 @@ impl Module for Stats {
         d.timed::<Modifiers>();
         d.timed::<ModifierClocks>();
         d.scratch::<Due<IntervalDue>>();
-        d.resource::<ModifierStarts>();
-        d.resource::<ModifierExpiries>();
+        d.resource::<ModifierCues<ModifierStart>>();
+        d.resource::<ModifierCues<ModifierExpiry>>();
         d.section::<ModifiersData>();
         d.section::<TypePoolsData>();
         d.section::<StatsData>();
@@ -418,10 +416,13 @@ impl Module for Stats {
             // A start comes before the intervals, so a start action acts before its instance's
             // first interval.
             let counted = ModifierIntervals::count_intervals;
-            cx.scripted(StatsSystems::Interval, ModifierStarts::run.before(counted));
+            cx.scripted(
+                StatsSystems::Interval,
+                ModifierCues::<ModifierStart>::run.before(counted),
+            );
             cx.unscripted(
                 StatsSystems::Interval,
-                ModifierStarts::clear.before(counted),
+                ModifierCues::<ModifierStart>::clear.before(counted),
             );
         }
         if expiries {
@@ -430,14 +431,14 @@ impl Module for Stats {
             let counted = ModifierIntervals::count_intervals;
             cx.scripted(
                 StatsSystems::Interval,
-                ModifierExpiries::run
-                    .before(ModifierStarts::run)
+                ModifierCues::<ModifierExpiry>::run
+                    .before(ModifierCues::<ModifierStart>::run)
                     .before(counted),
             );
             cx.unscripted(
                 StatsSystems::Interval,
-                ModifierExpiries::clear
-                    .before(ModifierStarts::clear)
+                ModifierCues::<ModifierExpiry>::clear
+                    .before(ModifierCues::<ModifierStart>::clear)
                     .before(counted),
             );
         }

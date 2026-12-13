@@ -1,13 +1,12 @@
 use campfire_actions::{ActionKind, ActionsData, Targeting, TypeSlotsData};
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookCx, BookError, BookPlace, ById, ByIdBuilder, Section, SourceType, UnitTypeData,
+    BookAt, BookCx, BookError, BookPlace, ById, ByIdBuilder, Section, SourceType, UnitTypeData,
 };
-use campfire_names::UnknownName;
 use campfire_players::ResourceBook;
 use campfire_stats::{LifePool, StatsData, TypePoolsData};
 use campfire_units::{BodyForm, PoolId, UnitTypes};
-use campfire_values::{Named, ResourceId, TimeTooLarge, TypeScope, UnitType};
+use campfire_values::{Named, ResourceId, TimeTooLarge, TypeScope, UnitType, UnknownName};
 
 use crate::Production;
 use crate::build_data::BuildData;
@@ -30,10 +29,7 @@ impl Production {
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let counted = cx.mode_section::<ModeSupplyData>().is_some();
         for unit in cx.types() {
-            let fail = |problem| {
-                let at = BookPlace::UnitType(unit.place());
-                Err(BookError::rule(unit.package, at, problem))
-            };
+            let fail = |problem| Err(unit.at().rule(problem));
             if unit.data.section::<SupplyData>().is_some() && !counted {
                 return fail(ProductionDataError::SupplyUncounted);
             }
@@ -70,7 +66,13 @@ impl Production {
                     table: ActionsData::KEY,
                     name: id.clone(),
                 };
-                let fail = |problem| Err(BookError::rule(package, at(), problem));
+                let fail = |problem| {
+                    Err(BookAt {
+                        package,
+                        place: at(),
+                    }
+                    .rule(problem))
+                };
                 let train = action.section::<TrainData>();
                 if let Some(train) = train {
                     if action.keys.targeting != Targeting::None {
@@ -114,7 +116,11 @@ impl Production {
                     .filter(|name| source.units.get(*name).is_some_and(UnitTypeData::delivers));
                 if let Some(name) = delivered.next() {
                     let unknown = UnknownName::new(UnitType::NAMES, name);
-                    return Err(BookError::unknown(package, at(), unknown));
+                    return Err(BookAt {
+                        package,
+                        place: at(),
+                    }
+                    .unknown(unknown));
                 }
             }
         }
@@ -174,8 +180,7 @@ impl SpawnSpec {
             let Some(data) = unit.data.section::<SpawnsData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let broken = |problem| BookError::rule(unit.package, at(), problem);
+            let broken = |problem| unit.at().rule(problem);
             if data.led {
                 let bodies = cx.book::<ById<UnitType, BodyForm>>()?;
                 let walks = unit
@@ -208,8 +213,7 @@ impl SpawnSpec {
             let spec = Self {
                 unit_types: unit_types.into(),
                 count: data.count,
-                replace: replace
-                    .ok_or_else(|| BookError::rule(unit.package, at(), TimeTooLarge))?,
+                replace: replace.ok_or_else(|| unit.at().rule(TimeTooLarge))?,
                 led: data.led,
             };
             book.set(unit.unit_type, spec);
@@ -226,14 +230,13 @@ pub(crate) fn leaving(
     unit: &SourceType<'_>,
     name: &DeclaredName,
 ) -> Result<UnitType, BookError> {
-    let at = || BookPlace::UnitType(unit.place());
     let scope = TypeScope::of_package(unit.package);
     let Some(left) = cx.type_named(scope, name.as_str()) else {
         let name = UnknownName::new(UnitType::NAMES, name);
-        return Err(BookError::unknown(unit.package, at(), name));
+        return Err(unit.at().unknown(name));
     };
     let data = cx.type_of(left).data;
-    let broken = |problem| Err(BookError::rule(unit.package, at(), problem));
+    let broken = |problem| Err(unit.at().rule(problem));
     if data.delivers() {
         return broken(ProductionDataError::LeaverDelivered);
     }

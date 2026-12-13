@@ -1,6 +1,6 @@
 use campfire_common::Ticks;
 use campfire_declarations::{
-    BookCx, BookError, BookPlace, ById, ByIdBuilder, NamedScripts, PerId, ScriptParams,
+    BookCx, BookError, ById, ByIdBuilder, NamedScripts, PerId, ScriptParams,
 };
 use campfire_script::{Ctx, Hook, HookDecl, ScriptId, ScriptRole, Unit};
 use campfire_sim::MatchRate;
@@ -89,10 +89,7 @@ impl Ai {
             .types()
             .iter()
             .find(|unit| unit.is_avatar() && unit.data.section::<AiData>().is_some());
-        ordered.map_or(Ok(()), |unit| {
-            let at = BookPlace::UnitType(unit.place());
-            Err(BookError::rule(unit.package, at, AiError::AvatarOrders))
-        })
+        ordered.map_or(Ok(()), |unit| Err(unit.at().rule(AiError::AvatarOrders)))
     }
 
     /// The AI of each unit type that stands and takes orders, its script its package's own or a
@@ -106,9 +103,8 @@ impl Ai {
                 continue;
             };
             let script = cx.script_of(unit.package, &orders.ai)?;
-            let ai = Self::of(orders, script, scripts, cx.rate()).map_err(|error| {
-                BookError::rule(unit.package, BookPlace::UnitType(unit.place()), error)
-            })?;
+            let ai = Self::of(orders, script, scripts, cx.rate())
+                .map_err(|error| unit.at().rule(error))?;
             book.set(unit.unit_type, ai);
         }
         Ok(book.build())

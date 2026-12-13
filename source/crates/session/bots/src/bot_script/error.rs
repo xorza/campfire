@@ -2,9 +2,9 @@ use campfire_common::DeclaredName;
 use campfire_geometry::GridOrder;
 use campfire_math::Num;
 use campfire_mode::InputType;
-use campfire_names::UnknownName;
 use campfire_script::CallError;
 use campfire_units::MapPointError;
+use campfire_values::UnknownName;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 

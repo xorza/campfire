@@ -77,7 +77,7 @@ impl ListedEffect for StealEffectData {
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         Ok(Box::new(StealEffectSpec {
-            resource: cx.names().named::<ResourceId>(self.name.as_str())?,
+            resource: cx.names().try_named::<ResourceId>(self.name.as_str())?,
             amount: cx.amount(&self.amount)?,
         }))
     }

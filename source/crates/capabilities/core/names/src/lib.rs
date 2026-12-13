@@ -7,7 +7,6 @@
 // in none (07-determinism-core.md, One step: an `i128`, rounded once).
 #![warn(clippy::float_arithmetic)]
 
-mod error;
 mod filter;
 mod filters;
 mod kind_names;
@@ -16,7 +15,6 @@ mod tag_names;
 mod teams;
 mod typed_list;
 
-pub use crate::error::UnknownName;
 pub use crate::filter::Filter;
 pub use crate::filters::Filters;
 pub use crate::kind_names::{KindNames, KindTexts, NameHeld};

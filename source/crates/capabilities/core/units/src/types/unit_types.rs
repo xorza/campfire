@@ -2,12 +2,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, Fact, Section};
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, ById, Fact, Section};
 use campfire_names::TagNames;
 use campfire_script::StateSchema;
 use campfire_values::{
-    EngineTag, NameId, NameTable, Names, NamesError, PackageIndex, Scalar, Tag, TagProperties,
-    TagSet, UnitType,
+    EngineTag, NameId, NameTable, Names, NamesError, Scalar, Tag, TagProperties, TagSet, UnitType,
 };
 
 use crate::bodies::body_form::BodyForm;
@@ -181,7 +180,7 @@ impl UnitTypes {
     /// tags a match holds.
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let source = cx.source();
-        let fail = |error| BookError::rule(PackageIndex::MODE, BookPlace::Types, error);
+        let fail = |error| BookAt::mode(BookPlace::Types).rule(error);
         let mut types = Self::new(source.engine_tags);
         for name in cx.fact::<DeclaredTags>()?.of_packages(source.engine_tags) {
             types.declare(name.as_str()).map_err(fail)?;

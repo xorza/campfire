@@ -1,4 +1,4 @@
-use campfire_declarations::{BookCx, BookError, BookPlace, SectionTable, StateFields};
+use campfire_declarations::{BookCx, BookError, SectionTable, StateFields};
 use campfire_geometry::Metric;
 use campfire_values::EngineTag;
 
@@ -31,10 +31,7 @@ impl Units {
         let spatial = metric.is_some_and(|metric| metric.0 == Metric::Spatial);
         let engine = cx.source().engine_tags;
         for unit in cx.types() {
-            let fail = |problem| {
-                let at = BookPlace::UnitType(unit.place());
-                Err(BookError::rule(unit.package, at, problem))
-            };
+            let fail = |problem| Err(unit.at().rule(problem));
             let mut tags = unit
                 .data
                 .section::<TypeTagsData>()

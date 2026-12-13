@@ -4,9 +4,9 @@ use bevy_ecs::resource::Resource;
 use campfire_actions::{ActionBook, ActionSlots, LoadedAction};
 use campfire_declarations::{Book, BookCx, BookError, ById};
 use campfire_math::{Distance, Num};
-use campfire_names::{Filter, MatchNames, UnknownName};
+use campfire_names::{Filter, MatchNames};
 use campfire_units::{BodyForm, Owner, UnitTypes};
-use campfire_values::{ActionId, Named, Share, TypeScope, UnitType};
+use campfire_values::{ActionId, Named, Share, TypeScope, UnitType, UnknownName};
 
 use crate::book_builders;
 use crate::build_data::BuildData;
@@ -246,19 +246,24 @@ impl BuildBook {
             let scope = TypeScope::of_package(action.package);
             let unit_type = cx.type_named(scope, building.as_str());
             let unit_type = unit_type.filter(|&unit_type| cx.type_of(unit_type).stands());
-            let unit_type = unit_type
-                .ok_or_else(|| action.unknown(UnknownName::new(UnitType::NAMES, building)))?;
+            let unit_type = unit_type.ok_or_else(|| {
+                action
+                    .at()
+                    .unknown(UnknownName::new(UnitType::NAMES, building))
+            })?;
             let form = bodies.get(unit_type).copied();
             let form = form.filter(|form| form.shape().circle_radius() != Some(Num::ZERO));
-            let form = form.ok_or_else(|| action.broken(ProductionDataError::NoBody))?;
+            let form = form.ok_or_else(|| action.at().rule(ProductionDataError::NoBody))?;
             let alive = book_builders::lives(cx, unit_type)?;
             let start_life = data.start_life;
             let starts = start_life.is_some_and(|share| !share.is_zero());
             if (alive && !starts) || start_life.is_some_and(Share::is_zero) {
-                return Err(action.broken(ProductionDataError::StartLife));
+                return Err(action.at().rule(ProductionDataError::StartLife));
             }
-            let near = rules(|placement| &placement.near).map_err(|name| action.unknown(name))?;
-            let away = rules(|placement| &placement.away).map_err(|name| action.unknown(name))?;
+            let near =
+                rules(|placement| &placement.near).map_err(|name| action.at().unknown(name))?;
+            let away =
+                rules(|placement| &placement.away).map_err(|name| action.at().unknown(name))?;
             book.push(
                 action.action,
                 NewBuild {

@@ -6,13 +6,12 @@ use campfire_capabilities::Books;
 use campfire_common::DeclaredName;
 use campfire_items::{Inventory, ItemStack};
 use campfire_mode::InputType;
-use campfire_names::UnknownName;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{IdAllocator, SimWorld};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::internals::Spawn;
 use campfire_units::{BuildTarget, Life, MapPointError, UnitTypeBook};
-use campfire_values::{ActionId, FilterData, Team};
+use campfire_values::{ActionId, FilterData, Team, UnknownName};
 
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 

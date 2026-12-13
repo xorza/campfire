@@ -78,7 +78,7 @@ impl ListedEffect for EndTetheredEffectData {
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         Ok(Box::new(EndTetheredEffectSpec {
-            unit_type: cx.names().named::<UnitType>((
+            unit_type: cx.names().try_named::<UnitType>((
                 TypeScope::of_package(cx.names().package()),
                 self.unit_type.as_str(),
             ))?,

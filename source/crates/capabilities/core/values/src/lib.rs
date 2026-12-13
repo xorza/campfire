@@ -68,7 +68,7 @@ pub use crate::dash_delivery::DashDelivery;
 pub use crate::death_kind::DeathKind;
 pub use crate::engine_enum::EngineEnum;
 pub use crate::engine_tag::EngineTag;
-pub use crate::error::{NamesError, ShareError, TimeTooLarge};
+pub use crate::error::{NamesError, ShareError, TimeTooLarge, UnknownName};
 pub use crate::filter_data::{FilterData, FilterSyntax, FilterTag, TagTerm};
 pub use crate::hit::Hit;
 pub use crate::item_id::ItemId;

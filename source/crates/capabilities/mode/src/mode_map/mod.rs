@@ -1,12 +1,10 @@
 use std::sync::Arc;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, Fact};
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, ById, Fact};
 use campfire_navigation::{MarkerPoint, NavigationBook, Paths, PlacedBody};
 use campfire_units::{BodyForm, MapPoint, Variation, Variations};
-use campfire_values::{
-    Names, NamesError, PackageIndex, Relations, Team, TypeScope, UnitType, VisionShare,
-};
+use campfire_values::{Names, NamesError, Relations, Team, TypeScope, UnitType, VisionShare};
 
 use crate::error::ModeError;
 use crate::map_data::MapData;
@@ -79,7 +77,7 @@ impl ModeMap {
             unit_type.filter(|&unit_type| cx.type_of(unit_type).stands())
         };
         let map = Self::of(input, unit_type);
-        map.map_err(|error| BookError::rule(PackageIndex::MODE, BookPlace::Map, error))
+        map.map_err(|error| BookAt::mode(BookPlace::Map).rule(error))
     }
 
     /// The map of `input`, its placed units' types resolved by `unit_type`, which knows the mode's
@@ -173,8 +171,7 @@ impl ModeMap {
             .given::<ModeTeams>()
             .expect("the load gives the mode's teams");
         let names = Self::team_names(&teams.0);
-        let names =
-            names.map_err(|error| BookError::rule(PackageIndex::MODE, BookPlace::Teams, error))?;
+        let names = names.map_err(|error| BookAt::mode(BookPlace::Teams).rule(error))?;
         Ok(Arc::new(names))
     }
 

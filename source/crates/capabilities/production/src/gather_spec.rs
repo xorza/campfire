@@ -4,12 +4,11 @@ use campfire_actions::LoadedAction;
 use campfire_common::Ticks;
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
-use campfire_names::UnknownName;
 use campfire_players::{ResourceAmount, ResourceBook};
 use campfire_sim::MatchRate;
 use campfire_stats::{StatBook, UnitStats};
 use campfire_units::StatId;
-use campfire_values::{ActionId, NameId, Named, ResourceId, TimeTooLarge};
+use campfire_values::{ActionId, NameId, Named, ResourceId, TimeTooLarge, UnknownName};
 
 use crate::Production;
 use crate::error::ProductionDataError;
@@ -64,19 +63,19 @@ impl GatherSpec {
         let resource = Production::resource(resources, &data.resource);
         let unit = data.unit.unwrap_or(data.take);
         if unit > data.take {
-            return Err(action.broken(ProductionDataError::UnitPastTake));
+            return Err(action.at().rule(ProductionDataError::UnitPastTake));
         }
         let deliver = rate.ticks(data.deliver_ms.unwrap_or(0));
         let bonus = data.bonus.as_ref().map(|bonus| {
             let found = stats.and_then(|stats| stats.named(bonus));
-            found.ok_or_else(|| action.unknown(UnknownName::new(StatId::NAMES, bonus)))
+            found.ok_or_else(|| action.at().unknown(UnknownName::new(StatId::NAMES, bonus)))
         });
         Ok(Some(Self {
-            resource: resource.map_err(|name| action.unknown(name))?,
+            resource: resource.map_err(|name| action.at().unknown(name))?,
             take: data.take,
             unit,
             bounce: data.bounce.unwrap_or_default(),
-            deliver: deliver.ok_or_else(|| action.broken(TimeTooLarge))?,
+            deliver: deliver.ok_or_else(|| action.at().rule(TimeTooLarge))?,
             bonus: bonus.transpose()?,
         }))
     }

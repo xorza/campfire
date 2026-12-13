@@ -1,8 +1,7 @@
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_stats::ModifierBook;
-use campfire_values::{DamageKind, ModifierId, Named, Names, UnitType};
+use campfire_values::{DamageKind, ModifierId, Names, UnitType};
 
 use crate::second_life_data::SecondLifeData;
 
@@ -32,18 +31,12 @@ impl SecondLife {
             let Some(data) = unit.data.section::<SecondLifeData>() else {
                 continue;
             };
-            let fail = |unknown| {
-                BookError::unknown(unit.package, BookPlace::UnitType(unit.place()), unknown)
-            };
+            let fail = |unknown| unit.at().unknown(unknown);
             let modifier = modifiers
                 .names()
-                .named((unit.package, data.modifier.as_str()))
-                .ok_or_else(|| fail(UnknownName::new(ModifierId::NAMES, &data.modifier)))?;
-            let kind = |name: &DeclaredName| {
-                kinds
-                    .named(name.as_str())
-                    .ok_or_else(|| fail(UnknownName::new(DamageKind::NAMES, name)))
-            };
+                .try_named((unit.package, data.modifier.as_str()))
+                .map_err(fail)?;
+            let kind = |name: &DeclaredName| kinds.try_named(name.as_str()).map_err(fail);
             let lethal = data.lethal.iter().map(kind).collect::<Result<_, _>>()?;
             book.set(unit.unit_type, Self { modifier, lethal });
         }

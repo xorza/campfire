@@ -1,7 +1,6 @@
 use campfire_actions::LoadedAction;
 use campfire_declarations::BookError;
-use campfire_names::UnknownName;
-use campfire_values::{Named, TypeScope, UnitType};
+use campfire_values::{Named, TypeScope, UnitType, UnknownName};
 
 use crate::train_data::TrainData;
 
@@ -27,7 +26,7 @@ impl TrainSpec {
         let scope = TypeScope::of_package(action.package);
         let name = &data.unit_type;
         let unit_type = unit_type(scope, name.as_str())
-            .ok_or_else(|| action.unknown(UnknownName::new(UnitType::NAMES, name)))?;
+            .ok_or_else(|| action.at().unknown(UnknownName::new(UnitType::NAMES, name)))?;
         Ok(Some(Self {
             unit_type,
             at_place: data.at_place,

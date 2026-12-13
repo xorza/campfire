@@ -2,7 +2,7 @@ use std::num::NonZeroU8;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_sim::Capability;
 use campfire_values::UnitType;
 
@@ -41,8 +41,7 @@ impl ProducerSpec {
                 continue;
             };
             if data.gathers {
-                let at = || BookPlace::UnitType(unit.place());
-                cx.require(Capability::Navigation, unit.package, at)?;
+                cx.require(Capability::Navigation, || unit.at())?;
             }
             let free = data
                 .free

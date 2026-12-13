@@ -1,6 +1,6 @@
 use std::slice;
 
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_values::UnitType;
 
 use crate::bodies::body_form::BodyForm;
@@ -74,10 +74,7 @@ impl Variations {
             let Some(variations) = unit.data.section::<VariationsData>() else {
                 continue;
             };
-            let fail = |problem| {
-                let at = BookPlace::UnitType(unit.place());
-                Err(BookError::rule(unit.package, at, problem))
-            };
+            let fail = |problem| Err(unit.at().rule(problem));
             if unit.data.section::<CollisionData>().is_some() {
                 return fail(UnitTypeError::VariedCollision);
             }

@@ -4,10 +4,12 @@ use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use campfire_common::DeclaredName;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
-use campfire_names::{MatchNames, UnknownName};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
+use campfire_names::MatchNames;
 use campfire_stats::{Level, ModifierBook};
-use campfire_values::{ModifierId, NameId, Named, Names, PackageIndex, PerkId, TrackId};
+use campfire_values::{
+    ModifierId, NameId, Named, Names, PackageIndex, PerkId, TrackId, UnknownName,
+};
 
 use crate::error::PerkError;
 use crate::experience::Experience;
@@ -110,8 +112,8 @@ impl PerkBook {
         modifiers: &Names<ModifierId>,
     ) -> Result<Self, BookError> {
         if perks.len() > PerkId::LIMIT {
-            let at = BookPlace::Section(ModePerksData::KEY);
-            return Err(BookError::rule(PackageIndex::MODE, at, PerkError::TooMany));
+            let at = BookAt::mode(BookPlace::Section(ModePerksData::KEY));
+            return Err(at.rule(PerkError::TooMany));
         }
         let mut names = Names::default();
         for name in perks.keys() {
@@ -119,14 +121,14 @@ impl PerkBook {
         }
         let paid = tracks.player_start_points().is_some();
         let built = perks.iter().map(|(name, data)| {
-            let entry = || BookPlace::Entry {
-                table: ModePerksData::KEY,
-                name: name.clone(),
+            let entry = || {
+                BookAt::mode(BookPlace::Entry {
+                    table: ModePerksData::KEY,
+                    name: name.clone(),
+                })
             };
-            let rule = |error| BookError::rule(PackageIndex::MODE, entry(), error);
-            let unknown = |kind, name: &DeclaredName| {
-                BookError::unknown(PackageIndex::MODE, entry(), UnknownName::new(kind, name))
-            };
+            let rule = |error| entry().rule(error);
+            let unknown = |kind, name: &DeclaredName| entry().unknown(UnknownName::new(kind, name));
             if data.cost.is_some() && !paid {
                 return Err(rule(PerkError::NoPoints));
             }

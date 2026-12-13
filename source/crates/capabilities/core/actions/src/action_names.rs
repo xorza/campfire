@@ -1,8 +1,9 @@
 use campfire_common::DeclaredName;
-use campfire_names::{Filter, Filters, KindNames, TagNames, UnknownName};
+use campfire_names::{Filter, Filters, KindNames, TagNames};
 use campfire_units::PoolId;
 use campfire_values::{
     FilterData, NameId, NameKey, Named, Names, PackageIndex, ResourceId, TypeScope, UnitType,
+    UnknownName,
 };
 
 use crate::cost_target::CostTarget;
@@ -29,13 +30,12 @@ impl<'a> ActionNames<'a> {
         Self { tables, tags, aims }
     }
 
-    /// The id of type `I` named `key`.
-    pub fn named<I: NameId + Named + 'static>(
+    /// The id of type `I` named `key`; an error for a name the match does not have.
+    pub fn try_named<I: NameId + Named + 'static>(
         &self,
         key: impl NameKey<I::Scope>,
     ) -> Result<I, UnknownName> {
-        let id = self.tables.named::<I>(key);
-        id.ok_or_else(|| UnknownName::new(I::NAMES, key.text()))
+        self.tables.try_named::<I>(key)
     }
 
     /// What a cost named `name` takes from; none for a name of neither.
@@ -72,6 +72,6 @@ impl<'a> ActionNames<'a> {
         name: &DeclaredName,
     ) -> Result<UnitType, UnknownName> {
         let scope = TypeScope::of_package(package);
-        self.named::<UnitType>((scope, name.as_str()))
+        self.try_named::<UnitType>((scope, name.as_str()))
     }
 }

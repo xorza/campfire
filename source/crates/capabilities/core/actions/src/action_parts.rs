@@ -1,6 +1,6 @@
-use campfire_names::{Filter, UnknownName};
+use campfire_names::Filter;
 use campfire_sim::MatchRate;
-use campfire_values::{ModifierId, PackageIndex, ResourceId, TrackId};
+use campfire_values::{ModifierId, PackageIndex, ResourceId, TrackId, UnknownName};
 
 use crate::action::{Aim, Passive};
 use crate::action_data::ActionData;
@@ -38,7 +38,7 @@ impl ActionParts {
     ) -> Result<Self, ActionError> {
         let passive = data.keys.passive.as_ref().map(|passive| {
             Ok::<_, UnknownName>(Passive {
-                modifier: names.named::<ModifierId>((package, passive.modifier.as_str()))?,
+                modifier: names.try_named::<ModifierId>((package, passive.modifier.as_str()))?,
                 while_ready: passive.while_ready,
             })
         });
@@ -83,7 +83,7 @@ impl ActionParts {
             .keys
             .hold
             .as_ref()
-            .map(|name| names.named::<ModifierId>((package, name.as_str())));
+            .map(|name| names.try_named::<ModifierId>((package, name.as_str())));
         let hold = hold.transpose()?;
         let pays = data
             .keys
@@ -91,11 +91,11 @@ impl ActionParts {
             .as_ref()
             .and_then(|channel| channel.pays.as_ref());
         let pays = pays.map(|pays| {
-            let resource = names.named::<ResourceId>(pays.resource.as_str())?;
+            let resource = names.try_named::<ResourceId>(pays.resource.as_str())?;
             let track = pays
                 .track
                 .as_ref()
-                .map(|track| names.named::<TrackId>(track.as_str()));
+                .map(|track| names.try_named::<TrackId>(track.as_str()));
             let pay = ChannelPay::new(resource, track.transpose()?, &pays.amount);
             Ok::<_, ActionError>(pay.ok_or(ActionProblem::Field(ActionField::Channel))?)
         });

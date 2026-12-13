@@ -1,7 +1,7 @@
 use bevy::ecs::resource::Resource;
 use campfire_client_files::{IdleWorkers, SelectingFile};
-use campfire_names::{Filter, TagNames, UnknownName};
-use campfire_values::{TagFilterData, TagSet};
+use campfire_names::{Filter, TagNames};
+use campfire_values::{TagFilterData, TagSet, UnknownName};
 
 use crate::input_map::{Act, InputMap};
 use crate::selection_keys::own_units::OwnUnit;

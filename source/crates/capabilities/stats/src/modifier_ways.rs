@@ -3,13 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use campfire_actions::{ActionData, ActionRanks, ActionsData};
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookCx, BookError, BookPlace, Fact, NamedScripts, ScriptParams, Section,
+    BookAt, BookCx, BookError, BookPlace, Fact, NamedScripts, ScriptParams, Section,
 };
 use campfire_math::Num;
-use campfire_names::UnknownName;
 use campfire_script::{ParamProblem, ScriptRole, ScriptUses};
 use campfire_sim::MatchRate;
-use campfire_values::{Named, PackageIndex, Param};
+use campfire_values::{Named, PackageIndex, Param, UnknownName};
 
 use crate::error::EdgeError;
 use crate::error::{AppliedError, Way};
@@ -113,11 +112,14 @@ impl ModifierWays {
             let actions = source.content.get::<ActionsData>();
             let actions = actions.map_or(&no_actions, |actions| &actions.0);
             for (id, modifier) in &modifiers.0 {
-                let at = || BookPlace::Entry {
-                    table: ModifiersData::KEY,
-                    name: id.clone(),
+                let at = || BookAt {
+                    package,
+                    place: BookPlace::Entry {
+                        table: ModifiersData::KEY,
+                        name: id.clone(),
+                    },
                 };
-                let fail = |problem| BookError::rule(package, at(), problem);
+                let fail = |problem| at().rule(problem);
                 let by: Vec<&ActionData> = ways
                     .actions_of(package, id.as_str(), actions)
                     .map(|(_, action)| action)
@@ -142,7 +144,7 @@ impl ModifierWays {
                     if !declared {
                         if number {
                             let name = UnknownName::new(Param::NAMES, param);
-                            return Err(BookError::unknown(package, at(), name));
+                            return Err(at().unknown(name));
                         }
                         continue;
                     }
@@ -224,11 +226,11 @@ impl ModifierWays {
                                     }
                                 };
                                 let name = name.clone();
-                                BookError::unknown(
+                                BookAt {
                                     package,
-                                    BookPlace::Entry { table, name },
-                                    unknown,
-                                )
+                                    place: BookPlace::Entry { table, name },
+                                }
+                                .unknown(unknown)
                             })?;
                         }
                     }

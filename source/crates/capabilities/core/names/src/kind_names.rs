@@ -2,7 +2,7 @@ use std::any::TypeId;
 use std::fmt;
 use std::sync::Arc;
 
-use campfire_values::{MatchScope, NameId, NameKey, NameKind, Named, Names};
+use campfire_values::{MatchScope, NameId, NameKey, NameKind, Named, Names, UnknownName};
 
 use crate::typed_list::{TypedItem, TypedList};
 
@@ -120,6 +120,16 @@ impl KindNames {
     /// The id of type `I` named `key`.
     pub fn named<I: NameId + 'static>(&self, key: impl NameKey<I::Scope>) -> Option<I> {
         self.table::<I>()?.named(key)
+    }
+
+    /// The id of type `I` named `key`; an error for a name the match does not have, of `I`'s
+    /// kind, or of a kind the match declares no table of.
+    pub fn try_named<I: NameId + Named + 'static>(
+        &self,
+        key: impl NameKey<I::Scope>,
+    ) -> Result<I, UnknownName> {
+        self.named::<I>(key)
+            .ok_or_else(|| UnknownName::new(I::NAMES, key.text()))
     }
 
     /// Whether a table of kind `kind` holds `name` in the scope of the match's own names.

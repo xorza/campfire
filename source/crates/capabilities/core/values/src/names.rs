@@ -1,7 +1,8 @@
 use std::cmp::Ordering;
 use std::fmt::Debug;
 
-use crate::error::NamesError;
+use crate::error::{NamesError, UnknownName};
+use crate::name_kind::Named;
 
 /// An id that a table of names numbers by its place there.
 pub trait NameId: Copy + Debug {
@@ -135,6 +136,15 @@ impl<I: NameId> Names<I> {
         Some(self.sorted[at])
     }
 
+    /// The id named `key`; an error for a name the table does not hold, of `I`'s kind.
+    pub fn try_named(&self, key: impl NameKey<I::Scope>) -> Result<I, UnknownName>
+    where
+        I: Named,
+    {
+        self.named(key)
+            .ok_or_else(|| UnknownName::new(I::NAMES, key.text()))
+    }
+
     /// The name of `id`; none for an id past the table.
     pub fn name(&self, id: I) -> Option<&str> {
         let index = id.index();
@@ -199,6 +209,8 @@ impl<I: NameId> Default for Names<I> {
 
 #[cfg(test)]
 mod tests {
+    use crate::name_kind::{Article, NameKind, NameScope};
+
     use super::*;
 
     /// An id of the tests, of at most three names.
@@ -235,6 +247,10 @@ mod tests {
         }
     }
 
+    impl Named for Scoped {
+        const NAMES: NameKind = NameKind::new("scoped", Article::A, NameScope::Package);
+    }
+
     #[test]
     fn a_name_finds_its_id_in_its_scope_and_an_id_its_name() {
         // Ids by the order they are added, which a lookup finds whatever their names' order.
@@ -260,6 +276,16 @@ mod tests {
             [Some(Scoped(2)), Some(Scoped(0)), None, None]
         );
         assert_eq!((scoped.scope(Scoped(0)), scoped.scope(Scoped(1))), (1, 0));
+        // A fallible lookup finds what `named` finds, and a miss is its kind's error of the key's
+        // text alone, its scope dropped.
+        assert_eq!(scoped.try_named((0, "x")), Ok(Scoped(2)));
+        assert_eq!(
+            scoped.try_named((1, "y")),
+            Err(UnknownName {
+                of: Scoped::NAMES,
+                name: "y".to_owned()
+            })
+        );
     }
 
     #[test]

@@ -304,14 +304,14 @@ impl ListedEffect for SpawnEffectData {
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         Ok(Box::new(SpawnEffectSpec {
-            unit_type: cx.names().named::<UnitType>((
+            unit_type: cx.names().try_named::<UnitType>((
                 TypeScope::of_package(cx.names().package()),
                 self.unit_type.as_str(),
             ))?,
             team: self
                 .team
                 .as_ref()
-                .map(|team| cx.names().named::<Team>(team.as_str()))
+                .map(|team| cx.names().try_named::<Team>(team.as_str()))
                 .transpose()?,
             life: match &self.duration_ms {
                 Some(least) => Some(SpawnLife {
@@ -335,13 +335,13 @@ impl ListedEffect for SpawnEffectData {
             inherits: self
                 .inherits
                 .as_ref()
-                .map(|track| cx.names().named::<TrackId>(track.as_str()))
+                .map(|track| cx.names().try_named::<TrackId>(track.as_str()))
                 .transpose()?,
             inside: self
                 .inside
                 .as_ref()
                 .map(|inside| {
-                    let unit_type = cx.names().named::<UnitType>((
+                    let unit_type = cx.names().try_named::<UnitType>((
                         TypeScope::of_package(cx.names().package()),
                         inside.unit_type.as_str(),
                     ))?;

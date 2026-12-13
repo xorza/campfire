@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, NamesListError, Section, SectionTable};
+use campfire_declarations::{
+    BookAt, BookCx, BookError, BookPlace, NamesListError, Section, SectionTable,
+};
 use campfire_players::ResourcesData;
 use campfire_script::{ApiVersion, Status};
 use campfire_units::PoolId;
-use campfire_values::{Names, NamesError, PackageIndex};
+use campfire_values::{Names, NamesError};
 use serde::Deserialize;
 
 use crate::pool_data::PoolData;
@@ -31,9 +33,9 @@ impl ModePoolsData {
         let mut resources = resources.flat_map(|resources| &resources.0);
         let both = resources.find(|name| pools.is_some_and(|pools| pools.0.contains_key(*name)));
         both.map_or(Ok(()), |name| {
-            let at = BookPlace::Section(ResourcesData::KEY);
+            let at = BookAt::mode(BookPlace::Section(ResourcesData::KEY));
             let problem = NamesListError::Repeated(name.clone());
-            Err(BookError::rule(PackageIndex::MODE, at, problem))
+            Err(at.rule(problem))
         })
     }
 
@@ -47,7 +49,7 @@ impl ModePoolsData {
                     NamesError::Full => NamesListError::TooMany,
                     NamesError::Repeated => NamesListError::Repeated(name.clone()),
                 };
-                BookError::rule(PackageIndex::MODE, BookPlace::Section(Self::KEY), error)
+                BookAt::mode(BookPlace::Section(Self::KEY)).rule(error)
             })?;
         }
         Ok(Arc::new(names))

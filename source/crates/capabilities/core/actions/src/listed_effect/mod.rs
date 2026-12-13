@@ -1,12 +1,11 @@
 use std::any::Any;
-use std::error::Error;
 use std::fmt::Debug;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookError, BookPlace, Boxes, ListedSet, UnitTypeData};
+use campfire_declarations::{BookAt, BookError, Boxes, ListedSet, UnitTypeData};
 use campfire_script::DataTable;
 use campfire_sim::Capability;
-use campfire_values::{NameKind, Number, PackageIndex};
+use campfire_values::{NameKind, Number};
 
 use crate::action_kind::ActionKind;
 use crate::amount::Amount;
@@ -97,7 +96,7 @@ pub trait EffectRuleCx {
     fn unknown(&self, of: NameKind, name: &DeclaredName) -> BookError;
 
     /// The place of the effect's action, for a rule of the effect's module.
-    fn at(&self) -> RuleAt;
+    fn at(&self) -> BookAt;
 
     /// The rules of `lists`, which the effect holds: its `on_hit` reaches a unit, and its
     /// `on_end` does not.
@@ -106,23 +105,6 @@ pub trait EffectRuleCx {
     /// The rules of `effects`, a list the effect holds and queues as it applies, which reaches
     /// what the effect's own list reaches.
     fn applied(&self, effects: &[EffectData]) -> Result<(), BookError>;
-}
-
-/// The place of an action whose effect breaks a rule: its package and its entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RuleAt {
-    pub(crate) package: PackageIndex,
-    pub(crate) place: BookPlace,
-}
-
-impl RuleAt {
-    /// The error of `problem`, a rule of the effect's module that the action breaks.
-    pub fn broken<E: Error + Clone + PartialEq + Send + Sync + 'static>(
-        self,
-        problem: E,
-    ) -> BookError {
-        BookError::rule(self.package, self.place, problem)
-    }
 }
 
 /// What the resolve of a listed effect reads: the names of its match, its list, and the book

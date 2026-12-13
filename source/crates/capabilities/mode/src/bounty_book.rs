@@ -2,13 +2,15 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::Local;
 use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, ById, ByIdBuilder, Section};
+use campfire_declarations::{
+    Book, BookAt, BookCx, BookError, BookPlace, ById, ByIdBuilder, Section,
+};
 use campfire_math::Num;
-use campfire_names::{Filter, MatchNames, UnknownName};
+use campfire_names::{Filter, MatchNames};
 use campfire_players::{PlayersWorld, ResourceBook};
 use campfire_sim::{Capability, EntityIndex};
 use campfire_units::{Deaths, Owner, UnitTypes, UnitsWorld};
-use campfire_values::{Named, PackageIndex, Relations, ResourceId, Team, UnitTags, UnitType};
+use campfire_values::{Relations, ResourceId, Team, UnitTags, UnitType};
 
 use crate::bounty_data::{BountyData, ModeBountyData, Pays};
 use crate::bounty_share::BountyShare;
@@ -44,8 +46,8 @@ impl BountyBook {
     pub(crate) fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let mode = cx.mode_section::<ModeBountyData>();
         if mode.is_some() {
-            cx.require(Capability::Combat, PackageIndex::MODE, || {
-                BookPlace::Section(ModeBountyData::KEY)
+            cx.require(Capability::Combat, || {
+                BookAt::mode(BookPlace::Section(ModeBountyData::KEY))
             })?;
         }
         let resources = cx.book::<ResourceBook>()?;
@@ -54,14 +56,13 @@ impl BountyBook {
             let Some(data) = unit.data.section::<BountyData>() else {
                 continue;
             };
-            let at = BookPlace::UnitType(unit.place());
             if mode.is_none() {
-                return Err(BookError::rule(unit.package, at, BountyError::NoModeBounty));
+                return Err(unit.at().rule(BountyError::NoModeBounty));
             }
-            let resource = resources.0.named(data.resource.as_str()).ok_or_else(|| {
-                let name = UnknownName::new(ResourceId::NAMES, &data.resource);
-                BookError::unknown(unit.package, at, name)
-            })?;
+            let resource = resources
+                .0
+                .try_named(data.resource.as_str())
+                .map_err(|name| unit.at().unknown(name))?;
             let pays = data.pays;
             types.set(unit.unit_type, TypeBounty { resource, pays });
         }
@@ -72,7 +73,7 @@ impl BountyBook {
         let resolve = |filter| {
             Filter::resolve(filter, tags).map_err(|name| {
                 let at = BookPlace::Section(ModeBountyData::KEY);
-                BookError::unknown(PackageIndex::MODE, at, name)
+                BookAt::mode(at).unknown(name)
             })
         };
         Ok(Self(Some(Bounty {

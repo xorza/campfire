@@ -1,11 +1,11 @@
 use campfire_common::{DeclaredName, Ticks};
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
-use campfire_names::{Filter, TagNames, UnknownName};
+use campfire_names::{Filter, TagNames};
 use campfire_sim::MatchRate;
 use campfire_stats::{Affects, ModifierBook};
 use campfire_units::UnitTypes;
-use campfire_values::{ModifierId, Named, RelationSet, TimeTooLarge, UnitType};
+use campfire_values::{ModifierId, RelationSet, TimeTooLarge, UnitType, UnknownName};
 
 use crate::area_data::AreaData;
 use crate::error::AreaDataError;
@@ -85,14 +85,11 @@ impl AreaSpec {
             let Some(area) = unit.data.section::<AreaData>() else {
                 continue;
             };
-            let modifier = |name: &DeclaredName| {
-                let modifier = modifiers.names().named((unit.package, name.as_str()));
-                modifier.ok_or_else(|| UnknownName::new(ModifierId::NAMES, name))
-            };
-            let at = || BookPlace::UnitType(unit.place());
+            let modifier =
+                |name: &DeclaredName| modifiers.names().try_named((unit.package, name.as_str()));
             let spec = Self::of(area, tags, cx.rate(), modifier).map_err(|error| match error {
-                AreaDataError::Time(error) => BookError::rule(unit.package, at(), error),
-                AreaDataError::Unknown(name) => BookError::unknown(unit.package, at(), name),
+                AreaDataError::Time(error) => unit.at().rule(error),
+                AreaDataError::Unknown(name) => unit.at().unknown(name),
             })?;
             book.set(unit.unit_type, spec);
         }

@@ -4,12 +4,13 @@ use bevy_ecs::system::Local;
 use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionTarget, Aim, LoadedAction, UnslottedCast};
 use campfire_common::{DeclaredName, Tick};
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::UnknownName;
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_script::{ActionCast, Ctx, ScriptBatch, ScriptsWorld};
 use campfire_sim::{EntityIndex, SimTick, StableId};
 use campfire_units::{Deaths, Fallen};
-use campfire_values::{ActionId, Allegiance, Bits256, DeathKind, NameId, Named, Rank, UnitType};
+use campfire_values::{
+    ActionId, Allegiance, Bits256, DeathKind, NameId, Named, Rank, UnitType, UnknownName,
+};
 
 use crate::combat_data::CombatData;
 use crate::death_action_data::DeathActionData;
@@ -59,8 +60,11 @@ impl DeathActions {
             };
             for name in &data.deaths {
                 let kind = names.and_then(|names| names.named(name.as_str()));
-                let kind =
-                    kind.ok_or_else(|| loaded.unknown(UnknownName::new(DeathKind::NAMES, name)))?;
+                let kind = kind.ok_or_else(|| {
+                    loaded
+                        .at()
+                        .unknown(UnknownName::new(DeathKind::NAMES, name))
+                })?;
                 deaths = deaths.with(kind.index());
             }
             kinds.insert(loaded.action, deaths);
@@ -76,18 +80,15 @@ impl DeathActions {
             let action = |name: &DeclaredName| {
                 actions
                     .names()
-                    .named((unit.package, name.as_str()))
-                    .ok_or_else(|| {
-                        let unknown = UnknownName::new(ActionId::NAMES, name);
-                        BookError::unknown(unit.package, BookPlace::UnitType(unit.place()), unknown)
-                    })
+                    .try_named((unit.package, name.as_str()))
+                    .map_err(|name| unit.at().unknown(name))
             };
             let deaths = data.deaths.iter().map(|name| {
                 let action = action(name)?;
                 // The rule of the deaths refuses the name of another kind, whichever runs first.
                 let deaths = kinds.get(&action).copied().ok_or_else(|| {
                     let problem = DeathError::NotDeath(name.clone());
-                    BookError::rule(unit.package, BookPlace::UnitType(unit.place()), problem)
+                    unit.at().rule(problem)
                 })?;
                 Ok(DeathAction { action, deaths })
             });

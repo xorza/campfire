@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
-use campfire_declarations::{BookCx, BookError, BookPlace, NamesListError, Section, Sections};
+use campfire_declarations::{
+    BookAt, BookCx, BookError, BookPlace, NamesListError, Section, Sections,
+};
 use campfire_geometry::Polygon;
 use campfire_math::Num;
 use campfire_units::{DeclaredTags, Layer, MapBook, MapPoint, Wall, WallBook};
-use campfire_values::{Names, NamesError, PackageIndex};
+use campfire_values::{Names, NamesError};
 
 use crate::Navigation;
 use crate::error::NavigationDataError;
@@ -17,7 +19,7 @@ impl Navigation {
         if cx.map_section::<MapNavigationData>().is_none() {
             let at = BookPlace::MapSection(MapNavigationData::KEY);
             let problem = NavigationDataError::NoPathingGrid;
-            return Err(BookError::rule(PackageIndex::MODE, at, problem));
+            return Err(BookAt::mode(at).rule(problem));
         }
         Ok(())
     }
@@ -45,7 +47,7 @@ impl Navigation {
                     NamesError::Repeated => NamesListError::Repeated(name.clone()),
                 };
                 let at = BookPlace::Section(ModeNavigationData::KEY);
-                BookError::rule(PackageIndex::MODE, at, error)
+                BookAt::mode(at).rule(error)
             })?;
         }
         Ok(Arc::new(names))
@@ -58,7 +60,7 @@ impl Navigation {
         let map = cx.book::<MapBook>()?;
         let layers = cx.names_if::<Layer>()?.map(|layers| &**layers);
         let walls = Self::walls_of(map, cx.source().map, layers);
-        walls.map_err(|problem| BookError::rule(PackageIndex::MODE, BookPlace::Map, problem))
+        walls.map_err(|problem| BookAt::mode(BookPlace::Map).rule(problem))
     }
 
     /// The walls of a map of `sections`, as `map` places their points, on the layers `layers`

@@ -2,11 +2,11 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Changed, Or};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
-use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
-use campfire_names::{MatchNames, UnknownName};
+use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
+use campfire_names::MatchNames;
 use campfire_sim::StableId;
 use campfire_stats::{GrantFrom, Grants, Hold, Level, ModifierBook, Modifiers};
-use campfire_values::{ModifierId, NameId, Named, PackageIndex, TrackId};
+use campfire_values::{ModifierId, NameId, PackageIndex, TrackId};
 
 use crate::experience::Experience;
 use crate::tracks::mode_tracks_data::ModeTracksData;
@@ -49,11 +49,9 @@ impl TrackModifierBook {
         let at = || BookPlace::Section(ModeTracksData::KEY);
         let modifiers = tracks.0.values().map(|track| {
             let named = track.modifiers.iter().map(|name| {
-                let named = book.names().named((PackageIndex::MODE, name.as_str()));
-                named.ok_or_else(|| {
-                    let unknown = UnknownName::new(ModifierId::NAMES, name);
-                    BookError::unknown(PackageIndex::MODE, at(), unknown)
-                })
+                book.names()
+                    .try_named((PackageIndex::MODE, name.as_str()))
+                    .map_err(|name| BookAt::mode(at()).unknown(name))
             });
             named.collect::<Result<Box<[ModifierId]>, BookError>>()
         });

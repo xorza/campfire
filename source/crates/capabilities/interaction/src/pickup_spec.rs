@@ -1,9 +1,9 @@
 use campfire_actions::ActionBook;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
-use campfire_names::{Filter, UnknownName};
+use campfire_names::Filter;
 use campfire_units::UnitTypes;
-use campfire_values::{ActionId, Named, UnitType};
+use campfire_values::{ActionId, UnitType};
 
 use crate::pickup_data::PickupData;
 
@@ -33,17 +33,17 @@ impl PickupSpec {
                 continue;
             };
             let spec = || {
-                let action = actions.names().named((unit.package, data.action.as_str()));
-                let action =
-                    action.ok_or_else(|| UnknownName::new(ActionId::NAMES, &data.action))?;
+                let action = actions
+                    .names()
+                    .try_named((unit.package, data.action.as_str()));
+                let action = action?;
                 Ok(Self {
                     action,
                     takers: Filter::resolve(&data.takers, tags)?,
                     radius: data.radius,
                 })
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let spec = spec().map_err(|name| BookError::unknown(unit.package, at(), name))?;
+            let spec = spec().map_err(|name| unit.at().unknown(name))?;
             book.set(unit.unit_type, spec);
         }
         Ok(book.build())

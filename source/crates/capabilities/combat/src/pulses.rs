@@ -2,11 +2,11 @@ use std::slice;
 
 use campfire_actions::ActionBook;
 use campfire_common::{DeclaredName, Ticks};
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
-use campfire_names::{Filters, UnknownName};
+use campfire_names::Filters;
 use campfire_units::UnitTypes;
-use campfire_values::{ActionId, Named, TimeTooLarge, UnitType};
+use campfire_values::{ActionId, TimeTooLarge, UnitType};
 
 use crate::attack_data::ClipRefill;
 use crate::combat_data::CombatData;
@@ -109,18 +109,16 @@ impl Pulses {
             if data.pulses.is_empty() && data.defenses.is_empty() {
                 continue;
             }
-            let at = || BookPlace::UnitType(unit.place());
             let named = |weapon: &DeclaredName| {
                 let names = actions.names();
-                names.named((unit.package, weapon.as_str())).ok_or_else(|| {
-                    let unknown = UnknownName::new(ActionId::NAMES, weapon);
-                    BookError::unknown(unit.package, at(), unknown)
-                })
+                names
+                    .try_named((unit.package, weapon.as_str()))
+                    .map_err(|name| unit.at().unknown(name))
             };
             let pulse = |data: &PulseData| {
                 let PulseData { weapon, delay_ms } = data;
                 let action = named(weapon)?;
-                let broken = |problem| BookError::rule(unit.package, at(), problem);
+                let broken = |problem| unit.at().rule(problem);
                 if let Some(problem) = Self::problem(weapon, weapons.get(action)) {
                     return Err(broken(problem));
                 }
@@ -140,7 +138,7 @@ impl Pulses {
                     scan_range,
                 } = data;
                 let action = named(weapon)?;
-                let broken = |problem| BookError::rule(unit.package, at(), problem);
+                let broken = |problem| unit.at().rule(problem);
                 if let Some(problem) = Self::defense_problem(weapon, weapons.get(action)) {
                     return Err(broken(problem));
                 }
@@ -148,8 +146,7 @@ impl Pulses {
                     return Err(broken(DefenseError::NoTargets));
                 }
                 let targets = targets.iter().map(|rank| {
-                    Filters::resolve(rank, tags)
-                        .map_err(|unknown| BookError::unknown(unit.package, at(), unknown))
+                    Filters::resolve(rank, tags).map_err(|unknown| unit.at().unknown(unknown))
                 });
                 let scan = cx.rate().duration(*scan_ms).ok_or(TimeTooLarge);
                 let scan = scan.map_err(|time| broken(DefenseError::from(time)))?;

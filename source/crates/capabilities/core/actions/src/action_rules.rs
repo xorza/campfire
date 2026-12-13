@@ -2,16 +2,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookCx, BookError, BookPlace, NamedScripts, NamedTexts, ScriptParams, Section, SourceKind,
-    UnitTypeData,
+    BookAt, BookCx, BookError, BookPlace, NamedScripts, NamedTexts, ScriptParams, Section,
+    SourceKind, UnitTypeData,
 };
-use campfire_names::UnknownName;
 use campfire_script::ScriptRole;
 use campfire_sim::Capability;
 use campfire_units::PoolId;
 use campfire_values::{
     ActionId, EngineTag, ModifierId, NameKind, Named, Names, PackageIndex, Param, ResourceId,
-    UnitType,
+    UnitType, UnknownName,
 };
 
 use crate::Actions;
@@ -22,11 +21,11 @@ use crate::cost_target::CostTarget;
 use crate::delivery_section::DeliverySection;
 use crate::error::{ActionProblem, SlotError};
 use crate::list_hook::ListHook;
+use crate::listed_effect::EffectRuleCx;
 use crate::listed_effect::effect_data::EffectData;
 use crate::listed_effect::effect_data::LaunchLists;
 use crate::listed_effect::error::EffectRule;
 use crate::listed_effect::listed_spec::EffectTo;
-use crate::listed_effect::{EffectRuleCx, RuleAt};
 use crate::slot_kind::SlotKind;
 use crate::slot_kinds::SlotKinds;
 use crate::targeting::Targeting;
@@ -74,11 +73,11 @@ impl Actions {
             let actions = source.content.get::<ActionsData>();
             for (id, action) in actions.into_iter().flat_map(|actions| &actions.0) {
                 if let Some(name) = &action.keys.name {
-                    let at = BookPlace::Entry {
+                    let place = BookPlace::Entry {
                         table: ActionsData::KEY,
                         name: id.clone(),
                     };
-                    messages.name(package, at, name);
+                    messages.name(BookAt { package, place }, name);
                 }
             }
         }
@@ -150,9 +149,7 @@ impl Actions {
             let Some(slots) = unit.data.section::<TypeSlotsData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let unknown =
-                |of, name| BookError::unknown(unit.package, at(), UnknownName::new(of, name));
+            let unknown = |of, name| unit.at().unknown(UnknownName::new(of, name));
             let actions = cx.package(unit.package).content.get::<ActionsData>();
             let mut slotted = BTreeSet::new();
             for (kind, ids) in &slots.0 {
@@ -168,11 +165,11 @@ impl Actions {
                         .is_some_and(|action| action.kind().unslotted().is_some());
                     if unslotted {
                         let problem = SlotError::Unslotted(id.clone());
-                        return Err(BookError::rule(unit.package, at(), problem));
+                        return Err(unit.at().rule(problem));
                     }
                     if !slotted.insert(id) {
                         let problem = SlotError::Repeated(id.clone());
-                        return Err(BookError::rule(unit.package, at(), problem));
+                        return Err(unit.at().rule(problem));
                     }
                 }
             }
@@ -194,7 +191,7 @@ impl Actions {
                     table: ActionsData::KEY,
                     name: id.clone(),
                 };
-                return Err(BookError::rule(package, at, ActionProblem::Unslotted));
+                return Err(BookAt { package, place: at }.rule(ActionProblem::Unslotted));
             }
         }
         Ok(())
@@ -209,16 +206,23 @@ impl ActionAt<'_, '_> {
         }
     }
 
+    fn at(self) -> BookAt {
+        BookAt {
+            package: self.package,
+            place: self.place(),
+        }
+    }
+
     fn problem(self, problem: ActionProblem) -> BookError {
-        BookError::rule(self.package, self.place(), problem)
+        self.at().rule(problem)
     }
 
     fn unknown(self, of: NameKind, name: &DeclaredName) -> BookError {
-        BookError::unknown(self.package, self.place(), UnknownName::new(of, name))
+        self.at().unknown(UnknownName::new(of, name))
     }
 
     fn require(self, capability: Capability) -> Result<(), BookError> {
-        self.cx.require(capability, self.package, || self.place())
+        self.cx.require(capability, || self.at())
     }
 
     /// Its kind: the pipeline's fields its section takes, and the capabilities its section
@@ -369,13 +373,7 @@ impl EffectRuleCx for ListRules<'_, '_> {
     }
 
     fn package_action(&self, name: &DeclaredName) -> Option<ActionKind> {
-        let actions = self
-            .at
-            .cx
-            .package(self.at.package)
-            .content
-            .get::<ActionsData>()?;
-        actions.0.get(name).map(ActionData::kind)
+        ActionsData::kind_of(self.at.cx, self.at.package, name)
     }
 
     fn engine_tag(&self, tag: &DeclaredName) -> bool {
@@ -393,11 +391,8 @@ impl EffectRuleCx for ListRules<'_, '_> {
         self.at.unknown(of, name)
     }
 
-    fn at(&self) -> RuleAt {
-        RuleAt {
-            package: self.at.package,
-            place: self.at.place(),
-        }
+    fn at(&self) -> BookAt {
+        self.at.at()
     }
 
     fn lists(&self, lists: &LaunchLists) -> Result<(), BookError> {

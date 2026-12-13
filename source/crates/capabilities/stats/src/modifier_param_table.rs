@@ -1,4 +1,4 @@
-use campfire_declarations::{BookCx, BookError, BookPlace, Fact, Section};
+use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, Fact, Section};
 
 use crate::modifiers_data::ModifiersData;
 use crate::param_table::ParamTable;
@@ -25,7 +25,13 @@ impl ModifierParamTable {
                         table: ModifiersData::KEY,
                         name: name.clone(),
                     };
-                    stats.named_in(index, at, stat)
+                    stats.named_in(
+                        BookAt {
+                            package: index,
+                            place: at,
+                        },
+                        stat,
+                    )
                 })?;
             }
         }

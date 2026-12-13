@@ -124,11 +124,11 @@ impl ListedEffect for DamageEffectData {
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let death = match &self.death {
             None => DeathKind::FIRST,
-            Some(death) => cx.names().named::<DeathKind>(death.as_str())?,
+            Some(death) => cx.names().try_named::<DeathKind>(death.as_str())?,
         };
         Ok(Box::new(DamageEffectSpec {
             amount: cx.amount(&self.amount)?,
-            kind: cx.names().named::<DamageKind>(self.kind.as_str())?,
+            kind: cx.names().try_named::<DamageKind>(self.kind.as_str())?,
             death,
         }))
     }

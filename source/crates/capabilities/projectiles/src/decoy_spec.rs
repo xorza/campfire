@@ -1,10 +1,10 @@
 use campfire_common::Ticks;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Num;
-use campfire_names::{Filter, TagNames, UnknownName};
+use campfire_names::{Filter, TagNames};
 use campfire_sim::MatchRate;
 use campfire_units::UnitTypes;
-use campfire_values::{Named, TagFilterData, TagSet, TypeScope, UnitType};
+use campfire_values::{Named, TagFilterData, TagSet, TypeScope, UnitType, UnknownName};
 
 use crate::decoys_data::DecoysData;
 use crate::error::DecoysError;
@@ -47,9 +47,8 @@ impl DecoySpec {
             let Some(data) = unit.data.section::<DecoysData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let unknown = |name| BookError::unknown(unit.package, at(), name);
-            let broken = |problem| BookError::rule(unit.package, at(), problem);
+            let unknown = |name| unit.at().unknown(name);
+            let broken = |problem| unit.at().rule(problem);
             let scope = TypeScope::of_package(unit.package);
             let decoy = cx
                 .type_named(scope, data.unit.as_str())

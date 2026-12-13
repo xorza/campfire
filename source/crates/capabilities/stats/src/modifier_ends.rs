@@ -6,8 +6,8 @@ use campfire_units::Dead;
 
 use crate::carried_mut::CarriedMut;
 use crate::modifier_book::ModifierBook;
+use crate::modifier_cues::{ModifierCues, ModifierExpiry};
 use crate::modifier_dues::ModifierIndexes;
-use crate::modifier_expiries::{ModifierExpiries, ModifierExpiry};
 use crate::modifiers::Modifiers;
 use crate::modifiers::modifier_clocks::ModifierClocks;
 
@@ -23,7 +23,7 @@ impl ModifierEnds {
         (tick, book): (Res<'_, SimTick>, Res<'_, ModifierBook>),
         mut units: Query<'_, '_, (&mut Modifiers, &mut ModifierClocks)>,
         mut indexes: ModifierIndexes<'_>,
-        mut expiries: Option<ResMut<'_, ModifierExpiries>>,
+        mut expiries: Option<ResMut<'_, ModifierCues<ModifierExpiry>>>,
         mut due: Local<'_, Vec<DueUnit>>,
     ) {
         let now = tick.start();

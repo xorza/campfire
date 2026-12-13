@@ -3,15 +3,14 @@ use std::num::NonZeroU8;
 use campfire_actions::{LoadoutRanks, SlotClaims, SlotError, SlotKind, SlotKinds};
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookCx, BookError, BookPlace, ById, Declarations, InstallCx, Module, NameSets, NoSystems,
-    SourceKind,
+    BookAt, BookCx, BookError, BookPlace, ById, Declarations, InstallCx, Module, NameSets,
+    NoSystems, SourceKind,
 };
-use campfire_names::UnknownName;
 use campfire_navigation::{ModeNavigationData, NavigationBook, WalkCheck, Walker, WalkerBook};
 use campfire_script::Audience;
 use campfire_sim::Capability;
 use campfire_units::{BodyForm, MapBook, Variation, Variations, WallBook};
-use campfire_values::{Named, PackageIndex, Team, UnitType};
+use campfire_values::{Named, Team, UnitType, UnknownName};
 
 use crate::bounty_book::BountyBook;
 use crate::bounty_data::{BountyData, ModeBountyData};
@@ -93,7 +92,7 @@ impl ModeCore {
         let data = cx
             .given::<ModeData>()
             .expect("the load gives the mode's data");
-        let fail = |at, problem| Err(BookError::rule(PackageIndex::MODE, at, problem));
+        let fail = |at, problem| Err(BookAt::mode(at).rule(problem));
         let entry = |table, name: &DeclaredName| BookPlace::Entry {
             table,
             name: name.clone(),
@@ -158,7 +157,7 @@ impl ModeCore {
             };
             if !listed {
                 let problem = ModeDataError::ChoiceValues;
-                return Err(BookError::rule(PackageIndex::MODE, at(), problem));
+                return Err(BookAt::mode(at()).rule(problem));
             }
             match (choice.offers, &choice.slot) {
                 (Offers::Loadout, Some(kind)) => {
@@ -166,24 +165,24 @@ impl ModeCore {
                         kinds.and_then(|kinds| Some((kinds, kinds.names().named(kind.as_str())?)));
                     let (kinds, id) = found.ok_or_else(|| {
                         let unknown = UnknownName::new(SlotKind::NAMES, kind);
-                        BookError::unknown(PackageIndex::MODE, at(), unknown)
+                        BookAt::mode(at()).unknown(unknown)
                     })?;
                     if let Some(by) = claims.claimant(kind) {
                         let kind = kind.clone();
                         let problem = SlotError::ClaimedSlotted { kind, by };
-                        return Err(BookError::rule(PackageIndex::MODE, at(), problem));
+                        return Err(BookAt::mode(at()).rule(problem));
                     }
                     let kind_ranks = kinds.ranks(id);
                     if *ranks.get_or_insert(kind_ranks) != kind_ranks {
                         let at = BookPlace::Section(ModeData::CHOICES);
                         let problem = ModeDataError::LoadoutRanks;
-                        return Err(BookError::rule(PackageIndex::MODE, at, problem));
+                        return Err(BookAt::mode(at).rule(problem));
                     }
                 }
                 (Offers::Avatars | Offers::Values, None) => {}
                 _ => {
                     let problem = ModeDataError::ChoiceSlot;
-                    return Err(BookError::rule(PackageIndex::MODE, at(), problem));
+                    return Err(BookAt::mode(at()).rule(problem));
                 }
             }
         }
@@ -233,7 +232,7 @@ impl ModeCore {
             spawns: &map.spawn_points(spawn_tags),
         };
         let walked = check.run(name_of);
-        walked.map_err(|problem| BookError::rule(PackageIndex::MODE, BookPlace::Map, problem))
+        walked.map_err(|problem| BookAt::mode(BookPlace::Map).rule(problem))
     }
 
     /// The ranks of every loadout entry, as the mode's data gives them.

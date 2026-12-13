@@ -1,9 +1,9 @@
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
-use campfire_names::{Filter, UnknownName};
+use campfire_names::Filter;
 use campfire_players::ResourceAmount;
 use campfire_units::UnitTypes;
-use campfire_values::{ItemId, Named, Names, Relation, ResourceId, Share, TagSet, UnitType};
+use campfire_values::{ItemId, Names, Relation, ResourceId, Share, TagSet, UnitType, UnknownName};
 
 use crate::item_book::ItemBook;
 use crate::shop_data::ShopData;
@@ -106,14 +106,9 @@ impl Shop {
                 continue;
             };
             let shop = || {
-                let sells = data.items.iter().map(|name| {
-                    let found = items.named(name.as_str());
-                    found.ok_or_else(|| UnknownName::new(ItemId::NAMES, name))
-                });
+                let sells = data.items.iter().map(|name| items.try_named(name.as_str()));
                 let sells = sells.collect::<Result<_, UnknownName>>()?;
-                let resource = resources.named(data.resource.as_str());
-                let resource =
-                    resource.ok_or_else(|| UnknownName::new(ResourceId::NAMES, &data.resource))?;
+                let resource = resources.try_named(data.resource.as_str())?;
                 let buyers = Filter::resolve(&data.buyers, tags)?;
                 Ok(Self::new(
                     sells,
@@ -123,8 +118,7 @@ impl Shop {
                     data.sell_share,
                 ))
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let shop = shop().map_err(|name| BookError::unknown(unit.package, at(), name))?;
+            let shop = shop().map_err(|name| unit.at().unknown(name))?;
             book.set(unit.unit_type, shop);
         }
         Ok(book.build())

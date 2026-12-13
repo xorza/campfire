@@ -1,10 +1,10 @@
 use std::num::NonZeroU32;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_names::{Filter, UnknownName};
+use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
+use campfire_names::Filter;
 use campfire_units::{Life, UnitTypes};
-use campfire_values::{ModifierId, Named, PackageIndex, Share, TagSet, UnitType};
+use campfire_values::{ModifierId, PackageIndex, Share, TagSet, UnitType, UnknownName};
 
 use crate::lifetime::Hold;
 use crate::modifier_book::ModifierBook;
@@ -162,8 +162,7 @@ impl TypeUpgrades {
             let Some(data) = unit.data.section::<UpgradesData>() else {
                 continue;
             };
-            let at = || BookPlace::UnitType(unit.place());
-            let fail = |unknown| BookError::unknown(unit.package, at(), unknown);
+            let fail = |unknown| unit.at().unknown(unknown);
             let named =
                 |name: &DeclaredName| Self::modifier(modifiers, unit.package, name).map_err(fail);
             let mut entries = Vec::with_capacity(data.0.len());
@@ -207,8 +206,7 @@ impl TypeUpgrades {
         package: PackageIndex,
         name: &DeclaredName,
     ) -> Result<ModifierId, UnknownName> {
-        let named = modifiers.names().named((package, name.as_str()));
-        named.ok_or_else(|| UnknownName::new(ModifierId::NAMES, name))
+        modifiers.names().try_named((package, name.as_str()))
     }
 }
 
