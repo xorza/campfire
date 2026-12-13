@@ -23,8 +23,9 @@ pub(crate) struct ProjectilesEffect {
     pub(crate) toward: Toward,
 }
 
-/// Where a projectile flies: along a direction, a line type; to a point, a curve or a steered
-/// type; or at a unit, homing on it, on a curve to it or steered toward it.
+/// Where a projectile flies: along a direction, a line type; to a point, a curve, a steered or a
+/// falling type; or at a unit, homing on it, on a curve to it, steered toward it or falling
+/// aimed at it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Toward {
     Direction(Vec3),
@@ -36,9 +37,9 @@ impl Effect for ProjectilesEffect {
     const KIND: EffectKind = EffectKind::Change;
 
     /// Applies the effect: a launch this tick, its own cast, from the point of the map's bounds
-    /// nearest where it says, homing on its unit, on a curve or steered to its unit's center or
-    /// to its point for a type that flies one, or along its direction. A direction of no length,
-    /// or a curve's or a steer's unit that is gone, launches nothing.
+    /// nearest where it says, homing on its unit, on a curve, steered or falling to its unit's
+    /// center or to its point for a type that flies one, or along its direction. A direction of
+    /// no length, or the unit of a type that flies at an aim that is gone, launches nothing.
     fn apply(self, world: &mut World, _: &mut Frame) {
         let from = world.resource::<MapBook>().bounds.clamp(self.from);
         let spec = world
@@ -49,7 +50,7 @@ impl Effect for ProjectilesEffect {
             Toward::Unit(target)
                 if matches!(
                     spec.flight(),
-                    ProjectileFlight::Curve | ProjectileFlight::Steered
+                    ProjectileFlight::Curve | ProjectileFlight::Steered | ProjectileFlight::Fall
                 ) =>
             {
                 let Some(to) = Projectiles::center(world, target) else {

@@ -146,13 +146,43 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
             "speed = 20\nsteer = { turn_rate = 90, fuel_ms = 1000, fall_gravity = 0 }",
             "a steer's turn rate and acceleration are not negative",
         ),
+        // A fall takes nothing of another flight, beside a curve or a steer its own error, and
+        // falls by a gravity above 0 to an end height from 0, each within 2,048.
+        (
+            "speed = 20\nrange = 5\nfall = { gravity = 64 }",
+            "a fall takes no `homing`",
+        ),
+        (
+            "speed = 20\nfall = { gravity = 64 }\nsteer = { turn_rate = 90, fuel_ms = 1000 }",
+            "a fall takes no `homing`",
+        ),
+        (
+            "speed = 20\nfall = { gravity = 64 }\ncurve = { first = [0, 1], second = [1, 1] }",
+            "a fall takes no `homing`",
+        ),
+        (
+            "speed = 20\nfall = { gravity = 0 }",
+            "a fall's gravity is above 0 and at most 2,048 m/s²",
+        ),
+        (
+            "speed = 20\nfall = { gravity = \"2048.0000001\" }",
+            "a fall's gravity is above 0 and at most 2,048 m/s²",
+        ),
+        (
+            "speed = 20\nfall = { gravity = 64, end_height = -1 }",
+            "a fall's `end_height` is from 0 to 2,048",
+        ),
+        (
+            "speed = 20\nfall = { gravity = 64, end_height = 2049 }",
+            "a fall's `end_height` is from 0 to 2,048",
+        ),
     ] {
         assert!(refusal(text).starts_with(message), "{text}");
     }
     // A projectile writes each key but its defaults, the text it read, and each text reads to
     // its flight: a steer of every key and of the fewest, which tracks its target and leaves
     // at its speed, a line of its speed alone, a homing one of every key a straight flight
-    // takes, and a curve that hits nothing.
+    // takes, a curve that hits nothing, and a fall of every key and of the fewest.
     let steered =
         read("speed = 20\nsteer = { turn_rate = 9000, acceleration = 9160, fuel_ms = 1 }").unwrap();
     let steer = SteerData::builder(Num::int(9000), 1)
@@ -172,6 +202,8 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
         ProjectileFlight::Line,
         ProjectileFlight::Homing,
         ProjectileFlight::Curve,
+        ProjectileFlight::Fall,
+        ProjectileFlight::Fall,
     ];
     let texts = [
         "speed = \"20\"\n\n[steer]\nlaunch_speed = \"15\"\nignition_ms = 30\nacceleration = \"675\"\nturn_rate = \"100\"\nstraight = \"3\"\nlock = \"75\"\npoint_lock = \"37.5\"\nfuel_ms = 1800\nfall_gravity = \"900\"\ntracks = false\n\n[steer.cruise]\nheight = \"120\"\ndive = \"100\"\n",
@@ -179,6 +211,8 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
         "speed = \"0.5\"\n",
         "speed = \"20\"\nwidth = \"2\"\nrange = \"9\"\nhoming = true\nstop_on_hit = true\nonce_per_cast = true\nhits = [\"enemies:structure\", \"all:wall\"]\n",
         "speed = \"20\"\nhits = \"none\"\n\n[curve]\nfirst = [\"0.5\", \"10\"]\nsecond = [\"1\", \"-2\"]\nfollow = \"3\"\nlife_ms = 900\n",
+        "speed = \"64\"\nhits = \"none\"\n\n[fall]\ngravity = \"64\"\nend_height = \"50\"\n",
+        "speed = \"64\"\n\n[fall]\ngravity = \"2048\"\n",
     ];
     for (text, kind) in texts.into_iter().zip(kinds) {
         let data = read(text).unwrap();

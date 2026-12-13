@@ -84,7 +84,7 @@ fn missiles() -> Match {
     for nth in 0..MISSILES {
         let from = Vec3::new(Num::int(nth % 40), Num::ONE, Num::int(nth / 40));
         let target = targets[usize::try_from(nth % 10).unwrap()];
-        Projectiles::fire_steered(&mut world, source, missile, from, target);
+        Projectiles::fire_aimed(&mut world, source, missile, from, target);
     }
     world.step();
     for (nth, &target) in (0..).zip(&targets) {

@@ -9,6 +9,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::ProjectileDataError;
+use crate::free_fall_data::FreeFallData;
 use crate::projectile_flight::ProjectileFlight;
 
 /// A unit type's `projectile` section, which makes its units projectiles: they fly `speed`
@@ -23,14 +24,15 @@ pub struct ProjectileData {
 }
 
 /// How a projectile flies, each way with what only it takes: along a line or homing on a unit,
-/// each straight, on a curve, or steered (04-capabilities/actions.md, A steer is a section like the
-/// curve). In data, the section's `homing`, `curve` and `steer` say which.
+/// each straight, on a curve, steered, or falling (04-capabilities/actions.md, A steer is a section
+/// like the curve). In data, the section's `homing`, `curve`, `steer` and `fall` say which.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectileFlightData {
     Line(StraightData),
     Homing(StraightData),
     Curve(CurveData),
     Steered(SteerData),
+    Fall(FreeFallData),
 }
 
 /// What a straight flight takes, along a line or homing: `range` meters, its action's range with
@@ -171,12 +173,13 @@ impl ProjectileData {
             ProjectileFlightData::Homing(_) => ProjectileFlight::Homing,
             ProjectileFlightData::Curve(_) => ProjectileFlight::Curve,
             ProjectileFlightData::Steered(_) => ProjectileFlight::Steered,
+            ProjectileFlightData::Fall(_) => ProjectileFlight::Fall,
         }
     }
 }
 
 /// Data is untrusted, so a projectile `ProjectileData::new` refuses fails to read, and so does a
-/// curve or a steer beside what another flight takes.
+/// curve, a steer or a fall beside what another flight takes.
 impl<'de> Deserialize<'de> for ProjectileData {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Debug, Deserialize)]
@@ -196,6 +199,7 @@ impl<'de> Deserialize<'de> for ProjectileData {
             gravity: Option<Num>,
             curve: Option<CurveData>,
             steer: Option<SteerData>,
+            fall: Option<FreeFallData>,
         }
         let fields = Fields::deserialize(deserializer)?;
         let straight = StraightData {
@@ -205,14 +209,17 @@ impl<'de> Deserialize<'de> for ProjectileData {
             gravity: fields.gravity,
         };
         let of_a_line = fields.homing || straight != StraightData::default();
-        let flight = match (fields.curve, fields.steer) {
-            (Some(_), _) if of_a_line => Err(ProjectileDataError::CurveOfLine),
-            (Some(_), Some(_)) => Err(ProjectileDataError::SteerOfLine),
-            (None, Some(_)) if of_a_line => Err(ProjectileDataError::SteerOfLine),
-            (Some(curve), None) => Ok(ProjectileFlightData::Curve(curve)),
-            (None, Some(steer)) => Ok(ProjectileFlightData::Steered(steer)),
-            (None, None) if fields.homing => Ok(ProjectileFlightData::Homing(straight)),
-            (None, None) => Ok(ProjectileFlightData::Line(straight)),
+        let flight = match (fields.curve, fields.steer, fields.fall) {
+            (Some(_), _, Some(_)) | (_, Some(_), Some(_)) => Err(ProjectileDataError::FallOfLine),
+            (None, None, Some(_)) if of_a_line => Err(ProjectileDataError::FallOfLine),
+            (None, None, Some(fall)) => Ok(ProjectileFlightData::Fall(fall)),
+            (Some(_), _, None) if of_a_line => Err(ProjectileDataError::CurveOfLine),
+            (Some(_), Some(_), None) => Err(ProjectileDataError::SteerOfLine),
+            (None, Some(_), None) if of_a_line => Err(ProjectileDataError::SteerOfLine),
+            (Some(curve), None, None) => Ok(ProjectileFlightData::Curve(curve)),
+            (None, Some(steer), None) => Ok(ProjectileFlightData::Steered(steer)),
+            (None, None, None) if fields.homing => Ok(ProjectileFlightData::Homing(straight)),
+            (None, None, None) => Ok(ProjectileFlightData::Line(straight)),
         };
         let hits = fields.hits.unwrap_or_else(ProjectileHits::enemies);
         flight
@@ -227,9 +234,9 @@ impl Serialize for ProjectileData {
         let (straight, homing) = match self.flight {
             ProjectileFlightData::Line(straight) => (straight, false),
             ProjectileFlightData::Homing(straight) => (straight, true),
-            ProjectileFlightData::Curve(_) | ProjectileFlightData::Steered(_) => {
-                (StraightData::default(), false)
-            }
+            ProjectileFlightData::Curve(_)
+            | ProjectileFlightData::Steered(_)
+            | ProjectileFlightData::Fall(_) => (StraightData::default(), false),
         };
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("speed", &self.speed)?;
@@ -257,6 +264,7 @@ impl Serialize for ProjectileData {
         match &self.flight {
             ProjectileFlightData::Curve(curve) => map.serialize_entry("curve", curve)?,
             ProjectileFlightData::Steered(steer) => map.serialize_entry("steer", steer)?,
+            ProjectileFlightData::Fall(fall) => map.serialize_entry("fall", fall)?,
             ProjectileFlightData::Line(_) | ProjectileFlightData::Homing(_) => {}
         }
         map.end()

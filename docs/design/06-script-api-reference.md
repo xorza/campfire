@@ -669,6 +669,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `gravity` | projectiles | planned |
 | `curve` | projectiles | since 1.0 |
 | `steer` | projectiles | since 1.0 |
+| `fall` | projectiles | since 1.0 |
 
 ### A unit type's `area`
 

@@ -27,8 +27,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R16. Strikes from the air**, as [its proposal](../docs/design/strikes-from-the-air.md) ends it, in 7 batches, 5 left:
-  - [ ] **Batch 3: falling bombs.** Projectiles' fall from the launcher's velocity under gravity and friction to an end height, from `PhysicsBehavior`'s order of forces.
+- [ ] **R16. Strikes from the air**, as [its proposal](../docs/design/strikes-from-the-air.md) ends it, in 7 batches, 4 left:
   - [ ] **Batch 4: parachutes.** A spawn inside a new container; a flying container that lands its rider and leaves once empty, from `ParachuteContain`.
   - [ ] **Batch 5: the import's strikes.** `DeliverPayload` nuggets; `OCLSpecialPower` at the edge near its source as a cast of a run; the transports, bombs, missiles, shells, rangers and crates; the supply drop zone's `OCLUpdate`.
   - [ ] **Batch 6: dive and strafe.** The A-10's dive and its Vulcan's strafe.
@@ -54,6 +53,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Changed
 
+- **R16 Batch 3: falling bombs.** A bomb falls from rest, not from its launcher's velocity, as no bomb of the game inherits one; and its friction is its type's speed over its gravity, not a key of its own.
 - **R15 Batch 5: prices.** The client's panel shows a train's and a build's price too, as it read the cost alone and would show a price the player does not pay; and a paid amount is any of its cost's resources a price may make, not its cost, as a restore holds no price to check it by.
 - **R14 Batch 6: the end.** The tunnel play's worker walks into one tunnel and out of another, which shows the riders shared, but no tunnel falls in it nor heals, as no unit of the play hurts it, which the unit tests of interaction hold; the Avenger play's Comanche is player 2's, of America too, as no other faction's base holds an aircraft; and the tunnel play builds a barracks first, as a tunnel needs one.
 - **R14 Batch 5: attacks and exits.** Orders passes the attack at its check, by a units contract `interaction` writes, `FiringRiders`, not as the container runs it, so a container with no weapon takes the order; a container holds a list of exit paths taken in turn, not one, as the data's transports hold 3 and 5; and the sets play walks its evacuated Red Guards together before its horde shoots, as the crawler's exits now spread them round it, which the issue log holds beside the Helix boarding a place of each rider's own by its exit's end broke.

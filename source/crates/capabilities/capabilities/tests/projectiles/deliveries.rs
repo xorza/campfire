@@ -113,13 +113,13 @@ fn a_delivery_hook_reads_its_projectile_and_the_unit_its_cast_aimed_at() {
 fn a_script_launches_a_projectile_only_in_the_form_its_type_flies() {
     // Each cast launches its own projectile in tick 0, and its `on_resolve` one more: at the
     // target, or toward a vector, the direction to it or its point. A line type flies only along
-    // a direction, a homing type only at a unit, and a curve or a steered type at a unit or to a
-    // point; the other form fails the call, as its message says, and a failed cast launches
+    // a direction, a homing type only at a unit, and a curve, a steered or a falling type at a
+    // unit or to a point; the other form fails the call, as its message says, and a failed cast launches
     // nothing.
     assert_eq!(
         ProjectilesRefusal::OtherFlight.message(),
-        "a homing projectile flies at a unit, a curve or a steered one at a unit or a point, and \
-         a line projectile along a direction"
+        "a homing projectile flies at a unit, a curve, a steered or a falling one at a unit or a \
+         point, and a line projectile along a direction"
     );
     let at_unit = "ctx.launch(caster.position, target)";
     let along = "ctx.launch(caster.position, caster.position.direction_to(target.position))";

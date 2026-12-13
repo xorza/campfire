@@ -12,7 +12,9 @@ use campfire_sim::{Position, StableId};
 use campfire_values::{Allegiance, Hit, Team};
 
 use crate::curve::Curve;
-use crate::flight_state::{CurveState, FlightState, HomingState, LineState, SteeredState};
+use crate::flight_state::{
+    CurveState, FallState, FlightState, HomingState, LineState, SteeredState,
+};
 use crate::projectile::{Flight, Payload, Projectile};
 use crate::projectile_spec::{ProjectileSpec, StraightSpec};
 use crate::struck_units::{Struck, StruckUnits};
@@ -54,6 +56,15 @@ pub(crate) struct SteeredFlight<'a> {
     tracks: bool,
     to: Vec3,
     state: &'a mut SteeredState,
+}
+
+/// A fall as its step reads it: the position it fell from, the unit it aimed at, if one, and its
+/// state.
+#[derive(Debug)]
+pub(crate) struct FallFlight<'a> {
+    from: Vec3,
+    aimed: Option<StableId>,
+    state: &'a mut FallState,
 }
 
 /// A curve projectile's sphere where it stands: of radius `half` at the point in space `point`,
@@ -131,8 +142,8 @@ impl TickFlights<'_> {
     /// hits each unit its type's `hits` selects whose body comes within half its width of this
     /// tick's path, in the order of the point of the path nearest each, then by stable id, each
     /// unit once, and once a cast for a type that says so; it ends at its first hit when its type
-    /// stops on one, and at the end of its range. One on a curve flies as `curve` says, and a
-    /// steered one as `steered` says.
+    /// stops on one, and at the end of its range. One on a curve flies as `curve` says, a steered
+    /// one as `steered` says, and a fall as `fall` says.
     pub(crate) fn fly(
         &mut self,
         targets: &Targets<'_, '_>,
@@ -192,11 +203,16 @@ impl TickFlights<'_> {
                 };
                 self.line(targets, aloft, line)
             }
+            (Flight::Fall { from, aimed, .. }, FlightState::Fall(state)) => {
+                let fall = FallFlight { from, aimed, state };
+                self.fall(targets, aloft, fall)
+            }
             (
                 Flight::Homing { .. }
                 | Flight::Steered { .. }
                 | Flight::Curve { .. }
-                | Flight::Line { .. },
+                | Flight::Line { .. }
+                | Flight::Fall { .. },
                 _,
             ) => unreachable!("a flight's state is of its kind, as its launch makes it"),
         }
@@ -613,6 +629,80 @@ impl TickFlights<'_> {
         }
         if tracked.is_none() && fell_from.is_none() && point == to {
             self.reach(fired, Reached::End, hit(moved, flown, direction));
+            return true;
+        }
+        false
+    }
+
+    /// Drops `aloft` a tick of its fall (strikes-from-the-air.md, A dropped bomb falls from
+    /// rest): it stands below where it fell from by its drop over the ticks it fell, each tick's
+    /// point computed from the start. Its sphere of half its width there meets the volumes of the
+    /// living units its type's `hits` selects, and of the unit it aimed at, never its source's,
+    /// the one of the lowest stable id its hit, where it ends; else it ends where its height
+    /// falls below its end height or, on a planar map, on the ground, held there, as Zero Hour's
+    /// bomb dies once below its `HeightDieUpdate`'s height and its physics holds it to the
+    /// ground; and where its drop leaves the world's bound or what a number holds.
+    fn fall(
+        &mut self,
+        targets: &Targets<'_, '_>,
+        aloft: Aloft<'_>,
+        FallFlight { from, aimed, state }: FallFlight<'_>,
+    ) -> bool {
+        let Aloft {
+            id,
+            team,
+            owner,
+            spec,
+            position,
+            projectile,
+            harmless,
+        } = aloft;
+        let fired = Fired {
+            projectile,
+            team,
+            owner,
+            harmless,
+        };
+        let fall = spec.fall().expect("a falling type has a fall");
+        let map = targets.map();
+        let hit = |position: Vec3| Hit {
+            delivery: Some(id.into()),
+            target: aimed.map(StableNumber::from),
+            position,
+            distance: from.y - position.y,
+            direction: Some(Vec3::new(Num::ZERO, -Num::ONE, Num::ZERO)),
+        };
+        let steps = state.steps.checked_add(1);
+        let height = steps
+            .and_then(|steps| fall.drop(spec.speed, steps))
+            .and_then(|drop| from.y.checked_sub(drop));
+        let stands = height.map(|height| Vec3::new(from.x, height, from.z));
+        let Some((steps, stands)) = steps.zip(stands.filter(|at| at.within_bound())) else {
+            self.reach(fired, Reached::End, hit(position.get()));
+            return true;
+        };
+        let grounded = map.metric() == Metric::Planar && stands.y <= Num::ZERO;
+        let stands = if grounded {
+            Vec3::new(stands.x, Num::ZERO, stands.z)
+        } else {
+            stands
+        };
+        *position = Position::from(stands);
+        state.steps = steps;
+        let sphere = Sphere {
+            point: map.point(stands),
+            half: spec.half_width.into(),
+            team,
+            source: projectile.source(),
+            aimed,
+            hits: &spec.hits,
+        };
+        if let Some(met) = self.met(targets, sphere) {
+            self.end_on(fired, targets, met, hit(stands));
+            return true;
+        }
+        if grounded || stands.y < fall.end_height {
+            self.reach(fired, Reached::End, hit(stands));
             return true;
         }
         false

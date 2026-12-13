@@ -225,8 +225,13 @@ impl ShotAim {
             }
             | Flight::Steered {
                 aimed: Some(unit), ..
+            }
+            | Flight::Fall {
+                aimed: Some(unit), ..
             } => Self::Unit(unit),
-            Flight::Curve { to, .. } | Flight::Steered { to, .. } => Self::Point(to),
+            Flight::Curve { to, .. } | Flight::Steered { to, .. } | Flight::Fall { to, .. } => {
+                Self::Point(to)
+            }
             Flight::Line { direction, .. } => Self::Way(direction),
         }
     }

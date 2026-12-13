@@ -34,9 +34,10 @@ pub struct Projectile {
 /// How a projectile flies: homing on a unit; along a line from `from`, where it launched, a
 /// unit vector on the ground or in space, for `range` meters, with the unit its action aimed at,
 /// if one; on a curve from `from` to `to`, points in space, in `points` points, with the unit
-/// it aimed at, if one, which its end follows; or steered from its first `heading`, with the unit
-/// it aimed at, if one, toward that unit when it `tracks` it, else to `to`, a point in space. Each
-/// step of a line ends
+/// it aimed at, if one, which its end follows; steered from its first `heading`, with the unit
+/// it aimed at, if one, toward that unit when it `tracks` it, else to `to`, a point in space; or
+/// falling from `from`, the position it launched at, aimed at the unit `aimed`, if one, else at
+/// `to`, a point in space, which its fall does not follow. Each step of a line ends
 /// at its place along the line from `from`, and each point of a curve is the curve's value,
 /// rounded once, so no rounding gathers over its steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +62,11 @@ pub enum Flight {
         tracks: bool,
         to: Vec3,
         heading: Heading,
+    },
+    Fall {
+        from: Vec3,
+        to: Vec3,
+        aimed: Option<StableId>,
     },
 }
 
@@ -99,8 +105,15 @@ impl Flight {
     /// The flight `aim` launches of a type of `spec` that flies at an aim, over the ground of
     /// `map`: steered toward the unit it aims at, when its type tracks one, or to its point,
     /// leaving along its barrel's way, or toward its target with none (04-capabilities/actions.md,
-    /// A steered flight leaves along its barrel); or on its curve.
+    /// A steered flight leaves along its barrel); falling from where it launches; or on its curve.
     pub(crate) fn aimed(aim: LaunchAim, spec: &ProjectileSpec, map: &MapBook) -> Self {
+        if spec.fall().is_some() {
+            return Self::Fall {
+                from: map.position(aim.from),
+                to: aim.to,
+                aimed: aim.aimed,
+            };
+        }
         let Some(steer) = spec.steer() else {
             return Self::curve(aim, spec, map);
         };
@@ -131,7 +144,9 @@ impl Flight {
                 tracks: true,
                 ..
             } => Some(target),
-            Self::Steered { .. } | Self::Line { .. } | Self::Curve { .. } => None,
+            Self::Steered { .. } | Self::Line { .. } | Self::Curve { .. } | Self::Fall { .. } => {
+                None
+            }
         }
     }
 
@@ -142,6 +157,7 @@ impl Flight {
             Self::Line { .. } => ProjectileFlight::Line,
             Self::Curve { .. } => ProjectileFlight::Curve,
             Self::Steered { .. } => ProjectileFlight::Steered,
+            Self::Fall { .. } => ProjectileFlight::Fall,
         }
     }
 
@@ -182,7 +198,7 @@ impl Projectile {
     /// an attack's amount is not negative, and its roll is at least 0 and less than 1.
     pub fn new(source: StableId, flight: Flight, payload: Payload) -> Option<Self> {
         let flies = match flight {
-            Flight::Homing { .. } | Flight::Steered { .. } => true,
+            Flight::Homing { .. } | Flight::Steered { .. } | Flight::Fall { .. } => true,
             Flight::Line { range, .. } => range >= Num::ZERO,
             Flight::Curve { points, .. } => (1..=MAX_POINTS).contains(&points),
         };
@@ -260,7 +276,10 @@ impl Projectile {
                 to,
                 heading,
             },
-            Flight::Steered { .. } | Flight::Line { .. } | Flight::Curve { .. } => {
+            Flight::Steered { .. }
+            | Flight::Line { .. }
+            | Flight::Curve { .. }
+            | Flight::Fall { .. } => {
                 panic!("only a projectile that tracks a unit turns to a decoy")
             }
         };
@@ -282,11 +301,14 @@ impl SimComponent for Projectile {
             .and_then(|&unit_type| specs.get(unit_type))
             .is_some_and(|spec| spec.flight() == self.flight.kind());
         let book = world.resource::<ActionBook>();
-        // A line's origin and a curve's ends lie within the world's bound, as every place does.
+        // A line's origin and a curve's and a fall's ends lie within the world's bound, as every
+        // place does.
         let within = |at: Vec3| at.within_bound();
         let origin = match self.flight {
             Flight::Line { from, .. } => within(from),
-            Flight::Curve { from, to, .. } => within(from) && within(to),
+            Flight::Curve { from, to, .. } | Flight::Fall { from, to, .. } => {
+                within(from) && within(to)
+            }
             Flight::Steered { to, .. } => within(to),
             Flight::Homing { .. } => true,
         };

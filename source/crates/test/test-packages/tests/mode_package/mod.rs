@@ -238,6 +238,33 @@ fn a_weapon_or_an_action_at_a_unit_or_a_point_may_fly_a_curve_or_steer_and_one_a
         )
     };
     assert!(steered(&error.problem), "{error:?}");
+    // The tower's weapon may fall, and the husk's wraps may not; a fall that hits no unit but
+    // its target may not be wide, as its width would meet none.
+    let bomb = r#"{ speed = "5", fall = { gravity = "10", end_height = "1" } }"#;
+    let edit = Edit::Set("units.tower_bolt.projectile", bomb);
+    assert!(load(&edited(&base, [(UNITS, edit)])).is_ok());
+    let wraps = r#"{ speed = "20", width = "1.6", fall = { gravity = "10" } }"#;
+    let edit = Edit::Set("units.grasping_wraps.projectile", wraps);
+    let error = load(&edited(&base, [(HUSK, edit)])).unwrap_err();
+    let falls = |problem: &LoadProblem| {
+        rule_at(
+            problem,
+            &entry("actions", "grasping_wraps"),
+            &ProjectileDeliveryError::Fall,
+        )
+    };
+    assert!(falls(&error.problem), "{error:?}");
+    let wide = r#"{ speed = "5", width = "2", hits = "none", fall = { gravity = "10" } }"#;
+    let edit = Edit::Set("units.tower_bolt.projectile", wide);
+    let error = load(&edited(&base, [(UNITS, edit)])).unwrap_err();
+    let hits_nothing = |problem: &LoadProblem| {
+        rule_at(
+            problem,
+            &unit_type("tower_bolt"),
+            &ProjectileError::HitsNothing,
+        )
+    };
+    assert!(hits_nothing(&error.problem), "{error:?}");
     // A curve takes nothing of a line's or a homing flight's, and its points lie on the way.
     for (projectile, message) in [
         (format!(r#"{{ speed = "5", homing = true, curve = {curve} }}"#), "a curve takes no"),

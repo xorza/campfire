@@ -9,6 +9,7 @@ use campfire_sim::MatchRate;
 use campfire_units::UnitTypes;
 use campfire_values::UnitType;
 
+use crate::free_fall_data::FreeFallData;
 use crate::projectile_data::{
     CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, StraightData,
 };
@@ -25,13 +26,14 @@ pub struct ProjectileSpec {
 }
 
 /// How a projectile type flies, each way with what only it takes: homing on a unit or along a
-/// line, each straight, on a curve, or steered.
+/// line, each straight, on a curve, steered, or falling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FlightSpec {
     Homing(StraightSpec),
     Line(StraightSpec),
     Curve(CurveSpec),
     Steered(SteerSpec),
+    Fall(FallSpec),
 }
 
 /// What a straight flight, homing or along a line, takes: its range if it has its own, whether it
@@ -62,6 +64,59 @@ pub(crate) struct SteerSpec {
     pub(crate) fall: Option<Num>,
     pub(crate) cruise: Option<CruiseData>,
     pub(crate) tracks: bool,
+}
+
+/// A fall as a match runs it (strikes-from-the-air.md, A dropped bomb falls from rest): the share
+/// of its speed it keeps each tick, `1 − gravity ÷ (speed × rate)`, 0 for a gravity that reaches
+/// its speed within a tick; its lag, in meters, behind a fall at its speed from the start,
+/// `speed² ÷ gravity`, 0 when it keeps none; and its end height. Each is rounded once from its
+/// data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FallSpec {
+    pub(crate) keep: Num,
+    pub(crate) lag: Num,
+    pub(crate) end_height: Num,
+}
+
+impl FallSpec {
+    /// The fall of `data` by a type of `speed` m/s at `rate`.
+    fn of(data: FreeFallData, speed: Num, rate: MatchRate) -> Self {
+        let hz = NonZeroI64::from(rate.hz()).get();
+        let loses = data
+            .gravity
+            .checked_div(
+                speed
+                    .checked_mul_int(hz)
+                    .expect("a speed times a tick rate fits"),
+                Rounding::NearestEven,
+            )
+            .expect("a fall's gravity over a speed a tick fits");
+        let (keep, lag) = if loses < Num::ONE {
+            let lag = speed
+                .checked_mul_div(speed, data.gravity, Rounding::NearestEven)
+                .expect("a speed squared over a gravity from 2⁻²⁴ fits");
+            (Num::ONE - loses, lag)
+        } else {
+            (Num::ZERO, Num::ZERO)
+        };
+        Self {
+            keep,
+            lag,
+            end_height: data.end_height,
+        }
+    }
+
+    /// How far it fell `ticks` ticks from rest at `speed` a tick, Zero Hour's step of a velocity
+    /// that keeps its share each tick and gains its gravity, summed: `speed × ticks − lag × keep
+    /// × (1 − keep^ticks)`, rounded once from the exact product of its power; none past what a
+    /// number holds.
+    pub(crate) fn drop(self, speed: Num, ticks: u32) -> Option<Num> {
+        let left = Num::ONE - self.keep.fraction_pow(ticks);
+        let lag = self
+            .lag
+            .checked_mul_mul(self.keep, left, Rounding::NearestEven)?;
+        speed.checked_mul_int(i64::from(ticks))?.checked_sub(lag)
+    }
 }
 
 /// A curve as a match runs it: its inner points, `[fraction, height]` each, how far its end
@@ -140,6 +195,7 @@ impl ProjectileSpec {
                     tracks: steer.tracks,
                 })
             }
+            ProjectileFlightData::Fall(fall) => FlightSpec::Fall(FallSpec::of(fall, speed, rate)),
         };
         Ok(Self {
             speed: per_tick(speed),
@@ -150,10 +206,12 @@ impl ProjectileSpec {
         })
     }
 
-    /// Its speed a tick as it launches: a steered type's launch speed, any other's speed.
+    /// Its speed a tick as it launches: a steered type's launch speed, 0 for a fall, which
+    /// launches at rest, any other's speed.
     pub const fn launch_speed(&self) -> Num {
         match self.flight {
             FlightSpec::Steered(steer) => steer.launch,
+            FlightSpec::Fall(_) => Num::ZERO,
             FlightSpec::Homing(_) | FlightSpec::Line(_) | FlightSpec::Curve(_) => self.speed,
         }
     }
@@ -165,6 +223,7 @@ impl ProjectileSpec {
             FlightSpec::Line(_) => ProjectileFlight::Line,
             FlightSpec::Curve(_) => ProjectileFlight::Curve,
             FlightSpec::Steered(_) => ProjectileFlight::Steered,
+            FlightSpec::Fall(_) => ProjectileFlight::Fall,
         }
     }
 
@@ -172,7 +231,7 @@ impl ProjectileSpec {
     pub(crate) const fn straight(&self) -> Option<StraightSpec> {
         match self.flight {
             FlightSpec::Homing(straight) | FlightSpec::Line(straight) => Some(straight),
-            FlightSpec::Curve(_) | FlightSpec::Steered(_) => None,
+            FlightSpec::Curve(_) | FlightSpec::Steered(_) | FlightSpec::Fall(_) => None,
         }
     }
 
@@ -202,6 +261,14 @@ impl ProjectileSpec {
     pub(crate) const fn steer(&self) -> Option<SteerSpec> {
         match self.flight {
             FlightSpec::Steered(steer) => Some(steer),
+            _ => None,
+        }
+    }
+
+    /// Its fall, when it falls.
+    pub(crate) const fn fall(&self) -> Option<FallSpec> {
+        match self.flight {
+            FlightSpec::Fall(fall) => Some(fall),
             _ => None,
         }
     }
@@ -260,5 +327,49 @@ mod tests {
             Num::ONE
         );
         assert_eq!(launch("speed = 30\nhoming = true"), Num::ONE);
+        assert_eq!(launch("speed = 30\nfall = { gravity = 450 }"), Num::ZERO);
+    }
+
+    #[test]
+    fn a_fall_tends_to_its_speed_as_zero_hours_step_does_summed_in_closed_form() {
+        // At 30 ticks a second, a fall of 30 m/s, 1 m a tick, by 450 m/s², ½ m a tick squared,
+        // keeps 1 − 450 ÷ 900 = ½ of its speed each tick and lags 30² ÷ 450 = 2 m: its speed
+        // goes ½, ¾, ⅞ a tick, as Zero Hour's `v ← v · ½ + ½` does, so it falls ½, 1¼, 2⅛ and
+        // 3 1⁄16 m, k − 1 + 2⁻ᵏ, in k ticks. A gravity of 900 m/s² or more reaches the speed in
+        // a tick, so it keeps none and falls 1 m a tick. Zero Hour's bomb, of a friction of 1 a
+        // second, falls by 64 m/s² toward 64 m/s: it keeps 29⁄30, rounded once, 16 217 975 bits,
+        // and lags 64 m, so in 3 s, 90 ticks of 35 791 394 bits, it falls 90 × 35 791 394 bits −
+        // 64 × 16 217 975 × (2²⁴ − 793 644) bits ÷ 2⁴⁸, 133.059929 m, within 7 µm of the
+        // 133.059935 m of the original's steps, `v ← v · 29⁄30 + 64⁄900` summed.
+        let rate = MatchRate::new(NonZeroU32::new(30).unwrap());
+        let fall = |speed: i64, gravity: i64| {
+            let data = FreeFallData::new(Num::int(gravity), Num::ZERO).unwrap();
+            (
+                FallSpec::of(data, Num::int(speed), rate),
+                Num::int(speed) / 30,
+            )
+        };
+        let (half, tick) = fall(30, 450);
+        assert_eq!((half.keep, half.lag), (Num::HALF, Num::int(2)));
+        let drops = [0, 1, 2, 3, 4, 24].map(|ticks| half.drop(tick, ticks).unwrap());
+        let quarter = Num::QUARTER;
+        let want = [
+            Num::ZERO,
+            Num::HALF,
+            Num::ONE + quarter,
+            Num::int(2) + quarter / 2,
+            Num::int(3) + quarter / 4,
+            Num::int(23) + Num::EPSILON,
+        ];
+        assert_eq!(drops, want);
+        for gravity in [900, 1800] {
+            let (at_once, tick) = fall(30, gravity);
+            assert_eq!((at_once.keep, at_once.lag), (Num::ZERO, Num::ZERO));
+            assert_eq!(at_once.drop(tick, 7), Some(Num::int(7)));
+        }
+        let (bomb, tick) = fall(64, 64);
+        assert_eq!((bomb.keep.to_bits(), bomb.lag), (16_217_975, Num::int(64)));
+        let dropped = bomb.drop(tick, 90).unwrap();
+        assert_eq!(dropped.to_bits(), 2_232_375_167);
     }
 }

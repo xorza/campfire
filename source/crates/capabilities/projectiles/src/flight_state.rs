@@ -24,6 +24,7 @@ pub enum FlightState {
     Line(LineState),
     Curve(CurveState),
     Steered(SteeredState),
+    Fall(FallState),
 }
 
 /// A homing flight's state: the meters it flew, and whether a teleport or the death of the unit
@@ -63,12 +64,20 @@ pub struct SteeredState {
     pub fell_from: Option<Vec3>,
 }
 
+/// A fall's state: the ticks it fell, from which its drop is computed (strikes-from-the-air.md,
+/// A dropped bomb falls from rest).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FallState {
+    pub steps: u32,
+}
+
 impl FlightState {
     /// The state of `flight`, of a type of `spec`, as it launches, none of it flown: a curve at
     /// none of its points, its end where it aimed; a steered flight at its type's launch speed
-    /// along its first heading.
+    /// along its first heading; a fall at rest.
     pub(crate) fn of(flight: Flight, spec: &ProjectileSpec) -> Self {
         match flight {
+            Flight::Fall { .. } => Self::Fall(FallState::default()),
             Flight::Homing { .. } => Self::Homing(HomingState::default()),
             Flight::Line { .. } => Self::Line(LineState::default()),
             Flight::Curve { to, .. } => Self::Curve(CurveState {
@@ -87,14 +96,14 @@ impl FlightState {
         }
     }
 
-    /// Loses the unit a homing flight homes on or a steered one tracks; nothing for a line or a
-    /// curve, which hold none.
+    /// Loses the unit a homing flight homes on or a steered one tracks; nothing for a line, a
+    /// curve or a fall, which hold none.
     pub(crate) const fn lose_target(&mut self) {
         match self {
             Self::Homing(HomingState { lost, .. }) | Self::Steered(SteeredState { lost, .. }) => {
                 *lost = true;
             }
-            Self::Line(_) | Self::Curve(_) => {}
+            Self::Line(_) | Self::Curve(_) | Self::Fall(_) => {}
         }
     }
 }
@@ -131,11 +140,13 @@ impl SimComponent for FlightState {
                             .fell_from
                             .is_none_or(|from| falls && from.within_bound())
                 }
+                (Flight::Fall { .. }, Self::Fall(_)) => true,
                 (
                     Flight::Homing { .. }
                     | Flight::Line { .. }
                     | Flight::Curve { .. }
-                    | Flight::Steered { .. },
+                    | Flight::Steered { .. }
+                    | Flight::Fall { .. },
                     _,
                 ) => false,
             }

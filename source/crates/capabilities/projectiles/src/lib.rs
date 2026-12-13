@@ -33,6 +33,7 @@ mod error;
 mod flight_state;
 mod flights;
 mod flying;
+mod free_fall_data;
 mod heading;
 mod homers;
 mod launching;
@@ -53,8 +54,11 @@ pub use crate::decoys_data::DecoysData;
 pub use crate::error::{
     DecoysError, ProjectileDataError, ProjectileDeliveryError, ProjectileError, ProjectilesRefusal,
 };
-pub use crate::flight_state::{CurveState, FlightState, HomingState, LineState, SteeredState};
+pub use crate::flight_state::{
+    CurveState, FallState, FlightState, HomingState, LineState, SteeredState,
+};
 pub use crate::flying::Flying;
+pub use crate::free_fall_data::FreeFallData;
 pub use crate::heading::Heading;
 pub use crate::launching::Launching;
 pub use crate::projectile::{Flight, Payload, Projectile};
@@ -177,8 +181,8 @@ impl Projectiles {
         EngineTag::new(6, "projectile", TagProperties::NONE.with_named_only());
 
     /// Launches the fan of `launcher`, which aimed at `target` from `from`: a homing projectile at
-    /// a unit for a homing type; a curve or a steered projectile from its caster's center to its
-    /// unit's center or to its point for a curve or a steered type; or the fan's projectiles along
+    /// a unit for a homing type; a curve, a steered or a falling projectile from its caster's
+    /// center to its unit's center or to its point for a type that flies one; or the fan's projectiles along
     /// lines spread evenly over its spread around the aim, which for an action aimed at a point end
     /// there at the latest; nothing for no target, a unit that is gone, or an aim of no direction.
     fn deliver(world: &mut World, launcher: Launcher, from: Vec3, target: ActionTarget) {
@@ -200,7 +204,7 @@ impl Projectiles {
         }
         if matches!(
             spec.flight(),
-            ProjectileFlight::Curve | ProjectileFlight::Steered
+            ProjectileFlight::Curve | ProjectileFlight::Steered | ProjectileFlight::Fall
         ) {
             let map = world.resource::<MapBook>();
             let to = match target {
@@ -391,10 +395,10 @@ pub mod internals {
             });
         }
 
-        /// Launches a projectile of the steered type `unit_type` from `source` at `from`, a point
-        /// in space, at the unit `target`'s center, carrying 10 damage, from the next tick; none
-        /// for a target that is gone.
-        pub fn fire_steered(
+        /// Launches a projectile of the type `unit_type`, which flies at an aim, from `source` at
+        /// `from`, a point in space, at the unit `target`'s center, carrying 10 damage, from the
+        /// next tick; none for a target that is gone.
+        pub fn fire_aimed(
             world: &mut World,
             source: StableId,
             unit_type: UnitType,

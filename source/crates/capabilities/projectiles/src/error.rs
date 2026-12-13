@@ -57,6 +57,16 @@ pub enum ProjectileDataError {
         "a steer's turn rate and acceleration are not negative, its fall's gravity is positive, and its other numbers are from 0 to 2,048"
     )]
     SteerNumber,
+    /// A fall beside what another flight takes: a fall ends at its height, at its first hit or
+    /// on the ground, falls by its own gravity and flies to no target.
+    #[error(
+        "a fall takes no `homing`, `curve`, `steer`, `gravity`, `range`, `stop_on_hit` or `once_per_cast`"
+    )]
+    FallOfLine,
+    #[error("a fall's gravity is above 0 and at most 2,048 m/s²")]
+    FallGravity,
+    #[error("a fall's `end_height` is from 0 to 2,048")]
+    FallEnd,
 }
 
 /// Why a unit type's decoys break a rule of the projectiles. Packages are untrusted, so each is an
@@ -93,6 +103,9 @@ pub enum ProjectileDeliveryError {
     /// Its projectile is steered, and it aims along a direction, or launches more than one.
     #[error("a steered projectile flies one at a time, at a unit or a point")]
     Steered,
+    /// Its projectile falls, and it aims along a direction, or launches more than one.
+    #[error("a falling projectile falls one at a time, aimed at a unit or a point")]
+    Fall,
     /// It has an `on_hit` list or hook, and its projectile hits nothing.
     #[error("an `on_hit`, and its projectile hits nothing")]
     NoHit,
@@ -103,7 +116,7 @@ pub enum ProjectileDeliveryError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll)]
 pub enum ProjectilesRefusal {
     /// A projectile launched in another form than its type flies: a homing type at a unit, a
-    /// curve or a steered type at a unit or a point, a line type along a direction.
+    /// curve, a steered or a falling type at a unit or a point, a line type along a direction.
     OtherFlight,
 }
 
@@ -114,7 +127,7 @@ impl CapabilityRefusal for ProjectilesRefusal {
     fn message(self) -> &'static str {
         match self {
             Self::OtherFlight => {
-                "a homing projectile flies at a unit, a curve or a steered one at a unit or a point, and a line projectile along a direction"
+                "a homing projectile flies at a unit, a curve, a steered or a falling one at a unit or a point, and a line projectile along a direction"
             }
         }
     }

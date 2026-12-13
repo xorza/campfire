@@ -30,6 +30,16 @@ What the released source of Zero Hour (GeneralsX, `GeneralsMD/Code/GameEngine`) 
 - **The way off.** `HeadOffMapState` removes a transport of `SelfDestructObject` at once; else it moves `1.2 ×` the extent's diagonal ahead along its facing and is removed, by `CleanUpState`, once outside `getExtentIncludingBorder`; one turning so that its heading's dot with its heading at its delivery falls below 0.3 is killed.
 - **The dive.** With `DiveStartDistance`, a transport dives from that distance of its target to `DiveEndDistance`, and, of a `StrafingWeaponSlot`, fires that weapon while it climbs at below 5 a second, at a point that moves from the target along its heading as the dive goes on.
 
+## The fall
+
+Read on 13 December 2026 in GeneralsX's `PhysicsUpdate.cpp`, `DeliverPayloadAIUpdate.cpp`, `HeightDieUpdate.cpp` and `Thing.cpp`, and in `INIZH.big`.
+
+- **The order of forces.** Each frame `PhysicsBehavior::update` adds `Gravity` to its acceleration, then its friction, then adds the acceleration to its velocity, clamps each axis of the velocity below 0.001 to 0, adds the velocity to its position, and holds the position on the ground; its acceleration is zeroed each frame.
+- **The air's friction.** Above `isSignificantlyAboveTerrain`, a height of more than 9 frames² of gravity, 0.64 at its default, the friction is `AerodynamicFriction` times the velocity, against it, on every axis; nearer the ground it is `LateralFriction` and, of an object with no motive force, `ForwardFriction`, along the ground alone. A friction reads per second and is divided by 30, so 1 a second is 1⁄30 a frame.
+- **Gravity.** `GameData.ini` sets `Gravity = -64.0`, read per second squared and divided by 900, so a frame gains 64⁄900.
+- **The bombs.** `CarpetBomb`, `ChinaCarpetBomb`, `DaisyCutterBomb` and `AnthraxBomb` hold `Mass = 75`, `AerodynamicFriction = 1` and `ForwardFriction = 33`; their `HeightDieUpdate`'s `TargetHeight` is 1, 1, 50 and 40, the daisy cutter's counting structures, and an object dies the frame its height is below it.
+- **No inherited velocity.** A dropped item inherits its transport's velocity only with `InheritTransportVelocity`, which defaults to no; the lists set it for the artillery barrages and the A-10's strikes, whose visible payloads are fired, not for a bomb. A contained item's velocity is pushed in by `applyForce`, divided by its mass; a visible item's by `applyMotiveForce`, scaled by its mass first.
+
 ## The strikes
 
 | List | Transport | Formation | Payload | DeliveryDistance | DropDelay |

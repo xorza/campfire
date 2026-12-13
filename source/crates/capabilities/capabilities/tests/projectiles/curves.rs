@@ -121,11 +121,11 @@ fn a_shells_end_follows_its_target_by_follow_a_tick_past_a_tenth_of_a_square_met
         put(&mut game, target, Vec3::new(Num::int(8), Num::ZERO, moved));
         (game, target)
     };
-    let end = |game: &mut Match| match state(game) {
-        FlightState::Curve(curve) => curve.end,
-        FlightState::Homing(_) | FlightState::Line(_) | FlightState::Steered(_) => {
-            panic!("a curve's state")
-        }
+    let end = |game: &mut Match| {
+        let FlightState::Curve(curve) = state(game) else {
+            panic!("a curve's state");
+        };
+        curve.end
     };
     let (mut game, target) = run(30, Num::int(2));
     game.step();

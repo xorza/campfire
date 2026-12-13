@@ -48,7 +48,7 @@ impl ProjectilesApi {
     /// Queues a projectile of the running action, which delivers projectiles, from its acting
     /// unit: the new projectile, with the id the call takes for it; an error for a form its type
     /// does not fly in. A vector is a line's direction, and the point a curve or a steered
-    /// flight flies to.
+    /// flight flies to or a fall aims at.
     fn launch(ctx: &Ctx, from: Vec3, to: LaunchTo) -> Checked<Unit> {
         let launcher = Launcher::of(ctx, Capability::Projectiles)?;
         let aim = launcher.delivery.aim;
