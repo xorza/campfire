@@ -19,7 +19,7 @@ use campfire_sim::{Capability, Position, SimResource, SimWorld, SnapshotError, S
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, BreakTicks, Dead, Layer, Life, MoveStep, Orphaned, SeeingRider,
+    BodyForm, BodyShape, BreakTicks, Dead, Disguise, Layer, Life, MoveStep, Orphaned, SeeingRider,
     StatusTags, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
@@ -768,6 +768,72 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
     assert!(hiding(&game, orphan));
     assert_eq!(Vision::seen_by(&game, sneak), team(1));
     assert_eq!(Vision::seen_by(&game, orphan), team(1).with(Team::new(0)));
+}
+
+/// Team 1's disguised husk, which does not hide, stands at (5, 0), √30.5 ≈ 5.52 m from the
+/// detectors at (0, 0), each of which sees 6 m. Team 0 sees it by sight alone. Team 2, friendly to
+/// team 1, detects it 9 m, and its disguise stays; team 0's detector of 4 m falls short of it, and
+/// it stays; team 0's of 9 m ends it as the stage ends (demolitions-and-mines.md, A disguise is a
+/// look and a pass).
+#[test]
+fn a_disguise_ends_as_a_team_hostile_to_its_own_detects_it() {
+    let mut game = vision_match_of_teams(3);
+    let mut relations = game.relations_mut();
+    relations.set(
+        Team::new(2),
+        Team::new(1),
+        Relation::Friendly,
+        VisionShare::Shared,
+    );
+    relations.set(
+        Team::new(1),
+        Team::new(2),
+        Relation::Friendly,
+        VisionShare::Shared,
+    );
+    let core = UnitTypeCore::default();
+    let detector = |game: &mut Match, name: &str, detect: i64| {
+        let unit_type = Units::load_type(game, TypeScope::Mode, name, &core);
+        Units::give_type(game, unit_type, Life::full(Num::int(100)));
+        Units::give_type(game, unit_type, Sight::new(Num::int(6)).unwrap());
+        let range = Distance::new(Num::int(detect)).unwrap();
+        Units::give_type(game, unit_type, DetectRange::new(range));
+    };
+    detector(&mut game, "short", 4);
+    detector(&mut game, "long", 9);
+    let husk = Units::type_named(&game, "husk").unwrap();
+    let at = Vec3::new(Num::int(5), Num::ZERO, Num::ZERO);
+    let disguised = Spawn::named(&game, "husk", at)
+        .team(Team::new(1))
+        .place(&mut game);
+    game.insert_parts(
+        disguised,
+        Disguise {
+            unit_type: husk,
+            team: Team::new(0),
+            reveal_range: None,
+        },
+    );
+    let place = |game: &mut Match, name: &str, team: u8| {
+        let id = Spawn::named(game, name, Vec3::ZERO)
+            .team(Team::new(team))
+            .place(game);
+        Units::hold_properties(game, id, TagProperties::default().with_detects());
+    };
+    let kept = |game: &mut Match| game.try_part::<Disguise>(disguised).is_some();
+    place(&mut game, "long", 2);
+    game.step();
+    assert!(kept(&mut game));
+    place(&mut game, "short", 0);
+    game.step();
+    assert!(kept(&mut game));
+    let teams = TeamSet::of(Team::new(1))
+        .with(Team::new(2))
+        .with(Team::new(0));
+    assert_eq!(Vision::seen_by(&game, disguised), teams);
+    place(&mut game, "long", 0);
+    game.step();
+    assert!(!kept(&mut game));
 }
 
 #[test]

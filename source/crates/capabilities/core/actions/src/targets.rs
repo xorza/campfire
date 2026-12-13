@@ -9,7 +9,7 @@ use campfire_math::{Distance, Num, Vec3};
 use campfire_players::OnMatch;
 use campfire_script::LivingUnit;
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
-use campfire_units::{Body, BodyUnit, Dead, Life, MapBook, UnitLife};
+use campfire_units::{Body, BodyUnit, Dead, Disguise, Life, MapBook, UnitLife};
 use campfire_values::{Block, Relation, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::action_range::ActionRange;
@@ -27,6 +27,7 @@ pub struct Targets<'w, 's> {
     relations: OnMatch<'w, 's, Relations>,
     map: Res<'w, MapBook>,
     lives: Option<Res<'w, ById<UnitType, Life>>>,
+    disguises: Query<'w, 's, &'static Disguise, Allow<Unpredicted>>,
     units: Query<
         'w,
         's,
@@ -115,10 +116,18 @@ impl Targets<'_, '_> {
         }
     }
 
-    /// `target`, when it is a living unit `team` may attack.
+    /// `target`, when it is a living unit `team` may attack: of a team it may attack, and, of a
+    /// disguise, of a disguise's team it may attack too (demolitions-and-mines.md, A disguise is a
+    /// look and a pass).
     pub fn enemy(&self, team: Team, target: StableId) -> Option<LivingUnit> {
-        self.target(target)
-            .filter(|unit| self.relation(team, unit.team).may_attack())
+        let entity = self.index.get(target)?;
+        let unit = self.target_at(entity)?;
+        let seen = self
+            .disguises
+            .get(entity)
+            .map_or(unit.team, |disguise| disguise.team);
+        let may = |of| self.relation(team, of).may_attack();
+        (may(unit.team) && may(seen)).then_some(unit)
     }
 
     pub fn metric(&self) -> Metric {

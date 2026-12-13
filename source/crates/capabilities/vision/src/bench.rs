@@ -8,7 +8,7 @@ use campfire_values::{Relations, Team};
 use criterion::Criterion;
 
 use crate::brush_map::BrushMap;
-use crate::fog::{Fog, Seer};
+use crate::fog::{Fog, Looked, Seer};
 use crate::grid_looks::GridLooks;
 use crate::vision_grid::VisionGrid;
 
@@ -75,7 +75,15 @@ fn fog(c: &mut Criterion) {
         fog.see(&vision, seers);
         seen.clear();
         for (slot, &(position, team)) in units.iter().enumerate() {
-            seen.push(fog.seen_by(&vision, slot, position, None, team, None).teams);
+            let looked = Looked {
+                slot,
+                position,
+                body: None,
+                team,
+                hidden: None,
+                disguised: None,
+            };
+            seen.push(fog.seen_by(&vision, looked).teams);
         }
         black_box(&seen);
     };

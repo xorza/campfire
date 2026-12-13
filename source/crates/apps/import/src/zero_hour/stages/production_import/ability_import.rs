@@ -148,6 +148,12 @@ impl AbilityImport {
                 let kind = ChargeKind::BoobyTrap;
                 return self.charge(cx, needed, producer, named, at, kind, power.reload_ms);
             }
+            SpecialPowerKind::DisguiseAsVehicle => {
+                let disguise = AbilityEffect::Disguise {
+                    reveal_range: Self::reveal_range(producer)?,
+                };
+                ("disguise", vec![names.disguised.clone()], disguise)
+            }
             SpecialPowerKind::Other => return Err(PowerDropCause::Ability),
         };
         let mut cast = Self::cast(module, power.reload_ms, effect, targets)?;
@@ -167,6 +173,24 @@ impl AbilityImport {
         }
         self.hacks |= matches!(cast.effect, AbilityEffect::Hack { .. });
         Ok(self.made(rules, id, when, named, cast))
+    }
+
+    /// How near its attack target the disguise of `producer` ends, its `StealthUpdate`'s
+    /// `RevealDistanceFromTarget`, none for 0, as `StealthUpdate::update` reveals only past 0; an
+    /// error for a producer whose stealth does not disguise, as `disguiseAsObject` is its
+    /// stealth's, or a distance below 0 (demolitions-and-mines.md, A disguise is a look and a
+    /// pass).
+    fn reveal_range(producer: &NamedObject<'_>) -> Result<Option<Distance>, PowerDropCause> {
+        let stealth = producer
+            .object
+            .stealth()
+            .filter(|stealth| stealth.disguises);
+        let distance = stealth.ok_or(PowerDropCause::Disguise)?.reveal_distance;
+        if distance == 0.0 {
+            return Ok(None);
+        }
+        let meters = game_float::to_num(distance).ok().and_then(Distance::new);
+        meters.map(Some).ok_or(PowerDropCause::Disguise)
     }
 
     /// The charge button `named` of `producer`, whose power of `kind`, ready again after

@@ -29,6 +29,7 @@ use campfire_units::{
     Spawner, UnitEntity, UnitsSystems,
 };
 use campfire_values::{Allegiance, Relations, UnitType};
+use campfire_vision::VisionSystems;
 
 use crate::bounty_book::Bounty;
 use crate::game_map::GameMap;
@@ -209,7 +210,9 @@ impl ModuleSystems for ModeSystems {
         match self {
             Self::Inputs => (SetPlace::stage(SimSystems::Inputs).after(UnitsSystems::Begin))
                 .before(ActionsSystems::Toggle),
-            Self::Deaths => SetPlace::stage(SimSystems::Mode).after(ProductionSystems::Finish),
+            Self::Deaths => SetPlace::stage(SimSystems::Mode)
+                .after(ProductionSystems::Finish)
+                .after(VisionSystems::Hide),
             Self::Income => SetPlace::stage(SimSystems::Mode).after(Self::Deaths),
             Self::Hooks => SetPlace::stage(SimSystems::Mode).after(Self::Income),
             Self::Events => SetPlace::stage(SimSystems::Mode).after(Self::Hooks),
@@ -226,6 +229,7 @@ impl Module for Mode {
         Capability::Navigation,
         Capability::Production,
         Capability::Stats,
+        Capability::Vision,
     ];
     type Systems = ModeSystems;
 

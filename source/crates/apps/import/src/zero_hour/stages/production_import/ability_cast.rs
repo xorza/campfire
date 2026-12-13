@@ -3,6 +3,7 @@ use campfire_actions::{ActionKeys, ActionRange, ChannelData, RangeField, Targeti
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseActionData;
+use campfire_math::Distance;
 use campfire_units::{Stick, Tether};
 use campfire_values::{Number, Ranked, TagFilterData, TextId};
 use serde::Serialize;
@@ -105,6 +106,9 @@ pub(crate) enum AbilityEffect {
     /// The death of each unit of `unit_type` tethered to its unit (demolitions-and-mines.md, A
     /// remote charge waits for its maker).
     Detonate { unit_type: DeclaredName },
+    /// Its unit seen as it is seen, until its unit's attack target stands within `reveal_range`
+    /// of it, when it gives one (demolitions-and-mines.md, A disguise is a look and a pass).
+    Disguise { reveal_range: Option<Distance> },
 }
 
 /// A case of a `First`: its effect at a unit whose tags pass `when`.
@@ -187,6 +191,10 @@ enum Effect<'a> {
     EndTethered {
         unit_type: &'a DeclaredName,
         end: TetheredEnd,
+    },
+    Disguise {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reveal_range: Option<Distance>,
     },
 }
 
@@ -285,6 +293,9 @@ impl AbilityEffect {
                     to: Some(To::Source),
                 }];
             }
+            Self::Disguise { reveal_range } => Effect::Disguise {
+                reveal_range: *reveal_range,
+            },
         };
         vec![at(effect)]
     }

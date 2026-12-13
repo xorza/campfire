@@ -8,9 +8,6 @@ use serde::{Deserialize, Serialize};
 pub enum StealthDropCause {
     /// It stealths only while its player holds a black market, `NO_BLACK_MARKET`.
     BlackMarket,
-    /// It disguises its object as an enemy's, `DisguisesAsTeam`, as the Bomb Truck does, which
-    /// waits for the slice of demolitions.
-    Disguise,
     /// Its object stealths by its rider's stealth, `UseRiderStealth`, as the Combat Bike does,
     /// which waits for the slice of the containers left.
     RiderStealth,

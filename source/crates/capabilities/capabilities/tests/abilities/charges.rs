@@ -2,12 +2,13 @@ use std::num::NonZeroU16;
 use std::sync::Arc;
 
 use bevy_ecs::query::Without;
+use bevy_ecs::system::RunSystemOnce;
 
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, EffectTo,
-    EndTetheredEffectData, ProgressDues, SlotKind, SpawnBorder, SpawnClearData, SpawnEffectData,
-    Targeting, TetheredEnd, TimedSlots,
+    ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, AttackAim, AttackTarget,
+    EffectTo, EndTetheredEffectData, ProgressDues, SlotKind, SpawnBorder, SpawnClearData,
+    SpawnEffectData, Targeting, Targets, TetheredEnd, TimedSlots,
 };
 use campfire_capabilities::Match;
 use campfire_capabilities::internals::*;
@@ -16,14 +17,18 @@ use campfire_combat::{Combat, DisarmEffectData, MineSpec, Mines, WeaponDamage};
 use campfire_common::{DeclaredName, PlayerSlot, Ticks};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters};
+use campfire_script::ScriptLimits;
+use campfire_sim::Capability;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    Dead, Deaths, Orphaned, Owner, StatusTags, Stick, Stuck, Tether, Tethered, Units, UnitsWorld,
+    Dead, Deaths, Disguise, Orphaned, Owner, StatusTags, Stick, Stuck, Tether, Tethered, Units,
+    UnitsWorld,
 };
-use campfire_values::{DamageKind, FilterData, Rank, Team};
+use campfire_values::{DamageKind, FilterData, Rank, Relation, Team, VisionShare};
+use campfire_vision::DisguiseEffectData;
 
 use crate::abilities::{abilities_match, effect, int};
 
@@ -465,4 +470,85 @@ fn a_disarm_empties_a_mine_down_to_its_least_and_takes_any_other_unit_out_with_n
         assert_eq!(game.entity_of(mine).is_some(), least.is_some());
         assert_eq!(died(&game), []);
     }
+}
+
+/// A disguise cast at an enemy of team 1 gives its caster that enemy's type and team: team 1 and
+/// a team friendly to it take the caster as an enemy no more, a team hostile to both still does,
+/// and a unit disguised as the caster takes its disguise; the caster's attack target 5 m away
+/// leaves it, beyond its reveal range of 2 m, and one 2 m away ends it
+/// (demolitions-and-mines.md, A disguise is a look and a pass).
+#[test]
+fn a_disguise_takes_its_targets_look_passes_its_team_and_ends_near_its_attack_target() {
+    let declared = [
+        Capability::Stats,
+        Capability::Combat,
+        Capability::Abilities,
+        Capability::Vision,
+    ];
+    let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
+    let range = Distance::new(Num::int(2)).unwrap();
+    let data = DisguiseEffectData {
+        reveal_range: Some(range),
+    };
+    let disguise = ActionData {
+        on_resolve: vec![effect(Arc::new(data), EffectTo::Reached)],
+        ..ActionData::of(
+            Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
+            CastData::default(),
+        )
+    };
+    let disguise = Abilities::load_weapon(&mut game, "disguise", &disguise);
+    let enemy = |game: &mut Match, x| {
+        Spawn::named(game, "combatant", (x, 0, 0))
+            .team(Team::new(1))
+            .place(game)
+    };
+    let (far, near) = (enemy(&mut game, 5), enemy(&mut game, 2));
+    let caster = Abilities::caster(&mut game, disguise, 1);
+    let mut relations = game.relations_mut();
+    relations.set(
+        Team::new(3),
+        Team::new(1),
+        Relation::Friendly,
+        VisionShare::Shared,
+    );
+    let enemy_of = |game: &mut Match, team: u8| {
+        game.run_system_once(move |targets: Targets<'_, '_>| {
+            targets.enemy(Team::new(team), caster).is_some()
+        })
+        .unwrap()
+    };
+    game.step();
+    assert_eq!([1, 2, 3].map(|team| enemy_of(&mut game, team)), [true; 3]);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(far));
+    game.step();
+    let combatant = Units::type_named(&game, "combatant").unwrap();
+    let disguised = Disguise {
+        unit_type: combatant,
+        team: Team::new(1),
+        reveal_range: Some(range),
+    };
+    assert_eq!(*game.part::<Disguise>(caster), disguised);
+    assert_eq!(
+        [0, 1, 2, 3].map(|team| enemy_of(&mut game, team)),
+        [false, false, true, false]
+    );
+    let copier = Spawn::named(&game, "caster", (0, 0, 3))
+        .parts(Abilities::caster_parts(disguise, 1))
+        .place(&mut game);
+    Abilities::cast(&mut game, copier, ActionTarget::Unit(caster));
+    game.step();
+    assert_eq!(*game.part::<Disguise>(copier), disguised);
+    let aim = |game: &mut Match, target| {
+        ProgressDues::change_unit(game, caster, |progress, dues| {
+            let target = AttackTarget::ordered(AttackAim::Enemy(target));
+            progress.set_attack_target(Some(target), dues);
+        });
+        game.step();
+        game.try_part::<Disguise>(caster).is_some()
+    };
+    assert!(aim(&mut game, far));
+    assert!(!aim(&mut game, near));
+    assert_eq!([1, 2].map(|team| enemy_of(&mut game, team)), [true; 2]);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
 }

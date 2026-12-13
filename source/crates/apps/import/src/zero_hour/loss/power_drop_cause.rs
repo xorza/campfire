@@ -59,4 +59,7 @@ pub enum PowerDropCause {
     /// slot its lock holds (09-zero-hour.md, A laser lock is an assist of the unit's
     /// own).
     LaserLock,
+    /// Its disguise's producer holds no `StealthUpdate` that `DisguisesAsTeam`, which the game
+    /// disguises by, or one that reveals below 0 meters from its target.
+    Disguise,
 }

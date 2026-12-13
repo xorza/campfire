@@ -186,7 +186,8 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
     assert_eq!(of("Dozer").tags, detector);
     assert_eq!(of("Dozer").detects, Some(declared("mine")));
     assert_eq!(of("Outpost").detects, None);
-    // Each module of a field the import does not convert drops whole, by its object's name.
+    // A disguise's stealth hides nothing and drops nothing; each module of a field the import
+    // does not convert drops whole, by its object's name.
     for name in [
         "Truck", "Market", "Bike", "Watcher", "Sapper", "Sentry", "Center", "Cannon",
     ] {
@@ -207,7 +208,6 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
         ("Market", StealthDropCause::BlackMarket),
         ("Sapper", StealthDropCause::Kinds),
         ("Sentry", StealthDropCause::Kinds),
-        ("Truck", StealthDropCause::Disguise),
         ("Watcher", StealthDropCause::Status),
     ]
     .map(|(name, cause)| (name.to_owned(), cause));

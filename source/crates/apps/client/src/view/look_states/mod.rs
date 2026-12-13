@@ -29,6 +29,7 @@ use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::fire_seen::{FireSeen, SightSystems};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{FrameClock, Glide};
+use crate::view::guise::Guise;
 use crate::view::look_clips::{ClipHidden, ClipPivot, ClipTiming, LookClips};
 use crate::view::look_states::draw_show::{
     ClipPose, ClipRun, ClipStep, DrawShow, Relacked, ShowCx,
@@ -145,7 +146,7 @@ type PickScratch<'s> = (
 type Moved<'w, 's> = Query<'w, 's, &'static Drawing, (Changed<Position>, Allow<Unpredicted>)>;
 
 /// What a unit holds that its look's tests read, its site, which raises a state's models as it is
-/// built, and its team, which paints its models.
+/// built, and its team and its guise, whose team paints its models.
 type UnitParts<'w, 's> = Query<
     'w,
     's,
@@ -155,7 +156,7 @@ type UnitParts<'w, 's> = Query<
         Option<&'static Destination>,
         Option<(&'static Site, &'static SiteProgress)>,
         Has<Dead>,
-        &'static Team,
+        (&'static Team, Option<&'static Guise>),
     ),
     Allow<Unpredicted>,
 >;
@@ -349,7 +350,7 @@ impl LookStatesPlugin {
             let Ok((&DrawingOf(unit), mut states, seen)) = roots.get_mut(root) else {
                 continue;
             };
-            let (Ok((life, &tags, destination, site, dead, &team)), Some(draws), Some(tests)) = (
+            let (Ok((life, &tags, destination, site, dead, worn)), Some(draws), Some(tests)) = (
                 units.get(unit),
                 looks.draws(states.unit_type, states.variation),
                 looks.tests(states.unit_type),
@@ -435,7 +436,7 @@ impl LookStatesPlugin {
             } = &mut *states;
             let mut cx = ShowCx {
                 root,
-                paint: Paint::of(team, tags.tags),
+                paint: Paint::of(Guise::team(worn), tags.tags),
                 held,
                 lacks: lacked_rounds,
                 dice,
@@ -566,7 +567,7 @@ impl LookStatesPlugin {
             if !states.plays() {
                 continue;
             }
-            let Ok((_, tags, _, site, _, &team)) = units.get(unit) else {
+            let Ok((_, tags, _, site, _, worn)) = units.get(unit) else {
                 continue;
             };
             let stilled = marks.as_ref().is_some_and(|marks| marks.stills(tags.tags));
@@ -591,7 +592,7 @@ impl LookStatesPlugin {
             *rising = site.is_some() || sale.is_ok();
             let mut cx = ShowCx {
                 root,
-                paint: Paint::of(team, tags.tags),
+                paint: Paint::of(Guise::team(worn), tags.tags),
                 held,
                 lacks,
                 dice,

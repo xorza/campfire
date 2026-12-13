@@ -1141,8 +1141,10 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     // hunter's charge of no object to place drop their buttons. A defender's
     // laser lock within 200 m, of a preparation of 1000 ms, attacks an enemy vehicle under the
     // lock of its `SECONDARY` slot, its persistence of 500 ms dropped as the target holds; a
-    // defender of no `SECONDARY` weapon drops its button. Each loss goes in the order the walk
-    // meets it.
+    // defender of no `SECONDARY` weapon drops its button. A truck's disguise reaches its 1000000 m,
+    // at any vehicle but an aircraft, a boat and a cliff jumper, and ends 100 m from its target,
+    // as its stealth that disguises says; one of no such stealth drops its button. Each loss goes
+    // in the order the walk meets it.
     const OBJECTS: &str = "\
         Object Ranger\n CommandSet = RangerSet\n\
          Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = RangerCapture\n\
@@ -1167,13 +1169,22 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
           End\nEnd\n\
         Object Unarmed\n CommandSet = UnarmedSet\n\
          WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rocket\n End\n\
-         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Lock\n End\nEnd\n";
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Lock\n End\nEnd\n\
+        Object Truck\n CommandSet = TruckSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Disguise\n\
+          StartAbilityRange = 1000000.0\n End\n\
+         Behavior = StealthUpdate M2\n  DisguisesAsTeam = Yes\n\
+          RevealDistanceFromTarget = 100.0f\n End\nEnd\n\
+        Object Faker\n CommandSet = FakerSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Disguise\n End\nEnd\n";
     const SETS: &str = "\
         CommandSet RangerSet\n 1 = Command_Capture\nEnd\n\
         CommandSet HackerSet\n 1 = Command_Hack\nEnd\n\
         CommandSet LotusSet\n 1 = Command_Cash\n 2 = Command_Seize\n 3 = Command_Charge\nEnd\n\
         CommandSet DefenderSet\n 1 = Command_Lock\nEnd\n\
-        CommandSet UnarmedSet\n 1 = Command_Lock\nEnd\n";
+        CommandSet UnarmedSet\n 1 = Command_Lock\nEnd\n\
+        CommandSet TruckSet\n 1 = Command_Disguise\nEnd\n\
+        CommandSet FakerSet\n 1 = Command_Disguise\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Capture\n Command = SPECIAL_POWER\n SpecialPower = RangerCapture\n\
          Options = NEED_TARGET_ENEMY_OBJECT NEED_UPGRADE\n Upgrade = Upgrade_Capture\nEnd\n\
@@ -1181,7 +1192,8 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
         CommandButton Command_Cash\n Command = SPECIAL_POWER\n SpecialPower = LotusCash\nEnd\n\
         CommandButton Command_Seize\n Command = SPECIAL_POWER\n SpecialPower = LotusCapture\nEnd\n\
         CommandButton Command_Charge\n Command = SPECIAL_POWER\n SpecialPower = Charge\nEnd\n\
-        CommandButton Command_Lock\n Command = SPECIAL_POWER\n SpecialPower = Lock\nEnd\n";
+        CommandButton Command_Lock\n Command = SPECIAL_POWER\n SpecialPower = Lock\nEnd\n\
+        CommandButton Command_Disguise\n Command = SPECIAL_POWER\n SpecialPower = Disguise\nEnd\n";
     const POWERS: &str = "\
         SpecialPower RangerCapture\n Enum = SPECIAL_INFANTRY_CAPTURE_BUILDING\n\
          ReloadTime = 15000\nEnd\n\
@@ -1189,7 +1201,8 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
         SpecialPower LotusCash\n Enum = SPECIAL_BLACKLOTUS_STEAL_CASH_HACK\n ReloadTime = 2000\nEnd\n\
         SpecialPower LotusCapture\n Enum = SPECIAL_BLACKLOTUS_CAPTURE_BUILDING\nEnd\n\
         SpecialPower Charge\n Enum = SPECIAL_TANKHUNTER_TNT_ATTACK\nEnd\n\
-        SpecialPower Lock\n Enum = SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES\nEnd\n";
+        SpecialPower Lock\n Enum = SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES\nEnd\n\
+        SpecialPower Disguise\n Enum = SPECIAL_DISGUISE_AS_VEHICLE\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
@@ -1197,7 +1210,9 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     let weapons = "Weapon Rocket\n AttackRange = 300\nEnd\nWeapon Laser\n AttackRange = 300\nEnd\n";
     rules.weapons.read(weapons.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Ranger", "Hacker", "Lotus", "Defender", "Unarmed"] {
+    for object in [
+        "Ranger", "Hacker", "Lotus", "Defender", "Unarmed", "Truck", "Faker",
+    ] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -1282,6 +1297,25 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                 kind: AbilityKind::Cast,
             },
         ),
+        (
+            "truck",
+            "disguise_truck",
+            None,
+            AbilityCast {
+                targeting: Targeting::Unit(vec![
+                    FilterData::parse("all:vehicle:!aircraft:!boat:!cliff_jumper").unwrap(),
+                ]),
+                range: ActionRange::meters(Num::int(1_000_000)),
+                windup_ms: 0,
+                reload_ms: 0,
+                persists: None,
+                effect: AbilityEffect::Disguise {
+                    reveal_range: Distance::new(Num::int(100)),
+                },
+                spending: Spending::Kept,
+                kind: AbilityKind::Cast,
+            },
+        ),
     ];
     for (unit, id, when, cast) in made {
         let id = declared(id);
@@ -1322,6 +1356,9 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     let line = "[on_resolve.attack]\nmodifier = \"weapon_lock_secondary\"";
     assert!(lock.contains(line), "{line} of {lock}");
     assert!(!lock.contains("channel"), "{lock}");
+    let disguise = table("disguise_truck");
+    let line = "[on_resolve.disguise]\nreveal_range = ";
+    assert!(disguise.contains(line), "{line} of {disguise}");
     assert_eq!(
         produced.stores.modifiers.of("weapon_lock_secondary"),
         &ImportedModifier::tagged(&declared("weapon_lock_secondary"))
@@ -1337,6 +1374,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     assert_eq!(
         dropped,
         [
+            ("Command_Disguise", PowerDropCause::Disguise),
             ("Lotus", PowerDropCause::AbilityPack),
             ("Command_Seize", PowerDropCause::AbilityNumber),
             ("Command_Charge", PowerDropCause::Charge),

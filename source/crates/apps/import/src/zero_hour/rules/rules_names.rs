@@ -109,6 +109,10 @@ pub(crate) struct RulesNames {
     /// What a laser lock targets, an enemy vehicle (09-zero-hour.md, A laser lock is
     /// an assist of the unit's own).
     pub(crate) laser_locked: FilterData,
+    /// What a disguise takes the look of, a vehicle of any side that is no aircraft, no boat and no
+    /// cliff jumper, as `canDoSpecialPowerAtObject` tests it (demolitions-and-mines.md, A disguise
+    /// is a look and a pass).
+    pub(crate) disguised: FilterData,
     /// The engine's tag of a building under construction or sold, which a sabotage passes over,
     /// and of a container that holds riders, which a hijack passes over in a transport.
     pub(crate) constructing: DeclaredName,
@@ -159,6 +163,8 @@ pub(crate) struct RulesNames {
     /// weapon reaches and a mine detector detects alone.
     pub(crate) mine: DeclaredName,
     pub(crate) demo_trap: DeclaredName,
+    /// The tag of a cliff jumper, of `KindOf = CLIFF_JUMPER`, which a disguise passes over.
+    pub(crate) cliff_jumper: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
     pub(crate) poisonable: DeclaredName,
     /// The tag of a unit aflame, and of one burned, which flame sets aflame no more, of a
@@ -288,7 +294,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 39] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 40] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -329,6 +335,7 @@ impl RulesNames {
             (ObjectKind::BallisticMissile, &self.ballistic_missile),
             (ObjectKind::Mine, &self.mine),
             (ObjectKind::Demotrap, &self.demo_trap),
+            (ObjectKind::CliffJumper, &self.cliff_jumper),
         ]
     }
 }
@@ -473,11 +480,14 @@ impl Default for RulesNames {
             robbed: FilterData::parse("hostiles:cash_generator:capturable:!constructing")
                 .expect("a filter the import gives"),
             laser_locked: FilterData::parse("enemies:vehicle").expect("a filter the import gives"),
+            disguised: FilterData::parse("all:vehicle:!aircraft:!boat:!cliff_jumper")
+                .expect("a filter the import gives"),
             projectile: name("projectile"),
             small_missile: name("small_missile"),
             ballistic_missile: name("ballistic_missile"),
             mine: name("mine"),
             demo_trap: name("demo_trap"),
+            cliff_jumper: name("cliff_jumper"),
             poisonable: name("poisonable"),
             aflame: name("aflame"),
             burned: name("burned"),

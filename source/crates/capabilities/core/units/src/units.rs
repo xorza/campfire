@@ -20,6 +20,7 @@ use crate::bodies::move_step::MoveStep;
 use crate::bodies::turn_step::TurnStep;
 use crate::contracts::arrived_short::ArrivedShort;
 use crate::contracts::destination::Destination;
+use crate::contracts::disguise::Disguise;
 use crate::contracts::forced_move::ForcedMove;
 use crate::contracts::leave_callbacks::LeaveCallbacks;
 use crate::contracts::leaving::Leaving;
@@ -150,6 +151,7 @@ impl Module for Units {
         d.component::<Stuck>();
         d.component::<Tethered>();
         d.component::<Orphaned>();
+        d.component::<Disguise>();
         d.component::<MoveStep>();
         d.component::<TurnStep>();
         d.component::<AccelStep>();
@@ -291,6 +293,7 @@ impl Units {
         v.state::<BodyUnit, Stuck>();
         v.state::<BodyUnit, Tethered>();
         v.state::<BodyUnit, Orphaned>();
+        v.state::<BodyUnit, Disguise>();
         v.kind::<DeliveryEntity>();
     }
 

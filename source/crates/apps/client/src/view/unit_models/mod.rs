@@ -42,6 +42,7 @@ use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
 use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
+use crate::view::guise::Guise;
 use crate::view::look_clips::{ClipTiming, HiddenPivot};
 use crate::view::match_colors::{MatchColors, Opacity, Paint};
 use crate::view::model_scenes::ModelScenes;
@@ -210,16 +211,17 @@ impl UnitModelsPlugin {
     }
 
     /// Paints the models of each unit whose team changed, as a change of owner moves it to
-    /// another team.
+    /// another team, in its guise's team while it holds one.
     fn follow_teams(
         units: Recolored<'_, '_>,
         roots: Query<'_, '_, &Children>,
         mut paints: Query<'_, '_, &mut Paint>,
     ) {
-        for (&team, drawing) in &units {
+        for (worn, drawing) in &units {
             let Ok(models) = roots.get(drawing.root()) else {
                 continue;
             };
+            let team = Guise::team(worn);
             let mut models = paints.iter_many_mut(models);
             while let Some(paint) = models.fetch_next() {
                 if let Ok(paint) = paint {
@@ -620,8 +622,12 @@ impl GltfExtensionHandler for ExtrasHandler {
 }
 
 /// The units whose team changed, each with its drawing.
-type Recolored<'w, 's> =
-    Query<'w, 's, (&'static Team, &'static Drawing), (Changed<Team>, Allow<Unpredicted>)>;
+type Recolored<'w, 's> = Query<
+    'w,
+    's,
+    ((&'static Team, Option<&'static Guise>), &'static Drawing),
+    (Changed<Team>, Allow<Unpredicted>),
+>;
 
 /// The units whose tags changed since the last frame, each with its drawing.
 type Retagged<'w, 's> =

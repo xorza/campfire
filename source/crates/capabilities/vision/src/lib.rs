@@ -6,12 +6,13 @@
     reason = "a Bevy query names its data and its filters in one type"
 )]
 
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use campfire_common::EnumAll;
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_players::Player;
 use campfire_sim::{Capability, SimSystems, SimTick};
-use campfire_units::{BreakTicks, SeenBy, UnitEntity, UnitsSystems};
+use campfire_units::{BreakTicks, Disguise, SeenBy, UnitEntity, UnitsSystems};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
 use crate::vision_column::RowReads;
@@ -23,6 +24,8 @@ mod brush_map;
 mod cell_bits;
 mod detect_range;
 mod detected_tag;
+mod disguise_effect_data;
+mod disguises;
 mod error;
 mod explored_cells;
 mod fog;
@@ -57,6 +60,8 @@ pub use crate::brush_map::BrushMap;
 pub use crate::cell_bits::CellBits;
 pub use crate::detect_range::DetectRange;
 pub use crate::detected_tag::DetectedTag;
+pub use crate::disguise_effect_data::DisguiseEffectData;
+pub use crate::disguises::Disguises;
 pub use crate::error::{StealthDataError, TooManyReveals, VisionDataError};
 pub use crate::explored_cells::ExploredCells;
 pub use crate::fog::Fog;
@@ -93,7 +98,8 @@ pub enum VisionSystems {
     /// A fog that holds no Vision stage's sight, a new or a restored match's, is filled.
     Refill,
     /// Each unit of a stealth hides or shows itself, after the tick's damage, so its tags derive
-    /// before the units are seen (04-capabilities/vision.md, The pass runs in Mode).
+    /// before the units are seen (04-capabilities/vision.md, The pass runs in Mode), and a disguise
+    /// near its target ends.
     Hide,
     /// Each team marks what it may see.
     See,
@@ -121,6 +127,7 @@ impl Module for Vision {
         d.section::<VisionData>();
         d.section::<StealthData>();
         d.section::<GridData>();
+        d.listed::<DisguiseEffectData>();
         d.engine_tags(&[Self::HIDING]);
         d.resource::<Reveals>();
         d.report::<RefusedReveals>();
@@ -175,6 +182,10 @@ impl Module for Vision {
         if stealths {
             cx.server(VisionSystems::Hide, Stealths::hide);
         }
+        cx.server(
+            VisionSystems::Hide,
+            Disguises::reveal.run_if(any_with_component::<Disguise>),
+        );
         if !cx.book::<VisionBook>().is_some_and(VisionBook::has_grid) {
             return;
         }

@@ -427,6 +427,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `disarm` | combat | since 1.0 |
 | `heal` | combat | since 1.0 |
 | `move` | navigation | since 1.0 |
+| `disguise` | vision | since 1.0 |
 | `land` | areas | since 1.0 |
 | `recharge` | abilities | since 1.0 |
 | `outage` | production | since 1.0 |

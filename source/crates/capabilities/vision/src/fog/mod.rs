@@ -262,20 +262,22 @@ impl Fog {
         }
     }
 
-    /// The teams that see a unit of `team` at `position`, and its cell: its own group's, and those
-    /// of each group whose cells hold it, or, for a unit its tags hide, `hidden`, its tags, whose
-    /// sight and a detection of it both hold a cell of it. A unit with a box, `body`, stands in
-    /// each cell the box covers, which the covers keep for `slot` while it stands where it stood.
-    pub(crate) fn seen_by(
-        &mut self,
-        grid: &VisionGrid,
-        slot: usize,
-        position: Vec3,
-        body: Option<BodyBox>,
-        team: Team,
-        hidden: Option<TagSet>,
-    ) -> SeenAt {
+    /// The teams that see `unit`, and its cell: its own group's, and those of each group whose
+    /// cells hold it, or, for a unit its tags hide, whose sight and a detection of it by its tags
+    /// both hold a cell of it; and, of a disguised unit, the teams of the groups whose sight and
+    /// detection both hold one. A unit with a box stands in each cell the box covers, which the
+    /// covers keep for its slot while it stands where it stood.
+    pub(crate) fn seen_by(&mut self, grid: &VisionGrid, unit: Looked) -> SeenAt {
+        let Looked {
+            slot,
+            position,
+            body,
+            team,
+            hidden,
+            disguised,
+        } = unit;
         let mut teams = self.groups.members(self.groups.of(team));
+        let mut detected = TeamSet::NONE;
         let cell = grid
             .grid
             .cell_of(position)
@@ -291,25 +293,46 @@ impl Fog {
             None => &[],
         };
         for group in 0..self.groups.count() {
-            let sees = match body {
+            let sees = |hidden| match body {
                 Some(_) => runs
                     .iter()
                     .any(|run| self.maps.sees(group, run.clone(), hidden)),
                 None => self.maps.sees(group, cell..cell + 1, hidden),
             };
-            if sees {
+            if sees(hidden) {
                 teams = teams.union(self.groups.members(group));
             }
+            if disguised.is_some_and(|tags| sees(Some(tags))) {
+                detected = detected.union(self.groups.members(group));
+            }
         }
-        SeenAt { teams, cell }
+        SeenAt {
+            teams,
+            cell,
+            detected,
+        }
     }
 }
 
-/// The teams that see a unit, and the cell of the grid it stands in.
+/// A unit whose seers the fog finds: its slot among the covers, where it stands, its box, its
+/// team, and its tags while they hide it, and while it holds a disguise, which a detection ends.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Looked {
+    pub(crate) slot: usize,
+    pub(crate) position: Vec3,
+    pub(crate) body: Option<BodyBox>,
+    pub(crate) team: Team,
+    pub(crate) hidden: Option<TagSet>,
+    pub(crate) disguised: Option<TagSet>,
+}
+
+/// The teams that see a unit, the cell of the grid it stands in, and the teams that detect it, of
+/// a disguised unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SeenAt {
     pub(crate) teams: TeamSet,
     pub(crate) cell: usize,
+    pub(crate) detected: TeamSet,
 }
 
 /// What a look counts on: the grid, the maps, and the buffer of a disc's half widths.

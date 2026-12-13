@@ -1,19 +1,19 @@
 use bevy_ecs::change_detection::{DetectChanges, DetectChangesMut};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Has, With, Without};
-use bevy_ecs::system::{Local, Query, Res, ResMut};
+use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_geometry::Shape;
 use campfire_players::{OnMatch, Player};
 use campfire_sim::{Position, SimTick};
-use campfire_units::{Body, Dead, MoveStep, SeenBy, Sighted};
+use campfire_units::{Body, Dead, Disguise, MoveStep, SeenBy, Sighted};
 use campfire_values::{Relation, Relations, TagSet, Team, TeamSet, UnitTags, UnitType};
 
 use crate::detect_range::DetectRange;
 use crate::detected_tag::DetectedTag;
 use crate::explored_cells::ExploredCells;
-use crate::fog::{Fog, SeenAt, Seer, SeerDetection};
+use crate::fog::{Fog, Looked, SeenAt, Seer, SeerDetection};
 use crate::refused_reveals::RefusedReveals;
 use crate::reveals::Reveals;
 use crate::seen_cells::SeenCells;
@@ -52,8 +52,8 @@ impl Seeing {
     /// whose sight and detection both hold a cell of it; and, on a grid that
     /// says so, a unit that does not walk, of a team another regards as neutral, that team too
     /// where it explored its cell, as Zero Hour draws a neutral immobile object in the fog
-    /// (04-capabilities/vision.md, A neutral building stands in the fog). The groups follow the
-    /// relations as they change.
+    /// (04-capabilities/vision.md, A neutral building stands in the fog). A disguise that a team
+    /// hostile to its unit's detects ends. The groups follow the relations as they change.
     pub(super) fn see(
         (vision, relations, tick): (
             Res<'_, VisionBook>,
@@ -74,14 +74,15 @@ impl Seeing {
                 &Position,
                 &Team,
                 (Option<&Body>, Option<&UnitTags>, Has<MoveStep>),
-                &mut SeenBy,
+                (&mut SeenBy, Has<Disguise>),
             ),
         >,
         (mut fog, explored): (
             ResMut<'_, Fog>,
             Query<'_, '_, (&Team, &ExploredCells), With<Player>>,
         ),
-        mut neutral: Local<'_, Vec<TeamSet>>,
+        (mut neutral, mut hostile): (Local<'_, Vec<TeamSet>>, Local<'_, Vec<TeamSet>>),
+        mut commands: Commands<'_, '_>,
     ) {
         let grid = vision.grid().expect("a map with a grid is seen");
         let relations = relations.get();
@@ -106,24 +107,42 @@ impl Seeing {
             },
         );
         let teams_of = |at: usize| Team::new(u8::try_from(at).expect("a grid's teams fit u8"));
-        neutral.clear();
-        neutral.extend((0..grid.teams).map(|of| {
+        let regarding = |relation: Relation, of: usize| {
             let viewers = (0..grid.teams).map(teams_of);
-            let neutral = viewers
-                .filter(|&viewer| relations.between(viewer, teams_of(of)) == Relation::Neutral);
-            neutral.fold(TeamSet::NONE, TeamSet::with)
-        }));
-        for (entity, &position, &team, (body, tags, walks), mut seen) in &mut units {
-            let hidden = tags
-                .filter(|tags| tags.properties.is_hidden())
-                .map(|tags| tags.tags);
+            let regarding =
+                viewers.filter(|&viewer| relations.between(viewer, teams_of(of)) == relation);
+            regarding.fold(TeamSet::NONE, TeamSet::with)
+        };
+        neutral.clear();
+        neutral.extend((0..grid.teams).map(|of| regarding(Relation::Neutral, of)));
+        hostile.clear();
+        hostile.extend((0..grid.teams).map(|of| regarding(Relation::Hostile, of)));
+        for (entity, &position, &team, (body, tags, walks), (mut seen, disguised)) in &mut units {
+            let tags = tags.copied().unwrap_or_default();
+            let hidden = tags.properties.is_hidden().then_some(tags.tags);
             let boxed = match Body::shape_of(body) {
                 Shape::Box(body) => Some(body),
                 Shape::Circle(_) => None,
             };
-            let slot = entity.index_u32() as usize;
-            let SeenAt { mut teams, cell } =
-                fog.seen_by(grid, slot, position.get(), boxed, team, hidden);
+            let looked = Looked {
+                slot: entity.index_u32() as usize,
+                position: position.get(),
+                body: boxed,
+                team,
+                hidden,
+                disguised: disguised.then_some(tags.tags),
+            };
+            let SeenAt {
+                mut teams,
+                cell,
+                detected,
+            } = fog.seen_by(grid, looked);
+            // A detection by a team hostile to its own ends a disguise for good, as Zero Hour's
+            // `markAsDetected` takes it (demolitions-and-mines.md, A disguise is a look and a
+            // pass).
+            if detected.common(hostile[usize::from(team.get())]) != TeamSet::NONE {
+                commands.entity(entity).remove::<Disguise>();
+            }
             let viewers = neutral[usize::from(team.get())];
             if grid.neutral_in_fog && !walks && hidden.is_none() && viewers != TeamSet::NONE {
                 // One pass of the players a unit: the teams one of whose players explored its

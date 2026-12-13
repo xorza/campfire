@@ -39,6 +39,7 @@ pub use crate::contracts::break_ticks::BreakTicks;
 pub use crate::contracts::build_target::BuildTarget;
 pub use crate::contracts::damage_hits::{DamageHit, DamageHits};
 pub use crate::contracts::destination::{Destination, WalkGoal};
+pub use crate::contracts::disguise::Disguise;
 pub use crate::contracts::flight_goal::FlightGoal;
 pub use crate::contracts::forced_move::{Advanced, DashTo, ForcedMove, Goal};
 pub use crate::contracts::forced_step::ForcedStep;

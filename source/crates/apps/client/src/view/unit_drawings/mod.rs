@@ -31,6 +31,7 @@ use crate::view::float_num::FloatNum;
 use crate::view::footing::Footing;
 use crate::view::ghost::LeavesGhost;
 use crate::view::glide::{Follows, FrameClock, Glide, Spot};
+use crate::view::guise::Guise;
 use crate::view::look::{Condition, Look, Pose, ShapeKind, UnitShape};
 use crate::view::look_states::LookStates;
 use crate::view::map_metric::{self, Lifts};
@@ -66,7 +67,8 @@ pub(super) struct Figure;
 /// The units not drawn yet, projectiles, areas and units whose drawings were torn off apart:
 /// where each stands, its team, whether it
 /// walks, whether it is a player's avatar, whether it is dead, whether the client only receives
-/// it, else it is the client's own, which it predicts, its body, its type and the way it faces.
+/// it, else it is the client's own, which it predicts, its body, its type, the way it faces, its
+/// sight of its shots and its guise, which it is drawn as.
 type NewUnits<'w, 's> = Query<
     'w,
     's,
@@ -84,6 +86,7 @@ type NewUnits<'w, 's> = Query<
         Option<&'static Facing>,
         Option<&'static SlotTimes>,
         Option<&'static DefenseShots>,
+        Option<&'static Guise>,
     ),
     (
         With<BodyUnit>,
@@ -150,8 +153,13 @@ impl UnitDrawings {
             facing,
             times,
             shots,
+            guise,
         ) in &units
         {
+            let (unit_type, team) = match guise {
+                Some(guise) => (guise.unit_type, guise.team),
+                None => (unit_type, *team),
+            };
             let at = map_metric::ground(position, heights);
             let variation = variation.copied();
             match looks.draws(unit_type, variation) {
@@ -211,7 +219,7 @@ impl UnitDrawings {
                 }
             };
             let alive = if received {
-                &palette.teams[colors.place(*team)]
+                &palette.teams[colors.place(team)]
             } else {
                 &palette.own
             };

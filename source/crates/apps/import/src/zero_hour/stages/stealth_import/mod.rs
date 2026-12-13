@@ -43,7 +43,9 @@ impl StealthImport {
             if imported.is_projectile() {
                 continue;
             }
-            if let Some(stealth) = object.stealth() {
+            // A disguise's stealth hides nothing: its power disguises its object
+            // (demolitions-and-mines.md, A disguise is a look and a pass).
+            if let Some(stealth) = object.stealth().filter(|stealth| !stealth.disguises) {
                 match Self::stealth(stealth, rules) {
                     Ok(stealth) => stores.additions.type_mut(name).stealth = Some(stealth),
                     Err(cause) => stores.losses.drop(Dropped::of(&object.name, cause)),
@@ -69,7 +71,6 @@ impl StealthImport {
     /// not convert, or a number it does not hold.
     fn stealth(stealth: &IniStealth, rules: &RulesNames) -> Result<StealthData, StealthDropCause> {
         let dropped = [
-            (stealth.disguises, StealthDropCause::Disguise),
             (stealth.rider_stealth, StealthDropCause::RiderStealth),
             (stealth.tests_status, StealthDropCause::Status),
             (stealth.granted, StealthDropCause::Granted),

@@ -6,8 +6,9 @@ use crate::zero_hour::format::ini::ini_text::{FlagList, FlagSet, IniLine};
 /// `UINT_MAX` frames wraps the frame it adds to round to the frame before; the conditions that
 /// forbid it, `StealthForbiddenConditions`; the speed a second past which it moves,
 /// `MoveThresholdSpeed`; whether it stealths from its start, `InnateStealth`, or once an upgrade
-/// lets it; and the fields the import does not convert: a disguise, `DisguisesAsTeam`, its
-/// rider's stealth, `UseRiderStealth`, a test of its status, `RequiredStatus` or
+/// lets it; whether it disguises its object, `DisguisesAsTeam`, and how near its target its
+/// disguise ends, `RevealDistanceFromTarget`, 0 for never; and the fields the import does not
+/// convert: its rider's stealth, `UseRiderStealth`, a test of its status, `RequiredStatus` or
 /// `ForbiddenStatus`, and a grant of a special power's, `GrantedBySpecialPower`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniStealth {
@@ -16,6 +17,7 @@ pub(crate) struct IniStealth {
     pub(crate) move_threshold: f32,
     pub(crate) innate: bool,
     pub(crate) disguises: bool,
+    pub(crate) reveal_distance: f32,
     pub(crate) rider_stealth: bool,
     pub(crate) tests_status: bool,
     pub(crate) granted: bool,
@@ -49,6 +51,7 @@ impl IniStealth {
             "movethresholdspeed" => self.move_threshold = at.real()?,
             "innatestealth" => self.innate = at.yes()?,
             "disguisesasteam" => self.disguises = at.yes()?,
+            "revealdistancefromtarget" => self.reveal_distance = at.real()?,
             "useriderstealth" => self.rider_stealth = at.yes()?,
             "requiredstatus" | "forbiddenstatus" => {
                 self.tests_status |= !matches!(at.flags()?, FlagList::Clear);
@@ -69,6 +72,7 @@ impl Default for IniStealth {
             move_threshold: 0.0,
             innate: true,
             disguises: false,
+            reveal_distance: 0.0,
             rider_stealth: false,
             tests_status: false,
             granted: false,

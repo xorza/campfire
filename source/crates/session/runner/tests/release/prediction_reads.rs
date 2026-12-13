@@ -230,6 +230,7 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_units::unit_ticks::UnitTicks::expire",
         "campfire_units::unit_ticks::UnitTicks::follow_hosts",
         "campfire_units::unit_ticks::UnitTicks::leave_ties",
+        "campfire_vision::disguises::Disguises::reveal",
         "campfire_vision::seeing::Seeing::refill",
         "campfire_vision::seeing::Seeing::see",
         "campfire_vision::seeing::Seeing::share",
