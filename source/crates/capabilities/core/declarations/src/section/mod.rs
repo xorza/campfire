@@ -102,17 +102,20 @@ pub trait ListedSet: 'static {
     const TABLE: DataTable;
 }
 
+/// How a set holds its member `L`: the crate that defines the set boxes each member of its trait
+/// once, as std's `Box<dyn Error>` converts each error, so no member writes its own coercion.
+pub trait Boxes<L>: ListedSet {
+    fn boxed(member: L) -> Box<Self::Value>;
+}
+
 /// A member of the set `Set`, which a table names by `KEY`.
 pub trait Listed: ReadValue + 'static {
-    type Set: ListedSet;
+    type Set: Boxes<Self>;
 
     const KEY: &'static str;
 
     /// The release its key runs since, or that refuses it, as `Section::STATUS` says.
     const STATUS: Status;
-
-    /// The member as its set holds it.
-    fn into_listed(self) -> Box<<Self::Set as ListedSet>::Value>;
 
     /// Binds what a script gives of the member beside its key: an effect's call of `ctx`, which
     /// queues the effect value its data queues; nothing for a member no call gives, as an action's

@@ -45,9 +45,5 @@ impl Listed for CastData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Box<dyn KindSection> {
-        Box::new(self)
-    }
-
     fn api(_: &mut ApiBuilder<'_>) {}
 }

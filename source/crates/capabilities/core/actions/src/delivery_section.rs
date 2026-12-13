@@ -2,7 +2,7 @@ use std::any::Any;
 use std::fmt::Debug;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::ListedSet;
+use campfire_declarations::{Boxes, ListedSet};
 use campfire_script::DataTable;
 use campfire_sim::Capability;
 
@@ -31,4 +31,10 @@ impl ListedSet for DeliverySections {
     type Value = dyn DeliverySection;
 
     const TABLE: DataTable = DataTable::new("An action's `delivery`");
+}
+
+impl<L: DeliverySection> Boxes<L> for DeliverySections {
+    fn boxed(member: L) -> Box<dyn DeliverySection> {
+        Box::new(member)
+    }
 }

@@ -34,10 +34,6 @@ impl Listed for PurgeEffectData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Box<dyn ListedEffect> {
-        Box::new(self)
-    }
-
     fn api(api: &mut ApiBuilder<'_>) {
         api.plan(MemberDecl::call(
             "purge",

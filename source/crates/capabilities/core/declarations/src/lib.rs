@@ -80,7 +80,7 @@ pub use crate::section::patched::Patched;
 pub use crate::section::section_readers::{SectionReaders, TableRead, TableSeed};
 pub use crate::section::section_writer::SectionWriter;
 pub use crate::section::sections::Sections;
-pub use crate::section::{Listed, ListedSet, ReadValue, Section, SectionTable};
+pub use crate::section::{Boxes, Listed, ListedSet, ReadValue, Section, SectionTable};
 pub use crate::server_only_systems::ServerOnlySystems;
 pub use crate::spawn_parts::{PartWriter, SpawnParts};
 pub use crate::state_fields::StateFields;

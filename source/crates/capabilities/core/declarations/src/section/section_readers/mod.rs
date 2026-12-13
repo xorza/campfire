@@ -7,7 +7,7 @@ use serde::de::{DeserializeOwned, DeserializeSeed, Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use crate::section::sections::{SectionValue, Sections};
-use crate::section::{Listed, ListedSet, Section, SectionTable};
+use crate::section::{Boxes, Listed, ListedSet, Section, SectionTable};
 
 /// The sections every module of the release registers, each by its table and key, and the
 /// members of each open set, each by its key, in the order of the module list: what reads a data
@@ -72,7 +72,7 @@ impl SectionReaders {
             L::KEY
         );
         let read: ListedRead<L::Set> =
-            |value, readers| Ok(L::read_value(value, readers)?.into_listed());
+            |value, readers| Ok(L::Set::boxed(L::read_value(value, readers)?));
         self.listed.push(ListedReader {
             set: TypeId::of::<L::Set>(),
             key: L::KEY,

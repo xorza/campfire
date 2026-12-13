@@ -39,9 +39,5 @@ impl Listed for AreaDeliveryData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Box<dyn DeliverySection> {
-        Box::new(self)
-    }
-
     fn api(_: &mut ApiBuilder<'_>) {}
 }

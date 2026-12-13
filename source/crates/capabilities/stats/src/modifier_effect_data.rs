@@ -40,10 +40,6 @@ impl Listed for ModifierEffectData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Box<dyn ListedEffect> {
-        Box::new(self)
-    }
-
     fn api(api: &mut ApiBuilder<'_>) {
         let add = MemberDecl::call(
             "add_modifier",

@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::fmt::Debug;
 
-use campfire_declarations::ListedSet;
+use campfire_declarations::{Boxes, ListedSet};
 use campfire_script::DataTable;
 use campfire_sim::Capability;
 use campfire_values::{Number, Ranked};
@@ -41,6 +41,12 @@ impl ListedSet for KindSections {
     type Value = dyn KindSection;
 
     const TABLE: DataTable = DataTable::new("An action's `kind`");
+}
+
+impl<L: KindSection> Boxes<L> for KindSections {
+    fn boxed(member: L) -> Box<dyn KindSection> {
+        Box::new(member)
+    }
 }
 
 #[cfg(test)]

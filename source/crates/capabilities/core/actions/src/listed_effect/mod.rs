@@ -3,7 +3,7 @@ use std::error::Error;
 use std::fmt::Debug;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookError, BookPlace, ListedSet, UnitTypeData};
+use campfire_declarations::{BookError, BookPlace, Boxes, ListedSet, UnitTypeData};
 use campfire_script::DataTable;
 use campfire_sim::Capability;
 use campfire_values::{NameKind, Number, PackageIndex};
@@ -67,6 +67,12 @@ impl ListedSet for ListedEffects {
 
     const TABLE: DataTable =
         DataTable::new("An effect of an action's `on_resolve`, `on_hit` or `on_end`");
+}
+
+impl<L: ListedEffect> Boxes<L> for ListedEffects {
+    fn boxed(member: L) -> Box<dyn ListedEffect> {
+        Box::new(member)
+    }
 }
 
 /// What the rules of a listed effect read of its action and its list, which the rules of the

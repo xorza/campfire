@@ -68,6 +68,12 @@ impl ListedSet for Shown {
         DataTable::new("An effect of an action's `on_resolve`, `on_hit` or `on_end`");
 }
 
+impl<L: fmt::Debug + Send + Sync + 'static> Boxes<L> for Shown {
+    fn boxed(member: L) -> Box<dyn fmt::Debug + Send + Sync> {
+        Box::new(member)
+    }
+}
+
 /// A second open set of a test, of the same members.
 #[derive(Debug)]
 struct Others;
@@ -77,6 +83,12 @@ impl ListedSet for Others {
 
     const TABLE: DataTable =
         DataTable::new("An effect of an action's `on_resolve`, `on_hit` or `on_end`");
+}
+
+impl<L: fmt::Debug + Send + Sync + 'static> Boxes<L> for Others {
+    fn boxed(member: L) -> Box<dyn fmt::Debug + Send + Sync> {
+        Box::new(member)
+    }
 }
 
 /// A member of `Shown`, and, as `OtherTwo`, of `Others`, by one key.
@@ -92,10 +104,6 @@ impl Listed for Two {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Box<dyn fmt::Debug + Send + Sync> {
-        Box::new(self)
-    }
-
     fn api(_: &mut ApiBuilder<'_>) {}
 }
 
@@ -110,10 +118,6 @@ impl Listed for OtherTwo {
     const KEY: &'static str = "two";
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
-
-    fn into_listed(self) -> Box<dyn fmt::Debug + Send + Sync> {
-        Box::new(self)
-    }
 
     fn api(_: &mut ApiBuilder<'_>) {}
 }

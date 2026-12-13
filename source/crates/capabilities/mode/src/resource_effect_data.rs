@@ -62,10 +62,6 @@ impl Listed for ResourceEffectData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Box<dyn ListedEffect> {
-        Box::new(self)
-    }
-
     fn api(api: &mut ApiBuilder<'_>) {
         let add_resource = MemberDecl::call(
             "add_resource",

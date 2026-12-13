@@ -69,9 +69,5 @@ impl Listed for ResearchData {
     const KEY: &'static str = ActionKind::Research.name();
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Box<dyn KindSection> {
-        Box::new(self)
-    }
-
     fn api(_: &mut ApiBuilder<'_>) {}
 }
