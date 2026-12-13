@@ -120,6 +120,12 @@ pub(crate) struct RulesNames {
     /// The tag of a vehicle whose pilot a shot killed, which infantry crews
     /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     pub(crate) unmanned: DeclaredName,
+    /// The tag and the modifier of no end of a vehicle a hijacker took, which no hijacker takes
+    /// again and whose death ejects no pilot (pilots-and-deploy.md, A hijack marks its vehicle).
+    pub(crate) hijacked: DeclaredName,
+    /// The track of veterancy, the one the import gives its trainable types, on which an ejected
+    /// pilot takes its vehicle's level (pilots-and-deploy.md, A spawn may take its maker's level).
+    pub(crate) veterancy: DeclaredName,
     /// The tag of a vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb, and
     /// the modifier of a car bomb, of its set's tag, of no end (09-zero-hour.md, A car
     /// bomb is a cast).
@@ -450,6 +456,8 @@ impl Default for RulesNames {
             constructing: name("constructing"),
             holding: name("holding"),
             unmanned: name("unmanned"),
+            hijacked: name("hijacked"),
+            veterancy: name("veterancy"),
             car_bombable: name("car_bombable"),
             car_bomb: name("car_bomb"),
             charge: name("charge"),

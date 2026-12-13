@@ -9,11 +9,11 @@ use campfire_script::{ApiBuilder, CallError, Frame, ScriptCall, View};
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, MatchRate};
 use campfire_units::{CollisionData, SpawnAt, Stick, Stuck, Tether, Tethered};
-use campfire_values::{Allegiance, FilterData, Named, Number, Team, TypeScope, UnitType};
+use campfire_values::{Allegiance, FilterData, Named, Number, Team, TrackId, TypeScope, UnitType};
 use serde::Deserialize;
 
 use crate::action_target::ActionTarget;
-use crate::actions_effect::{ActionsEffect, SpawnEnd};
+use crate::actions_effect::{ActionsEffect, Inherits, SpawnEnd};
 use crate::amount::Amount;
 use crate::listed_effect::EffectResolveCx;
 use crate::listed_effect::EffectRuleCx;
@@ -23,10 +23,10 @@ use crate::listed_effect::listed_spec::EffectTo;
 use crate::listed_effect::listed_spec::{ListedAt, ListedSpec};
 use crate::listed_effect::{ListedEffect, ListedEffects};
 
-/// `spawn = { unit_type, team, duration_ms, duration_ms_max, dies, stick, tethered }`: a unit of
-/// the type `unit_type` of the action's package, of no box body, where the effect applies, or at
-/// the point the list reached, on the mode's team `team` with no player when that is given, and
-/// despawning `duration_ms` after it spawns when that is given, or a draw from it to
+/// `spawn = { unit_type, team, duration_ms, duration_ms_max, dies, stick, tethered, inherits }`: a
+/// unit of the type `unit_type` of the action's package, of no box body, where the effect applies,
+/// or at the point the list reached, on the mode's team `team` with no player when that is given,
+/// and despawning `duration_ms` after it spawns when that is given, or a draw from it to
 /// `duration_ms_max`, or dying then under `dies` (04-capabilities/actions.md, A spawn may name its
 /// team; 04-capabilities/actions.md, A spawn's life may be drawn; 04-capabilities/actions.md, A
 /// timed charge is a spawn's life). Under `stick` it stands on the unit the effect applies to, a
@@ -38,7 +38,8 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 /// charge waits for its maker; 04-capabilities/actions.md, A tie names its end). Under `border` it
 /// spawns its units in rings about the body of the unit it applies to, and under `clear` none where
 /// a unit stands that it must stay clear of (04-capabilities/actions.md, A minefield is a border of
-/// spawns).
+/// spawns). Under `inherits` it spawns at the acting unit's level on that track at least
+/// (pilots-and-deploy.md, A spawn may take its maker's level).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
@@ -56,6 +57,8 @@ pub struct SpawnEffectData {
     pub border: Option<SpawnBorder>,
     #[serde(default)]
     pub clear: Option<SpawnClearData>,
+    #[serde(default)]
+    pub inherits: Option<DeclaredName>,
 }
 
 /// `border = { spacing, reach }`: rings of units about a body, `spacing` apart, the first
@@ -98,6 +101,7 @@ struct SpawnEffectSpec {
     tethered: Option<Tether>,
     border: Option<SpawnBorder>,
     clear: Option<SpawnClear>,
+    inherits: Option<TrackId>,
 }
 
 /// A spawn's life: its least, the most a draw reaches, and whether its end is a death.
@@ -293,6 +297,11 @@ impl ListedEffect for SpawnEffectData {
                 }),
                 None => None,
             },
+            inherits: self
+                .inherits
+                .as_ref()
+                .map(|track| cx.names().named::<TrackId>(track.as_str()))
+                .transpose()?,
         }))
     }
 }
@@ -302,9 +311,10 @@ impl ListedSpec for SpawnEffectSpec {
     /// or the unit the list reached, or a unit at each point of its border about that unit's
     /// body, on its team with no player, or of the caster's allegiance as its action began, which
     /// a delivery's list keeps once its caster is gone, stuck to the unit it applies to and
-    /// tethered to the acting unit when it is so, but where its clearance finds a unit. A spawn
-    /// to the source of a caster gone spawns nothing, as it has no place, as the area of a land
-    /// does, and nor does a tethered spawn of a caster gone, which its tie would end at once.
+    /// tethered to the acting unit when it is so, at that unit's level on the track it inherits,
+    /// but where its clearance finds a unit. A spawn to the source of a caster gone spawns
+    /// nothing, as it has no place, as the area of a land does, and nor does a tethered spawn of a
+    /// caster gone, which its tie would end at once.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let tethered = match (self.tethered, frame.acting()) {
             (None, _) => None,
@@ -335,6 +345,10 @@ impl ListedSpec for SpawnEffectSpec {
             .team
             .map_or(allegiance, |team| Allegiance { team, owner: None });
         let stuck = self.stick.map(|stick| Stuck::to(at.unit(frame), stick));
+        let inherits = match (self.inherits, frame.acting()) {
+            (Some(track), Some(maker)) => Some(Inherits { track, maker }),
+            _ => None,
+        };
         let spawn = |position: Vec3, frame: &mut Frame| {
             if self
                 .clear
@@ -356,6 +370,7 @@ impl ListedSpec for SpawnEffectSpec {
                 life,
                 stuck,
                 tethered,
+                inherits,
             });
         };
         match self.border {

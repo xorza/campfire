@@ -186,6 +186,10 @@ life = "life"
 # A vehicle whose pilot a shot killed, `DISABLED_UNMANNED`, which any infantry crews.
 [tags.unmanned]
 
+# A vehicle a hijacker took, `OBJECT_STATUS_HIJACKED`, which no hijacker takes again
+# and whose death ejects no pilot.
+[tags.hijacked]
+
 # A vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb.
 [tags.car_bombable]
 

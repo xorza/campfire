@@ -13,6 +13,7 @@ use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_roads::DroppedRoads;
 use crate::zero_hour::loss::dropped_states::DroppedStates;
 use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
+use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
 use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
@@ -127,6 +128,9 @@ pub enum ImportLoss {
     /// An object's decoys, by the object's name, the import does not convert
     /// (04-capabilities/actions.md, A type may throw decoys).
     Decoys(Dropped<DecoyDropCause>),
+    /// An object's pilot ejection, by the object's name, the import does not convert
+    /// (pilots-and-deploy.md, An ejection is a death action).
+    Eject(Dropped<EjectDropCause>),
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -251,6 +255,9 @@ impl Display for ImportLoss {
                 )
             }
             Self::Decoys(dropped) => write!(f, "an object's decoys are not imported: {dropped}"),
+            Self::Eject(dropped) => {
+                write!(f, "an object's pilot ejection is not imported: {dropped}")
+            }
         }
     }
 }
@@ -283,6 +290,7 @@ dropped_losses!(
     Crate(CrateDropCause),
     Stealth(StealthDropCause),
     Decoys(DecoyDropCause),
+    Eject(EjectDropCause),
 );
 
 impl From<SkippedModel> for ImportLoss {

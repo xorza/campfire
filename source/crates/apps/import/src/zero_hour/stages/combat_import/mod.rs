@@ -20,16 +20,20 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
+use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
-use crate::zero_hour::format::ini::object_ini::set_condition::SetConditions;
+use crate::zero_hour::format::ini::object_ini::set_condition::{
+    SetCondition, SetConditions, SetKind,
+};
 use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, WeaponIni};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::looks::portable_structure;
 use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
@@ -44,6 +48,7 @@ use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
 use crate::zero_hour::stages::combat_import::death_fire::DeathFire;
+use crate::zero_hour::stages::combat_import::ejection::Ejection;
 use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::carried_look::CarriedLook;
@@ -58,6 +63,7 @@ use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 pub(crate) mod converted_shot;
 pub(crate) mod converted_weapon;
 pub(crate) mod death_fire;
+pub(crate) mod ejection;
 pub(crate) mod imported_weapon;
 pub(crate) mod object_fire;
 mod set_weapon;
@@ -322,6 +328,9 @@ impl CombatImport {
                 rules,
             };
             import.death_fires(holder, &mut fired, (additions, modifiers, losses))?;
+            // A type's pilot ejections, each a death action of a level (pilots-and-deploy.md, An
+            // ejection is a death action).
+            import.ejections(holder, additions, losses)?;
             // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
             // (09-zero-hour.md, The import converts a mob). A portable structure an upgrade makes
             // inside it adds its starting set, of the slots past its own, armed by the upgrade's
@@ -808,6 +817,85 @@ impl CombatImport {
             let id = ImportName::object(object).suffixed(&format!("death_{}", at + 1))?;
             self.deaths.insert(id.clone(), fire.table());
             additions.type_mut(unit).deaths.push(id);
+        }
+        Ok(())
+    }
+
+    /// Gives `holder`'s type a death action for each level each `EjectPilotDie` of its object
+    /// ejects at, in `additions`, of the module's deaths, under a test of the level's tag and,
+    /// for a module that exempts `HIJACKED`, none of `hijacked`, which spawns the pilot of its
+    /// ground list at the dead unit's level, as `onDie` creates its list and `InheritsVeterancy`
+    /// sets its level; one that ejects at every level tests no level. `losses` takes each module
+    /// the import drops; an error for a name past the most a name holds (pilots-and-deploy.md, An
+    /// ejection is a death action).
+    fn ejections(
+        &mut self,
+        holder: DeathsOf<'_, '_>,
+        additions: &mut Additions,
+        losses: &mut LossLog,
+    ) -> Result<(), ZeroHourError> {
+        let DeathsOf {
+            unit,
+            object,
+            lives,
+            rules,
+        } = holder;
+        let names = &rules.names;
+        let levels = [
+            (1, SetCondition::Veteran),
+            (2, SetCondition::Elite),
+            (3, SetCondition::Hero),
+        ];
+        let every = (1 << IniEjectPilot::VETERANCY_LEVELS.len()) - 1;
+        for module in object.eject_pilots() {
+            let pilot = Ejection::pilot(module, rules).and_then(|pilot| {
+                if !lives || module.deaths.is_empty() {
+                    return Err(EjectDropCause::NoDeath);
+                }
+                let regular = module.levels & 1 != 0;
+                if module.status || regular && module.levels != every {
+                    return Err(EjectDropCause::Filtered);
+                }
+                Ok(pilot)
+            });
+            let pilot = match pilot {
+                Ok(pilot) => pilot,
+                Err(cause) => {
+                    losses.drop(Dropped::of(&object.name, cause));
+                    continue;
+                }
+            };
+            let hijacked = module.spares_hijacked.then(|| FilterTag {
+                name: names.hijacked.clone(),
+                negated: true,
+            });
+            let tested: Vec<Option<(SetCondition, &str)>> = if module.levels == every {
+                vec![None]
+            } else {
+                levels
+                    .iter()
+                    .filter(|&&(bit, _)| module.levels & (1 << bit) != 0)
+                    .map(|&(bit, level)| Some((level, IniEjectPilot::VETERANCY_LEVELS[bit])))
+                    .collect()
+            };
+            for test in tested {
+                let level = test.map(|(level, _)| FilterTag {
+                    name: names.set_condition(SetKind::Weapon, level).clone(),
+                    negated: false,
+                });
+                let tags: Vec<FilterTag> = level.into_iter().chain(hijacked.clone()).collect();
+                let ejection = Ejection {
+                    pilot: pilot.name().declared().clone(),
+                    deaths: module.deaths,
+                    when: (!tags.is_empty()).then(|| TagFilterData::new(tags)),
+                };
+                let suffix =
+                    test.map_or_else(|| "eject".to_owned(), |(_, name)| format!("eject_{name}"));
+                let id = ImportName::object(object).suffixed(&suffix)?;
+                self.deaths
+                    .insert(id.clone(), ejection.table(&names.veterancy));
+                additions.type_mut(unit).deaths.push(id);
+            }
         }
         Ok(())
     }

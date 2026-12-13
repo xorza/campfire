@@ -37,6 +37,7 @@ pub use crate::zero_hour::loss::dropped::Dropped;
 pub use crate::zero_hour::loss::dropped_roads::DroppedRoads;
 pub use crate::zero_hour::loss::dropped_states::DroppedStates;
 pub use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
+pub use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
 pub use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
 pub use crate::zero_hour::loss::import_loss::ImportLoss;
 pub use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;

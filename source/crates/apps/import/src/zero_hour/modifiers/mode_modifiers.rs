@@ -69,6 +69,8 @@ pub enum ModifierSource {
     Pilot,
     #[display("a car bomb")]
     CarBomb,
+    #[display("a hijack")]
+    Hijack,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

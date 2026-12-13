@@ -46,6 +46,7 @@ fn plant(stick: Stick, tethered: Option<Tether>, timed: bool) -> ActionData {
         tethered,
         border: None,
         clear: None,
+        inherits: None,
     };
     ActionData {
         on_resolve: vec![effect(Arc::new(spawn), EffectTo::Reached)],
@@ -363,6 +364,7 @@ fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit
             radius: Num::HALF,
             of: FilterData::parse("enemies").unwrap(),
         }),
+        inherits: None,
     };
     let border = ActionData {
         on_resolve: vec![effect(Arc::new(spawn), EffectTo::Reached)],

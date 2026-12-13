@@ -5,8 +5,11 @@ use bevy_ecs::world::World;
 use campfire_common::Ticks;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{SimWorld, StableId};
-use campfire_units::{Dead, Lifespan, SpawnAt, Spawner, Stuck, Tethered, TimedDeath, UnitsWorld};
-use campfire_values::UnitType;
+use campfire_units::{
+    Dead, Lifespan, SpawnAt, SpawnLevel, Spawner, Stuck, Tethered, TimedDeath, TrackLevel,
+    TrackLevels, UnitsWorld,
+};
+use campfire_values::{TrackId, UnitType};
 
 use crate::tethered_end::TetheredEnd;
 
@@ -15,12 +18,13 @@ use crate::tethered_end::TetheredEnd;
 pub(crate) enum ActionsEffect {
     /// A unit a listed `spawn` makes, `at` its place, of the acting unit's team and player, with
     /// a timed life of `life` when it has one, stuck to the unit `stuck` and tethered to the unit
-    /// `tethered` when it is.
+    /// `tethered` when it is, and at its maker's level on a track when it `inherits` it.
     Spawn {
         at: SpawnAt,
         life: Option<SpawnEnd>,
         stuck: Option<Stuck>,
         tethered: Option<Tethered>,
+        inherits: Option<Inherits>,
     },
     /// `unit` leaves the match as the tick ends, with no death, unless it is dead or its life
     /// ends sooner (04-capabilities/actions.md, A remove leaves no body).
@@ -34,6 +38,26 @@ pub(crate) enum ActionsEffect {
         unit_type: UnitType,
         end: TetheredEnd,
     },
+}
+
+/// The track a spawn takes its maker's level on, and that maker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Inherits {
+    pub(crate) track: TrackId,
+    pub(crate) maker: StableId,
+}
+
+impl Inherits {
+    /// The level its spawn starts at: its maker's on its track, when the maker stands and stands
+    /// above the first level, which every unit starts at, or none.
+    fn level(self, world: &World) -> Option<SpawnLevel> {
+        let maker = world.entity_of(self.maker)?;
+        let level = world.get::<TrackLevels>(maker)?.level(self.track);
+        (level.get() > 1).then_some(SpawnLevel(TrackLevel {
+            track: self.track,
+            level,
+        }))
+    }
 }
 
 /// How a spawn's timed life ends, after its ticks: it leaves with no death, or it dies.
@@ -59,8 +83,14 @@ impl Effect for ActionsEffect {
                 life,
                 stuck,
                 tethered,
+                inherits,
             } => {
-                let ties = Ties { stuck, tethered };
+                let level = inherits.and_then(|inherits| inherits.level(world));
+                let ties = Ties {
+                    stuck,
+                    tethered,
+                    level,
+                };
                 match life {
                     None => ties.spawn(world, at, ()),
                     Some(SpawnEnd::Leaves(life)) => {
@@ -108,16 +138,25 @@ impl Effect for ActionsEffect {
 type TetheredUnit<'w> = (Entity, &'w Tethered, &'w UnitType, Option<&'w TimedDeath>);
 
 /// The ties a spawn's unit spawns with: the unit it is stuck to and the unit it is tethered to,
-/// when it is.
+/// when it is, and the level it starts at, when it inherits one.
 #[derive(Debug, Clone, Copy)]
 struct Ties {
     stuck: Option<Stuck>,
     tethered: Option<Tethered>,
+    level: Option<SpawnLevel>,
 }
 
 impl Ties {
-    /// Spawns `at` with `parts` and the ties, in one move.
+    /// Spawns `at` with `parts`, the ties and the level, in one move.
     fn spawn(self, world: &mut World, at: SpawnAt, parts: impl Bundle<Effect: NoBundleEffect>) {
+        match self.level {
+            Some(level) => self.tie(world, at, (parts, level)),
+            None => self.tie(world, at, parts),
+        }
+    }
+
+    /// Spawns `at` with `parts` and the ties, in one move.
+    fn tie(self, world: &mut World, at: SpawnAt, parts: impl Bundle<Effect: NoBundleEffect>) {
         match (self.stuck, self.tethered) {
             (None, None) => Spawner::spawn(world, at, parts),
             (Some(stuck), None) => Spawner::spawn(world, at, (parts, stuck)),

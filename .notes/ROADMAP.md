@@ -128,13 +128,12 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - GLA's demo traps and Rebels' booby traps go off;
     - China's mines and cluster mines lie as minefields that dozers clear.
   - *Takes:* `StickyBombUpdate`, `ConvertToCarBombCrateCollide`, the Bomb Truck's `DisguisesAsTeam`, the detectors of mines alone, `DemoTrapUpdate`, `MinefieldBehavior`, `GenerateMinefieldBehavior`, `FireWeaponWhenDeadBehavior`, `FireWeaponWhenDamagedBehavior`; the small structures the import leaves out.
-- **R12. Pilots, prone and deploy.**
+- **R12. Pilots and deploy.**
   - *End:*
-    - America's pilots eject and crew an empty vehicle;
-    - infantry goes prone under fire;
-    - the Nuke Cannon, Inferno Cannon and Scud Launcher deploy before they fire;
+    - America's pilots eject and climb into their player's vehicles;
+    - the Nuke Cannon deploys before it fires, as the Inferno Cannon and the Scud Launcher hold no deploy and every `ProneUpdate` of the game is commented out;
     - the Strategy Center's battle plans give their bonuses.
-  - *Takes:* `EjectPilotDie`, `PilotFindVehicleUpdate`, `ProneUpdate`, `DeployStyleAIUpdate`, `BattlePlanUpdate` and the Strategy Center's detection it turns on.
+  - *Takes:* `EjectPilotDie`, `VeterancyCrateCollide` of `IsPilot`, `DeployStyleAIUpdate`, `BattlePlanUpdate` and the Strategy Center's detection it turns on.
 - **R13. Drones and slaves.**
   - *End:* America's vehicles take their Sentry, Battle, Hellfire and Scout drones; slaved units follow, repair and spot for their master.
   - *Takes:* `SlavedUpdate`, the drones of the loss *Helicopters*.

@@ -1609,8 +1609,9 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
     // construction, within a cell's 10 m, then the saboteur leaves. A spy's internet center's
     // hack of 15000 ms leaves its hackers inside alone, a loss; a thug of no module drops its
     // button. A hijacker's hijack captures a hostile vehicle within touch but one no capture
-    // takes, an aircraft, a boat, a drone or a transport that holds riders, each a negated tag,
-    // the last as either of no transport or of no riders, then the hijacker leaves; one whose
+    // takes, an aircraft, a boat, a drone, a hijacked one or a transport that holds riders, each a
+    // negated tag, the last as either of no transport or of no riders, and marks it `hijacked`,
+    // then the hijacker leaves; one whose
     // module forbids a kind of no tag, a projectile, drops its button, as one of no module. A
     // terrorist's car bomb captures for his side an allied or a neutral vehicle within touch of a
     // set of `CARBOMB`, no car bomb yet, neither an aircraft nor a boat, which then holds the
@@ -1733,14 +1734,15 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
         targeting: Targeting::Unit(
             ["transport", "holding"]
                 .map(|last| {
-                    let vehicle = "hostiles:vehicle:!immune_to_capture:!aircraft:!boat:!drone";
+                    let vehicle =
+                        "hostiles:vehicle:!immune_to_capture:!aircraft:!boat:!drone:!hijacked";
                     filter(&format!("{vehicle}:!{last}"))
                 })
                 .into(),
         ),
         effect: AbilityEffect::Capture {
             team: None,
-            modifier: None,
+            modifier: Some(declared("hijacked")),
         },
         ..sabotage(Vec::new())
     };
@@ -1797,7 +1799,11 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
     assert!(!table.contains("windup_ms"), "{table}");
     let table = Toml::write(&produced.import.actions[&declared("hijack_hijacker")].table());
     assert!(
-        table.ends_with("[[on_resolve]]\n\n[on_resolve.capture]\n\n[[on_resolve]]\nto = \"source\"\n\n[on_resolve.remove]\n"),
+        table.ends_with(
+            "[[on_resolve]]\n\n[on_resolve.capture]\n\n[[on_resolve]]\n\n\
+             [on_resolve.modifier]\nid = \"hijacked\"\n\n[[on_resolve]]\nto = \"source\"\n\n\
+             [on_resolve.remove]\n"
+        ),
         "{table}"
     );
     let table = Toml::write(&produced.import.actions[&declared("car_bomb_terrorist")].table());
@@ -1816,6 +1822,10 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
     assert_eq!(
         produced.stores.modifiers.of("car_bomb"),
         &ImportedModifier::tagged(&declared("set_car_bomb"))
+    );
+    assert_eq!(
+        produced.stores.modifiers.of("hijacked"),
+        &ImportedModifier::tagged(&declared("hijacked"))
     );
     let dropped = produced.stores.losses.dropped(|loss| match loss {
         ImportLoss::Power(dropped) => Some(dropped),

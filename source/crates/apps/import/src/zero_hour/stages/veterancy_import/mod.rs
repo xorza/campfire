@@ -103,7 +103,7 @@ impl VeterancyImport {
         else {
             return Ok(import);
         };
-        let track = DeclaredName::new("veterancy").expect("a track's name");
+        let track = names.veterancy.clone();
         for (name, (thresholds, starts)) in trained {
             let own = (thresholds != common).then_some(thresholds);
             let entry = TypeTrackData {

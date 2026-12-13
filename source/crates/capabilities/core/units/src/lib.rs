@@ -58,6 +58,7 @@ pub use crate::contracts::pool_id::PoolId;
 pub use crate::contracts::pool_purse::{PoolPayer, PoolPurse};
 pub use crate::contracts::riders_called_out::RidersCalledOut;
 pub use crate::contracts::seen_by::SeenBy;
+pub use crate::contracts::spawn_level::SpawnLevel;
 pub use crate::contracts::stat_id::StatId;
 pub use crate::contracts::stuck::{Stick, Stuck};
 pub use crate::contracts::teleported::Teleported;

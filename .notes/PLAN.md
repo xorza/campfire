@@ -23,7 +23,11 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R12. Pilots, prone and deploy**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R12. Pilots and deploy**, as [its proposal](../docs/design/pilots-and-deploy.md) ends it, in 5 batches, the first done:
+  - [ ] **Batch 2: the pilot's entry.** A type's uses as a list, the first that opens and admits; the import's pilot use on each trainable vehicle and its tag `pilot`. Interaction, the client's use click and the import.
+  - [ ] **Batch 3: deploy.** A type's `combat.deploy`, its unpack, its pack and its modifier; the import's `DeployStyleAIUpdate`. Combat and the import.
+  - [ ] **Batch 4: battle plans.** A modifier's `player` and `expire_action`; the import's `BattlePlanUpdate` as three casts, their chains of modifiers and the plans' player modifiers and weapon bonuses. Stats and the import.
+  - [ ] **Batch 5: the end.** The Zero Hour check plays an ejection and an entry, the Nuke Cannon's deploy and a battle plan; the slice's decisions fold.
 - [ ] **R13. Drones and slaves**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R14. Containers left**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R15. The remaining upgrades**, as [the roadmap](ROADMAP.md) ends it.
@@ -78,8 +82,8 @@ What the user plays to review a slice that ended without them, in the client; no
 
 What several slices need and the engine lacks, found by reading the slices' *Takes* against the code on 11 December 2026. The first slice that needs one designs it for every slice listed, which its proposal names; the entry goes when it is built.
 
-- **Objects a list creates.** A death's actions and a weapon's end list what they leave (04-capabilities/combat.md, A death runs its type's death actions; 04-capabilities/combat.md, A weapon's end may run a list), but no object of gameplay comes of a power, and an upgrade's objects come only of a modifier's start (04-capabilities/stats.md, A modifier's start may cast an action; 09-zero-hour.md, Wrecks; 09-zero-hour.md, A supply drop zone's crates are lost). R12's ejected pilots, R16's to R18's powers, R20's holes, R27's deaths.
-- **Conditions as tags.** Of the original's object statuses and weapon set conditions only a few are tags: garrisoned, prone, detected, hijacked and each kind of disabled are not. R3, R10, R12, R15, R18.
+- **Objects a list creates.** A death's actions and a weapon's end list what they leave (04-capabilities/combat.md, A death runs its type's death actions; 04-capabilities/combat.md, A weapon's end may run a list), but no object of gameplay comes of a power, and an upgrade's objects come only of a modifier's start (04-capabilities/stats.md, A modifier's start may cast an action; 09-zero-hour.md, Wrecks; 09-zero-hour.md, A supply drop zone's crates are lost). R16's to R18's powers, R20's holes, R27's deaths.
+- **Conditions as tags.** Of the original's object statuses and weapon set conditions only a few are tags: garrisoned, prone, detected, and each kind of disabled are not, and R12 makes hijacked one. R3, R10, R15, R18.
 - **Deliveries from the map's edge.** No unit enters from the map's edge to deliver and leave. R16's strikes, R18's drops, R20's supply drop.
 - **Blasts seen at a place.** A detonation at a place reaches no client: a mine's, hidden from the unit it strikes, a death weapon's and a demo trap's, of a unit gone, as each look a client plays is a unit's it holds. R11's mines and death weapons, R27's effects.
 - **Layers of the ground.** A walker walks one ground. R19's bridges, R21's pathfinder.

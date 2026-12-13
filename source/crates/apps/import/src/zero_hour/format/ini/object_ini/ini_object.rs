@@ -17,6 +17,7 @@ use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
+use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
@@ -145,6 +146,8 @@ pub(crate) struct IniObject {
     /// Its `FireWeaponUpdate`s, in the order it gives them.
     pub(super) fire_weapons: Vec<IniFireWeapon>,
     pub(super) death_weapons: Vec<IniDeathWeapon>,
+    /// Its `EjectPilotDie`s, in the order it gives them.
+    pub(super) eject_pilots: Vec<IniEjectPilot>,
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
     pub(super) point_defenses: Vec<IniPointDefense>,
     /// Its `SpecialAbilityUpdate`s, in the order it gives them.
@@ -657,6 +660,11 @@ impl IniObject {
     /// Its `FireWeaponWhenDeadBehavior`s, in the order it gives them.
     pub(crate) fn death_weapons(&self) -> &[IniDeathWeapon] {
         &self.death_weapons
+    }
+
+    /// Its `EjectPilotDie`s, in the order it gives them.
+    pub(crate) fn eject_pilots(&self) -> &[IniEjectPilot] {
+        &self.eject_pilots
     }
 
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.

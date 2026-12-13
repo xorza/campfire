@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use campfire_capabilities::internals::StatsFixtures;
 use campfire_capabilities::{Match, Release};
@@ -16,7 +17,7 @@ use campfire_stats::{
     UnitStats,
 };
 use campfire_units::internals::Spawn;
-use campfire_units::{TrackLevels, UnitTypeCore, Units};
+use campfire_units::{SpawnLevel, TrackLevel, TrackLevels, UnitTypeCore, Units};
 use campfire_values::{NameId, PackageIndex, Stat, TrackId};
 
 const fn track(at: u8) -> TrackId {
@@ -181,7 +182,10 @@ fn a_unit_of_a_player_of_the_start_s_modifier_spawns_at_its_level() {
     // The `level` track of thresholds 100 and 300, and a type that starts at level 2 always and
     // at level 3 while its player holds `training`: player 0's unit spawns at the higher, 3, of
     // experience 300, not 100 and 300, its points 3 and its level 3; player 1's, of no modifier,
-    // at 2, of experience 100.
+    // at 2, of experience 100. A spawn that inherits level 3 raises player 1's to 3, one that
+    // inherits 2 leaves player 0's at 3, one that inherits 3 on a track its type lacks leaves
+    // player 1's at 2, and each loses its mark as it spawns
+    // (pilots-and-deploy.md, A spawn may take its maker's level).
     let declared = [Capability::Stats, Capability::Progression];
     let mut game = Match::builder(&declared).role(Role::Rules).build();
     let [unit_type] = Stats::load_typed_book(&mut game, &[StatsData::default()])[..] else {
@@ -238,6 +242,25 @@ fn a_unit_of_a_player_of_the_start_s_modifier_spawns_at_its_level() {
     };
     assert_eq!(held(&game, trained), (Num::int(300), 3, 3, 3));
     assert_eq!(held(&game, plain), (Num::int(100), 2, 2, 2));
+    let inherit = |game: &mut Match, at, (on, level)| {
+        let level = SpawnLevel(TrackLevel {
+            track: track(on),
+            level: NonZeroU32::new(level).unwrap(),
+        });
+        Spawn::of(unit_type, Vec3::ZERO)
+            .owner(PlayerSlot::new(at))
+            .parts(level)
+            .place(game)
+    };
+    let raised = inherit(&mut game, 1, (0, 3));
+    let kept = inherit(&mut game, 0, (0, 2));
+    let lacked = inherit(&mut game, 1, (1, 3));
+    assert_eq!(held(&game, raised), (Num::int(300), 3, 3, 3));
+    assert_eq!(held(&game, kept), (Num::int(300), 3, 3, 3));
+    assert_eq!(held(&game, lacked), (Num::int(100), 2, 2, 2));
+    for id in [raised, kept, lacked] {
+        assert!(game.get::<SpawnLevel>(game.unit_entity(id)).is_none());
+    }
 }
 
 #[test]

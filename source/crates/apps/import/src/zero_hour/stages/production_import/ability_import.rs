@@ -51,6 +51,8 @@ pub(crate) struct AbilityImport {
     unmans: bool,
     /// Whether a cast it made makes a car bomb, whose modifier the mode then holds.
     car_bombs: bool,
+    /// Whether a cast it made hijacks a vehicle, whose modifier the mode then holds.
+    hijacks: bool,
     /// The weapon slots its laser locks lock.
     locks: BTreeSet<WeaponSlot>,
 }
@@ -511,6 +513,7 @@ impl AbilityImport {
             let id = id.map_err(|_| PowerDropCause::LongName)?;
             let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
             let when = when.map_err(|_| PowerDropCause::LongName)?;
+            self.hijacks = true;
             Ok(self.made(cx.rules, id, when, named, cast))
         });
         made.map_err(|cause| cx.stores.losses.drop(Dropped::of(named.name, cause)))
@@ -518,8 +521,10 @@ impl AbilityImport {
     }
 
     /// The hijack of `producer` by `rules`: a capture at an enemy of its module's kinds that no
-    /// capture takes, neither an aircraft, a boat nor a drone, nor a transport that holds riders,
-    /// as `ConvertToHijackedVehicleCrateCollide::isValidToExecute` tests; why it drops its button
+    /// capture takes, neither an aircraft, a boat nor a drone, nor hijacked already, nor a
+    /// transport that holds riders, as `ConvertToHijackedVehicleCrateCollide::isValidToExecute`
+    /// tests, which then holds the modifier `hijacked`, as `executeCrateBehavior` sets the status
+    /// `HIJACKED` (pilots-and-deploy.md, A hijack marks its vehicle); why it drops its button
     /// else.
     fn convert_hijack(
         rules: &ZeroHourRules,
@@ -543,6 +548,7 @@ impl AbilityImport {
             &names.aircraft,
             &names.boat,
             &names.drone,
+            &names.hijacked,
         ];
         tags.extend(passed.map(not));
         // A transport that holds riders is passed over: a target either of no transport or of no
@@ -559,7 +565,7 @@ impl AbilityImport {
             persists: None,
             effect: AbilityEffect::Capture {
                 team: None,
-                modifier: None,
+                modifier: Some(names.hijacked.clone()),
             },
             spending: Spending::Spent,
             kind: AbilityKind::Cast,
@@ -791,7 +797,8 @@ impl AbilityImport {
     /// The modifiers its abilities give, taken once, by `names`: of a hack, the modifier that
     /// disables its target, of the tag `disabled`, of a shot at a pilot, the one that leaves its
     /// vehicle unmanned, of the tags `disabled` and `unmanned`, of a car bomb, the one of its
-    /// set's tag, and of a laser lock, the one of its slot's lock.
+    /// set's tag, of a hijack, the one of the tag `hijacked`, and of a laser lock, the one of its
+    /// slot's lock.
     pub(super) fn take_modifiers(
         &mut self,
         names: &RulesNames,
@@ -810,6 +817,9 @@ impl AbilityImport {
         let car_bombs = mem::take(&mut self.car_bombs);
         let car_bomb =
             car_bombs.then(|| (ModifierSource::CarBomb, names.car_bomb.clone(), car_bomb));
+        let hijacks = mem::take(&mut self.hijacks);
+        let hijacked = ImportedModifier::tagged(&names.hijacked);
+        let hijacked = hijacks.then(|| (ModifierSource::Hijack, names.hijacked.clone(), hijacked));
         let locks = mem::take(&mut self.locks).into_iter().map(|slot| {
             let tag = names.weapon_lock(slot).clone();
             let modifier = ImportedModifier::tagged(&tag);
@@ -819,6 +829,7 @@ impl AbilityImport {
             .into_iter()
             .chain(unmanned)
             .chain(car_bomb)
+            .chain(hijacked)
             .chain(locks)
     }
 }

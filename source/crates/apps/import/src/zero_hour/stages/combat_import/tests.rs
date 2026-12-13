@@ -2302,6 +2302,97 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
 }
 
 #[test]
+fn a_types_pilot_ejections_are_its_death_actions_by_level_or_drop_by_their_cause() {
+    // A tank of 100 life ejects its pilot on each death but a crush and a fall, unhijacked and
+    // past the first level: a death action for each of the three levels above it; a jeep at
+    // every level and status, one of no test; a truck only under a status, which no tag states;
+    // a van from a list of no file; and a bus a soldier, who gains no level.
+    let body = "  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+                InitialHealth = 100\n  End\n";
+    let eject = |name: &str, lines: &str| {
+        format!("Object {name}\n{body}  Behavior = EjectPilotDie ModuleTag_02\n{lines}  End\nEnd\n")
+    };
+    let objects = [
+        eject(
+            "Tank",
+            "    GroundCreationList = OCL_Eject\n    AirCreationList = OCL_Eject\n    \
+             DeathTypes = ALL -CRUSHED -SPLATTED\n    ExemptStatus = HIJACKED\n    \
+             VeterancyLevels = ALL -REGULAR\n",
+        ),
+        eject("Jeep", "    GroundCreationList = OCL_Eject\n"),
+        eject(
+            "Truck",
+            "    GroundCreationList = OCL_Eject\n    RequiredStatus = IS_CARBOMB\n",
+        ),
+        eject("Van", "    GroundCreationList = OCL_Missing\n"),
+        eject("Bus", "    GroundCreationList = OCL_Soldier\n"),
+        format!("Object Pilot\n{body}  IsTrainable = Yes\nEnd\nObject Soldier\n{body}End\n"),
+    ]
+    .concat();
+    let lists = "ObjectCreationList OCL_Eject\n  CreateObject\n    ObjectNames = Pilot\n    \
+                 InheritsVeterancy = Yes\n    Disposition = RANDOM_FORCE\n  End\nEnd\n\
+                 ObjectCreationList OCL_Soldier\n  CreateObject\n    ObjectNames = Soldier\n  \
+                 End\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    rules.creation_lists.read(lists.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Tank", "Jeep", "Truck", "Van", "Bus", "Pilot", "Soldier"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let added = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores
+            .additions
+            .get(&name)
+            .map(|added| added.deaths.clone())
+    };
+    let levels = ["veteran", "elite", "heroic"];
+    let tank = levels.map(|level| declared(&format!("tank_eject_{level}")));
+    assert_eq!(added("Tank"), Some(tank.to_vec()));
+    assert_eq!(added("Jeep"), Some(vec![declared("jeep_eject")]));
+    for dropped in ["Truck", "Van", "Bus"] {
+        assert_eq!(added(dropped), None);
+    }
+    // Each spawns the pilot where its unit died, at the unit's level on the track of veterancy.
+    let table = |id: &str| Toml::write(&import.deaths[&declared(id)]);
+    let spawn = "\n\n[[on_resolve]]\nto = \"source\"\n\n[on_resolve.spawn]\n\
+                 inherits = \"veterancy\"\nunit_type = \"pilot\"\n";
+    let kinds: Vec<String> = DeathType::ALL
+        .into_iter()
+        .filter(|&death| !matches!(death, DeathType::Crushed | DeathType::Splatted))
+        .map(|death| format!("\"{}\"", death.kind()))
+        .collect();
+    assert_eq!(kinds.len(), 19);
+    let tags = ["set_veteran", "set_elite", "set_hero"];
+    for (id, tag) in tank.iter().zip(tags) {
+        assert_eq!(
+            table(id.as_str()),
+            format!(
+                "deaths = [{}]\nkind = \"death\"\ntargeting = \"none\"\n\
+                 when = \"all:{tag}:!hijacked\"{spawn}",
+                kinds.join(", ")
+            )
+        );
+    }
+    assert_eq!(
+        table("jeep_eject"),
+        format!("kind = \"death\"\ntargeting = \"none\"{spawn}")
+    );
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Eject(Dropped::of("Bus", EjectDropCause::NoPilot)),
+            ImportLoss::Eject(Dropped::of("Truck", EjectDropCause::Filtered)),
+            ImportLoss::Eject(Dropped::of("Van", EjectDropCause::List)),
+        ]
+    );
+}
+
+#[test]
 fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
     // A tank of 100 life whose first module fires a laser at a missile first, else at infantry,
     // scanning each 500 ms, 15 frames, within 120, its velocity's prediction read as nothing;

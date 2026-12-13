@@ -9,7 +9,7 @@ use campfire_script::{
 };
 use campfire_sim::{SimResource, StableId};
 use campfire_stats::{Level, PlayerModifiers};
-use campfire_units::{LevelRaised, Owner};
+use campfire_units::{LevelRaised, Owner, SpawnLevel};
 use campfire_values::{NameId, TrackId, UnitType};
 use serde::{Deserialize, Serialize};
 
@@ -146,10 +146,15 @@ impl LevelUps {
 
     /// Gives the unit of `entity`, which the mode's spawner spawned, the experience of the highest
     /// of its type's start levels on each track that holds, always or by a modifier its player
-    /// holds, as `grant` raises a level: the spawn callback of progression
-    /// (04-capabilities/progression.md, A start level by a modifier).
+    /// holds, and of the level its spawn inherits, which it takes from the unit, as `grant` raises
+    /// a level: the spawn callback of progression (04-capabilities/progression.md, A start level
+    /// by a modifier; pilots-and-deploy.md, A spawn may take its maker's level).
     pub(crate) fn start(world: &mut World, entities: &[Entity]) {
         for &entity in entities {
+            let inherited = world.get::<SpawnLevel>(entity).copied();
+            if inherited.is_some() {
+                world.entity_mut(entity).remove::<SpawnLevel>();
+            }
             let unit = world.entity(entity);
             let (Some(&unit_type), Some(&id)) = (unit.get::<UnitType>(), unit.get::<StableId>())
             else {
@@ -159,27 +164,35 @@ impl LevelUps {
             let Some(types) = world.get_resource::<ById<UnitType, TypeTracks>>() else {
                 continue;
             };
-            let Some(tracks) = types
-                .get(unit_type)
-                .filter(|tracks| !tracks.starts().is_empty())
-            else {
+            let Some(tracks) = types.get(unit_type) else {
                 continue;
             };
+            let inherited = inherited.filter(|SpawnLevel(at)| tracks.set().contains(at.track));
+            if tracks.starts().is_empty() && inherited.is_none() {
+                continue;
+            }
             let tracks = tracks.clone();
             let held = owner
                 .and_then(|owner| world.player_entity(owner))
                 .and_then(|player| world.get::<PlayerModifiers>(player));
             let book = world.resource::<TrackBook>().clone();
-            // The highest level of each track's starts that hold, as one grant reaches it.
+            // The highest level of each track's starts that hold and of the inherited one, as one
+            // grant reaches it.
             let mut highest = [None::<Level>; TrackId::LIMIT];
             let holds = |start: &&TrackStart| {
                 start
                     .requires
                     .is_none_or(|requires| held.is_some_and(|held| held.holds(requires)))
             };
-            for start in tracks.starts().iter().filter(holds) {
-                let at = &mut highest[start.track.index()];
-                *at = Some(at.map_or(start.level, |level| level.max(start.level)));
+            let starts = tracks.starts().iter().filter(holds);
+            let starts = starts.map(|start| (start.track, start.level));
+            let inherited = inherited.map(|SpawnLevel(at)| {
+                let level = Level::new(at.level.get()).expect("a level is above 0");
+                (at.track, level)
+            });
+            for (track, level) in starts.chain(inherited) {
+                let at = &mut highest[track.index()];
+                *at = Some(at.map_or(level, |held| held.max(level)));
             }
             let mut gains = [None; TrackId::LIMIT];
             for (at, level) in highest.into_iter().enumerate() {
