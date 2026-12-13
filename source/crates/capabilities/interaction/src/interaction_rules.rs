@@ -1,5 +1,8 @@
+use std::any::Any;
+
 use campfire_actions::{
-    ActionData, ActionKind, ActionsData, SlotClaim, SlotClaims, Targeting, TypeSlotsData,
+    ActionData, ActionKind, ActionsData, SlotClaim, SlotClaims, SpawnEffectData, Targeting,
+    TypeSlotsData,
 };
 use campfire_declarations::{BookCx, BookError, BookPlace, Section, SourceKind};
 use campfire_math::Vec3;
@@ -8,7 +11,7 @@ use campfire_values::{PackageIndex, TypeScope};
 
 use crate::Interaction;
 use crate::enter_data::{EnterData, FireData};
-use crate::error::{EnterError, PickupError, UseError};
+use crate::error::{EnterError, InsideError, PickupError, UseError};
 use crate::pickup_data::PickupData;
 use crate::rides_data::RidesData;
 use crate::use_data::TypeUsesData;
@@ -140,6 +143,47 @@ impl Interaction {
         Ok(())
     }
 
+    /// The rule of every spawn's `inside`: a unit type of its package with an `enter` section,
+    /// whose room holds the spawn's unit, which rides, beside its payload
+    /// (strikes-from-the-air.md, A parachute is a flying container).
+    pub(crate) fn insides_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
+        for (package, source) in cx.packages() {
+            let Some(actions) = source.content.get::<ActionsData>() else {
+                continue;
+            };
+            for (id, action) in &actions.0 {
+                for effect in action.effects() {
+                    let spawn = (&*effect.does as &dyn Any).downcast_ref::<SpawnEffectData>();
+                    let Some((spawn, inside)) =
+                        spawn.and_then(|spawn| Some((spawn, spawn.inside.as_ref()?)))
+                    else {
+                        continue;
+                    };
+                    let at = || BookPlace::Entry {
+                        table: ActionsData::KEY,
+                        name: id.clone(),
+                    };
+                    let container = source.units.get(&inside.unit_type);
+                    let Some(enter) = container.and_then(|unit| unit.section::<EnterData>()) else {
+                        let problem = InsideError::NotContainer(inside.unit_type.clone());
+                        return Err(BookError::rule(package, at(), problem));
+                    };
+                    let scope = TypeScope::of_package(package);
+                    let riders = enter
+                        .payload
+                        .iter()
+                        .map(|each| (each.unit.as_str(), each.count))
+                        .chain([(spawn.unit_type.as_str(), 1)]);
+                    if Self::room(cx, scope, enter, riders).is_none() {
+                        let problem = InsideError::NoRoom(inside.unit_type.clone());
+                        return Err(BookError::rule(package, at(), problem));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The rule of an `enter` section of `package`: a capacity, fire points within a place's
     /// bound and no more than a rider's point holds, and a payload of types that ride, which its
     /// room holds.
@@ -184,19 +228,34 @@ impl Interaction {
             return Err(EnterError::ExitPath);
         }
         let scope = TypeScope::of_package(package);
+        let payload = enter
+            .payload
+            .iter()
+            .map(|each| (each.unit.as_str(), each.count));
+        Self::room(cx, scope, enter, payload).ok_or(EnterError::Payload)?;
+        Ok(())
+    }
+
+    /// The room `riders`, each a type of `scope` by its name and a count, take in a container of
+    /// `enter`; none when one does not ride or they pass its capacity. A type the match lacks takes
+    /// none, as the load names it apart.
+    fn room<'n>(
+        cx: &BookCx<'_>,
+        scope: TypeScope,
+        enter: &EnterData,
+        riders: impl IntoIterator<Item = (&'n str, u32)>,
+    ) -> Option<u64> {
         let mut room = 0_u64;
-        for payload in &enter.payload {
-            let Some(unit_type) = cx.type_named(scope, payload.unit.as_str()) else {
+        for (name, count) in riders {
+            let Some(unit_type) = cx.type_named(scope, name) else {
                 continue;
             };
-            let rides = cx.type_of(unit_type).data.section::<RidesData>();
-            let rides = rides.ok_or(EnterError::Payload)?;
+            let rides = cx.type_of(unit_type).data.section::<RidesData>()?;
             let each = enter.counts.room_of(rides.size.get());
             room = room
-                .checked_add(u64::from(each) * u64::from(payload.count))
-                .filter(|&room| room <= u64::from(enter.capacity))
-                .ok_or(EnterError::Payload)?;
+                .checked_add(u64::from(each) * u64::from(count))
+                .filter(|&room| room <= u64::from(enter.capacity))?;
         }
-        Ok(())
+        Some(room)
     }
 }

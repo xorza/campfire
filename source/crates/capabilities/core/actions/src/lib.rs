@@ -188,7 +188,7 @@ pub use crate::slot_kind::SlotKind;
 pub use crate::slot_kind_book::SlotKindBook;
 pub use crate::slot_kind_data::{SlotKindData, SlotRanks};
 pub use crate::slot_kinds::SlotKinds;
-pub use crate::spawn_effect_data::{SpawnBorder, SpawnClearData, SpawnEffectData};
+pub use crate::spawn_effect_data::{SpawnBorder, SpawnClearData, SpawnEffectData, SpawnInsideData};
 pub use crate::targeting::Targeting;
 pub use crate::targets::{AimedTarget, Targets};
 pub use crate::tethered_end::TetheredEnd;

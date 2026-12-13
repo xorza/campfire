@@ -47,6 +47,7 @@ use crate::script::script_book::ScriptBook;
 use crate::script::units_api::UnitsApi;
 use crate::script::units_call::UnitsCall;
 use crate::script::units_column::{StateRowReads, UnitsColumn};
+use crate::spawning::cargoes::Cargoes;
 use crate::spawning::new_unit_states::NewUnitStates;
 use crate::spawning::spawn_callbacks::SpawnCallbacks;
 use crate::spawning::spawn_point::SpawnPoint;
@@ -176,6 +177,7 @@ impl Module for Units {
         d.derived::<ArrivedShort>();
         d.component::<Relations>();
         d.scratch::<NewUnitStates>();
+        d.scratch::<Cargoes>();
         d.on_insert::<UnitType>(TagBook::give_tags);
         d.cache::<UnitGrid>();
         d.cache::<UnitTracker<GridUnits>>();

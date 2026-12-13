@@ -2,7 +2,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use campfire_common::{DeclaredName, Ticks};
-use campfire_declarations::{BookError, Listed};
+use campfire_declarations::{BookError, Listed, UnitTypeData};
 use campfire_math::{Distance, Num, Rounding, SinCos, Vec3};
 use campfire_names::Filter;
 use campfire_script::{ApiBuilder, CallError, Frame, ScriptCall, View};
@@ -23,7 +23,8 @@ use crate::listed_effect::listed_spec::EffectTo;
 use crate::listed_effect::listed_spec::{ListedAt, ListedSpec};
 use crate::listed_effect::{ListedEffect, ListedEffects};
 
-/// `spawn = { unit_type, team, duration_ms, duration_ms_max, dies, stick, tethered, inherits }`: a
+/// `spawn = { unit_type, team, duration_ms, duration_ms_max, dies, stick, tethered, border, clear,
+/// inherits, inside }`: a
 /// unit of the type `unit_type` of the action's package, of no box body, where the effect applies,
 /// or at the point the list reached, on the mode's team `team` with no player when that is given,
 /// and despawning `duration_ms` after it spawns when that is given, or a draw from it to
@@ -39,7 +40,8 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 /// spawns its units in rings about the body of the unit it applies to, and under `clear` none where
 /// a unit stands that it must stay clear of (04-capabilities/actions.md, A minefield is a border of
 /// spawns). Under `inherits` it spawns at the acting unit's level on that track at least
-/// (04-capabilities/actions.md, A spawn may take its maker's level).
+/// (04-capabilities/actions.md, A spawn may take its maker's level). Under `inside` it rides in a
+/// new container (strikes-from-the-air.md, A parachute is a flying container).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
@@ -59,6 +61,28 @@ pub struct SpawnEffectData {
     pub clear: Option<SpawnClearData>,
     #[serde(default)]
     pub inherits: Option<DeclaredName>,
+    #[serde(default)]
+    pub inside: Option<SpawnInsideData>,
+}
+
+/// `inside = { unit_type, to_reached }`: the spawn's unit rides inside a new unit of the container
+/// type `unit_type` of the action's package, which spawns in its place, and walks to the place the
+/// list reached under `to_reached`, as Zero Hour's `DeliverPayloadNugget` puts each item in a new
+/// `PutInContainer` object and `ParachuteDirectly` aims its parachute at the target
+/// (strikes-from-the-air.md, A parachute is a flying container).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpawnInsideData {
+    pub unit_type: DeclaredName,
+    #[serde(default)]
+    pub to_reached: bool,
+}
+
+/// A spawn's container, its type resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SpawnInside {
+    unit_type: UnitType,
+    to_reached: bool,
 }
 
 /// `border = { spacing, reach }`: rings of units about a body, `spacing` apart, the first
@@ -102,6 +126,7 @@ struct SpawnEffectSpec {
     border: Option<SpawnBorder>,
     clear: Option<SpawnClear>,
     inherits: Option<TrackId>,
+    inside: Option<SpawnInside>,
 }
 
 /// A spawn's life: its least, the most a draw reaches, and whether its end is a death.
@@ -202,8 +227,9 @@ impl Listed for SpawnEffectData {
 }
 
 impl ListedEffect for SpawnEffectData {
+    // A spawn inside a container needs the containers.
     fn needs(&self) -> Option<Capability> {
-        None
+        self.inside.as_ref().map(|_| Capability::Interaction)
     }
 
     fn numbers(&self) -> Vec<&Number> {
@@ -264,6 +290,20 @@ impl ListedEffect for SpawnEffectData {
         {
             return Err(cx.fail(EffectRule::SpawnClearRadius));
         }
+        if let Some(inside) = &self.inside {
+            let container = cx.package_type(&inside.unit_type);
+            if container.is_none_or(UnitTypeData::delivers) {
+                return Err(cx.unknown(UnitType::NAMES, &inside.unit_type));
+            }
+            let tied = self.stick.is_some()
+                || self.tethered.is_some()
+                || self.border.is_some()
+                || self.duration_ms.is_some()
+                || self.inherits.is_some();
+            if tied {
+                return Err(cx.fail(EffectRule::SpawnInsideTied));
+            }
+        }
         Ok(())
     }
 
@@ -302,6 +342,20 @@ impl ListedEffect for SpawnEffectData {
                 .as_ref()
                 .map(|track| cx.names().named::<TrackId>(track.as_str()))
                 .transpose()?,
+            inside: self
+                .inside
+                .as_ref()
+                .map(|inside| {
+                    let unit_type = cx.names().named::<UnitType>((
+                        TypeScope::of_package(cx.names().package()),
+                        inside.unit_type.as_str(),
+                    ))?;
+                    Ok::<_, EffectError>(SpawnInside {
+                        unit_type,
+                        to_reached: inside.to_reached,
+                    })
+                })
+                .transpose()?,
         }))
     }
 }
@@ -312,7 +366,8 @@ impl ListedSpec for SpawnEffectSpec {
     /// at each point of its border about that unit's body, on its team with no player, or of the
     /// caster's allegiance as its action began, which a delivery's list keeps once its caster is
     /// gone, stuck to the unit it applies to and tethered to the acting unit when it is so, at
-    /// that unit's level on the track it inherits, but where its clearance finds a unit. A spawn
+    /// that unit's level on the track it inherits, or inside a new container, which walks to the
+    /// place the list reached when it says so, but where its clearance finds a unit. A spawn
     /// to the source of a caster gone spawns nothing, as it has no place, as the area of a land
     /// does, and nor does a tethered spawn of a caster gone, which its tie would end at once.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
@@ -325,6 +380,11 @@ impl ListedSpec for SpawnEffectSpec {
             .allegiance()
             .expect("an action's list runs for its caster's allegiance");
         let row = |id| view.row(id).expect("a list reaches a unit the view holds");
+        let reached_at = match at.reached {
+            ActionTarget::Point(point) => Some(point),
+            ActionTarget::Unit(id) => view.row(id).map(|reached| reached.position),
+            ActionTarget::None => None,
+        };
         let (position, bound) = match (at.to, at.reached) {
             (EffectTo::Source, _) => {
                 let Some(source) = frame.acting().and_then(|id| view.row(id)) else {
@@ -368,6 +428,20 @@ impl ListedSpec for SpawnEffectSpec {
                 angle: Num::ZERO,
                 variation: None,
             };
+            if let Some(inside) = self.inside {
+                let container = SpawnAt {
+                    id: frame.take_id(),
+                    unit_type: inside.unit_type,
+                    ..spawn
+                };
+                let to = inside.to_reached.then_some(reached_at).flatten();
+                frame.queue(ActionsEffect::SpawnInside {
+                    at: spawn,
+                    container,
+                    to,
+                });
+                return;
+            }
             let life = self.life.map(|life| life.end(frame, view.rate()));
             frame.queue(ActionsEffect::Spawn {
                 at: spawn,

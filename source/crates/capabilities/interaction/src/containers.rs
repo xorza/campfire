@@ -18,10 +18,10 @@ use campfire_sim::{
 };
 use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
-    Body, BreakTicks, Dead, Facing, FiringRider, FiringRiders, FlightGoal, LeaveCause, Leaving,
-    Life, MapBook, OpenCellAsk, OpenCellRun, OrderKind, Owner, RidersCalledOut, SeeingRider,
-    SpawnAt, StatusTags, StealthRider, TagBook, TimedDeath, UnitOrdered, UnitsWorld, Walk,
-    WorkingRider,
+    Body, BreakTicks, Cargoes, Dead, Facing, FiringRider, FiringRiders, FlightGoal, LeaveCause,
+    Leaving, Life, MapBook, OpenCellAsk, OpenCellRun, OrderKind, Owner, RidersCalledOut,
+    SeeingRider, SpawnAt, StatusTags, StealthRider, TagBook, TimedDeath, UnitOrdered, UnitsWorld,
+    Walk, WorkingRider,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -125,6 +125,22 @@ type Landers<'w, 's> = Query<
         &'static UnitType,
     ),
     Without<Dead>,
+>;
+
+/// The living containers that moved this tick, with their stable ids, types and places, whether
+/// they fly, and their riders.
+type Alighting<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static StableId,
+        &'static UnitType,
+        &'static Position,
+        Has<FlightGoal>,
+        &'static mut Riders,
+    ),
+    (Changed<Position>, Without<Dead>),
 >;
 
 /// A container's place and facing, which its fire points turn with.
@@ -419,6 +435,25 @@ impl Containers {
                     .expect("a container holds riders");
                 dues.push(riders.exit_due());
             });
+        }
+    }
+
+    /// Starts the exit of every rider of each container that lands its riders and stood on the
+    /// ground this tick, as Zero Hour's parachute lets its rider out as it touches the ground
+    /// (`ParachuteContain::onCollide`) (strikes-from-the-air.md, A parachute is a flying
+    /// container).
+    pub(crate) fn alight(
+        mut containers: Alighting<'_, '_>,
+        specs: Res<'_, ById<UnitType, EnterSpec>>,
+        mut index: ResMut<'_, DueIndex<Riders>>,
+    ) {
+        for (entity, &id, &unit_type, position, flies, mut riders) in &mut containers {
+            let lands = specs.get(unit_type).is_some_and(|spec| spec.lands);
+            let stays = !riders.is_empty() && !riders.any_leaves();
+            if lands && stays && Riders::stands(position.get(), flies) {
+                riders.evacuate();
+                UnitDues::new(&mut index, id, entity).push(riders.exit_due());
+            }
         }
     }
 
@@ -790,18 +825,24 @@ impl Containers {
         }
     }
 
-    /// Spawns the riders of the payload of the container of `entity`, which the spawner spawned,
-    /// inside it, in their order, each of its team and its player, as it comes full
-    /// (04-capabilities/interaction.md, A container may come full).
+    /// Spawns the rider a spawn put inside the container of `entity`, which the spawner spawned,
+    /// then the riders of its payload, inside it, in their order, each of its team and its
+    /// player, as it comes full (04-capabilities/interaction.md, A container may come full;
+    /// strikes-from-the-air.md, A parachute is a flying container).
     pub(crate) fn fill(world: &mut World, entities: &[Entity]) {
         for &entity in entities {
-            let Some(spec) = Self::spec(world, entity).filter(|spec| !spec.payload.is_empty())
+            let Some(container_id) = world.get::<StableId>(entity).copied() else {
+                continue;
+            };
+            let cargo = world.resource_mut::<Cargoes>().take(container_id);
+            let Some(spec) = Self::spec(world, entity)
+                .filter(|spec| cargo.is_some() || !spec.payload.is_empty())
             else {
+                assert!(cargo.is_none(), "a spawn's rider rides a container");
                 continue;
             };
             let spec = spec.clone();
             let container = world.entity(entity);
-            let container_id = *container.get::<StableId>().expect("a container has an id");
             let position = container
                 .get::<Position>()
                 .expect("a container stands")
@@ -813,32 +854,33 @@ impl Containers {
                 .get::<UnitTags>()
                 .map_or(TagSet::NONE, |held| held.tags);
             let points = spec.fire.points().len();
-            for each in &spec.payload {
-                let size = world
-                    .resource::<ById<UnitType, RiderSize>>()
-                    .get(each.unit_type);
+            let cargo = cargo.map(|cargo| (cargo.unit_type, Some(cargo.rider)));
+            let payload = spec
+                .payload
+                .iter()
+                .flat_map(|each| (0..each.count).map(|_| (each.unit_type, None)));
+            for (unit_type, id) in cargo.into_iter().chain(payload) {
+                let size = world.resource::<ById<UnitType, RiderSize>>().get(unit_type);
                 let room = spec.counts.room_of(size.map_or(1, |size| size.get()));
-                let tags = world.resource::<TagBook>().own(each.unit_type);
+                let tags = world.resource::<TagBook>().own(unit_type);
                 let parts = RiderParts {
                     riding: Riding::new(container_id),
                     team,
                     fires: spec.rider_fires(tags, held),
                     sees: spec.sight,
-                    works: spec.work_of(each.unit_type),
+                    works: spec.work_of(unit_type),
                 };
-                for _ in 0..each.count {
-                    let at = SpawnAt {
-                        id: world.resource_mut::<IdAllocator>().allocate(),
-                        unit_type: each.unit_type,
-                        side: Allegiance { team, owner },
-                        position,
-                        angle: Num::ZERO,
-                        variation: None,
-                    };
-                    parts.give(SpawnsInside(world, at));
-                    let mut riders = world.get_mut::<Riders>(entity).expect("a container");
-                    riders.take(at.id, room, points);
-                }
+                let at = SpawnAt {
+                    id: id.unwrap_or_else(|| world.resource_mut::<IdAllocator>().allocate()),
+                    unit_type,
+                    side: Allegiance { team, owner },
+                    position,
+                    angle: Num::ZERO,
+                    variation: None,
+                };
+                parts.give(SpawnsInside(world, at));
+                let mut riders = world.get_mut::<Riders>(entity).expect("a container");
+                riders.take(at.id, room, points);
             }
             Self::holding(world, entity, true);
         }

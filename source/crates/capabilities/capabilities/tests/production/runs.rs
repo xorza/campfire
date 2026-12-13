@@ -94,6 +94,7 @@ fn cast_run(run: RunEffectData) -> Match {
         border: None,
         clear: None,
         inherits: None,
+        inside: None,
     };
     let bomb = ActionData {
         section: Arc::new(DropActionData::default()),

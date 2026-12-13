@@ -8,7 +8,7 @@ use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{
     ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget, Actions,
     AttackAim, ChannelData, EffectData, EffectTo, InProgress, OrderPhase, RangeBonus, RangeField,
-    SlotKind, SlotTimes, TargetSource, Targeting, TimedSlots,
+    SlotKind, SlotTimes, SpawnEffectData, SpawnInsideData, TargetSource, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
@@ -1741,6 +1741,121 @@ fn a_container_of_a_payload_comes_with_its_riders_inside() {
     game.step();
     assert_eq!(riders(&game, crawler), carried);
     assert_eq!(failed(&mut game), []);
+}
+
+/// The units of `unit_type`, living or dead, by stable id.
+fn of_type(game: &mut Match, unit_type: UnitType) -> Vec<StableId> {
+    let mut units = game.query::<(&StableId, &UnitType)>();
+    let mut found: Vec<StableId> = units
+        .iter(game)
+        .filter(|&(_, &of)| of == unit_type)
+        .map(|(&id, _)| id)
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+#[test]
+fn a_spawn_inside_a_parachute_sinks_to_its_point_and_lets_its_rider_out_as_it_lands() {
+    // A plane at 8 m drops a walking caster inside a chute, which sinks a meter a tick from where
+    // the plane is, walks a meter a tick, toward the point the drop reached when it says so, lets
+    // its rider out as it stands on the ground, and dies as its rider left.
+    let drop = |to_reached: bool| {
+        let (mut game, rides) = Rides::load();
+        let core = UnitTypeCore::default();
+        let hz = Num::int(NonZeroI64::from(game.resource::<MatchRate>().hz()).get());
+        let chute = Units::load_type(&mut game, TypeScope::Mode, "chute", &core);
+        Abilities::give_combatant(&mut game, chute);
+        let spec = EnterSpec {
+            exit: Ticks::ZERO,
+            lands: true,
+            scuttle: Some(Ticks::ZERO),
+            ..game
+                .resource::<ById<UnitType, EnterSpec>>()
+                .get(rides.humvee)
+                .unwrap()
+                .clone()
+        };
+        Units::give_type(&mut game, chute, spec);
+        Units::give_type(&mut game, chute, MoveStep::new(Num::ONE).unwrap());
+        let sinks = FlightData::new(Num::ZERO, hz, Num::ZERO).unwrap();
+        Navigation::load_flight(&mut game, chute, sinks);
+        let plane = Units::load_type(&mut game, TypeScope::Mode, "plane", &core);
+        Abilities::give_combatant(&mut game, plane);
+        let flies = FlightData::new(Num::int(8), hz, Num::ZERO).unwrap();
+        Navigation::load_flight(&mut game, plane, flies);
+        let trooper = Units::load_type(&mut game, TypeScope::Mode, "trooper", &core);
+        Abilities::give_combatant(&mut game, trooper);
+        let rider = SpawnEffectData {
+            unit_type: DeclaredName::new("trooper").unwrap(),
+            team: None,
+            duration_ms: None,
+            duration_ms_max: None,
+            dies: false,
+            stick: None,
+            tethered: None,
+            border: None,
+            clear: None,
+            inherits: None,
+            inside: Some(SpawnInsideData {
+                unit_type: DeclaredName::new("chute").unwrap(),
+                to_reached,
+            }),
+        };
+        let data = ActionData {
+            on_resolve: vec![EffectData {
+                does: Arc::new(rider),
+                to: EffectTo::Source,
+            }],
+            ..ActionData::of(Targeting::Point, CastData::default())
+        };
+        let weapon = Abilities::load_weapon(&mut game, "drop", &data);
+        let plane = Spawn::of(plane, (0, 8, 0))
+            .parts(Abilities::caster_parts(weapon, 1))
+            .place(&mut game);
+        game.step();
+        Abilities::cast(&mut game, plane, ActionTarget::Point(Vec3::from((3, 0, 0))));
+        (game, chute, trooper)
+    };
+    // From the tick after the cast's, 3, the chute sinks from 7 m to the ground at tick 10, where
+    // its rider, inside it until then, comes out where it stands, and it dies the tick after, as
+    // its scuttle is none. Under the point it walks to x = 3 in 3 ticks as it sinks.
+    for (to_reached, xs) in [(false, [0; 8]), (true, [1, 2, 3, 3, 3, 3, 3, 3])] {
+        let (mut game, chute, trooper) = drop(to_reached);
+        game.step();
+        let [chute] = of_type(&mut game, chute)[..] else {
+            panic!("one chute");
+        };
+        let [rider] = riders(&game, chute)[..] else {
+            panic!("one rider");
+        };
+        assert_eq!(game.part::<UnitType>(rider), &trooper);
+        assert_eq!(game.now().get(), 3);
+        assert_eq!(game.part::<Riding>(rider).container(), chute);
+        assert_eq!(game.part::<Owner>(rider).player_slot().get(), 0);
+        for (tick, x) in (3..=10).zip(xs) {
+            if tick > 3 {
+                game.step();
+            }
+            let height = 10 - tick;
+            let at = Vec3::from((x, height, 0));
+            assert_eq!(game.part::<Position>(chute).get(), at, "tick {tick}");
+            let inside = tick < 10;
+            assert_eq!(is_out(&mut game, rider), inside, "tick {tick}");
+            assert_eq!(
+                riders(&game, chute),
+                if inside { vec![rider] } else { vec![] }
+            );
+            if !inside {
+                assert_eq!(game.part::<Position>(rider).get(), at);
+            }
+            assert!(game.try_part::<Dead>(chute).is_none());
+        }
+        game.step();
+        assert!(game.try_part::<Dead>(chute).is_some());
+        assert!(game.try_part::<Dead>(rider).is_none());
+        assert_eq!(failed(&mut game), []);
+    }
 }
 
 /// Arms the walking caster as a rider that fires: a weapon of 10 damage, an attack each 3 ticks,

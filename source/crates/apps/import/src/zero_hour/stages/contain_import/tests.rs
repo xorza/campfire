@@ -378,6 +378,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         scuttle_ms: None,
         work: Vec::new(),
         exit_paths: Vec::new(),
+        lands: false,
     };
     // Its exit paths are on the engine's axes, `(x, −y)`.
     let paths = (1..=3)
@@ -602,6 +603,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         scuttle_ms: None,
         work: Vec::new(),
         exit_paths: Vec::new(),
+        lands: false,
     };
     assert_eq!(enter("chapel"), chapel);
     // The bunker, a faction's, takes its allies alone, lasts until it dies, and lets its riders

@@ -228,6 +228,7 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
         scuttle_ms: None,
         work: Vec::new(),
         exit_paths: Vec::new(),
+        lands: false,
     };
     additions.type_mut(&TypeName::named("scout")).enter = Some(assault);
     let sources = BaseSources {

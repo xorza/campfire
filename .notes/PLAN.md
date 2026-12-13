@@ -27,9 +27,8 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R16. Strikes from the air**, as [its proposal](../docs/design/strikes-from-the-air.md) ends it, in 7 batches, 4 left:
-  - [ ] **Batch 4: parachutes.** A spawn inside a new container; a flying container that lands its rider and leaves once empty, from `ParachuteContain`.
-  - [ ] **Batch 5: the import's strikes.** `DeliverPayload` nuggets; `OCLSpecialPower` at the edge near its source as a cast of a run; the transports, bombs, missiles, shells, rangers and crates; the supply drop zone's `OCLUpdate`.
+- [ ] **R16. Strikes from the air**, as [its proposal](../docs/design/strikes-from-the-air.md) ends it, in 7 batches, 3 left:
+  - [ ] **Batch 5: the import's strikes.** `DeliverPayload` nuggets; `OCLSpecialPower` at the edge near its source as a cast of a run; the transports, bombs, missiles, shells, rangers and crates, the parachutes' free fall and drift as losses; the supply drop zone's `OCLUpdate`.
   - [ ] **Batch 6: dive and strafe.** The A-10's dive and its Vulcan's strafe.
   - [ ] **Batch 7: the end.** The Zero Hour check plays each strike of the end and the drop zone; the slice's decisions fold.
 - [ ] **R17. Superweapons**, as [the roadmap](ROADMAP.md) ends it.

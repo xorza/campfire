@@ -54,6 +54,12 @@ pub enum EffectRule {
     /// A clearance of a radius below 0.
     #[error("a spawn's `clear` of a radius below 0")]
     SpawnClearRadius,
+    /// A spawn inside a container that ties its unit, gives it a life, a level or a border, which
+    /// its container's riding holds no place for.
+    #[error(
+        "a spawn `inside` a container takes no `stick`, `tethered`, `border`, `duration_ms` or `inherits`"
+    )]
+    SpawnInsideTied,
     /// A purge of a tag only the engine gives.
     #[error("purges {0}, a tag only the engine gives")]
     EngineTag(DeclaredName),

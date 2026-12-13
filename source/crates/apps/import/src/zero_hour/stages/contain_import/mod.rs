@@ -472,6 +472,7 @@ impl ContainImport {
             scuttle_ms: None,
             work: Vec::new(),
             exit_paths: Vec::new(),
+            lands: false,
         })
     }
 

@@ -52,6 +52,19 @@ pub enum EnterError {
     Work(DeclaredName),
 }
 
+/// Why a spawn's `inside` breaks a rule of interaction. Packages are untrusted, so each is an
+/// expected failure.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum InsideError {
+    /// A spawn puts its unit inside a unit type with no `enter` section, which holds no rider.
+    #[error("a spawn puts its unit inside unit type {0}, which has no `enter` section")]
+    NotContainer(DeclaredName),
+    /// A spawn puts a unit that does not ride inside unit type {0}, or one past its room beside
+    /// its payload.
+    #[error("a spawn puts a unit that does not ride or does not fit inside unit type {0}")]
+    NoRoom(DeclaredName),
+}
+
 /// Why a pickup, a `pickup` section or the data that names a pickup's action breaks a rule of
 /// interaction. Packages are untrusted, so each is an expected failure.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

@@ -54,6 +54,7 @@ fn spawn(
         border: None,
         clear: None,
         inherits: None,
+        inside: None,
     })
 }
 
@@ -522,6 +523,7 @@ fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit
             of: FilterData::parse("enemies").unwrap(),
         }),
         inherits: None,
+        inside: None,
     };
     let border = ActionData {
         on_resolve: vec![effect(Arc::new(spawn), EffectTo::Reached)],

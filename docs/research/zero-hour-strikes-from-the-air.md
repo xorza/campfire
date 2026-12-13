@@ -65,3 +65,13 @@ Read on 13 December 2026 in GeneralsX's `PhysicsUpdate.cpp`, `DeliverPayloadAIUp
 - **An airstrike.** `AirstrikePower` spawns its squad `Cordon` (5 cells 0) past the map's edge, on the side opposite a facing drawn among `QuantizedFacings` or taken from the order, flies each to the target, then to the mirror point past the far edge, then removes it; `AttackBomber` drops while the target is within its armament's range.
 - **A squad.** `SquadSize` aircraft at `i × SquadOffset.Y` beside and `|i| × SquadOffset.X` behind the lead, for `i` from `−SquadSize/2` to `SquadSize/2`.
 - **Paratroopers.** `ParaDrop` drops a passenger every `DropInterval` (5) ticks while within `DropRange` (4 cells) of its drop point, and `Parachutable` lands it, killing it on a cell it may not enter.
+
+## The parachute
+
+Read 13 December 2026 in GeneralsX's `ParachuteContain`, `DeliverPayloadAIUpdate` and `INIZH.big`.
+
+- **The start.** `DeliverPayloadNugget` makes each item a new `PutInContainer` object and puts the item in it, then drops the container from the transport; with `ParachuteDirectly`, the parachute is aimed at the target point, else at a free spot within 100 of where it falls.
+- **The fall.** The parachute starts at least twice `ParachuteOpenDist` above the ground and falls by `FreeFallLocomotor` (speed 0, lift 0: physics alone) until it has fallen `ParachuteOpenDist`, 25 for `AmericaParachute` and 12.5 for `AmericaCrateParachute`; it then opens and falls by `ParachuteLocomotor`, of `Speed = 60`, `SpeedLimitZ = 15` and `CloseEnoughDist = 50`.
+- **The landing.** On touching the ground, `onCollide` with no other object, it lets out every rider (`removeAllContained`) and kills itself; it also kills itself once empty. The rider out is idle, or exits by its producer's rally point, and dies on a cliff, water, impassable or off-map cell.
+- **Its death in the air.** A parachute that dies while significantly above the terrain lets its rider free-fall, dealt `FreeFallDamagePercent` (0.5) of its most health.
+- **The object.** It is `UNATTACKABLE`, of 100000 health and `Mass = 5`, and takes `INFANTRY PARACHUTABLE` riders, the crate parachute `PARACHUTABLE` ones.

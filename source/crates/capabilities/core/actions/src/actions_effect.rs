@@ -3,12 +3,13 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::Without;
 use bevy_ecs::world::World;
 use campfire_common::Ticks;
-use campfire_math::Num;
+use campfire_declarations::Scratch;
+use campfire_math::{Num, Vec3};
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_units::{
-    Dead, Facing, Lifespan, SpawnAt, SpawnLevel, Spawner, Stuck, Tethered, TimedDeath, TrackLevel,
-    TrackLevels, UnitsWorld,
+    Cargo, Cargoes, Dead, Facing, Lifespan, SpawnAt, SpawnLevel, Spawner, Stuck, Tethered,
+    TimedDeath, TrackLevel, TrackLevels, UnitsWorld, Walk,
 };
 use campfire_values::{TrackId, UnitType};
 
@@ -26,6 +27,14 @@ pub(crate) enum ActionsEffect {
         stuck: Option<Stuck>,
         tethered: Option<Tethered>,
         inherits: Option<Inherits>,
+    },
+    /// A unit a listed `spawn` makes inside a new container, `at` its place: the container spawns
+    /// there as `container` says, the unit inside it as its rider, and walks to `to` when it is
+    /// given (strikes-from-the-air.md, A parachute is a flying container).
+    SpawnInside {
+        at: SpawnAt,
+        container: SpawnAt,
+        to: Option<Vec3>,
     },
     /// `unit` leaves the match as the tick ends, with no death, unless it is dead or its life
     /// ends sooner (04-capabilities/actions.md, A remove leaves no body).
@@ -108,6 +117,21 @@ impl Effect for ActionsEffect {
                     Some(SpawnEnd::Dies(life)) => {
                         ties.spawn(world, at, TimedDeath::at(now.after(life)));
                     }
+                }
+            }
+            Self::SpawnInside { at, container, to } => {
+                world.resource_mut::<Cargoes>().push(Cargo {
+                    container: container.id,
+                    rider: at.id,
+                    unit_type: at.unit_type,
+                });
+                let entity = Spawner::spawn(world, container, ());
+                debug_assert!(
+                    world.resource::<Cargoes>().is_clear(),
+                    "a container takes its rider as it spawns"
+                );
+                if let Some(to) = to {
+                    Walk::go_to(world, entity, Some(to));
                 }
             }
             Self::Remove { unit } => {

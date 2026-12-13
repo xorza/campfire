@@ -112,6 +112,7 @@ pub use crate::script::script_book::ScriptBook;
 pub use crate::script::units_call::UnitsCall;
 pub use crate::script::view_reader::ViewReader;
 pub use crate::scripts::{Scripts, ScriptsSystems};
+pub use crate::spawning::cargoes::{Cargo, Cargoes};
 pub use crate::spawning::spawn_at::SpawnAt;
 pub use crate::spawning::spawn_callbacks::SpawnCallbacks;
 pub use crate::spawning::spawn_of::SpawnOf;

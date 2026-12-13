@@ -1,10 +1,10 @@
 //! The uses in the 3v3: a fountain that the hero Husk uses with a prayer, which loads, and each
 //! flaw of a use, an object or a user, which fails the load with its own problem.
 use campfire_actions::{
-    ActionBook, ActionProblem, EffectListBook, ListHook, ListsOf, PipelineField, SlotError,
-    SlotKind,
+    ActionBook, ActionProblem, EffectListBook, EffectRule, ListHook, ListsOf, PipelineField,
+    SlotError, SlotKind,
 };
-use campfire_interaction::{EnterError, PickupError, UseError};
+use campfire_interaction::{EnterError, InsideError, PickupError, UseError};
 use campfire_items::ItemsDataError;
 use campfire_names::Filter;
 use campfire_package::{LoadError, LoadProblem, ModePackages, Place};
@@ -465,7 +465,7 @@ const SCRIPTED_HARDEN: [(&str, Edit<'static>); 1] = [(
     Edit::Set("actions.harden.script", r#""scripts/mode.rhai""#),
 )];
 
-const ENTRY_FLAWS: [Flaw; 11] = [
+const ENTRY_FLAWS: [Flaw; 14] = [
     // A fire point lies within a place's bound, 2²⁰ m.
     Flaw {
         file: UNITS,
@@ -511,6 +511,50 @@ const ENTRY_FLAWS: [Flaw; 11] = [
         refused: |problem| {
             let at = Place::UnitType(name("wolf"));
             rule_at(problem, &at, &EnterError::Named(name("board")))
+        },
+    },
+    // A spawn rides inside a container, untied (strikes-from-the-air.md, A parachute is a flying
+    // container).
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Set(
+            "actions.pray.on_resolve",
+            r#"[{ spawn = { unit_type = "wolf", inside = { unit_type = "wolf" } } }]"#,
+        ),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            let problem_of = InsideError::NotContainer(name("wolf"));
+            rule_at(problem, &entry("actions", "pray"), &problem_of)
+        },
+    },
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Set(
+            "actions.pray.on_resolve",
+            r#"[{ spawn = { unit_type = "wolf", inside = { unit_type = "fountain" } } }]"#,
+        ),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            let problem_of = InsideError::NoRoom(name("fountain"));
+            rule_at(problem, &entry("actions", "pray"), &problem_of)
+        },
+    },
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Set(
+            "actions.pray.on_resolve",
+            r#"[{ spawn = { unit_type = "wolf", duration_ms = 1000, inside = { unit_type = "fountain" } } }]"#,
+        ),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            let tied = ActionProblem::Effect {
+                list: ListHook::OnResolve,
+                rule: EffectRule::SpawnInsideTied,
+            };
+            rule_at(problem, &entry("actions", "pray"), &tied)
         },
     },
     // A container holds a rider, and its payload rides and fits.

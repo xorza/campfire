@@ -58,7 +58,7 @@ pub use crate::enter_data::{
     ChangeData, EnterData, ExitPathData, FireData, PayloadData, RiderCount, WorkData,
 };
 pub use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload, RiderWork};
-pub use crate::error::{EnterError, PickupError, UseError};
+pub use crate::error::{EnterError, InsideError, PickupError, UseError};
 pub use crate::fire_point::FirePoint;
 pub use crate::interaction_api::InteractionApi;
 pub use crate::network::Network;
@@ -259,6 +259,7 @@ impl Module for Interaction {
         d.extend::<SlotClaims>(Self::claim_slots);
         d.rule(Self::rule);
         d.rule(Self::pickups_rule);
+        d.rule(Self::insides_rule);
         d.check::<ActionSlots>(Self::users_hold_their_slot);
         d.api(InteractionApi::register);
         d.observer(UseOrders::ordered);
@@ -294,6 +295,16 @@ impl Module for Interaction {
         cx.server(InteractionSystems::Fall, Containers::fall);
         cx.server(InteractionSystems::Heal, Containers::heal_out);
         cx.server(InteractionSystems::Exit, Containers::let_out);
+        // A match of no container that lands its riders lands none.
+        let lands = cx
+            .book::<ById<UnitType, EnterSpec>>()
+            .is_some_and(|book| book.iter().any(|(_, spec)| spec.lands));
+        if lands {
+            cx.server(
+                InteractionSystems::Exit,
+                Containers::alight.before(Containers::let_out),
+            );
+        }
         // A match of no work orders none (02-engine-core.md, Books before the install).
         let works = cx
             .book::<ById<UnitType, EnterSpec>>()

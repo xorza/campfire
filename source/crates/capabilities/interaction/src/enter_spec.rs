@@ -19,8 +19,8 @@ use crate::enter_data::{EnterData, ExitPathData, FireData, RiderCount};
 /// whether they see from inside, the modifier each rider holds inside, the share of its life above
 /// which its riders assault, whether it heals its riders whole, whether it shares its riders
 /// with its player's network, the modifiers it holds by its first rider's type, the ticks after
-/// its last rider left alive that it dies, the actions its riders work by their types, and the
-/// paths its riders leave by, in turn.
+/// its last rider left alive that it dies, the actions its riders work by their types, the
+/// paths its riders leave by, in turn, and whether it lets its riders out as it lands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnterSpec {
     pub action: ActionId,
@@ -44,6 +44,7 @@ pub struct EnterSpec {
     pub scuttle: Option<Ticks>,
     pub work: Box<[RiderWork]>,
     pub exit_paths: Box<[ExitPathData]>,
+    pub lands: bool,
 }
 
 /// A rider's work inside a container: the action, of no target, a rider of `unit_type` casts as
@@ -250,6 +251,7 @@ impl EnterSpec {
                 scuttle: scuttle.transpose()?,
                 work: work.collect::<Result<_, BookError>>()?,
                 exit_paths: data.exit_paths.iter().copied().collect(),
+                lands: data.lands,
             };
             book.set(unit.unit_type, spec);
         }
@@ -291,6 +293,7 @@ pub(crate) mod internals {
                 scuttle: None,
                 work: Box::new([]),
                 exit_paths: Box::new([]),
+                lands: false,
             })
         }
     }
@@ -384,6 +387,12 @@ pub(crate) mod internals {
         #[must_use]
         pub const fn heals(mut self, heals: bool) -> Self {
             self.0.heals = heals;
+            self
+        }
+
+        #[must_use]
+        pub const fn lands(mut self, lands: bool) -> Self {
+            self.0.lands = lands;
             self
         }
 

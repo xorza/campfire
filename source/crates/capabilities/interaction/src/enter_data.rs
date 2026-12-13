@@ -32,7 +32,8 @@ use serde::{Deserialize, Serialize};
 /// its riders cast as they enter, by their types, and run inside (04-capabilities/interaction.md, A
 /// rider may work inside); and the paths its riders leave by, each in turn, 256 at most, none for
 /// riders that walk out behind it (04-capabilities/interaction.md, A rider leaves by its
-/// container's exit path).
+/// container's exit path); and whether, a flier, it lets every rider out at once as it stands on
+/// the ground (strikes-from-the-air.md, A parachute is a flying container).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnterData {
@@ -75,6 +76,8 @@ pub struct EnterData {
     pub work: Vec<WorkData>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exit_paths: Vec<ExitPathData>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lands: bool,
 }
 
 /// The path a container's riders leave by: the point, `[x, z]` meters of its frame, where each
