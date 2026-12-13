@@ -1,6 +1,8 @@
 use std::str::FromStr;
 
 use campfire_geometry::Placed;
+use campfire_names::TagNames;
+use campfire_values::RelationSet;
 
 use super::*;
 
@@ -19,13 +21,17 @@ fn own(periods: [u64; 2], amounts: [i64; 2]) -> Weapon {
         rate: Rate::period(periods.map(Ticks::new)),
         damage: WeaponDamage::amount(amounts.map(Num::int)),
         kind: DamageKind::new(0),
+        death: DeathKind::FIRST,
         delivery: WeaponDelivery::AtOnce,
+        splash: None,
         prefers: None,
         clip: None,
         pitch: None,
         streak: None,
         pre_attack: None,
         aim: None,
+        assist: None,
+        suicide: None,
     }
 }
 
@@ -167,14 +173,15 @@ fn a_damage_bonus_scales_its_amount_and_its_outer_ring_rounded_once() {
     // 7.5 and 3; at −1 or below, a factor of 0: 0 and 0; at one bit, 2⁻²⁴, 10 × (1 + 2⁻²⁴) is
     // 10 + 10 × 2⁻²⁴, ten bits more. With no bonus, or a stat the unit lacks, the weapon deals
     // its own amounts.
-    let splash = Splash::new(Num::ONE, RelationSet::Enemies, true)
-        .and_then(|splash| splash.with_outer(Num::int(3), [Num::int(4), Num::int(4)]))
-        .unwrap();
+    let splash = Splash::new(
+        Num::ONE,
+        Filter::of_relations(RelationSet::Enemies, &TagNames::default()),
+        true,
+    )
+    .and_then(|splash| splash.with_outer(Num::int(3), [Num::int(4), Num::int(4)]))
+    .unwrap();
     let plain = Weapon {
-        delivery: WeaponDelivery::Projectile {
-            splash: Some(splash),
-            scatter: None,
-        },
+        splash: Some(splash),
         ..own([1, 1], [10, 10])
     };
     let weapon = scaled(plain.clone(), [0]);
@@ -203,7 +210,7 @@ fn a_damage_bonus_scales_its_amount_and_its_outer_ring_rounded_once() {
         [Num::int(15), Num::int(6)]
     );
     assert_eq!(dealt(&plain, &[Num::HALF]), [Num::int(10), Num::int(4)]);
-    // A weapon of no splash has no outer ring, and each of the other deliveries has neither.
+    // A weapon of no splash has no outer ring, and one of no projectile no scatter.
     assert_eq!(own([1, 1], [10, 10]).outer_amount(&[], Rank::FIRST), None);
     assert_eq!(
         plain.splash().map(Splash::reach),

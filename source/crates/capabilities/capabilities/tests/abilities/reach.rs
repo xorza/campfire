@@ -16,7 +16,7 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimTick, SimWorld};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
-use campfire_units::{Body, Dead, Destination, GroundPoint, MoveStep, Units};
+use campfire_units::{Body, Dead, Destination, GroundPoint, MoveStep, Units, WalkGoal};
 use campfire_values::{ActionId, Block, FilterData, Number, PackagePath, Ranked, Scalar, Team};
 
 use crate::abilities::{abilities_match, half_meters};
@@ -169,7 +169,7 @@ impl Reaching {
         let jab = ActionData {
             keys: ActionKeys {
                 script: Some(PackagePath::parse("jab.rhai").unwrap()),
-                targeting: Targeting::Unit(FilterData::parse("enemies").unwrap()),
+                targeting: Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
                 ..hop.clone().keys
             },
             ..hop.clone()
@@ -247,6 +247,15 @@ fn a_cast_beyond_its_range_walks_in_range_first_and_starts_there() {
     let away = Destination::to(Some(Vec3::from((100, 0, 0))));
     game.insert_parts(fleeing, away);
     Abilities::cast(&mut game, jabber, ActionTarget::Unit(fleeing));
+    // The jabber walks into its target, which stands in no way of it
+    // (04-capabilities/actions.md, A cast walks into its unit).
+    assert_eq!(
+        game.part::<Destination>(jabber).goal(),
+        Some(WalkGoal::Into {
+            unit: fleeing,
+            at: Vec3::from((12, 0, 0))
+        })
+    );
     game.run_until(start + 16);
     assert_eq!(Stats::health(&game, fleeing), 500);
     game.step();
@@ -271,8 +280,8 @@ fn a_cast_beyond_its_range_walks_in_range_first_and_starts_there() {
     Abilities::cast(&mut game, lobber, ActionTarget::Unit(close));
     assert!(game.part::<ActionProgress>(lobber).is_approaching());
     assert_eq!(
-        game.part::<Destination>(lobber).get(),
-        Some(Vec3::from((-2, 0, 0)))
+        game.part::<Destination>(lobber).goal(),
+        Some(WalkGoal::Point(Vec3::from((-2, 0, 0))))
     );
     game.run_until(start + 1);
     assert_eq!(Stats::health(&game, close), 500);

@@ -1,21 +1,24 @@
 use bevy_ecs::query::{Has, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_actions::{
-    ActionBook, ActionProgress, ActionSlots, ActionTarget, Cooldowns, InProgress, Payer,
+    ActionBook, ActionProgress, ActionSlots, ActionTarget, AttackAim, Cooldowns, InProgress, Payer,
     ProgressIndexes, Purse, Shot, ShotDamage, Shots, SlotCommit, SlotTimes,
 };
 use campfire_declarations::{ById, RoleForm};
+use campfire_geometry::Shape;
 use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut};
 use campfire_sim::{EntityIndex, Position, SimRng, TickClock};
 use campfire_stats::{PoolBook, UnitPools, UnitStats};
-use campfire_units::{Acting, Body, Dead, ForcedMove, MapBook, Owner};
-use campfire_values::{ActionId, Allegiance, Motion, TagSet, Team, UnitTags};
+use campfire_units::{Acting, Body, BreakTicks, Dead, Due, ForcedMove, MapBook, Owner};
+use campfire_values::{ActionId, Allegiance, Motion, TagSet, Team, UnitTags, UnitType};
 
 use crate::attacks::Attacks;
 use crate::clip_shots::ClipShots;
 use crate::damage::{Damage, DamageCause};
-use crate::held_hits::HeldHits;
+use crate::fired_units::{FiredUnit, FiredUnits};
+use crate::held_hits::{HeldHits, HeldStrike};
 use crate::pass_queue::PassQueue;
+use crate::splash_shot::SplashShot;
 use crate::streak_shots::{FiredShot, StreakShot, StreakShots};
 use crate::volley::{GoingOff, Volley};
 use crate::weapon::Weapon;
@@ -72,18 +75,35 @@ impl Striking {
         }
     }
 
+    /// Records the tick's shots on each unit of a stealth that fired, on the server, after the
+    /// strikes (04-capabilities/vision.md, A break comes by a contract).
+    pub(crate) fn record_fire(
+        clock: TickClock<'_>,
+        mut fired: ResMut<'_, FiredUnits>,
+        mut units: Query<'_, '_, &mut BreakTicks>,
+    ) {
+        let now = clock.start();
+        for FiredUnit { unit, .. } in fired.drain() {
+            if let Ok(mut ticks) = units.get_mut(unit) {
+                ticks.fire(now);
+            }
+        }
+    }
+
     /// Delivers each attack whose windup ends this tick, in the order of its attacker's stable id:
     /// it queues the damage of its weapon, its damage stat or its own amount, of its kind, or a
     /// shot when the weapon fires a projectile, which `projectiles` launches, as the load gives
     /// such a weapon only to a match with projectiles: at its target, or at the point of the
-    /// ground its scatter draws, for a living target. Each draws its roll now, at least 0 and
+    /// ground its scatter draws, for a living target or the ground's point, which a weapon of no
+    /// projectile does not strike. Each draws its roll now, at least 0 and
     /// less than 1, which `calc_damage` reads. The weapon's cost is paid, in pools and its
     /// player's resources, and it is ready again a period from the attack's start, its own or the
     /// tick rate over its rate stat; a shot that empties its clip makes it ready its reload from
     /// the attack's start instead, its clip full again; the server lists the shot of a streak
-    /// weapon for its unit's streak. A windup whose attacker's tags keep it from attacking, or
-    /// that no longer affords its cost, stops instead, and spends nothing. A
-    /// client that predicts the attack only makes the weapon ready again and counts its clip, as
+    /// weapon for its unit's streak, and each unit that fired, with its target, for the record of
+    /// a stealth's and its target gains. A windup whose attacker's tags keep it from attacking, or
+    /// that no longer affords its cost, stops instead, and spends nothing. A client that predicts
+    /// the attack only makes the weapon ready again and counts its clip, as
     /// the damage, the launch and the cost come from the server, so it holds no held hits, which
     /// the server alone computes. An attacker that lives no more strikes nothing, as one its tags
     /// keep from attacking. A shot of a weapon of barrels takes its launch after the strike, on
@@ -113,7 +133,7 @@ impl Striking {
                 Option<&UnitTags>,
                 Has<ForcedMove>,
                 Option<&Owner>,
-                (&mut ClipShots, Option<&Body>, &Team),
+                (&mut ClipShots, Option<&Body>, &Team, Option<&UnitType>),
             ),
             (Without<Dead>, Acting),
         >,
@@ -124,10 +144,12 @@ impl Striking {
             Res<'_, MapBook>,
             Option<ResMut<'_, HeldHits>>,
         ),
-        (mut going, mut indexes, mut streaks): (
+        (mut going, mut indexes, mut streaks, mut fired_units, mut splashes): (
             Local<'_, Vec<GoingOff>>,
             ProgressIndexes<'_>,
             ResMut<'_, StreakShots>,
+            Option<ResMut<'_, FiredUnits>>,
+            Option<ResMut<'_, Due<SplashShot>>>,
         ),
     ) {
         let now = clock.start();
@@ -148,7 +170,7 @@ impl Striking {
                 tags,
                 forced,
                 owner,
-                (mut clips, body, &team),
+                (mut clips, body, &team, unit_type),
             )) = attackers.get_mut(entity)
             else {
                 // Only a death or a despawn takes an attacker out of reach: a living one that
@@ -205,6 +227,13 @@ impl Striking {
             if F::PREDICTS {
                 continue;
             }
+            if let Some(fired_units) = fired_units.as_deref_mut() {
+                fired_units.push(FiredUnit {
+                    unit: entity,
+                    action,
+                    target,
+                });
+            }
             if weapon.streak.is_some() {
                 streaks.push(FiredShot {
                     unit: source,
@@ -220,20 +249,36 @@ impl Striking {
             let amount = weapon.damage(stats, rank);
             let roll = rng.open(ROLL_STREAM, source).fraction();
             if let Some(unit_type) = wielded.projectile {
-                let aimed = index.get(target).and_then(|target| aims.get(target).ok());
+                // Where the shot aims and the tags its scatter reads: its unit's, while it lives,
+                // or the ground's point, of no tags.
+                let aimed = match target {
+                    AttackAim::Ground(at) => Some((at, TagSet::NONE)),
+                    AttackAim::Enemy(unit) | AttackAim::Forced(unit) => index
+                        .get(unit)
+                        .and_then(|unit| aims.get(unit).ok())
+                        .map(|(position, tags, _)| {
+                            let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
+                            (position.get(), tags)
+                        }),
+                };
                 let scattered = weapon.scatter().zip(aimed).and_then(|(scatter, aimed)| {
-                    let (position, tags, _) = aimed;
-                    let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
-                    scatter.point(position.get(), tags, || {
+                    let (position, tags) = aimed;
+                    scatter.point(position, tags, || {
                         let mut draws = rng.open(SCATTER_STREAM, source);
                         [draws.fraction(), draws.fraction()]
                     })
                 });
+                let target = match (scattered, target) {
+                    (Some(at), _) | (None, AttackAim::Ground(at)) => ActionTarget::Point(at),
+                    (None, AttackAim::Enemy(unit) | AttackAim::Forced(unit)) => {
+                        ActionTarget::Unit(unit)
+                    }
+                };
                 fired.fire(Shot {
                     source,
                     from: from.get(),
                     launch: None,
-                    target: scattered.map_or(ActionTarget::Unit(target), ActionTarget::Point),
+                    target,
                     unit_type,
                     damage: ShotDamage {
                         action,
@@ -245,36 +290,90 @@ impl Striking {
                     },
                 });
             } else {
-                let damage = Damage {
-                    source: Some(source),
-                    target,
-                    amount,
-                    kind: weapon.kind,
-                    cause: DamageCause::Attack {
-                        roll,
-                        rank,
-                        allegiance: Allegiance {
-                            team,
-                            owner: owner.map(|owner| owner.player_slot()),
-                        },
-                    },
-                    action: Some(action),
-                    depth: 0,
-                    hit: None,
+                let allegiance = Allegiance {
+                    team,
+                    owner: owner.map(|owner| owner.player_slot()),
                 };
-                // A slow weapon's hit lands later, as far from its target as it shot.
-                let aimed = index.get(target).and_then(|target| aims.get(target).ok());
-                let delay = aimed.and_then(|(position, _, aimed_body)| {
-                    let at = Body::center(aimed_body, position.get(), &map);
-                    let distance = (at - Body::center(body, from.get(), &map)).length();
-                    weapon.delay(distance, clock.rate().hz().get())
-                });
-                match delay {
-                    Some(delay) => held
-                        .as_mut()
-                        .expect("a server's match, which strikes, holds its held hits")
-                        .hold(now.after(delay), damage),
-                    None => queue.push_damage(damage, now),
+                // Where the hit strikes, and the body there: its target's, while it stands, or the
+                // ground's point. A weapon of no projectile and no splash at the ground strikes no
+                // unit (04-capabilities/combat.md, A shot at the ground lands at its point).
+                let struck = match target {
+                    AttackAim::Ground(at) => Some((at, None)),
+                    AttackAim::Enemy(unit) | AttackAim::Forced(unit) => index
+                        .get(unit)
+                        .and_then(|unit| aims.get(unit).ok())
+                        .map(|(position, _, body)| (position.get(), body)),
+                };
+                // A slow weapon's hit lands later, as far from its target as it shot; a splash at
+                // its source goes off about its attacker at once, whatever its target
+                // (04-capabilities/combat.md, A splash may go off at its source).
+                let at_source = weapon.splash().is_some_and(|splash| splash.at_source);
+                let delay = struck
+                    .filter(|_| !at_source)
+                    .and_then(|(position, aimed_body)| {
+                        let at = Body::center(aimed_body, position, &map);
+                        let distance = (at - Body::center(body, from.get(), &map)).length();
+                        weapon.delay(distance, clock.rate().hz().get())
+                    });
+                let struck = if at_source {
+                    Some((from.get(), None))
+                } else {
+                    struck
+                };
+                let cause = DamageCause::Attack {
+                    roll,
+                    rank,
+                    allegiance,
+                };
+                let suicide = Damage::suicide(weapon, source, action, cause);
+                let strike = match (weapon.splash(), struck, target.unit()) {
+                    (Some(_), Some((position, _)), _) => Some(HeldStrike::Splash(SplashShot {
+                        source,
+                        allegiance,
+                        damage: ShotDamage {
+                            action,
+                            rank,
+                            amount,
+                            outer: weapon.outer_amount(stats, rank),
+                            kind: weapon.kind,
+                            roll,
+                        },
+                        position,
+                        shape: Shape::POINT,
+                        kin: weapon.kin(unit_type.copied()),
+                    })),
+                    // A suicide of no splash strikes its unit alone.
+                    (None, _, Some(target)) if suicide.is_none() => {
+                        Some(HeldStrike::Unit(Damage {
+                            source: Some(source),
+                            target,
+                            amount,
+                            kind: weapon.kind,
+                            cause,
+                            action: Some(action),
+                            depth: 0,
+                            hit: None,
+                        }))
+                    }
+                    (Some(_), None, _) | (None, _, _) => None,
+                };
+                // A suicide spends its attacker as its hit lands, whether or not it strikes a unit
+                // (04-capabilities/combat.md, An attack may spend its unit).
+                let strikes = strike.into_iter().chain(suicide.map(HeldStrike::Unit));
+                for strike in strikes {
+                    match (strike, delay) {
+                        (strike, Some(delay)) => held
+                            .as_mut()
+                            .expect("a server's match, which strikes, holds its held hits")
+                            .hold(now.after(delay), strike),
+                        (HeldStrike::Unit(damage), None) => queue.push_damage(damage, now),
+                        (HeldStrike::Splash(shot), None) => splashes
+                            .as_mut()
+                            .expect(
+                                "a server's match of a splash of no projectile holds its splashes",
+                            )
+                            .push(shot),
+                    }
                 }
             }
             let mut held = resources.of_mut(owner);

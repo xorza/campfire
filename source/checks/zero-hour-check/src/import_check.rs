@@ -6,58 +6,50 @@ use campfire_client_files::{
     ActionLook, ClientFile, ClientObjects, ClientUnit, ClientUnits, EffectsFile, HudFile, LookDraw,
     MapConditions, SoundFile, TerrainFile,
 };
-use campfire_combat::{AttackData, ModeCombatData, SecondLifeData};
+use campfire_combat::{AttackData, CombatData, ModeCombatData, SecondLifeData};
 use campfire_common::{DeclaredName, MapName};
 use campfire_geometry::Grid;
 use campfire_import::{
-    AnimationDropCause, ButtonDropCause, ContainDropCause, EffectDropCause, ImportLoss, Imported,
-    PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause, SupplyDropCause,
+    AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, DecoyDropCause,
+    EffectDropCause, HealDropCause, ImportLoss, Imported, PanelDropCause, PowerDropCause,
+    RoadDropCause, SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause,
     UpgradeDropCause, WeaponDropCause,
 };
-use campfire_interaction::{EnterData, FireData, RiderCount, RidesData};
+use campfire_interaction::{EnterData, FireData, PickupData, RiderCount, RidesData};
 use campfire_math::{Num, Vec3};
 use campfire_mode::ModeParam;
 use campfire_navigation::{LocomotorAppearance, LocomotorData, MapNavigationData};
 use campfire_orders::RetaliateData;
-use campfire_package::{ModePackages, ModeRead};
+use campfire_package::ModePackages;
+use campfire_package_disk::PackageDir;
 use campfire_package_format::PackageReader;
-use campfire_production::{DropOffData, NodeData, SellData};
+use campfire_production::{DockData, DropOffData, NodeData, RepairData, SellData};
 use campfire_progression::{ModePerksData, TypeTracksData};
-use campfire_stats::{HurtData, UpgradesData};
-use campfire_units::BoundsData;
-use campfire_values::PackagePath;
-use campfire_vision::{GridData, VisionData};
+use campfire_projectiles::DecoysData;
+use campfire_stats::{ModePoolsData, ModifiersData, UpgradeData, UpgradesData};
+use campfire_units::{BoundsData, TypeTagsData};
+use campfire_values::{PackagePath, Stat};
+use campfire_vision::{GridData, StealthData, VisionData};
 use tracing::info;
 
-use crate::attack_play::AttackPlay;
-use crate::base_play::BasePlay;
-use crate::combat_play::CombatPlay;
+use crate::cause_counts::CauseCounts;
 use crate::decal_ground::DecalGround;
-use crate::defense_play::DefensePlay;
-use crate::entry_play::EntryPlay;
 use crate::error::CheckError;
 use crate::failure::{CheckFailure, Differs};
-use crate::garrison_play::GarrisonPlay;
 use crate::golden::{Golden, Measured};
-use crate::helicopter_play::HelicopterPlay;
-use crate::jet_play::JetPlay;
-use crate::match_play::PlayTools;
-use crate::missile_play::MissilePlay;
 use crate::pins::{
-    CombatSteps, ContainedCounts, DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps,
-    Fingerprints, FoughtCounts, GarrisonSteps, HZ, HelicopterSteps, LookCounts, MapCounts,
-    PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RoadCounts, SaleSteps, SkirmishTicks,
-    SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, TransportSteps,
-    UpgradeSteps, UpgradedCounts,
+    AvengerSteps, BikeSteps, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
+    DemolitionsSteps, DrivenCounts, DroneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps,
+    Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps,
+    LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps,
+    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
+    SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts, StealthSteps, SuppliedCounts,
+    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
+    UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
-use crate::play::Play;
+use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
-use crate::power_play::PowerPlay;
-use crate::science_play::SciencePlay;
-use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
-use crate::start_drive::StartDrive;
-use crate::supply_play::SupplyPlay;
-use crate::transport_play::TransportPlay;
+use crate::skirmish_play::SkirmishSteps;
 
 /// The checks of an import, a group at a time, each failure it finds kept: the import's report,
 /// its game package, the mode of `MAP` loaded from it, the values the golden file pins, none in
@@ -65,8 +57,8 @@ use crate::transport_play::TransportPlay;
 #[derive(Debug)]
 pub(crate) struct ImportCheck<'a> {
     pub(crate) imported: &'a Imported,
-    /// The mode, read once, which each play's match loads again on the map.
-    pub(crate) read: &'a ModeRead,
+    /// The mode's directory, which each play reads again.
+    pub(crate) dir: &'a PackageDir,
     pub(crate) map: &'a MapName,
     pub(crate) packages: ModePackages,
     pub(crate) golden: Option<Golden>,
@@ -192,7 +184,19 @@ impl ImportCheck<'_> {
             .get(self.map)
             .copied()
             .unwrap_or_default();
-        let mut roads = RoadCounts {
+        let mut dropped = [0; RoadDropCause::ALL.len()];
+        for loss in &self.imported.losses {
+            if let ImportLoss::Road { map, dropped: road } = loss
+                && map == self.map
+            {
+                info!("{loss}");
+                let at = RoadDropCause::ALL
+                    .iter()
+                    .position(|&cause| cause == road.cause);
+                dropped[at.expect("`ALL` holds every cause")] += road.count;
+            }
+        }
+        let roads = RoadCounts {
             segments: pieces.segments,
             curves: pieces.curves,
             miters: pieces.miters,
@@ -201,19 +205,8 @@ impl ImportCheck<'_> {
             ys: pieces.ys,
             hs: pieces.hs,
             joins: pieces.joins,
-            dropped: [0; RoadDropCause::ALL.len()],
+            dropped: dropped.into(),
         };
-        for loss in &self.imported.losses {
-            if let ImportLoss::Road { map, dropped } = loss
-                && map == self.map
-            {
-                info!("{loss}");
-                let at = RoadDropCause::ALL
-                    .iter()
-                    .position(|&cause| cause == dropped.cause);
-                roads.dropped[at.expect("`ALL` holds every cause")] += dropped.count;
-            }
-        }
         let expected = self.pinned(|golden| golden.roads, roads);
         self.failures
             .extend(Differs::of(roads, expected).map(CheckFailure::Roads));
@@ -285,14 +278,18 @@ impl ImportCheck<'_> {
                 ImportLoss::Animation(animation) => Some(animation.cause),
                 _ => None,
             }),
-            dropped_states: StateDropCause::ALL.map(|cause| {
-                let losses = self.imported.losses.iter();
-                let states = losses.filter_map(|loss| match loss {
-                    ImportLoss::States(dropped) if dropped.cause == cause => Some(dropped.states),
-                    _ => None,
-                });
-                states.sum()
-            }),
+            dropped_states: StateDropCause::ALL
+                .map(|cause| {
+                    let losses = self.imported.losses.iter();
+                    let states = losses.filter_map(|loss| match loss {
+                        ImportLoss::States(dropped) if dropped.cause == cause => {
+                            Some(dropped.states)
+                        }
+                        _ => None,
+                    });
+                    states.sum()
+                })
+                .into(),
         };
         for other in &self.imported.maps {
             let held: MapConditions = client_file(files, &MapConditions::path(other))?;
@@ -368,17 +365,17 @@ impl ImportCheck<'_> {
         );
     }
 
-    /// The researches of every command set, the upgrade modules the unit types take, and the
+    /// The researches of every command set, the upgrade entries the unit types hold, and the
     /// modules and objects of sets dropped, by cause.
     pub(crate) fn upgrades(&mut self) {
         let units = self.packages.content().units.values();
-        let modules = units
+        let entries = units
             .filter_map(|unit| unit.section::<UpgradesData>())
             .map(|upgrades| upgrades.0.len())
             .sum();
         let upgraded = UpgradedCounts {
             researches: self.kind_count(ActionKind::Research),
-            modules,
+            entries,
             dropped: self.dropped(UpgradeDropCause::ALL, |loss| match loss {
                 ImportLoss::Upgrade(object) => Some(object.cause),
                 ImportLoss::UpgradeModule { cause, .. } => Some(*cause),
@@ -389,7 +386,7 @@ impl ImportCheck<'_> {
         self.failures
             .extend(Differs::of(upgraded, expected).map(CheckFailure::Upgraded));
         self.measured.upgraded = Some(upgraded);
-        info!(%upgraded, "the researches and the upgrade modules");
+        info!(%upgraded, "the researches and the upgrade entries");
     }
 
     /// The docks' nodes, the supply centers' drop-offs, the gatherers' gathers, the hackers'
@@ -453,9 +450,11 @@ impl ImportCheck<'_> {
             let Some(enter) = unit.section::<EnterData>() else {
                 continue;
             };
-            match enter.counts {
-                RiderCount::Size => contained.transports += 1,
-                RiderCount::One => contained.garrisons += 1,
+            // A heal container is neither, and the heals count it.
+            match (enter.counts, enter.heals) {
+                (_, true) => {}
+                (RiderCount::Size, false) => contained.transports += 1,
+                (RiderCount::One, false) => contained.garrisons += 1,
             }
             contained.fire_points += usize::from(matches!(enter.fire, FireData::Points(_)));
         }
@@ -464,6 +463,127 @@ impl ImportCheck<'_> {
             .extend(Differs::of(contained, expected).map(CheckFailure::Contained));
         self.measured.contained = Some(contained);
         info!(%contained, "the transports, garrisons and riders");
+    }
+
+    /// The pickups, the types of death actions, and the crates dropped, by cause.
+    pub(crate) fn crates(&mut self) {
+        let mut crates = CrateCounts {
+            pickups: 0,
+            dying: 0,
+            dropped: self.dropped(CrateDropCause::ALL, |loss| match loss {
+                ImportLoss::Crate(dropped) => Some(dropped.cause),
+                _ => None,
+            }),
+        };
+        for unit in self.packages.content().units.values() {
+            crates.pickups += usize::from(unit.section::<PickupData>().is_some());
+            let combat = unit.section::<CombatData>();
+            crates.dying += usize::from(combat.is_some_and(|combat| !combat.deaths.is_empty()));
+        }
+        let expected = self.pinned(|golden| golden.crates, crates);
+        self.failures
+            .extend(Differs::of(crates, expected).map(CheckFailure::Crates));
+        self.measured.crates = Some(crates);
+        info!(%crates, "the pickups and the types of death actions");
+    }
+
+    /// The types that hide, those of them once camouflaged, the detectors, those of them of a
+    /// range of their own, and the stealths and detectors dropped, by cause.
+    pub(crate) fn stealth(&mut self) {
+        let mut stealth = StealthCounts {
+            stealthy: 0,
+            camouflaged: 0,
+            detectors: 0,
+            ranged: 0,
+            dropped: self.dropped(StealthDropCause::ALL, |loss| match loss {
+                ImportLoss::Stealth(dropped) => Some(dropped.cause),
+                _ => None,
+            }),
+        };
+        let detector = DeclaredName::new("detector").expect("a declared name");
+        for unit in self.packages.content().units.values() {
+            if let Some(hides) = unit.section::<StealthData>() {
+                stealth.stealthy += 1;
+                stealth.camouflaged += usize::from(!hides.requires.filter().tags.is_empty());
+            }
+            let tags = unit.section::<TypeTagsData>();
+            if tags.is_some_and(|tags| tags.0.contains(&detector)) {
+                stealth.detectors += 1;
+                let vision = unit.section::<VisionData>();
+                stealth.ranged += usize::from(vision.is_some_and(|vision| vision.detect.is_some()));
+            }
+        }
+        let expected = self.pinned(|golden| golden.stealth, stealth);
+        self.failures
+            .extend(Differs::of(stealth, expected).map(CheckFailure::Stealth));
+        self.measured.stealth = Some(stealth);
+        info!(%stealth, "the stealths and the detectors");
+    }
+
+    /// The types that regenerate, that heal by regen, that heal their riders and that heal them
+    /// whole, and the heal modules dropped, by cause.
+    pub(crate) fn heals(&mut self) {
+        let data = self.packages.data();
+        let combat = data.section_or_default::<ModeCombatData>();
+        let pools = data.section_or_default::<ModePoolsData>();
+        let life = combat.life.as_ref().and_then(|life| pools.0.get(life));
+        let content = self.packages.content();
+        let none = ModifiersData::default();
+        let modifiers = &content.sections.get::<ModifiersData>().unwrap_or(&none).0;
+        let changes = |name: &DeclaredName, stat: Option<&Stat>| {
+            let modifier = modifiers.get(name);
+            stat.zip(modifier)
+                .is_some_and(|(stat, modifier)| modifier.stats.contains_key(stat))
+        };
+        let regen = life.and_then(|life| life.regen.as_ref());
+        let share = life.and_then(|life| life.regen_share.as_ref());
+        let heals = |name: &DeclaredName| {
+            let aura = modifiers
+                .get(name)
+                .and_then(|modifier| modifier.aura.as_ref());
+            changes(name, regen) || aura.is_some_and(|aura| changes(&aura.modifier, regen))
+        };
+        let mut healed = HealCounts {
+            regenerating: 0,
+            healing: 0,
+            rider_healing: 0,
+            whole_healing: 0,
+            repairing: 0,
+            searching: 0,
+            docking: 0,
+            pointed: 0,
+            dropped: self.dropped(HealDropCause::ALL, |loss| match loss {
+                ImportLoss::Heal(heal) => Some(heal.cause),
+                _ => None,
+            }),
+        };
+        for unit in content.units.values() {
+            let entries = unit.section::<UpgradesData>().into_iter();
+            let entries: Vec<&UpgradeData> = entries.flat_map(|upgrades| &upgrades.0).collect();
+            let struck = |entry: &&UpgradeData| {
+                combat
+                    .struck
+                    .as_ref()
+                    .is_some_and(|struck| entry.conflicts.contains(struck))
+            };
+            healed.regenerating += usize::from(entries.iter().any(struck));
+            healed.healing += usize::from(entries.iter().any(|entry| heals(&entry.modifier)));
+            let enter = unit.section::<EnterData>();
+            let riders = enter.and_then(|enter| enter.modifier.as_ref());
+            healed.rider_healing += usize::from(riders.is_some_and(|name| changes(name, share)));
+            healed.whole_healing += usize::from(enter.is_some_and(|enter| enter.heals));
+            let repair = unit.section::<RepairData>();
+            healed.repairing += usize::from(repair.is_some());
+            healed.searching += usize::from(repair.is_some_and(|repair| repair.idle.is_some()));
+            let dock = unit.section::<DockData>();
+            healed.docking += usize::from(dock.is_some());
+            healed.pointed += usize::from(dock.is_some_and(|dock| dock.point.is_some()));
+        }
+        let expected = self.pinned(|golden| golden.heals, healed);
+        self.failures
+            .extend(Differs::of(healed, expected).map(CheckFailure::Heals));
+        self.measured.heals = Some(healed);
+        info!(%healed, "the regenerating and healing types");
     }
 
     /// The panel: the actions' icons and keys, the looks' places, the grid's commands of an icon,
@@ -593,6 +713,28 @@ impl ImportCheck<'_> {
             retaliating: (self.packages.content().units.values())
                 .filter(|unit| unit.section::<RetaliateData>().is_some())
                 .count(),
+            pulsing: (self.packages.content().units.values())
+                .filter_map(|unit| unit.section::<CombatData>())
+                .filter(|combat| !combat.pulses.is_empty())
+                .count(),
+            exclusive: count(|loss| matches!(loss, ImportLoss::Exclusive(_))),
+            flammable: (self.packages.content().units.values())
+                .filter_map(|unit| unit.section::<CombatData>())
+                .filter(|combat| !combat.responses.is_empty())
+                .count(),
+            unflammable: count(|loss| matches!(loss, ImportLoss::Unflammable(_))),
+            assisting: (self.packages.content().units.values())
+                .filter_map(|unit| unit.section::<CombatData>())
+                .filter(|combat| combat.assists.is_some())
+                .count(),
+            unassisting: count(|loss| matches!(loss, ImportLoss::Unassisting(_))),
+            decoying: (self.packages.content().units.values())
+                .filter(|unit| unit.section::<DecoysData>().is_some())
+                .count(),
+            undecoyed: self.dropped(DecoyDropCause::ALL, |loss| match loss {
+                ImportLoss::Decoys(dropped) => Some(dropped.cause),
+                _ => None,
+            }),
         };
         let expected = self.pinned(|golden| golden.fought, fought);
         self.failures
@@ -633,7 +775,12 @@ impl ImportCheck<'_> {
             if !locomotor.corrects {
                 driven.uncorrected += 1;
             }
-            if let Some(hurt) = unit.section::<HurtData>() {
+            let upgrades = unit
+                .section::<UpgradesData>()
+                .into_iter()
+                .flat_map(|data| &data.0);
+            let hurts = upgrades.filter(|entry| entry.below.is_some() && entry.triggers.is_empty());
+            for hurt in hurts {
                 driven.hurt += 1;
                 modifiers.insert(hurt.modifier.clone());
             }
@@ -646,383 +793,31 @@ impl ImportCheck<'_> {
         info!(%driven, "the movers");
     }
 
-    /// The packages of a match of `play`, loaded again, and its tools, its probe resolved in them
-    /// at `rate` before the play runs; none when the run does not play it, or its probe fails,
-    /// which goes to the failures.
-    fn played(
-        &mut self,
-        play: Play,
-        rate: NonZeroU32,
-    ) -> Result<Option<(ModePackages, PlayTools)>, CheckError> {
-        if !self.selection.runs(play) {
-            return Ok(None);
-        }
-        let packages = self.read.on(Some(self.map)).map_err(CheckError::Load)?;
-        let tools = Self::tools(self.selection, play, &packages, rate);
-        let tools = tools.map_err(|failure| self.failures.push(failure)).ok();
-        Ok(tools.map(|tools| (packages, tools)))
-    }
-
-    /// The tools `selection` gives `play` in a match of `packages` at `rate`: its probe, if it
-    /// asks one, and its record; or why its probe fails.
-    fn tools(
-        selection: &PlaySelection,
-        play: Play,
-        packages: &ModePackages,
-        rate: NonZeroU32,
-    ) -> Result<PlayTools, CheckFailure> {
-        let probe = selection.probe(play);
-        let probe = probe.map(|probe| probe.resolve(packages.load_books(), rate));
-        Ok(PlayTools {
-            probe: probe.transpose()?,
-            record: selection.record(),
-        })
-    }
-
-    /// The skirmish's production and fight, in a match of its own of the packages loaded again,
-    /// then the start and the dozer's drive, at `HZ` ticks a second; then, in a run that blesses,
-    /// the golden file written of what the checks measured: every failure the checks found.
+    /// Every play the run selects, each in a match of its own of the packages loaded again, at
+    /// `HZ` ticks a second, played at once, then judged in `Play`'s order; then, in a run that
+    /// blesses, the golden file written of what the checks measured: every failure the checks
+    /// found.
     pub(crate) fn plays(mut self) -> Result<Vec<CheckFailure>, CheckError> {
         let rate = u32::try_from(HZ).ok().and_then(NonZeroU32::new);
-        let rate = rate.expect("a rate");
-        if let Some((played, tools)) = self.played(Play::Skirmish, rate)?
-            && let Some(SkirmishSteps {
-                production,
-                factory,
-                strategy_center,
-                upgrades,
-                sale,
-                fight,
-                bot,
-            }) = SkirmishPlay::run(played, rate, tools, &mut self.failures)
+        let runner = PlayRunner {
+            dir: self.dir,
+            map: self.map,
+            selection: self.selection,
+            rate: rate.expect("a rate"),
+        };
+        for PlayRun {
+            play,
+            failures,
+            outcome,
+        } in runner.run_all()
         {
-            let ticks = SkirmishTicks {
-                barracks: production.barracks_ticks,
-                factory: factory.ticks,
-                strategy_center,
-                shot: fight.shot_ticks,
-                hit: fight.hit_ticks,
-                fight: fight.fight_ticks,
-            };
-            let pinned = self.pinned(|golden| golden.skirmish, ticks);
-            let expected = ProductionSteps::expected(pinned.barracks);
-            self.failures
-                .extend(Differs::of(production, expected).map(CheckFailure::Production));
-            info!(
-                dozer = production.dozer_ticks,
-                barracks = production.barracks_ticks,
-                ranger = production.ranger_ticks,
-                money = ?production.money,
-                "player 1 trained a dozer, built a barracks and trained a ranger"
-            );
-            let expected = FactorySteps::expected(pinned.factory);
-            self.failures
-                .extend(Differs::of(factory, expected).map(CheckFailure::Factory));
-            info!(
-                ticks = ?factory.ticks,
-                money = factory.money,
-                "player 1 built a power plant, a supply center and a war factory"
-            );
-            let expected = UpgradeSteps::expected();
-            self.failures
-                .extend(Differs::of(upgrades, expected).map(CheckFailure::Upgrades));
-            info!(
-                strategy_center,
-                research = upgrades.research_ticks,
-                money = upgrades.money,
-                crusader_life = ?upgrades.crusader_life,
-                ranger_tags = ?upgrades.ranger_tags,
-                ranger_weapons = ?upgrades.ranger_weapons,
-                rods = upgrades.rods,
-                "player 1 built a strategy center and researched its upgrades"
-            );
-            self.failures
-                .extend(Differs::of(sale, SaleSteps::expected()).map(CheckFailure::Sale));
-            info!(
-                ticks = sale.ticks,
-                refund = sale.refund,
-                "player 1 sold its power plant"
-            );
-            let expected = FightSteps::expected(pinned);
-            self.failures
-                .extend(Differs::of(fight, expected).map(CheckFailure::Fight));
-            self.measured.skirmish = Some(ticks);
-            info!(
-                train = fight.train_ticks,
-                shot = ?fight.shot_ticks,
-                hit = ?fight.hit_ticks,
-                fight = fight.fight_ticks,
-                money = fight.money,
-                result = ?fight.result,
-                "player 1's crusaders' shells destroyed the bot's command center"
-            );
-            let expected = self.pinned(|golden| golden.bot, bot);
-            self.failures
-                .extend(Differs::of(bot, expected).map(CheckFailure::Bot));
-            self.measured.bot = Some(bot);
-            info!(
-                built = ?bot.built,
-                farthest = bot.farthest_m,
-                "the builder bot built its base and trained its units"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Supply, rate)?
-            && let Some(supply) = SupplyPlay::run(played, rate, tools, &mut self.failures)
-        {
-            let ticks = supply.ticks();
-            let expected = SupplySteps::expected(self.pinned(|golden| golden.supply, ticks));
-            self.failures
-                .extend(Differs::of(supply, expected).map(CheckFailure::Supply));
-            self.measured.supply = Some(ticks);
-            info!(
-                built = ?supply.built,
-                money = supply.built_money,
-                deliveries = ?supply.deliveries,
-                "player 1 built a supply center as China, and its free truck delivered its loads"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Helicopter, rate)?
-            && let Some(helicopter) = HelicopterPlay::run(played, rate, tools, &mut self.failures)
-        {
-            let ticks = helicopter.ticks;
-            let expected =
-                HelicopterSteps::expected(self.pinned(|golden| golden.helicopter, ticks));
-            self.failures
-                .extend(Differs::of(helicopter, expected).map(CheckFailure::Helicopters));
-            self.measured.helicopter = Some(ticks);
-            info!(
-                ticks = ?helicopter.ticks,
-                load = helicopter.load,
-                "player 1's Comanche climbed, its Chinook delivered a load, and GLA's base shot the \
-                 Comanche down"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Jet, rate)?
-            && let Some(jet) = JetPlay::run(played, rate, tools, &mut self.failures)
-        {
-            let expected = self.pinned(|golden| golden.jet, jet);
-            self.failures
-                .extend(Differs::of(jet, expected).map(CheckFailure::Jet));
-            self.measured.jet = Some(jet);
-            info!(
-                ticks = ?jet,
-                "player 1's Raptor took off, struck GLA's command center, landed and reloaded"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Science, rate)?
-            && let Some(science) = SciencePlay::run(played, rate, tools, &mut self.failures)
-        {
-            let expected = self.pinned(|golden| golden.science, science);
-            self.failures
-                .extend(Differs::of(science, expected).map(CheckFailure::Science));
-            self.measured.science = Some(science);
-            info!(
-                queued_before = science.queued_before,
-                points = science.points,
-                paladin = science.paladin,
-                "player 1 learned the Paladin's science, and its war factory trained one"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Gattling, rate)?
-            && let Some(defense) =
-                DefensePlay::GATTLING.run(played, rate, tools, &mut self.failures)
-        {
-            let expected = self.pinned(|golden| golden.defense, defense);
-            self.failures
-                .extend(Differs::of(defense, expected).map(CheckFailure::Defense));
-            self.measured.defense = Some(defense);
-            info!(
-                built = ?defense.built,
-                hit = defense.hit,
-                death = defense.death,
-                "player 1's Gattling Cannon, ordered nothing, spun up and killed the bot's dozer"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Patriot, rate)?
-            && let Some(patriot) = DefensePlay::PATRIOT.run(played, rate, tools, &mut self.failures)
-        {
-            let expected = self.pinned(|golden| golden.patriot, patriot);
-            self.failures
-                .extend(Differs::of(patriot, expected).map(CheckFailure::Patriot));
-            self.measured.patriot = Some(patriot);
-            info!(
-                built = ?patriot.built,
-                hit = patriot.hit,
-                death = patriot.death,
-                "player 1's Patriot battery, ordered nothing, killed the bot's dozer"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Stinger, rate)?
-            && let Some(stinger) = DefensePlay::STINGER.run(played, rate, tools, &mut self.failures)
-        {
-            let expected = self.pinned(|golden| golden.stinger, stinger);
-            self.failures
-                .extend(Differs::of(stinger, expected).map(CheckFailure::Stinger));
-            self.measured.stinger = Some(stinger);
-            info!(
-                built = ?stinger.built,
-                hit = stinger.hit,
-                death = stinger.death,
-                "player 1's Stinger site's soldiers, ordered nothing, killed the bot's dozer"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Power, rate)?
-            && let Some(power) = PowerPlay::run(played, rate, tools, &mut self.failures)
-        {
-            let expected = self.pinned(|golden| golden.power, power);
-            self.failures
-                .extend(Differs::of(power, expected).map(CheckFailure::Power));
-            self.measured.power = Some(power);
-            info!(
-                built = ?power.built,
-                disabled = ?power.disabled,
-                "player 1's Patriot batteries stood disabled while it was short of power, and \
-                 again under a second power plant"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Missile, rate)?
-            && let Some(missile) = MissilePlay::run(played, rate, tools, &mut self.failures)
-        {
-            let expected = self.pinned(|golden| golden.missile, missile);
-            self.failures
-                .extend(Differs::of(missile, expected).map(CheckFailure::Missile));
-            self.measured.missile = Some(missile);
-            info!(
-                built = missile.built,
-                trained = missile.trained,
-                shot = missile.shot,
-                hit = missile.hit,
-                death = missile.death,
-                "player 1's Tank Hunter, ordered nothing, killed the bot's dozer with its missiles"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Combat, rate)?
-            && let Some(weapons) = CombatPlay::weapons(&played)
-                .map_err(|failure| self.failures.push(failure))
-                .ok()
-            && let Some(combat) = CombatPlay::run(played, rate, tools, &mut self.failures)
-        {
-            let ticks = combat.ticks;
-            let expected =
-                CombatSteps::expected(self.pinned(|golden| golden.combat, ticks), weapons);
-            self.failures
-                .extend(Differs::of(combat, expected).map(CheckFailure::Combat));
-            self.measured.combat = Some(ticks);
-            info!(
-                ticks = ?combat.ticks,
-                weapons = ?combat.weapons,
-                strays = ?combat.strays,
-                drove = combat.drove,
-                left = %combat.left,
-                "player 1's Comanche fired its cannon at a Rebel and its missiles at a Scorpion, its \
-                 Crusaders answered a rocket buggy and walked back, and a Crusader fired from its \
-                 turret as it drove"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Transport, rate)?
-            && let Some(transport) = TransportPlay::run(played, rate, tools, &mut self.failures)
-        {
-            let ticks = transport.ticks;
-            let expected = TransportSteps::expected(self.pinned(|golden| golden.transport, ticks));
-            self.failures
-                .extend(Differs::of(transport, expected).map(CheckFailure::Transport));
-            self.measured.transport = Some(ticks);
-            info!(
-                ticks = ?transport.ticks,
-                fired_inside = transport.fired_inside,
-                out = transport.out,
-                hurt = transport.hurt,
-                near = transport.near,
-                "player 1's Chinook flew a Ranger and a Crusader across the map, its Ranger and \
-                 Missile Defender fired from a Humvee, and its Crusaders destroyed a Troop Crawler \
-                 whose Red Guards left it hurt"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Entry, rate)?
-            && let Some(entry) = EntryPlay::run(played, rate, tools, &mut self.failures)
-        {
-            let ticks = entry.ticks;
-            let expected = EntrySteps::expected(self.pinned(|golden| golden.entry, ticks));
-            self.failures
-                .extend(Differs::of(entry, expected).map(CheckFailure::Entry));
-            self.measured.entry = Some(ticks);
-            info!(
-                ticks = ?entry.ticks,
-                riders = ?entry.riders,
-                still = ?entry.still,
-                "player 2's Red Guards left their Troop Crawlers and walked into one, a Helix and \
-                 an Overlord's bunker"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Garrison, rate)?
-            && let Some(garrison) = GarrisonPlay::run(played, rate, tools, &mut self.failures)
-        {
-            let ticks = garrison.ticks;
-            let expected = GarrisonSteps::expected(self.pinned(|golden| golden.garrison, ticks));
-            self.failures
-                .extend(Differs::of(garrison, expected).map(CheckFailure::Garrison));
-            self.measured.garrison = Some(ticks);
-            info!(
-                ticks = ?garrison.ticks,
-                turned = garrison.turned,
-                first = garrison.first,
-                held = garrison.held,
-                freed = garrison.freed,
-                "player 2's Rebels garrisoned a free building and turned it theirs, outranged a \
-                 Ranger, and left it as player 1's Crusaders shelled it"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Base, rate)?
-            && let Some(base) = BasePlay::run(played, rate, tools, &mut self.failures)
-        {
-            let expected = self.pinned(|golden| golden.base, base);
-            self.failures
-                .extend(Differs::of(base, expected).map(CheckFailure::Base));
-            self.measured.base = Some(base);
-            info!(
-                ended = ?base.ended,
-                result = ?base.result,
-                standing = ?base.standing,
-                drops = ?base.drops,
-                "two bots started with their bases, and fought"
-            );
-        }
-        if let Some((played, tools)) = self.played(Play::Attack, rate)?
-            && let Some(attack) = AttackPlay::run(played, rate, tools, &mut self.failures)
-        {
-            let expected = self.pinned(|golden| golden.attack, attack);
-            self.failures
-                .extend(Differs::of(attack, expected).map(CheckFailure::Attack));
-            self.measured.attack = Some(attack);
-            info!(
-                ended = ?attack.ended,
-                result = ?attack.result,
-                standing = ?attack.standing,
-                drops = ?attack.drops,
-                "the attacker bot built its base and fought the builder bot"
-            );
-        }
-        let selection = self.selection;
-        if selection.runs(Play::Drive)
-            && let Some(tools) = Self::tools(selection, Play::Drive, &self.packages, rate)
-                .map_err(|failure| self.failures.push(failure))
-                .ok()
-            && let Some(drive) = StartDrive::run(self.packages, rate, tools, &mut self.failures)
-        {
-            let golden = self.golden.as_ref();
-            let expected = golden.map_or(drive.ticks, |golden| golden.drive_ticks);
-            self.failures
-                .extend(Differs::of(drive.ticks, expected).map(CheckFailure::DriveTicks));
-            self.measured.drive_ticks = Some(drive.ticks);
-            if drive.left != Num::ZERO {
-                self.failures.push(CheckFailure::DriveShort(drive.left));
+            let played = failures
+                .into_iter()
+                .map(|report| CheckFailure::Played { play, report });
+            self.failures.extend(played);
+            if let Some(outcome) = outcome {
+                self.judge(outcome);
             }
-            info!(
-                ticks = drive.ticks,
-                end = %format!("({}, {})", drive.end.x, drive.end.z),
-                left = %drive.left,
-                "the dozer drove from player 1's start to player 2's"
-            );
         }
         if self.golden.is_none() {
             match self.measured.into_golden() {
@@ -1033,13 +828,568 @@ impl ImportCheck<'_> {
         Ok(self.failures)
     }
 
+    /// What a play measured, against what the golden file pins of it or the play expects.
+    fn judge(&mut self, outcome: PlayOutcome) {
+        match outcome {
+            PlayOutcome::Skirmish(SkirmishSteps {
+                production,
+                factory,
+                strategy_center,
+                upgrades,
+                sale,
+                fight,
+                bot,
+            }) => {
+                let ticks = SkirmishTicks {
+                    barracks: production.barracks_ticks,
+                    factory: factory.ticks,
+                    strategy_center,
+                    shot: fight.shot_ticks,
+                    hit: fight.hit_ticks,
+                    fight: fight.fight_ticks,
+                };
+                let pinned = self.pinned(|golden| golden.skirmish, ticks);
+                let expected = ProductionSteps::expected(pinned.barracks);
+                self.failures
+                    .extend(Differs::of(production, expected).map(CheckFailure::Production));
+                info!(
+                    dozer = production.dozer_ticks,
+                    barracks = production.barracks_ticks,
+                    ranger = production.ranger_ticks,
+                    money = ?production.money,
+                    "player 1 trained a dozer, built a barracks and trained a ranger"
+                );
+                let expected = FactorySteps::expected(pinned.factory);
+                self.failures
+                    .extend(Differs::of(factory, expected).map(CheckFailure::Factory));
+                info!(
+                    ticks = ?factory.ticks,
+                    money = factory.money,
+                    "player 1 built a power plant, a supply center and a war factory"
+                );
+                let expected = UpgradeSteps::expected();
+                self.failures
+                    .extend(Differs::of(upgrades, expected).map(CheckFailure::Upgrades));
+                info!(
+                    strategy_center,
+                    research = upgrades.research_ticks,
+                    money = upgrades.money,
+                    crusader_life = ?upgrades.crusader_life,
+                    ranger_tags = ?upgrades.ranger_tags,
+                    ranger_weapons = ?upgrades.ranger_weapons,
+                    rods = upgrades.rods,
+                    "player 1 built a strategy center and researched its upgrades"
+                );
+                self.failures
+                    .extend(Differs::of(sale, SaleSteps::expected()).map(CheckFailure::Sale));
+                info!(
+                    ticks = sale.ticks,
+                    refund = sale.refund,
+                    "player 1 sold its power plant"
+                );
+                let expected = FightSteps::expected(pinned);
+                self.failures
+                    .extend(Differs::of(fight, expected).map(CheckFailure::Fight));
+                self.measured.skirmish = Some(ticks);
+                info!(
+                    train = fight.train_ticks,
+                    shot = ?fight.shot_ticks,
+                    hit = ?fight.hit_ticks,
+                    fight = fight.fight_ticks,
+                    money = fight.money,
+                    result = ?fight.result,
+                    "player 1's crusaders' shells destroyed the bot's command center"
+                );
+                let expected = self.pinned(|golden| golden.bot, bot);
+                self.failures
+                    .extend(Differs::of(bot, expected).map(CheckFailure::Bot));
+                self.measured.bot = Some(bot);
+                info!(
+                    built = ?bot.built,
+                    farthest = bot.farthest_m,
+                    "the builder bot built its base and trained its units"
+                );
+            }
+            PlayOutcome::Supply(supply) => {
+                let ticks = supply.ticks();
+                let expected = SupplySteps::expected(self.pinned(|golden| golden.supply, ticks));
+                self.failures
+                    .extend(Differs::of(supply, expected).map(CheckFailure::Supply));
+                self.measured.supply = Some(ticks);
+                info!(
+                    built = ?supply.built,
+                    money = supply.built_money,
+                    deliveries = ?supply.deliveries,
+                    "player 1 built a supply center as China, and its free truck delivered its loads"
+                );
+            }
+            PlayOutcome::Helicopter(helicopter) => {
+                let ticks = helicopter.ticks;
+                let expected =
+                    HelicopterSteps::expected(self.pinned(|golden| golden.helicopter, ticks));
+                self.failures
+                    .extend(Differs::of(helicopter, expected).map(CheckFailure::Helicopters));
+                self.measured.helicopter = Some(ticks);
+                info!(
+                    ticks = ?helicopter.ticks,
+                    load = helicopter.load,
+                    lined = helicopter.lined,
+                    "player 1's Comanche climbed, its Chinook delivered a load, and GLA's base shot the \
+                     Comanche down"
+                );
+            }
+            PlayOutcome::Jet(jet) => {
+                let expected = self.pinned(|golden| golden.jet, jet);
+                self.failures
+                    .extend(Differs::of(jet, expected).map(CheckFailure::Jet));
+                self.measured.jet = Some(jet);
+                info!(
+                    ticks = ?jet,
+                    "player 1's Raptor took off, struck GLA's command center, landed and reloaded"
+                );
+            }
+            PlayOutcome::Science(science) => {
+                let expected = self.pinned(|golden| golden.science, science);
+                self.failures
+                    .extend(Differs::of(science, expected).map(CheckFailure::Science));
+                self.measured.science = Some(science);
+                info!(
+                    queued_before = science.queued_before,
+                    points = science.points,
+                    paladin = science.paladin,
+                    "player 1 learned the Paladin's science, and its war factory trained one"
+                );
+            }
+            PlayOutcome::Gattling(defense) => {
+                let expected = self.pinned(|golden| golden.defense, defense);
+                self.failures
+                    .extend(Differs::of(defense, expected).map(CheckFailure::Defense));
+                self.measured.defense = Some(defense);
+                info!(
+                    built = ?defense.built,
+                    hit = defense.hit,
+                    death = defense.death,
+                    "player 1's Gattling Cannon, ordered nothing, spun up and killed the bot's dozer"
+                );
+            }
+            PlayOutcome::Patriot(patriot) => {
+                let expected = self.pinned(|golden| golden.patriot, patriot);
+                self.failures
+                    .extend(Differs::of(patriot, expected).map(CheckFailure::Patriot));
+                self.measured.patriot = Some(patriot);
+                info!(
+                    built = ?patriot.built,
+                    hit = patriot.hit,
+                    death = patriot.death,
+                    "player 1's Patriot battery, ordered nothing, killed the bot's dozer"
+                );
+            }
+            PlayOutcome::Stinger(stinger) => {
+                let expected = self.pinned(|golden| golden.stinger, stinger);
+                self.failures
+                    .extend(Differs::of(stinger, expected).map(CheckFailure::Stinger));
+                self.measured.stinger = Some(stinger);
+                info!(
+                    built = ?stinger.built,
+                    hit = stinger.hit,
+                    death = stinger.death,
+                    "player 1's Stinger site's soldiers, ordered nothing, killed the bot's dozer"
+                );
+            }
+            PlayOutcome::Power(power) => {
+                let expected = self.pinned(|golden| golden.power, power);
+                self.failures
+                    .extend(Differs::of(power, expected).map(CheckFailure::Power));
+                self.measured.power = Some(power);
+                info!(
+                    built = ?power.built,
+                    disabled = ?power.disabled,
+                    "player 1's Patriot batteries stood disabled while it was short of power, and \
+                     again under a second power plant"
+                );
+            }
+            PlayOutcome::Missile(missile) => {
+                let expected = self.pinned(|golden| golden.missile, missile);
+                self.failures
+                    .extend(Differs::of(missile, expected).map(CheckFailure::Missile));
+                self.measured.missile = Some(missile);
+                info!(
+                    built = missile.built,
+                    trained = missile.trained,
+                    shot = missile.shot,
+                    hit = missile.hit,
+                    death = missile.death,
+                    "player 1's Tank Hunter, ordered nothing, killed the bot's dozer with its missiles"
+                );
+            }
+            PlayOutcome::Shield(shield) => {
+                let expected = self.pinned(|golden| golden.shield, shield);
+                self.failures
+                    .extend(Differs::of(shield, expected).map(CheckFailure::Shield));
+                self.measured.shield = Some(shield);
+                info!(
+                    avenger = ?shield.avenger,
+                    paladin = ?shield.paladin,
+                    "player 1's Avenger, then its Paladin, shot down player 2's Tank Hunter's missiles"
+                );
+            }
+            PlayOutcome::Combat { weapons, combat } => {
+                let ticks = combat.ticks;
+                let expected =
+                    CombatSteps::expected(self.pinned(|golden| golden.combat, ticks), weapons);
+                self.failures
+                    .extend(Differs::of(combat, expected).map(CheckFailure::Combat));
+                self.measured.combat = Some(ticks);
+                info!(
+                    ticks = ?combat.ticks,
+                    weapons = ?combat.weapons,
+                    strays = ?combat.strays,
+                    drove = combat.drove,
+                    left = %combat.left,
+                    "player 1's Comanche fired its cannon at a Rebel and its missiles at a Scorpion, its \
+                     Crusaders answered a rocket buggy and walked back, and a Crusader fired from its \
+                     turret as it drove"
+                );
+            }
+            PlayOutcome::Orders(orders) => {
+                let ticks = orders.ticks;
+                let pinned = self.pinned(|golden| golden.orders, ticks);
+                let expected = OrdersSteps::expected(pinned, orders.radius);
+                self.failures
+                    .extend(Differs::of(orders, expected).map(CheckFailure::Orders));
+                self.measured.orders = Some(ticks);
+                info!(
+                    ticks = ?orders.ticks,
+                    spread = %orders.spread,
+                    walked = orders.walked,
+                    aimed = orders.aimed,
+                    formed = orders.formed,
+                    paced = orders.paced,
+                    guarding = orders.guarding,
+                    "player 1's Crusaders scattered, walked a path, fired at the ground, moved in \
+                     formation with a Humvee and guarded a point against a rush of Rebels"
+                );
+            }
+            PlayOutcome::Transport(transport) => {
+                let ticks = transport.ticks;
+                let expected =
+                    TransportSteps::expected(self.pinned(|golden| golden.transport, ticks));
+                self.failures
+                    .extend(Differs::of(transport, expected).map(CheckFailure::Transport));
+                self.measured.transport = Some(ticks);
+                info!(
+                    ticks = ?transport.ticks,
+                    fired_inside = transport.fired_inside,
+                    out = transport.out,
+                    hurt = transport.hurt,
+                    near = transport.near,
+                    "player 1's Chinook flew a Ranger and a Crusader across the map, its Ranger and \
+                     Missile Defender fired from a Humvee, and its Crusaders destroyed a Troop Crawler \
+                     whose Red Guards left it hurt"
+                );
+            }
+            PlayOutcome::Entry(entry) => {
+                let ticks = entry.ticks;
+                let expected = EntrySteps::expected(self.pinned(|golden| golden.entry, ticks));
+                self.failures
+                    .extend(Differs::of(entry, expected).map(CheckFailure::Entry));
+                self.measured.entry = Some(ticks);
+                info!(
+                    ticks = ?entry.ticks,
+                    riders = ?entry.riders,
+                    still = ?entry.still,
+                    "player 2's Red Guards left their Troop Crawlers and walked into one, a Helix and \
+                     an Overlord's bunker"
+                );
+            }
+            PlayOutcome::Repair(repair) => {
+                let ticks = repair.ticks;
+                let expected = RepairSteps::expected(self.pinned(|golden| golden.repair, ticks));
+                self.failures
+                    .extend(Differs::of(repair, expected).map(CheckFailure::Repair));
+                self.measured.repair = Some(ticks);
+                info!(
+                    ticks = ?repair.ticks,
+                    held = repair.held,
+                    docked = repair.docked,
+                    rode = repair.rode,
+                    "player 1's dozer repaired its barracks, its power plant regenerated, a Crusader \
+                     docked at its war factory, and its barracks and an ambulance healed a Ranger each"
+                );
+            }
+            PlayOutcome::Garrison(garrison) => {
+                let ticks = garrison.ticks;
+                let expected =
+                    GarrisonSteps::expected(self.pinned(|golden| golden.garrison, ticks));
+                self.failures
+                    .extend(Differs::of(garrison, expected).map(CheckFailure::Garrison));
+                self.measured.garrison = Some(ticks);
+                info!(
+                    ticks = ?garrison.ticks,
+                    turned = garrison.turned,
+                    first = garrison.first,
+                    held = garrison.held,
+                    freed = garrison.freed,
+                    "player 2's Rebels garrisoned a free building and turned it theirs, outranged a \
+                     Ranger, and left it as player 1's Crusaders shelled it"
+                );
+            }
+            PlayOutcome::Sets(sets) => {
+                self.failures
+                    .extend(Differs::of(sets, SetsSteps::expected()).map(CheckFailure::Sets));
+                info!(
+                    periods = ?sets.periods,
+                    early = sets.early,
+                    fired = ?sets.fired,
+                    "player 2's Red Guards fired at their horde's rate, and player 1's Ranger switched \
+                     to its flash bang once upgraded and back"
+                );
+            }
+            PlayOutcome::Salvage(salvage) => {
+                self.failures.extend(
+                    Differs::of(salvage, SalvageSteps::expected()).map(CheckFailure::Salvage),
+                );
+                info!(
+                    dropped = ?salvage.dropped,
+                    fired = ?salvage.fired,
+                    "player 2's Technical killed two ambulances, took their salvage crates, and fired its \
+                     cannon, then its rockets"
+                );
+            }
+            PlayOutcome::Stealth(stealth) => {
+                self.failures.extend(
+                    Differs::of(stealth, StealthSteps::expected()).map(CheckFailure::StealthPlay),
+                );
+                info!(
+                    hidden = stealth.hidden,
+                    struck_hidden = stealth.struck_hidden,
+                    detected = stealth.detected,
+                    struck = stealth.struck,
+                    "player 2's Jarmen Kell hid from player 1's Ranger until its Sentry Drone detected \
+                     him"
+                );
+            }
+            PlayOutcome::Capture(capture) => {
+                self.failures.extend(
+                    Differs::of(capture, CaptureSteps::expected()).map(CheckFailure::CapturePlay),
+                );
+                info!(
+                    refused = capture.refused,
+                    captured = capture.captured,
+                    "player 1's Ranger captured an oil derrick once it researched the capture"
+                );
+            }
+            PlayOutcome::Avenger(avenger) => {
+                self.failures.extend(
+                    Differs::of(avenger, AvengerSteps::expected()).map(CheckFailure::AvengerPlay),
+                );
+                info!(
+                    lasers = avenger.lasers,
+                    "player 1's Avenger shot player 2's Comanche with its turret's lasers"
+                );
+            }
+            PlayOutcome::Tunnel(tunnel) => {
+                self.failures.extend(
+                    Differs::of(tunnel, TunnelSteps::expected()).map(CheckFailure::TunnelPlay),
+                );
+                info!(
+                    out_by_second = tunnel.out_by_second,
+                    "player 1's worker walked into one tunnel network and out of another"
+                );
+            }
+            PlayOutcome::Worker(worker) => {
+                self.failures.extend(
+                    Differs::of(worker, WorkerSteps::expected()).map(CheckFailure::WorkerPlay),
+                );
+                info!(
+                    speeds = ?worker.speeds,
+                    bonus = %worker.bonus,
+                    sets = ?worker.sets,
+                    real = worker.real,
+                    "player 1's worker got its shoes, toggled its sets, and made a fake barracks real"
+                );
+            }
+            PlayOutcome::Bike(bike) => {
+                self.failures
+                    .extend(Differs::of(bike, BikeSteps::expected()).map(CheckFailure::BikePlay));
+                info!(
+                    rebel_fired = bike.rebel_fired,
+                    changed = bike.changed,
+                    rebel_off = bike.rebel_off,
+                    "player 2's combat cycle fired its Rebel's gun, Kell took another's seat, and the \
+                     first fell once its Rebel got off"
+                );
+            }
+            PlayOutcome::Steal(steal) => {
+                self.failures.extend(
+                    Differs::of(steal, StealSteps::expected()).map(CheckFailure::StealPlay),
+                );
+                info!(
+                    lost = steal.lost,
+                    stolen = steal.stolen,
+                    "player 2's Black Lotus stole player 1's money"
+                );
+            }
+            PlayOutcome::Hijack(hijack) => {
+                self.failures.extend(
+                    Differs::of(hijack, HijackSteps::expected()).map(CheckFailure::HijackPlay),
+                );
+                info!(
+                    hijacked = hijack.hijacked,
+                    spent = hijack.spent,
+                    scales = ?hijack.scales,
+                    "player 2's Hijacker took player 1's Crusader"
+                );
+            }
+            PlayOutcome::Pilot(pilot) => {
+                self.failures.extend(
+                    Differs::of(pilot, PilotSteps::expected()).map(CheckFailure::PilotPlay),
+                );
+                info!(
+                    steps = ?pilot,
+                    "player 1's Humvee turned veteran on player 2's ambulances, and its pilot ejected and \
+                     entered player 1's Crusader"
+                );
+            }
+            PlayOutcome::Deploy(deploy) => {
+                let expected = self.pinned(|golden| golden.deploy, deploy);
+                self.failures
+                    .extend(Differs::of(deploy, expected).map(CheckFailure::DeployPlay));
+                self.measured.deploy = Some(deploy);
+                info!(
+                    steps = ?deploy,
+                    "player 2's Nuke Cannon unpacked, fired and packed"
+                );
+            }
+            PlayOutcome::Plan(plan) => {
+                let expected = self.pinned(|golden| golden.plan, plan);
+                self.failures
+                    .extend(Differs::of(plan, expected).map(CheckFailure::PlanPlay));
+                self.measured.plan = Some(plan);
+                info!(
+                    steps = ?plan,
+                    "player 1's strategy center unpacked Bombardment, then changed to Hold the Line"
+                );
+            }
+            PlayOutcome::Drone(drone) => {
+                let ticks = drone.ticks;
+                let expected = DroneSteps::expected(self.pinned(|golden| golden.drone, ticks));
+                self.failures
+                    .extend(Differs::of(drone, expected).map(CheckFailure::DronePlay));
+                self.measured.drone = Some(ticks);
+                info!(
+                    steps = ?drone,
+                    "player 1's Crusader bought a Battle drone, which followed it, welded it, fought \
+                     beside it against player 2's Ranger, freed it to buy another as player 2's Missile \
+                     Defender shot it down, and fell with it"
+                );
+            }
+            PlayOutcome::Demolitions(demolitions) => {
+                let expected = DemolitionsSteps::expected();
+                let differs = Differs::of(demolitions, expected).map(CheckFailure::DemolitionsPlay);
+                self.failures.extend(differs);
+                info!(
+                    steps = ?demolitions,
+                    "player 2's Terrorist blew up player 1's Ranger, player 1's Burton charged its Radar \
+                     Van, and its Bomb Truck, disguised, struck player 1's Crusader"
+                );
+            }
+            PlayOutcome::Mines(mines) => {
+                self.failures.extend(
+                    Differs::of(mines, MinesSteps::expected()).map(CheckFailure::MinesPlay),
+                );
+                info!(
+                    laid = mines.laid,
+                    set_off = mines.set_off,
+                    "player 2's command center laid its mines, and player 1's Crusader set one off"
+                );
+            }
+            PlayOutcome::Line(line) => {
+                self.failures
+                    .extend(Differs::of(line, LineSteps::expected()).map(CheckFailure::LinePlay));
+                info!(
+                    blocked = line.blocked,
+                    walked = line.walked,
+                    clear = line.clear,
+                    struck = line.struck,
+                    "player 1's Crusader walked on toward player 2's worker behind a ridge until its \
+                     line cleared, and fired"
+                );
+            }
+            PlayOutcome::Crush(crush) => {
+                self.failures.extend(
+                    Differs::of(crush, CrushSteps::expected()).map(CheckFailure::CrushPlay),
+                );
+                info!(
+                    crushed = ?crush.crushed,
+                    "player 1's Crusader drove over player 2's Rebels, crushing each"
+                );
+            }
+            PlayOutcome::Toxin(toxin) => {
+                self.failures.extend(
+                    Differs::of(toxin, ToxinSteps::expected()).map(CheckFailure::ToxinPlay),
+                );
+                info!(
+                    stream = ?toxin.stream,
+                    fields = toxin.fields,
+                    life = ?toxin.life,
+                    field = ?toxin.field,
+                    "player 2's Toxin Tractor sprayed player 1's Ranger, and its Scud's toxin warhead \
+                     left a field beside another"
+                );
+            }
+            PlayOutcome::Base(base) => {
+                let expected = self.pinned(|golden| golden.base, base);
+                self.failures
+                    .extend(Differs::of(base, expected).map(CheckFailure::Base));
+                self.measured.base = Some(base);
+                info!(
+                    ended = ?base.ended,
+                    result = ?base.result,
+                    standing = ?base.standing,
+                    drops = ?base.drops,
+                    "two bots started with their bases, and fought"
+                );
+            }
+            PlayOutcome::Attack(attack) => {
+                let expected = self.pinned(|golden| golden.attack, attack);
+                self.failures
+                    .extend(Differs::of(attack, expected).map(CheckFailure::Attack));
+                self.measured.attack = Some(attack);
+                info!(
+                    ended = ?attack.ended,
+                    result = ?attack.result,
+                    standing = ?attack.standing,
+                    drops = ?attack.drops,
+                    "the attacker bot built its base and fought the builder bot"
+                );
+            }
+            PlayOutcome::Drive(drive) => {
+                let golden = self.golden.as_ref();
+                let expected = golden.map_or(drive.ticks, |golden| golden.drive_ticks);
+                self.failures
+                    .extend(Differs::of(drive.ticks, expected).map(CheckFailure::DriveTicks));
+                self.measured.drive_ticks = Some(drive.ticks);
+                if drive.left != Num::ZERO {
+                    self.failures.push(CheckFailure::DriveShort(drive.left));
+                }
+                info!(
+                    ticks = drive.ticks,
+                    end = %format!("({}, {})", drive.end.x, drive.end.z),
+                    left = %drive.left,
+                    "the dozer drove from player 1's start to player 2's"
+                );
+            }
+        }
+    }
+
     /// How many of the losses `kind` picks hold each cause of `all`, in its order, each loss
     /// logged.
     fn dropped<C: Copy + PartialEq, const N: usize>(
         &self,
         all: [C; N],
         kind: fn(&ImportLoss) -> Option<C>,
-    ) -> [usize; N] {
+    ) -> CauseCounts<N> {
         let mut counts = [0; N];
         for loss in &self.imported.losses {
             if let Some(cause) = kind(loss) {
@@ -1048,7 +1398,7 @@ impl ImportCheck<'_> {
                 counts[at.expect("a cause's `ALL` holds it")] += 1;
             }
         }
-        counts
+        counts.into()
     }
 
     /// How many actions of `kind` the mode holds.

@@ -3,17 +3,23 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::{Iter, IterMut};
 
 use campfire_airfields::AirfieldData;
-use campfire_combat::BarrelsData;
+use campfire_combat::{AssistsData, BarrelsData, DefenseData, MineData, PulseData, ResponseData};
 use campfire_common::DeclaredName;
-use campfire_interaction::{EnterData, RidesData};
-use campfire_production::{DropOffData, NodeData, ProductionData, SellData, SpawnsData};
+use campfire_interaction::{EnterData, PickupData, RidesData, TypeUsesData};
+use campfire_math::Distance;
+use campfire_production::{
+    DockData, DropOffData, FollowData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
+};
 use campfire_progression::{ExperienceData, TypeTracksData};
-use campfire_stats::UpgradesData;
+use campfire_projectiles::DecoysData;
+use campfire_stats::{UpgradeData, UpgradesData};
+use campfire_vision::StealthData;
 
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::airfield_bones::AirfieldBones;
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::carried_look::CarriedLook;
+use crate::zero_hour::types::exit_bones::ExitBones;
 use crate::zero_hour::types::model_bones::ModelBones;
 
 /// What the import's stages give each unit type beside the fields its object gives, by the
@@ -41,6 +47,14 @@ pub(crate) struct TypeAdditions {
     pub(crate) commands: Vec<DeclaredName>,
     pub(crate) production: Option<ProductionData>,
     pub(crate) sell: Option<SellData>,
+    /// The `repair` of a dozer or a worker (04-capabilities/production.md, Repair is a builder's
+    /// own).
+    pub(crate) repair: Option<RepairData>,
+    /// The `follow` of a slave (09-zero-hour.md, A `SlavedUpdate` is a follow).
+    pub(crate) follow: Option<FollowData>,
+    /// The `dock` of a repair dock (04-capabilities/production.md, A dock mends one unit at a
+    /// time).
+    pub(crate) repair_dock: Option<DockData>,
     pub(crate) airfield: Option<AirfieldData>,
     pub(crate) node: Option<NodeData>,
     pub(crate) drop_off: Option<DropOffData>,
@@ -58,6 +72,8 @@ pub(crate) struct TypeAdditions {
     /// The fire points of a garrison whose model names one, on the ground in its object's frame,
     /// the game's axes.
     pub(crate) fire_points: Vec<[f32; 2]>,
+    /// The exit paths its model's bones name.
+    pub(crate) exit_bones: ExitBones,
     /// Its track of veterancy and what its death gives (09-zero-hour.md, Veterancy is
     /// progression's data).
     pub(crate) tracks: Option<TypeTracksData>,
@@ -72,6 +88,54 @@ pub(crate) struct TypeAdditions {
     /// The looks of the portable structures its upgrades make inside it, whose barrels wait for
     /// the weapon slots their weapons take.
     pub(crate) carried: Vec<CarriedLook>,
+    /// The actions of the kind `death` its unit runs as it dies, its `combat.deaths`, and the
+    /// `pickup` of a crate (09-zero-hour.md, A crate template is a death action; 09-zero-hour.md, A
+    /// crate object is a pickup).
+    pub(crate) deaths: Vec<DeclaredName>,
+    /// The attacks its unit fires at its own place, its `combat.pulses` (04-capabilities/combat.md,
+    /// A type may fire at its place).
+    pub(crate) pulses: Vec<PulseData>,
+    /// The attacks its unit fires at what its scans track, its `combat.defenses`
+    /// (04-capabilities/combat.md, A type may defend with a weapon of its own).
+    pub(crate) defenses: Vec<DefenseData>,
+    /// Its mines, its `combat.mine` (04-capabilities/combat.md, A mine is a unit its toucher sets
+    /// off).
+    pub(crate) mine: Option<MineData>,
+    /// How its unit answers the damage it takes, its `combat.responses` (04-capabilities/combat.md,
+    /// A type answers the damage it takes).
+    pub(crate) responses: Vec<ResponseData>,
+    /// How its unit answers its allies' calls for help, its `combat.assists`
+    /// (04-capabilities/combat.md, An attack may ask for help).
+    pub(crate) assists: Option<AssistsData>,
+    /// The modifier each damage that takes its unit's life gives it, its `combat.struck`, of its
+    /// heals' start delay (04-capabilities/combat.md, A type may hold its own struck modifier).
+    pub(crate) struck: Option<DeclaredName>,
+    /// Its `decoys`, of its `CountermeasuresBehavior` (04-capabilities/actions.md, A type may
+    /// throw decoys).
+    pub(crate) decoys: Option<DecoysData>,
+    pub(crate) pickup: Option<PickupData>,
+    /// The uses of an object others use, in their order, as infantry crews an unmanned vehicle
+    /// and a pilot enters a manned one (09-zero-hour.md, A pilot's death leaves its vehicle to any
+    /// infantry; 09-zero-hour.md, A pilot's entry is a use).
+    pub(crate) uses: TypeUsesData,
+    /// Its `stealth`, the tags it holds beside its kinds', how far it detects, its sight when
+    /// none, and the tag of the hidden it detects alone (09-zero-hour.md, A `StealthUpdate` is a
+    /// stealth; 09-zero-hour.md, A `StealthDetectorUpdate` detects; 04-capabilities/vision.md, A
+    /// detector may detect mines alone).
+    pub(crate) stealth: Option<StealthData>,
+    pub(crate) tags: Vec<DeclaredName>,
+    pub(crate) detect_range: Option<Distance>,
+    pub(crate) detects: Option<DeclaredName>,
+}
+
+impl TypeAdditions {
+    /// The entries of its upgrades, after those the stages before gave it, to give it more.
+    pub(crate) fn upgrades_mut(&mut self) -> &mut Vec<UpgradeData> {
+        &mut self
+            .upgrades
+            .get_or_insert_with(|| UpgradesData(Vec::new()))
+            .0
+    }
 }
 
 impl Additions {

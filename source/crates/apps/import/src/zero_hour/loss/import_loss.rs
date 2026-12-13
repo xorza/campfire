@@ -7,15 +7,21 @@ use crate::zero_hour::loss::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::contain_drop_cause::ContainDropCause;
+use crate::zero_hour::loss::crate_drop_cause::CrateDropCause;
+use crate::zero_hour::loss::decoy_drop_cause::DecoyDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_roads::DroppedRoads;
 use crate::zero_hour::loss::dropped_states::DroppedStates;
 use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
+use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
+use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
 use crate::zero_hour::loss::skipped_model::SkippedModel;
+use crate::zero_hour::loss::slave_drop_cause::SlaveDropCause;
 use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
+use crate::zero_hour::loss::stealth_drop_cause::StealthDropCause;
 use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;
@@ -67,6 +73,19 @@ pub enum ImportLoss {
     /// An object whose body starts below its most life, by its name, which the engine starts
     /// full.
     Wounded(String),
+    /// An object's `FireWeaponUpdate` of an `ExclusiveWeaponDelay`, by the object's name, whose
+    /// pulse fires on while its object attacks (04-capabilities/combat.md, A type may fire at
+    /// its place).
+    Exclusive(String),
+    /// An object's `FlammableUpdate` of a limit or a time of no number the engine holds, by the
+    /// object's name, which flame sets aflame no more (04-capabilities/combat.md, A type answers
+    /// the damage it takes).
+    Unflammable(String),
+    /// An object's `AssistedTargetingUpdate` of a clip the engine does not hold, of a type that
+    /// switches its weapons too, or whose slot holds no weapon the import converts, by the object's
+    /// name, which answers no call for help (04-capabilities/combat.md, An attack may ask
+    /// for help).
+    Unassisting(String),
     /// A weapon whose `PreferredAgainst` names a kind of no tag, by its name, which prefers no
     /// target (09-zero-hour.md, The import converts what the choice and the answer read).
     Unpreferred(String),
@@ -98,6 +117,24 @@ pub enum ImportLoss {
     /// An object's contain module, or a part of one, by the object's name, the import does not
     /// convert (09-zero-hour.md, Transports and garrisons).
     Contain(Dropped<ContainDropCause>),
+    /// An object's heal module, by the object's name, the import does not convert (09-zero-hour.md,
+    /// The import converts every heal of a unit).
+    Heal(Dropped<HealDropCause>),
+    /// An object's crate, or a part of one, or a crate template its death names, by the object's
+    /// name, the import does not convert (09-zero-hour.md, A crate object is a pickup).
+    Crate(Dropped<CrateDropCause>),
+    /// An object's stealth or detection, by the object's name, the import does not convert
+    /// (09-zero-hour.md, A `StealthUpdate` is a stealth).
+    Stealth(Dropped<StealthDropCause>),
+    /// An object's decoys, by the object's name, the import does not convert
+    /// (04-capabilities/actions.md, A type may throw decoys).
+    Decoys(Dropped<DecoyDropCause>),
+    /// An object's pilot ejection, by the object's name, the import does not convert
+    /// (09-zero-hour.md, An ejection is a death action).
+    Eject(Dropped<EjectDropCause>),
+    /// An object's `SlavedUpdate` or `UpgradeDie`, by the object's name, the import does not
+    /// convert (09-zero-hour.md, A `SlavedUpdate` is a follow).
+    Slave(Dropped<SlaveDropCause>),
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -167,6 +204,21 @@ impl Display for ImportLoss {
                 "an object's body starts below its most life, which the engine starts full: \
                  {object}"
             ),
+            Self::Exclusive(object) => write!(
+                f,
+                "an object's pulse holds its fire after its own shots, which the engine's fires \
+                 on: {object}"
+            ),
+            Self::Unflammable(object) => write!(
+                f,
+                "an object burns by a number the engine does not hold, so it does not burn: \
+                 {object}"
+            ),
+            Self::Unassisting(object) => write!(
+                f,
+                "an object answers calls for help by a clip or a slot the engine does not hold, \
+                 so it answers none: {object}"
+            ),
             Self::Unpreferred(weapon) => write!(
                 f,
                 "a weapon prefers a kind of no tag, which no unit is: {weapon}"
@@ -198,6 +250,24 @@ impl Display for ImportLoss {
                     "an object's contain module is not imported whole: {contain}"
                 )
             }
+            Self::Heal(heal) => write!(f, "an object's heal is not imported: {heal}"),
+            Self::Crate(dropped) => write!(f, "a crate is not imported whole: {dropped}"),
+            Self::Stealth(dropped) => {
+                write!(
+                    f,
+                    "an object's stealth or detection is not imported: {dropped}"
+                )
+            }
+            Self::Decoys(dropped) => write!(f, "an object's decoys are not imported: {dropped}"),
+            Self::Eject(dropped) => {
+                write!(f, "an object's pilot ejection is not imported: {dropped}")
+            }
+            Self::Slave(dropped) => {
+                write!(
+                    f,
+                    "an object's slave or upgrade death is not imported: {dropped}"
+                )
+            }
         }
     }
 }
@@ -226,6 +296,12 @@ dropped_losses!(
     Power(PowerDropCause),
     Sound(SoundDropCause),
     Contain(ContainDropCause),
+    Heal(HealDropCause),
+    Crate(CrateDropCause),
+    Stealth(StealthDropCause),
+    Decoys(DecoyDropCause),
+    Eject(EjectDropCause),
+    Slave(SlaveDropCause),
 );
 
 impl From<SkippedModel> for ImportLoss {

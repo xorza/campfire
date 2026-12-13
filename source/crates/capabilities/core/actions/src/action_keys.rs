@@ -37,6 +37,10 @@ pub struct ActionKeys {
     /// keep a minimum range).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_range: Option<Ranked<Number>>,
+    /// The meters the ground may rise above the line from its unit to its target, past which the
+    /// target lies out of its reach (04-capabilities/combat.md, An attack may need a clear line).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clear_line: Option<Ranked<Number>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cooldown_ms: Option<Ranked<Number>>,
     /// In each pool of the caster it names, and each resource of the caster's player.
@@ -47,6 +51,10 @@ pub struct ActionKeys {
     /// A target beyond range is moved in, instead of the caster walking.
     #[serde(default, skip_serializing_if = "is_off")]
     pub clamp_to_range: bool,
+    /// As it resolves at a unit not friendly to a trap on it, the trap goes off in its place
+    /// (04-capabilities/actions.md, A booby trap goes off as its building is used).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub trips: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toggle: Option<Toggle>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -79,7 +87,7 @@ const fn is_off(flag: &bool) -> bool {
 
 impl ActionKeys {
     /// The keys of its table's effect lists, which read with the release's readers.
-    pub const LISTS: [&'static str; 3] = ["on_resolve", "on_hit", "on_end"];
+    pub const LISTS: [&'static str; 4] = ["on_resolve", "on_hit", "on_end", "on_channel_tick"];
 
     /// The key of its table's delivery, whose form its module reads.
     pub const DELIVERY: &'static str = "delivery";
@@ -103,10 +111,12 @@ impl ActionKeys {
             when: None,
             range: None,
             min_range: None,
+            clear_line: None,
             cooldown_ms: None,
             cost: BTreeMap::new(),
             windup_ms: None,
             clamp_to_range: false,
+            trips: false,
             toggle: None,
             channel: None,
             hold: None,

@@ -8,6 +8,7 @@ part BodyUnit TurnStep
 part BodyUnit AccelStep
 part BodyUnit Destination
 part BodyUnit Leaving
+part BodyUnit WalkPace
 part Player PlayerResources
 part Player CommandedUnits
 part Player PlayerCooldowns
@@ -25,7 +26,12 @@ part Player PlayerPerks
 part BodyUnit Experience
 part BodyUnit Points
 part BodyUnit TurretAim
-part BodyUnit Life
+part UnitEntity Life
+part BodyUnit PulseTimes
+part BodyUnit DefenseShots
+part BodyUnit Mines
+part BodyUnit Deployment
+part BodyUnit ResponseLimits
 part BodyUnit RecentAttackers
 part BodyUnit Route
 part BodyUnit Progress
@@ -38,7 +44,12 @@ part BodyUnit Altitude
 part BodyUnit FlightGoal
 part BodyUnit HeldPlace
 part UnitEntity Sight
+part UnitEntity DetectRange
+part UnitEntity StealthClock
+part UnitEntity BreakTicks
+part UnitEntity StealthRider
 part Player ExploredCells
+part BodyUnit Decoys
 part BodyUnit TrainQueue
 part BodyUnit Rally
 part BodyUnit HeldPlaces
@@ -46,16 +57,25 @@ part BodyUnit Doors
 part BodyUnit Builder
 part BodyUnit Node
 part BodyUnit Gatherer
+part BodyUnit Repairer
+part BodyUnit RepairWait
+part BodyUnit Follower
+part BodyUnit Docker
 part BodyUnit Leader
 part BodyUnit Runways
 part BodyUnit Sortie
 part BodyUnit Inventory
 part BodyUnit UseGroup
 part BodyUnit Riders
+part BodyUnit FiringRiders
+part UnitEntity Pickup
 part BodyUnit Boarding
 part BodyUnit NextTurn<Acquire>
 part BodyUnit AttackMove
+part BodyUnit Guard
 part BodyUnit NextTurn<Ai>
+part BodyUnit Waypoints
+part BodyUnit Formation
 part MatchEntity Relations
 part MatchEntity ModeState<AudienceNone>
 part MatchEntity ModeState<AudienceAll>
@@ -87,6 +107,7 @@ book core SlotKindBook
 book core ById<UnitType, ActionSlots>
 book stats ModifierBook
 book stats ParamBook
+book stats ById<ModifierId, ModifierActions>
 book stats StatBook
 book stats PoolBook
 book stats ById<UnitType, Pools>
@@ -100,17 +121,28 @@ book progression ById<UnitType, TypeTracks>
 book combat ById<UnitType, Turret>
 book combat ById<UnitType, TurretMount>
 book combat ById<UnitType, Barrels>
+book combat TargetModifierBook
+book combat ById<UnitType, Assists>
+book combat AbilityTargetBook
 book combat DamageKindBook
 book combat CombatBook
 book combat ById<ActionId, Weapon>
 book combat ById<ActionId, RangeBonus>
+book combat ById<UnitType, DeathActions>
 book combat ById<UnitType, Life>
 book combat ById<UnitType, OnDeath>
 book combat ArmorBook
 book combat ById<UnitType, SecondLife>
+book combat ById<UnitType, Pulses>
+book combat ById<UnitType, MineSpec>
+book combat ById<UnitType, Responses>
+book combat ById<UnitType, TypeStruck>
+book combat ById<UnitType, Deploy>
 book navigation ById<UnitType, Walker>
 book navigation WalkerBook
 book navigation ById<UnitType, UnitNavigationData>
+book navigation ById<UnitType, CrushSpec>
+book navigation ById<UnitType, ToppleData>
 book navigation ById<UnitType, FlightData>
 book navigation ById<UnitType, MovementModel>
 book navigation CrowdBook
@@ -119,6 +151,11 @@ book navigation NavigationBook
 book navigation WallBook
 book vision ById<UnitType, Sight>
 book vision VisionBook
+book vision ById<UnitType, DetectRange>
+book vision ById<UnitType, ShownRange>
+book vision ById<UnitType, DetectedTag>
+book vision ById<UnitType, Stealth>
+book projectiles ById<UnitType, DecoySpec>
 book projectiles ById<UnitType, ProjectileSpec>
 book areas ById<UnitType, AreaSpec>
 book production ById<UnitType, SellSpec>
@@ -135,19 +172,26 @@ book production PowerBook
 book production ById<UnitType, Builder>
 book production ById<UnitType, Node>
 book production ById<UnitType, Gatherer>
+book production ById<UnitType, RepairSpec>
+book production ById<UnitType, FollowSpec>
+book production ById<UnitType, DockSpec>
+book production ById<UnitType, Docker>
 book airfields ById<UnitType, AirfieldSpec>
 book airfields ById<UnitType, SortieSpec>
 book items ItemBook
 book items ById<UnitType, Shop>
 book items ById<UnitType, Inventory>
 book items ById<UnitType, UseGroup>
-book interaction ById<UnitType, UseSpec>
+book interaction ById<UnitType, UseSpecs>
 book interaction ById<UnitType, UseSlot>
 book interaction ById<UnitType, EnterSpec>
 book interaction ById<UnitType, RiderSize>
+book interaction ById<UnitType, PickupSpec>
+book orders GuardBook
 book orders ById<UnitType, Acquire>
 book orders RetaliationBook
 book orders ById<UnitType, Retaliate>
+book orders ScatterBook
 book orders ById<UnitType, Ai>
 observer Scripts::refill_view
 observer ViewReader::disabled
@@ -157,10 +201,13 @@ observer UnitTracker<GridUnits>::lost_body
 observer UnitTracker<GridUnits>::disabled
 observer UnitTracker<GridUnits>::enabled
 observer Lifespan::revived
+observer TimedDeath::revived
 observer OrderSteps::forget_gone
 observer Level::raise
 observer Aiming::revived
 observer HeldHits::drop_died
+observer PulseTimes::revived
+observer PulseTimes::finished
 observer UnitTracker<StaticBodies>::aged
 observer UnitTracker<StaticBodies>::disabled
 observer UnitTracker<StaticBodies>::enabled
@@ -195,15 +242,19 @@ server Experience TrackLevels
 server ActionSlots BarrelTurns
 server ActionSlots ClipShots
 server ActionSlots ShotStreak
+server ActionSlots TargetGains
 server UnitEntity SeenBy
 server Player SeenCells
 server Player PlayerSupply
 server Player PlayerPower
 server Builder AtWork
+server Repairer AtWork
 engine_tag avatar
 engine_tag dead
+engine_tag orphaned
 engine_tag air_target
 engine_tag on_wings
+engine_tag hiding
 engine_tag projectile
 engine_tag area
 engine_tag constructing

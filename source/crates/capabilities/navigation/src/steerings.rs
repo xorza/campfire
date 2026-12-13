@@ -4,6 +4,7 @@ use bevy_ecs::system::{If, Local, ParamSet, Query, Res, ResMut};
 use campfire_actions::ActionProgress;
 use campfire_declarations::{ById, RoleForm};
 use campfire_math::{Num, Vec3};
+use campfire_players::OnMatch;
 use campfire_sim::{
     DueIndex, EntityIndex, Keyed, MatchRate, Ordered, Position, SimTick, StableId, UnitDues,
     Unpredicted,
@@ -12,7 +13,7 @@ use campfire_units::{
     AtWork, Body, Dead, Destination, FlightGoal, ForcedMove, Leaving, MoveStep, StatusTags,
     WalkGoal,
 };
-use campfire_values::{Motion, Team, UnitTags, UnitType};
+use campfire_values::{Motion, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::altitude::Altitude;
 use crate::arrived_at::ArrivedAt;
@@ -21,6 +22,7 @@ use crate::body_index::{BodyIndex, IndexedBody};
 use crate::braked_step::BrakedStep;
 use crate::crowd_book::CrowdBook;
 use crate::crowd_costs::{CrowdCosts, Stamp, Standing};
+use crate::crush_spec::CrushSpec;
 use crate::hemmed::Hemmed;
 use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
@@ -185,8 +187,13 @@ impl Steerings {
             Local<'_, Vec<Vec3>>,
             Local<'_, Vec<IndexedBody>>,
         ),
+        (crushers, relations): (
+            Res<'_, ById<UnitType, CrushSpec>>,
+            OnMatch<'_, '_, Relations>,
+        ),
     ) {
         let now = tick.start();
+        let relations = relations.get();
         let hemmed_now = |hemmed: &Hemmed| hemmed.holds(now, *rate);
         let bodies = units.p0();
         let read = bodies.iter().map(
@@ -205,6 +212,7 @@ impl Steerings {
                     idle: destination.is_some_and(|destination| destination.get().is_none())
                         && !Walking::firm(progress, at_work, tags, hemmed_now(hemmed)),
                     arrived: arrived.get(),
+                    tags: tags.map_or(TagSet::NONE, |tags| tags.tags),
                 }
             },
         );
@@ -277,6 +285,9 @@ impl Steerings {
                 goal,
                 into: destination.unit(),
                 depth,
+                crush: unit_type
+                    .and_then(|&unit_type| crushers.get(unit_type))
+                    .map(|crush| crush.crushes),
             };
             if steering.packed(steered) {
                 Destination::route_to(&mut destination, None);
@@ -315,8 +326,7 @@ impl Steerings {
                 .then(|| {
                     steering.steer(
                         (&mut planner, &mut budget),
-                        &grid,
-                        &statics,
+                        (&grid, &statics, &relations),
                         steered,
                         route.read().ahead(),
                     )

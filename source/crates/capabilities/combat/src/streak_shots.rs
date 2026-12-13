@@ -1,5 +1,6 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
+use campfire_actions::AttackAim;
 use campfire_common::Tick;
 use campfire_declarations::{Role, Scratch};
 use campfire_sim::StableId;
@@ -24,7 +25,7 @@ pub(crate) struct FiredShot {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct StreakShot {
     pub(crate) weapon: ActionId,
-    pub(crate) target: StableId,
+    pub(crate) target: AttackAim,
     pub(crate) now: Tick,
     pub(crate) ready: Tick,
 }

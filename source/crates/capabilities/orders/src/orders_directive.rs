@@ -4,13 +4,15 @@ use campfire_sim::Capability;
 use campfire_units::{BuildTarget, Ids, OrderRefs, RefMap, SerdeRefs};
 use serde::{Deserialize, Serialize};
 
+use crate::guard::GuardTargets;
+
 /// What an order of `orders` tells each of its units to do, as the unit's own order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", bound = "R: SerdeRefs")]
 pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// Walk to a point on the ground plane; a group keeps its shape on a move away from it.
     Move { to: R::Ground },
-    /// Attack a unit until it dies or another order comes.
+    /// Attack an enemy until it dies or another order comes.
     Attack { target: R::Unit },
     /// Start the action in `slot` at `target`: a cast, a train, or a gather.
     Slot {
@@ -37,6 +39,33 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// Walk to a point on the ground plane as a move does, attacking each enemy the scan finds on
     /// the way, then walking on (04-capabilities/control.md, An army attack-moves).
     AttackMove { to: R::Ground },
+    /// Attack a unit of any team but its own until it dies or another order comes, as an enemy
+    /// (04-capabilities/combat.md, A forced attack regards its target as an enemy).
+    ForceAttack { target: R::Unit },
+    /// Attack a point on the ground plane until another order comes (04-capabilities/combat.md, An
+    /// aim at the ground holds until another order).
+    AttackGround { at: R::Ground },
+    /// Append a point on the ground plane to the path of a unit on a move, or else move to it
+    /// (04-capabilities/control.md, A waypoint appends a move).
+    Waypoint { to: R::Ground },
+    /// Step each unit away from the center of the order's units (04-capabilities/control.md,
+    /// Scatter steps each unit away from the group's center).
+    Scatter,
+    /// Break the formation the order's units hold, or else make them one
+    /// (04-capabilities/control.md, A formation is a part of its units).
+    Formation,
+    /// Keep the point `at` on the ground plane until another order, taking `targets` round it
+    /// (04-capabilities/control.md, A guard is a standing order at a point).
+    Guard {
+        at: R::Ground,
+        targets: GuardTargets,
+    },
+    /// Repair the unit `target`, as the unit's repair does (04-capabilities/production.md, Repair
+    /// is a builder's own).
+    Repair { target: R::Unit },
+    /// Dock at the dock `target`, which mends the unit (04-capabilities/production.md, A dock mends
+    /// one unit at a time).
+    Dock { target: R::Unit },
 }
 
 impl Copy for OrdersDirective {}
@@ -58,6 +87,12 @@ impl<R: OrderRefs> OrdersDirective<R> {
             Self::Attack { target } => OrdersDirective::Attack {
                 target: refs.attack(target)?,
             },
+            Self::ForceAttack { target } => OrdersDirective::ForceAttack {
+                target: refs.forced(target)?,
+            },
+            Self::AttackGround { at } => OrdersDirective::AttackGround {
+                at: refs.ground(at)?,
+            },
             Self::AttackMove { to } => OrdersDirective::AttackMove {
                 to: refs.ground(to)?,
             },
@@ -70,6 +105,12 @@ impl<R: OrderRefs> OrdersDirective<R> {
                 target: target.map_refs(refs)?,
             },
             Self::Stop => OrdersDirective::Stop,
+            Self::Repair { target } => OrdersDirective::Repair {
+                target: refs.repaired(target)?,
+            },
+            Self::Dock { target } => OrdersDirective::Dock {
+                target: refs.docked(target)?,
+            },
             Self::Use { target } => OrdersDirective::Use {
                 target: refs.used(target)?,
             },
@@ -80,6 +121,15 @@ impl<R: OrderRefs> OrdersDirective<R> {
                 rider: refs.unit(rider)?,
             },
             Self::Evacuate => OrdersDirective::Evacuate,
+            Self::Waypoint { to } => OrdersDirective::Waypoint {
+                to: refs.ground(to)?,
+            },
+            Self::Scatter => OrdersDirective::Scatter,
+            Self::Formation => OrdersDirective::Formation,
+            Self::Guard { at, targets } => OrdersDirective::Guard {
+                at: refs.ground(at)?,
+                targets,
+            },
         })
     }
 }

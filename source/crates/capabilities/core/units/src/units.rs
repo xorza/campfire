@@ -1,5 +1,5 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::schedule::SystemSet;
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::world::World;
 use campfire_common::EnumAll;
 use campfire_declarations::{
@@ -20,10 +20,16 @@ use crate::bodies::move_step::MoveStep;
 use crate::bodies::turn_step::TurnStep;
 use crate::contracts::arrived_short::ArrivedShort;
 use crate::contracts::destination::Destination;
+use crate::contracts::disguise::Disguise;
 use crate::contracts::forced_move::ForcedMove;
 use crate::contracts::leave_callbacks::LeaveCallbacks;
 use crate::contracts::leaving::Leaving;
 use crate::contracts::lifespan::Lifespan;
+use crate::contracts::orphaned::Orphaned;
+use crate::contracts::stuck::Stuck;
+use crate::contracts::tethered::Tethered;
+use crate::contracts::timed_death::TimedDeath;
+use crate::contracts::walk_pace::WalkPace;
 use crate::index::unit_grid::{GridUnits, UnitGrid};
 use crate::index::unit_tracker::UnitTracker;
 use crate::kind::avatar::Avatar;
@@ -34,12 +40,14 @@ use crate::kind::seeing_rider::SeeingRider;
 use crate::kind::unit_entity::UnitEntity;
 use crate::kind::unit_entity::body_unit::BodyUnit;
 use crate::kind::unit_entity::delivery_entity::DeliveryEntity;
+use crate::kind::working_rider::WorkingRider;
 use crate::map::ground_data::GroundData;
-use crate::map::map_book::{BoundsData, MapBook, MetricData};
+use crate::map::map_book::{BoundsData, MapBook, MetricData, PlayData};
 use crate::script::script_book::ScriptBook;
 use crate::script::units_api::UnitsApi;
 use crate::script::units_call::UnitsCall;
 use crate::script::units_column::{StateRowReads, UnitsColumn};
+use crate::spawning::cargoes::Cargoes;
 use crate::spawning::new_unit_states::NewUnitStates;
 use crate::spawning::spawn_callbacks::SpawnCallbacks;
 use crate::spawning::spawn_point::SpawnPoint;
@@ -67,10 +75,17 @@ pub enum UnitsSystems {
     /// The tick begins, before any input: the steps that start each tick, the scripts' among
     /// them.
     Begin,
+    /// The units stuck to a host stand at its place, after the moves and the collisions moved it
+    /// (04-capabilities/actions.md, A charge is a unit stuck to its target).
+    Follow,
+    /// The timed deaths due die, after the tick's damage, before its deaths are found
+    /// (04-capabilities/actions.md, A timed charge is a spawn's life).
+    Expire,
     /// The tick ends: its last reads of the units it held, as the sight of each.
     End,
-    /// The tick's units leave, after its end read them: those whose lifespan ended, and what a
-    /// module above removes at its own step after this one.
+    /// The tick's units leave, after its end read them: those whose lifespan ended, those stuck
+    /// to a host or tethered to a maker that died or left, and what a module above removes at its
+    /// own step after this one.
     Leave,
     /// The tick closes: the steps that end each tick, the scripts' among them, and the drop of
     /// the script states of units that never spawned.
@@ -83,6 +98,8 @@ impl ModuleSystems for UnitsSystems {
     fn place(self) -> SetPlace {
         match self {
             Self::Begin => SetPlace::stage(SimSystems::Inputs),
+            Self::Follow => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide)),
+            Self::Expire => SetPlace::stage(SimSystems::Resolve),
             Self::End => SetPlace::stage(SimSystems::Vision),
             Self::Leave => SetPlace::stage(SimSystems::Vision).after(Self::End),
             Self::Close => SetPlace::gap(SimEdgeSystems::After(SimSystems::Vision)),
@@ -105,7 +122,7 @@ impl Module for Units {
     fn declare<D: Declarations>(d: &mut D) {
         d.calls::<SpawnCallbacks>();
         d.calls::<LeaveCallbacks>();
-        d.engine_tags(&[Avatar::TAG, Dead::TAG]);
+        d.engine_tags(&[Avatar::TAG, Dead::TAG, Orphaned::TAG]);
         d.section::<TypeTagsData>();
         d.section::<TypeParamsData>();
         d.section::<TypeStateData>();
@@ -115,6 +132,7 @@ impl Module for Units {
         d.section::<ModeTagsData>();
         d.section::<MetricData>();
         d.section::<BoundsData>();
+        d.section::<PlayData>();
         d.section::<GroundData>();
         Self::kinds(d);
         d.component::<Body>();
@@ -127,10 +145,18 @@ impl Module for Units {
         d.state::<BodyUnit, FiringRider>();
         d.component::<SeeingRider>();
         d.state::<BodyUnit, SeeingRider>();
+        d.component::<WorkingRider>();
+        d.state::<BodyUnit, WorkingRider>();
         d.component::<Facing>();
         d.component::<ForcedMove>();
         d.component::<Lifespan>();
         d.timed::<Lifespan>();
+        d.component::<TimedDeath>();
+        d.timed::<TimedDeath>();
+        d.component::<Stuck>();
+        d.component::<Tethered>();
+        d.component::<Orphaned>();
+        d.component::<Disguise>();
         d.component::<MoveStep>();
         d.component::<TurnStep>();
         d.component::<AccelStep>();
@@ -151,6 +177,7 @@ impl Module for Units {
         d.derived::<ArrivedShort>();
         d.component::<Relations>();
         d.scratch::<NewUnitStates>();
+        d.scratch::<Cargoes>();
         d.on_insert::<UnitType>(TagBook::give_tags);
         d.cache::<UnitGrid>();
         d.cache::<UnitTracker<GridUnits>>();
@@ -159,6 +186,7 @@ impl Module for Units {
         d.observer(UnitTracker::<GridUnits>::disabled);
         d.observer(UnitTracker::<GridUnits>::enabled);
         d.observer(Lifespan::revived);
+        d.observer(TimedDeath::revived);
         d.check::<Position>(Self::within_bounds);
         d.host::<Position, UnitEntity>();
         d.check::<Team>(Self::teams_known);
@@ -170,6 +198,8 @@ impl Module for Units {
         // A forced move moves a unit that walks, in place of its step.
         d.require::<ForcedMove, MoveStep>();
         d.require::<MoveStep, Leaving>();
+        d.component::<WalkPace>();
+        d.require::<MoveStep, WalkPace>();
         d.fact::<DeclaredTags>(DeclaredTags::build);
         d.fact::<UnitTypes>(UnitTypes::build);
         d.names::<UnitType>(UnitTypes::type_names);
@@ -214,12 +244,20 @@ impl Module for Units {
             at.of_type::<MoveStep>().map(|_| Destination::default())
         });
         d.part::<BodyUnit, Leaving>(|at| at.of_type::<MoveStep>().map(|_| Leaving::default()));
+        d.part::<BodyUnit, WalkPace>(|at| at.of_type::<MoveStep>().map(|_| WalkPace::NONE));
     }
 
-    /// Adds the core to a match: after the tick's end, the units whose lifespan ended leave, and
-    /// as it closes its writes to units that never spawned drop.
+    /// Adds the core to a match: after the moves, the stuck units follow their hosts; after the
+    /// damage, the timed deaths due die; after the tick's end, the units whose lifespan ended
+    /// leave, then those whose host or maker is gone; and as it closes its writes to units that
+    /// never spawned drop.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
-        cx.server(UnitsSystems::Leave, UnitTicks::end_lifespans);
+        cx.server(UnitsSystems::Follow, UnitTicks::follow_hosts);
+        cx.server(UnitsSystems::Expire, UnitTicks::expire);
+        cx.server(
+            UnitsSystems::Leave,
+            (UnitTicks::end_lifespans, UnitTicks::leave_ties).chain(),
+        );
         cx.scripted(UnitsSystems::Close, UnitTicks::drop_unspawned_states);
     }
 }
@@ -256,6 +294,12 @@ impl Units {
         v.kind::<BodyUnit>();
         v.state::<BodyUnit, Dead>();
         v.state::<BodyUnit, ForcedMove>();
+        v.state::<BodyUnit, Lifespan>();
+        v.state::<BodyUnit, TimedDeath>();
+        v.state::<BodyUnit, Stuck>();
+        v.state::<BodyUnit, Tethered>();
+        v.state::<BodyUnit, Orphaned>();
+        v.state::<BodyUnit, Disguise>();
         v.kind::<DeliveryEntity>();
     }
 

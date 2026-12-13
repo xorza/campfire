@@ -4,15 +4,16 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Allow, Has, Or, With, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_declarations::ById;
-use campfire_geometry::{Metric, Placed, Volume};
+use campfire_geometry::{Metric, Placed, Shape, Volume};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_players::OnMatch;
 use campfire_script::LivingUnit;
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
-use campfire_units::{Body, BodyUnit, Dead, Life, MapBook, UnitLife};
+use campfire_units::{Body, BodyUnit, Dead, Disguise, Life, MapBook, UnitLife};
 use campfire_values::{Block, Relation, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::action_range::ActionRange;
+use crate::attack_aim::AttackAim;
 use crate::range_fit::RangeFit;
 use crate::rank_values::RankValues;
 
@@ -26,6 +27,7 @@ pub struct Targets<'w, 's> {
     relations: OnMatch<'w, 's, Relations>,
     map: Res<'w, MapBook>,
     lives: Option<Res<'w, ById<UnitType, Life>>>,
+    disguises: Query<'w, 's, &'static Disguise, Allow<Unpredicted>>,
     units: Query<
         'w,
         's,
@@ -61,11 +63,71 @@ type TargetRow<'a> = (
     Option<&'a UnitTags>,
 );
 
+/// What an attack's aim names, as its attacker regards it: the unit, none for the ground, where
+/// it lies, its body, its tags and the relation a weapon's filter selects it by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AimedTarget {
+    pub unit: Option<StableId>,
+    pub position: Vec3,
+    pub shape: Shape,
+    pub tags: TagSet,
+    pub relation: Relation,
+}
+
+impl AimedTarget {
+    pub const fn placed(self) -> Placed {
+        Placed::new(self.position, self.shape)
+    }
+
+    /// What a weapon's filter selects it by.
+    pub const fn selected(self) -> (Relation, TagSet) {
+        (self.relation, self.tags)
+    }
+}
+
 impl Targets<'_, '_> {
-    /// `target`, when it is a living unit `team` may attack.
+    /// What `aim` names when a unit of `team` may attack it: a living enemy; a living unit that may
+    /// be a target, which a forced aim regards as hostile whatever its team; or the ground's point,
+    /// a target of no body and no tags regarded as hostile (04-capabilities/combat.md, A forced
+    /// attack regards its target as an enemy).
+    pub fn aimed(&self, team: Team, aim: AttackAim) -> Option<AimedTarget> {
+        let of = |unit: LivingUnit, relation| AimedTarget {
+            unit: Some(unit.id),
+            position: unit.position,
+            shape: unit.shape,
+            tags: unit.tags,
+            relation,
+        };
+        match aim {
+            AttackAim::Enemy(unit) => self
+                .enemy(team, unit)
+                .map(|unit| of(unit, self.relation(team, unit.team))),
+            AttackAim::Forced(unit) => self.target(unit).map(|unit| of(unit, Relation::Hostile)),
+            AttackAim::Ground(at) => {
+                let (relation, tags) = AttackAim::GROUND;
+                Some(AimedTarget {
+                    unit: None,
+                    position: at,
+                    shape: Shape::POINT,
+                    tags,
+                    relation,
+                })
+            }
+        }
+    }
+
+    /// `target`, when it is a living unit `team` may attack: of a team it may attack, and, of a
+    /// disguise, of a disguise's team it may attack too (04-capabilities/vision.md, A disguise is a
+    /// look and a pass).
     pub fn enemy(&self, team: Team, target: StableId) -> Option<LivingUnit> {
-        self.target(target)
-            .filter(|unit| self.relation(team, unit.team).may_attack())
+        let entity = self.index.get(target)?;
+        let unit = self.target_at(entity)?;
+        let seen = self
+            .disguises
+            .get(entity)
+            .map_or(unit.team, |disguise| disguise.team);
+        let may = |of| self.relation(team, of).may_attack();
+        (may(unit.team) && may(seen)).then_some(unit)
     }
 
     pub fn metric(&self) -> Metric {
@@ -84,23 +146,26 @@ impl Targets<'_, '_> {
         self.map.metric().reaches(from, range, target)
     }
 
-    /// How the body `to` lies from the body `from` against `range` and `min_range`, exactly, from
-    /// edge to edge: beyond a range of meters, nearer than the minimum, or within its reach.
-    pub fn reach(
-        &self,
-        from: Placed,
-        range: ActionRange,
-        min_range: Option<Distance>,
-        to: Placed,
-    ) -> RangeFit {
+    /// How the volume `to` lies from the volume `from` against the range and the minimum range
+    /// of `values`, exactly, from edge to edge, and the line from `from`'s top to `to`'s center
+    /// against the ground, when `values` need it clear: beyond a range of meters, or past the
+    /// ground's line, nearer than the minimum, or within its reach (04-capabilities/combat.md, A
+    /// blocked target is out of reach).
+    pub fn reach(&self, from: Volume, values: &RankValues, to: Volume) -> RangeFit {
         let metric = self.map.metric();
-        if let ActionRange::Meters(range) = range
-            && metric.order(from, range, to) == Ordering::Greater
+        let [placed, other] = [from.base(), to.base()];
+        if let ActionRange::Meters(range) = values.range
+            && metric.order(placed, range, other) == Ordering::Greater
         {
             return RangeFit::Far;
         }
-        if min_range.is_some_and(|min| metric.order(from, min, to) == Ordering::Less) {
+        if (values.min_range).is_some_and(|min| metric.order(placed, min, other) == Ordering::Less)
+        {
             return RangeFit::Near;
+        }
+        let blocked = |slack: Distance| !self.map.clear_line(from.top(), to.center(), slack.get());
+        if values.clear_line.is_some_and(blocked) {
+            return RangeFit::Far;
         }
         RangeFit::Within
     }
@@ -177,6 +242,12 @@ impl Targets<'_, '_> {
         self.living_at(self.index.get(unit)?)
     }
 
+    /// The unit type of `entity`, a unit the targets hold, when it has one.
+    pub fn unit_type_at(&self, entity: Entity) -> Option<UnitType> {
+        let (_, _, _, (_, unit_type, _), _, _) = self.units.get(entity).ok()?;
+        unit_type.copied()
+    }
+
     /// The unit of `entity`, when a living unit with the life pool, whose tags may block it as a
     /// target: one an area reaches.
     pub fn living_at(&self, entity: Entity) -> Option<LivingUnit> {
@@ -202,6 +273,15 @@ impl Targets<'_, '_> {
         let entity = self.index.get(target)?;
         self.target_at(entity)?;
         self.volume_at(entity)
+    }
+
+    /// The volume of what `aimed` names: its unit's, while it may be a target, or a point of the
+    /// ground's.
+    pub fn aimed_volume(&self, aimed: AimedTarget) -> Option<Volume> {
+        match aimed.unit {
+            Some(unit) => self.volume_of(unit),
+            None => Some(Body::volume(None, aimed.position, &self.map)),
+        }
     }
 
     /// The volume of the unit of `entity`, of any unit it holds, whatever its life: what a caller

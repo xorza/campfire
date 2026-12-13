@@ -79,11 +79,14 @@ fn collision(c: &mut Criterion) {
         let walkers = walkers(&bodies);
         let mut broadphase = Broadphase::default();
         let mut colliders = walkers.clone();
+        let mut crushing = Vec::new();
         group.bench_function(name, |bench| {
             bench.iter(|| {
                 colliders.clone_from(&walkers);
                 let contacts = broadphase.contacts(black_box(&colliders), &index);
-                Collider::resolve(&mut colliders, contacts);
+                crushing.clear();
+                crushing.resize(contacts.len(), false);
+                Collider::resolve(&mut colliders, contacts, &crushing);
                 black_box(&colliders);
             });
         });

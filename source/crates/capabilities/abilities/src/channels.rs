@@ -9,7 +9,8 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
     ActionBook, ActionCall, ActionProgress, ActionSlot, ActionSlots, Caster, ChannelCall,
-    ChannelStep, InProgress, ProgressDues, ProgressIndexes, UseGroup,
+    ChannelStep, EffectListBook, InProgress, ListCall, ListHook, ListsOf, OnChannelTick,
+    ProgressDues, ProgressIndexes, UseGroup,
 };
 use campfire_common::Tick;
 use campfire_players::PlayersWorld;
@@ -19,7 +20,7 @@ use campfire_script::{
 };
 use campfire_sim::{DueUnit, Keyed, SimTick, StableId};
 use campfire_stats::{Held, HeldModifiers};
-use campfire_units::{Due, ForcedMove, Owner, TrackLevels};
+use campfire_units::{Casting, Due, ForcedMove, Owner, TrackLevels};
 use campfire_values::{Allegiance, Motion, Team, UnitTags};
 
 use crate::Abilities;
@@ -78,20 +79,9 @@ impl ChannelRead {
 #[derive(Debug)]
 pub struct Channeling;
 
-/// `on_channel_tick(ctx, caster, target)`: a channel's tick, at the target it aims at.
-#[derive(Debug)]
-pub(crate) struct OnChannelTick;
-
 /// `on_interrupt(ctx, caster, target)`: a channel cut before its end.
 #[derive(Debug)]
 pub(crate) struct OnInterrupt;
-
-impl HookDecl for OnChannelTick {
-    const NAME: &'static str = "on_channel_tick";
-    const ROLE: ScriptRole = ScriptRole::Action;
-    const PARAMS: &'static [&'static str] = &["ctx", "caster", "target"];
-    type Args = (Ctx, Unit, ScriptValue);
-}
 
 impl HookDecl for OnInterrupt {
     const NAME: &'static str = "on_interrupt";
@@ -119,7 +109,7 @@ impl Channeling {
     /// Collects the units whose channel is due, by stable id, for `run_channels`: those the
     /// index of the channels holds, which it forgets once their channel ends.
     pub(super) fn collect_channels(
-        units: Query<'_, '_, &ActionProgress>,
+        units: Query<'_, '_, &ActionProgress, Casting>,
         mut indexes: ProgressIndexes<'_>,
         (tick, mut held): (Res<'_, SimTick>, Local<'_, Vec<DueUnit>>),
         mut due: ResMut<'_, Due<ChannelDue>>,
@@ -150,11 +140,12 @@ impl Channeling {
             for &ChannelDue(Keyed { id, entity }) in due {
                 let step = Self::step_channel(batch.world(), now, id, entity);
                 for call in step.interrupted.into_iter().flatten() {
-                    Self::channel_call::<OnInterrupt>(batch, now, id, entity, call);
+                    Self::channel_call::<OnInterrupt>(batch, now, id, entity, call, None);
                 }
                 if let Some(call) = step.ticked {
                     Self::pay(batch.world(), entity, call);
-                    Self::channel_call::<OnChannelTick>(batch, now, id, entity, call);
+                    let list = Some(ListHook::OnChannelTick);
+                    Self::channel_call::<OnChannelTick>(batch, now, id, entity, call, list);
                 }
             }
         });
@@ -230,16 +221,21 @@ impl Channeling {
     }
 
     /// Runs the hook `H` of the channel `call` of `caster`, the unit of `entity`, of its action at
-    /// its rank, as the action started, with the unit and the target, when the action's script
-    /// defines it; a failed call applies nothing, and is recorded.
+    /// its rank, as the action started, with the unit and the target: the action's `list`, the one
+    /// that runs before `H`, queued at the target when it holds any effect, then the action's
+    /// script's `H`, when it defines it
+    /// (04-capabilities/actions.md, A channel's tick has its list); a failed call applies
+    /// nothing, and is recorded.
     fn channel_call<H: HookDecl<Args = (Ctx, Unit, ScriptValue)>>(
         batch: &mut ScriptBatch<'_>,
         now: Tick,
         caster: StableId,
         entity: Entity,
         call: ChannelCall,
+        list: Option<ListHook>,
     ) {
         let hook = Hook::of::<H>();
+        debug_assert!(list.is_none_or(|list| list.hook() == hook));
         let ctx = &batch.ctx().clone();
         let ChannelCall {
             call: ActionCall { aim, start },
@@ -251,9 +247,14 @@ impl Channeling {
         let team = *world.get::<Team>(entity).expect("a channeler has a team");
         let book = world.resource::<ActionBook>();
         let action = book.get(id).expect("a channel's action is in the book");
-        let (Some(script), Some(handle)) = (action.hook(hook), ctx.view().unit(caster)) else {
+        let lists = world.resource::<EffectListBook>();
+        let list = list
+            .map(|list| ListsOf::Action(id, list))
+            .filter(|&of| !lists.of(of).is_empty());
+        let script = action.hook(hook).zip(ctx.view().unit(caster));
+        if list.is_none() && script.is_none() {
             return;
-        };
+        }
         let cast = ActionCast {
             action: id,
             rank,
@@ -268,6 +269,13 @@ impl Channeling {
         };
         let target = Abilities::target(ctx.view(), aim.target);
         batch.answer(start, hook, Some(caster), |batch| {
+            if let Some(of) = list {
+                let reached = aim.target;
+                EffectListBook::queue(batch.world(), ListCall { of, reached }, ctx)?;
+            }
+            let Some((script, handle)) = script else {
+                return Ok(());
+            };
             let args = (ctx.clone(), handle, target);
             batch.call::<H>(script, args).map(drop)
         });
@@ -290,6 +298,7 @@ impl Channeling {
                 Has<ForcedMove>,
                 Option<&UseGroup>,
             ),
+            Casting,
         >,
         mut indexes: ProgressIndexes<'_>,
         mut due: Local<'_, Vec<DueUnit>>,

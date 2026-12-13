@@ -1,5 +1,7 @@
+use std::num::NonZeroU32;
+
 use campfire_common::DeclaredName;
-use campfire_stats::{HeldSources, UpgradeData, UpgradesData};
+use campfire_stats::{HeldSources, UpgradeData};
 use campfire_values::Number;
 
 use crate::zero_hour::error::{NameError, ZeroHourError};
@@ -16,7 +18,6 @@ use crate::zero_hour::modifiers::mode_modifiers::{ModifierClash, ModifierSource}
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
-use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 
@@ -95,9 +96,12 @@ impl PropagandaImport {
                 if let Some(modifiers) = Self::modifiers(made, &rates, rules, &mut stores.losses) {
                     let built = |triggers, modifier: &DeclaredName| UpgradeData {
                         triggers,
-                        all: true,
+                        all: false,
+                        sources: NonZeroU32::MIN,
                         conflicts: Vec::new(),
                         when: Some(rules.names.built.clone()),
+                        below: None,
+                        stays: false,
                         modifier: modifier.clone(),
                     };
                     let mut entries = vec![built(Vec::new(), &names.aura)];
@@ -160,17 +164,15 @@ impl PropagandaImport {
                 (stores.modifiers).insert(ModifierSource::Upgrade, upgrade.clone(), nothing)?;
             }
         }
-        Self::entries(&mut stores.additions, name).extend(entries);
+        stores
+            .additions
+            .type_mut(name)
+            .upgrades_mut()
+            .extend(entries);
         for (name, modifier) in modifiers {
             (stores.modifiers).insert(ModifierSource::Propaganda, name, modifier)?;
         }
         Ok(())
-    }
-
-    /// The entries of the upgrades of the type of `name` in `additions`, after those it holds.
-    fn entries<'a>(additions: &'a mut Additions, name: &TypeName) -> &'a mut Vec<UpgradeData> {
-        let upgrades = &mut additions.type_mut(name).upgrades;
-        &mut upgrades.get_or_insert_with(|| UpgradesData(Vec::new())).0
     }
 
     /// The entries of the upgrades of a carrier whose module `module` makes the portable tower
@@ -192,8 +194,11 @@ impl PropagandaImport {
         let mut entries = vec![UpgradeData {
             triggers: triggers.clone(),
             all: module.all,
+            sources: NonZeroU32::MIN,
             conflicts: conflicts.clone(),
             when: None,
+            below: None,
+            stays: false,
             modifier: names.aura.clone(),
         }];
         if let Some(required) = &tower.upgrade {
@@ -201,8 +206,11 @@ impl PropagandaImport {
             entries.push(UpgradeData {
                 triggers: triggers.into_iter().chain([required]).collect(),
                 all: true,
+                sources: NonZeroU32::MIN,
                 conflicts,
                 when: None,
+                below: None,
+                stays: false,
                 modifier: names.upgraded.clone(),
             });
         }
@@ -226,6 +234,7 @@ impl PropagandaImport {
             aura: Some(ImportedAura {
                 radius: radius.clone(),
                 affects: rules.allied_units.clone(),
+                spares_source: false,
                 modifier: modifier.clone(),
             }),
             ..ImportedModifier::default()

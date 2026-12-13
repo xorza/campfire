@@ -91,6 +91,7 @@ fn two_fields() -> Match {
         unit: take,
         bounce: Distance::new(Num::int(4)).unwrap(),
         deliver: Ticks::ZERO,
+        bonus: None,
     };
     let all = Filter::of_match_relations(&world, RelationSet::All);
     let action = Production::add_gather(&mut world, spec, all, Num::int(16), Ticks::new(3));

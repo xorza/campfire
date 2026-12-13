@@ -159,9 +159,10 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
     // The server builds each system that computes its own state, and the client none: the pay of
     // ability and attack toggles, the slow weapons' hits, the hits, the damage and the deaths,
     // the forgetting of attackers, the despawns of the dead and of empty nodes, the trades, the
-    // idle scans, the supply's count, the sales' end, the trains' finish and the places freed, the levels shown, the sight, the areas' landings, at their two
-    // places, and triggers, the projectiles' shots, launches and flight, and the containers' aim,
-    // carry, holds, landings, falls and exits.
+    // idle scans, the supply's count, the sales' end, the trains' finish and the places freed,
+    // the repairs' heal, idle watch and search, the levels shown, the sight, the areas' landings,
+    // at their two places, and triggers, the projectiles' shots, launches and flight, and the
+    // containers' aim, carry, holds, landings, falls, heals and exits.
     let mut server = World::new();
     Release::build(
         &mut server,
@@ -172,7 +173,12 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
     let (client, server) = (system_names(&mut world), server_only_systems(&server));
     let own = [
         "campfire_abilities::toggles::Toggles::run_toggles",
+        // The runs' aircraft's leave, entry and drops, which a client hears of as they come.
+        "campfire_airfields::run_flights::RunFlights::deliver",
+        "campfire_airfields::run_flights::RunFlights::enter",
+        "campfire_airfields::run_flights::RunFlights::leave",
         "campfire_airfields::sorties::Sorties::kill_held",
+        "campfire_airfields::sorties::Sorties::refill_decoys",
         "campfire_airfields::sorties::Sorties::upkeep",
         "campfire_areas::area_life::AreaLife::land",
         "campfire_areas::area_life::AreaLife::land",
@@ -188,18 +194,29 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_interaction::containers::Containers::aim",
         "campfire_interaction::containers::Containers::arm",
         "campfire_interaction::containers::Containers::carry",
+        "campfire_interaction::containers::Containers::expose",
         "campfire_interaction::containers::Containers::fall",
+        "campfire_interaction::containers::Containers::heal_out",
         "campfire_interaction::containers::Containers::hold",
         "campfire_interaction::containers::Containers::land",
+        "campfire_interaction::containers::Containers::lead",
         "campfire_interaction::containers::Containers::let_out",
+        "campfire_interaction::containers::Containers::muster",
         "campfire_items::trade_orders::TradeOrders::trade_items",
         "campfire_orders::acquiring::Acquiring::scan",
         "campfire_orders::attack_move::AttackMove::walk_on",
+        "campfire_orders::guarding::Guarding::watch",
         "campfire_production::builder::Builder::show_work",
+        "campfire_production::docks::Docks::heal",
+        // The followers' looks, which walk drones a client hears of as they move.
+        "campfire_production::followers::Followers::run",
         "campfire_production::gather_loop::GatherLoop::despawn_empty_nodes",
         "campfire_production::kept_spawns::KeptSpawns::bring_back",
         "campfire_production::kept_spawns::KeptSpawns::follow_deaths",
         "campfire_production::player_supply::PlayerSupply::refresh",
+        "campfire_production::repairs::Repairs::heal",
+        "campfire_production::repairs::Repairs::search",
+        "campfire_production::repairs::Repairs::watch_idle",
         "campfire_production::sales::Sales::end_sales",
         "campfire_production::trains::Trains::finish_trains",
         "campfire_production::trains::Trains::free_places",
@@ -207,14 +224,21 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_projectiles::flying::Flying::fly",
         "campfire_projectiles::launching::Launching::launch",
         "campfire_projectiles::launching::Launching::take_shots",
-        // The refresh of the unit grid before the area trigger, the hits, the flight and the
-        // scan.
+        // The refresh of the unit grid before the area trigger, the hits, the flight, the scan
+        // and the repairs' search.
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
-        // The end of the timed lives, which a client hears of as its units go.
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
+        // The end of the timed lives and deaths, the stuck units' walk with their hosts and the
+        // leave of the tied, which a client hears of as its units move, die and go.
         "campfire_units::unit_ticks::UnitTicks::end_lifespans",
+        "campfire_units::unit_ticks::UnitTicks::expire",
+        "campfire_units::unit_ticks::UnitTicks::follow_hosts",
+        "campfire_units::unit_ticks::UnitTicks::leave_ties",
+        "campfire_vision::disguises::Disguises::reveal",
         "campfire_vision::seeing::Seeing::refill",
         "campfire_vision::seeing::Seeing::see",
         "campfire_vision::seeing::Seeing::share",

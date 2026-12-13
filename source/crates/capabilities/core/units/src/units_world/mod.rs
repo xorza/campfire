@@ -1,11 +1,13 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{Mut, World};
+use campfire_common::{Tick, Ticks};
 use campfire_sim::{SimWorld, StableId};
-use campfire_values::{Allegiance, Relations, Team};
+use campfire_values::{Allegiance, DeathKind, Relations, Team};
 
 use crate::contracts::leave_callbacks::{LeaveCallbacks, LeaveCause};
 use crate::contracts::life::{self, Life};
-use crate::index::deaths::{Deaths, Fallen};
+use crate::contracts::lifespan::Lifespan;
+use crate::index::deaths::{DeathRecord, Deaths, Fallen};
 use crate::index::died::Died;
 use crate::kind::dead::Dead;
 use crate::kind::owner::Owner;
@@ -45,6 +47,11 @@ pub trait UnitsWorld {
     /// the owner it leaves, then the two are written. The one way a unit's side changes after
     /// its spawn.
     fn change_side(&mut self, entity: Entity, owner: Option<Owner>, team: Team);
+
+    /// Ends the life of the unit of `entity` with the tick that starts at `now`: it leaves the
+    /// match as the tick ends, with no death, as a timed life ends; nothing to a dead unit or one
+    /// whose life ends sooner.
+    fn end_life(&mut self, entity: Entity, now: Tick);
 }
 
 impl UnitsWorld for World {
@@ -101,8 +108,12 @@ impl UnitsWorld for World {
         if self.get::<Dead>(entity).is_some() {
             return;
         }
-        let fallen = Fallen::of(self.entity(entity));
-        self.resource_mut::<Deaths>().push(fallen, killer, []);
+        let record = DeathRecord {
+            fallen: Fallen::of(self.entity(entity)),
+            killer,
+            kind: DeathKind::FIRST,
+        };
+        self.resource_mut::<Deaths>().push(record, []);
         self.entity_mut(entity).insert(Dead);
         self.trigger(Died { id: unit });
     }
@@ -114,6 +125,15 @@ impl UnitsWorld for World {
                 unit.despawn();
             }
         }
+    }
+
+    fn end_life(&mut self, entity: Entity, now: Tick) {
+        let ends = now.after(Ticks::new(1));
+        let held = self.get::<Lifespan>(entity).map(|life| life.ends());
+        if self.get::<Dead>(entity).is_some() || held.is_some_and(|held| held <= ends) {
+            return;
+        }
+        self.entity_mut(entity).insert(Lifespan::until(ends));
     }
 
     fn change_side(&mut self, entity: Entity, owner: Option<Owner>, team: Team) {

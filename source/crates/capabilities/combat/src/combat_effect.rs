@@ -1,32 +1,49 @@
 use bevy_ecs::world::World;
-use campfire_actions::{ActionBook, ActionSlots, SlotTimes};
+use campfire_actions::{
+    ActionBook, ActionSlots, AttackTarget, ProgressDues, ShotDamage, SlotTimes,
+};
 use campfire_common::Ticks;
 use campfire_declarations::ById;
+use campfire_geometry::Shape;
 use campfire_math::Num;
 use campfire_script::{Effect, EffectKind, Frame};
-use campfire_sim::{EntityIndex, SimTick, SimWorld, StableId};
+use campfire_sim::{EntityIndex, Position, SimTick, SimWorld, StableId};
 use campfire_stats::UnitStats;
-use campfire_units::{Owner, UnitsWorld};
-use campfire_values::{ActionId, Allegiance, DamageKind, TagSet, Team, UnitTags};
+use campfire_units::{Body, Dead, Owner, Stuck, UnitsWorld};
+use campfire_values::{
+    ActionId, Allegiance, DamageKind, DeathKind, ModifierId, Rank, TagSet, Team, UnitTags, UnitType,
+};
 
 use crate::armed::Armed;
 use crate::armor_book::ArmorBook;
 use crate::damage::{Damage, DamageCause};
 use crate::damage_pass::DamagePass;
 use crate::heal::{Heal, HealCause};
+use crate::held_hits::{HeldHits, HeldStrike};
+use crate::mines::Mines;
 use crate::pass_queue::PassEntry;
 use crate::respawn::Respawn;
+use crate::splash_shot::SplashShot;
 use crate::weapon::Weapon;
 
 /// A change to units' pools that a call queued, from its acting unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CombatEffect {
+    /// The splash of `weapon` about `unit`'s place, from the acting unit, of the roll `roll`,
+    /// held to go off at the next hits (04-capabilities/combat.md, A detonation is an effect).
+    Detonate {
+        unit: StableId,
+        weapon: ActionId,
+        roll: Num,
+        past_host: bool,
+    },
     /// `amount` of `kind` damage to `unit` from `source`, else from the acting unit, which joins
-    /// the damage pass.
+    /// the damage pass and kills of the death kind `death`.
     Damage {
         unit: StableId,
         amount: Num,
         kind: DamageKind,
+        death: DeathKind,
         source: Option<StableId>,
     },
     /// A heal of `amount` to `unit`'s life pool, times one plus its `heal_scale` stat.
@@ -36,6 +53,16 @@ pub(crate) enum CombatEffect {
     AttackHit { unit: StableId },
     /// `unit`'s life taken whole, so it dies as the next Die stage finds it, with no killer.
     Kill { unit: StableId },
+    /// `unit` disarmed: of a mine, its mines gone with no detonation, its life down to its least,
+    /// or leaving with no death for none; any other leaving with no death
+    /// (04-capabilities/combat.md, A disarm is an effect).
+    Disarm { unit: StableId },
+    /// `unit` the acting unit's attack target, held while the acting unit holds `modifier`
+    /// (04-capabilities/combat.md, An ability may give its unit a target).
+    Attack {
+        unit: StableId,
+        modifier: ModifierId,
+    },
     /// `unit`, dead and of a type that stays, back `ticks` after the call's tick starts.
     Respawn { unit: StableId, ticks: Ticks },
 }
@@ -65,11 +92,12 @@ impl Effect for CombatEffect {
                 unit,
                 amount,
                 kind,
+                death,
                 source: named,
             } => {
                 let damage = Damage {
                     source: named.or(source),
-                    ..damage(unit, amount, kind, DamageCause::Effect)
+                    ..damage(unit, amount, kind, DamageCause::Effect { death })
                 };
                 DamagePass::queue(world, PassEntry::Damage(damage));
             }
@@ -85,11 +113,96 @@ impl Effect for CombatEffect {
                 DamagePass::queue(world, PassEntry::Heal(heal));
             }
             Self::Kill { unit } => world.drain_life(unit),
+            Self::Disarm { unit } => Mines::disarm(world, unit, frame.now()),
+            Self::Attack { unit, modifier } => {
+                // A unit that died since its call, or a target that did, takes no target.
+                let index = world.resource::<EntityIndex>();
+                let living = |id| {
+                    index
+                        .get(id)
+                        .filter(|&entity| !world.entity(entity).contains::<Dead>())
+                };
+                let source = source.expect("an ability's attack is its acting unit's");
+                let (Some(attacker), Some(_)) = (living(source), living(unit)) else {
+                    return;
+                };
+                let target = Some(AttackTarget::given(unit, modifier));
+                ProgressDues::change(world, source, attacker, |progress, dues| {
+                    progress.set_attack_target(target, dues);
+                });
+            }
             Self::Respawn { unit, ticks } => {
                 let entity = world.entity_of(unit);
                 let entity = entity.expect("a dead unit that stays is in the world");
                 let at = frame.now().after(ticks);
                 world.entity_mut(entity).insert(Respawn { at });
+            }
+            Self::Detonate {
+                unit,
+                weapon,
+                roll,
+                past_host,
+            } => {
+                let source = source.expect("an action's list runs for its acting unit");
+                let allegiance = frame.allegiance();
+                let allegiance =
+                    allegiance.expect("an action's list runs for its caster's allegiance");
+                let index = world.resource::<EntityIndex>();
+                let (Some(entity), Some(acting)) = (index.get(unit), index.get(source)) else {
+                    return;
+                };
+                let weapons = world.resource::<ById<ActionId, Weapon>>();
+                let shot = weapons
+                    .get(weapon)
+                    .expect("a detonation's weapon is an attack");
+                // A splash at its source goes off about the acting unit, and one past its host
+                // about its unit's host's body, while that stands.
+                let at_source = shot.splash().is_some_and(|splash| splash.at_source);
+                let host = past_host
+                    .then(|| world.get::<Stuck>(entity))
+                    .flatten()
+                    .and_then(|stuck| index.get(stuck.host()));
+                let (about, shape) = match host {
+                    _ if at_source => (acting, Shape::POINT),
+                    Some(host) => (host, Body::shape_of(world.get::<Body>(host))),
+                    None => (entity, Shape::POINT),
+                };
+                let position = world
+                    .get::<Position>(about)
+                    .expect("a unit has a position")
+                    .get();
+                let stats = world
+                    .get::<UnitStats>(acting)
+                    .map_or(&[][..], UnitStats::values);
+                // A detonation fires its weapon at its first rank, as a pulse does.
+                let rank = Rank::FIRST;
+                let splash = SplashShot {
+                    source,
+                    allegiance,
+                    damage: ShotDamage {
+                        action: weapon,
+                        rank,
+                        amount: shot.damage(stats, rank),
+                        outer: shot.outer_amount(stats, rank),
+                        kind: shot.kind,
+                        roll,
+                    },
+                    position,
+                    shape,
+                    kin: shot.kin(world.get::<UnitType>(acting).copied()),
+                };
+                let cause = DamageCause::Attack {
+                    roll,
+                    rank,
+                    allegiance,
+                };
+                let suicide = Damage::suicide(shot, source, weapon, cause);
+                let now = world.resource::<SimTick>().start();
+                let mut held = world.resource_mut::<HeldHits>();
+                held.hold(now, HeldStrike::Splash(splash));
+                if let Some(suicide) = suicide {
+                    held.hold(now, HeldStrike::Unit(suicide));
+                }
             }
             Self::AttackHit { unit: target } => {
                 let index = world.resource::<EntityIndex>();

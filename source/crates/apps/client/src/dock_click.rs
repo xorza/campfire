@@ -23,7 +23,7 @@ pub(crate) enum DockClick {
 }
 
 /// A selected unit as a dock click reads it: its slots, its player and its load.
-type Docker = (
+type DockClickUnit = (
     &'static ActionSlots,
     Option<&'static Owner>,
     Option<&'static Gatherer>,
@@ -32,10 +32,10 @@ type Docker = (
 /// What a dock click reads of the match: the units by id, the clicked unit's type and player,
 /// each selected unit's slots, player and load, and the books of nodes and gathers.
 #[derive(SystemParam, Debug)]
-pub(crate) struct Docks<'w, 's> {
+pub(crate) struct DockClicks<'w, 's> {
     index: Res<'w, EntityIndex>,
     clicked: Query<'w, 's, (&'static UnitType, Option<&'static Owner>), Allow<Unpredicted>>,
-    selected: Query<'w, 's, Docker, Allow<Unpredicted>>,
+    selected: Query<'w, 's, DockClickUnit, Allow<Unpredicted>>,
     nodes: Res<'w, NodeBook>,
     gathers: Res<'w, ById<ActionId, GatherSpec>>,
 }
@@ -63,7 +63,7 @@ impl DockClick {
     }
 }
 
-impl Docks<'_, '_> {
+impl DockClicks<'_, '_> {
     /// The gather orders of a right click on `target` with `selection` selected, each unit that
     /// gathers or returns there ordered by its own slot; none when the target is neither a node
     /// nor a drop-off of a player, or no selected unit gathers there.

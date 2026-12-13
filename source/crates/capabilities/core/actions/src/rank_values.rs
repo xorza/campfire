@@ -25,6 +25,9 @@ pub struct RankValues {
     pub range: ActionRange,
     /// The meters nearer than which it takes no target, within its range of meters.
     pub min_range: Option<Distance>,
+    /// The meters the ground may rise above the line to its target, past which the target lies
+    /// out of its reach.
+    pub clear_line: Option<Distance>,
     pub cooldown: Ticks,
     pub cost: PoolCost,
     pub windup: Ticks,

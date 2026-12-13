@@ -29,6 +29,7 @@ use campfire_units::{
     Spawner, UnitEntity, UnitsSystems,
 };
 use campfire_values::{Allegiance, Relations, UnitType};
+use campfire_vision::VisionSystems;
 
 use crate::bounty_book::Bounty;
 use crate::game_map::GameMap;
@@ -102,11 +103,13 @@ mod player_states;
 mod players_data;
 mod region_data;
 mod relation_data;
+mod resource_effect_data;
 mod result_handle;
 mod roster;
 mod save_asked;
 mod saves_data;
 mod spawn_group;
+mod steal_effect_data;
 mod team_data;
 mod team_manifest;
 mod timer_id;
@@ -163,7 +166,9 @@ pub use crate::player_state::{PlayerAudience, PlayerState};
 pub use crate::players_data::PlayersData;
 pub use crate::region_data::RegionData;
 pub use crate::relation_data::RelationData;
+pub use crate::resource_effect_data::ResourceEffectData;
 pub use crate::saves_data::{SaveBy, SavesData};
+pub use crate::steal_effect_data::StealEffectData;
 pub use crate::team_data::TeamData;
 pub use crate::team_manifest::TeamManifest;
 pub use crate::timer_id::TimerId;
@@ -205,7 +210,9 @@ impl ModuleSystems for ModeSystems {
         match self {
             Self::Inputs => (SetPlace::stage(SimSystems::Inputs).after(UnitsSystems::Begin))
                 .before(ActionsSystems::Toggle),
-            Self::Deaths => SetPlace::stage(SimSystems::Mode).after(ProductionSystems::Finish),
+            Self::Deaths => SetPlace::stage(SimSystems::Mode)
+                .after(ProductionSystems::Finish)
+                .after(VisionSystems::Hide),
             Self::Income => SetPlace::stage(SimSystems::Mode).after(Self::Deaths),
             Self::Hooks => SetPlace::stage(SimSystems::Mode).after(Self::Income),
             Self::Events => SetPlace::stage(SimSystems::Mode).after(Self::Hooks),
@@ -222,6 +229,7 @@ impl Module for Mode {
         Capability::Navigation,
         Capability::Production,
         Capability::Stats,
+        Capability::Vision,
     ];
     type Systems = ModeSystems;
 
@@ -270,6 +278,8 @@ impl Module for Mode {
             let start = at.world().resource::<BountyBook>().start();
             start.map(BountyShare)
         });
+        d.listed::<ResourceEffectData>();
+        d.listed::<StealEffectData>();
         d.api(ModeApi::register);
         d.hook::<OnMatchStart>(Status::Runs(ApiVersion::FIRST));
         d.hook::<OnInput>(Status::Runs(ApiVersion::FIRST));

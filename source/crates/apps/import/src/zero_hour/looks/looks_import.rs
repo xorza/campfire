@@ -24,6 +24,7 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::barrel_recoil::BarrelRecoil;
+use crate::zero_hour::looks::carried_structure::CarriedStructure;
 use crate::zero_hour::looks::converted_models::ConvertedModels;
 use crate::zero_hour::looks::draw_sets::DrawSets;
 use crate::zero_hour::looks::look_flags::{FlagCondition, LookFlags};
@@ -31,7 +32,6 @@ use crate::zero_hour::looks::model_assets::ModelAssets;
 use crate::zero_hour::looks::model_converter::NamedModel;
 use crate::zero_hour::looks::model_nodes::{HostNode, NodeChanges};
 use crate::zero_hour::looks::model_rests::{ModelRest, ModelRests, barrel_data};
-use crate::zero_hour::looks::portable_structure;
 use crate::zero_hour::looks::wreck_import::{WreckImport, WreckSources};
 use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -43,6 +43,7 @@ use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::carried_look::{CarriedLook, CarriedParts};
+use crate::zero_hour::types::exit_bones::ExitBones;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::model_bones::ModelBones;
 use crate::zero_hour::types::stores::Stores;
@@ -196,6 +197,7 @@ impl LooksImport<'_, '_> {
                 helipad,
                 airfield,
                 dock,
+                exit_bones,
             } = self.bones_or_none(object, rest)?;
             let garrisoned = boned
                 .contain()
@@ -249,6 +251,9 @@ impl LooksImport<'_, '_> {
                 added.airfield_bones = airfield;
                 added.dock = dock;
             }
+            if exit_bones != ExitBones::default() {
+                self.stores.additions.type_mut(&type_name).exit_bones = exit_bones;
+            }
             if let Some(points) = garrisoned {
                 self.stores.additions.type_mut(&type_name).fire_points = points;
             }
@@ -266,10 +271,10 @@ impl LooksImport<'_, '_> {
         })
     }
 
-    /// The models of the portable structures the upgrades of `object` make inside it, of `rules`,
-    /// each the model of the default state of a structure's draw of a bone of its container
-    /// (`AttachToBoneInContainer`), drawn at that bone of its carrier's model, at the structure's
-    /// scale, hidden from its root down but while its carrier holds its upgrade's tag, as the
+    /// The models of the portable structures `object` carries, of `rules`, each the model of the
+    /// default state of a structure's draw of a bone of its container (`AttachToBoneInContainer`),
+    /// drawn at that bone of its carrier's model, at the structure's scale, hidden from its root
+    /// down but while its carrier holds its upgrade's tag, or shown always as its payload, as the
     /// structure stands on its carrier while it lives, and hiding what that state hides, its
     /// barrels' flashes among it (02-engine-core.md, A model may be drawn at another's bone);
     /// each with what of its look waits for the slots its structure's weapons take
@@ -281,13 +286,7 @@ impl LooksImport<'_, '_> {
         object: &IniObject,
     ) -> Result<Vec<(ClientModel, CarriedLook)>, PartError<BoneDropCause>> {
         let mut models = Vec::new();
-        for module in object.upgrades() {
-            let Some(structure) = portable_structure::structure(rules, module) else {
-                continue;
-            };
-            let Some(tag) = portable_structure::tag(module)? else {
-                continue;
-            };
+        for CarriedStructure { structure, tag } in CarriedStructure::of(rules, object)? {
             let draws = structure.draws();
             let Some(draw) = draws.iter().find(|draw| draw.container_bone.is_some()) else {
                 continue;
@@ -318,16 +317,18 @@ impl LooksImport<'_, '_> {
             } = self.look_models([default.drawn], module)?;
             let [mut carried] = <[ClientModel; 1]>::try_from(looked)
                 .expect("a state's one model the package holds");
-            let test = ConditionTest::Tag { tag: tag.clone() };
-            self.conditions.entry(tag.clone()).or_insert(test);
-            carried.hide.retain(|node| *node != root);
-            carried.hide.insert(0, root.clone());
             carried.top = None;
-            carried.upgrades = vec![NodeUpgrade {
-                condition: tag,
-                show: vec![root],
-                hide: Vec::new(),
-            }];
+            if let Some(tag) = tag {
+                let test = ConditionTest::Tag { tag: tag.clone() };
+                self.conditions.entry(tag.clone()).or_insert(test);
+                carried.hide.retain(|node| *node != root);
+                carried.hide.insert(0, root.clone());
+                carried.upgrades = vec![NodeUpgrade {
+                    condition: tag,
+                    show: vec![root],
+                    hide: Vec::new(),
+                }];
+            }
             carried.bone.clone_from(&draw.container_bone);
             let boned = rules.variations.fielded(&rules.objects, object);
             let launches = self.carried_launches(boned, draw, structure)?;

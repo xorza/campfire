@@ -9,7 +9,8 @@ pub(crate) enum Play {
     Skirmish,
     /// China's free truck delivers supply.
     Supply,
-    /// America's Chinook delivers supply, and its Comanche falls to GLA's base.
+    /// America's Chinook delivers supply, and its Comanche falls to GLA's base; once Supply Lines
+    /// comes, the Chinook delivers more.
     Helicopter,
     /// America's Raptor takes off, strikes, lands and reloads.
     Jet,
@@ -26,18 +27,71 @@ pub(crate) enum Play {
     Power,
     /// A Tank Hunter's missiles kill a dozer.
     Missile,
+    /// America's Avenger, then its Paladin, shoots down China's Tank Hunter's missiles.
+    Shield,
     /// America's Comanche chooses its weapons, its Crusaders answer a rocket buggy, and one fires
     /// from its turret as it drives.
     Combat,
+    /// America's Crusaders scatter, walk a path, fire at the ground, move in formation with a
+    /// Humvee and guard a point against GLA's Rebels.
+    Orders,
     /// America's Chinook flies a Ranger and a Crusader across the map, its Ranger and Missile
     /// Defender fire from a Humvee, and its Crusaders destroy China's Troop Crawler of Red Guards.
     Transport,
     /// China's Red Guards leave their Troop Crawlers and walk into one, a Helix and an Overlord's
     /// bunker.
     Entry,
+    /// America's dozer repairs its barracks, a power plant regenerates, a Crusader docks at the
+    /// war factory, and the barracks and an ambulance heal a Ranger each.
+    Repair,
     /// GLA's Rebels garrison a free building, outrange America's Ranger, and leave it as
     /// America's Crusaders shell it.
     Garrison,
+    /// China's Red Guards fire at their horde's rate, and America's Ranger switches to its flash
+    /// bang and back.
+    Sets,
+    /// GLA's Technical kills two of America's ambulances and takes their salvage crates, its weapon
+    /// rising with each.
+    Salvage,
+    /// GLA's Jarmen Kell hides from America's Ranger until its Sentry Drone detects him.
+    Stealth,
+    /// America's Ranger captures an oil derrick once its barracks researches the capture.
+    Capture,
+    /// China's Black Lotus steals money from America's supply center.
+    Steal,
+    /// America's Avenger shoots player 2's Comanche with its turret's lasers.
+    Avenger,
+    /// GLA's worker walks into one tunnel network and out of another.
+    Tunnel,
+    /// GLA's worker gets its shoes, toggles its fake set, and builds a fake barracks, which
+    /// becomes real.
+    Worker,
+    /// GLA's combat cycle fires its Rebel's gun, Jarmen Kell takes another's seat, and an empty
+    /// one falls.
+    Bike,
+    /// GLA's Hijacker takes America's Crusader, which keeps America's Advanced Training.
+    Hijack,
+    /// America's Humvee turns veteran, its pilot ejects as it dies, and enters its Crusader.
+    Pilot,
+    /// China's Nuke Cannon unpacks to fire, and packs to walk on.
+    Deploy,
+    /// America's strategy center unpacks Bombardment, then changes to Hold the Line.
+    Plan,
+    /// America's Crusader buys a Battle drone, which follows it, welds it and fights beside it,
+    /// frees it to buy another as it is shot down, and falls with it.
+    Drone,
+    /// GLA's Terrorist blows up America's Ranger, Colonel Burton's timed charge GLA's Radar Van,
+    /// and GLA's Bomb Truck, disguised as America's Crusader, the Crusader.
+    Demolitions,
+    /// China's command center lays its mines, and America's Crusader sets one off.
+    Mines,
+    /// America's Crusader walks on toward GLA's worker behind a ridge until its line clears.
+    Line,
+    /// America's Crusader drives over GLA's Rebels and crushes them.
+    Crush,
+    /// GLA's Toxin Tractor poisons and kills America's Ranger, and its Scud's toxin warhead leaves
+    /// a field that kills another.
+    Toxin,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

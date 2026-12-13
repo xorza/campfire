@@ -84,6 +84,7 @@ fn auras() -> Match {
     let presence = Stats::modifier_data(Some(AuraData {
         radius: Number::Value(Scalar::Int(RADIUS)),
         affects: FilterData::parse("allies").unwrap(),
+        spares_source: false,
         modifier: DeclaredName::new("inspired").unwrap(),
     }));
     Stats::load_modifier(&mut world, PackageIndex::MODE, "presence", &presence, None);

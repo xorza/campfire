@@ -7,11 +7,14 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::chassis::Chassis;
 use crate::client_model::{ClientModel, ModelTop};
 use crate::death_fall::DeathFall;
+use crate::death_motion::DeathMotion;
 use crate::panel_icon::PanelIcon;
 use crate::panel_place::{PanelPlaces, PanelUpgrade};
 use crate::set_match::SetMatch;
 use crate::state_animation::{AnimationMode, StateAnimation};
 use crate::state_set::StateSet;
+use crate::stream_look::StreamLook;
+use crate::topple_look::ToppleLook;
 use crate::tread_look::TreadLook;
 use crate::wreck::{Wreck, WreckList};
 
@@ -47,12 +50,19 @@ pub struct ClientUnit {
     /// phases).
     #[serde(default, skip_serializing_if = "DeathLook::is_empty")]
     pub death: DeathLook,
+    /// How its unit's drawing falls once felled, of a type that topples (02-engine-core.md, A
+    /// dying look may sink, collapse or fall).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topple: Option<ToppleLook>,
     /// The effect a projectile of its type plays where it ends, and the particle system it
     /// carries as it flies, each by its name in the effects file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<DeclaredName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trail: Option<DeclaredName>,
+    /// The strip a projectile of its type draws with its fellow shots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<StreamLook>,
     #[serde(default, skip_serializing_if = "TreadLook::is_empty")]
     pub tread: TreadLook,
     /// The springs its drawing pitches and rolls on, of a tracked or wheeled type.
@@ -63,8 +73,8 @@ pub struct ClientUnit {
     #[serde(default, skip_serializing_if = "PanelPlaces::is_empty")]
     pub panel: PanelPlaces,
     /// The panels its unit's upgrades put in place of `panel`, each while its unit holds its tag,
-    /// the last in this order of those it holds winning, as Zero Hour's `CommandSetUpgrade` overrides its
-    /// object's command set (02-engine-core.md, An upgrade swaps a look's panel).
+    /// the last in this order of those it holds winning, as Zero Hour's `CommandSetUpgrade`
+    /// overrides its object's command set (02-engine-core.md, An upgrade swaps a look's panel).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_upgrades: Vec<PanelUpgrade>,
     /// The icon a button that stands for its unit shows, as a container's exit shows its rider,
@@ -129,8 +139,10 @@ impl UnitVoices {
 /// What a unit of a type plays as it dies, each effect by its name in the effects file: as it dies,
 /// at the middle of the time its type keeps it dead, and as it goes, as Zero Hour's slow death
 /// plays an FX list in its `INITIAL`, `MIDPOINT` and `FINAL` phases (02-engine-core.md, A death
-/// plays its phases); the wrecks each phase throws; and an aircraft's fall (02-engine-core.md, A
-/// death names its wrecks by phase; 02-engine-core.md, An aircraft's death falls as a wreck).
+/// plays its phases); the wrecks each phase throws; an aircraft's fall (02-engine-core.md, A
+/// death names its wrecks by phase; 02-engine-core.md, An aircraft's death falls as a wreck); and
+/// how its drawing moves while its death keeps it (02-engine-core.md, A dying look may sink,
+/// collapse or fall).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeathLook {
@@ -144,6 +156,8 @@ pub struct DeathLook {
     pub wrecks: DeathWrecks,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fall: Option<DeathFall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<DeathMotion>,
 }
 
 /// The wrecks each phase of a death throws, of each a list drawn at random.
@@ -166,6 +180,7 @@ impl DeathLook {
         end: Vec::new(),
         wrecks: DeathWrecks::NONE,
         fall: None,
+        motion: None,
     };
 
     /// Whether it plays nothing.
@@ -175,6 +190,7 @@ impl DeathLook {
             && self.end.is_empty()
             && self.wrecks.is_empty()
             && self.fall.is_none()
+            && self.motion.is_none()
     }
 }
 
@@ -328,8 +344,10 @@ impl ClientUnit {
             turret_pitch: None,
             weapons: Vec::new(),
             death: DeathLook::NONE,
+            topple: None,
             end: None,
             trail: None,
+            stream: None,
             tread: TreadLook {
                 systems: Vec::new(),
                 track: None,
@@ -361,8 +379,10 @@ impl ClientUnit {
             turret_pitch: _,
             weapons: _,
             death,
+            topple: _,
             end: _,
             trail: _,
+            stream: _,
             tread: _,
             chassis: _,
             panel: _,
@@ -388,6 +408,7 @@ impl ClientUnit {
             end: _,
             wrecks: DeathWrecks { start, middle, end },
             fall: _,
+            motion: _,
         } = death;
         for WreckList(wrecks) in start.iter().chain(middle).chain(end) {
             for wreck in wrecks {

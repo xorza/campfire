@@ -8,10 +8,12 @@ pub enum PipelineField {
     Script,
     Range,
     MinRange,
+    ClearLine,
     CooldownMs,
     Cost,
     WindupMs,
     ClampToRange,
+    Trips,
     Toggle,
     Channel,
     Hold,
@@ -24,11 +26,12 @@ pub enum PipelineField {
     OnResolve,
     OnHit,
     OnEnd,
+    OnChannelTick,
 }
 
 impl PipelineField {
-    /// Whether another field's take decides it: a minimum range a range's.
+    /// Whether another field's take decides it: a minimum range and a clear line a range's.
     pub(crate) const fn follows(self) -> bool {
-        matches!(self, Self::MinRange)
+        matches!(self, Self::MinRange | Self::ClearLine)
     }
 }

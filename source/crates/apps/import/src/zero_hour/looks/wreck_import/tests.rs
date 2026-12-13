@@ -417,3 +417,116 @@ End
     assert!(matches!(gravity(past), Err(ZeroHourError::Gravity)));
     assert!(matches!(gravity(past / 2.0), Ok(())));
 }
+
+#[test]
+fn a_death_sinks_or_collapses_and_a_lifeless_toppler_falls() {
+    // A soldier sinks from 1.5 s, up to 0.5 s later, at 0.5 a second; a house of a sinking slow
+    // death collapses instead; a husk that sinks at 0 moves not; a tree of no life falls and sinks
+    // by its slow death of `TOPPLED`; a lamp of life and a post of no such death fall not.
+    let text = "Object Corpse
+  Behavior = SlowDeathBehavior S
+    SinkDelay = 1500
+    SinkDelayVariance = 500
+    SinkRate = 0.5
+    DestructionDelay = 3000
+  End
+End
+Object House
+  Behavior = SlowDeathBehavior S
+    SinkRate = 2
+    DestructionDelay = 3000
+  End
+  Behavior = StructureCollapseUpdate C
+    MinCollapseDelay = 500
+    MaxCollapseDelay = 1000
+    CollapseDamping = 0.25
+    MaxShudder = 0.6
+  End
+End
+Object Husk
+  Behavior = SlowDeathBehavior S
+    DestructionDelay = 3000
+  End
+End
+Object Tree
+  Behavior = ToppleUpdate T
+    BounceVelocityPercent = 20%
+  End
+  Behavior = SlowDeathBehavior S
+    DeathTypes = NONE +TOPPLED
+    SinkDelay = 14000
+    SinkRate = 2
+    DestructionDelay = 20000
+  End
+End
+Object Lamp
+  Body = ActiveBody B
+    MaxHealth = 100.0
+  End
+  Behavior = ToppleUpdate T
+  End
+  Behavior = SlowDeathBehavior S
+    DeathTypes = NONE +TOPPLED
+    DestructionDelay = 20000
+  End
+End
+Object Post
+  Behavior = ToppleUpdate T
+  End
+End
+";
+    let mut files = ObjectFiles::default();
+    files.read(text.as_bytes()).unwrap();
+    let objects = files.finish();
+    let names = ["corpse", "house", "husk", "tree", "lamp", "post"];
+    let mut looks: BTreeMap<DeclaredName, ClientUnit> = names
+        .map(|look| (declared(look), ClientUnit::new(Vec::new())))
+        .into();
+    let mut written = |_: &str, _: &mut LossLog| Ok(true);
+    let sources = WreckSources {
+        objects: &objects,
+        lists: &CreationListIni::default(),
+        locomotors: &LocomotorIni::default(),
+        gravity: -64.0,
+    };
+    let mut losses = LossLog::default();
+    WreckImport::new(sources, &mut written, &mut losses)
+        .unwrap()
+        .name(&mut looks)
+        .unwrap();
+    assert_eq!(effects(losses), []);
+    let look = |name: &str| &looks[&declared(name)];
+    let sink = DeathMotion::Sink(ModelSink {
+        delay: [num(1.5), num(2.0)],
+        rate: num(0.5),
+    });
+    assert_eq!(look("corpse").death.motion, Some(sink));
+    // Its drop's speed grows by 64 × (1 − 0.25) = 48 a second each second, from 0.5 s to 1 s,
+    // its shudder of 0.6 drawn each frame.
+    let collapse = DeathMotion::Collapse(Collapse {
+        delay: [num(0.5), num(1.0)],
+        gravity: num(48.0),
+        shudder: num(0.6),
+        every: num(1.0 / 30.0),
+    });
+    assert_eq!(look("house").death.motion, Some(collapse));
+    assert_eq!(look("husk").death.motion, None);
+    // From 20 % of its feller's speed a frame, 30 frames a second, at 1 % of that speed a frame
+    // squared, 1 % × 30 of it a second squared; it bounces at 20 %, lies at π/2 − π/64 and stills
+    // under 0.01 a frame, 0.3 a second; it sinks 2 a second from 14 s.
+    let topple = ToppleLook {
+        velocity: num(20.0 / 100.0),
+        acceleration: num(1.0 / 100.0 * 30.0),
+        bounce: Share::billionths(200_000_000).unwrap(),
+        rest: num(0.01 * 30.0),
+        angle: num(FRAC_PI_2 - PI / 64.0),
+        sink: Some(ModelSink {
+            delay: [num(14.0); 2],
+            rate: num(2.0),
+        }),
+    };
+    assert_eq!(look("tree").topple, Some(topple));
+    assert_eq!(look("tree").death.motion, None);
+    assert_eq!(look("lamp").topple, None);
+    assert_eq!(look("post").topple, None);
+}

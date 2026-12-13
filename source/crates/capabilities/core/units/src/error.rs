@@ -92,6 +92,12 @@ pub enum GroundLoadError {
     Ground(GroundError),
 }
 
+/// A map's `[play]` area reaches past its bounds. Packages are untrusted, so it is an expected
+/// failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("the [play] area reaches past the map's bounds")]
+pub struct PlayAreaError;
+
 /// Why a point of a map has no place on it. Packages are untrusted, so each is an expected
 /// failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

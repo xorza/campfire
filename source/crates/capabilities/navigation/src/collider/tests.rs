@@ -98,7 +98,7 @@ fn staged<T>(
 /// Parts the bodies of `colliders` that overlap; the pairs it left deep.
 fn resolve(colliders: &mut [Staged]) -> usize {
     staged(colliders, |walkers, contacts, _| {
-        Collider::resolve(walkers, contacts)
+        Collider::resolve(walkers, contacts, &vec![false; contacts.len()])
     })
 }
 
@@ -124,6 +124,22 @@ fn overlapping_bodies_part_to_the_sum_of_their_radii() {
         ]
     );
     assert_eq!(two[0].point.y, Num::int(2));
+    // A contact marked as a crush parts nothing, and leaves no pair deep.
+    let mut crushed = row(&[
+        (Num::int(0), Num::int(0), true),
+        (Num::int(1) + half, Num::int(0), true),
+    ]);
+    let deep = staged(&mut crushed, |walkers, contacts, _| {
+        Collider::resolve(walkers, contacts, &vec![true; contacts.len()])
+    });
+    assert_eq!(deep, 0);
+    assert_eq!(
+        places(&crushed),
+        [
+            (Num::int(0), Num::int(0)),
+            (Num::int(1) + half, Num::int(0))
+        ]
+    );
 
     // A unit that walks into one that stands takes the whole half meter, whichever id it has:
     // no unit shoves another aside.

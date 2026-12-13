@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use campfire_actions::{
-    Amount, EffectError, EffectResolveCx, EffectRuleCx, LaunchLists, ListedAt, ListedEffect,
+    Amount, EffectData, EffectError, EffectResolveCx, EffectRuleCx, ListedAt, ListedEffect,
     ListedEffects, ListedSpec,
 };
 use campfire_common::DeclaredName;
@@ -69,16 +69,20 @@ impl ListedEffect for HealEffectData {
         vec![&self.amount]
     }
 
-    fn duration(&self) -> Option<&Number> {
-        None
+    fn durations(&self) -> Vec<&Number> {
+        Vec::new()
+    }
+
+    fn counts(&self) -> Vec<&Number> {
+        Vec::new()
     }
 
     fn modifier(&self) -> Option<&DeclaredName> {
         None
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        None
+    fn held(&self) -> Vec<&EffectData> {
+        Vec::new()
     }
 
     fn takes_point(&self) -> bool {
@@ -99,7 +103,7 @@ impl ListedEffect for HealEffectData {
 impl ListedSpec for HealEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         frame.queue(CombatEffect::Heal {
-            unit: at.unit(frame),
+            unit: at.unit(),
             amount: self.amount.number(frame),
         });
         Ok(())

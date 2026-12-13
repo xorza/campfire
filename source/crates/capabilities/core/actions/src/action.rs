@@ -1,5 +1,5 @@
 use campfire_math::Num;
-use campfire_names::Filter;
+use campfire_names::{Filter, Filters};
 use campfire_players::ResourceAmount;
 use campfire_script::{Hook, HookSet, ScriptId};
 use campfire_sim::StableId;
@@ -7,6 +7,7 @@ use campfire_values::{ModifierId, PackageIndex, Rank, Relation, TagSet};
 
 use crate::action_kind::ActionKind;
 use crate::action_target::ActionTarget;
+use crate::attack_aim::AttackAim;
 use crate::channel_pay::ChannelPay;
 use crate::cooldown_holder::CooldownHolder;
 use crate::delivery::Delivery;
@@ -51,9 +52,9 @@ pub struct Passive {
     pub while_ready: bool,
 }
 
-/// What an action aims at, as a match runs it: a unit target's filter resolved against the
+/// What an action aims at, as a match runs it: a unit target's filters resolved against the
 /// match's unit types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Aim {
     None,
     /// A point, moved in to the action's range when it lies beyond it, with `clamp`.
@@ -61,7 +62,13 @@ pub enum Aim {
         clamp: bool,
     },
     Direction,
-    Unit(Filter),
+    /// A unit its filters select, whose traps not friendly to the caster go off in the action's
+    /// place under `trips` (04-capabilities/actions.md, A booby trap goes off as its building is
+    /// used).
+    Unit {
+        filters: Filters,
+        trips: bool,
+    },
 }
 
 impl Action {
@@ -120,8 +127,9 @@ impl Action {
 
     /// The target a start of it takes of `target`, as `unit` reads a unit target: none for an
     /// action that aims at nothing, whatever it is given; a point for one that aims at a point or
-    /// along a direction; a unit for one that aims at a unit, when `unit` gives it as living, with
-    /// how the caster regards it and its tags, and the action's filter selects it. `None` when
+    /// along a direction, and for an attack whose filter selects the ground; a unit for one that
+    /// aims at a unit, when `unit` gives it as living, with how the caster regards it and its
+    /// tags, and the action's filter selects it. `None` when
     /// it takes no such target. The one rule of a start's target, which a search for one runs too
     /// (04-capabilities/control.md, A bot's search runs its order's own test).
     pub fn start_target(
@@ -129,23 +137,46 @@ impl Action {
         target: ActionTarget,
         unit: impl FnOnce(StableId) -> Option<(Relation, TagSet)>,
     ) -> Option<ActionTarget> {
-        match (self.aim, target) {
+        match (&self.aim, target) {
             (Aim::None, _) => Some(ActionTarget::None),
             (Aim::Point { .. } | Aim::Direction, ActionTarget::Point(at)) => {
                 Some(ActionTarget::Point(at))
             }
-            (Aim::Unit(filter), ActionTarget::Unit(id)) => unit(id)
+            (
+                Aim::Unit {
+                    filters: filter, ..
+                },
+                ActionTarget::Unit(id),
+            ) => unit(id)
                 .is_some_and(|(relation, tags)| filter.selects(relation, tags))
                 .then_some(ActionTarget::Unit(id)),
+            // An attack at the ground (04-capabilities/combat.md, A forced attack regards its
+            // target as an enemy).
+            (
+                Aim::Unit {
+                    filters: filter, ..
+                },
+                ActionTarget::Point(at),
+            ) if self.kind == ActionKind::Attack => {
+                let (relation, tags) = AttackAim::GROUND;
+                filter
+                    .selects(relation, tags)
+                    .then_some(ActionTarget::Point(at))
+            }
             _ => None,
         }
     }
 
-    /// The filter of the units it may attack, for a weapon, which the load lets aim only at a
+    /// The filters of the units it may attack, for a weapon, which the load lets aim only at a
     /// unit; `None` for another kind.
-    pub(crate) const fn weapon_filter(&self) -> Option<Filter> {
-        match (self.kind, self.aim) {
-            (ActionKind::Attack, Aim::Unit(filter)) => Some(filter),
+    pub(crate) const fn weapon_filter(&self) -> Option<&Filters> {
+        match (self.kind, &self.aim) {
+            (
+                ActionKind::Attack,
+                Aim::Unit {
+                    filters: filter, ..
+                },
+            ) => Some(filter),
             _ => None,
         }
     }

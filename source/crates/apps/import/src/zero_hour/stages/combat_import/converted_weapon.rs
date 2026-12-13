@@ -1,19 +1,28 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use campfire_actions::{ActionKeys, ActionRange, RangeField, Targeting};
 use campfire_combat::{
-    AttackData, BonusData, ClipData, ClipRefill, FallData, OuterData, PitchData, PreAttackData,
-    PreAttackEach, ScatterData, SplashData, StageData, StreakData, WeaponValue,
+    AssistData, AttackData, BonusData, ClipData, ClipRefill, FallData, OuterData, PitchData,
+    PreAttackData, PreAttackEach, ScatterData, SplashData, StageData, StreakData, WeaponValue,
 };
 use campfire_common::DeclaredName;
-use campfire_math::{Num, Rounding};
+use campfire_math::{Distance, Num, Rounding};
 use campfire_projectiles::ProjectileData;
-use campfire_values::{Number, Ranked, RelationSet, Scalar, Speed, Stat};
+use campfire_values::{
+    FilterData, FilterTag, Number, Ranked, RelationSet, Scalar, Speed, Stat, TagFilterData,
+};
 
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::death_type::DeathType;
+use crate::zero_hour::format::ini::game_data_ini::PlanBonus;
+use crate::zero_hour::format::ini::object_ini::fight_data::IniGarrisonKill;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
-use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, PrefireType, RadiusAffects, ShotDelay};
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
+use crate::zero_hour::format::ini::weapon_ini::{
+    AntiProjectiles, IniWeapon, PrefireType, RadiusAffects, ShotDelay,
+};
 use crate::zero_hour::looks::object_flight::ObjectFlight;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
@@ -21,18 +30,24 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
-use crate::zero_hour::stages::combat_import::imported_weapon::ImportedWeapon;
+use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, ImportedWeapon};
+use crate::zero_hour::stages::combat_import::weapon_designation::WeaponDesignation;
+use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::combat_import::weapon_key::WeaponKey;
+use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
+use crate::zero_hour::types::damage_effect::DamageEffect;
 
 /// A weapon the import converts, as one action: the action's id, which its key gives, the
 /// projectile it fires, if it fires one, the modifiers of its stages of continuous fire, by their
-/// names, and its upgrade's damage bonus.
+/// names, its poison, its designation, and its upgrade's damage bonus.
 #[derive(Debug, Clone)]
 pub(super) struct ConvertedWeapon<'a> {
     pub(super) id: DeclaredName,
     pub(super) weapon: ImportedWeapon,
     pub(super) fired: Option<FiredProjectile<'a>>,
     pub(super) modifiers: Vec<(DeclaredName, ImportedModifier)>,
+    pub(super) poison: Option<WeaponPoison>,
+    pub(super) designation: Option<WeaponDesignation>,
     pub(super) bonus: Option<DamageBonus>,
 }
 
@@ -55,12 +70,13 @@ pub(super) struct FiredProjectile<'a> {
     pub(super) fx: ProjectileFx<'a>,
 }
 
-/// A weapon's `ProjectileDetonationFX` and `ProjectileExhaust`, which its projectile's type plays
-/// where it ends and as it flies.
+/// A weapon's `ProjectileDetonationFX`, `ProjectileExhaust` and `ProjectileStreamName`, which its
+/// projectile's type plays where it ends, as it flies and with its fellow shots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ProjectileFx<'a> {
     pub(super) hit: Option<&'a str>,
     pub(super) trail: Option<&'a str>,
+    pub(super) stream: Option<&'a str>,
 }
 
 /// A weapon's streak of continuous fire, and the modifiers of its stages, by their names.
@@ -106,7 +122,6 @@ impl<'a> ConvertedWeapon<'a> {
     ) -> Result<Self, WeaponDropCause> {
         let base = key.base()?;
         let object = match &weapon.projectile {
-            Some(_) if weapon.stream => return Err(WeaponDropCause::Stream),
             Some(name) => Some(
                 rules
                     .objects
@@ -116,34 +131,71 @@ impl<'a> ConvertedWeapon<'a> {
             ),
             None => None,
         };
-        if weapon.detonation_objects {
-            return Err(WeaponDropCause::DetonationObjects);
+        // A `FireOCL` creates its objects at its attacker as it fires, which only a weapon fired
+        // as its holder dies converts, as its death action's spawns.
+        if weapon.fire_list.is_some() && !key.fires_at_death() {
+            return Err(WeaponDropCause::FireObjects);
         }
+        let spawns = WeaponEnd::spawns(weapon, rules)?;
         let splashes = weapon.radius > 0.0 || weapon.secondary_radius > 0.0;
-        if splashes && object.is_none() {
-            return Err(WeaponDropCause::Radius);
-        }
+        // A radius of no projectile goes off about its target, its attacker its source, which
+        // `NOT_SIMILAR` spares the allies of the attacker's own type of (`dealDamageInternal`;
+        // 04-capabilities/combat.md, A splash may spare its kin).
+        let spares_kin = weapon.affects.not_similar && weapon.affects.allies && object.is_none();
         let scatters = weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0;
         if scatters && object.is_none() {
             return Err(WeaponDropCause::Scatter);
         }
-        let affects = splashes
-            .then(|| Self::relations(weapon.affects).ok_or(WeaponDropCause::Affects))
-            .transpose()?;
-        // A weapon's anti flags pick its targets: on the ground, the units that are no air
-        // target, in the air, those that are (09-zero-hour.md, A weapon's anti flags are its
-        // targets).
-        let targets = match (weapon.anti_ground, weapon.anti_air) {
-            (true, true) => &rules.names.enemies,
-            (true, false) => &rules.names.enemies_on_ground,
-            (false, true) => &rules.names.enemies_in_air,
-            (false, false) => return Err(WeaponDropCause::NoTarget),
-        };
-        if weapon.affects.suicide {
+        // `SUICIDE` deals the blast's source `HUGE_DAMAGE_AMOUNT` of its kind and its death
+        // type: of a projectile, the projectile, which detonates as it goes off, so it changes
+        // nothing; of no projectile, its attacker (`dealDamageInternal`), but for one fired as it
+        // dies, dead already (04-capabilities/combat.md, An attack may spend its unit).
+        let suicide = (weapon.affects.suicide && object.is_none() && !key.fires_at_death())
+            .then(|| Num::int(DamageEffect::HUGE));
+        // A radius dealt at its attacker's place goes off about it, which a pulse's or a death's
+        // does already (04-capabilities/combat.md, A splash may go off at its source).
+        let at_source = weapon.at_self && object.is_none() && !key.fires_at_place();
+        let about_attacker = weapon.at_self || key.fires_at_place();
+        // A suicide's radius about its target reaches its attacker only as it stands within it.
+        if suicide.is_some() && splashes && !about_attacker {
             return Err(WeaponDropCause::Suicide);
         }
-        if weapon.at_self {
-            return Err(WeaponDropCause::AtSelf);
+        // A suicide stands for its radius's damage to its attacker, so a radius that affects no
+        // other unit is no splash.
+        let relations = weapon.affects.allies || weapon.affects.enemies || weapon.affects.neutrals;
+        let affects = match Self::affects(weapon.affects, &rules.names) {
+            _ if !splashes || (suicide.is_some() && !relations) => None,
+            Some(affects) => Some(affects),
+            None => return Err(WeaponDropCause::Affects),
+        };
+        // A weapon's anti flags pick its targets: on the ground, the units that are no air
+        // target, in the air, those that are (09-zero-hour.md, A weapon's anti flags are its
+        // targets), and the projectiles it is anti- (09-zero-hour.md, A projectile's kind is a
+        // tag).
+        // Off the ground, an anti-mine weapon reaches the mines alone, and a disarm reaches no
+        // other unit, which it would take out (09-zero-hour.md, An anti-mine weapon
+        // reaches mines).
+        let disarms = weapon.damage_type == DamageType::Disarm;
+        let others = weapon.anti_ground
+            || weapon.anti_air
+            || weapon.anti_projectiles != AntiProjectiles::NONE;
+        if disarms && (others || splashes) {
+            return Err(WeaponDropCause::Disarm);
+        }
+        let names = &rules.names;
+        let units = match (weapon.anti_ground, weapon.anti_air) {
+            (true, true) => Some(&names.enemies),
+            (true, false) => Some(&names.enemies_on_ground),
+            (false, true) => Some(&names.enemies_in_air),
+            (false, false) => None,
+        };
+        let mut targets: Vec<FilterData> = units.into_iter().cloned().collect();
+        if weapon.anti_mine && !weapon.anti_ground {
+            targets.extend(names.enemy_mines.iter().cloned());
+        }
+        targets.extend(Self::projectiles(weapon.anti_projectiles, names));
+        if targets.is_empty() {
+            return Err(WeaponDropCause::NoTarget);
         }
         let stages = Self::stages(weapon, &base, &rules.names)?;
         if weapon.upgrade.changes_other_fields() {
@@ -151,8 +203,11 @@ impl<'a> ConvertedWeapon<'a> {
         }
         let bonus = Self::damage_bonus(weapon.upgrade.damage())?;
         // Each shot of a clip of one empties it, so no shot waits for its delay, and its period is
-        // its reload (09-zero-hour.md, A clip of one shot is a clip).
+        // its reload (09-zero-hour.md, A clip of one shot is a clip); a weapon fired as its holder
+        // dies or a mine of it goes off, or one that spends it, fires once, so its period is a
+        // frame, the least.
         let period = match weapon.delay {
+            _ if key.fires_once() || suicide.is_some() => 1,
             _ if weapon.clip_size == 1 => weapon.clip_reload_ms,
             ShotDelay::Fixed(delay) => delay,
             ShotDelay::Random => return Err(WeaponDropCause::RandomDelay),
@@ -162,9 +217,15 @@ impl<'a> ConvertedWeapon<'a> {
             ms => ms,
         };
         let damage_kind = weapon.damage_type;
-        if !damage_kind.takes_life() {
-            return Err(WeaponDropCause::NoLife);
-        }
+        // A `STATUS` of `FAERIE_FIRE` marks its target for its damage in milliseconds, which no
+        // armor shares (09-zero-hour.md, A designator marks its target).
+        let designation = match damage_kind {
+            DamageType::Status if weapon.faerie_fire => {
+                Some(WeaponDesignation::of(Self::whole_ms(weapon.damage)?))
+            }
+            _ if !damage_kind.takes_life() => return Err(WeaponDropCause::NoLife),
+            _ => None,
+        };
         if damage_kind == DamageType::Healing {
             return Err(WeaponDropCause::Healing);
         }
@@ -212,8 +273,19 @@ impl<'a> ConvertedWeapon<'a> {
         let splash = match affects {
             Some(affects) => {
                 let radius = number(weapon.radius)?;
-                let splash = SplashData::new(radius, affects, !weapon.affects.source)
+                let spares_source = !weapon.affects.source || suicide.is_some();
+                let splash = SplashData::new(radius, affects, spares_source)
                     .ok_or(WeaponDropCause::BadNumber)?;
+                let splash = if at_source {
+                    splash.at_source()
+                } else {
+                    splash
+                };
+                let splash = if spares_kin {
+                    splash.sparing_kin()
+                } else {
+                    splash
+                };
                 if weapon.secondary_radius > weapon.radius {
                     let amount = Number::Value(Scalar::Decimal(number(weapon.secondary_damage)?));
                     let outer =
@@ -250,25 +322,54 @@ impl<'a> ConvertedWeapon<'a> {
             None
         };
         // A laser's damage lands at once, and a projectile's when it ends.
-        let speed = if object.is_none() && !weapon.laser && weapon.speed < IniWeapon::INSTANT {
-            Some(Speed::new(number(weapon.speed)?).ok_or(WeaponDropCause::BadNumber)?)
-        } else {
-            None
+        let speed =
+            if object.is_none() && weapon.laser.is_none() && weapon.speed < IniWeapon::INSTANT {
+                Some(Speed::new(number(weapon.speed)?).ok_or(WeaponDropCause::BadNumber)?)
+            } else {
+                None
+            };
+        let clear = match object {
+            Some((_, flight)) => Self::clear(flight.garrison_kill(), &rules.names)?,
+            None => None,
         };
         let fired = match object {
             Some((object, flight)) => Some(FiredProjectile {
                 object,
-                projectile: flight.projectile(weapon, object, &rules.names)?,
+                projectile: flight.projectile(
+                    weapon,
+                    object,
+                    &rules.names,
+                    rules.game_data.gravity,
+                )?,
                 fx: ProjectileFx {
                     hit: weapon.detonation_fx.as_deref(),
                     trail: weapon.exhaust.as_deref(),
+                    stream: weapon.stream.as_deref(),
                 },
             }),
             None => None,
         };
-        let damage = Ranked::One(Number::Value(Scalar::Decimal(number(weapon.damage)?)));
+        // A disarm deals no damage, as `dealDamageInternal` disarms in its place
+        // (04-capabilities/combat.md, A disarm is an effect).
+        let amount = match designation {
+            Some(_) => Num::ZERO,
+            None if disarms => Num::ZERO,
+            None => number(weapon.damage)?,
+        };
+        let poison = (rules.poison)
+            .and_then(|profile| WeaponPoison::of(damage_kind, amount, weapon.death_type, profile));
+        let damage = Ranked::One(Number::Value(Scalar::Decimal(amount)));
         let meters = number(weapon.range)?;
         let range = RangeField::Range(ActionRange::meters(meters));
+        // A shot at an object calls its object's kind about it for help
+        // (04-capabilities/combat.md, An attack may ask for help).
+        let assist = if weapon.assist_range > 0.0 {
+            let range = number(weapon.assist_range)?;
+            let range = Distance::new(range).ok_or(WeaponDropCause::BadNumber)?;
+            Some(AssistData { range })
+        } else {
+            None
+        };
         let min_range = if weapon.min_range > 0.0 {
             let min = number(weapon.min_range)?;
             if min >= meters {
@@ -287,23 +388,29 @@ impl<'a> ConvertedWeapon<'a> {
         } else {
             None
         };
-        let targets = targets.clone();
         Ok(Self {
             id: key.id()?,
             weapon: ImportedWeapon {
                 keys: ActionKeys {
                     range: Some(Ranked::One(range)),
                     min_range,
+                    clear_line: key
+                        .needs_clear_line()
+                        .then(|| Ranked::One(Number::Value(Scalar::Decimal(Self::line_slack())))),
                     when: key.when(&rules.names),
                     ..ActionKeys::new(Targeting::Unit(targets))
                 },
                 attack: AttackData {
                     rate: WeaponValue::Own(ms(period_ms)?),
-                    rate_bonus: Some(Self::rate_bonus(&rules.names, stages.is_some())),
+                    rate_bonus: Some(Self::rate_bonus(rules, stages.is_some())),
                     damage: WeaponValue::Own(damage),
-                    damage_bonus: Some(Self::damage_bonus_stats(&rules.names, bonus.as_ref())),
-                    range_bonus: Some(Self::range_bonus(&rules.names)),
+                    damage_bonus: Some(Self::damage_bonus_stats(rules, bonus.as_ref())),
+                    range_bonus: Some(Self::range_bonus(rules)),
                     damage_kind: damage_kind.kind(),
+                    // A kill of its first death type, `NORMAL`, names none
+                    // (04-capabilities/combat.md, A death has a kind).
+                    death_kind: (weapon.death_type != DeathType::Normal)
+                        .then(|| weapon.death_type.kind()),
                     prefers: key.prefers(&rules.names),
                     clip,
                     splash,
@@ -313,13 +420,126 @@ impl<'a> ConvertedWeapon<'a> {
                     streak: stages.as_ref().map(|stages| stages.streak.clone()),
                     pre_attack,
                     aim_deg,
+                    assist,
+                    suicide,
                 },
                 delivery: None,
+                clear,
+                mark: (poison.map(|poison| poison.hit(&rules.names)))
+                    .or_else(|| designation.map(WeaponDesignation::hit)),
+                disarms,
+                spawns,
             },
+            poison,
+            designation,
             fired,
             modifiers: stages.map_or_else(Vec::new, |stages| stages.modifiers),
             bonus,
         })
+    }
+
+    /// The attack of a demo trap's proximity mode, a defense's, `id` (09-zero-hour.md, A
+    /// demo trap is a defense that spends its unit): at an enemy on the ground within `range`,
+    /// while its unit's tags meet `when`, it deals no damage and kills its unit by
+    /// `HUGE_DAMAGE_AMOUNT` of `UNRESISTABLE`, as `DemoTrapUpdate::detonate` kills it, so its death
+    /// weapons detonate; once, so of a frame's period. Its targets are `names`'.
+    pub(super) fn trap_trigger(
+        id: DeclaredName,
+        range: Num,
+        when: Option<TagFilterData>,
+        names: &RulesNames,
+    ) -> Result<Self, WeaponDropCause> {
+        let range = RangeField::Range(ActionRange::meters(range));
+        let ms = |ms: u64| {
+            i64::try_from(ms)
+                .map(Self::own)
+                .map_err(|_| WeaponDropCause::BadNumber)
+        };
+        Ok(Self {
+            id,
+            weapon: ImportedWeapon {
+                keys: ActionKeys {
+                    range: Some(Ranked::One(range)),
+                    when,
+                    ..ActionKeys::new(Targeting::Unit(vec![names.enemies_on_ground.clone()]))
+                },
+                attack: AttackData {
+                    rate: WeaponValue::Own(ms(game_time::of_ms(1)?)?),
+                    rate_bonus: None,
+                    damage: WeaponValue::Own(Self::own(0)),
+                    damage_bonus: None,
+                    range_bonus: None,
+                    damage_kind: DamageType::Unresistable.kind(),
+                    death_kind: None,
+                    prefers: None,
+                    clip: None,
+                    splash: None,
+                    scatter: None,
+                    pitch_deg: None,
+                    speed: None,
+                    streak: None,
+                    pre_attack: None,
+                    aim_deg: None,
+                    assist: None,
+                    suicide: Some(Num::int(DamageEffect::HUGE)),
+                },
+                delivery: None,
+                clear: None,
+                mark: None,
+                disarms: false,
+                spawns: Vec::new(),
+            },
+            fired: None,
+            modifiers: Vec::new(),
+            poison: None,
+            designation: None,
+            bonus: None,
+        })
+    }
+
+    /// The clear of a projectile's garrison kill `kill`, by the tags of `names`, of a garrison
+    /// the kill clears; none for a kill of no rider. `GarrisonKill` for a kind of its masks the
+    /// import does not read or that no tag says.
+    fn clear(
+        kill: IniGarrisonKill,
+        names: &RulesNames,
+    ) -> Result<Option<GarrisonClear>, WeaponDropCause> {
+        let Some(count) = u32::try_from(kill.count).ok().and_then(NonZeroU32::new) else {
+            return Ok(None);
+        };
+        let tags = names.kind_tags();
+        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
+        let read = |mask: KindMask| !mask.unread && mask.kinds.intersection(tagged) == mask.kinds;
+        if !read(kill.required) || !read(kill.forbidden) {
+            return Err(WeaponDropCause::GarrisonKill);
+        }
+        let terms = tags.iter().filter_map(|&(kind, name)| {
+            let negated = if kill.required.kinds.holds(kind) {
+                false
+            } else if kill.forbidden.kinds.holds(kind) {
+                true
+            } else {
+                return None;
+            };
+            Some(FilterTag {
+                name: name.clone(),
+                negated,
+            })
+        });
+        let garrison = FilterTag {
+            name: names.clearable.clone(),
+            negated: false,
+        };
+        Ok(Some(GarrisonClear {
+            garrison: TagFilterData::new([garrison]),
+            count,
+            riders: TagFilterData::new(terms),
+        }))
+    }
+
+    /// The meters the ground may rise above a weapon's line, `isClearLineOfSight`'s `LOS_FUDGE`.
+    fn line_slack() -> Num {
+        Num::ONE / 2
     }
 
     /// The least aim of a weapon, `AIAttackAimAtTargetState`'s 0.035 radians, in degrees.
@@ -330,30 +550,62 @@ impl<'a> ConvertedWeapon<'a> {
             .expect("a small angle in degrees fits")
     }
 
-    /// The stats a weapon's rate of fire takes: the veterancy's, the propaganda towers', and the
-    /// stages' of a weapon of continuous fire, as `Weapon::computeBonus` sums each condition's
-    /// bonus (04-capabilities/combat.md, A weapon's bonus is a sum of stats).
-    fn rate_bonus(names: &RulesNames, staged: bool) -> BonusData {
+    /// The stats a weapon's rate of fire takes: the veterancy's, the propaganda towers', the
+    /// horde's, a designated target's, the stages' of a weapon of continuous fire, and the battle
+    /// plans' when one changes it, as `Weapon::computeBonus` sums each condition's bonus
+    /// (04-capabilities/combat.md, A weapon's bonus is a sum of stats).
+    fn rate_bonus(rules: &ZeroHourRules, staged: bool) -> BonusData {
+        let names = &rules.names;
         let stage = staged.then(|| names.rate_of_fire.clone());
-        let every = [names.veterancy_rate.clone(), names.propaganda_rate.clone()];
-        let stats = every.into_iter().chain(stage);
+        let plan =
+            Self::planned(rules, |bonus| bonus.rate_of_fire).then(|| names.plan_rate.clone());
+        let every = [
+            names.veterancy_rate.clone(),
+            names.propaganda_rate.clone(),
+            names.horde_rate.clone(),
+            names.designated_rate.clone(),
+        ];
+        let stats = every.into_iter().chain(stage).chain(plan);
         BonusData::of(stats).expect("the veterancy's stat at least")
     }
 
-    /// The stats a weapon's range takes: the garrison's.
-    fn range_bonus(names: &RulesNames) -> BonusData {
-        BonusData::of([names.garrison_range.clone()]).expect("the garrison's stat")
+    /// Whether a battle plan's weapon bonus of `rules` changes the field `field` reads, of which
+    /// alone a weapon names the plan's stat (09-zero-hour.md, A plan's bonuses are its
+    /// player's modifier).
+    fn planned(rules: &ZeroHourRules, field: impl Fn(&PlanBonus) -> f32) -> bool {
+        let bonuses = rules.game_data.plan_bonuses.iter();
+        bonuses.map(field).any(|factor| factor != 1.0)
     }
 
-    /// The stats a weapon's damage takes: the veterancy's, the garrison's, and its upgrade's
-    /// `bonus`.
-    fn damage_bonus_stats(names: &RulesNames, bonus: Option<&DamageBonus>) -> BonusData {
+    /// The whole milliseconds above 0 of `ms`; a bad number for one of a fraction, not above 0 or
+    /// past a `u32`.
+    fn whole_ms(ms: f32) -> Result<u32, WeaponDropCause> {
+        let ms = game_float::to_num(ms).map_err(|_| WeaponDropCause::BadNumber)?;
+        ms.to_int()
+            .and_then(|ms| u32::try_from(ms).ok())
+            .filter(|&ms| ms > 0)
+            .ok_or(WeaponDropCause::BadNumber)
+    }
+
+    /// The stats a weapon's range takes: the garrison's, and the battle plans' when one changes it.
+    fn range_bonus(rules: &ZeroHourRules) -> BonusData {
+        let names = &rules.names;
+        let plan = Self::planned(rules, |bonus| bonus.range).then(|| names.plan_range.clone());
+        let stats = [names.garrison_range.clone()].into_iter().chain(plan);
+        BonusData::of(stats).expect("the garrison's stat")
+    }
+
+    /// The stats a weapon's damage takes: the veterancy's, the garrison's, the battle plans' when
+    /// one changes it, and its upgrade's `bonus`.
+    fn damage_bonus_stats(rules: &ZeroHourRules, bonus: Option<&DamageBonus>) -> BonusData {
+        let names = &rules.names;
+        let plan = Self::planned(rules, |bonus| bonus.damage).then(|| names.plan_damage.clone());
         let upgrade = bonus.map(|bonus| bonus.stat.clone());
         let fixed = [
             names.veterancy_damage.clone(),
             names.garrison_damage.clone(),
         ];
-        let stats = fixed.into_iter().chain(upgrade);
+        let stats = fixed.into_iter().chain(plan).chain(upgrade);
         BonusData::of(stats).expect("the veterancy's stat at least")
     }
 
@@ -382,11 +634,11 @@ impl<'a> ConvertedWeapon<'a> {
     }
 
     /// The streak of `weapon`'s continuous fire, and the modifiers of its two stages, named after
-    /// `base`, its weapon's name of every action of it, above `ContinuousFireOne` and `ContinuousFireTwo` shots, each of
-    /// its stage's rate of fire, which adds 0 for a stage of no bonus; none for a weapon whose
-    /// stages change no rate, as they change nothing. Dropped for a stage's bonus to another
-    /// field, or a coast of no time, which the engine does not hold, and for shots below 0 or
-    /// not growing (09-zero-hour.md, Continuous fire converts).
+    /// `base`, its weapon's name of every action of it, above `ContinuousFireOne` and
+    /// `ContinuousFireTwo` shots, each of its stage's rate of fire, which adds 0 for a stage of no
+    /// bonus; none for a weapon whose stages change no rate, as they change nothing. Dropped for a
+    /// stage's bonus to another field, or a coast of no time, which the engine does not hold, and
+    /// for shots below 0 or not growing (09-zero-hour.md, Continuous fire converts).
     fn stages(
         weapon: &IniWeapon,
         base: &DeclaredName,
@@ -460,17 +712,68 @@ impl<'a> ConvertedWeapon<'a> {
         Ranked::One(Number::from(value))
     }
 
-    /// The relations of `affects`, a projectile's splash, as a splash's filter names them, each
-    /// player a team of its own: of `ALLIES`, `ENEMIES` and `NEUTRALS` all, enemies and neutrals,
-    /// or one alone; none for another set, and for a radius that spares the airborne. `NOT_SIMILAR`
-    /// changes nothing: a projectile is its blast's source, so it spares only allied projectiles of
-    /// its type, which take no damage (09-zero-hour.md, `NOT_SIMILAR` of a projectile's blast
-    /// converts to nothing).
-    pub(super) const fn relations(affects: RadiusAffects) -> Option<RelationSet> {
-        if affects.not_airborne {
-            return None;
+    /// The filters of the enemy projectiles of `anti`, by `names`' tags: each names `projectile`,
+    /// and a missile's kind, or spares the kinds it is not anti-, in as few filters as they say.
+    pub(super) fn projectiles(anti: AntiProjectiles, names: &RulesNames) -> Vec<FilterData> {
+        let AntiProjectiles {
+            small_missile,
+            ballistic_missile,
+            other,
+        } = anti;
+        let tag = |name: &DeclaredName, negated| FilterTag {
+            name: name.clone(),
+            negated,
+        };
+        let projectiles = |tags: &[FilterTag]| FilterData {
+            relations: RelationSet::Enemies,
+            tags: [tag(&names.projectile, false)]
+                .into_iter()
+                .chain(tags.iter().cloned())
+                .collect(),
+        };
+        let (small, ballistic) = (&names.small_missile, &names.ballistic_missile);
+        match (small_missile, ballistic_missile, other) {
+            (false, false, false) => Vec::new(),
+            (true, true, true) => vec![projectiles(&[])],
+            (true, false, false) => vec![projectiles(&[tag(small, false)])],
+            (false, true, false) => vec![projectiles(&[tag(ballistic, false)])],
+            (false, false, true) => vec![projectiles(&[tag(small, true), tag(ballistic, true)])],
+            (true, false, true) => vec![projectiles(&[tag(ballistic, true)])],
+            (false, true, true) => vec![projectiles(&[tag(small, true)])],
+            (true, true, false) => vec![
+                projectiles(&[tag(small, false)]),
+                projectiles(&[tag(ballistic, false)]),
+            ],
         }
-        match (affects.allies, affects.enemies, affects.neutrals) {
+    }
+
+    /// The filter of `affects`, a splash's, by the tags of `names`, each player a team of its own:
+    /// of `ALLIES`, `ENEMIES` and `NEUTRALS` all, enemies and neutrals, or one alone, and of no
+    /// air target when it spares the airborne, `NOT_AIRBORNE`, as `dealDamageInternal` skips an
+    /// `isAirborneTarget` (04-capabilities/combat.md, A splash may spare by its tags); none for
+    /// another set. `NOT_SIMILAR` of a projectile's changes nothing: a projectile is its blast's
+    /// source, so it spares only allied projectiles of its type, which take no damage
+    /// (09-zero-hour.md, `NOT_SIMILAR` of a projectile's blast converts to nothing).
+    pub(super) fn affects(affects: RadiusAffects, names: &RulesNames) -> Option<FilterData> {
+        let relations = Self::relations(affects.allies, affects.enemies, affects.neutrals)?;
+        let grounded = affects.not_airborne.then(|| FilterTag {
+            name: names.air_target.clone(),
+            negated: true,
+        });
+        Some(FilterData {
+            relations,
+            tags: grounded.into_iter().collect(),
+        })
+    }
+
+    /// The set of the engine's of `allies`, `enemies` and `neutrals`, each player a team of its
+    /// own: all three, enemies and neutrals, or one alone; none for another.
+    pub(super) const fn relations(
+        allies: bool,
+        enemies: bool,
+        neutrals: bool,
+    ) -> Option<RelationSet> {
+        match (allies, enemies, neutrals) {
             (true, true, true) => Some(RelationSet::All),
             (false, true, true) => Some(RelationSet::Enemies),
             (false, true, false) => Some(RelationSet::Hostiles),

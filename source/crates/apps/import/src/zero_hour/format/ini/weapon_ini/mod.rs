@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniLine, IniText};
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
@@ -16,14 +17,15 @@ pub(crate) struct WeaponIni {
 /// its `PrimaryDamage`, `PrimaryDamageRadius`, `SecondaryDamageRadius`, `ScatterRadius`,
 /// `ScatterRadiusVsInfantry`, `AttackRange` and `MinimumAttackRange`; its `WeaponSpeed` in units a
 /// second, `INSTANT` by default; its `MinTargetPitch` and `MaxTargetPitch` in degrees, −180 and 180
-/// by default; whether it names a `LaserName`; whether it may hit the ground, `AntiGround`, yes by
-/// default, and a vehicle in the air, `AntiAirborneVehicle`, no by default, as the template starts
-/// its anti mask (`WEAPON_ANTI_GROUND`); its `RadiusDamageAffects` and its
-/// `ProjectileCollidesWith`; whether it deals its damage at its own place,
-/// `DamageDealtAtSelfPosition`; its continuous fire; its bonuses of `PLAYER_UPGRADE`, 1 by default,
-/// as `WeaponBonus` starts; its `DamageType`, of the game's types, `EXPLOSION` by default; its
-/// `DelayBetweenShots`, `ClipSize`, `ClipReloadTime` and `PreAttackDelay`, times in milliseconds;
-/// its `PreAttackType`, `PER_SHOT` by default; and its `ProjectileObject`, none for `NONE`.
+/// by default; its `LaserName` and `LaserBoneName`; whether it may hit the ground, `AntiGround`,
+/// yes by default, and a vehicle in the air, `AntiAirborneVehicle`, no by default, as the template
+/// starts its anti mask (`WEAPON_ANTI_GROUND`), and the projectiles it may hit; its
+/// `RadiusDamageAffects` and its `ProjectileCollidesWith`; whether it deals its damage at its own
+/// place, `DamageDealtAtSelfPosition`; its continuous fire; its bonuses of `PLAYER_UPGRADE`, 1 by
+/// default, as `WeaponBonus` starts; its `DamageType`, of the game's types, `EXPLOSION` by default;
+/// its `DelayBetweenShots`, `ClipSize`, `ClipReloadTime` and `PreAttackDelay`, times in
+/// milliseconds; its `PreAttackType`, `PER_SHOT` by default; and its `ProjectileObject`, none for
+/// `NONE`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniWeapon {
     pub(crate) damage: f32,
@@ -37,9 +39,22 @@ pub(crate) struct IniWeapon {
     pub(crate) pitch: [f32; 2],
     /// Its `AcceptableAimDelta` in degrees, 0 by default.
     pub(crate) aim_delta: f32,
-    pub(crate) laser: bool,
+    /// Its `LaserName`, the object of the beam its shot draws, and its `LaserBoneName`, the bone
+    /// of its object's model the beam starts at, each none when it names none.
+    pub(crate) laser: Option<String>,
+    pub(crate) laser_bone: Option<String>,
+    /// Whether its `DamageStatusType` is `FAERIE_FIRE`, the status a damage of `STATUS` sets on
+    /// its victim for its amount in milliseconds (`ActiveBody::attemptDamage`).
+    pub(crate) faerie_fire: bool,
+    /// Its `RequestAssistRange`: how far about its object each shot at an object calls the
+    /// object's own kind for help, none at 0 (`Weapon::processRequestAssistance`).
+    pub(crate) assist_range: f32,
     pub(crate) anti_ground: bool,
     pub(crate) anti_air: bool,
+    /// Its `AntiMine`: whether it reaches a mine and a demo trap, which an anti-ground weapon
+    /// reaches too (`getVictimAntiMask`).
+    pub(crate) anti_mine: bool,
+    pub(crate) anti_projectiles: AntiProjectiles,
     pub(crate) affects: RadiusAffects,
     pub(crate) collides: CollideMask,
     pub(crate) at_self: bool,
@@ -47,6 +62,8 @@ pub(crate) struct IniWeapon {
     pub(crate) upgrade: UpgradeBonus,
     pub(crate) min_range: f32,
     pub(crate) damage_type: DamageType,
+    /// The death its damage kills by, its `DeathType`, `NORMAL` by default.
+    pub(crate) death_type: DeathType,
     pub(crate) delay: ShotDelay,
     pub(crate) clip_size: i32,
     pub(crate) clip_reload_ms: i32,
@@ -56,11 +73,14 @@ pub(crate) struct IniWeapon {
     pub(crate) pre_attack_ms: i32,
     pub(crate) pre_attack_type: PrefireType,
     pub(crate) projectile: Option<String>,
-    /// It names a `ProjectileStreamName`, which draws its projectiles as a stream.
-    pub(crate) stream: bool,
-    /// It names a `ProjectileDetonationOCL`, the objects its projectile creates where it
-    /// detonates.
-    pub(crate) detonation_objects: bool,
+    /// The object that draws its projectiles as a stream, its `ProjectileStreamName`, none for
+    /// `NONE`.
+    pub(crate) stream: Option<String>,
+    /// The object creation lists it runs: its `ProjectileDetonationOCL`, where its projectile
+    /// detonates, and its `FireOCL`, at its attacker as it fires (`Weapon::privateFireWeapon`);
+    /// each none for `NONE`.
+    pub(crate) detonation_list: Option<String>,
+    pub(crate) fire_list: Option<String>,
     /// The effect list it plays as it fires, its `FireFX`; the one where its projectile
     /// detonates or its shot of no projectile strikes, its `ProjectileDetonationFX`; and the
     /// particle system its projectile carries, its `ProjectileExhaust`; each none for `NONE`.
@@ -123,6 +143,26 @@ pub(crate) struct CollideMask {
     pub(crate) controlled_structures: bool,
 }
 
+/// The projectiles a weapon may hit, of its anti mask: a small missile, `AntiSmallMissile`, a
+/// ballistic one, `AntiBallisticMissile`, and any other, `AntiProjectile`, none by default, as a
+/// victim of `SMALL_MISSILE`, then of `BALLISTIC_MISSILE`, then of `PROJECTILE` asks for each
+/// (`getVictimAntiMask`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AntiProjectiles {
+    pub(crate) small_missile: bool,
+    pub(crate) ballistic_missile: bool,
+    pub(crate) other: bool,
+}
+
+impl AntiProjectiles {
+    /// A weapon of no projectile its target, the template's start.
+    pub(crate) const NONE: Self = Self {
+        small_missile: false,
+        ballistic_missile: false,
+        other: false,
+    };
+}
+
 /// What starts a weapon's `PreAttackDelay` again, its `PreAttackType` (`WeaponPrefireType`): each
 /// shot, each target, or each clip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,9 +202,14 @@ impl Default for IniWeapon {
             speed: Self::INSTANT,
             pitch: [-180.0, 180.0],
             aim_delta: 0.0,
-            laser: false,
+            laser: None,
+            laser_bone: None,
+            faerie_fire: false,
+            assist_range: 0.0,
             anti_ground: true,
             anti_air: false,
+            anti_mine: false,
+            anti_projectiles: AntiProjectiles::NONE,
             affects: RadiusAffects::DEFAULT,
             collides: CollideMask::DEFAULT,
             at_self: false,
@@ -172,6 +217,7 @@ impl Default for IniWeapon {
             upgrade: UpgradeBonus::default(),
             min_range: 0.0,
             damage_type: DamageType::Explosion,
+            death_type: DeathType::Normal,
             delay: ShotDelay::default(),
             clip_size: 0,
             clip_reload_ms: 0,
@@ -179,8 +225,9 @@ impl Default for IniWeapon {
             pre_attack_ms: 0,
             pre_attack_type: PrefireType::Shot,
             projectile: None,
-            stream: false,
-            detonation_objects: false,
+            stream: None,
+            detonation_list: None,
+            fire_list: None,
             fire_fx: None,
             detonation_fx: None,
             fire_sound: None,
@@ -226,6 +273,14 @@ impl IniWeapon {
     /// "effectively instant".
     pub(crate) const INSTANT: f32 = 999_999.0;
 
+    /// Whether a holder that needs a line of sight tests the terrain's line for it: it may strike
+    /// the ground, as no line is tested to a target well above the terrain, and it is no contact
+    /// weapon, which reaches less than a pathfinding cell of 10 with its range stretched by 5 %,
+    /// as `WeaponTemplate::isContactWeapon` tests it (`AIAttackApproachTargetState`).
+    pub(crate) fn tests_line(&self) -> bool {
+        self.anti_ground && self.range * 1.05 >= 10.0
+    }
+
     /// Takes the line of `word`, a field the import reads or another.
     fn field(&mut self, word: &str, at: &IniLine<'_>) -> Result<(), IniError> {
         let named = || Ok::<_, IniError>(at.named()?.map(str::to_owned));
@@ -241,9 +296,18 @@ impl IniWeapon {
             "mintargetpitch" => self.pitch[0] = at.real()?,
             "maxtargetpitch" => self.pitch[1] = at.real()?,
             "acceptableaimdelta" => self.aim_delta = at.real()?,
-            "lasername" => self.laser = at.tokens.len() > 1,
+            "lasername" => self.laser = at.tokens.get(1).map(|&name| name.to_owned()),
+            "laserbonename" => self.laser_bone = at.tokens.get(1).map(|&name| name.to_owned()),
+            "damagestatustype" => {
+                self.faerie_fire = at.value()?.eq_ignore_ascii_case("FAERIE_FIRE");
+            }
+            "requestassistrange" => self.assist_range = at.real()?,
             "antiground" => self.anti_ground = at.yes()?,
             "antiairbornevehicle" => self.anti_air = at.yes()?,
+            "antimine" => self.anti_mine = at.yes()?,
+            "antismallmissile" => self.anti_projectiles.small_missile = at.yes()?,
+            "antiballisticmissile" => self.anti_projectiles.ballistic_missile = at.yes()?,
+            "antiprojectile" => self.anti_projectiles.other = at.yes()?,
             "radiusdamageaffects" => at.set_flags(&mut self.affects)?,
             "projectilecollideswith" => at.set_flags(&mut self.collides)?,
             "damagedealtatselfposition" => self.at_self = at.yes()?,
@@ -256,6 +320,7 @@ impl IniWeapon {
                 self.damage_type =
                     DamageType::of(at.value()?).ok_or(IniError::NotListed { line: at.number })?;
             }
+            "deathtype" => self.death_type = DeathType::read(at)?,
             "delaybetweenshots" => {
                 let value = at.value()?;
                 self.delay = if value.to_ascii_lowercase().starts_with("min") {
@@ -274,8 +339,9 @@ impl IniWeapon {
                 self.pre_attack_type = at.listed(&PrefireType::NAMED)?;
             }
             "projectileobject" => self.projectile = named()?,
-            "projectilestreamname" => self.stream = named()?.is_some(),
-            "projectiledetonationocl" => self.detonation_objects = named()?.is_some(),
+            "projectilestreamname" => self.stream = named()?,
+            "projectiledetonationocl" => self.detonation_list = named()?,
+            "fireocl" => self.fire_list = named()?,
             "firefx" => self.fire_fx = named()?,
             "projectiledetonationfx" => self.detonation_fx = named()?,
             "projectileexhaust" => self.exhaust = named()?,
@@ -474,6 +540,7 @@ Weapon TankCannon\r
   MaxTargetPitch = 15\r
   AcceptableAimDelta = 30\r
   DamageType = ARMOR_PIERCING\r
+  DeathType = exploded\r
   WeaponSpeed = 400\r
   DelayBetweenShots = 2000\r
   ProjectileObject = TankShell\r
@@ -585,14 +652,44 @@ Weapon Interceptor\r
   AntiProjectile = Yes\r
   DelayBetweenShots = 1000\r
 End\r
+Weapon Dud\r
+  PrimaryDamage = 10\r
+  AttackRange = 200\r
+  AntiGround = No\r
+  DelayBetweenShots = 1000\r
+End\r
 Weapon Blast\r
   PrimaryDamage = 500\r
   AttackRange = 5\r
   RadiusDamageAffects = ALLIES ENEMIES SUICIDE\r
   DelayBetweenShots = 1000\r
 End\r
+Weapon Terrorist\r
+  PrimaryDamage = 999999\r
+  PrimaryDamageRadius = 1\r
+  AttackRange = 1\r
+  DamageDealtAtSelfPosition = Yes\r
+  RadiusDamageAffects = SELF SUICIDE\r
+  DelayBetweenShots = 0\r
+End\r
+Weapon CarBomb\r
+  PrimaryDamage = 700\r
+  PrimaryDamageRadius = 20\r
+  AttackRange = 5\r
+  DamageDealtAtSelfPosition = Yes\r
+  RadiusDamageAffects = SELF SUICIDE ALLIES ENEMIES NEUTRALS NOT_SIMILAR\r
+  DelayBetweenShots = 0\r
+End\r
+Weapon Shelled\r
+  PrimaryDamage = 50\r
+  PrimaryDamageRadius = 10\r
+  AttackRange = 30\r
+  RadiusDamageAffects = SUICIDE ENEMIES NEUTRALS\r
+  DelayBetweenShots = 1000\r
+End\r
 Weapon Pulse\r
   PrimaryDamage = 50\r
+  PrimaryDamageRadius = 10\r
   AttackRange = 30\r
   DamageDealtAtSelfPosition = Yes\r
   DelayBetweenShots = 1000\r
@@ -626,6 +723,20 @@ Weapon Disabler\r
   DamageType = SUBDUAL_VEHICLE\r
   DelayBetweenShots = 100\r
 End\r
+Weapon Designator\r
+  PrimaryDamage = 200\r
+  AttackRange = 200\r
+  DamageType = STATUS\r
+  DamageStatusType = faerie_fire\r
+  DelayBetweenShots = 200\r
+End\r
+Weapon Stunner\r
+  PrimaryDamage = 200\r
+  AttackRange = 200\r
+  DamageType = STATUS\r
+  DamageStatusType = UNDER_POWERED\r
+  DelayBetweenShots = 200\r
+End\r
 Weapon Mender\r
   PrimaryDamage = 5\r
   AttackRange = 50\r
@@ -637,6 +748,7 @@ Weapon Beam\r
   AttackRange = 100\r
   WeaponSpeed = 2400\r
   LaserName = BeamLaser\r
+  LaserBoneName = Muzzle01\r
   DelayBetweenShots = 1000\r
 End\r
 ";

@@ -104,6 +104,7 @@ fn stat_attack() -> AttackData {
         damage: WeaponValue::Stat(Stat::named("attack_damage").unwrap()),
         damage_bonus: None,
         damage_kind: DeclaredName::new("physical").unwrap(),
+        death_kind: None,
         prefers: None,
         clip: None,
         splash: None,
@@ -113,6 +114,8 @@ fn stat_attack() -> AttackData {
         streak: None,
         pre_attack: None,
         aim_deg: None,
+        assist: None,
+        suicide: None,
     }
 }
 
@@ -137,8 +140,8 @@ fn a_kinds_section_names_the_first_pipeline_field_it_misuses() {
     let training = |action: &ActionData| of(action, Arc::new(train.clone()));
     assert_eq!(attacking(&action).misused(), Some(PipelineField::Script));
     assert_eq!(training(&action).misused(), Some(PipelineField::Script));
-    // With no script or cooldown, an attack takes the rest, an `on_hit` list among them, and
-    // never an `on_end` list.
+    // With no script or cooldown, an attack takes the rest, its `on_hit` and `on_end` lists among
+    // them, as its kind sees it: the rules refuse an end of an attack of no projectile.
     action.keys.script = None;
     action.keys.cooldown_ms = None;
     action.on_hit = sapper(false).on_hit;
@@ -147,7 +150,7 @@ fn a_kinds_section_names_the_first_pipeline_field_it_misuses() {
         on_end: action.on_hit.clone(),
         ..action.clone()
     };
-    assert_eq!(attacking(&ending).misused(), Some(PipelineField::OnEnd));
+    assert_eq!(attacking(&ending).misused(), None);
     // A cast alone keeps its cooldown on its player (04-capabilities/actions.md, A power's cooldown
     // may be its player's).
     let shared = ActionData {
@@ -295,7 +298,7 @@ fn sapper(ranged: bool) -> ActionData {
                 (DeclaredName::new("bite").unwrap(), bite),
             ]),
             ..ActionData::of(
-                Targeting::Unit(FilterData::parse("enemies").unwrap()),
+                Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
                 CastData::default(),
             )
             .keys
@@ -314,12 +317,13 @@ fn sapper(ranged: bool) -> ActionData {
                 Arc::new(DamageEffectData {
                     amount: param("bite"),
                     kind: DeclaredName::new("true").unwrap(),
+                    death: None,
                 }),
                 EffectTo::Reached,
             ),
         ],
         ..ActionData::of(
-            Targeting::Unit(FilterData::parse("enemies").unwrap()),
+            Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
             CastData::default(),
         )
     }
@@ -351,6 +355,7 @@ pub(crate) fn changing(
 }
 
 mod casts;
+mod charges;
 mod loads;
 mod modifiers;
 mod params;

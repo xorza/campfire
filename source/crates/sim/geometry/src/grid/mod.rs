@@ -152,6 +152,51 @@ impl Grid {
         self.spans(position, radius, DiscEdge::In, reveal);
     }
 
+    /// Calls `reveal` with each row's run of the cells of Bresenham's disc of `radius` cells round
+    /// the cell `center`, clipped to the grid, rows in order, as Zero Hour's `DiscreteCircle`
+    /// draws it: from `x = 0`, `y = radius` and `d = 2 · (1 − radius)`, each step takes `x` as the
+    /// half width of the rows `y` off the center, then lowers `y` when `d + y > 0`, by `d −= 2y −
+    /// 1` of the lowered `y`, and raises `x` when `x > d`, by `d += 2x + 1` of the raised `x`,
+    /// until `y` passes 0; a row's last half width is its own. `widths` is a buffer the caller
+    /// keeps.
+    pub fn cell_disc(
+        &self,
+        center: usize,
+        radius: u32,
+        widths: &mut Vec<u32>,
+        mut reveal: impl FnMut(Range<usize>),
+    ) {
+        let radius = i64::from(radius);
+        widths.clear();
+        widths.resize(usize::try_from(radius).expect("a radius fits usize") + 1, 0);
+        let (mut x, mut y, mut d) = (0_i64, radius, 2 * (1 - radius));
+        while y >= 0 {
+            let row = usize::try_from(y).expect("a row of the disc");
+            widths[row] = u32::try_from(x).expect("a half width within the radius");
+            if d + y > 0 {
+                y -= 1;
+                d -= 2 * y - 1;
+            }
+            if x > d {
+                x += 1;
+                d += 2 * x + 1;
+            }
+        }
+        let index = |at: usize| i64::try_from(at).expect("a cell of the grid");
+        let [columns, rows] = [self.size[0], self.size[1]].map(i64::from);
+        let [column, row] = [index(center) % columns, index(center) / columns];
+        for z in (row - radius).max(0)..=(row + radius).min(rows - 1) {
+            let off = usize::try_from((z - row).abs()).expect("a row of the disc");
+            let half = i64::from(widths[off]);
+            self.reveal_run(
+                z,
+                (column - half).max(0),
+                (column + half).min(columns - 1),
+                &mut reveal,
+            );
+        }
+    }
+
     /// Calls `mark` with each row's run of the cells whose centers are closer than `radius` to
     /// `position` on the ground plane, exactly: a center at `radius` is not closer. Rows in order.
     pub fn spans_closer(&self, position: Vec3, radius: Num, mark: impl FnMut(Range<usize>)) {

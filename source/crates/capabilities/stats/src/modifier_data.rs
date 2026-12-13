@@ -23,6 +23,15 @@ pub struct ModifierData {
     /// What its interval does as its carrier comes back to life.
     #[serde(default)]
     pub interval_revival: IntervalRevival,
+    /// The action of its package, of the `interval` kind, its source runs at its carrier each
+    /// interval, before its hook.
+    pub interval_action: Option<DeclaredName>,
+    /// The action of its package, of the `start` kind, its source, or its carrier for an
+    /// instance of no source, runs at its carrier as an instance of it starts.
+    pub start_action: Option<DeclaredName>,
+    /// The action of its package, of the `start` kind, its source, or its carrier for an
+    /// instance of no source, runs at its carrier as an instance of it runs out its time.
+    pub expire_action: Option<DeclaredName>,
     pub stacks_expire_ms: Option<Number>,
     #[serde(default)]
     pub reapply: Reapply,
@@ -42,6 +51,9 @@ pub struct ModifierData {
     pub aura: Option<AuraData>,
     /// The units of its player a player modifier holds on; absent, all of them.
     pub affects: Option<FilterData>,
+    /// The player modifier of its package its carrier's player holds while a living carrier of
+    /// the player holds it.
+    pub player: Option<DeclaredName>,
     #[serde(default)]
     pub params: BTreeMap<DeclaredName, Param>,
     #[serde(default)]
@@ -146,12 +158,16 @@ impl Reapply {
     }
 }
 
-/// A modifier held on the units within `radius` that `affects` selects.
+/// A modifier held on the units within `radius` that `affects` selects, its source among them
+/// unless `spares_source`, as a splash spares it (04-capabilities/stats.md, An aura may spare its
+/// source).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuraData {
     pub radius: Number,
     pub affects: FilterData,
+    #[serde(default)]
+    pub spares_source: bool,
     pub modifier: DeclaredName,
 }
 

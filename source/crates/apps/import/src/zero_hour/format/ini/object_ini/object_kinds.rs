@@ -17,14 +17,34 @@ pub(crate) struct ObjectKinds(u64);
 /// as one that turns, not one that steps (04-capabilities/navigation.md, A unit moves by its kind
 /// of motion); an aircraft, which a weapon may prefer (04-capabilities/combat.md, An attack may
 /// prefer its targets); an immobile object, a drone and one that cannot retaliate, which answer no
-/// ally's call (09-zero-hour.md, The import converts what the choice and the answer read); a hulk;
-/// an object a capture puts on the radar; the kinds a container's masks name, and a garrison that
+/// ally's call (09-zero-hour.md, The import converts what the choice and the answer read), and an
+/// object whose attack needs a line of sight, which the immobile do not test (09-zero-hour.md,
+/// `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line); a hulk;
+/// an object a capture puts on the radar, one no capture takes, and one that makes money, which a
+/// steal takes from (09-zero-hour.md, The import takes what a capture may target by
+/// tags), and a power plant and an aircraft carrier, which a sabotage tells apart among the
+/// faction structures (09-zero-hour.md, A sabotage is a cast that spends its unit),
+/// and a boat and a transport, which a hijack passes over, a transport while it holds riders
+/// (09-zero-hour.md, A hijack captures and spends its unit);
+/// the kinds a container's masks name, and a garrison that
 /// holds riders until it dies (04-capabilities/interaction.md, A container says who rides); an
 /// object its player's shortage of power disables (09-zero-hour.md, A disabled unit is the rules
 /// package's); the faction structures, `KINDOFMASK_FS`, the base defense among them, which a human
 /// player's idle unit takes as a target among structures; and a hero, a harvester, a unit select
 /// all passes over and a command center, which the selection's keys take by, with the dozer
-/// (selection-and-camera.md, The import tags what the keys select).
+/// (09-zero-hour.md, The import tags what the keys select); and a salvager, a weapon salvager
+/// and an armor salvager, which a salvage crate's drop and its cases test (09-zero-hour.md, A
+/// science a crate tests is a tag); shrubbery, which a projectile may collide with; and a small
+/// and a ballistic missile, which a weapon may shoot down (09-zero-hour.md, A projectile's kind
+/// is a tag); and an unattackable object, which a demo trap ignores with a projectile
+/// (09-zero-hour.md, A demo trap is a defense that spends its unit); and a mine and a
+/// demo trap, which an anti-mine weapon reaches and a detector may detect alone
+/// (09-zero-hour.md, An anti-mine weapon reaches mines; 04-capabilities/vision.md, A
+/// detector may detect mines alone); and a cliff jumper, which a disguise passes over
+/// (04-capabilities/vision.md, A disguise is a look and a pass); and an object that can attack,
+/// which a battle plan's members may be (09-zero-hour.md, A plan's bonuses are its player's
+/// modifier); and a money hacker, which an Internet Center takes (04-capabilities/interaction.md, A
+/// rider may work inside).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -37,10 +57,16 @@ pub(crate) enum ObjectKind {
     Vehicle,
     Aircraft,
     Immobile,
+    AttackNeedsLineOfSight,
     Drone,
     CannotRetaliate,
     Hulk,
     Capturable,
+    ImmuneToCapture,
+    CashGenerator,
+    AircraftCarrier,
+    Boat,
+    Transport,
     HugeVehicle,
     Dozer,
     Parachutable,
@@ -52,6 +78,7 @@ pub(crate) enum ObjectKind {
     GarrisonableUntilDestroyed,
     Powered,
     FsFactory,
+    FsPower,
     FsBaseDefense,
     FsTechnology,
     FsSupplyDropzone,
@@ -70,6 +97,18 @@ pub(crate) enum ObjectKind {
     IgnoresSelectAll,
     #[name = "commandcenter"]
     CommandCenter,
+    Salvager,
+    WeaponSalvager,
+    ArmorSalvager,
+    Shrubbery,
+    SmallMissile,
+    BallisticMissile,
+    Unattackable,
+    Mine,
+    Demotrap,
+    CliffJumper,
+    CanAttack,
+    MoneyHacker,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and
@@ -81,6 +120,9 @@ pub(crate) struct KindMask {
 }
 
 impl ObjectKinds {
+    /// Every kind, as a container that refuses by its forbidden kinds alone takes them.
+    pub(crate) const EVERY: Self = Self(u64::MAX);
+
     /// The faction structures, `KINDOFMASK_FS`.
     const FACTION: Self = Self::of(&[
         ObjectKind::FsFactory,
@@ -123,6 +165,12 @@ impl ObjectKinds {
     /// Whether it holds any kind of `mask`, as `isAnyKindOf` tests it.
     pub(crate) const fn any_of(self, mask: Self) -> bool {
         self.0 & mask.0 != 0
+    }
+
+    /// It without `kind`.
+    pub(crate) const fn without(mut self, kind: ObjectKind) -> Self {
+        self.set_kind(kind, false);
+        self
     }
 
     /// The kinds it and `other` both hold.
@@ -169,6 +217,9 @@ impl FlagSet for ObjectKinds {
 }
 
 impl KindMask {
+    /// The mask of no kind.
+    pub(crate) const NONE: Self = Self::of(ObjectKinds(0));
+
     /// The mask of `kinds` alone.
     pub(crate) const fn of(kinds: ObjectKinds) -> Self {
         Self {

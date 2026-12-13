@@ -6,31 +6,33 @@ use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::system::RunSystemOnce;
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{
-    ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, Actions, RangeBonus,
-    RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
+    ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget, Actions,
+    AttackAim, ChannelData, EffectData, EffectTo, InProgress, OrderPhase, RangeBonus, RangeField,
+    SlotKind, SlotTimes, SpawnEffectData, SpawnInsideData, TargetSource, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
 use campfire_codec::Toml;
 use campfire_combat::internals::TestWeapon;
 use campfire_combat::{BonusStats, Combat, PerRank, Rate, WeaponDamage};
-use campfire_common::{PlayerSlot, Tick, Ticks};
+use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_declarations::ByIdBuilder;
 use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
-    Boarding, EnterActionData, EnterSpec, FirePoint, FireSpec, HeldFrom, Interaction, Rider,
-    RiderCount, RiderPayload, RiderSize, Riders, Riding, UseSlot, Using,
+    Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, ExitPathData,
+    FirePoint, FireSpec, HeldFrom, Interaction, Rider, RiderChange, RiderCount, RiderPayload,
+    RiderSize, RiderWork, Riders, Riding, UseSlot, Using,
 };
 use campfire_math::{Distance, Num, Vec3};
-use campfire_names::{Filter, Filters};
+use campfire_names::{Filter, Filters, MatchNames, Teams};
 use campfire_navigation::{
     FlightData, Gait, Navigation, Progress, RoutePlanner, UnitNavigationData, Walker,
 };
 use campfire_orders::Orders;
-use campfire_orders::OrdersDirective;
-use campfire_players::{Players, PlayersWorld, ResourceAmount};
+use campfire_orders::{OrderDropCause, OrdersDirective};
+use campfire_players::{DroppedOrders, Players, PlayersWorld, ResourceAmount};
 use campfire_production::{
     ProducerSpec, Production, ProductionDirective, QueuePace, Queued, TrainQueue,
 };
@@ -38,19 +40,21 @@ use campfire_script::ScriptFailures;
 use campfire_script::internals::FailedCall;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{
-    Capability, MatchRate, Position, SimComponent, SimWorld, SnapshotError, StableId, UnitDues,
+    Capability, MatchRate, Position, SimComponent, SimTick, SimWorld, SnapshotError, StableId,
+    UnitDues,
 };
 use campfire_stats::ModifierData;
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, Dead, Destination, FiringRider, GroundPoint, Layer, Leaving, Life,
-    Lifespan, MapBook, MoveStep, Owner, RidersCalledOut, SeeingRider, SeenBy, StatId, StatusTags,
-    UnitTypeCore, Units, UnitsWorld,
+    BodyForm, BodyShape, BreakTicks, Dead, Destination, Facing, FiringRider, FiringRiders,
+    GroundPoint, Layer, Leaving, Life, Lifespan, MapBook, MoveStep, Owner, RidersCalledOut,
+    SeeingRider, SeenBy, StatId, StatusTags, StealthRider, TimedDeath, UnitTypeCore, Units,
+    UnitsWorld, WorkingRider,
 };
 use campfire_values::{
-    FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, ResourceId, Scalar, Share, Team,
-    TeamSet, TypeScope, UnitType,
+    ActionId, FilterData, FilterTag, ModifierId, Names, Number, PackageIndex, PackagePath, Rank,
+    Ranked, ResourceId, Scalar, Share, TagFilterData, Team, TeamSet, TypeScope, UnitType,
 };
 
 use crate::halves;
@@ -60,16 +64,27 @@ use crate::interaction::{USES, order, users_match_with};
 /// drives a meter a tick, takes 3 of its allies' riders by their sizes, lets them out 2 ticks
 /// apart, and deals each half its life as it falls; a `bunker`, which stands, takes 2 riders of
 /// anyone, one each, lets them out at once, takes its first rider's side, deals each all its life
-/// as it falls, lets them out at 35 % of its own, and lets them see from it; and a `crawler`, which
-/// comes with 2 walking casters. Each is entered by `board`, which reaches 1 m and winds up 100 ms,
-/// 3 ticks at 30 a second. The riders are the types `walking caster`, of size 1, which walks a
-/// meter a tick, and `caster`, of size 2, which stands; `combatant`, with a use slot and no size,
-/// rides nothing.
+/// as it falls, lets them out at 35 % of its own, and lets them see from it; a `crawler`, which
+/// comes with 2 walking casters; and a `hospital`, which stands, takes 2 of its allies' hurt
+/// riders, one each, and lets each out at once once its life is whole; and a `tunnel`, which
+/// stands and takes its allies' riders, one each, 3 of its player's network of tunnels together;
+/// and a `bike`, which takes one of its allies' walking casters, in place of the one it holds,
+/// holds the modifier `bike_ridden` while one rides, and dies 3 ticks after its rider got off. Each is
+/// entered by `board`,
+/// which reaches 1 m and winds up 100 ms, 3 ticks at 30 a second. The riders are the types `walking
+/// caster`, of size 1, which walks a meter a tick, and `caster`, of size 2, which stands;
+/// `combatant`, with a use slot and no size, rides nothing.
 #[derive(Debug, Clone, Copy)]
 struct Rides {
     humvee: UnitType,
     bunker: UnitType,
     crawler: UnitType,
+    hospital: UnitType,
+    tunnel: UnitType,
+    bike: UnitType,
+    ridden: ModifierId,
+    office: UnitType,
+    work: ActionId,
 }
 
 impl Rides {
@@ -144,7 +159,7 @@ impl Rides {
             &mut game,
             "crawler",
             EnterSpec::builder(board, 4)
-                .riders(allies)
+                .riders(allies.clone())
                 .exit(Ticks::new(1))
                 .damage(share(100_000_000))
                 .payload(Box::new([RiderPayload {
@@ -153,18 +168,101 @@ impl Rides {
                 }]))
                 .build(),
         );
+        let hospital = container(
+            &mut game,
+            "hospital",
+            EnterSpec::builder(board, 2)
+                .counts(RiderCount::One)
+                .riders(allies.clone())
+                .heals(true)
+                .build(),
+        );
+        let tunnel = container(
+            &mut game,
+            "tunnel",
+            EnterSpec::builder(board, 3)
+                .counts(RiderCount::One)
+                .riders(allies.clone())
+                .network(true)
+                .build(),
+        );
+        let data = Toml::parse::<ModifierData>("stats = { attack_damage = { add = \"0.5\" } }");
+        Stats::load_modifier(
+            &mut game,
+            PackageIndex::MODE,
+            "bike_ridden",
+            &data.unwrap(),
+            None,
+        );
+        let ridden = Stats::modifier(&game, PackageIndex::MODE, "bike_ridden").unwrap();
+        let bike = container(
+            &mut game,
+            "bike",
+            EnterSpec::builder(board, 1)
+                .counts(RiderCount::One)
+                .riders(allies.clone())
+                .changes(Box::new([RiderChange {
+                    unit_type: walking,
+                    modifier: ridden,
+                }]))
+                .scuttle(Some(Ticks::new(3)))
+                .build(),
+        );
+        let work = Actions::load(&mut game, PackageIndex::MODE, "work", &work_data(), None, 1);
+        let work = work.unwrap();
+        let office = container(
+            &mut game,
+            "office",
+            EnterSpec::builder(board, 2)
+                .counts(RiderCount::One)
+                .riders(allies)
+                .work(Box::new([RiderWork {
+                    unit_type: walking,
+                    action: work,
+                }]))
+                .build(),
+        );
         let rides = Self {
             humvee,
             bunker,
             crawler,
+            hospital,
+            tunnel,
+            bike,
+            ridden,
+            office,
+            work,
         };
         (game, rides)
     }
 }
 
+/// A work of no target that winds up 100 ms, 3 ticks, then channels with no end, a tick each
+/// 100 ms, and winds down 200 ms as an order cuts it.
+fn work_data() -> ActionData {
+    let cast = ActionData::of(Targeting::None, CastData::default());
+    let ms = |ms: i64| Ranked::One(Number::from(ms));
+    let channel = ChannelData {
+        duration_ms: None,
+        tick_ms: ms(100),
+        damage_interrupts: false,
+        windup_spread: None,
+        wind_down_ms: Some(ms(200)),
+        pays: None,
+    };
+    ActionData {
+        keys: ActionKeys {
+            windup_ms: Some(ms(100)),
+            channel: Some(channel),
+            ..cast.keys
+        },
+        ..cast
+    }
+}
+
 /// An entry that reaches 1 m and winds up 100 ms; it aims at any unit.
 fn board_data() -> ActionData {
-    let unit = || Targeting::Unit(FilterData::parse("all").unwrap());
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
     ActionData {
         keys: ActionKeys {
             range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
@@ -967,6 +1065,95 @@ fn riders_that_come_out_in_their_containers_body_walk_each_to_its_place_behind_i
 }
 
 #[test]
+fn riders_leave_by_their_containers_exit_paths_in_turn() {
+    /// A rider as it came out: where it stands, where it walks to and whether it faces as its
+    /// container.
+    #[derive(Debug, PartialEq)]
+    struct Out {
+        unit: StableId,
+        cell: Option<(i64, i64)>,
+        to: Option<Vec3>,
+        faces: bool,
+    }
+    // A humvee facing 90°, of two exit paths of its frame, from (3, 0) to (6, 0) and from (0, 3)
+    // to (0, 6): turned from x towards −z, the first runs from (0, −3) to (0, −6) and the second
+    // from (3, 0) to (6, 0). Three riders leave by the first, the second and the first again,
+    // each at the free cell nearest its path's start, the lower of those as near first, faced as
+    // the humvee, and walks to its end (04-capabilities/interaction.md, A rider leaves by its
+    // container's exit path). The riders are circles of half a meter, a walker of the grid.
+    let (mut game, rides) = Rides::load();
+    grid(&mut game, rides);
+    let point = |x: i64, z: i64| [Num::int(x), Num::int(z)];
+    let paths = [
+        ExitPathData {
+            start: point(3, 0),
+            end: point(6, 0),
+        },
+        ExitPathData {
+            start: point(0, 3),
+            end: point(0, 6),
+        },
+    ];
+    let mut specs = ByIdBuilder::default();
+    for (unit_type, spec) in game.resource::<ById<UnitType, EnterSpec>>() {
+        let paths = if unit_type == rides.humvee {
+            Box::new(paths)
+        } else {
+            spec.exit_paths.clone()
+        };
+        let spec = EnterSpec {
+            exit_paths: paths,
+            ..spec.clone()
+        };
+        specs.set(unit_type, spec);
+    }
+    specs.build().load_into(&mut game);
+    let walking = Units::type_named(&game, "walking caster").unwrap();
+    let circle = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), Layer::FIRST);
+    Units::give_type(&mut game, walking, circle);
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let facing = Facing::of(Num::int(90));
+    game.insert_parts(humvee, facing);
+    let units = [1, -1, 0].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    for unit in units {
+        enter(&mut game, 0, unit, humvee);
+    }
+    assert_eq!(riders(&game, humvee), units);
+    // Each as it comes out, the humvee's 2 ticks apart: where it stands, where it walks to and
+    // whether it faces as the humvee.
+    let mut left: Vec<Out> = Vec::new();
+    order(&mut game, 0, humvee, OrdersDirective::Evacuate);
+    for _ in 0..5 {
+        for unit in units {
+            let out = outside(&game, &[unit])[0];
+            if out.is_some() && left.iter().all(|was| was.unit != unit) {
+                left.push(Out {
+                    unit,
+                    cell: out,
+                    to: game.part::<Destination>(unit).get(),
+                    faces: *game.part::<Facing>(unit) == facing,
+                });
+            }
+        }
+        game.step();
+    }
+    let first = |unit| Out {
+        unit,
+        cell: Some((-1, -7)),
+        to: Some(Vec3::new(Num::ZERO, Num::ZERO, Num::int(-6))),
+        faces: true,
+    };
+    let second = Out {
+        unit: units[1],
+        cell: Some((5, -1)),
+        to: Some(Vec3::new(Num::int(6), Num::ZERO, Num::ZERO)),
+        faces: true,
+    };
+    assert_eq!(left, [first(units[0]), second, first(units[2])]);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
 fn an_assault_transports_attack_lets_out_each_rider_above_its_share_of_life() {
     // A humvee, an assault transport of half a life, holds 2 riders; the first hurt to half its
     // life, 250 of 500, stays, and the second, whole, leaves as the humvee is ordered to
@@ -984,6 +1171,54 @@ fn an_assault_transports_attack_lets_out_each_rider_above_its_share_of_life() {
     game.step();
     assert_eq!(riders(&game, humvee), [hurt]);
     assert!(!is_out(&mut game, whole));
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_container_that_heals_takes_a_hurt_rider_alone_and_lets_it_out_once_whole() {
+    // A hospital refuses a whole walking caster, at its order and at its entry, and takes one hurt
+    // to 499 of 500, which stays while hurt and leaves in the tick its life comes whole
+    // (04-capabilities/interaction.md, A container may heal its riders whole).
+    let (mut game, rides) = Rides::load();
+    let hospital = container(&mut game, rides.hospital, 0, 0, Some(0));
+    let [hurt, whole, late] = [1, -1, 2].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    let life = |game: &mut Match, unit: StableId, change: fn(&mut Life)| {
+        let entity = game.unit_entity(unit);
+        change(&mut game.get_mut::<Life>(entity).unwrap());
+    };
+    let entry = |game: &mut Match, rider: StableId| {
+        let entity = game.unit_entity(rider);
+        let read = move |using: Using<'_, '_>| using.entry(entity, hospital).is_some();
+        game.run_system_once(read).unwrap()
+    };
+    assert!(!entry(&mut game, whole));
+    enter(&mut game, 0, whole, hospital);
+    assert_eq!(riders(&game, hospital), []);
+    for unit in [hurt, late] {
+        life(&mut game, unit, |life| {
+            assert_eq!(life.take(Num::ONE), Num::ONE);
+        });
+    }
+    assert!(entry(&mut game, hurt));
+    // A rider ordered in hurt and whole by its entry's resolve is refused there.
+    let now = game.now().get();
+    order(
+        &mut game,
+        0,
+        late,
+        OrdersDirective::Enter { target: hospital },
+    );
+    life(&mut game, late, Life::fill);
+    game.run_until(now + 4);
+    assert_eq!(riders(&game, hospital), []);
+    enter(&mut game, 0, hurt, hospital);
+    assert_eq!(riders(&game, hospital), [hurt]);
+    game.steps(3);
+    assert_eq!(riders(&game, hospital), [hurt]);
+    life(&mut game, hurt, Life::fill);
+    game.step();
+    assert_eq!(riders(&game, hospital), []);
+    assert!(!is_out(&mut game, hurt));
     assert_eq!(failed(&mut game), []);
 }
 
@@ -1130,6 +1365,328 @@ fn a_fall_lets_every_rider_out_dealt_its_containers_share_and_its_full_share_sta
 }
 
 #[test]
+fn a_network_shares_its_riders_room_and_exits_and_passes_them_on_as_its_containers_go() {
+    // Player 0's three tunnels, of a network of 3 riders, and player 1's one
+    // (04-capabilities/interaction.md, A container may share its riders with its player's others).
+    let (mut game, rides) = Rides::load();
+    grid(&mut game, rides);
+    let [first, second, third] =
+        [-8, 0, 8].map(|x| container(&mut game, rides.tunnel, x, 0, Some(0)));
+    let other = container(&mut game, rides.tunnel, 4, 0, Some(1));
+    let [a, b, c, d] = [-7, -9, 1, 9].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    let foreign = rider(&mut game, "walking caster", 5, 1, 0);
+    // Two enter the first, one the second: the network is full, so the third takes none, while
+    // player 1's tunnel, of a network of its own, takes its rider.
+    enter(&mut game, 0, a, first);
+    enter(&mut game, 0, b, first);
+    enter(&mut game, 0, c, second);
+    enter(&mut game, 0, d, third);
+    enter(&mut game, 1, foreign, other);
+    assert_eq!(riders(&game, first), [a, b]);
+    assert_eq!(riders(&game, second), [c]);
+    assert_eq!(riders(&game, third), []);
+    assert_eq!(outside(&game, &[d]), [Some((18, 0))]);
+    assert_eq!(riders(&game, other), [foreign]);
+    // An exit the third is ordered of the second's rider lets it out at the third; an evacuation
+    // of the second, empty, lets out every rider of the network at the second.
+    order(&mut game, 0, third, OrdersDirective::Exit { rider: c });
+    assert_eq!(riders(&game, second), []);
+    assert_eq!(outside(&game, &[c]), [Some((15, -1))]);
+    order(&mut game, 0, second, OrdersDirective::Evacuate);
+    assert_eq!(riders(&game, first), []);
+    assert_eq!(outside(&game, &[a, b]), [Some((-1, -1)); 2]);
+    assert!(!holding(&game, first));
+    // The second takes them in again, the third the fourth caster. The second falls: its riders
+    // pass to the first tunnel left, by stable id, their lives whole, 500, and still ride.
+    enter(&mut game, 0, a, second);
+    enter(&mut game, 0, b, second);
+    enter(&mut game, 0, d, third);
+    Combat::queue_damage(&mut game, None, second, Num::int(500), "true");
+    game.step();
+    assert_eq!(riders(&game, first), [a, b]);
+    assert!(holding(&game, first));
+    assert_eq!(game.part::<Riding>(a).container(), first);
+    assert!(is_out(&mut game, a));
+    assert_eq!([a, b].map(|rider| Stats::health(&game, rider)), [500, 500]);
+    // The first leaves the match, as a sale's end takes it: its riders pass to the third, and the
+    // match restores.
+    let entity = game.unit_entity(first);
+    game.remove_units(&[entity]);
+    assert_eq!(riders(&game, third), [d, a, b]);
+    Release::restore_into(&game, &mut Rides::books().0);
+    // A sale starts of the third while a fourth stands: its riders stay; once the fourth is gone,
+    // a sale of the third, the last, lets them out.
+    let fourth = container(&mut game, rides.tunnel, -4, 0, Some(0));
+    let called = |game: &mut Match, tunnel: StableId| {
+        let entity = game.unit_entity(tunnel);
+        game.trigger(RidersCalledOut { entity });
+        game.step();
+    };
+    called(&mut game, third);
+    assert_eq!(riders(&game, third), [d, a, b]);
+    let entity = game.unit_entity(fourth);
+    game.remove_units(&[entity]);
+    called(&mut game, third);
+    assert_eq!(riders(&game, third), []);
+    // The last tunnel falls with a rider inside: the rider leaves the match with no death.
+    enter(&mut game, 0, d, third);
+    Combat::queue_damage(&mut game, None, third, Num::int(500), "true");
+    game.step();
+    assert_eq!(game.entity_of(d), None);
+    // Player 1's tunnel, its last, changes to player 0: its rider leaves the match with it.
+    let entity = game.unit_entity(other);
+    let owner = Some(Owner::new(PlayerSlot::new(0)));
+    game.change_side(entity, owner, Team::new(0));
+    assert_eq!(game.entity_of(foreign), None);
+    assert_eq!(riders(&game, other), []);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_rider_changes_its_container_by_its_type_takes_its_place_and_dooms_it_as_it_gets_off() {
+    // A walking caster rides the bike: the bike holds `bike_ridden`, from it, as the tick's stats
+    // resolve (04-capabilities/interaction.md, A rider may change its container), and leads its
+    // stealth, as the tick's exits leave it (04-capabilities/vision.md, A container may hide as its
+    // rider does).
+    let (mut game, rides) = Rides::load();
+    let bike = container(&mut game, rides.bike, 0, 0, Some(0));
+    game.insert_parts(bike, StealthRider::default());
+    let lead = |game: &Match| game.part::<StealthRider>(bike).get();
+    let [first, second] = [1, -1].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    let caster = rider(&mut game, "caster", -1, 0, 0);
+    assert_eq!(lead(&game), None);
+    enter(&mut game, 0, first, bike);
+    assert_eq!(riders(&game, bike), [first]);
+    game.step();
+    assert_eq!(
+        Stats::carried_modifiers(&game, bike),
+        [(rides.ridden, Some(first))]
+    );
+    assert_eq!(lead(&game), Some(first));
+    // A caster, of no change, takes no seat; the second walking caster takes the first's, who
+    // comes out, and the bike holds `bike_ridden` from the second.
+    enter(&mut game, 0, caster, bike);
+    assert_eq!(riders(&game, bike), [first]);
+    enter(&mut game, 0, second, bike);
+    assert_eq!(riders(&game, bike), [second]);
+    assert!(!is_out(&mut game, first));
+    assert!(game.try_part::<TimedDeath>(bike).is_none());
+    game.step();
+    assert_eq!(
+        Stats::carried_modifiers(&game, bike),
+        [(rides.ridden, Some(second))]
+    );
+    assert_eq!(lead(&game), Some(second));
+    // The second gets off: the bike holds `bike_ridden` no more, takes no rider, and dies 3 ticks
+    // after (04-capabilities/interaction.md, An empty container may fall).
+    order(&mut game, 0, bike, OrdersDirective::Exit { rider: second });
+    let off = game.now().get();
+    assert_eq!(riders(&game, bike), []);
+    assert_eq!(game.part::<TimedDeath>(bike).tick(), Tick::new(off + 2));
+    game.step();
+    assert_eq!(Stats::carried_modifiers(&game, bike), []);
+    assert_eq!(lead(&game), None);
+    enter(&mut game, 0, first, bike);
+    assert_eq!(riders(&game, bike), []);
+    assert!(game.try_part::<Dead>(bike).is_some());
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_rider_works_inside_from_its_entry_and_ends_its_work_at_once_as_it_leaves() {
+    // A walking caster of the work enters the office, its entry resolving in tick 3, where the
+    // work pass orders its work; out of the world, it winds up from tick 4, 3 ticks, resolves in
+    // 7 and channels from 8, a tick each 3, the first in 11 (04-capabilities/interaction.md, A
+    // rider may work inside).
+    let (mut game, rides) = Rides::load();
+    let office = container(&mut game, rides.office, 0, 0, Some(0));
+    let work = (rides.work, SlotKind::new(1), Some(Rank::FIRST));
+    let slots = ActionSlots::new([work]).with_empty(USES, 1);
+    let parts = (Owner::new(PlayerSlot::new(0)), TimedSlots::new(slots));
+    let worker = Spawn::named(&game, "walking caster", (1, 0, 0))
+        .parts(parts)
+        .place(&mut game);
+    enter(&mut game, 0, worker, office);
+    assert_eq!(riders(&game, office), [worker]);
+    assert!(is_out(&mut game, worker));
+    assert_eq!(game.part::<WorkingRider>(worker).action(), rides.work);
+    let underway = |game: &Match| game.part::<ActionProgress>(worker).in_progress();
+    let next = |game: &Match| match underway(game) {
+        Some(InProgress::Channel { next, .. }) => Some(next),
+        _ => None,
+    };
+    assert!(matches!(
+        underway(&game),
+        Some(InProgress::Order {
+            phase: OrderPhase::Ordered,
+            ..
+        })
+    ));
+    game.run_until(8);
+    assert_eq!(next(&game), Some(Tick::new(11)));
+    game.run_until(12);
+    assert_eq!(next(&game), Some(Tick::new(14)));
+    // Let out, it ends its work at once, with no wind-down, and works no more.
+    order(
+        &mut game,
+        0,
+        office,
+        OrdersDirective::Exit { rider: worker },
+    );
+    assert_eq!(riders(&game, office), []);
+    assert!(game.try_part::<WorkingRider>(worker).is_none());
+    assert_eq!(underway(&game), None);
+    game.step();
+    assert_eq!(underway(&game), None);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_clear_kills_up_to_its_count_of_the_riders_it_selects_in_their_order() {
+    // A humvee holds, in order, a crawler, which holds its own 2 riders, so `holding`, and 2
+    // walking casters. Each cast of `purge` clears 1 rider not `holding`: the first the first
+    // walking caster, which comes out with no life and dies in the tick of the cast; the second the
+    // second; the third none, as the crawler is the one rider left.
+    let (mut game, rides) = Rides::books();
+    let not_holding = FilterTag {
+        name: DeclaredName::new("holding").unwrap(),
+        negated: true,
+    };
+    let clear = ClearEffectData {
+        count: Number::Value(Scalar::Int(1)),
+        riders: TagFilterData::new([not_holding]),
+    };
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let purge = ActionData {
+        keys: ActionKeys {
+            range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+                Num::int(10),
+            )))),
+            ..ActionData::of(unit(), CastData::default()).keys
+        },
+        on_resolve: vec![EffectData {
+            does: Arc::new(clear),
+            to: EffectTo::Reached,
+        }],
+        ..ActionData::of(unit(), CastData::default())
+    };
+    let purge = Abilities::load_weapon(&mut game, "purge", &purge);
+    Units::give_type(&mut game, rides.crawler, UseSlot::new(USES));
+    let size = RiderSize::new(NonZero::new(1).unwrap());
+    Units::give_type(&mut game, rides.crawler, size);
+    Players::spawn(&mut game, 2, 1);
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let slots = TimedSlots::new(ActionSlots::new([]).with_empty(USES, 1));
+    let crawler = Spawn::of(rides.crawler, (1, 0, 0))
+        .team(Team::new(0))
+        .parts((Owner::new(PlayerSlot::new(0)), slots))
+        .place(&mut game);
+    enter(&mut game, 0, crawler, humvee);
+    let first = rider(&mut game, "walking caster", 1, 0, 0);
+    enter(&mut game, 0, first, humvee);
+    let second = rider(&mut game, "walking caster", 1, 0, 0);
+    enter(&mut game, 0, second, humvee);
+    assert_eq!(riders(&game, humvee), [crawler, first, second]);
+    let caster = Spawn::named(&game, "caster", (-3, 0, 0))
+        .parts(Abilities::caster_parts(purge, 1))
+        .place(&mut game);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(humvee));
+    assert_eq!(riders(&game, humvee), [crawler, second]);
+    assert!(game.try_part::<Riding>(first).is_none());
+    assert_eq!(Stats::health(&game, first), 0);
+    assert!(game.try_part::<Dead>(first).is_some());
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(humvee));
+    assert_eq!(riders(&game, humvee), [crawler]);
+    assert_eq!(Stats::health(&game, second), 0);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(humvee));
+    assert_eq!(riders(&game, humvee), [crawler]);
+    assert!(holding(&game, humvee));
+    assert_eq!(Stats::health(&game, crawler), 500);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
+    // Player 0's caster, on team 0, casts `capture` at player 1's humvee on team 1: the humvee
+    // takes player 0 and team 0, and a second cast changes nothing. A cast at a bunker of no
+    // player on team 2 leaves it so, as a free building takes its riders' side alone. A script's
+    // `ctx.capture(target, caster)` at player 1's second humvee does as the list does.
+    let (mut game, rides) = Rides::load();
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let keys = ActionKeys {
+        range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+            Num::int(10),
+        )))),
+        ..ActionData::of(unit(), CastData::default()).keys
+    };
+    let listed = ActionData {
+        keys: keys.clone(),
+        on_resolve: vec![EffectData {
+            does: Arc::new(CaptureEffectData::default()),
+            to: EffectTo::Reached,
+        }],
+        ..ActionData::of(unit(), CastData::default())
+    };
+    let captures = Abilities::load_weapon(&mut game, "capture", &listed);
+    let scripted = ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("seize.rhai").unwrap()),
+            ..keys
+        },
+        ..ActionData::of(unit(), CastData::default())
+    };
+    let seize = "fn on_resolve(ctx, caster, target) { ctx.capture(target, caster); }";
+    let scripted = Abilities::load(&mut game, "seize", &scripted, seize);
+    let mut names = Names::default();
+    for name in ["zero", "one", "free"] {
+        names.add(name);
+    }
+    let teams = Teams::new(names, [2, 0, 0], 2).unwrap();
+    game.resource_mut::<MatchNames>().set_teams(Arc::new(teams));
+    let release = ActionData {
+        on_resolve: vec![EffectData {
+            does: Arc::new(CaptureEffectData {
+                team: Some(DeclaredName::new("free").unwrap()),
+            }),
+            to: EffectTo::Reached,
+        }],
+        ..listed
+    };
+    let release = Abilities::load_weapon(&mut game, "release", &release);
+    let side = |game: &Match, unit: StableId| {
+        let owner = game.try_part::<Owner>(unit);
+        let owner = owner.map(|owner| owner.player_slot().get());
+        (owner, game.part::<Team>(unit).get())
+    };
+    let caster = |game: &mut Match, action: ActionId| {
+        Spawn::named(game, "caster", (-3, 0, 0))
+            .team(Team::new(0))
+            .parts(Abilities::caster_parts(action, 1))
+            .place(game)
+    };
+    let (capturer, seizer) = (caster(&mut game, captures), caster(&mut game, scripted));
+    let humvee = container(&mut game, rides.humvee, 0, 1, Some(1));
+    let bunker = container(&mut game, rides.bunker, 2, 2, None);
+    let second = container(&mut game, rides.humvee, 4, 1, Some(1));
+    Abilities::cast(&mut game, capturer, ActionTarget::Unit(humvee));
+    assert_eq!(side(&game, humvee), (Some(0), 0));
+    Abilities::cast(&mut game, capturer, ActionTarget::Unit(humvee));
+    assert_eq!(side(&game, humvee), (Some(0), 0));
+    Abilities::cast(&mut game, capturer, ActionTarget::Unit(bunker));
+    assert_eq!(side(&game, bunker), (None, 2));
+    assert_eq!(side(&game, second), (Some(1), 1));
+    Abilities::cast(&mut game, seizer, ActionTarget::Unit(second));
+    assert_eq!(side(&game, second), (Some(0), 0));
+    // A capture that names the team `free` gives the humvee that team and no player, whatever
+    // its caster's side (04-capabilities/interaction.md, A capture is an
+    // effect).
+    let releaser = caster(&mut game, release);
+    Abilities::cast(&mut game, releaser, ActionTarget::Unit(humvee));
+    assert_eq!(side(&game, humvee), (None, 2));
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
 fn a_riders_timers_wait_inside_and_act_on_its_first_tick_out() {
     let (mut game, rides) = Rides::load();
     // A rider whose life ends with tick 10 enters in tick 3: its end comes inside, where nothing
@@ -1157,7 +1714,7 @@ fn a_rider_takes_a_modifier_added_while_it_rides() {
     enter(&mut game, 0, rider, humvee);
     assert!(is_out(&mut game, rider));
     assert_eq!(Stats::carried_modifiers(&game, rider), []);
-    Stats::apply_unending(&mut game, rider, garrisoned, humvee);
+    Stats::apply(&mut game, rider, garrisoned, Some(humvee));
     let held = [(garrisoned, Some(humvee))];
     assert_eq!(Stats::carried_modifiers(&game, rider), held);
     order(&mut game, 0, humvee, OrdersDirective::Exit { rider });
@@ -1184,6 +1741,121 @@ fn a_container_of_a_payload_comes_with_its_riders_inside() {
     game.step();
     assert_eq!(riders(&game, crawler), carried);
     assert_eq!(failed(&mut game), []);
+}
+
+/// The units of `unit_type`, living or dead, by stable id.
+fn of_type(game: &mut Match, unit_type: UnitType) -> Vec<StableId> {
+    let mut units = game.query::<(&StableId, &UnitType)>();
+    let mut found: Vec<StableId> = units
+        .iter(game)
+        .filter(|&(_, &of)| of == unit_type)
+        .map(|(&id, _)| id)
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+#[test]
+fn a_spawn_inside_a_parachute_sinks_to_its_point_and_lets_its_rider_out_as_it_lands() {
+    // A plane at 8 m drops a walking caster inside a chute, which sinks a meter a tick from where
+    // the plane is, walks a meter a tick, toward the point the drop reached when it says so, lets
+    // its rider out as it stands on the ground, and dies as its rider left.
+    let drop = |to_reached: bool| {
+        let (mut game, rides) = Rides::load();
+        let core = UnitTypeCore::default();
+        let hz = Num::int(NonZeroI64::from(game.resource::<MatchRate>().hz()).get());
+        let chute = Units::load_type(&mut game, TypeScope::Mode, "chute", &core);
+        Abilities::give_combatant(&mut game, chute);
+        let spec = EnterSpec {
+            exit: Ticks::ZERO,
+            lands: true,
+            scuttle: Some(Ticks::ZERO),
+            ..game
+                .resource::<ById<UnitType, EnterSpec>>()
+                .get(rides.humvee)
+                .unwrap()
+                .clone()
+        };
+        Units::give_type(&mut game, chute, spec);
+        Units::give_type(&mut game, chute, MoveStep::new(Num::ONE).unwrap());
+        let sinks = FlightData::new(Num::ZERO, hz, Num::ZERO).unwrap();
+        Navigation::load_flight(&mut game, chute, sinks);
+        let plane = Units::load_type(&mut game, TypeScope::Mode, "plane", &core);
+        Abilities::give_combatant(&mut game, plane);
+        let flies = FlightData::new(Num::int(8), hz, Num::ZERO).unwrap();
+        Navigation::load_flight(&mut game, plane, flies);
+        let trooper = Units::load_type(&mut game, TypeScope::Mode, "trooper", &core);
+        Abilities::give_combatant(&mut game, trooper);
+        let rider = SpawnEffectData {
+            unit_type: DeclaredName::new("trooper").unwrap(),
+            team: None,
+            duration_ms: None,
+            duration_ms_max: None,
+            dies: false,
+            stick: None,
+            tethered: None,
+            border: None,
+            clear: None,
+            inherits: None,
+            inside: Some(SpawnInsideData {
+                unit_type: DeclaredName::new("chute").unwrap(),
+                to_reached,
+            }),
+        };
+        let data = ActionData {
+            on_resolve: vec![EffectData {
+                does: Arc::new(rider),
+                to: EffectTo::Source,
+            }],
+            ..ActionData::of(Targeting::Point, CastData::default())
+        };
+        let weapon = Abilities::load_weapon(&mut game, "drop", &data);
+        let plane = Spawn::of(plane, (0, 8, 0))
+            .parts(Abilities::caster_parts(weapon, 1))
+            .place(&mut game);
+        game.step();
+        Abilities::cast(&mut game, plane, ActionTarget::Point(Vec3::from((3, 0, 0))));
+        (game, chute, trooper)
+    };
+    // From the tick after the cast's, 3, the chute sinks from 7 m to the ground at tick 10, where
+    // its rider, inside it until then, comes out where it stands, and it dies the tick after, as
+    // its scuttle is none. Under the point it walks to x = 3 in 3 ticks as it sinks.
+    for (to_reached, xs) in [(false, [0; 8]), (true, [1, 2, 3, 3, 3, 3, 3, 3])] {
+        let (mut game, chute, trooper) = drop(to_reached);
+        game.step();
+        let [chute] = of_type(&mut game, chute)[..] else {
+            panic!("one chute");
+        };
+        let [rider] = riders(&game, chute)[..] else {
+            panic!("one rider");
+        };
+        assert_eq!(game.part::<UnitType>(rider), &trooper);
+        assert_eq!(game.now().get(), 3);
+        assert_eq!(game.part::<Riding>(rider).container(), chute);
+        assert_eq!(game.part::<Owner>(rider).player_slot().get(), 0);
+        for (tick, x) in (3..=10).zip(xs) {
+            if tick > 3 {
+                game.step();
+            }
+            let height = 10 - tick;
+            let at = Vec3::from((x, height, 0));
+            assert_eq!(game.part::<Position>(chute).get(), at, "tick {tick}");
+            let inside = tick < 10;
+            assert_eq!(is_out(&mut game, rider), inside, "tick {tick}");
+            assert_eq!(
+                riders(&game, chute),
+                if inside { vec![rider] } else { vec![] }
+            );
+            if !inside {
+                assert_eq!(game.part::<Position>(rider).get(), at);
+            }
+            assert!(game.try_part::<Dead>(chute).is_none());
+        }
+        game.step();
+        assert!(game.try_part::<Dead>(chute).is_some());
+        assert!(game.try_part::<Dead>(rider).is_none());
+        assert_eq!(failed(&mut game), []);
+    }
 }
 
 /// Arms the walking caster as a rider that fires: a weapon of 10 damage, an attack each 3 ticks,
@@ -1279,6 +1951,8 @@ fn a_rider_fires_from_its_container_as_its_fire_lets_it_with_the_containers_modi
     for (at, (&humvee_type, z)) in types.iter().zip([5, 5, 3]).enumerate() {
         let x = i16::try_from(at).unwrap() * 20;
         let humvee = container(&mut game, humvee_type, x, 0, Some(0));
+        // Each holds an breaks, as a container of a stealth does, which vision would give it.
+        game.insert_parts(humvee, BreakTicks::default());
         let rider = gunner(&mut game, &slots, x + 1);
         enter(&mut game, 0, rider, humvee);
         let target = foe(&mut game, i64::from(x) * 2, z);
@@ -1292,9 +1966,17 @@ fn a_rider_fires_from_its_container_as_its_fire_lets_it_with_the_containers_modi
     };
     // The garrison humvee's rider struck 5 times by now, each 10 × 1.5 = 15, from 2.5 m; the
     // open one's foe stands past its reach, and the closed one's rider fires at nothing.
+    let first = game.resource::<SimTick>().start();
     game.steps(12);
     assert_eq!(lives(&game), [500, 425, 500]);
     assert!(game.try_part::<FiringRider>(placed[2].1).is_none());
+    // The garrison humvee's rider attacks from it in the last of the 12 ticks, which its
+    // breaks records (04-capabilities/vision.md, A break comes by a contract); the closed one's,
+    // which does not fire from it, none.
+    let attacking =
+        |game: &Match, at: usize| game.part::<BreakTicks>(placed[at].0).riders_attacking();
+    assert_eq!(attacking(&game, 1), Some(first.after(Ticks::new(11))));
+    assert_eq!(attacking(&game, 2), None);
     // The open humvee drives a meter toward its foe, to 1.5 m off, its rider with it: the rider
     // strikes twice for 10 as it comes.
     let to = GroundPoint::new(Num::ZERO, Num::ONE);
@@ -1353,6 +2035,56 @@ fn a_garrisons_rider_fires_from_the_free_point_nearest_its_target() {
     game.steps(20);
     assert!(Stats::health(&game, target) < health);
     assert_eq!(changed(&game), aimed);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_garrisons_attack_goes_to_each_rider_that_fires_and_whose_weapon_takes_its_target() {
+    // A garrison of no weapon, and a foe 10 m off, past its riders' reach and their scan's.
+    let (mut game, rides) = Rides::load();
+    let (slots, _) = arm(&mut game);
+    let garrison = garrison(&mut game, rides);
+    let bunker = container(&mut game, garrison, 0, 0, Some(0));
+    let target = foe(&mut game, 20, 0);
+    let attack = OrdersDirective::Attack { target };
+    let aimed = |game: &Match, unit: StableId| game.part::<ActionProgress>(unit).attack_target();
+    let dropped = |game: &Match| -> Vec<(Option<StableId>, OrderDropCause)> {
+        let dropped = game.resource::<DroppedOrders<OrderDropCause>>();
+        dropped.iter().map(|drop| (drop.unit, drop.cause)).collect()
+    };
+    // Empty, it has no weapon to attack with.
+    order(&mut game, 0, bunker, attack);
+    assert_eq!(dropped(&game), [(Some(bunker), OrderDropCause::NoWeapon)]);
+    // A rider of no weapon and an armed one fire from it, in that order.
+    let [plain, armed] = [
+        rider(&mut game, "walking caster", 1, 0, 0),
+        gunner(&mut game, &slots, -1),
+    ];
+    enter(&mut game, 0, plain, bunker);
+    enter(&mut game, 0, armed, bunker);
+    assert_eq!(
+        game.part::<FiringRiders>(bunker).iter().collect::<Vec<_>>(),
+        [plain, armed]
+    );
+    // The attack now goes to the armed rider alone, as the garrison's own: neither the bunker nor
+    // the plain rider aims at the foe.
+    order(&mut game, 0, bunker, attack);
+    assert_eq!(dropped(&game), []);
+    assert_eq!(aimed(&game, armed), Some(AttackAim::Enemy(target)));
+    assert_eq!(aimed(&game, plain), None);
+    assert_eq!(aimed(&game, bunker), None);
+    assert_eq!(
+        game.part::<ActionProgress>(armed).target_source(),
+        Some(TargetSource::Order)
+    );
+    // The armed rider leaves at once: the list follows in its tick, and the attack drops again.
+    order(&mut game, 0, bunker, OrdersDirective::Exit { rider: armed });
+    assert_eq!(
+        game.part::<FiringRiders>(bunker).iter().collect::<Vec<_>>(),
+        [plain]
+    );
+    order(&mut game, 0, bunker, attack);
+    assert_eq!(dropped(&game), [(Some(bunker), OrderDropCause::NoWeapon)]);
     assert_eq!(failed(&mut game), []);
 }
 

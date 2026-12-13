@@ -1,3 +1,4 @@
+use campfire_common::DeclaredName;
 use thiserror::Error;
 
 /// Why an `airfield` breaks a rule of airfields. Packages are untrusted, so each is an expected
@@ -29,4 +30,22 @@ pub enum AirfieldDataError {
     /// Its sortie's stranded loss is no share of a life above 0 to 1 a second.
     #[error("its sortie's stranded loss lies above 0 to its whole life a second")]
     StrandedShare,
+}
+
+/// Why a `run` breaks a rule of airfields. Packages are untrusted, so each is an expected failure.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum RunError {
+    /// Its type does not fly on wings.
+    #[error("the run's type `{0}` does not fly on wings")]
+    Wings(DeclaredName),
+    /// Its lead, its formation's spacing or scatter, or its drops' reach or early reach lies
+    /// below 0 or past the world's bound.
+    #[error("the run's lead, spacing, scatter or reach lies below 0 or past the world's bound")]
+    Reach,
+    /// Its formation's convergence lies outside 0 to 1.
+    #[error("the run's convergence lies outside 0 to 1")]
+    Converge,
+    /// Its drops name an action of another kind.
+    #[error("the run drops {0}, an action not of the kind `drop`")]
+    NotDrop(DeclaredName),
 }

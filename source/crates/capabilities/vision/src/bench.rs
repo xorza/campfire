@@ -8,7 +8,8 @@ use campfire_values::{Relations, Team};
 use criterion::Criterion;
 
 use crate::brush_map::BrushMap;
-use crate::fog::{Fog, Seer};
+use crate::fog::{Fog, Looked, Seer};
+use crate::grid_looks::GridLooks;
 use crate::vision_grid::VisionGrid;
 
 /// Runs each bench of the crate whose id criterion's filter takes.
@@ -40,6 +41,7 @@ fn fog(c: &mut Criterion) {
     let bounds = Bounds::new([-edge; 2], [edge; 2]).unwrap();
     let grid = Grid::new(Num::ONE, bounds).unwrap();
     let vision = VisionGrid {
+        looks: GridLooks::Exact,
         brush: BrushMap::new(&grid, &[]),
         grid,
         teams: 2,
@@ -67,15 +69,21 @@ fn fog(c: &mut Criterion) {
                 position,
                 team,
                 range,
-                detects: false,
+                detect: None,
+                shown: None,
             });
         fog.see(&vision, seers);
         seen.clear();
         for (slot, &(position, team)) in units.iter().enumerate() {
-            seen.push(
-                fog.seen_by(&vision, slot, position, None, team, false)
-                    .teams,
-            );
+            let looked = Looked {
+                slot,
+                position,
+                body: None,
+                team,
+                hidden: None,
+                disguised: None,
+            };
+            seen.push(fog.seen_by(&vision, looked).teams);
         }
         black_box(&seen);
     };

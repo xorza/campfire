@@ -2,8 +2,8 @@ use std::num::NonZeroU64;
 
 use bevy_ecs::change_detection::DetectChanges;
 use campfire_actions::{
-    ActionBook, ActionProgress, ActionRange, ActionSlots, ActionTarget, AttackTarget, InProgress,
-    OrderPhase, ProgressDues, SlotAim, SlotKind, SlotsMut, TimedSlots,
+    ActionBook, ActionProgress, ActionRange, ActionSlots, ActionTarget, AttackAim, AttackTarget,
+    InProgress, OrderPhase, ProgressDues, SlotAim, SlotKind, SlotsMut, TimedSlots,
 };
 use campfire_capabilities::{Directive, Match, Order, OrderPayloads, Release};
 use campfire_codec::Binary;
@@ -50,6 +50,7 @@ use crate::{arm, combatant};
 
 mod acquire;
 mod groups;
+mod guard;
 mod player_orders;
 mod retaliation;
 mod think;
@@ -168,6 +169,18 @@ fn order_to(units: &[StableId], directive: OrdersDirective) -> Vec<u8> {
             body: &order,
         },
     ])
+}
+
+/// The orders the last tick dropped, each untaken, with its unit and its cause.
+fn dropped(game: &Match) -> Vec<(Option<StableId>, OrderDropCause)> {
+    let dropped = game.resource::<DroppedOrders<OrderDropCause>>();
+    assert_eq!(
+        dropped.tick().get() + 1,
+        game.resource::<SimTick>().start().get()
+    );
+    assert!(dropped.iter().all(|drop| drop.untaken));
+    assert_eq!(dropped.untaken().count(), dropped.iter().count());
+    dropped.iter().map(|drop| (drop.unit, drop.cause)).collect()
 }
 
 /// 1000 health; reaches nothing and never moves, so only its target changes.

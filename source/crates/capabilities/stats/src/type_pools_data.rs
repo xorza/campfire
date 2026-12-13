@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub struct TypePoolsData(pub Vec<DeclaredName>);
 
 impl Section for TypePoolsData {
-    const TABLE: SectionTable = SectionTable::UnitType;
+    const TABLE: SectionTable = SectionTable::AnyType;
     const KEY: &'static str = "pools";
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 }

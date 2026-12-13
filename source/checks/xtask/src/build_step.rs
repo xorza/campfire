@@ -8,6 +8,16 @@ pub(crate) struct BuildStep {
     pub(crate) work: StepWork,
 }
 
+/// How a process runs against the steps after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StepPace {
+    /// It ends before the next step starts.
+    InTurn,
+    /// Its process runs as the steps after it do, its output beside theirs, and its line comes
+    /// once they have ended: a step that mostly waits, as the LAN match on its clock.
+    Beside,
+}
+
 /// What a step does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StepWork {
@@ -27,6 +37,7 @@ pub(crate) struct StepProcess {
     pub(crate) program: OsString,
     pub(crate) args: Vec<OsString>,
     pub(crate) vars: Vec<StepVar>,
+    pub(crate) pace: StepPace,
 }
 
 /// A variable a step's process takes.
@@ -49,8 +60,18 @@ impl BuildStep {
                 program: program.into(),
                 args: args.into_iter().collect(),
                 vars: Vec::new(),
+                pace: StepPace::InTurn,
             }),
         }
+    }
+
+    /// This step run beside the steps after it; a step of no process runs in turn.
+    pub(crate) fn beside(mut self) -> Self {
+        let StepWork::Process(process) = &mut self.work else {
+            panic!("only a process runs beside others");
+        };
+        process.pace = StepPace::Beside;
+        self
     }
 
     /// This step with `vars` set for its process; a step of no process takes none.

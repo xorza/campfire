@@ -14,9 +14,10 @@ use serde::{Deserialize, Serialize};
 use crate::kind::dead::Dead;
 use crate::kind::unit_entity::UnitEntity;
 
-/// A timed life, as a ward's: the first tick the unit no longer lives, at the end of the tick
-/// before which it despawns. It never changes, and its hook pushes its unit into the index of the
-/// lives that end, at each insert, a spawn's and a restore's alike. State of the core.
+/// A timed life, as a ward's or a felled tree's: the first tick the unit no longer lives, at the
+/// end of the tick before which it despawns. It comes with a spawn or after it, never changes,
+/// and its hook pushes its unit into the index of the lives that end, at each insert, a spawn's
+/// and a restore's alike. State of the core.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable, on_insert = DueIndex::<Self>::pushed)]
 #[serde(transparent)]

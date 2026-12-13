@@ -1,4 +1,3 @@
-use campfire_common::PlayerSlot;
 use campfire_script::{
     ApiBuilder, ApiHolder, CapabilityRefusal, Checked, Ctx, Frame, MemberDecl, PlayerHandle, Unit,
 };
@@ -9,11 +8,10 @@ use crate::error::ProgressionRefusal;
 use crate::perk_data::PerkData;
 use crate::progression_call::ProgressionCall;
 use crate::progression_column::ProgressionColumn;
-use crate::progression_effect::ProgressionEffect;
 use crate::tracks::track_data::TrackData;
 
-/// The script API of `progression` beside its effect's call: `on_level_up`; reads of a unit's
-/// progress and points; a perk the mode grants; and reads of a player's perks and points.
+/// The script API of `progression` beside its effects' calls: `on_level_up`; reads of a unit's
+/// progress and points; and reads of a player's perks and points.
 #[derive(Debug)]
 pub struct ProgressionApi;
 
@@ -24,17 +22,7 @@ impl ProgressionApi {
         let method = |name, signature, description| {
             MemberDecl::method(ApiHolder::of::<Unit>(), name, signature, description)
         };
-        api.call(
-            MemberDecl::mode_call(
-                "grant_perk",
-                &[&["player", "id"]],
-                "gives `player` the perk `id`, with no point and no requirement, and its modifier",
-            ),
-            |ctx: &mut Ctx, player: PlayerSlot, perk: PerkId| {
-                ctx.queue(ProgressionEffect::GrantPerk { player, perk })
-            },
-        )
-        .method(
+        api.method(
             method(
                 "xp",
                 &[&["track"]],

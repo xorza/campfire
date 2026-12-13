@@ -61,6 +61,11 @@ pub enum OwnEvent {
     SelectHero,
     ViewCommandCenter,
     Stop,
+    Scatter,
+    CreateFormation,
+    #[name = "begin_forceattack"]
+    BeginForceAttack,
+    BeginWaypoints,
 }
 
 /// What a block maps its event to: a key, none for `KEY_NONE`; the key's transition; the modifiers
@@ -244,6 +249,19 @@ impl CommandMapIni {
             .get(&event)
             .copied()
             .and_then(KeyMapping::chord)
+    }
+
+    /// The modifiers a match takes for `event`, a mode of a click held while they are: its
+    /// mapping's, of no key, pressed down in a match, as `MetaEventTranslator::onKeyEvent`
+    /// begins a mode as the modifiers held change; none for a mapping of a key, of a release, of
+    /// no modifier, or not of a match.
+    pub(crate) fn modifiers(&self, event: MetaEvent) -> Option<KeyModifiers> {
+        let mapping = self.mappings.get(&event)?;
+        let held = mapping.key.is_none()
+            && mapping.transition == Transition::Down
+            && mapping.in_game
+            && mapping.modifiers != KeyModifiers::NONE;
+        held.then_some(mapping.modifiers)
     }
 
     /// Maps each event that no file gives a key to the key `MetaMap::generateMetaMap` gives it,

@@ -11,12 +11,13 @@ use crate::zero_hour::rules::import_name::ImportName;
 /// its object's states name it, `power_plant_upgraded` of a `PowerPlantUpgrade`, which sets
 /// `POWER_PLANT_UPGRADED`, and its `ConditionFlag` of a `ModelConditionUpgrade`; and of a
 /// `SubObjectsUpgrade`, which sets no condition, `<first trigger>_subobjects`, which its object's
-/// models name, and of a `CommandSetUpgrade`, `<first trigger>_commandset`, which its object's
-/// panel of the set names. None for a module of another effect, of no flag, of no set or of no
+/// models name, of a `CommandSetUpgrade`, `<first trigger>_commandset`, which its object's
+/// panel of the set names, and of a `CountermeasuresBehavior`, `<first trigger>_decoys`, which
+/// its decoys' `when` names. None for a module of another effect, of no flag, of no set or of no
 /// trigger; an error past the bytes a name holds.
 pub(crate) fn of(module: &IniUpgradeModule) -> Result<Option<DeclaredName>, NameError> {
     let name = match &module.effect {
-        UpgradeEffect::PowerPlant => ImportName::latin("power_plant_upgraded"),
+        UpgradeEffect::PowerPlant => return Ok(Some(extended())),
         UpgradeEffect::ModelCondition { flag: Some(flag) } => ImportName::latin(flag),
         UpgradeEffect::SubObjects { .. } => match module.triggers.first() {
             Some(first) => return ImportName::latin(first).suffixed("subobjects").map(Some),
@@ -26,7 +27,30 @@ pub(crate) fn of(module: &IniUpgradeModule) -> Result<Option<DeclaredName>, Name
             Some(first) => return ImportName::latin(first).suffixed("commandset").map(Some),
             None => return Ok(None),
         },
+        UpgradeEffect::Countermeasures(_) => match module.triggers.first() {
+            Some(first) => return ImportName::latin(first).suffixed("decoys").map(Some),
+            None => return Ok(None),
+        },
         _ => return Ok(None),
     };
     name.declared().map(Some)
+}
+
+/// The condition `PowerPlantUpdate::extendRods` sets once its rods are out, the tag of a
+/// `PowerPlantUpgrade`.
+const EXTENDED: &str = "power_plant_upgraded";
+
+/// The condition `PowerPlantUpdate::extendRods` sets while its rods extend, before `EXTENDED`.
+const EXTENDING: &str = "power_plant_upgrading";
+
+/// The tag of a plant whose rods are out, `power_plant_upgraded` (09-zero-hour.md, The rods
+/// extend for a time).
+pub(crate) fn extended() -> DeclaredName {
+    DeclaredName::new(EXTENDED).expect("a name of words")
+}
+
+/// The tag of a plant whose rods extend, `power_plant_upgrading`, which it holds for its
+/// `RodsExtendTime` before `extended` (09-zero-hour.md, The rods extend for a time).
+pub(crate) fn extending() -> DeclaredName {
+    DeclaredName::new(EXTENDING).expect("a name of words")
 }

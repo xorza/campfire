@@ -11,6 +11,7 @@
 
 mod action_look;
 mod animation_extras;
+mod beam_look;
 mod camera_file;
 mod chassis;
 mod client_file;
@@ -21,6 +22,7 @@ mod client_unit;
 mod client_units;
 mod condition_test;
 mod death_fall;
+mod death_motion;
 mod effect_list;
 mod effects_file;
 mod error;
@@ -31,6 +33,7 @@ mod ktx2_image;
 mod map_conditions;
 mod map_lights;
 mod material_extras;
+mod model_sink;
 mod object_look;
 mod panel_icon;
 mod panel_place;
@@ -44,10 +47,12 @@ mod sound_file;
 mod spread;
 mod state_animation;
 mod state_set;
+mod stream_look;
 mod team_colors;
 mod terrain_file;
 mod texture_format;
 mod texture_levels;
+mod topple_look;
 mod track_marks;
 mod tread_dust;
 mod tread_look;
@@ -56,6 +61,7 @@ mod wreck_ground;
 
 pub use crate::action_look::ActionLook;
 pub use crate::animation_extras::{AnimationExtras, HiddenFrames};
+pub use crate::beam_look::{BeamLayer, BeamLook};
 pub use crate::camera_file::{CameraFile, CameraHeight};
 pub use crate::chassis::Chassis;
 pub use crate::client_file::{ClientFile, ClientFormat};
@@ -68,6 +74,7 @@ pub use crate::client_unit::{
 pub use crate::client_units::{ClientUnits, ClientUnitsFields};
 pub use crate::condition_test::{AttackPhase, ConditionTest, DoorStage, LifeShare, SiteStage};
 pub use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, Spiral};
+pub use crate::death_motion::{Collapse, DeathMotion};
 pub use crate::effect_list::{EffectList, ListedSystem};
 pub use crate::effects_file::{EffectsFields, EffectsFile};
 pub use crate::error::{
@@ -86,6 +93,7 @@ pub use crate::ktx2_image::Ktx2Image;
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};
 pub use crate::material_extras::{Blend, MaterialExtras, TeamPaint};
+pub use crate::model_sink::ModelSink;
 pub use crate::object_look::{LookVariant, ObjectLook};
 pub use crate::panel_icon::{IconRect, PanelIcon};
 pub use crate::panel_place::{PanelButton, PanelCommand, PanelPlace, PanelPlaces, PanelUpgrade};
@@ -103,6 +111,7 @@ pub use crate::state_animation::{
     AnimationMode, SpeedRange, StartFrame, StateAnimation, StateClip, StatePlay,
 };
 pub use crate::state_set::StateSet;
+pub use crate::stream_look::StreamLook;
 pub use crate::team_colors::TeamColors;
 pub use crate::terrain_file::{
     BorderWrap, DecalVertex, GroundQuad, Overlay, TerrainDecals, TerrainFile, TerrainFileFields,
@@ -110,6 +119,7 @@ pub use crate::terrain_file::{
 };
 pub use crate::texture_format::TextureFormat;
 pub use crate::texture_levels::TextureLevels;
+pub use crate::topple_look::ToppleLook;
 pub use crate::track_marks::TrackMarks;
 pub use crate::tread_dust::{SpeedScale, TreadDust};
 pub use crate::tread_look::{TrackLook, TreadLook};

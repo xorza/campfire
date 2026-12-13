@@ -57,6 +57,21 @@ impl CapabilityRefusal for OrdersRefusal {
     }
 }
 
+/// Why the mode's `[guard]` does not load. Packages are untrusted, so each is an expected
+/// failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum GuardError {
+    /// A time is too long to count in ticks.
+    #[error("guard's time: {0}")]
+    Time(#[from] TimeTooLarge),
+    /// A range's ratio is below 0.
+    #[error("a guard's ratio is at least 0")]
+    Negative,
+    /// The outer range's ratio is below the inner's.
+    #[error("a guard's outer ratio is at least its inner")]
+    OuterInside,
+}
+
 /// Why the mode's `[retaliation]` or a unit type's `retaliate` does not load. Packages are
 /// untrusted, so each is an expected failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

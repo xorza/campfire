@@ -11,9 +11,26 @@ use serde::{Serialize, Serializer};
 /// side).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct ImportedModifier {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) duration_ms: Option<Number>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) interval_ms: Option<Number>,
+    /// The action its source runs at its carrier each interval.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) interval_action: Option<DeclaredName>,
+    /// The action its carrier, or its source when it has one, runs at its carrier as it starts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) start_action: Option<DeclaredName>,
+    /// The action its carrier, or its source when it has one, runs at its carrier as it runs out
+    /// its time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) expire_action: Option<DeclaredName>,
     /// The units a player's modifier holds on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) affects: Option<FilterData>,
+    /// The player modifier its carrier's player holds while a living carrier holds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) player: Option<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) aura: Option<ImportedAura>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -31,12 +48,14 @@ pub(crate) enum ImportedStat {
     Pct(Number),
 }
 
-/// An aura as the mode's data writes it: its radius, the units it takes, and the modifier it
-/// holds on them.
+/// An aura as the mode's data writes it: its radius, the units it takes, whether its source is
+/// spared, and the modifier it holds on them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct ImportedAura {
     pub(crate) radius: Number,
     pub(crate) affects: FilterData,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) spares_source: bool,
     pub(crate) modifier: DeclaredName,
 }
 

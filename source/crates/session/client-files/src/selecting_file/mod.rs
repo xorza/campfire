@@ -7,7 +7,7 @@ use crate::client_path;
 /// A mode's `client/selecting.toml`: the filters of the match's tags that name what the selection's
 /// keys take of the player's units, the army, the aircraft, the workers and the heroes, and the
 /// tiers of its bases, of which the base's view takes the first that holds a unit; a key whose
-/// filter the file leaves out does nothing (selection-and-camera.md, The mode names what each key
+/// filter the file leaves out does nothing (02-engine-core.md, The mode names what each key
 /// takes).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

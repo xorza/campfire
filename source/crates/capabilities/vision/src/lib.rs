@@ -6,32 +6,48 @@
     reason = "a Bevy query names its data and its filters in one type"
 )]
 
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use campfire_common::EnumAll;
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_players::Player;
-use campfire_sim::Capability;
-use campfire_units::{SeenBy, UnitEntity, UnitsSystems};
-use campfire_values::UnitType;
+use campfire_sim::{Capability, SimSystems, SimTick};
+use campfire_stats::StatBook;
+use campfire_units::{BreakTicks, Disguise, SeenBy, StealthRider, UnitEntity, UnitsSystems};
+use campfire_values::{EngineTag, TagProperties, UnitType};
 
+use crate::sight_scales::SightScales;
 use crate::vision_column::RowReads;
 
 #[cfg(feature = "internals")]
 pub mod bench;
+mod breaks;
 mod brush_map;
 mod cell_bits;
+mod detect_range;
+mod detected_tag;
+mod disguise_effect_data;
+mod disguises;
 mod error;
 mod explored_cells;
 mod fog;
 mod grid_data;
+mod grid_looks;
 mod refused_reveals;
 mod reveals;
 mod run_cache;
 mod seeing;
 mod seen_cells;
 mod seen_targets;
+mod shown_range;
+mod shown_range_data;
 mod sight;
 mod sight_maps;
+mod sight_scales;
+mod stealth;
+mod stealth_clock;
+mod stealth_data;
+mod stealths;
 mod team_sight;
 mod vision_api;
 mod vision_book;
@@ -42,18 +58,30 @@ mod vision_effect;
 mod vision_grid;
 mod vision_groups;
 
+pub use crate::breaks::Breaks;
 pub use crate::brush_map::BrushMap;
 pub use crate::cell_bits::CellBits;
-pub use crate::error::{TooManyReveals, VisionDataError};
+pub use crate::detect_range::DetectRange;
+pub use crate::detected_tag::DetectedTag;
+pub use crate::disguise_effect_data::DisguiseEffectData;
+pub use crate::disguises::Disguises;
+pub use crate::error::{StealthDataError, TooManyReveals, VisionDataError};
 pub use crate::explored_cells::ExploredCells;
 pub use crate::fog::Fog;
 pub use crate::grid_data::{BrushData, GridData};
+pub use crate::grid_looks::GridLooks;
 pub use crate::refused_reveals::RefusedReveals;
 pub use crate::reveals::{Reveal, Reveals};
 pub use crate::seeing::Seeing;
 pub use crate::seen_cells::SeenCells;
 pub use crate::seen_targets::SeenTargets;
+pub use crate::shown_range::ShownRange;
+pub use crate::shown_range_data::ShownRangeData;
 pub use crate::sight::Sight;
+pub use crate::stealth::Stealth;
+pub use crate::stealth_clock::StealthClock;
+pub use crate::stealth_data::{StealthBreak, StealthData};
+pub use crate::stealths::Stealths;
 pub use crate::team_sight::{ByHolding, ByVision, PointSight, TeamSight};
 pub use crate::vision_api::VisionApi;
 pub use crate::vision_book::VisionBook;
@@ -72,6 +100,10 @@ pub struct Vision;
 pub enum VisionSystems {
     /// A fog that holds no Vision stage's sight, a new or a restored match's, is filled.
     Refill,
+    /// Each unit of a stealth hides or shows itself, after the tick's damage, so its tags derive
+    /// before the units are seen (04-capabilities/vision.md, The pass runs in Mode), and a disguise
+    /// near its target ends.
+    Hide,
     /// Each team marks what it may see.
     See,
 }
@@ -82,6 +114,7 @@ impl ModuleSystems for VisionSystems {
     fn place(self) -> SetPlace {
         match self {
             Self::Refill => SetPlace::at(UnitsSystems::Begin),
+            Self::Hide => SetPlace::stage(SimSystems::Mode),
             Self::See => SetPlace::at(UnitsSystems::End),
         }
     }
@@ -90,12 +123,15 @@ impl ModuleSystems for VisionSystems {
 impl Module for Vision {
     const CAPABILITY: Option<Capability> = Some(Capability::Vision);
     const NEEDS: &'static [Capability] = &[];
-    const USES: &'static [Capability] = &[];
+    const USES: &'static [Capability] = &[Capability::Stats];
     type Systems = VisionSystems;
 
     fn declare<D: Declarations>(d: &mut D) {
         d.section::<VisionData>();
+        d.section::<StealthData>();
         d.section::<GridData>();
+        d.listed::<DisguiseEffectData>();
+        d.engine_tags(&[Self::HIDING]);
         d.resource::<Reveals>();
         d.report::<RefusedReveals>();
         d.cache::<Fog>();
@@ -107,6 +143,27 @@ impl Module for Vision {
         d.column::<VisionColumn, RowReads>(VisionColumn::fill_row);
         d.api(VisionApi::register);
         d.part::<UnitEntity, Sight>(|at| at.of_type::<Sight>().copied());
+        d.component::<DetectRange>();
+        d.book::<ById<UnitType, DetectRange>>(DetectRange::book);
+        d.part::<UnitEntity, DetectRange>(|at| at.of_type::<DetectRange>().copied());
+        d.book::<ById<UnitType, ShownRange>>(ShownRange::book);
+        d.book::<ById<UnitType, DetectedTag>>(DetectedTag::book);
+        d.book::<ById<UnitType, Stealth>>(Stealth::book);
+        d.component::<StealthClock>();
+        d.part::<UnitEntity, StealthClock>(|at| {
+            at.of_type::<Stealth>()?;
+            let now = at.world().resource::<SimTick>().start();
+            Some(StealthClock::spawned(now, at.position()?))
+        });
+        d.component::<BreakTicks>();
+        d.part::<UnitEntity, BreakTicks>(|at| {
+            at.of_type::<Stealth>().map(|_| BreakTicks::default())
+        });
+        d.component::<StealthRider>();
+        d.part::<UnitEntity, StealthRider>(|at| {
+            let stealth = at.of_type::<Stealth>()?;
+            stealth.rider.then(StealthRider::default)
+        });
         // What each team sees is the server's (10-replication-audiences.md, Prediction reads only
         // what its client holds): a predicting client holds none.
         d.server_part::<UnitEntity, SeenBy>();
@@ -120,12 +177,28 @@ impl Module for Vision {
         d.server_part::<Player, SeenCells>();
     }
 
-    /// Adds vision to a match when its map has a grid: in Vision, the last stage of a
+    /// Hides the units of a stealth, in a match with one, in Mode, on the server; and adds vision
+    /// to a match when its map has a grid: in Vision, the last stage of a
     /// tick, each living unit with a sight reveals the grid cells around it to its vision group,
     /// and each unit learns the teams that see it, with the reveals under way. A match of no grid
     /// sees nothing. What a team sees is the server's: a predicting client holds the units its
     /// team sees, as the server sends them, and reveals nothing.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
+        let stealths = cx
+            .book::<ById<UnitType, Stealth>>()
+            .is_some_and(|stealths| !stealths.is_empty());
+        if stealths {
+            cx.server(VisionSystems::Hide, Stealths::hide);
+        }
+        cx.server(
+            VisionSystems::Hide,
+            Disguises::reveal.run_if(any_with_component::<Disguise>),
+        );
+        // A unit's sight follows its stats wherever the mode scales it, as the orders read it
+        // with no grid too.
+        if cx.book::<StatBook>().is_some_and(StatBook::scales_sight) {
+            cx.server(VisionSystems::See, SightScales::scale.before(Seeing::see));
+        }
         if !cx.book::<VisionBook>().is_some_and(VisionBook::has_grid) {
             return;
         }
@@ -135,6 +208,12 @@ impl Module for Vision {
         );
         cx.server(VisionSystems::See, (Seeing::see, Seeing::share).chain());
     }
+}
+
+impl Vision {
+    /// The engine tag of a unit its stealth hides: hidden, so only its own group and a group that
+    /// detects it see it (04-capabilities/vision.md, A hiding unit holds an engine tag).
+    pub const HIDING: EngineTag = EngineTag::new(5, "hiding", TagProperties::NONE.with_hidden());
 }
 
 #[cfg(feature = "internals")]
@@ -153,6 +232,7 @@ pub mod internals {
 
     use crate::Vision;
     use crate::brush_map::BrushMap;
+    use crate::grid_looks::GridLooks;
     use crate::vision_book::VisionBook;
     use crate::vision_column::VisionColumn;
     use crate::vision_grid::VisionGrid;
@@ -168,6 +248,7 @@ pub mod internals {
             let brush = BrushMap::new(&grid, brush);
             let shroud = false;
             let vision = VisionGrid {
+                looks: GridLooks::Exact,
                 grid,
                 brush,
                 teams,
@@ -220,6 +301,7 @@ pub mod internals {
             // the sight a test sets, as a match with vision does.
             let shroud = false;
             let vision = VisionGrid {
+                looks: GridLooks::Exact,
                 grid,
                 brush,
                 teams,

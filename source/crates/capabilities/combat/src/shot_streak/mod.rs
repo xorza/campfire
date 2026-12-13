@@ -1,24 +1,20 @@
-use bevy_ecs::change_detection::{DetectChanges, Ref};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::Has;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
-use campfire_actions::ActionsData;
+use campfire_actions::{ActionsData, AttackAim};
 use campfire_common::{Tick, Ticks};
 use campfire_declarations::{BookCx, BookError, ById};
-use campfire_sim::{
-    DueIndex, DueUnit, Removals, SimComponent, SimTick, StableId, TimedKept, TimedProcess,
-    TimedRuns,
-};
+use campfire_sim::{DueIndex, DueUnit, SimComponent, SimTick, TimedKept, TimedProcess, TimedRuns};
 use campfire_states::{NotSent, Replication};
-use campfire_stats::{GrantFrom, Grants, Hold, ModifierAppliers, Modifiers, Way};
-use campfire_units::{Dead, UnitEntity};
-use campfire_values::{ActionId, ModifierId};
+use campfire_stats::{Hold, ModifierAppliers, Way};
+use campfire_units::UnitEntity;
+use campfire_values::{ActionId, ModifierId, UnitType};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::attack_data::AttackData;
+use crate::part_hold::PartHold;
 use crate::streak_shots::{FiredShot, StreakShot, StreakShots};
 use crate::weapon::{StageIndex, Streak, Weapon};
 
@@ -37,7 +33,7 @@ pub struct ShotStreak(Option<Shots>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct Shots {
     weapon: ActionId,
-    target: Option<StableId>,
+    target: Option<AttackAim>,
     count: u32,
     stage: Heat,
     coast_end: Tick,
@@ -227,46 +223,15 @@ impl ShotStreak {
             }
         }
     }
+}
 
-    /// Pushes the grants that make each unit hold exactly its streak's modifier under the streak's
-    /// hold, from itself at rank 1: its stage's or its fall's while it lives and holds one, and
-    /// none else (04-capabilities/stats.md, Passives by one pass). What a unit wants follows from
-    /// its streak, its death and its modifiers, so a run visits only the units whose streak or
-    /// modifiers changed or that lived again, as a removed modifier or a revival comes back to
-    /// its stage's at once.
-    pub(crate) fn want(
-        weapons: Res<'_, ById<ActionId, Weapon>>,
-        mut grants: ResMut<'_, Grants>,
-        units: Query<
-            '_,
-            '_,
-            (
-                Entity,
-                &StableId,
-                Ref<'_, Self>,
-                Has<Dead>,
-                Ref<'_, Modifiers>,
-            ),
-        >,
-        mut revived: Removals<'_, '_, Dead>,
-        mut lived: Local<'_, Vec<Entity>>,
-    ) {
-        lived.clear();
-        lived.extend(revived.read());
-        lived.sort_unstable();
-        for (entity, &id, streak, dead, modifiers) in &units {
-            let changed = streak.is_changed() || modifiers.is_changed();
-            if !(changed || lived.binary_search(&entity).is_ok()) {
-                continue;
-            }
-            let wanted = streak.modifier(&weapons).filter(|_| !dead);
-            grants.of(entity, id).hold_exactly(
-                Hold::Streak,
-                GrantFrom::Itself,
-                wanted.as_slice(),
-                Some(&modifiers),
-            );
-        }
+impl PartHold for ShotStreak {
+    const HOLD: Hold = Hold::Streak;
+    type Book = ById<ActionId, Weapon>;
+
+    /// Its stage's or its fall's modifier, while it holds one.
+    fn wanted(&self, weapons: &ById<ActionId, Weapon>, _: UnitType, wanted: &mut Vec<ModifierId>) {
+        wanted.extend(self.modifier(weapons));
     }
 }
 

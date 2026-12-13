@@ -16,7 +16,7 @@ use crate::projectile_flight::ProjectileFlight;
 impl Projectiles {
     /// The rule of every projectile type: a homing one is faster than the mode's move speed cap,
     /// and one that hits nothing neither homes, stops on a hit, hits once a cast, nor is wide on
-    /// a line, as a curve's width meets its target.
+    /// a line, steered or falling, as a curve's width meets its target.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let cap = cx.given::<MoveSpeedCap>().map_or(Num::MAX, |cap| cap.0);
         for unit in cx.types() {
@@ -40,7 +40,7 @@ impl Projectiles {
                 ProjectileFlightData::Homing(_) => true,
                 ProjectileFlightData::Line(line) => line.stop_on_hit || line.once_per_cast || wide,
                 ProjectileFlightData::Curve(_) => false,
-                ProjectileFlightData::Steered(_) => wide,
+                ProjectileFlightData::Steered(_) | ProjectileFlightData::Fall(_) => wide,
             };
             if *projectile.hits() == ProjectileHits::Nothing && hits_aside {
                 return fail(ProjectileError::HitsNothing);
@@ -50,7 +50,8 @@ impl Projectiles {
     }
 
     /// The rule of every action's projectile delivery: a unit type of the projectile section,
-    /// aimed; a homing one alone and at a unit, a curve alone and at a unit or a point; one that
+    /// aimed; a homing one alone and at a unit, a curve, a steer or a fall alone and at a unit or
+    /// a point; one that
     /// hits a unit when the action has an `on_hit` list or hook, as a curve always meets what it
     /// aims at.
     pub(crate) fn deliveries_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
@@ -103,6 +104,7 @@ impl Projectiles {
                     ProjectileFlight::Steered if along || several => {
                         ProjectileDeliveryError::Steered
                     }
+                    ProjectileFlight::Fall if along || several => ProjectileDeliveryError::Fall,
                     ProjectileFlight::Line | ProjectileFlight::Homing
                         if *projectile.hits() == ProjectileHits::Nothing
                             && (hooks_hit || !action.on_hit.is_empty()) =>

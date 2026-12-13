@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU32};
 use std::sync::Arc;
 
 use bevy::asset::Handle;
@@ -14,6 +14,7 @@ use campfire_common::Tick;
 use campfire_declarations::{ByIdBuilder, Role};
 use campfire_math::{Num, Vec3};
 use campfire_names::{Filter, TagNames};
+use campfire_orders::GuardTargets;
 use campfire_players::ResourceAmount;
 use campfire_production::internals::TestBuild;
 use campfire_production::{
@@ -21,7 +22,7 @@ use campfire_production::{
     ResearchSpec, SiteStart, Style, TrainSpec,
 };
 use campfire_sim::{Capability, IdAllocator, UnitDues};
-use campfire_stats::{TypeUpgrade, TypeUpgrades, UpgradeTest};
+use campfire_stats::{TypeUpgrade, TypeUpgrades, UpgradeLasts, UpgradeTest};
 use campfire_units::{BodyForm, BodyShape, GroundPoint, Layer, TypeOrigin};
 use campfire_values::{ModifierId, Names, PackageIndex, Rank, Share};
 
@@ -486,6 +487,20 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
         press(Does::Command(PanelCommand::Rally), &selection),
         Some(Pressed::Aim(AimedCommand::Point(PointCommand::Rally)))
     );
+    // Each guard button aims at a point, for its targets.
+    let guard = |targets| {
+        Some(Pressed::Aim(AimedCommand::Point(PointCommand::Guard(
+            targets,
+        ))))
+    };
+    assert_eq!(
+        press(Does::Command(PanelCommand::Guard), &selection),
+        guard(GuardTargets::All)
+    );
+    assert_eq!(
+        press(Does::Command(PanelCommand::GuardAir), &selection),
+        guard(GuardTargets::Air)
+    );
     // An evacuation orders the selection; a rider's button its container, the dozer here, to let
     // that rider out.
     assert_eq!(
@@ -512,6 +527,16 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
     assert_eq!(
         PointCommand::AttackMove.order(to, at, &selection),
         ordered(OrdersDirective::AttackMove { to }.into())
+    );
+    assert_eq!(
+        PointCommand::Guard(GuardTargets::Air).order(to, at, &selection),
+        ordered(
+            OrdersDirective::Guard {
+                at: to,
+                targets: GuardTargets::Air,
+            }
+            .into()
+        )
     );
     assert_eq!(
         PointCommand::Rally.order(to, at, &selection),
@@ -597,6 +622,7 @@ fn a_tooltip_shows_a_buttons_name_key_costs_and_whole_seconds_and_a_dimmed_one_i
     let seconds = |ticks: u64| ticks.div_ceil(30);
     let paid = ButtonValue::Costs {
         costs: &costs,
+        price: Price::FULL,
         seconds: seconds(150),
     };
     let text = EngineText::english();
@@ -611,6 +637,7 @@ fn a_tooltip_shows_a_buttons_name_key_costs_and_whole_seconds_and_a_dimmed_one_i
     );
     let free = ButtonValue::Costs {
         costs: &[],
+        price: Price::FULL,
         seconds: seconds(151),
     };
     assert_eq!(tip("Wall", None, free), "Wall  6 s");
@@ -619,6 +646,16 @@ fn a_tooltip_shows_a_buttons_name_key_costs_and_whole_seconds_and_a_dimmed_one_i
         "Drill  [1]  done"
     );
     assert_eq!(tip("Sell", None, ButtonValue::Nothing), "Sell");
+    // At a price of a quarter off, 100 shows 75 and 25 shows 18.75, rounded down to 18.
+    let cheap = ButtonValue::Costs {
+        costs: &costs,
+        price: Price::of_share(-Num::QUARTER),
+        seconds: seconds(150),
+    };
+    assert_eq!(
+        tip("Dozer", Some(Key::KeyD), cheap),
+        "Dozer  [D]  75  18  5 s"
+    );
     // A train is pressed while its player pays its costs; a research held, an action unlearned
     // never; a command always.
     let train = Button {
@@ -634,6 +671,10 @@ fn a_tooltip_shows_a_buttons_name_key_costs_and_whole_seconds_and_a_dimmed_one_i
     let poor = |costs: &[ResourceAmount]| costs.is_empty();
     assert!(train.enabled(paid, rich));
     assert!(!train.enabled(paid, poor));
+    // A player of 80 affords the train at a quarter off, and not at its whole cost.
+    let some = |costs: &[ResourceAmount]| costs.iter().all(|cost| cost.amount <= 80);
+    assert!(train.enabled(cheap, some));
+    assert!(!train.enabled(paid, some));
     assert!(!train.enabled(ButtonValue::Done, rich));
     assert!(!train.enabled(ButtonValue::Nothing, rich));
     let stop = Button {
@@ -670,10 +711,15 @@ fn a_research_is_done_as_its_player_or_its_unit_from_itself_holds_it() {
     book.set(
         tank,
         TypeUpgrades(Box::new([TypeUpgrade {
-            test: UpgradeTest::Any(Box::new([drill])),
+            test: UpgradeTest::Any {
+                triggers: Box::new([drill]),
+                sources: NonZeroU32::MIN,
+            },
+            below: None,
             conflicts: Box::new([walls]),
             when: None,
             modifier: ModifierId::new(2),
+            lasts: UpgradeLasts::WhileMet,
         }])),
     );
     let conflicts = UpgradeConflicts::of_book(&book.build());
@@ -718,6 +764,7 @@ fn a_cast_shows_while_its_when_passes_and_dims_while_it_cools() {
     assert!(!button.enabled(ButtonValue::Cooling { seconds: 240 }, |_| true));
     let costs = ButtonValue::Costs {
         costs: &[],
+        price: Price::FULL,
         seconds: 0,
     };
     assert!(button.enabled(costs, |_| true));

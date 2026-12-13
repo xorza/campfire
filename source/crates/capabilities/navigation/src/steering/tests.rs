@@ -1,4 +1,5 @@
 use campfire_geometry::{Bounds, Grid, Radius, Shape};
+use campfire_names::TagNames;
 use campfire_sim::IdAllocator;
 
 use super::*;
@@ -52,6 +53,7 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
         gathers: false,
         idle: true,
         arrived: None,
+        tags: TagSet::NONE,
     };
     steering.read(Moves::Team, [still]);
     let goal = eighths(64, 0);
@@ -69,15 +71,41 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
         goal,
         into: None,
         depth: AsideDepth::default(),
+        crush: None,
     };
     steering.steer(
         (&mut planner, &mut budget),
-        &grid,
-        &statics,
+        (&grid, &statics, &Relations::default()),
         steered,
         route.read().ahead(),
     );
     assert_eq!(steering.blockers, [standing]);
+    // A crusher whose crush selects the enemies finds its way clear through an enemy that
+    // stands, so it keeps its route, and steers round one of its team, which is busy, so the
+    // crusher may not move it aside.
+    let enemies = Filter::parse("enemies", &TagNames::default()).unwrap();
+    let crusher = Steered {
+        team: Some(Team::new(0)),
+        crush: Some(enemies),
+        ..steered
+    };
+    for (team, blocked) in [(1, false), (0, true)] {
+        let still = TickBody {
+            team: Some(Team::new(team)),
+            idle: false,
+            ..still
+        };
+        steering.read(Moves::Team, [still]);
+        steering.blockers.clear();
+        steering.steer(
+            (&mut planner, &mut budget),
+            (&grid, &statics, &Relations::default()),
+            crusher,
+            route.read().ahead(),
+        );
+        let blockers = if blocked { vec![standing] } else { vec![] };
+        assert_eq!(steering.blockers, blockers, "team {team}");
+    }
 }
 
 #[test]
@@ -117,6 +145,7 @@ fn a_walker_that_gathers_steers_round_no_unit_that_gathers() {
             gathers: true,
             idle: false,
             arrived: None,
+            tags: TagSet::NONE,
         };
         steering.read(Moves::Team, [gathering_still]);
         let steered = Steered {
@@ -132,12 +161,12 @@ fn a_walker_that_gathers_steers_round_no_unit_that_gathers() {
             goal,
             into: None,
             depth: AsideDepth::default(),
+            crush: None,
         };
         steering
             .steer(
                 (&mut planner, &mut budget),
-                &grid,
-                &statics,
+                (&grid, &statics, &Relations::default()),
                 steered,
                 route.read().ahead(),
             )
@@ -180,6 +209,7 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
         gathers: false,
         idle: true,
         arrived: None,
+        tags: TagSet::NONE,
     };
     let route = PlannedRoute::new(goal, eighths(0, 0), &[goal]);
     let own = AsideDepth::default();
@@ -212,12 +242,12 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
             goal,
             into: None,
             depth,
+            crush: None,
         };
         steering
             .steer(
                 (&mut planner, &mut budget),
-                &grid,
-                &statics,
+                (&grid, &statics, &Relations::default()),
                 steered,
                 route.read().ahead(),
             )
@@ -253,6 +283,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
             gathers: false,
             idle,
             arrived: None,
+            tags: TagSet::NONE,
         }
     };
     let bodies = [
@@ -280,6 +311,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
         goal: eighths(64, 0),
         into: None,
         depth: AsideDepth::default(),
+        crush: None,
     };
     let stretch = (eighths(64, 0), Num::int(4));
     let mut asides = |moves, depth| {
@@ -382,6 +414,7 @@ fn a_goal_a_standing_unit_crowds_lies_within_the_two_radii_and_the_step_as_the_w
         gathers: false,
         idle: true,
         arrived: None,
+        tags: TagSet::NONE,
     };
     let mut steering = Steering::default();
     steering.read(Moves::Team, [still]);
@@ -401,6 +434,7 @@ fn a_goal_a_standing_unit_crowds_lies_within_the_two_radii_and_the_step_as_the_w
         goal: eighths(10, 0),
         into: None,
         depth: AsideDepth::default(),
+        crush: None,
     };
     assert!(steering.crowded(steered(-10), eighths(0, 10)));
     assert!(!steering.crowded(steered(-10), eighths(0, 11)));

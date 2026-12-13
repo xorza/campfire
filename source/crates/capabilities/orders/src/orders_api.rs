@@ -1,4 +1,4 @@
-use campfire_actions::ActionsColumn;
+use campfire_actions::{ActionsColumn, AttackAim};
 use campfire_script::{
     ApiBuilder, CapabilityRefusal, Checked, Ctx, MemberDecl, RoleSet, ScriptPosition, Unit,
 };
@@ -46,6 +46,7 @@ impl OrdersApi {
                     x: to.x,
                     z: to.z,
                     party: None,
+                    pace: None,
                 }))
             },
         )
@@ -85,6 +86,8 @@ impl OrdersApi {
         if let Some(refusal) = refusal {
             return Err(refusal.fail().into());
         }
-        ctx.queue(OrdersEffect(UnitOrder::Attack { target: target.id }))
+        ctx.queue(OrdersEffect(UnitOrder::Attack {
+            aim: AttackAim::Enemy(target.id),
+        }))
     }
 }

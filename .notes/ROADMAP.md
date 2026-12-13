@@ -59,11 +59,10 @@ The commands and mechanics a player meets within the first minutes of any skirmi
   - *Takes:* `RepairDockUpdate`, `AutoFindHealingUpdate`, `BaseRegenerateUpdate`, `CleanupHazardUpdate`; the 15 healing and 14 rider-heal containers dropped.
 - **R3. Weapon sets and bonuses.**
   - *End:* a weapon set or armor set changes by condition:
-    - garrisoned, veteran, crate-upgraded;
-    - China's Horde and Nationalism;
-    - GLA's Frenzy and salvage.
-  - *End:* weapon switches work, such as the Ranger's flash-bang and the Missile Defender's laser lock.
-  - *Takes:* the loss *Weapon sets and bonuses*; `HordeUpdate`, `WeaponBonusUpdate`, `LockWeaponCreate`; the 116 objects of a set of another condition; the panel's weapon switches.
+    - garrisoned, veteran, upgraded, a second life, by the original's best match;
+    - China's Horde and Nationalism.
+  - *End:* weapon switches work: the Ranger's flash-bang, the Scud Launcher's warheads and the Nuke Cannon's shells.
+  - *Takes:* the loss *Weapon sets and bonuses*; `HordeUpdate`, `LockWeaponCreate`; the 116 objects of a set of another condition; the panel's weapon switches.
 - **R4. Crates and salvage.**
   - *End:* a destroyed unit drops its crates:
     - money;
@@ -72,23 +71,23 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - units;
     - shroud;
     - GLA salvage, which arms a vehicle up to its third level.
+    - the crate sets' weapons and armors, of the tags R3 declares.
   - *End:* a unit that drives over a crate picks it up.
   - *Takes:* `CreateCrateDie`, `MoneyCrateCollide`, `VeterancyCrateCollide`, `HealCrateCollide`, `UnitCrateCollide`, `ShroudCrateCollide`, `SalvageCrateCollide`, an object on the ground that a unit picks up (items' world items, planned).
 - **R5. Stealth and detection.**
   - *End:*
     - GLA's camouflage hides its units and buildings;
     - the Stealth Fighter and Jarmen Kell stay hidden;
-    - the GPS Scrambler hides its area;
     - a stealthed unit that fires shows itself;
-    - a detector reveals them: the Listening Outpost, the Sentry Drone, the Radar Van's scan and others.
-  - *Takes:* `StealthUpdate` (114 objects), `StealthDetectorUpdate`, `GrantStealthBehavior`, `StealthUpgrade`, the losses *Stealth* and stealth in *Shroud and minimap*, a stealthed garrison's look.
+    - a detector reveals them: the Listening Outpost, the Sentry Drone, the Radar Van and others.
+  - *Takes:* `StealthUpdate` (132 objects), `StealthDetectorUpdate`, `StealthUpgrade`, the losses *Stealth* and stealth in *Shroud and minimap*.
 - **R6. Line of sight and reveals.**
   - *End:*
     - a weapon that needs a clear line holds its fire behind a cliff;
     - sight starts at the seer's cell;
     - an object revealed to all shows to every player;
     - the scans and spy objects reveal their areas.
-  - *Takes:* the losses *Line of sight* and *Shroud and minimap*; `SpyVisionUpdate`, `DynamicShroudClearingRangeUpdate`, `ActiveShroudUpgrade`.
+  - *Takes:* the losses *Line of sight* and *Shroud and minimap*; `DynamicShroudClearingRangeUpdate`'s pings, `ShroudRevealToAllRange`. `SpyVisionUpdate` goes to R18 and the Spy Drone and `VisionObject` to the objects a list creates; `ActiveShroudUpgrade` is on no object.
 - **R7. Crush and topple.**
   - *End:*
     - a tank crushes infantry and cars;
@@ -110,6 +109,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the Avenger's and Paladin's lasers and the Patriot's assist shoot missiles and shells down;
     - jets and helicopters fire countermeasures;
     - a missile coasts, falls and dies as in the original.
+    - the Avenger's designator marks its target, at which others fire faster (`TARGET_FAERIE_FIRE`).
   - *Takes:* the losses *A projectile's life and its sound* and *A missile's flight*; `PointDefenseLaserUpdate`, `CountermeasuresBehavior`, `AssistedTargetingUpdate` (29 assisted weapons), `LaserUpdate`.
 - **R10. Capture, hack and sabotage.**
   - *End:*
@@ -119,6 +119,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the Saboteur sabotages each kind of building;
     - the Hijacker takes a vehicle;
     - Jarmen Kell shoots its pilot out.
+    - the Missile Defender's laser lock fires its laser-guided missiles.
   - *Takes:* `SpecialAbility`, `SpecialAbilityUpdate`, `HijackerUpdate`, `ConvertToHijackedVehicleCrateCollide`, `SabotageCommandCenterCrateCollide`, `SabotageFakeBuildingCrateCollide`, `SabotageInternetCenterCrateCollide`, `SabotageMilitaryFactoryCrateCollide`, `SabotagePowerPlantCrateCollide`, `SabotageSuperweaponCrateCollide`, `SabotageSupplyCenterCrateCollide`, `SabotageSupplyDropzoneCrateCollide`; the weapons whose damage takes no life, 4.
 - **R11. Demolitions and mines.**
   - *End:*
@@ -126,14 +127,13 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the Terrorist and the Bomb Truck blow themselves up, and the Bomb Truck disguises itself;
     - GLA's demo traps and Rebels' booby traps go off;
     - China's mines and cluster mines lie as minefields that dozers clear.
-  - *Takes:* `StickyBombUpdate`, `ConvertToCarBombCrateCollide`, `DemoTrapUpdate`, `MinefieldBehavior`, `GenerateMinefieldBehavior`, `FireWeaponWhenDeadBehavior`, `FireWeaponWhenDamagedBehavior`; the small structures the import leaves out.
-- **R12. Pilots, prone and deploy.**
+  - *Takes:* `StickyBombUpdate`, `ConvertToCarBombCrateCollide`, the Bomb Truck's `DisguisesAsTeam`, the detectors of mines alone, `DemoTrapUpdate`, `MinefieldBehavior`, `GenerateMinefieldBehavior`, `FireWeaponWhenDeadBehavior`, `FireWeaponWhenDamagedBehavior`; the small structures the import leaves out.
+- **R12. Pilots and deploy.**
   - *End:*
-    - America's pilots eject and crew an empty vehicle;
-    - infantry goes prone under fire;
-    - the Nuke Cannon, Inferno Cannon and Scud Launcher deploy before they fire;
+    - America's pilots eject and climb into their player's vehicles;
+    - the Nuke Cannon deploys before it fires, as the Inferno Cannon and the Scud Launcher hold no deploy and every `ProneUpdate` of the game is commented out;
     - the Strategy Center's battle plans give their bonuses.
-  - *Takes:* `EjectPilotDie`, `PilotFindVehicleUpdate`, `ProneUpdate`, `DeployStyleAIUpdate`, `BattlePlanUpdate`.
+  - *Takes:* `EjectPilotDie`, `VeterancyCrateCollide` of `IsPilot`, `DeployStyleAIUpdate`, `BattlePlanUpdate` and the Strategy Center's detection it turns on.
 - **R13. Drones and slaves.**
   - *End:* America's vehicles take their Sentry, Battle, Hellfire and Scout drones; slaved units follow, repair and spot for their master.
   - *Takes:* `SlavedUpdate`, the drones of the loss *Helicopters*.
@@ -144,7 +144,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the Combat Cycle takes its rider;
     - the Internet Center holds its hackers;
     - riders leave by their exit paths and doors.
-  - *Takes:* the 12 tunnels, 6 Overlords, 9 rider changes, 4 internet hacks and 4 station points dropped; `TransportAIUpdate`; the loss *Transports and garrisons*; `TunnelContain`'s defenders.
+  - *Takes:* the 12 tunnels, 6 Overlords, 9 rider changes, 4 internet hacks and 4 station points dropped; `TransportAIUpdate`; `UseRiderStealth`; a stealthed garrison's look; the loss *Transports and garrisons*; `TunnelContain`'s defenders.
 - **R15. The remaining upgrades.**
   - *End:* every upgrade of the install does what the original's does:
     - a locomotor set;
@@ -175,10 +175,10 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the Particle Cannon, the Nuclear Missile and the Scud Storm charge, fire and strike;
     - every player sees their public timers;
     - the lobby's option limits superweapons.
-  - *Takes:* `ParticleUplinkCannonUpdate`, `NeutronMissileUpdate`, `NeutronBlastBehavior`, `NeutronMissileSlowDeathBehavior`, `MissileLauncherBuildingUpdate`, `SpecialPowerCompletionDie`, the public timers of the loss *Veterancy and generals*.
+  - *Takes:* `ParticleUplinkCannonUpdate`, `NeutronMissileUpdate`, `NeutronBlastBehavior`, with it China's EMP mines, whose weapon fires a neutron blast, `NeutronMissileSlowDeathBehavior`, `MissileLauncherBuildingUpdate`, `SpecialPowerCompletionDie`, the public timers of the loss *Veterancy and generals*.
 - **R18. The other powers.**
   - *End:* every remaining power works, each with its cursor of its radius:
-    - Spy Satellite and Spy Drone;
+    - the Spy Drone, and the CIA's intelligence and China's satellite hacks;
     - Cash Hack and Cash Bounty;
     - Leaflet Drop;
     - Frenzy;
@@ -189,7 +189,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - Cleanup Area;
     - Defector;
     - the Rebel ambush.
-  - *Takes:* `SpyVisionSpecialPower`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `DefectorSpecialPower`, `DemoralizeSpecialPower`, `FireWeaponPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
+  - *Takes:* `SpyVisionSpecialPower`, `SpyVisionUpdate`, `GrantStealthBehavior`, `WeaponBonusUpdate`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `DefectorSpecialPower`, `DemoralizeSpecialPower`, `FireWeaponPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
 
 ## Phase 4: the map
 

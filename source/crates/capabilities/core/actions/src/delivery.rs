@@ -35,11 +35,6 @@ impl DeliveryAim {
     pub const fn flies_to_point(self) -> bool {
         matches!(self, Self::AtUnitOrPoint)
     }
-
-    /// Whether it flies to where it ends, as a splash goes off there.
-    pub const fn flies(self) -> bool {
-        !matches!(self, Self::Placed)
-    }
 }
 
 /// How each delivery type aims, which each module that delivers fills for its types: what an

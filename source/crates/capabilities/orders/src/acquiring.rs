@@ -7,7 +7,6 @@ use campfire_actions::{
     ProgressIndexes, RangeBonus, RangeFit, Stretch, Targets, TurretMount,
 };
 use campfire_declarations::ById;
-use campfire_geometry::Placed;
 use campfire_math::Num;
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_stats::UnitStats;
@@ -17,6 +16,7 @@ use campfire_vision::{ByVision, SeenTargets};
 
 use crate::acquire::{Acquire, NextScan};
 use crate::attack_move::AttackMove;
+use crate::guard::Guard;
 
 /// The idle scans of the units of types that declare one (04-capabilities/control.md, An idle
 /// unit scans for a target, as its type declares).
@@ -29,7 +29,8 @@ type Candidate = (u128, StableId);
 
 impl Acquiring {
     /// Scans for each unit due this tick that stands idle, with no destination, nothing under way
-    /// and no attack target, or that attack-moves with nothing under way and no attack target: it
+    /// and no attack target, its tags passing its type's requirement, or that attack-moves with
+    /// nothing under way and no attack target: it
     /// takes as its attack target, from its scan, the nearest unit its team sees, center to center,
     /// that a filter of its type's targets selects and that a weapon of it that selects it reaches,
     /// the lower stable id at one distance, and one that attack-moves stops its walk to attack it;
@@ -58,7 +59,7 @@ impl Acquiring {
             (
                 (&Position, &Team, &UnitType, &NextScan),
                 (&ActionSlots, &mut ActionProgress),
-                (Option<Walk>, Option<&mut AttackMove>),
+                (Option<Walk>, Option<&mut AttackMove>, Option<&Guard>),
                 (Option<&Body>, Option<&UnitTags>, Option<&UnitStats>),
             ),
             (Without<Dead>, Acting),
@@ -77,7 +78,7 @@ impl Acquiring {
             let Ok((
                 (&position, &team, &unit_type, &next),
                 (slots, mut progress),
-                (walk, attack_move),
+                (walk, attack_move, guard),
                 (body, tags, stats),
             )) = units.get_mut(entity)
             else {
@@ -98,9 +99,12 @@ impl Acquiring {
                 .as_ref()
                 .is_some_and(|attack_move| attack_move.goal().is_some());
             let walks = walk.as_ref().is_some_and(|walk| walk.goal().is_some());
+            // A guard's scan takes the place of the idle scan.
+            let guards = guard.is_some_and(|guard| guard.post().is_some());
             let idle = progress.in_progress().is_none()
                 && progress.attack_target().is_none()
-                && (moves || !walks);
+                && (moves || !walks)
+                && !guards;
             let mounted = mounts
                 .as_ref()
                 .is_some_and(|mounts| mounts.get(unit_type).is_some());
@@ -113,7 +117,12 @@ impl Acquiring {
                 continue;
             }
             let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
-            let from = Placed::new(position.get(), Body::shape_of(body));
+            // An attack-move scans whatever its unit's tags, as Zero Hour's
+            // `AIAttackMoveToState` takes a target with no veto of a stealthed unit.
+            if !moves && !acquire.requires.selects_tags(holder) {
+                continue;
+            }
+            let from = Body::volume(body, position.get(), targets.map());
             let stretch = Stretch {
                 bonuses: bonuses.as_deref(),
                 stats: stats.map_or(&[][..], UnitStats::values),
@@ -123,7 +132,9 @@ impl Acquiring {
             };
             let metric = targets.metric();
             let mut nearest: Option<Candidate> = None;
-            let bound = reach.checked_add(from.shape.bound()).unwrap_or(Num::MAX);
+            let bound = reach
+                .checked_add(from.base().shape.bound())
+                .unwrap_or(Num::MAX);
             near.current().visit_near(position.get(), bound, |entry| {
                 let other = entry.id;
                 if other == id {
@@ -146,12 +157,14 @@ impl Acquiring {
                     return ControlFlow::Continue(());
                 }
                 let mut weapons = slots.weapons_in(&actions, holder, Some((relation, unit.tags)));
-                let to = Placed::new(unit.position, unit.shape);
+                let Some(to) = targets.volume_of(other) else {
+                    return ControlFlow::Continue(());
+                };
                 let reached = weapons.any(|slot| {
                     let values = stretch
                         .values_in(slots, &actions, slot)
                         .expect("a weapon's slot is learned");
-                    targets.reach(from, values.range, values.min_range, to) == RangeFit::Within
+                    targets.reach(from, &values, to) == RangeFit::Within
                 });
                 if reached {
                     nearest = Some(candidate);

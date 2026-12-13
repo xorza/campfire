@@ -5,13 +5,13 @@ use campfire_actions::{ActionProgress, ActionSlots, SlotTimes};
 use campfire_declarations::ById;
 use campfire_players::OnMatch;
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
-use campfire_units::{Dead, Owner};
+use campfire_units::{Dead, Life, Owner};
 use campfire_values::{ActionId, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::enter_spec::EnterSpec;
 use crate::rider_size::RiderSize;
 use crate::use_slot::UseSlot;
-use crate::use_spec::UseSpec;
+use crate::use_spec::UseSpecs;
 
 /// The uses as an order checks them: whether a unit may use an object, and with which slot and
 /// action. A client reads the objects it holds, the server's among them, and the users it
@@ -19,7 +19,7 @@ use crate::use_spec::UseSpec;
 #[derive(SystemParam, Debug)]
 pub struct Using<'w, 's> {
     index: Res<'w, EntityIndex>,
-    specs: Res<'w, ById<UnitType, UseSpec>>,
+    specs: Res<'w, ById<UnitType, UseSpecs>>,
     entries: Res<'w, ById<UnitType, EnterSpec>>,
     sizes: Res<'w, ById<UnitType, RiderSize>>,
     slots: Res<'w, ById<UnitType, UseSlot>>,
@@ -41,9 +41,9 @@ type Objects<'w, 's> = Query<
     (Without<Dead>, Allow<Unpredicted>),
 >;
 
-/// A living unit's type, team, tags, slots and player, of those that hold their slots' times and
-/// progress beside their id, as the use order writes them: a client may hold a unit's slots before
-/// their times, which only its owner receives.
+/// A living unit's type, team, tags, slots, player and life, of those that hold their slots' times
+/// and progress beside their id, as the use order writes them: a client may hold a unit's slots
+/// before their times, which only its owner receives.
 type Users<'w, 's> = Query<
     'w,
     's,
@@ -53,6 +53,7 @@ type Users<'w, 's> = Query<
         Option<&'static UnitTags>,
         &'static ActionSlots,
         Option<&'static Owner>,
+        Option<&'static Life>,
     ),
     (
         Without<Dead>,
@@ -70,20 +71,22 @@ pub struct UnitUse {
 }
 
 impl Using<'_, '_> {
-    /// The use of the living unit `object` by the living unit of `user`: none when the object's
-    /// type has no `use`, the user's no `uses` or no slot of its use kind, or the object's users
-    /// do not select the user, by how the object's team regards the user's and the user's tags.
+    /// The use of the living unit `object` by the living unit of `user`: the first of the object
+    /// type's uses that its tags open and whose users select the user, by how the object's team
+    /// regards the user's and the user's tags; none when there is none, or the user's type has no
+    /// `uses` or no slot of its use kind (04-capabilities/interaction.md, A type may hold several
+    /// uses).
     pub fn of(&self, user: Entity, object: StableId) -> Option<UnitUse> {
         let (specs, slots) = (&self.specs, &self.slots);
-        let (&object_type, &object_team, ..) = self.objects.get(self.index.get(object)?).ok()?;
-        let spec = *specs.get(object_type)?;
-        let (&user_type, &team, tags, held, _) = self.users.get(user).ok()?;
+        let object = self.objects.get(self.index.get(object)?).ok()?;
+        let (&object_type, &object_team, _, object_tags) = object;
+        let specs = specs.get(object_type)?;
+        let (&user_type, &team, tags, held, ..) = self.users.get(user).ok()?;
         let kind = slots.get(user_type)?.kind();
         let relation = self.relations.get().between(object_team, team);
         let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
-        if !spec.admits(relation, tags) {
-            return None;
-        }
+        let object_tags = object_tags.map_or_else(TagSet::default, |tags| tags.tags);
+        let spec = specs.first(object_tags, relation, tags)?;
         Some(UnitUse {
             slot: held.first_of(kind)?,
             action: spec.action(),
@@ -92,9 +95,10 @@ impl Using<'_, '_> {
 
     /// The entry of the living unit `container` by the living unit of `rider`: none when the
     /// container's type has no `enter`, the container's tags do not open it, the rider's no `uses`
-    /// or no size, the container's riders' filters do not select the rider, or the container is
-    /// another player's. Whether the container takes it, its room among it, its resolve tests
-    /// (04-capabilities/interaction.md, An entry is an action of the container's;
+    /// or no size, the container's riders' filters do not select the rider, the container is
+    /// another player's, or it heals and the rider is whole (04-capabilities/interaction.md, A
+    /// container may heal its riders whole). Whether the container takes it, its room among it, its
+    /// resolve tests (04-capabilities/interaction.md, An entry is an action of the container's;
     /// 04-capabilities/interaction.md, A bunker is an entry a tag opens).
     pub fn entry(&self, rider: Entity, container: StableId) -> Option<UnitUse> {
         let (&container_type, &container_team, held_by, container_tags) =
@@ -102,9 +106,9 @@ impl Using<'_, '_> {
         let spec = self.entries.get(container_type).filter(|spec| {
             spec.opens(container_tags.map_or_else(TagSet::default, |tags| tags.tags))
         })?;
-        let (&rider_type, &team, tags, held, owner) = self.users.get(rider).ok()?;
+        let (&rider_type, &team, tags, held, owner, life) = self.users.get(rider).ok()?;
         let player = |owner: Option<&Owner>| owner.map(|owner| owner.player_slot());
-        if !spec.sides(player(held_by), player(owner)) {
+        if !spec.sides(player(held_by), player(owner)) || !spec.takes_life(life) {
             return None;
         }
         self.sizes.get(rider_type)?;

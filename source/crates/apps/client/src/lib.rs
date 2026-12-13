@@ -54,6 +54,7 @@ mod placing;
 mod pointer;
 mod power_bar;
 mod rally_click;
+mod repair_click;
 mod report;
 mod right_click;
 mod selecting;

@@ -9,7 +9,7 @@ use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
 use campfire_combat::Combat;
 use campfire_common::{PlayerSlot, Tick};
-use campfire_interaction::{UseActionData, UseSlot, UseSpec};
+use campfire_interaction::{UseActionData, UseSlot, UseSpec, UseSpecs};
 use campfire_math::Num;
 use campfire_names::Filter;
 use campfire_orders::OrdersDirective;
@@ -69,15 +69,22 @@ fn on_interrupt(ctx, user, target) {
 /// The objects of a match of uses, each a type of 500 life: a shrine, whose prayer winds up
 /// 100 ms, 3 ticks at 30 a second, and channels 300 ms, ticking each 100 ms, which damage cuts;
 /// a well, whose draw is the same but damage does not cut it; and an altar, whose offering has no
-/// channel and which only allies use. Each use reaches 2 m. The users are the types `walking
-/// caster`, which walks 1 m a tick, and `caster`, which stands, each with a use slot.
+/// channel and which only allies use, two wells, one open only while it holds the tag `holding`,
+/// which no well holds, the other only while it does not, and a shrine well of three uses: the
+/// altar's offering, the closed well's draw and the shrine's prayer. Each use reaches 2 m. The
+/// users are the types `walking caster`, which walks 1 m a tick, and `caster`, which stands, each
+/// with a use slot.
 #[derive(Debug, Clone, Copy)]
 struct Objects {
     shrine: UnitType,
     well: UnitType,
     altar: UnitType,
+    closed_well: UnitType,
+    open_well: UnitType,
+    shrine_well: UnitType,
     pray: ActionId,
     draw: ActionId,
+    offer: ActionId,
 }
 
 impl Objects {
@@ -106,23 +113,37 @@ impl Objects {
             load("draw", Some(false)),
             load("offer", None),
         );
-        let mut object = |name: &str, action: ActionId, users: &str| {
+        let mut object = |name: &str, uses: &[(ActionId, &str, Option<&str>)]| {
             let core = UnitTypeCore::default();
             let object = Units::load_type(&mut game, TypeScope::Mode, name, &core);
             Abilities::give_combatant(&mut game, object);
-            let users = Filter::of_match(&game, users);
-            Units::give_type(&mut game, object, UseSpec::new(action, users));
+            let specs = uses.iter().map(|&(action, users, open)| {
+                let users = Filter::of_match(&game, users);
+                let open = open.map(|open| Filter::of_match(&game, open));
+                UseSpec::new(action, users, open)
+            });
+            let specs: UseSpecs = specs.collect();
+            Units::give_type(&mut game, object, specs);
             object
         };
-        let shrine = object("shrine", pray, "all");
-        let well = object("well", draw, "all");
-        let altar = object("altar", offer, "allies");
+        let (praying, drawing) = ((pray, "all", None), (draw, "all", None));
+        let (offering, closed) = ((offer, "allies", None), (draw, "all", Some("all:holding")));
+        let shrine = object("shrine", &[praying]);
+        let well = object("well", &[drawing]);
+        let altar = object("altar", &[offering]);
+        let closed_well = object("closed well", &[closed]);
+        let open_well = object("open well", &[(draw, "all", Some("all:!holding"))]);
+        let shrine_well = object("shrine well", &[offering, closed, praying]);
         let objects = Self {
             shrine,
             well,
             altar,
+            closed_well,
+            open_well,
+            shrine_well,
             pray,
             draw,
+            offer,
         };
         (game, objects)
     }
@@ -148,14 +169,14 @@ fn use_data(channel: Option<bool>) -> ActionData {
                 pays: None,
             }),
             ..ActionData::of(
-                Targeting::Unit(FilterData::parse("all").unwrap()),
+                Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
                 CastData::default(),
             )
             .keys
         },
         section: Arc::new(UseActionData::default()),
         ..ActionData::of(
-            Targeting::Unit(FilterData::parse("all").unwrap()),
+            Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
             CastData::default(),
         )
     }
@@ -194,7 +215,7 @@ fn is_busy(game: &Match, user: StableId) -> bool {
     game.part::<ActionProgress>(user).in_progress().is_some()
 }
 
-fn failed(game: &mut Match) -> Vec<FailedCall> {
+pub(crate) fn failed(game: &mut Match) -> Vec<FailedCall> {
     game.resource_mut::<ScriptFailures>().take_calls()
 }
 
@@ -307,6 +328,24 @@ fn a_use_is_dropped_by_a_unit_with_no_use_slot_one_its_users_refuse_or_one_beyon
         [shrine, foreign, own].map(|id| Stats::health(&game, id)),
         [500, 500, 499]
     );
+    // The well open only while it holds the tag `holding` refuses the use; the one open while
+    // it does not takes it (04-capabilities/interaction.md, A use may need its
+    // object's tags).
+    for (gated, takes) in [(objects.closed_well, false), (objects.open_well, true)] {
+        let gated = object(&mut game, gated, 1, 0);
+        order(&mut game, 0, user, use_of(gated));
+        assert_eq!(is_busy(&game, user), takes, "{gated:?}");
+        order(&mut game, 0, user, OrdersDirective::Stop);
+    }
+    // The shrine well takes the first of its uses that opens and admits the user: of team 1, the
+    // offering admits allies alone and the draw is closed, so the user prays; of the user's team,
+    // it offers (04-capabilities/interaction.md, A type may hold several uses).
+    for (team, taken) in [(1, objects.pray), (0, objects.offer)] {
+        let shrine_well = object(&mut game, objects.shrine_well, 1, team);
+        order(&mut game, 0, user, use_of(shrine_well));
+        assert_eq!(held(&game, user), Some(taken), "{team}");
+        order(&mut game, 0, user, OrdersDirective::Stop);
+    }
     // A unit that is no object, the combatant, is no use's target.
     order(&mut game, 0, user, use_of(unslotted));
     assert!(!is_busy(&game, user));
@@ -399,4 +438,5 @@ fn a_second_use_of_one_object_keeps_its_slot_and_a_use_of_another_fills_it_afres
     assert_eq!(failed(&mut game), []);
 }
 
+mod pickups;
 mod riding;

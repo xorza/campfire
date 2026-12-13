@@ -6,7 +6,7 @@ use campfire_geometry::Volume;
 use campfire_math::{Distance, Num, Rounding, SinCos, Vec3};
 use campfire_units::StatId;
 use campfire_values::{
-    ActionId, DamageKind, ModifierId, NameId, Rank, RelationSet, Speed, Tag, TagSet,
+    ActionId, DamageKind, DeathKind, ModifierId, NameId, Rank, Speed, Tag, TagSet, UnitType,
 };
 
 use campfire_names::Filter;
@@ -19,22 +19,31 @@ use crate::error::CombatDataError;
 use crate::per_rank::PerRank;
 
 /// What makes an action of kind `attack` a weapon, as the match runs it: where its rate and its
-/// damage come from, the kind of damage it deals, how its hit reaches its target, the filter of
-/// the targets it prefers, its clip at each rank, its bound of pitch, and its shot streak, if it
-/// has them. Its cases hold what the load's rules list: a bonus only beside a period or an amount
-/// of its own, a speed only with no projectile, a splash or a scatter only with one.
+/// damage come from, the kind of damage it deals, how its hit reaches its target, its splash, the
+/// filter of the targets it prefers, its clip at each rank, its bound of pitch, and its shot
+/// streak, if it has them. Its cases hold what the load's rules list: a bonus only beside a period
+/// or an amount of its own, a speed only with no projectile, a scatter only with one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Weapon {
     pub(crate) rate: Rate,
     pub(crate) damage: WeaponDamage,
     pub kind: DamageKind,
+    /// The kind of the deaths it deals (04-capabilities/combat.md, A death has a kind).
+    pub(crate) death: DeathKind,
     pub(crate) delivery: WeaponDelivery,
+    pub(crate) splash: Option<Splash>,
     pub(crate) prefers: Option<Filter>,
     pub(crate) clip: Option<PerRank<ClipRule>>,
     pub pitch: Option<Pitch>,
     pub streak: Option<Streak>,
     pub(crate) pre_attack: Option<PreAttackRule>,
     pub(crate) aim: Option<Num>,
+    /// The meters about its attacker's center within which a shot of it at a unit calls for help
+    /// (04-capabilities/combat.md, An attack may ask for help).
+    pub(crate) assist: Option<Distance>,
+    /// The damage its unit takes as its hit lands, a suicide's, in place of its hit's own when it
+    /// has no splash (04-capabilities/combat.md, An attack may spend its unit).
+    pub(crate) suicide: Option<Num>,
 }
 
 /// A weapon's pre-attack as the match runs it (04-capabilities/combat.md, A pre-attack): its
@@ -46,14 +55,19 @@ pub struct PreAttackRule {
 }
 
 /// A weapon's splash as the match runs it (04-capabilities/combat.md, An attack may splash):
-/// where its projectile ends, its damage to each living unit of the relations `affects` names
-/// whose volume lies within `radius` meters, and to its source unless `spares_source`; and its
-/// outer ring, if it has one.
+/// where its projectile ends, or about its target as a hit of no projectile lands, its damage to
+/// each living unit `affects` selects, by its relation and its tags, whose volume lies within
+/// `radius` meters, and to its source unless `spares_source`; and its outer ring, if it has one.
+/// With `at_source`, it goes off about its source's place as its hit lands, and with
+/// `spares_kin`, it spares its source's allies of its source's type (04-capabilities/combat.md, A
+/// splash may go off at its source; 04-capabilities/combat.md, A splash may spare its kin).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Splash {
     pub(crate) radius: Distance,
-    pub(crate) affects: RelationSet,
+    pub(crate) affects: Filter,
     pub(crate) spares_source: bool,
+    pub(crate) at_source: bool,
+    pub(crate) spares_kin: bool,
     pub(crate) outer: Option<OuterRing>,
 }
 
@@ -176,16 +190,12 @@ pub enum WeaponDamage {
 
 /// How a weapon's hit reaches its target: at once; after the time its speed takes over the
 /// distance, with no projectile (04-capabilities/combat.md, A slow weapon delays its damage); or
-/// by the projectile its action launches, which may splash where it ends and scatter where it
-/// aims.
+/// by the projectile its action launches, which may scatter where it aims.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WeaponDelivery {
     AtOnce,
     Slow(Speed),
-    Projectile {
-        splash: Option<Splash>,
-        scatter: Option<Scatter>,
-    },
+    Projectile { scatter: Option<Scatter> },
 }
 
 /// A weapon's clip at one rank: the shots it fires before it reloads, the ticks of its reload,
@@ -291,20 +301,29 @@ impl Pitch {
 }
 
 impl Weapon {
-    /// Its projectile's splash, if it has one.
+    /// Its splash, if it has one.
     pub const fn splash(&self) -> Option<&Splash> {
-        match &self.delivery {
-            WeaponDelivery::Projectile { splash, .. } => splash.as_ref(),
-            WeaponDelivery::AtOnce | WeaponDelivery::Slow(_) => None,
-        }
+        self.splash.as_ref()
+    }
+
+    /// The type whose allies of it its splash spares as its source's kin, `source`'s, when its
+    /// splash spares them (04-capabilities/combat.md, A splash may spare its kin).
+    pub(crate) fn kin(&self, source: Option<UnitType>) -> Option<UnitType> {
+        self.splash.as_ref().filter(|splash| splash.spares_kin)?;
+        source
     }
 
     /// Its projectile's scatter, if it has one.
     pub const fn scatter(&self) -> Option<&Scatter> {
         match &self.delivery {
-            WeaponDelivery::Projectile { scatter, .. } => scatter.as_ref(),
+            WeaponDelivery::Projectile { scatter } => scatter.as_ref(),
             WeaponDelivery::AtOnce | WeaponDelivery::Slow(_) => None,
         }
+    }
+
+    /// Whether its action launches a projectile.
+    pub const fn fires_projectile(&self) -> bool {
+        matches!(self.delivery, WeaponDelivery::Projectile { .. })
     }
 
     /// Whether its speed delays its hit.
@@ -468,11 +487,11 @@ pub(crate) mod internals {
     use campfire_declarations::internals::BookLoad;
     use campfire_geometry::MAX_BOUND;
     use campfire_math::{Distance, Num};
-    use campfire_names::Filter;
+    use campfire_names::{Filter, Filters};
     use campfire_players::ResourceAmount;
     use campfire_stats::{StatRule, Stats};
     use campfire_units::{PoolCost, StatId};
-    use campfire_values::{ActionId, DamageKind, ModifierId, RelationSet, Speed, Stat, UnitType};
+    use campfire_values::{ActionId, DamageKind, DeathKind, ModifierId, Speed, Stat, UnitType};
 
     use crate::Combat;
     use crate::attack_data::PreAttackEach;
@@ -513,16 +532,36 @@ pub(crate) mod internals {
     }
 
     impl Splash {
-        /// A splash of `radius` to the units of `affects`, and to its source unless
+        /// A splash of `radius` to the units `affects` selects, and to its source unless
         /// `spares_source`; `None` for a radius below 0 or past `MAX_BOUND`.
-        pub fn new(radius: Num, affects: RelationSet, spares_source: bool) -> Option<Self> {
+        pub fn new(radius: Num, affects: Filter, spares_source: bool) -> Option<Self> {
             let radius = Distance::new(radius).filter(|radius| radius.get() <= MAX_BOUND)?;
             Some(Self {
                 radius,
                 affects,
                 spares_source,
+                at_source: false,
+                spares_kin: false,
                 outer: None,
             })
+        }
+
+        /// The same splash about its source's place.
+        #[must_use]
+        pub fn at_source(self) -> Self {
+            Self {
+                at_source: true,
+                ..self
+            }
+        }
+
+        /// The same splash sparing its source's allies of its source's type.
+        #[must_use]
+        pub fn sparing_kin(self) -> Self {
+            Self {
+                spares_kin: true,
+                ..self
+            }
         }
 
         /// The same splash with an outer ring of `radius` dealing `amounts` at each rank; `None`
@@ -568,7 +607,8 @@ pub(crate) mod internals {
         }
     }
 
-    /// A weapon tests arm units with: what it aims at, its range, its windup, the type of the
+    /// A weapon tests arm units with: what it aims at, its range, its minimum, the ground it lets
+    /// rise above its line, its windup, the type of the
     /// homing projectile it fires, if it fires one, where its rate and its damage come from, the
     /// stat that speeds its own period, the kind of its damage, the filter of the targets it
     /// prefers, its clip, its cost in pools and in a player resource, and its splash, its
@@ -576,9 +616,10 @@ pub(crate) mod internals {
     /// its attacker aims within, at its one rank.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct TestWeapon {
-        pub aim: Filter,
+        pub aim: Filters,
         pub range: ActionRange,
         pub min_range: Option<Distance>,
+        pub clear_line: Option<Distance>,
         pub windup: Ticks,
         pub projectile: Option<UnitType>,
         pub rate: Rate,
@@ -596,16 +637,19 @@ pub(crate) mod internals {
         pub streak: Option<Streak>,
         pub pre_attack: Option<PreAttackRule>,
         pub aim_deg: Option<Num>,
+        pub assist: Option<Distance>,
+        pub suicide: Option<Num>,
     }
 
     impl TestWeapon {
         /// A melee weapon at `aim` within `range` that winds up `windup`, of the first two stats'
         /// rate and damage, of the first damage kind, costing nothing.
-        pub fn new(aim: Filter, range: ActionRange, windup: Ticks) -> Self {
+        pub fn new(aim: impl Into<Filters>, range: ActionRange, windup: Ticks) -> Self {
             Self {
-                aim,
+                aim: aim.into(),
                 range,
                 min_range: None,
+                clear_line: None,
                 windup,
                 projectile: None,
                 rate: Rate::Stat(StatId::new(0)),
@@ -623,6 +667,8 @@ pub(crate) mod internals {
                 streak: None,
                 pre_attack: None,
                 aim_deg: None,
+                assist: None,
+                suicide: None,
             }
         }
     }
@@ -633,11 +679,15 @@ pub(crate) mod internals {
         pub fn add_weapon(world: &mut World, weapon: TestWeapon) -> ActionId {
             let action = TestAction {
                 min_range: weapon.min_range,
+                clear_line: weapon.clear_line,
                 cost: weapon.cost,
                 resource_cost: weapon.resource_cost,
                 ..TestAction::new(
                     ActionKind::Attack,
-                    Aim::Unit(weapon.aim),
+                    Aim::Unit {
+                        filters: weapon.aim,
+                        trips: false,
+                    },
                     weapon.range,
                     weapon.windup,
                 )
@@ -655,13 +705,9 @@ pub(crate) mod internals {
                 tags: Box::new([]),
             });
             let delivery = match (weapon.projectile, weapon.speed) {
-                (Some(_), None) => WeaponDelivery::Projectile {
-                    splash: weapon.splash,
-                    scatter,
-                },
+                (Some(_), None) => WeaponDelivery::Projectile { scatter },
                 (Some(_), Some(_)) => panic!("a test's weapon of a projectile has no speed"),
                 (None, speed) => {
-                    assert!(weapon.splash.is_none(), "a test's splash is a projectile's");
                     assert!(scatter.is_none(), "a test's scatter is a projectile's");
                     speed.map_or(WeaponDelivery::AtOnce, WeaponDelivery::Slow)
                 }
@@ -673,13 +719,17 @@ pub(crate) mod internals {
                         rate: weapon.rate,
                         damage: weapon.damage,
                         kind: weapon.kind,
+                        death: DeathKind::FIRST,
                         delivery,
+                        splash: weapon.splash,
                         prefers: weapon.prefers,
                         clip: weapon.clip.map(|clip| PerRank::of([clip])),
                         pitch: weapon.pitch,
                         streak: weapon.streak,
                         pre_attack: weapon.pre_attack,
                         aim: weapon.aim_deg,
+                        assist: weapon.assist,
+                        suicide: weapon.suicide,
                     },
                 );
             });

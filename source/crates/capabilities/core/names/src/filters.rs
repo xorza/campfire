@@ -39,6 +39,12 @@ impl FromIterator<Filter> for Filters {
     }
 }
 
+impl From<Filter> for Filters {
+    fn from(filter: Filter) -> Self {
+        Self::from([filter])
+    }
+}
+
 impl<const N: usize> From<[Filter; N]> for Filters {
     fn from(filters: [Filter; N]) -> Self {
         filters.into_iter().collect()

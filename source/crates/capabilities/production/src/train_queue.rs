@@ -221,11 +221,11 @@ impl SimComponent for TrainQueue {
     type Host = UnitEntity;
 
     // An action that is no train and no research, or of a rank past its ranks, has nothing to
-    // make, and an entry that paid other than its action's cost at its rank would refund what
-    // nobody paid; a queue of a type that produces nothing, or past what its type holds, breaks
-    // the rule of its room; and a head started by the tick the match runs next, and ends no
-    // sooner than its own time after its start and no later than that time at the slowest the
-    // mode's power speed goes.
+    // make, and an entry that paid other than its player's price may make of its action's cost
+    // at its rank would refund what nobody paid; a queue of a type that produces nothing, or
+    // past what its type holds, breaks the rule of its room; and a head started by the tick the
+    // match runs next, and ends no sooner than its own time after its start and no later than
+    // that time at the slowest the mode's power speed goes.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let book = world.resource::<ActionBook>();
         let queued = world.resource::<ById<ActionId, QueuedSpec>>();
@@ -233,7 +233,11 @@ impl SimComponent for TrainQueue {
             let action = book
                 .get(entry.action)
                 .filter(|action| queued.get(entry.action).is_some() && action.has_rank(entry.rank));
-            action.is_some_and(|action| self.paid(place) == Some(action.resource_cost(entry.rank)))
+            action.is_some_and(|action| {
+                let paid = self.paid(place);
+                let cost = action.resource_cost(entry.rank);
+                paid.is_some_and(|paid| ResourceAmount::priced(cost, paid))
+            })
         });
         let capacity = ProducerSpec::of_unit(world, entity)
             .map(|production| NonZeroUsize::from(production.queue).get());

@@ -7,7 +7,7 @@ use campfire_common::Tick;
 use campfire_script::CapabilityRefusal;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, SimEdgeSystems, SimSystems, SimUpdate};
-use campfire_values::Named;
+use campfire_values::{DeathKind, Named};
 
 use super::*;
 
@@ -74,7 +74,9 @@ fn on_input(ctx, player, name, value) {
             target: one,
             amount: Num::int(10),
             kind: DamageKind::new(0),
-            cause: DamageCause::Effect,
+            cause: DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
             action: None,
             depth: 0,
             hit: None,

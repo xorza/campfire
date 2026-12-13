@@ -1,15 +1,15 @@
 //! Each flaw a package can have fails the load of the MOBA packages with its own problem.
-use campfire_actions::{ActionField, ActionProblem, PipelineField};
-use campfire_combat::CombatDataError;
+use campfire_actions::{ActionField, ActionProblem, PipelineField, SlotError};
+use campfire_combat::{CombatDataError, DeathError, DetonateError};
 use campfire_common::DeclaredName;
 use campfire_mode::{ModeDataError, ModeError};
 use campfire_names::Filter;
 use campfire_navigation::{MapProblem, NavigationDataError};
 use campfire_package::{LoadProblem, Place, ScriptProblem};
-use campfire_projectiles::ProjectileError;
+use campfire_projectiles::{DecoysError, ProjectileError};
 use campfire_test_packages::Edit;
 use campfire_units::{StatId, TypesError};
-use campfire_values::{ActionId, DamageKind, ModifierId, Named, Param};
+use campfire_values::{ActionId, DamageKind, DeathKind, ModifierId, Named, Param, Tag, UnitType};
 use campfire_vision::VisionDataError;
 
 use crate::flaws::{Flaw, fails_each};
@@ -20,8 +20,23 @@ use crate::moba;
 /// A flaw, the package it is in, and the problem it fails the load with.
 use crate::mode_package::{
     CHAIN_FIRE, CREEP_AI, HUSK, HUSK_MANIFEST, LASH_OUT, MANIFEST, MAP, MODE, MODE_DATA,
-    MODE_SCRIPT, RIME, UNITS, read_fails, stat_loop,
+    MODE_SCRIPT, RIME, SPELLS, UNITS, read_fails, stat_loop,
 };
+
+/// A death action that aims at nothing.
+const DROP: &str = "\n[actions.drop]\nkind = \"death\"\ntargeting = \"none\"\n";
+
+/// `DROP` run by a death of the kind `burned`, which the mode does not name.
+const DROP_BURNED: &str =
+    "\n[actions.drop]\nkind = \"death\"\ntargeting = \"none\"\ndeaths = [\"burned\"]\n";
+
+/// `DROP` detonating `fizzle`, which names no action, about its unit.
+const DROP_FIZZLE: &str = "\n[actions.drop]\nkind = \"death\"\ntargeting = \"none\"\n\
+                           on_resolve = [{ detonate = { weapon = \"fizzle\" }, to = \"source\" }]\n";
+
+/// `DROP` detonating the tower's attack about its unit.
+const DROP_TOWER: &str = "\n[actions.drop]\nkind = \"death\"\ntargeting = \"none\"\n\
+                          on_resolve = [{ detonate = { weapon = \"tower_attack\" }, to = \"source\" }]\n";
 
 /// Flaws of a weapon, a place on the map, an AI, the visibility, the names the release plans,
 /// a cooldown cut, a hold, a stat change and the loops of stats.
@@ -101,6 +116,120 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // A type's death actions are actions of its package of the kind `death`, which aim at the
+    // killer or at nothing, and which no slot and no loadout names (04-capabilities/combat.md, A
+    // death action tests its unit and its killer).
+    Flaw::of(
+        UNITS,
+        Edit::Set("units.melee_creep.combat", r#"{ deaths = ["drop"] }"#),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: ActionId::NAMES, at: Place::UnitType(unit), name } if unit == "melee_creep" && name == "drop"),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Set(
+            "units.melee_creep.combat",
+            r#"{ deaths = ["tower_attack"] }"#,
+        ),
+        MODE,
+        |problem| {
+            let name = DeclaredName::new("tower_attack").unwrap();
+            rule_at(
+                problem,
+                &unit_type("melee_creep"),
+                &DeathError::NotDeath(name),
+            )
+        },
+    ),
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Append(DROP),
+        also: &[(
+            UNITS,
+            Edit::Set(
+                "units.melee_creep.slots",
+                r#"{ weapon = ["melee_creep_attack", "drop"] }"#,
+            ),
+        )],
+        package: MODE,
+        refused: |problem| {
+            let name = DeclaredName::new("drop").unwrap();
+            rule_at(
+                problem,
+                &unit_type("melee_creep"),
+                &SlotError::Unslotted(name),
+            )
+        },
+    },
+    Flaw::of(
+        MODE_DATA,
+        Edit::Append("\n[actions.drop]\nkind = \"death\"\ntargeting = \"point\"\n"),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "drop"),
+                &ActionProblem::UnslottedAims,
+            )
+        },
+    ),
+    // A weapon's and a death action's death kinds are the mode's, and a detonation's weapon an
+    // attack of its package of a splash and no projectile (04-capabilities/combat.md, A death
+    // has a kind; 04-capabilities/combat.md, A death action may test the kind;
+    // 04-capabilities/combat.md, A detonation is an effect).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set("actions.tower_attack.death_kind", r#""burned""#),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: DeathKind::NAMES, at: Place::Entry { table: "actions", name: action }, name: kind } if action == "tower_attack" && kind == "burned"),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Append(DROP_BURNED),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: DeathKind::NAMES, at: Place::Entry { table: "actions", name: action }, name: kind } if action == "drop" && kind == "burned"),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Append(DROP_FIZZLE),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: ActionId::NAMES, at: Place::Entry { table: "actions", name: action }, name: weapon } if action == "drop" && weapon == "fizzle"),
+    ),
+    Flaw::of(MODE_DATA, Edit::Append(DROP_TOWER), MODE, |problem| {
+        let name = DeclaredName::new("tower_attack").unwrap();
+        rule_at(
+            problem,
+            &entry("actions", "drop"),
+            &DetonateError::NoSplash(name),
+        )
+    }),
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Append(DROP_TOWER),
+        also: &[(
+            MODE_DATA,
+            Edit::Set(
+                "actions.tower_attack.splash",
+                r#"{ radius = "1.0", affects = "enemies" }"#,
+            ),
+        )],
+        package: MODE,
+        refused: |problem| {
+            let name = DeclaredName::new("tower_attack").unwrap();
+            rule_at(
+                problem,
+                &entry("actions", "drop"),
+                &DetonateError::Projectile(name),
+            )
+        },
+    },
+    Flaw::of(SPELLS, Edit::Append(DROP), "player-spells", |problem| {
+        rule_at(
+            problem,
+            &entry("actions", "drop"),
+            &ActionProblem::LoadoutHolds,
+        )
+    }),
     // A rate bonus speeds a period of the weapon's own, and a streak's stages are some, their
     // shots strictly growing, each a modifier of its package
     // (04-capabilities/combat.md, A weapon's own period may speed up by a stat;
@@ -266,6 +395,14 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
                 "a sight range is a number that is not negative",
             )
         },
+    ),
+    // A detector detects one tag of the match's alone (04-capabilities/vision.md, A detector may
+    // detect mines alone).
+    Flaw::of(
+        UNITS,
+        Edit::Set("units.melee_creep.vision.detects", r#""mines""#),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: Tag::NAMES, name, .. } if name == "mines"),
     ),
     // A passive is one table that names its modifier, so its hold only while ready does not
     // stand without one, and the two keys it was are no keys of an action
@@ -496,6 +633,49 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         MODE,
         |problem| rule_at(problem, &unit_type("tower_bolt"), &ProjectileError::Gravity),
     ),
+    // A type's decoys are of a type of its package that delivers nothing, drawn at a chance of 0
+    // to 1, living and thrown a time above none (04-capabilities/actions.md, A type may throw
+    // decoys).
+    Flaw::of(
+        UNITS,
+        Edit::Append(
+            "\n[units.melee_creep.decoys]\nunit = \"flare\"\nlife_ms = 400\nvolley = 2\nvolleys = 2\nevery_ms = 300\nchance = \"0.5\"\ndelay_ms = 100\nfools = \"all\"\n",
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, at: Place::UnitType(at), name } if at == "melee_creep" && name == "flare"),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Append(
+            "\n[units.melee_creep.decoys]\nunit = \"tower_bolt\"\nlife_ms = 400\nvolley = 2\nvolleys = 2\nevery_ms = 300\nchance = \"0.5\"\ndelay_ms = 100\nfools = \"all\"\n",
+        ),
+        MODE,
+        |problem| rule_at(problem, &unit_type("melee_creep"), &DecoysError::Delivered),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Append(
+            "\n[units.melee_creep.decoys]\nunit = \"sight_ward\"\nlife_ms = 400\nvolley = 2\nvolleys = 2\nevery_ms = 300\nchance = \"1.5\"\ndelay_ms = 100\nfools = \"all\"\n",
+        ),
+        MODE,
+        |problem| rule_at(problem, &unit_type("melee_creep"), &DecoysError::Chance),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Append(
+            "\n[units.melee_creep.decoys]\nunit = \"sight_ward\"\nlife_ms = 0\nvolley = 2\nvolleys = 2\nevery_ms = 300\nchance = \"0.5\"\ndelay_ms = 100\nfools = \"all\"\n",
+        ),
+        MODE,
+        |problem| rule_at(problem, &unit_type("melee_creep"), &DecoysError::Life),
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Append(
+            "\n[units.melee_creep.decoys]\nunit = \"sight_ward\"\nlife_ms = 400\nvolley = 2\nvolleys = 2\nevery_ms = 0\nchance = \"0.5\"\ndelay_ms = 100\nfools = \"all\"\n",
+        ),
+        MODE,
+        |problem| rule_at(problem, &unit_type("melee_creep"), &DecoysError::Every),
+    ),
     Flaw::of(
         LASH_OUT,
         Edit::Replace("ctx.params.radius", "ctx.params.radios"),
@@ -565,6 +745,20 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
                 problem,
                 &entry("actions", "blink"),
                 &ActionProblem::ClampAims,
+            )
+        },
+    ),
+    // Only a unit aim trips a trap (04-capabilities/actions.md, A booby trap goes off as its
+    // building is used).
+    Flaw::of(
+        "moba/spells/data/loadout.toml",
+        Edit::Set("actions.haste.trips", "true"),
+        "player-spells",
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "haste"),
+                &ActionProblem::TripAims,
             )
         },
     ),

@@ -209,10 +209,9 @@ impl Construction {
             .and_then(|slots| slots.slot(order.slot))
             .and_then(|slot| slot.action)
             .expect("a build's slot holds its action");
-        paid.clear();
         let book = world.resource::<ActionBook>();
         let build = book.get(action).expect("a build in the book");
-        paid.extend_from_slice(build.resource_cost(start.rank));
+        start.price.of_all(build.resource_cost(start.rank), paid);
         let time = build
             .windup_ticks(start.rank)
             .expect("a build's time fits a Num");

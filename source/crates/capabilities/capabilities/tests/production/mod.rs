@@ -7,7 +7,7 @@ use campfire_actions::{ActionProgress, ActionSlots, SlotKind, TimedSlots};
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
 use campfire_codec::Binary;
-use campfire_common::{PlayerSlot, Tick, Ticks};
+use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_declarations::{ById, PerId};
@@ -16,12 +16,16 @@ use campfire_players::{DroppedOrders, Players, PlayersWorld, ResourceAmount};
 use campfire_production::*;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, SimComponent, SimTick, SimWorld, StableId, UnitDues, Unpredicted};
+use campfire_stats::{ModifierData, PlayerModifiers, StatChange, StatOp, StatRule, Stats};
 use campfire_units::internals::Spawn;
 use campfire_units::{
     Body, BodyForm, BodyShape, Dead, Destination, Layer, MoveStep, Owner, SpawnAt, SpawnPoint,
     Spawner, StatusTags, UnitTypeCore, Units, Variation, Variations,
 };
-use campfire_values::{ActionId, Allegiance, Rank, ResourceId, Team, TypeScope, UnitType};
+use campfire_values::{
+    ActionId, Allegiance, EngineStat, FilterData, Number, PackageIndex, Rank, ResourceId, Stat,
+    Team, TypeScope, UnitType,
+};
 
 /// A match of production alone, for a shop.
 fn shop_match() -> Match {
@@ -515,6 +519,89 @@ fn a_producer_whose_tags_block_production_neither_pays_nor_queues() {
 }
 
 #[test]
+fn a_train_pays_its_players_price_of_its_type_and_a_cancel_refunds_what_it_paid() {
+    // `discount` takes a quarter off the cost of its player's vehicles; a refinery's `refinery`
+    // gives its player `discount`. A grunt and a tank, a vehicle, each train in 4 ticks for 40
+    // gold, at a barracks and a factory of player 0, which holds 30.
+    let mut game = ordering_match();
+    let shop = Shop::place(&mut game);
+    let vehicle = UnitTypeCore {
+        tags: vec![DeclaredName::new("vehicle").unwrap()],
+        ..UnitTypeCore::default()
+    };
+    let tank = Units::load_type(&mut game, TypeScope::Mode, "tank", &vehicle);
+    Units::seal_types(&mut game, &BTreeMap::new());
+    let cost_scale = Stat::Engine(EngineStat::CostScale);
+    Stats::load_rules(
+        &mut game,
+        &BTreeMap::from([(cost_scale.clone(), StatRule::default())]),
+    );
+    let quarter_off = StatChange {
+        op: StatOp::Add,
+        value: Number::from(-Num::QUARTER),
+    };
+    let discount = ModifierData {
+        stats: BTreeMap::from([(cost_scale, quarter_off)]),
+        affects: Some(FilterData::parse("allies:vehicle").unwrap()),
+        ..ModifierData::default()
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "discount", &discount, None);
+    let refinery = ModifierData {
+        player: Some(DeclaredName::new("discount").unwrap()),
+        ..ModifierData::default()
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "refinery", &refinery, None);
+    let refinery = Stats::modifier(&game, PackageIndex::MODE, "refinery").unwrap();
+    let player = PlayerSlot::new(0);
+    Players::spawn(&mut game, 1, 1);
+    let mut resources = game.player_resources_mut(player).unwrap();
+    resources.add(shop.gold, 30).unwrap();
+    let cost = ResourceAmount {
+        resource: shop.gold,
+        amount: 40,
+    };
+    let [grunts, tanks] = [shop.grunt, tank]
+        .map(|made| Production::add_train(&mut game, made, Ticks::new(4), Some(cost)));
+    let [barracks, factory] = [(); 2].map(|()| Production::allocate_id(&mut game));
+    for (id, x, train) in [(barracks, 10, grunts), (factory, 20, tanks)] {
+        let queue = TrainQueue::default();
+        shop.producer(&mut game, id, x, Team::new(0), Some(player), train, queue);
+    }
+    let queued = |game: &Match, id| game.part::<TrainQueue>(id).entries().len();
+    let held = |game: &Match| {
+        (
+            shop.gold(game),
+            queued(game, barracks),
+            queued(game, factory),
+        )
+    };
+    // With no refinery, a tank costs its whole 40, which 30 does not afford.
+    Production::order_train(&mut game, factory);
+    game.step();
+    assert_eq!(held(&game), (30, 0, 0));
+    // The refinery gives `discount` from the tick after its own: a tank then costs 40 less a
+    // quarter, 30, which the player affords and pays.
+    let station = Spawn::of(shop.depot, Vec3::ZERO)
+        .owner(player)
+        .place(&mut game);
+    Stats::apply(&mut game, station, refinery, None);
+    game.steps(2);
+    Production::order_train(&mut game, factory);
+    game.step();
+    assert_eq!(held(&game), (0, 0, 1));
+    // A grunt, no vehicle, costs its whole 40 still, which 30 more does not afford.
+    let mut resources = game.player_resources_mut(player).unwrap();
+    resources.add(shop.gold, 30).unwrap();
+    Production::order_train(&mut game, barracks);
+    game.step();
+    assert_eq!(held(&game), (30, 0, 1));
+    // A cancel of the tank refunds the 30 it paid.
+    let cancel = ProductionDirective::CancelTrain { place: 0 };
+    Production::tick_ordering(&mut game, 0, factory, cancel);
+    assert_eq!(held(&game), (60, 0, 0));
+}
+
+#[test]
 fn a_train_queue_is_state_and_restores() {
     // A queue of two trains, the first ordered at tick 0 to be done at tick 3.
     let mut game = shop_match();
@@ -572,8 +659,9 @@ fn a_train_queue_is_state_and_restores() {
     assert!(check(now, 3));
     assert!(!check(now + 1, 3));
     assert_eq!(restored.part::<TrainQueue>(id), game.part::<TrainQueue>(id));
-    // An entry paid its action's cost at its rank, which a cancel refunds: of a train of 30 gold,
-    // one that paid the 30 holds, and one that paid 1, 31 or nothing fails.
+    // An entry paid what its player's price made of its action's cost at its rank, which a
+    // cancel refunds: of a train of 30 gold, one that paid the 30, 1 or 31 holds, as a price may
+    // make each, and one that paid nothing, or less than none, fails.
     let paying = |paid: &[ResourceAmount]| {
         let mut queue = TrainQueue::default();
         let queued = Queued {
@@ -592,8 +680,9 @@ fn a_train_queue_is_state_and_restores() {
         queue.check(&restored, entity)
     };
     assert!(paying(&[gold(30)]));
-    assert!(!paying(&[gold(1)]));
-    assert!(!paying(&[gold(31)]));
+    assert!(paying(&[gold(1)]));
+    assert!(paying(&[gold(31)]));
+    assert!(!paying(&[gold(-1)]));
     assert!(!paying(&[]));
 }
 
@@ -765,8 +854,11 @@ fn a_producers_door_opens_before_its_unit_leaves_and_closes_after_its_open_time(
 }
 
 mod construction;
+mod following;
 mod gathering;
 mod orders;
 mod places;
+mod repairing;
 mod research;
+mod runs;
 mod supply;

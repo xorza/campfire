@@ -7,6 +7,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | Name | Form | Roles | Capability | Status | What it is |
 | --- | --- | --- | --- | --- | --- |
 | `add_charge` | `(unit: Unit, action: text)`, `action` an action | every role of the sim | abilities | since 1.0 | gives `unit`'s ability `action`, of the script's package, a charge, up to its most |
+| `add_levels` | `(unit: Unit, track: text, levels: int)`, `track` a track | every role of the sim | progression | since 1.0 | gives `unit` the experience its type needs for `levels` levels more on `track`, one of its unit type's, none past the track's last |
 | `add_modifier` | `(unit: Unit, id: text)` or `(unit: Unit, id: text, duration_ms: ms)`, `id` a modifier | every role of the sim | stats | since 1.0 | applies the modifier `id` of the script's package to `unit` from the acting unit, with the call's action at its rank, which gives each param the modifier reads and does not declare, and returns its handle |
 | `add_player_modifier` | `(player: Player, id: text)`, `id` a modifier | every role of the sim | stats | since 1.0 | gives `player` the modifier `id` of the script's package, which every living unit it owns that the modifier's `affects` selects holds from no source and with no action, so the modifier declares each param it reads |
 | `add_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | every role of the sim | core | since 1.0 | adds `amount`, at least 0, of the player resource `name`, one the mode declares, to `player` |
@@ -19,6 +20,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `can_choose` | `(player: Player, choice: text, value: text)`, `choice` a choice | mode | core | since 1.0 | whether `player` may choose `value` of `choice`: no other player chose it in a unique choice |
 | `can_start` | `(unit: Unit, action: text)` | bot | orders | since 1.0 | whether `unit`, the bot's own, may start the train or the build of its slot that holds the action `action`, of any package, as the think began, as the order's own checks find it; a build's place its order finds |
 | `cancel_timer` | `(name: text)`, `name` a timer | mode | core | since 1.0 | ends every timer of `name` the call's script set, those the call set before among them |
+| `capture` | `(unit: Unit, by: Unit)` | every role of the sim | interaction | since 1.0 | gives `unit` the side of `by`, its player and team; nothing to a unit of that side, or to a container that takes its riders' side |
 | `carry` | read | mode | core | planned | the carry the session loaded, which the mode writes for the next session |
 | `chance` | `(p: Num)` | every role of the sim | core | since 1.0 | true with probability `p`, from 0 to 1, from the secret stream |
 | `charged` | read | action | abilities | since 1.0 | the share of its most a charged action charged, from 0 to 1 |
@@ -306,7 +308,6 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `stats` | stats | since 1.0 |
 | `passive` | stats | since 1.0 |
 | `upgrades` | stats | since 1.0 |
-| `hurt` | stats | since 1.0 |
 | `tracks` | progression | since 1.0 |
 | `experience` | progression | since 1.0 |
 | `combat` | combat | since 1.0 |
@@ -314,10 +315,14 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `barrels` | combat | since 1.0 |
 | `second_life` | combat | since 1.0 |
 | `navigation` | navigation | since 1.0 |
+| `crush` | navigation | since 1.0 |
+| `topple` | navigation | since 1.0 |
 | `flight` | navigation | since 1.0 |
 | `locomotor` | navigation | since 1.0 |
 | `vision` | vision | since 1.0 |
+| `stealth` | vision | since 1.0 |
 | `projectile` | projectiles | since 1.0 |
+| `decoys` | projectiles | since 1.0 |
 | `area` | areas | since 1.0 |
 | `production` | production | since 1.0 |
 | `spawns` | production | since 1.0 |
@@ -325,6 +330,9 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `node` | production | since 1.0 |
 | `drop_off` | production | since 1.0 |
 | `sell` | production | since 1.0 |
+| `repair` | production | since 1.0 |
+| `follow` | production | since 1.0 |
+| `dock` | production | since 1.0 |
 | `airfield` | airfields | since 1.0 |
 | `sortie` | airfields | since 1.0 |
 | `inventory` | items | since 1.0 |
@@ -333,6 +341,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `uses` | interaction | since 1.0 |
 | `enter` | interaction | since 1.0 |
 | `rides` | interaction | since 1.0 |
+| `pickup` | interaction | since 1.0 |
 | `orders` | orders | since 1.0 |
 | `acquire` | orders | since 1.0 |
 | `retaliate` | orders | since 1.0 |
@@ -358,7 +367,9 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `supply` | production | since 1.0 |
 | `power` | production | since 1.0 |
 | `items` | items | since 1.0 |
+| `guard` | orders | since 1.0 |
 | `retaliation` | orders | since 1.0 |
+| `scatter` | orders | since 1.0 |
 | `name` | core | since 1.0 |
 | `choices` | core | since 1.0 |
 | `inputs` | core | since 1.0 |
@@ -400,6 +411,10 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `spawn` | core | since 1.0 |
+| `remove` | core | since 1.0 |
+| `replace` | core | since 1.0 |
+| `end_tethered` | core | since 1.0 |
+| `first` | core | since 1.0 |
 | `to` | core | since 1.0 |
 | `loot` | core | planned |
 | `noise` | core | planned |
@@ -407,10 +422,22 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `purge` | stats | since 1.0 |
 | `restore` | stats | since 1.0 |
 | `xp` | progression | since 1.0 |
+| `perk` | progression | since 1.0 |
 | `damage` | combat | since 1.0 |
+| `attack` | combat | since 1.0 |
+| `detonate` | combat | since 1.0 |
+| `disarm` | combat | since 1.0 |
 | `heal` | combat | since 1.0 |
 | `move` | navigation | since 1.0 |
+| `disguise` | vision | since 1.0 |
 | `land` | areas | since 1.0 |
+| `recharge` | abilities | since 1.0 |
+| `outage` | production | since 1.0 |
+| `run` | airfields | since 1.0 |
+| `clear` | interaction | since 1.0 |
+| `capture` | interaction | since 1.0 |
+| `resource` | core | since 1.0 |
+| `steal` | core | since 1.0 |
 
 ### An action, `[actions.<id>]`
 
@@ -422,10 +449,12 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `when` | core | since 1.0 |
 | `range` | core | since 1.0 |
 | `min_range` | core | since 1.0 |
+| `clear_line` | core | since 1.0 |
 | `cooldown_ms` | core | since 1.0 |
 | `cost` | core | since 1.0 |
 | `windup_ms` | core | since 1.0 |
 | `clamp_to_range` | core | since 1.0 |
+| `trips` | core | since 1.0 |
 | `toggle` | core | since 1.0 |
 | `channel` | core | since 1.0 |
 | `hold` | core | since 1.0 |
@@ -437,6 +466,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `on_resolve` | core | since 1.0 |
 | `on_hit` | core | since 1.0 |
 | `on_end` | core | since 1.0 |
+| `on_channel_tick` | core | since 1.0 |
 | `delivery` | core | since 1.0 |
 | `kind` | core | since 1.0 |
 | `rate` | combat | since 1.0 |
@@ -445,6 +475,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `damage_bonus` | combat | since 1.0 |
 | `range_bonus` | combat | since 1.0 |
 | `damage_kind` | combat | since 1.0 |
+| `death_kind` | combat | since 1.0 |
 | `prefers` | combat | since 1.0 |
 | `amount` | combat | since 1.0 |
 | `period_ms` | combat | since 1.0 |
@@ -456,6 +487,8 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `streak` | combat | since 1.0 |
 | `pre_attack` | combat | since 1.0 |
 | `aim_deg` | combat | since 1.0 |
+| `assist` | combat | since 1.0 |
+| `suicide` | combat | since 1.0 |
 | `unit_type` | production | since 1.0 |
 | `requires` | production | since 1.0 |
 | `at_place` | production | since 1.0 |
@@ -469,6 +502,26 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `unit` | production | since 1.0 |
 | `bounce` | production | since 1.0 |
 | `deliver_ms` | production | since 1.0 |
+| `bonus` | production | since 1.0 |
+
+### An action's `kind`
+
+| Field | Capability | Status |
+| --- | --- | --- |
+| `interval` | stats | since 1.0 |
+| `start` | stats | since 1.0 |
+| `attack` | combat | since 1.0 |
+| `death` | combat | since 1.0 |
+| `crush` | navigation | since 1.0 |
+| `cast` | abilities | since 1.0 |
+| `train` | production | since 1.0 |
+| `research` | production | since 1.0 |
+| `build` | production | since 1.0 |
+| `gather` | production | since 1.0 |
+| `drop` | airfields | since 1.0 |
+| `use` | interaction | since 1.0 |
+| `enter` | interaction | since 1.0 |
+| `pickup` | interaction | since 1.0 |
 
 ### A modifier, `[modifiers.<id>]`
 
@@ -478,6 +531,9 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `duration_ms` | stats | since 1.0 |
 | `interval_ms` | stats | since 1.0 |
 | `interval_revival` | stats | since 1.0 |
+| `interval_action` | stats | since 1.0 |
+| `start_action` | stats | since 1.0 |
+| `expire_action` | stats | since 1.0 |
 | `stacks_expire_ms` | stats | since 1.0 |
 | `reapply` | stats | since 1.0 |
 | `held_sources` | stats | since 1.0 |
@@ -487,6 +543,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `shield` | stats | since 1.0 |
 | `aura` | stats | since 1.0 |
 | `affects` | stats | since 1.0 |
+| `player` | stats | since 1.0 |
 | `params` | stats | since 1.0 |
 | `state` | stats | since 1.0 |
 
@@ -496,6 +553,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | --- | --- | --- |
 | `radius` | stats | since 1.0 |
 | `affects` | stats | since 1.0 |
+| `spares_source` | stats | since 1.0 |
 | `modifier` | stats | since 1.0 |
 
 ### A track, `[tracks.<name>]`
@@ -507,6 +565,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `holder` | progression | since 1.0 |
 | `modifiers` | progression | since 1.0 |
 | `points` | progression | since 1.0 |
+| `scale` | progression | since 1.0 |
 
 ### A perk, `[perks.<name>]`
 
@@ -518,29 +577,20 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `level` | progression | since 1.0 |
 | `modifier` | progression | since 1.0 |
 
-### An action's `kind`
-
-| Field | Capability | Status |
-| --- | --- | --- |
-| `attack` | combat | since 1.0 |
-| `cast` | abilities | since 1.0 |
-| `train` | production | since 1.0 |
-| `research` | production | since 1.0 |
-| `build` | production | since 1.0 |
-| `gather` | production | since 1.0 |
-| `use` | interaction | since 1.0 |
-| `enter` | interaction | since 1.0 |
-
 ### The mode's `[combat]`
 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `damage_kinds` | combat | since 1.0 |
+| `death_kinds` | combat | since 1.0 |
 | `assist_window_ms` | combat | since 1.0 |
 | `attackers_ms` | combat | since 1.0 |
 | `life` | combat | since 1.0 |
 | `leech` | combat | since 1.0 |
 | `heal_scale` | combat | since 1.0 |
+| `damage_scale` | combat | since 1.0 |
+| `struck` | combat | since 1.0 |
+| `target_modifiers` | combat | since 1.0 |
 | `armors` | combat | since 1.0 |
 
 ### The mode's `[combat] leech`
@@ -557,6 +607,14 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `on_death` | combat | since 1.0 |
 | `armor` | combat | since 1.0 |
 | `armors` | combat | since 1.0 |
+| `deaths` | combat | since 1.0 |
+| `pulses` | combat | since 1.0 |
+| `defenses` | combat | since 1.0 |
+| `mine` | combat | since 1.0 |
+| `responses` | combat | since 1.0 |
+| `assists` | combat | since 1.0 |
+| `struck` | combat | since 1.0 |
+| `deploy` | combat | since 1.0 |
 
 ### A unit type's `turret`
 
@@ -584,6 +642,9 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `sight_range` | vision | since 1.0 |
+| `detect_range` | vision | since 1.0 |
+| `detects` | vision | since 1.0 |
+| `shown` | vision | since 1.0 |
 
 ### An action's `delivery`
 
@@ -608,6 +669,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `gravity` | projectiles | planned |
 | `curve` | projectiles | since 1.0 |
 | `steer` | projectiles | since 1.0 |
+| `fall` | projectiles | since 1.0 |
 
 ### A unit type's `area`
 
@@ -722,12 +784,13 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `buyers` | items | since 1.0 |
 | `sell_share` | items | since 1.0 |
 
-### A unit type's `use`
+### A use of a unit type's `use`
 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `action` | interaction | since 1.0 |
 | `users` | interaction | since 1.0 |
+| `open` | interaction | since 1.0 |
 
 ### A unit type's `uses`
 

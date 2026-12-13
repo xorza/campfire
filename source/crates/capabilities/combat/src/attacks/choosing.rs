@@ -5,7 +5,7 @@ use campfire_actions::{
     SlotTimes, Stretch, Targets,
 };
 use campfire_declarations::ById;
-use campfire_geometry::Placed;
+use campfire_geometry::Volume;
 use campfire_sim::{DueUnit, EntityIndex, Position, SimTick};
 use campfire_stats::UnitStats;
 use campfire_units::{Acting, Body, Dead};
@@ -23,7 +23,7 @@ pub(crate) struct Choosing;
 
 impl Choosing {
     /// Chooses, in Act before the chase, the weapon of each living unit the index of the attack
-    /// targets holds against the unit its attacks aim at, a living enemy, by its slots' times in
+    /// targets holds against what its attacks aim at, a living enemy, a forced unit or the ground, by its slots' times in
     /// the tick, its weapons' reach of the target and the armor the target's type gives its tags;
     /// the weapon of an attack in its windup stays its choice (04-capabilities/combat.md, Combat
     /// chooses the weapon; 04-capabilities/combat.md, The chosen weapon is the attack's). A turret
@@ -75,25 +75,24 @@ impl Choosing {
             else {
                 continue;
             };
-            let from = Placed::new(position.get(), Body::shape_of(body));
+            let from = Body::volume(body, position.get(), targets.map());
             let stretch = Stretch {
                 bonuses: bonuses.as_deref(),
                 stats: stats.map_or(&[][..], UnitStats::values),
             };
-            let reaches = |slot, to| {
+            let reaches = |slot, to: Option<Volume>| {
                 let values = stretch
                     .values_in(slots, &book, slot)
                     .expect("a weapon's values");
-                targets.reach(from, values.range, values.min_range, to) == RangeFit::Within
+                to.is_some_and(|to| targets.reach(from, &values, to) == RangeFit::Within)
             };
-            let aimed = progress
-                .aimed_at()
-                .and_then(|target| targets.enemy(team, target));
+            let aimed = progress.aimed_at().and_then(|aim| targets.aimed(team, aim));
             let chosen = match progress.in_progress() {
                 Some(InProgress::Attack { slot, .. }) => Some(slot),
                 _ => aimed.and_then(|target| {
-                    let armor = index
-                        .get(target.id)
+                    let armor = target
+                        .unit
+                        .and_then(|unit| index.get(unit))
                         .and_then(|at| types.get(at).ok())
                         .and_then(|&unit_type| armors.of(unit_type, target.tags));
                     let armed = Armed {
@@ -105,9 +104,8 @@ impl Choosing {
                         stats: stats.map_or(&[][..], UnitStats::values),
                         now: tick.start(),
                     };
-                    let relation = targets.relation(team, target.team);
-                    let to = Placed::new(target.position, target.shape);
-                    armed.choose((relation, target.tags), armor, |slot| reaches(slot, to))
+                    let to = targets.aimed_volume(target);
+                    armed.choose(target.selected(), armor, |slot| reaches(slot, to))
                 }),
             };
             // An attack in its windup strikes out of reach, as its range counts at its start.
@@ -115,8 +113,8 @@ impl Choosing {
             let kept = progress.attack_target().is_some()
                 || progress.attacking().is_some()
                 || chosen.zip(aimed).is_some_and(|(slot, target)| {
-                    let to = Placed::new(target.position, target.shape);
-                    turret.is_some_and(|turret| turret.carries(slots, slot)) && reaches(slot, to)
+                    turret.is_some_and(|turret| turret.carries(slots, slot))
+                        && reaches(slot, targets.aimed_volume(target))
                 });
             if !kept && progress.turret_target().is_some() {
                 progress.set_turret_target(None, &mut indexes.of(id, entity));

@@ -39,6 +39,7 @@ use crate::view::client_data::ClientLoad;
 use crate::view::client_data::terrain_image::TerrainImage;
 use crate::view::float_num::{FloatNum, ground_point};
 use crate::view::fog::{FogSight, MatchFog};
+use crate::view::guise::Guise;
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
 
@@ -120,9 +121,9 @@ const INSET_PX: f32 = 12.0;
 /// The color of the camera's view on the minimap.
 const VIEW: [u8; 3] = [255, 255, 255];
 
-/// The units the minimap draws whose place, team or owner changed, that died, or that entered a
-/// container, which draws no rider, since its last frame; those that left, lived again or came
-/// out of a container are read apart, as their parts went.
+/// The units the minimap draws whose place, team, guise or owner changed, that died, or that
+/// entered a container, which draws no rider, since its last frame; those that left, lived again,
+/// came out of a container or lost their guise are read apart, as their parts went.
 type ChangedUnits<'w, 's> = Query<
     'w,
     's,
@@ -131,6 +132,7 @@ type ChangedUnits<'w, 's> = Query<
         Or<(
             Changed<Position>,
             Changed<Team>,
+            Changed<Guise>,
             Changed<Owner>,
             Added<Dead>,
             Added<Disabled>,
@@ -485,17 +487,24 @@ impl MinimapView {
         mut view: ResMut<'_, Self>,
         mut images: ResMut<'_, Assets<Image>>,
         own: OwnPlayer<'_, '_>,
-        (units, changed, mut gone, mut revived, mut out): (
+        (units, changed, mut gone, mut revived, (mut out, mut bare)): (
             Query<
                 '_,
                 '_,
-                (&Position, &Team, &UnitType, Option<&Owner>),
+                (
+                    &Position,
+                    (&Team, &UnitType, Option<&Guise>),
+                    Option<&Owner>,
+                ),
                 (Without<Dead>, Allow<Unpredicted>),
             >,
             ChangedUnits<'_, '_>,
             RemovedComponents<'_, '_, Position>,
             RemovedComponents<'_, '_, Dead>,
-            RemovedComponents<'_, '_, Disabled>,
+            (
+                RemovedComponents<'_, '_, Disabled>,
+                RemovedComponents<'_, '_, Guise>,
+            ),
         ),
         (colors, camera): (
             Res<'_, MatchColors>,
@@ -505,7 +514,8 @@ impl MinimapView {
     ) {
         // Each frame reads every reader of the units that left, lived again or came out, so a
         // frame that shows again reads none of before.
-        let removed = gone.read().count() + revived.read().count() + out.read().count();
+        let removed =
+            gone.read().count() + revived.read().count() + out.read().count() + bare.read().count();
         let units_changed = removed > 0 || !changed.is_empty();
         if **node == Visibility::Hidden {
             return;
@@ -561,7 +571,11 @@ impl MinimapView {
         let seen = seen.as_deref().map(SeenCells::cells);
         let own = own.player_slot();
         let dot = NonZeroUsize::from(look.dot).get();
-        for (position, &team, unit_type, owner) in &units {
+        for (position, (&team, &unit_type, guise), owner) in &units {
+            let (team, unit_type) = match guise {
+                Some(guise) => (guise.team, guise.unit_type),
+                None => (team, unit_type),
+            };
             let mine = owner.is_some_and(|owner| Some(owner.player_slot()) == own);
             let drawn = match shown.get(unit_type.index()).copied() {
                 Some(RadarShown::Everyone) | None => true,

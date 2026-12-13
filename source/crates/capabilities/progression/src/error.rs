@@ -1,7 +1,7 @@
 use campfire_common::{DeclaredName, EnumAll};
 use campfire_script::CapabilityRefusal;
 use campfire_sim::Capability;
-use campfire_values::{NameId, PerkId, TrackId};
+use campfire_values::{NameId, PerkId, Stat, TrackId};
 use thiserror::Error;
 
 /// Why the mode's tracks do not load. Packages are untrusted, so each is an expected failure.
@@ -60,6 +60,12 @@ pub enum TrackError {
     /// The points of every player track, summed, pass what a count holds.
     #[error("the players' tracks give more than {} points in all", u32::MAX)]
     PlayerPointsTooMany,
+    /// The track of that name scales its gains by a stat the mode does not declare.
+    #[error("track {track}: its scale {stat} is no stat of the mode")]
+    Scale { track: DeclaredName, stat: Stat },
+    /// The track of that name is a player's and scales its gains by a stat, which no player holds.
+    #[error("track {0}: a player's track scales by no stat")]
+    PlayerScale(DeclaredName),
     /// A unit type lists the track of that name twice.
     #[error("a unit type lists track {0} twice")]
     ListedTwice(DeclaredName),
@@ -108,6 +114,8 @@ pub enum ExperienceError {
 pub enum ProgressionRefusal {
     /// A negative amount of experience.
     NegativeXp,
+    /// A negative count of levels, or one past a `u32`.
+    Levels,
     /// Experience on a track the unit does not have.
     NoTrack,
     /// A read of the points of a player of no track of points.
@@ -121,6 +129,7 @@ impl CapabilityRefusal for ProgressionRefusal {
     fn message(self) -> &'static str {
         match self {
             Self::NegativeXp => "experience is negative",
+            Self::Levels => "levels are no count from 0",
             Self::NoTrack => "the unit does not have the track",
             Self::NoPoints => "the player has no track of points",
         }

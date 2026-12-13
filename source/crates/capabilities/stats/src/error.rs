@@ -60,6 +60,22 @@ pub enum ModifierDataError {
     EngineTag(DeclaredName),
 }
 
+/// Why a modifier's interval or start action breaks a rule of stats (04-capabilities/stats.md, A
+/// modifier's interval may cast an action; 04-capabilities/stats.md, A modifier's start may cast
+/// an action).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ModifierActionError {
+    /// A modifier's `interval_action` names an action of another kind.
+    #[error("its interval action {0} is not of the `interval` kind")]
+    NotInterval(DeclaredName),
+    /// A modifier's `start_action` or `expire_action` names an action of another kind.
+    #[error("its start or expire action {0} is not of the `start` kind")]
+    NotStart(DeclaredName),
+    /// A modifier of no interval names an interval action.
+    #[error("it names an interval action and has no interval")]
+    NoInterval,
+}
+
 /// Why a mode's stats have no order the stats refresh computes them in.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum StatGraphError {

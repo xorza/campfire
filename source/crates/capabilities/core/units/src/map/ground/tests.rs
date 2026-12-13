@@ -72,6 +72,44 @@ fn a_height_rounds_once_to_the_nearest_even_bit() {
 }
 
 #[test]
+fn a_line_clears_the_ground_unless_a_cell_it_crosses_rises_past_it_by_more_than_the_slack() {
+    // 6 × 3 samples 10 m apart from the origin, a step of 1 m, the column 3 at 20 m: the cells
+    // `[2, j]` and `[3, j]`, of the samples 2 to 3 and 3 to 4, have a corner of 20 m.
+    let mut samples = vec![0; 18];
+    for row in 0..3 {
+        samples[row * 6 + 3] = 20;
+    }
+    let grid = HeightGrid::new([Num::ZERO; 2], m(100), Num::ONE, 6, samples).unwrap();
+    let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
+    let slack = m(5);
+    let clear = |from: [i64; 3], to: [i64; 3]| {
+        let [from, to] = [from, to].map(|[x, y, z]| Vec3::new(m(x), m(y), m(z)));
+        ground.clear_line(from, to, slack)
+    };
+    // From the cell `[0, 0]` to `[4, 0]`, 4 steps, the cells 0 to 3: level at 19.5 m, the ridge's
+    // 20 m is 0.5 above it, no more than the slack; at 19.4 m it is 0.6 above, and fails.
+    assert!(clear([50, 195, 50], [450, 195, 50]));
+    assert!(!clear([50, 194, 50], [450, 194, 50]));
+    // Climbing from 0 to 40 m, 10 a step, it is at 20 m over the cell 2, clear; climbing to 38
+    // m, 9.5 a step, at 19 m there, 1 m under the ridge, it fails.
+    assert!(clear([50, 0, 50], [450, 400, 50]));
+    assert!(!clear([50, 0, 50], [450, 380, 50]));
+    // The last cell is not tested: at 0 m, a line to the cell 2 clears, one to the cell 3 fails
+    // over the cell 2, and so does one back from the cell 3, the ridge's own.
+    assert!(clear([50, 0, 50], [250, 0, 50]));
+    assert!(!clear([50, 0, 50], [350, 0, 50]));
+    assert!(!clear([350, 0, 50], [50, 0, 50]));
+    // The walk ends at the first cell off the grid: from the cell −2 it ends at once, clear,
+    // and from the cell 5, past the last of the 5 cells on x, too.
+    assert!(clear([-150, 0, 50], [450, 0, 50]));
+    assert!(clear([550, 0, 50], [50, 0, 50]));
+    // A line within one cell takes no step, and a flat ground clears every line.
+    assert!(clear([310, 0, 50], [390, 0, 50]));
+    let far = Vec3::new(m(450), Num::ZERO, m(50));
+    assert!(Ground::default().clear_line(Vec3::ZERO, far, Num::ZERO));
+}
+
+#[test]
 fn the_walk_takes_bresenhams_cells_from_the_first_to_the_last() {
     let clipped = |start, end, counts| {
         let mut cells = Vec::new();

@@ -24,14 +24,17 @@ use campfire_units::{
     SpawnCallbacks, SpawnOf, UnitGrid, UnitTypes, UnitsSystems,
 };
 use campfire_values::{ActionId, Block, EngineTag, TagProperties, UnitType};
-use campfire_vision::{ByHolding, ByVision, TeamSight};
+use campfire_vision::{ByHolding, ByVision, TeamSight, VisionSystems};
 
+use crate::docks::Docks;
+use crate::followers::Followers;
 use crate::held_places::ProducerPlaces;
 use crate::holdings::Holdings;
 use crate::kept_spawns::KeptSpawns;
 use crate::leaders::Leaders;
 use crate::power_count::PowerCount;
 use crate::production_column::RowReads;
+use crate::repairs::Repairs;
 use crate::sales::Sales;
 
 mod activity;
@@ -44,11 +47,20 @@ mod builder;
 mod completed_sites;
 mod construct_data;
 mod construction;
+mod dock_data;
+mod dock_spec;
+mod docker;
+mod docking;
+mod docks;
 mod door_times;
 mod doors;
 mod doors_data;
 mod drop_off_data;
 mod error;
+mod follow_data;
+mod follow_spec;
+mod follower;
+mod followers;
 mod frame_point;
 mod gather_data;
 mod gather_loop;
@@ -66,13 +78,16 @@ mod node_book;
 mod node_data;
 mod order_dues;
 mod orders_form;
+mod outage_effect_data;
 mod placement;
 mod placement_data;
 mod player_power;
 mod player_supply;
 mod power_book;
 mod power_count;
+mod power_outage;
 mod power_speed;
+mod prices;
 mod producer_spec;
 mod production_api;
 mod production_books;
@@ -80,11 +95,18 @@ mod production_column;
 mod production_data;
 mod production_directive;
 mod production_drop_cause;
+mod production_effect;
 mod production_orders;
 mod queue_pace;
 mod queued_spec;
 mod rally;
 mod rally_target;
+mod repair_data;
+mod repair_spec;
+mod repair_wait;
+mod repairer;
+mod repairing;
+mod repairs;
 mod requirement_book;
 mod requires_data;
 mod research_check;
@@ -120,11 +142,18 @@ pub use crate::completed_sites::{CompletedSites, OnSiteComplete};
 pub use crate::construct_data::ConstructData;
 pub use crate::construction::Construction;
 pub use crate::construction::step::{StartingBuild, Step};
+pub use crate::dock_data::DockData;
+pub use crate::dock_spec::DockSpec;
+pub use crate::docker::{DockOrder, Docker};
+pub use crate::docking::{DockAim, Docking};
 pub use crate::door_times::DoorTimes;
 pub use crate::doors::{DoorPhase, Doors, OpenedDoor};
 pub use crate::doors_data::DoorsData;
 pub use crate::drop_off_data::DropOffData;
 pub use crate::error::{PointPastBound, ProductionDataError, ProductionRefusal};
+pub use crate::follow_data::{FollowData, FollowGuardData, FollowMendData, FollowReachData};
+pub use crate::follow_spec::FollowSpec;
+pub use crate::follower::Follower;
 pub use crate::frame_point::FramePoint;
 pub use crate::gather_data::GatherData;
 pub use crate::gather_loop::GatherLoop;
@@ -138,12 +167,15 @@ pub use crate::mode_supply_data::ModeSupplyData;
 pub use crate::node::Node;
 pub use crate::node_book::{NodeBook, NodeSpec};
 pub use crate::node_data::{EmptyNode, NodeData};
+pub use crate::outage_effect_data::OutageEffectData;
 pub use crate::placement::Placement;
 pub use crate::placement_data::{PlacementData, PlacementRule};
 pub use crate::player_power::PlayerPower;
 pub use crate::player_supply::PlayerSupply;
 pub use crate::power_book::PowerBook;
+pub use crate::power_outage::PowerOutage;
 pub use crate::power_speed::PowerSpeed;
+pub use crate::prices::Prices;
 pub use crate::producer_spec::ProducerSpec;
 pub use crate::production_api::ProductionApi;
 pub use crate::production_column::ProductionColumn;
@@ -155,6 +187,11 @@ pub use crate::queue_pace::QueuePace;
 pub use crate::queued_spec::QueuedSpec;
 pub use crate::rally::Rally;
 pub use crate::rally_target::RallyTarget;
+pub use crate::repair_data::{RepairData, RepairIdleData, RepairRate};
+pub use crate::repair_spec::{RepairIdle, RepairSpec};
+pub use crate::repair_wait::RepairWait;
+pub use crate::repairer::{RepairOrder, Repairer};
+pub use crate::repairing::{RepairAim, Repairing};
 pub use crate::requirement_book::{Required, RequirementBook};
 pub use crate::requires_data::{RequiredUnit, RequiresData};
 pub use crate::research_data::{ResearchData, ResearchHolder};
@@ -188,17 +225,22 @@ pub enum ProductionSystems {
     Commands,
     /// The build orders that changed are checked, after the orders apply.
     CheckBuilds,
-    /// After the actions start: trains start, builds start and workers gather.
+    /// After the actions start: trains start, builds start, workers gather, followers follow and
+    /// repairers repair.
     Start,
     /// Sites progress, and the trains whose time ended spawn.
     Finish,
     /// Each player's supply and power are counted again, and the emptied nodes go.
     Supply,
-    /// After the actions run and before units move: each builder shows whether it holds a build,
-    /// for what moves idle units aside as they move.
+    /// After the actions run and before units move: each builder and repairer shows whether it
+    /// holds an order, for what moves idle units aside as they move.
     Work,
     /// After the Mode stage's spawns and before vision: each leader stands at its spawns' centre.
     Lead,
+    /// After the leaders stand and the stats refreshed, as the tick's units are where it leaves
+    /// them: the repairers that stood idle wait, and those whose wait ended search for a unit to
+    /// repair (04-capabilities/production.md, An idle builder repairs).
+    Search,
 }
 
 impl ModuleSystems for ProductionSystems {
@@ -214,10 +256,17 @@ impl ModuleSystems for ProductionSystems {
                 .after(ActionsSystems::HoldAtInputs)
                 .after(StatsSystems::GrantAtInputs),
             Self::Start => SetPlace::stage(SimSystems::Act).after(ActionsSystems::Start),
-            Self::Finish => SetPlace::stage(SimSystems::Mode),
+            // After the stealth's pass, as both write the units' status tags.
+            Self::Finish => SetPlace::stage(SimSystems::Mode).after(VisionSystems::Hide),
             Self::Supply => SetPlace::at(UnitsSystems::End),
             Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
             Self::Lead => SetPlace::gap(SimEdgeSystems::After(SimSystems::Mode)),
+            // After the stats refreshed, as the search reads the life and tags they derive.
+            Self::Search => SetPlace::gap(SimEdgeSystems::After(SimSystems::Mode))
+                .after(Self::Lead)
+                .after(StatsSystems::Refresh(SimEdgeSystems::After(
+                    SimSystems::Mode,
+                ))),
         }
     }
 }
@@ -258,6 +307,7 @@ impl Module for Production {
         d.server_part::<Player, PlayerSupply>();
         d.derived_sent::<PlayerPower>();
         d.server_part::<Player, PlayerPower>();
+        d.component::<PowerOutage>();
         d.component::<Rally>();
         d.component::<HeldPlaces>();
         d.component::<Doors>();
@@ -297,6 +347,7 @@ impl Module for Production {
         d.listed::<ResearchData>();
         d.listed::<BuildData>();
         d.listed::<GatherData>();
+        d.listed::<OutageEffectData>();
         d.book::<ById<ActionId, QueuedSpec>>(QueuedSpec::book);
         d.extend::<ModifierAppliers>(ResearchSpec::applied_ways);
         d.extend::<ModifierAppliers>(PowerBook::applied_ways);
@@ -314,6 +365,22 @@ impl Module for Production {
         d.book::<ById<UnitType, Builder>>(Builder::book);
         d.book::<ById<UnitType, Node>>(Node::book);
         d.book::<ById<UnitType, Gatherer>>(Gatherer::book);
+        d.section::<RepairData>();
+        d.book::<ById<UnitType, RepairSpec>>(RepairSpec::book);
+        d.component::<Repairer>();
+        d.timed::<Repairer>();
+        d.server_part::<Repairer, AtWork>();
+        d.component::<RepairWait>();
+        d.timed::<RepairWait>();
+        d.section::<FollowData>();
+        d.book::<ById<UnitType, FollowSpec>>(FollowSpec::book);
+        d.component::<Follower>();
+        d.timed::<Follower>();
+        d.section::<DockData>();
+        d.book::<ById<UnitType, DockSpec>>(DockSpec::book);
+        d.book::<ById<UnitType, Docker>>(DockSpec::dockers);
+        d.component::<Docker>();
+        d.timed::<Docker>();
         d.part::<BodyUnit, TrainQueue>(|at| {
             at.of_type::<ProducerSpec>().map(|_| TrainQueue::default())
         });
@@ -333,6 +400,16 @@ impl Module for Production {
         d.part::<BodyUnit, Builder>(|at| at.of_type::<Builder>().copied());
         d.part::<BodyUnit, Node>(|at| at.of_type::<Node>().copied());
         d.part::<BodyUnit, Gatherer>(|at| at.of_type::<Gatherer>().copied());
+        d.part::<BodyUnit, Repairer>(|at| at.of_type::<RepairSpec>().map(|_| Repairer::default()));
+        // A repairer of an idle search waits for it (04-capabilities/production.md, An idle builder
+        // repairs).
+        d.part::<BodyUnit, RepairWait>(|at| {
+            at.of_type::<RepairSpec>()?
+                .idle
+                .map(|_| RepairWait::default())
+        });
+        d.part::<BodyUnit, Follower>(|at| at.of_type::<FollowSpec>().map(|_| Follower::default()));
+        d.part::<BodyUnit, Docker>(|at| at.of_type::<Docker>().copied());
         d.part::<BodyUnit, Leader>(|at| {
             at.of_type::<SpawnSpec>()
                 .filter(|spec| spec.led)
@@ -347,16 +424,18 @@ impl Module for Production {
     /// trains whose time ended spawn, a train of a producer of places waiting for a free one, and
     /// the sales whose time ended pay and remove their buildings, on the server. With navigation,
     /// which tests a box for room and walks a worker, construction and gathering too: in Inputs,
-    /// the build and gather orders that changed are checked; in Act, after the trains, builds start
-    /// and workers run their loops; in Mode, before the trains finish, sites grow; as the tick
-    /// ends, the nodes that ran out despawn, and each leader stands at its spawns' centre, a
-    /// predicting client's too. A player's supply, a node's end, and the units trains and builds
-    /// spawn are the server's: a predicting client derives none, as it holds only the units its
-    /// team sees, and its unit comes back by replication. A build's placement tests the units the
-    /// server's vision sees, or, on a predicting client, the units it holds. On the server, a
-    /// player spawns with its supply and its power, which the refreshes of a mode that counts them
-    /// write in place, the power's giving or taking its player's shortage modifier; a client
-    /// receives its own player's.
+    /// the build and gather orders that changed are checked; in Act, after the trains, builds
+    /// start, workers run their loops, repairers walk to their targets and hold them and dockers
+    /// walk to their docks and dock there, the server healing what the repairers hold and what
+    /// docked; in Mode, before the trains finish, sites grow; as the tick ends, the nodes that ran
+    /// out despawn, each leader stands at its spawns' centre, a predicting client's too, and then
+    /// the server's idle repairers search for a hurt unit. A player's supply, a node's end, and the
+    /// units trains and builds spawn are the server's: a predicting client derives none, as it
+    /// holds only the units its team sees, and its unit comes back by replication. A build's
+    /// placement tests the units the server's vision sees, or, on a predicting client, the units it
+    /// holds. On the server, a player spawns with its supply and its power, which the refreshes of
+    /// a mode that counts them write in place, the power's giving or taking its player's shortage
+    /// modifier; a client receives its own player's.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.by_role(
             ProductionSystems::Commands,
@@ -416,7 +495,21 @@ impl Module for Production {
         );
         cx.server(ProductionSystems::Supply, GatherLoop::despawn_empty_nodes);
         cx.add(ProductionSystems::Lead, Leaders::centre);
+        cx.server(
+            ProductionSystems::Start,
+            (Repairs::heal, Docks::heal).chain().after(Docks::run),
+        );
+        cx.server(
+            ProductionSystems::Start,
+            Followers::run
+                .after(GatherLoop::tag_gatherers)
+                .before(Repairs::forget_dead),
+        );
         cx.server(ProductionSystems::Work, Builder::show_work);
+        cx.server(
+            ProductionSystems::Search,
+            UnitGrid::before_reading((Repairs::watch_idle, Repairs::search).chain()),
+        );
     }
 }
 
@@ -424,7 +517,7 @@ impl Production {
     /// The engine tag of a site, a building under construction: it blocks its attacks, casts and
     /// uses, so no action of its starts.
     pub const CONSTRUCTING: EngineTag = EngineTag::new(
-        6,
+        8,
         "constructing",
         TagProperties::NONE
             .with_block(Block::Attack)
@@ -433,14 +526,14 @@ impl Production {
             .with_block(Block::Produce),
     );
     /// The engine tag of node types, which workers gather from.
-    pub const NODE: EngineTag = EngineTag::new(7, "node", TagProperties::NONE);
+    pub const NODE: EngineTag = EngineTag::new(9, "node", TagProperties::NONE);
     /// The engine tag of drop-off types, which workers take their loads to.
-    pub const DROP_OFF: EngineTag = EngineTag::new(8, "drop_off", TagProperties::NONE);
+    pub const DROP_OFF: EngineTag = EngineTag::new(10, "drop_off", TagProperties::NONE);
     /// The engine tag of a worker in its gather loop, which another such worker passes through.
     pub const GATHERING: EngineTag =
-        EngineTag::new(9, "gathering", TagProperties::NONE.with_passes());
+        EngineTag::new(11, "gathering", TagProperties::NONE.with_passes());
     /// The engine tag of a site that grew in the tick, as a builder builds it.
-    pub const BEING_BUILT: EngineTag = EngineTag::new(10, "being_built", TagProperties::NONE);
+    pub const BEING_BUILT: EngineTag = EngineTag::new(12, "being_built", TagProperties::NONE);
 
     /// Production's leave callback, for each of `entities` that is still in the match, in their
     /// order. By either cause the unit's owner gains what its train queue's entries paid, and the
@@ -521,6 +614,10 @@ impl Production {
             GatherLoop::forget_dead_gathers,
             GatherLoop::run::<S>,
             GatherLoop::tag_gatherers,
+            Repairs::forget_dead,
+            Repairs::run,
+            Docks::forget_dead,
+            Docks::run,
         )
             .chain()
             .into_configs()
@@ -540,11 +637,11 @@ pub mod internals {
     use campfire_declarations::internals::BookLoad;
     use campfire_declarations::{ById, ByIdBuilder};
     use campfire_math::Num;
-    use campfire_names::{Filter, MatchNames};
+    use campfire_names::{Filter, Filters, MatchNames};
     use campfire_players::{ResourceAmount, ResourceBook};
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{IdAllocator, MatchRate, StableId};
-    use campfire_stats::ModifierBook;
+    use campfire_stats::{ModifierBook, StatBook};
     use campfire_units::{BuildTarget, Life, StatId};
     use campfire_values::{ActionId, ModifierId, UnitType};
 
@@ -653,8 +750,10 @@ pub mod internals {
                 ById::<ActionId, QueuedSpec>::amend(world, |_, book| book.set(action, spec));
             }
             let resources = world.get_resource::<ResourceBook>();
+            let stats = world.get_resource::<StatBook>();
             let rate = *world.resource::<MatchRate>();
-            let gather = GatherSpec::of(loaded, resources, rate).expect("a test's gather resolves");
+            let gather =
+                GatherSpec::of(loaded, resources, stats, rate).expect("a test's gather resolves");
             if let Some(spec) = gather {
                 ById::<ActionId, GatherSpec>::amend(world, |_, book| book.set(action, spec));
             }
@@ -688,7 +787,10 @@ pub mod internals {
         ) -> ActionId {
             let action = TestAction::new(
                 ActionKind::Gather,
-                Aim::Unit(aim),
+                Aim::Unit {
+                    filters: Filters::from([aim]),
+                    trips: false,
+                },
                 ActionRange::meters(range),
                 time,
             );

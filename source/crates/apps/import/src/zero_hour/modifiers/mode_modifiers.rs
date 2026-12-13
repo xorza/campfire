@@ -47,6 +47,36 @@ pub enum ModifierSource {
     Shortage,
     #[display("an overcharge")]
     Overcharge,
+    #[display("a heal")]
+    Heal,
+    #[display("a horde")]
+    Horde,
+    #[display("a weapon's lock")]
+    WeaponLock,
+    #[display("a button's upgrade")]
+    NeededUpgrade,
+    #[display("a crate")]
+    Crate,
+    #[display("a poison")]
+    Poison,
+    #[display("a fire")]
+    Fire,
+    #[display("a designation")]
+    Designation,
+    #[display("a hack")]
+    Hack,
+    #[display("a pilot's death")]
+    Pilot,
+    #[display("a car bomb")]
+    CarBomb,
+    #[display("a deploy")]
+    Deploy,
+    #[display("a hijack")]
+    Hijack,
+    #[display("a rider")]
+    Rider,
+    #[display("a battle plan")]
+    BattlePlan,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

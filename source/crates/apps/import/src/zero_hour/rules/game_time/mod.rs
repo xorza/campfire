@@ -33,6 +33,30 @@ pub(crate) fn of_duration(ms: f32) -> Result<u64, TimeError> {
     Ok(frames_ms(frames))
 }
 
+/// The milliseconds of a wait of `ms`, a real time the game keeps in frames
+/// (`INI::parseDurationReal`), which ends at the first whole frame past them, as a count of frames
+/// since it began passes the wait: `⌊ms × 0.03⌋ + 1` frames in its `f32`; `Negative` for a time
+/// below 0, and `PastInt` for one not finite or of more frames than the game's `Int` holds.
+pub(crate) fn of_wait(ms: f32) -> Result<u64, TimeError> {
+    /// 2³¹, the least count of frames past an `Int`.
+    const PAST_INT: f64 = 2_147_483_648.0;
+    if ms < 0.0 {
+        return Err(TimeError::Negative);
+    }
+    let frames = (ms * game_frames::PER_MS).floor() + 1.0;
+    // Not a number and infinity are out of the range too.
+    if !(0.0..PAST_INT).contains(&f64::from(frames)) {
+        return Err(TimeError::PastInt);
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a whole count of frames at least 1 and below 2³¹"
+    )]
+    let frames = frames as u64;
+    Ok(frames_ms(frames))
+}
+
 /// The milliseconds of a build time of `seconds`, `BuildTime × 30` truncated, as
 /// `calcTimeToBuild` counts its frames; `PastInt` for a time below 0, not finite, or of more
 /// frames than the game's `Int` holds, 2³¹ and past, which its cast does not define.

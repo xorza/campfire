@@ -28,19 +28,19 @@ use bevy::state::state::{NextState, OnExit};
 use bevy::text::TextColor;
 use bevy::ui::widget::{ImageNode, Text};
 use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, Val};
-use campfire_actions::{ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, SlotTimes};
+use campfire_actions::{ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes};
 use campfire_capabilities::Order;
 use campfire_client_files::Chord;
 use campfire_common::Ticks;
 use campfire_declarations::ById;
-use campfire_interaction::Riders;
+use campfire_interaction::{EnterSpec, Network, Riders};
 use campfire_names::MatchNames;
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
 use campfire_players::PlayerRows;
 use campfire_production::{
-    BuildBook, HeldPlaces, ProductionDirective, QueuedSpec, RequirementBook, SellSpec, Site,
-    SiteProgress, TrainQueue,
+    BuildBook, HeldPlaces, Prices, ProductionDirective, QueuedSpec, RequirementBook, SellSpec,
+    Site, SiteProgress, TrainQueue,
 };
 use campfire_sim::{EntityIndex, MatchRate, SimTick, StableId, Unpredicted};
 use campfire_stats::Modifiers;
@@ -179,6 +179,22 @@ type PanelUnits<'w, 's> = Query<
     ),
     (Without<Dead>, Allow<Unpredicted>),
 >;
+
+/// The containers a network gathers from: each one's entity, stable id, owner and type.
+type NetworkUnits<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static StableId, &'static Owner, &'static UnitType),
+    (With<Riders>, Without<Dead>, Allow<Unpredicted>),
+>;
+
+/// What the panel reads of a network: its containers, the containers' specs, and the network,
+/// scratch.
+type PanelNetwork<'w, 's> = (
+    NetworkUnits<'w, 's>,
+    Option<Res<'w, ById<UnitType, EnterSpec>>>,
+    Local<'s, Network>,
+);
 
 /// The types of the riders the client holds, out of the world.
 type RiderTypes<'w, 's> = Query<'w, 's, &'static UnitType, (Allow<Disabled>, Allow<Unpredicted>)>;
@@ -330,10 +346,11 @@ impl CommandPanelPlugin {
             ResMut<'_, Pressable>,
         ),
         (tick, rate, text): (Res<'_, SimTick>, Res<'_, MatchRate>, Res<'_, EngineText>),
-        (setup, requirements, cooldowns): (
+        (setup, requirements, cooldowns, prices): (
             Res<'_, PanelSetup>,
             Res<'_, RequirementBook>,
             PlayerRows<'_, '_, PlayerCooldowns>,
+            Prices<'_, '_>,
         ),
         (mut shown, mut next): (ResMut<'_, Shown>, Local<'_, Shown>),
         (root, rows, funds): PanelNodes<'_, '_>,
@@ -341,6 +358,7 @@ impl CommandPanelPlugin {
         (cells, queue_cells, site_rows, mut tooltips): PanelCells<'_, '_>,
         mut commands: Commands<'_, '_>,
         (mut line, mut riders): (Local<'_, String>, Local<'_, Vec<(StableId, UnitType)>>),
+        (members, specs, mut network): PanelNetwork<'_, '_>,
     ) {
         let player_slot = own.player_slot();
         let books = MakingBooks {
@@ -360,11 +378,27 @@ impl CommandPanelPlugin {
                 continue;
             }
             riders.clear();
-            let ridden = held_riders.into_iter().flat_map(Riders::iter);
-            riders.extend(ridden.filter_map(|rider| {
-                let unit_type = rider_types.get(index.get(rider.id)?).ok()?;
-                Some((rider.id, *unit_type))
-            }));
+            let mut take = |held: Option<&Riders>| {
+                riders.extend(held.into_iter().flat_map(Riders::iter).filter_map(|rider| {
+                    let unit_type = rider_types.get(index.get(rider.id)?).ok()?;
+                    Some((rider.id, *unit_type))
+                }));
+            };
+            // A network container lets out each rider of its player's network, by its
+            // containers' order (04-capabilities/interaction.md, A container may share its riders
+            // with its player's others).
+            let networked = specs
+                .as_deref()
+                .filter(|specs| specs.get(unit_type).is_some_and(|spec| spec.network));
+            if let (Some(specs), Some(owner)) = (networked, owner) {
+                network.gather(members.iter(), specs, owner.player_slot());
+                for container in network.entities() {
+                    let held = units.get(container).ok().and_then(|unit| unit.9);
+                    take(held);
+                }
+            } else {
+                take(held_riders);
+            }
             let held = PanelUnit {
                 unit_type,
                 slots,
@@ -392,7 +426,7 @@ impl CommandPanelPlugin {
             return;
         };
         root.set_if_neq(Visibility::Inherited);
-        let Ok((_, &unit_type, slots, queue, site, progress, carried, _, times, _, places)) =
+        let Ok((owner, &unit_type, slots, queue, site, progress, carried, _, times, _, places)) =
             units.get(unit)
         else {
             return;
@@ -438,10 +472,22 @@ impl CommandPanelPlugin {
                             seconds: left.div_ceil(hz),
                         }
                     }
-                    Some((action, rank)) => ButtonValue::Costs {
-                        costs: action.resource_cost(rank),
-                        seconds: action.values(rank).windup.get().div_ceil(hz),
-                    },
+                    Some((action, rank)) => {
+                        // A train and a build cost their player's price of what they make.
+                        let made = match making {
+                            Makes::Train => (held.and_then(|held| held.action))
+                                .and_then(|action| queued.get(action)?.train())
+                                .map(|train| train.unit_type),
+                            Makes::Build(building) => Some(building),
+                            Makes::Research(_) | Makes::Cast(_) => None,
+                        };
+                        let price = made.map_or(Price::FULL, |made| prices.of(owner, made));
+                        ButtonValue::Costs {
+                            costs: action.resource_cost(rank),
+                            price,
+                            seconds: action.values(rank).windup.get().div_ceil(hz),
+                        }
+                    }
                     None => ButtonValue::Nothing,
                 }
             }
@@ -613,8 +659,9 @@ impl CommandPanelPlugin {
                 };
                 if let Some(order) = command.order(to, at, &selection) {
                     orders.push(order);
-                    // An attack move answers as a move does (`pickAndPlayUnitVoiceResponse`).
-                    if command == PointCommand::AttackMove {
+                    // An attack move and a guard answer as a move does
+                    // (`pickAndPlayUnitVoiceResponse`).
+                    if matches!(command, PointCommand::AttackMove | PointCommand::Guard(_)) {
                         voices.write(SelectionVoice::Move);
                     }
                 }

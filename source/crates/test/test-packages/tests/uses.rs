@@ -1,10 +1,10 @@
 //! The uses in the 3v3: a fountain that the hero Husk uses with a prayer, which loads, and each
 //! flaw of a use, an object or a user, which fails the load with its own problem.
 use campfire_actions::{
-    ActionBook, ActionProblem, EffectListBook, ListHook, ListsOf, PipelineField, SlotError,
-    SlotKind,
+    ActionBook, ActionProblem, EffectListBook, EffectRule, ListHook, ListsOf, PipelineField,
+    SlotError, SlotKind,
 };
-use campfire_interaction::{EnterError, UseError};
+use campfire_interaction::{EnterError, InsideError, PickupError, UseError};
 use campfire_items::ItemsDataError;
 use campfire_names::Filter;
 use campfire_package::{LoadError, LoadProblem, ModePackages, Place};
@@ -15,6 +15,7 @@ use campfire_values::{ActionId, Named, PackageIndex};
 
 use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
+use crate::mode_package::read_fails;
 use crate::module_rules::{entry, rule_at};
 use crate::{fountain, moba, name};
 
@@ -48,7 +49,7 @@ const USES: [(&str, Edit<'static>); 5] = [
     ),
     (
         UNITS,
-        Edit::Set("units.fountain.use", r#"{ action = "pray" }"#),
+        Edit::Set("units.fountain.use", r#"[{ action = "pray" }]"#),
     ),
     (HUSK, Edit::Set("uses", r#"{ kind = "use" }"#)),
 ];
@@ -138,24 +139,30 @@ const FLAWS: [Flaw; 21] = [
         package: MODE,
         refused: |problem| rule_at(problem, &entry("actions", "pray"), &UseError::Aims),
     },
-    // A use section names a use of its package, and users among the match's tags.
+    // Each use of a use section names a use of its package, and users among the match's tags.
     Flaw {
         file: UNITS,
-        edit: Edit::Set("units.fountain.use.action", r#""harden""#),
+        edit: Edit::Set(
+            "units.fountain.use",
+            r#"[{ action = "pray" }, { action = "harden" }]"#,
+        ),
         also: &[],
         package: MODE,
         refused: |problem| rule_at(problem, &fountain(), &UseError::NotUse(name("harden"))),
     },
     Flaw {
         file: UNITS,
-        edit: Edit::Set("units.fountain.use.action", r#""kneel""#),
+        edit: Edit::Set("units.fountain.use", r#"[{ action = "kneel" }]"#),
         also: &[],
         package: MODE,
         refused: |problem| matches!(problem, LoadProblem::Unknown { at, of: ActionId::NAMES, name } if *at == fountain() && name == "kneel"),
     },
     Flaw {
         file: UNITS,
-        edit: Edit::Set("units.fountain.use.users", r#""allies:pilgrim""#),
+        edit: Edit::Set(
+            "units.fountain.use",
+            r#"[{ action = "pray", users = "allies:pilgrim" }]"#,
+        ),
         also: &[],
         package: MODE,
         refused: |problem| matches!(problem, LoadProblem::Unknown { at, of: Filter::NAMES, name } if *at == fountain() && name == "allies:pilgrim"),
@@ -306,6 +313,117 @@ fn every_flaw_of_the_uses_fails_the_load_with_its_own_problem() {
     fails_each(&FLAWS, |edits| with(&uses, edits));
 }
 
+/// The 3v3's uses, a grab of the mode, a pickup's action, and the fountain a pickup of 1 m that
+/// a grab takes.
+const PICKUPS: [(&str, Edit<'static>); 2] = [
+    (
+        MODE_DATA,
+        Edit::Set("actions.grab", r#"{ kind = "pickup", targeting = "all" }"#),
+    ),
+    (
+        UNITS,
+        Edit::Set(
+            "units.fountain.pickup",
+            r#"{ action = "grab", radius = "1.0" }"#,
+        ),
+    ),
+];
+
+const PICKUP_FLAWS: [Flaw; 7] = [
+    // A pickup names an action of its package of the `pickup` kind, which runs from no slot at
+    // once, so it takes no range, and aims at a unit (04-capabilities/interaction.md, The taker
+    // acts).
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set("units.fountain.pickup.action", r#""harden""#),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            rule_at(
+                problem,
+                &fountain(),
+                &PickupError::NotPickup(name("harden")),
+            )
+        },
+    },
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set("units.fountain.pickup.action", r#""snatch""#),
+        also: &[],
+        package: MODE,
+        refused: |problem| matches!(problem, LoadProblem::Unknown { at, of: ActionId::NAMES, name } if *at == fountain() && name == "snatch"),
+    },
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Set("actions.grab.range", r#""2.0""#),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            let field = ActionProblem::KindField(PipelineField::Range);
+            rule_at(problem, &entry("actions", "grab"), &field)
+        },
+    },
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Set("actions.grab.targeting", r#""none""#),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "grab"),
+                &ActionProblem::UnslottedAims,
+            )
+        },
+    },
+    // Only a pickup section names a pickup's action: no unit type's slots and no loadout entry.
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set("units.wolf.slots.weapon", r#"["wolf_attack", "grab"]"#),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            rule_at(
+                problem,
+                &Place::UnitType(name("wolf")),
+                &SlotError::Unslotted(name("grab")),
+            )
+        },
+    },
+    Flaw {
+        file: SPELLS,
+        edit: Edit::Set(
+            "actions.snatch",
+            r#"{ name = "action-blink", kind = "pickup", targeting = "all" }"#,
+        ),
+        also: &[],
+        package: "player-spells",
+        refused: |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "snatch"),
+                &ActionProblem::LoadoutHolds,
+            )
+        },
+    },
+    // A pickup's radius is a distance, not negative.
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set("units.fountain.pickup.radius", r#""-1.0""#),
+        also: &[],
+        package: MODE,
+        refused: |problem| read_fails(problem, "data/units.toml", "a distance is a number from 0"),
+    },
+];
+
+#[test]
+fn every_flaw_of_the_pickups_fails_the_load_with_its_own_problem() {
+    let mut pickups = uses_tree();
+    pickups.edit_all(PICKUPS.iter().copied());
+    with(&pickups, &[]).unwrap();
+    fails_each(&PICKUP_FLAWS, |edits| with(&pickups, edits));
+}
+
 /// The 3v3's uses, a boarding of the mode, an entry of 1 m, the fountain a container of 2 that
 /// boarding enters, and Husk a rider of size 1.
 const ENTRIES: [(&str, Edit<'static>); 3] = [
@@ -333,7 +451,21 @@ fn entries_tree() -> PackageTree {
     tree
 }
 
-const ENTRY_FLAWS: [Flaw; 8] = [
+/// The harden of the mode a work, which aims at nothing and runs no script, and one that runs the
+/// mode's script.
+const WORK: (&str, Edit<'static>) = (
+    UNITS,
+    Edit::Set(
+        "units.fountain.enter.work",
+        r#"[{ unit = "wolf", action = "harden" }]"#,
+    ),
+);
+const SCRIPTED_HARDEN: [(&str, Edit<'static>); 1] = [(
+    MODE_DATA,
+    Edit::Set("actions.harden.script", r#""scripts/mode.rhai""#),
+)];
+
+const ENTRY_FLAWS: [Flaw; 14] = [
     // A fire point lies within a place's bound, 2²⁰ m.
     Flaw {
         file: UNITS,
@@ -344,6 +476,17 @@ const ENTRY_FLAWS: [Flaw; 8] = [
         also: &[],
         package: MODE,
         refused: |problem| rule_at(problem, &fountain(), &EnterError::FirePoint),
+    },
+    // An exit path's end lies within a place's bound too.
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set(
+            "units.fountain.enter.exit_paths",
+            r#"[{ start = ["0", "0"], end = ["0", "-1048577"] }]"#,
+        ),
+        also: &[],
+        package: MODE,
+        refused: |problem| rule_at(problem, &fountain(), &EnterError::ExitPath),
     },
     // An entry aims at a unit, and only an `enter` section names one, of the `enter` kind.
     Flaw {
@@ -370,6 +513,50 @@ const ENTRY_FLAWS: [Flaw; 8] = [
             rule_at(problem, &at, &EnterError::Named(name("board")))
         },
     },
+    // A spawn rides inside a container, untied (strikes-from-the-air.md, A parachute is a flying
+    // container).
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Set(
+            "actions.pray.on_resolve",
+            r#"[{ spawn = { unit_type = "wolf", inside = { unit_type = "wolf" } } }]"#,
+        ),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            let problem_of = InsideError::NotContainer(name("wolf"));
+            rule_at(problem, &entry("actions", "pray"), &problem_of)
+        },
+    },
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Set(
+            "actions.pray.on_resolve",
+            r#"[{ spawn = { unit_type = "wolf", inside = { unit_type = "fountain" } } }]"#,
+        ),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            let problem_of = InsideError::NoRoom(name("fountain"));
+            rule_at(problem, &entry("actions", "pray"), &problem_of)
+        },
+    },
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Set(
+            "actions.pray.on_resolve",
+            r#"[{ spawn = { unit_type = "wolf", duration_ms = 1000, inside = { unit_type = "fountain" } } }]"#,
+        ),
+        also: &[],
+        package: MODE,
+        refused: |problem| {
+            let tied = ActionProblem::Effect {
+                list: ListHook::OnResolve,
+                rule: EffectRule::SpawnInsideTied,
+            };
+            rule_at(problem, &entry("actions", "pray"), &tied)
+        },
+    },
     // A container holds a rider, and its payload rides and fits.
     Flaw {
         file: UNITS,
@@ -387,6 +574,25 @@ const ENTRY_FLAWS: [Flaw; 8] = [
         also: &[],
         package: MODE,
         refused: |problem| rule_at(problem, &fountain(), &EnterError::Payload),
+    },
+    // A rider's work aims at nothing and runs no script, as the scripts see no rider
+    // (04-capabilities/interaction.md, A rider may work inside).
+    Flaw {
+        file: UNITS,
+        edit: Edit::Set(
+            "units.fountain.enter.work",
+            r#"[{ unit = "wolf", action = "pray" }]"#,
+        ),
+        also: &[],
+        package: MODE,
+        refused: |problem| rule_at(problem, &fountain(), &EnterError::Work(name("pray"))),
+    },
+    Flaw {
+        file: WORK.0,
+        edit: WORK.1,
+        also: &SCRIPTED_HARDEN,
+        package: MODE,
+        refused: |problem| rule_at(problem, &fountain(), &EnterError::Work(name("harden"))),
     },
     // A rider has a use slot to enter by, and a size of at least 1.
     Flaw {
@@ -437,6 +643,8 @@ fn every_flaw_of_the_entries_fails_the_load_with_its_own_problem() {
     let lists = books.get::<EffectListBook>().unwrap();
     let resolve = lists.of(ListsOf::Action(board, ListHook::OnResolve));
     assert_eq!(resolve.len(), 1);
+    // A work of no target and no script loads.
+    with(&entries, &[WORK]).unwrap();
     // A container holds 256 fire points, as a rider's point counts them, and no more.
     let points = |count: usize| -> &'static str {
         let points = vec![r#"["0", "0"]"#; count].join(", ");

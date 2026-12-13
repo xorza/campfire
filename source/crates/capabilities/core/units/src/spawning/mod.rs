@@ -1,5 +1,6 @@
 //! A unit's spawn: where, as which type and variation, and what runs as it comes.
 
+pub(crate) mod cargoes;
 pub(crate) mod new_unit_states;
 #[cfg(feature = "internals")]
 pub(crate) mod spawn;

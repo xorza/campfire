@@ -40,6 +40,21 @@ fn each_flag_tests_its_part_of_a_unit_and_any_other_none() {
         .map(test),
         [mean, fast, names.continuous_fire_slow].map(|tag| ConditionTest::Tag { tag })
     );
+    // Aflame and smoldering the tags of a burning and of a unit burned out.
+    assert_eq!(
+        ["aflame", "smoldering"].map(test),
+        [names.aflame, names.burned].map(|tag| ConditionTest::Tag { tag })
+    );
+    // A bike's first and last rider the tags of their weapon sets, which the bike holds beside
+    // them; a rider past the eighth, or of none, is none.
+    assert_eq!(
+        ["rider1", "rider8"].map(test),
+        ["set_rider_1", "set_rider_8"].map(|tag| ConditionTest::Tag {
+            tag: DeclaredName::new(tag).unwrap()
+        })
+    );
+    assert!(untested("rider9"));
+    assert!(untested("rider0"));
     // Dying, and rubble, the damage state of no life, which only a dead unit holds.
     assert_eq!(test("dying"), ConditionTest::Dead);
     assert_eq!(test("rubble"), ConditionTest::Dead);
@@ -95,12 +110,14 @@ fn each_flag_tests_its_part_of_a_unit_and_any_other_none() {
         ]
     );
     assert!(untested("door_5_opening"));
-    // The flags an upgrade sets test the tags of their names, which the upgrades' modifiers give;
-    // a flag none sets, none.
+    // The flags an upgrade sets test the tags of their names, which the upgrades' modifiers give,
+    // and a plant's rods' before its upgrade's (09-zero-hour.md, The rods extend for a time); a
+    // flag none sets, none.
     let tag = |name: &str| ConditionTest::Tag {
         tag: DeclaredName::new(name).unwrap(),
     };
     assert_eq!(test("power_plant_upgraded"), tag("power_plant_upgraded"));
+    assert_eq!(test("power_plant_upgrading"), tag("power_plant_upgrading"));
     assert_eq!(test("user_1"), tag("user_1"));
     assert!(untested("user_2"));
     assert!(untested("garrisoned"));

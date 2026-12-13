@@ -275,6 +275,31 @@ impl Num {
         narrow(squared_bits.nearest_root().cast_signed())
     }
 
+    /// `self` to the power `exp`, for `self` from 0 to 1, as a decay over `exp` steps: squared and
+    /// multiplied at 2⁻⁶⁰, whose roundings stay far below the result's last bit, then rounded
+    /// once to nearest, ties to even; 1 for an `exp` of 0.
+    ///
+    /// # Panics
+    ///
+    /// For `self` outside 0 to 1, as a decay holds no other factor.
+    #[must_use]
+    pub const fn fraction_pow(self, exp: u32) -> Self {
+        const WIDE: u32 = 60;
+        assert!(self.0 >= 0, "a decay's factor is not negative");
+        assert!(self.0 <= Self::ONE.0, "a decay's factor is at most 1");
+        let mut base = (self.0 as i128) << (WIDE - Self::FRAC_BITS);
+        let mut power: i128 = 1 << WIDE;
+        let mut exp = exp;
+        while exp > 0 {
+            if exp & 1 == 1 {
+                power = Rounding::NearestEven.shift_right(power * base, WIDE);
+            }
+            base = Rounding::NearestEven.shift_right(base * base, WIDE);
+            exp >>= 1;
+        }
+        Self::from_wide_bits(Rounding::NearestEven.shift_right(power, WIDE - Self::FRAC_BITS))
+    }
+
     #[must_use]
     pub fn sqrt(self) -> Self {
         self.checked_sqrt()

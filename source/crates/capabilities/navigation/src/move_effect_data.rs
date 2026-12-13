@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use campfire_actions::{
-    Amount, EffectError, EffectResolveCx, EffectRule, EffectRuleCx, EffectTo, LaunchLists,
-    ListedAt, ListedEffect, ListedEffects, ListedSpec,
+    Amount, EffectData, EffectError, EffectResolveCx, EffectRule, EffectRuleCx, ListedAt,
+    ListedEffect, ListedEffects, ListedSpec,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookError, Listed};
@@ -26,10 +26,10 @@ use crate::navigation_effect::NavigationEffect;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MoveEffectData {
     /// A dash at `speed` meters a second to `to`, which it follows until their bodies touch.
-    Dash { to: EffectTo, speed: Number },
+    Dash { to: MoveUnit, speed: Number },
     /// A knock back `distance` away from `from` over `ms`.
     KnockBack {
-        from: EffectTo,
+        from: MoveUnit,
         distance: Number,
         ms: Number,
     },
@@ -39,11 +39,11 @@ pub enum MoveEffectData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MoveEffectSpec {
     Dash {
-        to: EffectTo,
+        to: MoveUnit,
         speed: Amount,
     },
     KnockBack {
-        from: EffectTo,
+        from: MoveUnit,
         distance: Amount,
         ms: Amount,
     },
@@ -52,18 +52,11 @@ enum MoveEffectSpec {
 /// A forced move's other unit, as data names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum MoveUnit {
+pub enum MoveUnit {
+    /// The acting unit.
     Source,
+    /// The unit the list reached.
     Reached,
-}
-
-impl MoveUnit {
-    const fn to(self) -> EffectTo {
-        match self {
-            Self::Source => EffectTo::Source,
-            Self::Reached => EffectTo::Reached,
-        }
-    }
 }
 
 /// A dash's `to` and `speed`, or a knock back's `from`, `distance` and `ms`.
@@ -86,18 +79,14 @@ impl MoveFields {
                 from: None,
                 distance: None,
                 ms: None,
-            } => Some(MoveEffectData::Dash { to: to.to(), speed }),
+            } => Some(MoveEffectData::Dash { to, speed }),
             Self {
                 to: None,
                 speed: None,
                 from: Some(from),
                 distance: Some(distance),
                 ms: Some(ms),
-            } => Some(MoveEffectData::KnockBack {
-                from: from.to(),
-                distance,
-                ms,
-            }),
+            } => Some(MoveEffectData::KnockBack { from, distance, ms }),
             _ => None,
         }
     }
@@ -118,7 +107,7 @@ impl<'de> Deserialize<'de> for MoveEffectData {
 
 impl MoveEffectData {
     /// The unit the move is to or away from.
-    const fn other(&self) -> EffectTo {
+    const fn other(&self) -> MoveUnit {
         match *self {
             Self::Dash { to, .. } => to,
             Self::KnockBack { from, .. } => from,
@@ -186,19 +175,23 @@ impl ListedEffect for MoveEffectData {
         }
     }
 
-    fn duration(&self) -> Option<&Number> {
+    fn durations(&self) -> Vec<&Number> {
         match self {
-            Self::Dash { .. } => None,
-            Self::KnockBack { ms, .. } => Some(ms),
+            Self::Dash { .. } => Vec::new(),
+            Self::KnockBack { ms, .. } => vec![ms],
         }
+    }
+
+    fn counts(&self) -> Vec<&Number> {
+        Vec::new()
     }
 
     fn modifier(&self) -> Option<&DeclaredName> {
         None
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        None
+    fn held(&self) -> Vec<&EffectData> {
+        Vec::new()
     }
 
     fn takes_point(&self) -> bool {
@@ -206,7 +199,7 @@ impl ListedEffect for MoveEffectData {
     }
 
     fn rule(&self, cx: &dyn EffectRuleCx) -> Result<(), BookError> {
-        if self.other() == EffectTo::Reached && !cx.reaches() {
+        if self.other() == MoveUnit::Reached && !cx.reaches() {
             return Err(cx.fail(EffectRule::NoUnit));
         }
         Ok(())
@@ -231,13 +224,13 @@ impl ListedEffect for MoveEffectData {
 impl ListedSpec for MoveEffectSpec {
     /// Queues the move by the rules of the script's calls, `ctx.dash` and `ctx.knock_back`.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let id = at.unit(frame);
+        let id = at.unit();
         let acting = frame.acting();
-        let other = |to: EffectTo| match to {
-            EffectTo::Reached => Ok(at.reached.unit().expect(
+        let other = |to: MoveUnit| match to {
+            MoveUnit::Reached => Ok(at.reached.unit().expect(
                 "the load lets a move name the reached unit only in a list that reaches one",
             )),
-            EffectTo::Source => acting.ok_or(ApiError::NoActingUnit),
+            MoveUnit::Source => acting.ok_or(ApiError::NoActingUnit),
         };
         let effect = match *self {
             Self::Dash { to, speed } => other(to).and_then(|to| {

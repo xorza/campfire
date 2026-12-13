@@ -1,17 +1,18 @@
-use campfire_client_files::EffectsFile;
-use campfire_codec::Toml;
-use campfire_common::DeclaredName;
-use campfire_units::TypeOrigin;
+use std::sync::Arc;
 
 use bevy::asset::AssetPath;
 use bevy::math::Vec3;
-use campfire_client_files::WreckLaunch;
+use campfire_client_files::{EffectsFile, WreckLaunch};
+use campfire_codec::Toml;
+use campfire_common::DeclaredName;
+use campfire_units::TypeOrigin;
+use campfire_values::Names;
 
 use super::*;
 use crate::view::effects::wreck_run::WreckEnd;
 
 #[test]
-fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds() {
+fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_holds() {
     // The book holds the blast and the smoke; the bunker's death names the blast at its start
     // and its end, and a list the book lacks at its end too, which it plays none of; the tank
     // names a death of no list, so it plays none.
@@ -84,6 +85,12 @@ fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds()
         draws = []
         end = "blast"
         trail = "smoke"
+        stream = { texture = "client/textures/spray.ktx2", width = "1.5", tiles = "2", scroll = "6", shots = 14 }
+        [actions.zap]
+        beam = { texture = "client/textures/laser.ktx2", layers = [{ width = "0.5", color = ["1", "0.25", "0"] }, { width = "4", color = ["0.5", "0", "0.75"] }], tiles = "3", scroll = "-2.5", ms = 95 }
+        [actions.lance]
+        fire = "blast"
+        beam = { texture = "client/textures/laser.ktx2", layers = [], tiles = "0", scroll = "0", ms = 205 }
         [conditions]
         damaged = { test = "map" }
         "#,
@@ -97,11 +104,15 @@ fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds()
         })
         .into_iter()
         .collect();
+    let mut actions = Names::<ActionId>::default();
+    let [zap, lance] = ["zap", "lance"].map(|name| actions.add((PackageIndex::MODE, name)));
+    let mut names = MatchNames::default();
+    names.set_table(Arc::new(actions));
     let plays = EffectPlays::of(PlaySources {
         book: &book,
         looks: &looks,
         origins: &origins,
-        names: &MatchNames::default(),
+        names: &names,
     });
     let [bunker, tank, shell, jeep, truck] =
         [0, 1, 2, 3, 4].map(|at| origins.iter().nth(at).unwrap().0);
@@ -133,14 +144,48 @@ fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds()
         ..TypePlays::default()
     };
     assert_eq!(plays.of_type(bunker), Some(&of_bunker));
+    // Its stream's numbers in floats, each exact in binary, of the first stream texture's group.
     let of_shell = TypePlays {
         end: Some(blast),
         trail: Some(smoke),
+        stream: Some(StreamPlay {
+            group: 0,
+            width: 1.5,
+            tiles: 2.0,
+            scroll: 6.0,
+            shots: NonZeroU8::new(14),
+        }),
         ..TypePlays::default()
     };
     assert_eq!(plays.of_type(shell), Some(&of_shell));
-    // No action of the looks plays anything: the first action, and one past every table.
-    assert_eq!(plays.of_action(ActionId::at(0)), None);
+    // The lance, first of the looks' actions by name, draws the first beam, of no layer, and
+    // the zap the second, its numbers in floats, each exact in binary, of one texture with the
+    // lance's, so of one group.
+    let lance_plays = plays.of_action(lance).unwrap();
+    assert_eq!(lance_plays.beam, Some(0));
+    assert_eq!(lance_plays.fire, Some(blast));
+    let zap_plays = plays.of_action(zap).unwrap();
+    assert_eq!(zap_plays.beam, Some(1));
+    assert_eq!(zap_plays.fire, None);
+    let layer = |width, color| BeamLayerPlay { width, color };
+    let beams = [
+        BeamPlay {
+            group: 0,
+            layers: [].into(),
+            tiles: 0.0,
+            scroll: 0.0,
+            time: Duration::from_millis(205),
+        },
+        BeamPlay {
+            group: 0,
+            layers: [layer(0.5, [1.0, 0.25, 0.0]), layer(4.0, [0.5, 0.0, 0.75])].into(),
+            tiles: 3.0,
+            scroll: -2.5,
+            time: Duration::from_millis(95),
+        },
+    ];
+    assert_eq!(plays.beams(), beams);
+    // One past every table plays nothing.
     assert_eq!(plays.of_action(ActionId::at(9000)), None);
     assert_eq!(plays.of_type(UnitType::at(9000)), None);
     // The tank's treads run the smoke, not the dirt the book lacks, and lay its track; the jeep
@@ -182,5 +227,13 @@ fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds()
             texture("client/tracks/tank.ktx2"),
             texture("client/tracks/tire.ktx2")
         ]
+    );
+    assert_eq!(
+        plays.stream_textures(),
+        [texture("client/textures/spray.ktx2")]
+    );
+    assert_eq!(
+        plays.beam_textures(),
+        [texture("client/textures/laser.ktx2")]
     );
 }

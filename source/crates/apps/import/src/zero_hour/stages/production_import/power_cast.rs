@@ -12,7 +12,7 @@ use campfire_values::{
 use serde::Serialize;
 
 use crate::zero_hour::error::NameError;
-use crate::zero_hour::format::ini::object_ini::ini_power::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::import_name::ImportName;
 
@@ -20,13 +20,29 @@ use crate::zero_hour::rules::import_name::ImportName;
 const HEAL: &str = "heal";
 
 /// The section of a special power the import converts to a cast of its building (09-zero-hour.md, A
-/// power is a cast of its building; 09-zero-hour.md, The import converts a marker's burst): the
-/// area of its marker's type it lands, which heals each unit it reaches by its building's stat of
-/// the power's heal; its keys cast it at a point anywhere, its cooldown its player's, of its
-/// `ReloadTime`, while its building holds the power's tag.
+/// power is a cast of its building; 09-zero-hour.md, The import converts a marker's burst;
+/// 09-zero-hour.md, A ping is a scan): the area of its marker's type it lands, and what the area
+/// does; its keys cast it at a point anywhere, of its `ReloadTime`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PowerCast {
     area: DeclaredName,
+    effect: PowerEffect,
+}
+
+/// What a power's area does: heals each unit it reaches by its building's stat of the power's
+/// heal, or only sees, by its type's sight, as a scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PowerEffect {
+    Heal(Stat),
+    Scan,
+}
+
+/// When a power's cast may be cast again: `reload_ms` after a use, of a timer its player keeps
+/// for all its casters under `SharedSyncedTimer`, else of its caster's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PowerReload {
+    pub(crate) reload_ms: u32,
+    pub(crate) holder: CooldownHolder,
 }
 
 /// The names a power's conversion gives: its cast's id, the tag its building holds while its
@@ -38,7 +54,30 @@ pub(crate) struct PowerNames {
     pub(crate) heal: Stat,
 }
 
+impl PowerReload {
+    /// The keys of a power's cast at a point anywhere, ready again as it says, cast while its
+    /// caster's tags pass `when`, its message `message`, of no params.
+    pub(crate) fn keys(self, when: Option<TagFilterData>, message: &str) -> ActionKeys {
+        ActionKeys {
+            name: TextId::new(message),
+            range: Some(Ranked::One(RangeField::Range(ActionRange::Global))),
+            cooldown_ms: Some(Ranked::One(Number::from(i64::from(self.reload_ms)))),
+            cooldown_holder: self.holder,
+            when,
+            ..ActionKeys::new(Targeting::Point)
+        }
+    }
+}
+
 impl PowerNames {
+    /// The test of the tag its building holds while its player has the power's science.
+    pub(crate) fn when(&self) -> TagFilterData {
+        TagFilterData::new([FilterTag {
+            name: self.tag.clone(),
+            negated: false,
+        }])
+    }
+
     /// The names of the power `power`, as the game names it; an error for one past the most a name
     /// holds.
     pub(crate) fn of(power: &str) -> Result<Self, NameError> {
@@ -65,8 +104,8 @@ impl PowerNames {
         upgrades: &[(DeclaredName, &IniAutoHeal)],
     ) {
         let (science, heal) = first;
-        let tagged = self.add_heal(perks, science, heal.amount);
-        tagged.tags.push(self.tag.clone());
+        self.add_heal(perks, science.clone(), heal.amount);
+        self.grant(perks, science);
         let mut ordered: Vec<_> = upgrades.iter().collect();
         ordered.sort_by_key(|(_, heal)| heal.amount);
         let mut below = heal.amount;
@@ -76,55 +115,69 @@ impl PowerNames {
         }
     }
 
-    /// Has the perk `science` of `perks` add `amount` to the power's heal; its modifier.
-    fn add_heal<'p>(
+    /// Has the perk `science` of `perks` give the power's tag, which its cast tests.
+    pub(crate) fn grant(
         &self,
-        perks: &'p mut BTreeMap<DeclaredName, ImportedModifier>,
+        perks: &mut BTreeMap<DeclaredName, ImportedModifier>,
+        science: DeclaredName,
+    ) {
+        perks
+            .entry(science)
+            .or_default()
+            .tags
+            .push(self.tag.clone());
+    }
+
+    /// Has the perk `science` of `perks` add `amount` to the power's heal.
+    fn add_heal(
+        &self,
+        perks: &mut BTreeMap<DeclaredName, ImportedModifier>,
         science: DeclaredName,
         amount: i32,
-    ) -> &'p mut ImportedModifier {
+    ) {
         let amount = Number::Value(Scalar::Int(i64::from(amount)));
         let modifier = perks.entry(science).or_default();
         modifier.stats.insert(self.heal.clone(), amount.into());
-        modifier
     }
 }
 
 impl PowerCast {
-    /// The cast that lands an area of the type `area`.
-    pub(crate) const fn new(area: DeclaredName) -> Self {
-        Self { area }
+    /// The cast that lands an area of the type `area`, which does `effect`.
+    pub(crate) const fn new(area: DeclaredName, effect: PowerEffect) -> Self {
+        Self { area, effect }
     }
 
-    /// The keys of the cast of a power of `names`, ready again `reload_ms` after a use, its
-    /// message `message`.
-    pub(crate) fn keys(names: &PowerNames, reload_ms: u32, message: &str) -> ActionKeys {
-        let tag = FilterTag {
-            name: names.tag.clone(),
-            negated: false,
-        };
-        let heal = Scaling {
-            base: Ranked::One(Num::ZERO),
-            per_level: Num::ZERO,
-            bonus: BTreeMap::new(),
-            ratios: BTreeMap::from([(names.heal.clone(), Num::ONE)]),
+    /// Its keys, cast while its caster's tags pass `when`, ready again as `reload` says, its
+    /// message `message`: of a heal, the param of its stat.
+    pub(crate) fn keys(
+        &self,
+        when: Option<TagFilterData>,
+        reload: PowerReload,
+        message: &str,
+    ) -> ActionKeys {
+        let params = match &self.effect {
+            PowerEffect::Heal(stat) => {
+                let heal = Scaling {
+                    base: Ranked::One(Num::ZERO),
+                    per_level: Num::ZERO,
+                    bonus: BTreeMap::new(),
+                    ratios: BTreeMap::from([(stat.clone(), Num::ONE)]),
+                };
+                BTreeMap::from([(
+                    DeclaredName::new(HEAL).expect("a param's name"),
+                    Param::Scaling(heal),
+                )])
+            }
+            PowerEffect::Scan => BTreeMap::new(),
         };
         ActionKeys {
-            name: TextId::new(message),
-            range: Some(Ranked::One(RangeField::Range(ActionRange::Global))),
-            cooldown_ms: Some(Ranked::One(Number::from(i64::from(reload_ms)))),
-            cooldown_holder: CooldownHolder::Player,
-            when: Some(TagFilterData::new([tag])),
-            params: BTreeMap::from([(
-                DeclaredName::new(HEAL).expect("a param's name"),
-                Param::Scaling(heal),
-            )]),
-            ..ActionKeys::new(Targeting::Point)
+            params,
+            ..reload.keys(when, message)
         }
     }
 
-    /// Its table under `[actions]`: `keys`, a cast's section, its area's delivery, and the heal
-    /// each unit its area reaches takes.
+    /// Its table under `[actions]`: `keys`, a cast's section, its area's delivery, and of a heal,
+    /// the heal each unit its area reaches takes.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         #[derive(Debug, Serialize)]
         struct OnHit<'a> {
@@ -138,6 +191,9 @@ impl PowerCast {
             area: self.area.clone(),
         };
         let mut table = keys.table_delivering(&CastData {}, &delivery);
+        if self.effect == PowerEffect::Scan {
+            return table;
+        }
         let amount = Number::Param(ParamRef {
             param: DeclaredName::new(HEAL).expect("a param's name"),
         });

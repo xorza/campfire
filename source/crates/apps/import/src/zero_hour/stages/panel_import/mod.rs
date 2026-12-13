@@ -100,9 +100,13 @@ impl PanelButtons {
         }
     }
 
+    /// The action `producer`'s buttons made of the button `name`, when they made one.
+    pub(crate) fn made_of(&self, producer: &TypeName, name: &str) -> Option<DeclaredName> {
+        self.made.get(&(producer.clone(), name.to_owned())).cloned()
+    }
+
     /// The place at `place` of a panel an upgrade of `producer` puts in place of its own of the
-    /// button `name`, `button`, as `placed` places it, of the action `producer`'s own panel made
-    /// of the button; an action button its own panel made none of is dropped.
+    /// button `name`, `button`, which made `action`, as `placed` places it.
     pub(crate) fn upgraded_place(
         &mut self,
         losses: &mut LossLog,
@@ -110,11 +114,11 @@ impl PanelButtons {
         producer: &TypeName,
         (place, name): (u8, &str),
         button: &CommandButton,
+        action: Option<DeclaredName>,
     ) -> Option<PanelPlace> {
-        let action = self.made.get(&(producer.clone(), name.to_owned())).cloned();
-        if button.command.makes_action() && action.is_none() {
-            losses.drop(Dropped::of(name, PanelDropCause::UpgradedAction));
-            return None;
+        if let Some(action) = &action {
+            self.made
+                .insert((producer.clone(), name.to_owned()), action.clone());
         }
         self.placed(losses, strings, (place, name), button, action)
     }
@@ -158,6 +162,8 @@ impl PanelButtons {
             ButtonCommand::SetRallyPoint => Some(PanelCommand::Rally),
             ButtonCommand::ExitContainer => Some(PanelCommand::Exit),
             ButtonCommand::Evacuate => Some(PanelCommand::Evacuate),
+            ButtonCommand::Guard => Some(PanelCommand::Guard),
+            ButtonCommand::GuardFlyingUnitsOnly => Some(PanelCommand::GuardAir),
             ButtonCommand::UnitBuild
             | ButtonCommand::DozerConstruct
             | ButtonCommand::PlayerUpgrade
@@ -165,6 +171,11 @@ impl PanelButtons {
             | ButtonCommand::PurchaseScience
             | ButtonCommand::SpecialPower
             | ButtonCommand::ToggleOvercharge
+            | ButtonCommand::SwitchWeapon
+            | ButtonCommand::SabotageBuilding
+            | ButtonCommand::HijackVehicle
+            | ButtonCommand::ConvertToCarBomb
+            | ButtonCommand::FireWeapon
             | ButtonCommand::Other => None,
         };
         let placed = match (action, command) {

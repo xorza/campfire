@@ -11,8 +11,8 @@ use bevy_ecs::system::{ResMut, RunSystemOnce};
 use bevy_ecs::world::World;
 use campfire_actions::internals::LooseDues;
 use campfire_actions::{
-    ActionProgress, ActionRange, ActionSlot, ActionSlots, Actions, AttackTarget, Cooldowns,
-    InProgress, ProgressDues, SlotKind, SlotTimes, Targets, TimedSlots,
+    ActionProgress, ActionRange, ActionSlot, ActionSlots, Actions, AttackAim, AttackTarget,
+    Cooldowns, InProgress, ProgressDues, SlotKind, SlotTimes, Targets, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -37,17 +37,17 @@ use campfire_stats::{
     Pools, StatBook, StatRule, Stats, StatsSystems,
 };
 use campfire_units::internals::Spawn;
-use campfire_units::{BodyForm, BodyShape, Died, Layer, MapSpace, Teleported};
+use campfire_units::{BodyForm, BodyShape, BreakTicks, Died, Layer, MapSpace, Teleported};
 use campfire_units::{
     Dead, Deaths, Fallen, Life, MapBook, Owner, PoolCost, PoolId, SpawnPoint, StatId, UnitTypeCore,
     Units, UnitsWorld,
 };
-use campfire_values::TagSet;
 use campfire_values::{
-    ActionId, Allegiance, Block, DamageKind, FilterData, ModifierId, NameId, Names, PackageIndex,
-    Rank, Relation, RelationSet, ResourceId, Stat, Team, TypeScope, UnitTags, UnitType,
-    VisionShare,
+    ActionId, Allegiance, Block, DamageKind, FilterData, ModifierId, NameId, Names, Number,
+    PackageIndex, Rank, Relation, RelationSet, ResourceId, Scalar, Stat, Team, TypeScope, UnitTags,
+    UnitType, VisionShare,
 };
+use campfire_values::{DeathKind, TagSet};
 
 use crate::combatant;
 
@@ -93,14 +93,19 @@ fn an_attack_winds_up_and_strikes_each_period() {
         .team(Team::new(1))
         .place(&mut game);
     Combat::attack(&mut game, fighter, dummy);
+    // The fighter holds an breaks, as a unit of a stealth does, which records its shots.
+    game.insert_parts(fighter, BreakTicks::default());
+    let fired = |game: &Match| game.part::<BreakTicks>(fighter).fired();
 
     // In range from tick 0: attacks start in ticks 0, 5, 10 and 15, and strike 2 ticks later,
     // taking 100 to 70, 40, 10 and 0: the dummy despawns in tick 17.
     game.run_until(2);
     assert_eq!(Attack::of(&game, fighter).started(), Some(Tick::new(0)));
     assert_eq!(Stats::health(&game, dummy), 100);
+    assert_eq!(fired(&game), None);
     game.run_until(3);
     assert_eq!(Stats::health(&game, dummy), 70);
+    assert_eq!(fired(&game), Some(Tick::new(2)));
     assert_eq!(Attack::of(&game, fighter).ready_at(), Tick::new(5));
     assert_eq!(Attack::of(&game, fighter).started(), None);
     let attackers = |game: &Match| {
@@ -128,6 +133,7 @@ fn an_attack_winds_up_and_strikes_each_period() {
     assert_eq!((after.0 == before.0, after.1 == before.1), (true, false));
     game.run_until(8);
     assert_eq!(attackers(&game), [attack(fighter, 7)]);
+    assert_eq!(fired(&game), Some(Tick::new(7)));
     game.run_until(17);
     assert_eq!(Stats::health(&game, dummy), 10);
     game.run_until(18);
@@ -1087,7 +1093,10 @@ fn every_combat_type_is_state_and_restores() {
         let slots = restored.part::<ActionSlots>(fighter).clone();
         let mut progress = *restored.part::<ActionProgress>(fighter);
         let loose = &mut LooseDues::default();
-        progress.set_attack_target(Some(AttackTarget::ordered(doomed)), &mut loose.dues());
+        progress.set_attack_target(
+            Some(AttackTarget::ordered(AttackAim::Enemy(doomed))),
+            &mut loose.dues(),
+        );
         let windup = Tick::ZERO..=Tick::new(resolves_at);
         progress.schedule_attack(0, windup, &mut loose.dues());
         let mut times = restored.part::<SlotTimes>(fighter).clone();
@@ -1112,7 +1121,10 @@ fn every_combat_type_is_state_and_restores() {
         let slots = ActionSlots::new([(weapon, SlotKind::new(0), Rank::new(rank))]);
         let mut progress = ActionProgress::default();
         let loose = &mut LooseDues::default();
-        progress.set_attack_target(Some(AttackTarget::ordered(doomed)), &mut loose.dues());
+        progress.set_attack_target(
+            Some(AttackTarget::ordered(AttackAim::Enemy(doomed))),
+            &mut loose.dues(),
+        );
         progress.schedule_attack(0, Tick::ZERO..=Tick::new(2), &mut loose.dues());
         slots.check(&restored, entity) && progress.check_against(&slots, &restored)
     };
@@ -1416,9 +1428,12 @@ fn load_damage_stats(world: &mut World) {
     };
     let pools = Names::<PoolId>::unique([health.as_str()]);
     let life = combat.life_pool(&pools).unwrap();
-    let bound = CombatBook::new(&combat, Match::TEST_RATE, |stat| {
-        book.named(stat).ok_or_else(|| stat.clone())
-    });
+    let bound = CombatBook::new(
+        &combat,
+        Match::TEST_RATE,
+        |stat| book.named(stat).ok_or_else(|| stat.clone()),
+        |kind| Err(Stat::named(kind.as_str()).unwrap()),
+    );
     world.insert_resource(bound.unwrap());
     Stats::load_book(world, book);
     PoolBook::amend(world, |_, book| book.set_life(life));
@@ -1460,8 +1475,24 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
     // Queued from b, then a, then none: none's 30 goes first, 100 to 70, then a's 60, to 10, then
     // b's 60, to 0. b killed it, and a, which damaged it this tick, assisted.
     Combat::damage(&mut game, Some(b), target, 60, ATTACK);
-    Combat::damage(&mut game, Some(a), target, 60, DamageCause::Effect);
-    Combat::damage(&mut game, None, target, 30, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        Some(a),
+        target,
+        60,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
+    Combat::damage(
+        &mut game,
+        None,
+        target,
+        30,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.run_until(1);
     assert_eq!(Stats::health(&game, target), 0);
     let deaths = game.resource::<Deaths>();
@@ -1490,8 +1521,24 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
         .place(&mut game);
     Units::set_blocks(&mut game, guarded, &[Block::Target, Block::Damage]);
     Units::set_blocks(&mut game, hidden, &[Block::Target]);
-    Combat::damage(&mut game, Some(c), guarded, 10, DamageCause::Effect);
-    Combat::damage(&mut game, Some(c), hidden, 10, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        Some(c),
+        guarded,
+        10,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
+    Combat::damage(
+        &mut game,
+        Some(c),
+        hidden,
+        10,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.run_until(3);
     assert_eq!(
         (Stats::health(&game, guarded), Stats::health(&game, hidden)),
@@ -1520,6 +1567,87 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
 }
 
 #[test]
+fn a_damage_that_takes_life_renews_the_struck_modifier_from_no_source() {
+    // `struck` of 100 ms, 3 ticks at 30 a second, which a damage applies from no source in the
+    // tick it lands (04-capabilities/combat.md, A struck unit holds a modifier for a time), and a
+    // type's own of 200 ms, 6 ticks, beside it (04-capabilities/combat.md, A type may hold its own
+    // struck modifier).
+    let mut game = fight_match();
+    let lasting = |ms| ModifierData {
+        duration_ms: Some(Number::Value(Scalar::Int(ms))),
+        ..ModifierData::default()
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "own", &lasting(200), None);
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "struck", &lasting(100), None);
+    let struck = Stats::modifier(&game, PackageIndex::MODE, "struck").unwrap();
+    let own = Stats::modifier(&game, PackageIndex::MODE, "own").unwrap();
+    CombatBook::amend(&mut game, |_, book| book.set_struck(Some(struck)));
+    let [dummy, owner] = load_types(&mut game, [dummy(), dummy()]);
+    Units::give_type(&mut game, owner, TypeStruck(own));
+    let holder = Spawn::of(owner, (5, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    let spawn =
+        |game: &mut Match, x: i32| Spawn::of(dummy, (x, 0, 0)).team(Team::new(1)).place(game);
+    let [hit, healed, spared, killed] = [0, 1, 2, 3].map(|x| spawn(&mut game, x));
+    let attacker = Spawn::of(dummy, (4, 0, 0)).place(&mut game);
+    // Each holds an breaks, as a unit of a stealth does, which records a strike that takes its
+    // life.
+    for id in [hit, healed, spared] {
+        game.insert_parts(id, BreakTicks::default());
+    }
+    let struck_at = |game: &Match, id: StableId| game.part::<BreakTicks>(id).struck();
+    let held_until = |game: &Match, id: StableId, modifier| {
+        let modifiers = game.try_part::<Modifiers>(id)?;
+        let instance = modifiers.get(modifier, None)?;
+        Some(instance.lifetime.until())
+    };
+    let until = |game: &Match, id: StableId| held_until(game, id, struck);
+    // In tick 0 the hit unit takes 10 from the attacker and the killed one 100; the spared one
+    // takes 0, and the healed one is healed. Only the hit one holds `struck`, from no source,
+    // to the end of tick 3; the holder of its type's own, hit too, holds both, its own to the
+    // end of tick 6.
+    Combat::damage(&mut game, Some(attacker), hit, 10, ATTACK);
+    Combat::damage(&mut game, Some(attacker), holder, 10, ATTACK);
+    Combat::damage(&mut game, Some(attacker), killed, 100, ATTACK);
+    Combat::damage(&mut game, Some(attacker), spared, 0, ATTACK);
+    Combat::heal_unit(&mut game, healed, 5);
+    game.run_until(1);
+    assert_eq!(until(&game, hit), Some(Some(Tick::new(4))));
+    assert_eq!(held_until(&game, hit, own), None);
+    assert_eq!(until(&game, holder), Some(Some(Tick::new(4))));
+    assert_eq!(held_until(&game, holder, own), Some(Some(Tick::new(7))));
+    assert_eq!([healed, spared].map(|id| until(&game, id)), [None, None]);
+    assert!(game.try_part::<Dead>(killed).is_some());
+    let strikes = [hit, healed, spared].map(|id| struck_at(&game, id));
+    assert_eq!(strikes, [Some(Tick::new(0)), None, None]);
+    // A damage from none in tick 2 renews it to the end of tick 5, one instance.
+    game.run_until(2);
+    Combat::damage(
+        &mut game,
+        None,
+        hit,
+        10,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
+    game.run_until(3);
+    assert_eq!(until(&game, hit), Some(Some(Tick::new(6))));
+    assert_eq!(struck_at(&game, hit), Some(Tick::new(2)));
+    let carried = game.try_part::<Modifiers>(hit).unwrap();
+    assert_eq!(
+        carried
+            .iter()
+            .filter(|held| held.instance.id == struck)
+            .count(),
+        1
+    );
+    game.run_until(7);
+    assert_eq!(until(&game, hit), None);
+}
+
+#[test]
 fn damage_after_the_pass_waits_for_the_next_and_a_life_at_zero_acts_no_more() {
     // A pass after the Mode stage stands for a mode's hook in tick 1, after the tick's pass: it
     // queues 30 damage from none to the target, and takes the attacker's life to 0, as
@@ -1544,7 +1672,9 @@ fn damage_after_the_pass_waits_for_the_next_and_a_life_at_zero_acts_no_more() {
             target,
             amount: Num::int(30),
             kind: DamageKind::new(0),
-            cause: DamageCause::Effect,
+            cause: DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
             action: None,
             depth: 0,
             hit: None,
@@ -1581,6 +1711,65 @@ fn damage_after_the_pass_waits_for_the_next_and_a_life_at_zero_acts_no_more() {
             .map(|death| (death.fallen.id, death.killer))
             .collect();
         assert_eq!(died, [(attacker, None)]);
+    }
+}
+
+#[test]
+fn a_damage_scale_scales_what_its_unit_takes_by_its_stat() {
+    // The mode scales the damage a unit takes by its `c_taken`: a unit of -0.25 takes 60 of
+    // 80, one of 0.5 takes 150 of a damage of 100 from its life of 300, one of -2, below a scale of 0, takes
+    // none of 50, and one of no value takes the whole. With the kind dealt spared, each takes the
+    // whole.
+    for spared in [false, true] {
+        let mut game = fight_match();
+        // The dummies' rate and damage come first, as the armed fixture gives them.
+        let [rate, damage, taken] =
+            ["a_rate", "b_damage", "c_taken"].map(|name| Stat::named(name).unwrap());
+        let rules = [&rate, &damage, &taken].map(|stat| (stat.clone(), StatRule::default()));
+        let book = StatBook::new(&BTreeMap::from(rules), Num::int(10));
+        let health = DeclaredName::new("health").unwrap();
+        let pure = DeclaredName::new("pure").unwrap();
+        let combat = ModeCombatData {
+            life: Some(health.clone()),
+            damage_scale: Some(DamageScaleData {
+                stat: taken,
+                spares: if spared { vec![pure] } else { Vec::new() },
+            }),
+            ..ModeCombatData::default()
+        };
+        let life = combat.life_pool(&Names::<PoolId>::unique([health.as_str()]));
+        let bound = CombatBook::new(
+            &combat,
+            Match::TEST_RATE,
+            |stat| book.named(stat).ok_or_else(|| stat.clone()),
+            |_| Ok(DamageKind::at(0)),
+        );
+        game.insert_resource(bound.unwrap());
+        Stats::load_book(&mut game, book);
+        PoolBook::amend(&mut game, |_, book| book.set_life(life.unwrap()));
+        let [guarded, exposed, immune, plain] =
+            [dummy(), combatant(300, 0, 0, 1, 0), dummy(), dummy()]
+                .map(|armed| armed.load(&mut game));
+        Stats::give_type_stats(&mut game, guarded, &[Num::ZERO, Num::ZERO, -Num::ONE / 4]);
+        Stats::give_type_stats(&mut game, immune, &[Num::ZERO, Num::ZERO, Num::int(-2)]);
+        Stats::give_type_stats(&mut game, exposed, &[Num::ZERO, Num::ZERO, Num::HALF]);
+        let [guarded, exposed, immune, plain] =
+            [(guarded, 0), (exposed, 2), (immune, 4), (plain, 6)]
+                .map(|(unit_type, x)| Spawn::of(unit_type, (x, 0, 0)).place(&mut game));
+        let effect = DamageCause::Effect {
+            death: DeathKind::FIRST,
+        };
+        Combat::damage(&mut game, None, guarded, 80, effect);
+        Combat::damage(&mut game, None, exposed, 100, effect);
+        Combat::damage(&mut game, None, immune, 50, effect);
+        Combat::damage(&mut game, None, plain, 50, effect);
+        game.run_until(1);
+        let life = |id| game.part::<Life>(id).current();
+        let [guarded_left, exposed_left] = if spared { [20, 200] } else { [40, 150] };
+        assert_eq!(life(guarded), Num::int(guarded_left));
+        assert_eq!(life(exposed), Num::int(exposed_left));
+        assert_eq!(life(immune), Num::int(if spared { 50 } else { 100 }));
+        assert_eq!(life(plain), Num::int(50));
     }
 }
 
@@ -1651,7 +1840,15 @@ fn shields_absorb_soonest_end_first_and_vamps_heal_from_health_taken() {
     // An attack of 100: the last shield's 95, then 5 off health, which life steals 5 × 0.5,
     // halved: 1.25. Then a spell of 40, all off health: 40 × 0.25, halved, 5. 40 + 1.25 + 5.
     Combat::damage(&mut game, Some(source), target, 100, ATTACK);
-    Combat::damage(&mut game, Some(source), target, 40, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        Some(source),
+        target,
+        40,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.run_until(2);
     assert_eq!(shields(&game), []);
     assert_eq!(game.part::<Life>(target).current(), Num::int(55));
@@ -1674,7 +1871,15 @@ fn shields_absorb_soonest_end_first_and_vamps_heal_from_health_taken() {
         .place(&mut game);
     assert!(source < foe);
     game.part_mut::<Life>(source).take(Num::int(90));
-    Combat::damage(&mut game, Some(foe), source, 12, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        Some(foe),
+        source,
+        12,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     Combat::damage(&mut game, Some(source), target, 20, ATTACK);
     game.run_until(3);
     assert_eq!(game.part::<Life>(source).current(), Num::int(3));
@@ -1729,7 +1934,8 @@ fn an_attack_draws_its_roll_once_as_its_windup_ends_from_the_seed() {
     let rolls = |game: &mut Match| {
         for &attacker in &attackers {
             ProgressDues::change_unit(game, attacker, |progress, dues| {
-                progress.set_attack_target(Some(AttackTarget::ordered(dummy)), dues);
+                progress
+                    .set_attack_target(Some(AttackTarget::ordered(AttackAim::Enemy(dummy))), dues);
                 progress.schedule_attack(0, Tick::ZERO..=Tick::ZERO, dues);
             });
         }
@@ -1833,7 +2039,13 @@ fn a_read_of_what_the_client_lacks_fails_the_sync_test() {
     });
 }
 
+mod assists;
+mod deploys;
+mod mines;
+mod pulses;
+mod responses;
 mod slow_weapons;
 mod streaks;
+mod suicides;
 mod turrets;
 mod wings;

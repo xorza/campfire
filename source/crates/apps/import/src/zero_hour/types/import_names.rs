@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
+use campfire_projectiles::ProjectileData;
+
 use crate::zero_hour::error::{NameClash, NameError, NameSpace, TypeError};
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::imported_type::ImportedType;
@@ -176,6 +179,22 @@ impl<'r> PlannedType<'r> {
         })
     }
 
+    /// The projectile type of `object`, of `flight`, as `ImportedType::projectile` makes it; an
+    /// error for a name past the bytes a declared name holds, and for an object that gives no unit
+    /// type.
+    pub(crate) fn projectile(
+        object: &'r IniObject,
+        flight: ProjectileData,
+        rules: &'r ZeroHourRules,
+    ) -> Result<Self, TypeError> {
+        Ok(Self {
+            object,
+            name: TypeName::of(object)?,
+            imported: ImportedType::projectile(flight, object, rules)?,
+            fielded: object,
+        })
+    }
+
     /// The object that names it.
     pub(crate) const fn object(&self) -> &'r IniObject {
         self.object
@@ -273,6 +292,27 @@ impl<'r> ProjectileNames<'r> {
         imported: ImportedType,
     ) -> Result<TypeName, NameError> {
         self.0.projectile(name, object, imported)
+    }
+
+    /// Makes the decoy `object`, which a thrower's decoys name, a unit type of its tags alone, as
+    /// `ImportedType::decoy` makes it, its name taken as `ImportNames::take` takes it, unless a
+    /// stage made its type before; an error when another object took its name.
+    pub(crate) fn decoy(
+        &mut self,
+        object: &'r IniObject,
+        names: &RulesNames,
+    ) -> Result<(), NameError> {
+        let name = self.0.take(object)?;
+        if let Entry::Vacant(new) = self.0.types.entry(name) {
+            let imported = ImportedType::decoy(object, names);
+            new.insert(TypeEntry { imported, object });
+        }
+        Ok(())
+    }
+
+    /// Whether a stage made the unit type `name`.
+    pub(crate) fn has(&self, name: &TypeName) -> bool {
+        self.0.types.contains_key(name)
     }
 
     /// The closed set of the unit types the stages made, which no stage after adds to.

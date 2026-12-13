@@ -19,8 +19,8 @@ use campfire_math::Vec3;
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
 use campfire_units::{
-    BodyUnit, Dead, DeclaredTags, FlightGoal, Layer, MapBook, MoveStep, OnWings, OpenCellAsk,
-    OpenCellRun, SpawnCallbacks, UnitGrid, UnitTracker, UnitsSystems, WallBook,
+    BodyUnit, Dead, DeclaredTags, FliesOff, FlightGoal, Layer, MapBook, MoveStep, OnWings,
+    OpenCellAsk, OpenCellRun, SpawnCallbacks, UnitGrid, UnitTracker, UnitsSystems, WallBook,
 };
 use campfire_values::{EngineTag, PathId, TagProperties, UnitType};
 
@@ -30,6 +30,7 @@ use crate::braked_step::BrakedStep;
 use crate::collisions::Collisions;
 use crate::crowd_book::CrowdBook;
 use crate::crowd_costs::CrowdCosts;
+use crate::crushing::Crushing;
 use crate::fliers::Fliers;
 use crate::forced_moves::ForcedMoves;
 use crate::landing_book::LandingBook;
@@ -60,6 +61,10 @@ mod collisions;
 mod crossing;
 mod crowd_book;
 mod crowd_costs;
+mod crush_action_data;
+mod crush_data;
+mod crush_spec;
+mod crushing;
 mod error;
 mod fliers;
 mod flight_data;
@@ -106,6 +111,8 @@ mod static_tracking;
 mod steering;
 mod steerings;
 mod terrain;
+mod topple_data;
+mod toppled;
 mod unit_navigation_data;
 mod unparted_pairs;
 mod walk_check;
@@ -121,7 +128,10 @@ pub use crate::altitude::Altitude;
 pub use crate::arrived_at::ArrivedAt;
 pub use crate::body_index::IndexedBody;
 pub use crate::crossing::Crossing;
-pub use crate::error::{MapProblem, NavigationDataError, NavigationRefusal};
+pub use crate::crush_action_data::CrushActionData;
+pub use crate::crush_data::CrushData;
+pub use crate::crush_spec::CrushSpec;
+pub use crate::error::{CrushError, MapProblem, NavigationDataError, NavigationRefusal};
 pub use crate::flight_data::{FlightData, WingsData};
 pub use crate::gait::Gait;
 pub use crate::group_box::GroupBox;
@@ -132,7 +142,7 @@ pub use crate::locomotor_data::LocomotorData;
 pub use crate::map_navigation_data::{MapNavigationData, WallData};
 pub use crate::map_paths_data::{MapPathsData, PathData};
 pub use crate::mode_navigation_data::ModeNavigationData;
-pub use crate::move_effect_data::MoveEffectData;
+pub use crate::move_effect_data::{MoveEffectData, MoveUnit};
 pub use crate::moves::Moves;
 pub use crate::navigation_book::NavigationBook;
 pub use crate::navigation_column::{NavigationColumn, RoomAsk, RoomSearch};
@@ -154,6 +164,8 @@ pub use crate::routing::Routing;
 pub use crate::stalled_walkers::StalledWalkers;
 pub use crate::static_bodies::StaticBodies;
 pub use crate::static_tracking::StaticTrackingRun;
+pub use crate::topple_data::ToppleData;
+pub use crate::toppled::Toppled;
 pub use crate::unit_navigation_data::{UnitNavigationData, UnitNavigationPatch};
 pub use crate::unparted_pairs::UnpartedPairs;
 pub use crate::walk_check::{MarkerPoint, PlacedBody, WalkCheck};
@@ -177,6 +189,9 @@ pub enum NavigationSystems {
     /// The static bodies are taken again, walkers collide, the units out of the map's bounds come
     /// back in, and fliers fly.
     Collide,
+    /// Once the units collided, in the stage: each crusher that walks runs its crush at the units
+    /// it drives over.
+    Crush,
     /// The static bodies are taken once the tick's last stage is done, so the index holds them
     /// as they stand at the boundary.
     TrackEnd,
@@ -188,6 +203,7 @@ impl ModuleSystems for NavigationSystems {
         Self::FollowPaths,
         Self::Move,
         Self::Collide,
+        Self::Crush,
         Self::TrackEnd,
     ];
 
@@ -197,6 +213,7 @@ impl ModuleSystems for NavigationSystems {
             Self::FollowPaths => SetPlace::at(ActionsSystems::Chase),
             Self::Move => SetPlace::stage(SimSystems::Move),
             Self::Collide => SetPlace::stage(SimSystems::Collide),
+            Self::Crush => SetPlace::stage(SimSystems::Collide).after(Self::Collide),
             Self::TrackEnd => SetPlace::gap(SimEdgeSystems::After(SimSystems::Vision)),
         }
     }
@@ -218,6 +235,8 @@ impl Module for Navigation {
         d.section::<MapNavigationData>();
         d.section::<MapPathsData>();
         d.section::<UnitNavigationData>();
+        d.section::<CrushData>();
+        d.section::<ToppleData>();
         d.section::<FlightData>();
         d.section::<LocomotorData>();
         d.engine_tags(&[Self::AIR_TARGET, OnWings::TAG]);
@@ -238,6 +257,8 @@ impl Module for Navigation {
         d.require::<MoveStep, AsideDepth>();
         d.component::<Hemmed>();
         d.require::<MoveStep, Hemmed>();
+        d.component::<Toppled>();
+        d.state::<BodyUnit, Toppled>();
         d.component::<BrakedStep>();
         d.require::<MoveStep, BrakedStep>();
         d.report::<UnpartedPairs>();
@@ -259,15 +280,19 @@ impl Module for Navigation {
         d.one_shot::<RoomMakingRun, _>(RoomMaking::make_room);
         d.one_shot::<OpenCellRun, _>(Self::open_cell_of);
         d.listed::<MoveEffectData>();
+        d.listed::<CrushActionData>();
         d.book::<ById<UnitType, Walker>>(Walker::book);
         d.book::<WalkerBook>(WalkerBook::build);
         d.book::<ById<UnitType, UnitNavigationData>>(UnitNavigationData::book);
+        d.book::<ById<UnitType, CrushSpec>>(CrushSpec::book);
+        d.book::<ById<UnitType, ToppleData>>(ToppleData::book);
         d.book::<ById<UnitType, FlightData>>(FlightData::book);
         d.book::<ById<UnitType, MovementModel>>(MovementModel::book);
         d.component::<ZeroHourDrive>();
         d.component::<Altitude>();
         d.component::<HeldPlace>();
         d.component::<FlightGoal>();
+        d.component::<FliesOff>();
         d.book::<CrowdBook>(CrowdBook::build);
         d.book::<LandingBook>(LandingBook::build);
         d.names::<Layer>(Self::layer_names);
@@ -276,6 +301,7 @@ impl Module for Navigation {
         d.names::<PathId>(NavigationBook::path_names);
         d.book::<WallBook>(Self::walls);
         d.rule(Self::pathing_rule);
+        d.rule(CrushSpec::rule);
         d.column::<NavigationColumn, RowReads>(NavigationColumn::fill_row);
         d.api(NavigationApi::register);
         // A unit that walks, which its move step tells, takes a route and a progress.
@@ -367,6 +393,15 @@ impl Module for Navigation {
             )
                 .chain(),
         );
+        let crushers = cx
+            .book::<ById<UnitType, CrushSpec>>()
+            .is_some_and(|crushers| !crushers.is_empty());
+        if crushers {
+            cx.server(
+                NavigationSystems::Crush,
+                UnitGrid::before_reading(Crushing::crush),
+            );
+        }
         cx.add(
             NavigationSystems::TrackEnd,
             StaticTracking::track_static_bodies,
@@ -377,7 +412,7 @@ impl Module for Navigation {
 impl Navigation {
     /// The engine tag of a flier whose height above the ground passes its type's airborne height
     /// (04-capabilities/stats.md, Airborne is a tag of height).
-    pub const AIR_TARGET: EngineTag = EngineTag::new(2, "air_target", TagProperties::NONE);
+    pub const AIR_TARGET: EngineTag = EngineTag::new(3, "air_target", TagProperties::NONE);
 
     /// Gives `world` its map's pathing grid, when the map has one, for the kinds of walker its
     /// book holds.
@@ -484,7 +519,7 @@ pub mod internals {
     use campfire_geometry::{Bounds, Grid};
     use campfire_math::{Num, Vec3};
     use campfire_sim::{MatchRate, SimWorld, StableId, UnitDues};
-    use campfire_units::{Destination, Leaving, MoveStep, Wall, WallBook};
+    use campfire_units::{Destination, Leaving, MoveStep, WalkPace, Wall, WallBook};
     use campfire_values::UnitType;
 
     use crate::Navigation;
@@ -513,6 +548,7 @@ pub mod internals {
             (
                 step,
                 Destination::default(),
+                WalkPace::NONE,
                 Leaving::default(),
                 Route::default(),
                 Progress::default(),

@@ -23,7 +23,7 @@ use crate::modifier_dues::ModifierIndexes;
 use crate::modifier_params::ModifierParams;
 use crate::modifiers::Modifiers;
 use crate::modifiers::modifier_clocks::ModifierClocks;
-use crate::projection::{Affects, Projection};
+use crate::projection::Projection;
 use crate::stat_books::StatBooks;
 
 /// The living units whose held modifiers `HeldPass::run` writes, riders out of the world among
@@ -148,7 +148,7 @@ impl HeldPass {
                     at: at.get(),
                     radius,
                     team,
-                    affects: Affects::Filter(aura.affects),
+                    affects: aura.affects,
                     modifier: aura.modifier,
                     source,
                     action: instance.action,

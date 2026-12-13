@@ -8,8 +8,8 @@ use crate::gltf::glb_builder::GlbBuilder;
 
 /// A mesh's vertices on glTF's axes, as its format holds them but for what glTF forbids: a normal
 /// of zero is its triangles' normals by area. It gives each primitive the vertices its triangles
-/// draw, whatever game the mesh is of (model-meshes.md, A mesh's geometry is the import's, not a
-/// game's; model-meshes.md, The geometry type repairs what glTF forbids and a GPU draws as it
+/// draw, whatever game the mesh is of (09-zero-hour.md, A mesh's geometry is the import's, not a
+/// game's; 09-zero-hour.md, The geometry type repairs what glTF forbids and a GPU draws as it
 /// will).
 #[derive(Debug)]
 pub(crate) struct MeshGeometry {
@@ -61,7 +61,7 @@ pub(crate) struct PrimitiveAccessors {
     pub(crate) indices: Index<Accessor>,
 }
 
-/// A vertex's bits, by which two vertices are one (model-meshes.md, Vertices equal in every bit
+/// A vertex's bits, by which two vertices are one (09-zero-hour.md, Vertices equal in every bit
 /// are one).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct VertexBits {
@@ -112,9 +112,9 @@ impl MeshGeometry {
     /// none when no triangle is left. Its triangles keep their order, but in the vertex cache's
     /// when `order` frees it, they need more vertices than the cache holds, and no two stand on
     /// the same three positions, where the later shows. A coordinate that is not finite, which
-    /// glTF forbids and a GPU samples as it will, is 0 (model-meshes.md, Each primitive holds the
-    /// vertices its triangles draw; model-meshes.md, A triangle of two corners at one place goes;
-    /// model-meshes.md, Vertices go in the order their triangles first use them; model-meshes.md,
+    /// glTF forbids and a GPU samples as it will, is 0 (09-zero-hour.md, Each primitive holds the
+    /// vertices its triangles draw; 09-zero-hour.md, A triangle of two corners at one place goes;
+    /// 09-zero-hour.md, Vertices go in the order their triangles first use them; 09-zero-hour.md,
     /// An opaque primitive's triangles go in vertex cache order).
     pub(crate) fn primitive(
         &self,

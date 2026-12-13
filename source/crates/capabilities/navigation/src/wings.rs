@@ -1,13 +1,13 @@
 use std::num::NonZeroI64;
 
 use bevy_ecs::change_detection::DetectChangesMut;
-use bevy_ecs::query::Without;
+use bevy_ecs::query::{Has, Without};
 use bevy_ecs::system::{Query, Res};
 use campfire_declarations::ById;
 use campfire_math::{Num, SinCos, Vec3};
 use campfire_sim::{MatchRate, Position};
 use campfire_units::{
-    Dead, Destination, Facing, ForcedMove, MoveStep, OnWings, StatusTags, TurnStep,
+    Dead, Destination, Facing, FliesOff, ForcedMove, MoveStep, OnWings, StatusTags, TurnStep,
 };
 use campfire_values::{Block, Motion, UnitTags, UnitType};
 
@@ -33,7 +33,9 @@ impl Wings {
     /// its last it has arrived, as a walker does, and holds that goal's place; with no destination,
     /// or one its tags stop, its goal is the point of its circle round the place it holds,
     /// `CIRCLE_AIM` round from its bearing to that place, at its least speed; with a route the
-    /// planner has yet to give, it flies on along its facing.
+    /// planner has yet to give, it flies on along its facing. One that flies off flies on along its
+    /// facing at its speed, with no walk, which the bounds' clamp after the moves stops at their
+    /// edge (strikes-from-the-air.md, A run flies straight and leaves past the map's bounds).
     #[expect(
         clippy::type_complexity,
         reason = "a system takes each part it reads and writes"
@@ -46,7 +48,7 @@ impl Wings {
             (
                 (&UnitType, &mut Position, &mut Facing, &mut HeldPlace),
                 (&mut Destination, RouteMut, &mut ArrivedAt, &mut Progress),
-                (&MoveStep, Option<&TurnStep>),
+                (&MoveStep, Option<&TurnStep>, Has<FliesOff>),
                 (Option<&StatusTags>, Option<&UnitTags>),
             ),
             (Without<Dead>, Without<ForcedMove>),
@@ -56,7 +58,7 @@ impl Wings {
         for (
             (&unit_type, mut position, mut facing, mut held),
             (mut destination, mut route, mut arrived, mut progress),
-            (step, turn),
+            (step, turn, flies_off),
             (status, tags),
         ) in &mut fliers
         {
@@ -72,8 +74,9 @@ impl Wings {
                 .copied()
                 .unwrap_or_default()
                 .blocks(Motion::Own, Block::Move);
-            let walks = destination.get().is_some() && !blocked;
+            let walks = destination.get().is_some() && !blocked && !flies_off;
             let (goal, speed) = match route.read().ahead().first() {
+                _ if flies_off => (None, step.get()),
                 Some(&waypoint) if walks => (Some(waypoint), step.get()),
                 _ if walks && route.asked().is_some() => (None, step.get()),
                 _ => (

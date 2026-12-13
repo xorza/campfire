@@ -368,6 +368,33 @@ impl View {
         Ok(found.iter().map(unit).collect())
     }
 
+    /// Whether a living target that `filter` selects relative to `team`, and the viewer sees,
+    /// has a body within `radius` of `position` in the map's metric, as an area of that radius
+    /// reaches.
+    pub fn reaches_any(
+        &self,
+        team: Team,
+        position: Vec3,
+        radius: Distance,
+        filter: &Filter,
+    ) -> bool {
+        let rows = self.rows();
+        let query = TargetQuery {
+            team,
+            from: position,
+            shape: Shape::POINT,
+            radius,
+            filter,
+        };
+        let mut reached = false;
+        let lets = |_: &ViewColumns, at| self.sees(&rows, at);
+        self.0
+            .targets
+            .borrow_mut()
+            .visit(&rows, query, (lets, &self.0.meter), |_| reached = true);
+        reached
+    }
+
     /// The nearest living target that `radius` from the edge of `of`'s body reaches in the map's
     /// metric, as a weapon's range does, that `filter` selects relative to it, `seen` lets by the
     /// view's columns and its row, and the viewer sees, by exact distance between centers, the

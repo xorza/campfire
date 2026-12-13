@@ -371,6 +371,10 @@ impl<S: TeamSight> RefMap<Loaded, Ids> for DueRefs<'_, '_, '_, S> {
         self.nearest(UnitRole::Attacked, unit)
     }
 
+    fn forced(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
+        self.nearest(UnitRole::Forced, unit)
+    }
+
     fn aimed(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
         self.nearest(UnitRole::Aimed(self.order_slot()), unit)
     }
@@ -381,6 +385,14 @@ impl<S: TeamSight> RefMap<Loaded, Ids> for DueRefs<'_, '_, '_, S> {
 
     fn entered(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
         self.nearest(UnitRole::Entered, unit)
+    }
+
+    fn repaired(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
+        self.nearest(UnitRole::Repaired, unit)
+    }
+
+    fn docked(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
+        self.nearest(UnitRole::Docked, unit)
     }
 
     fn shop(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {

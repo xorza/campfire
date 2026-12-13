@@ -3,14 +3,16 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::system::{Local, ParamSet, Query, Res, ResMut};
 use campfire_actions::ActionBook;
 use campfire_common::PlayerSlot;
+use campfire_math::Num;
 use campfire_players::Player;
-use campfire_sim::StableId;
+use campfire_sim::{SimTick, StableId};
 use campfire_stats::PlayerModifiers;
 use campfire_units::Owner;
 
 use crate::holdings::{Holdings, OwnedUnits};
 use crate::player_power::PlayerPower;
 use crate::power_book::PowerBook;
+use crate::power_outage::PowerOutage;
 use crate::queue_pace::QueuePace;
 use crate::train_queue::{QueueIndex, TrainQueue};
 
@@ -29,7 +31,7 @@ impl PowerCount {
     /// (04-capabilities/production.md, A train's end follows the speed). Only the server counts it,
     /// which a client receives.
     pub(super) fn refresh(
-        (book, actions): (Res<'_, PowerBook>, Res<'_, ActionBook>),
+        (book, actions, tick): (Res<'_, PowerBook>, Res<'_, ActionBook>, Res<'_, SimTick>),
         mut units: ParamSet<
             '_,
             '_,
@@ -39,14 +41,29 @@ impl PowerCount {
             ),
         >,
         mut holdings: ResMut<'_, Holdings>,
-        mut players: Query<'_, '_, (&Player, &mut PlayerPower, Option<&mut PlayerModifiers>)>,
+        mut players: Query<
+            '_,
+            '_,
+            (
+                &Player,
+                &mut PlayerPower,
+                Option<&PowerOutage>,
+                Option<&mut PlayerModifiers>,
+            ),
+        >,
         (mut index, mut changed): (QueueIndex<'_>, Local<'_, Vec<(PlayerSlot, PlayerPower)>>),
     ) {
         let rules = book.0.expect("power is counted in a mode that counts it");
+        let now = tick.start();
         holdings.follow(&units.p0());
         changed.clear();
-        for (player, mut held, modifiers) in &mut players {
+        for (player, mut held, outage, modifiers) in &mut players {
             let power = holdings.power(player.player_slot());
+            let power = if outage.is_some_and(|outage| outage.cuts(now)) {
+                PlayerPower::new(Num::ZERO, power.used())
+            } else {
+                power
+            };
             if held.set_if_neq(power) {
                 changed.push((player.player_slot(), power));
             }

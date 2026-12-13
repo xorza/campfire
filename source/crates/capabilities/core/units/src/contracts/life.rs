@@ -37,6 +37,11 @@ impl Life {
         self.0.is_empty()
     }
 
+    /// Whether it is at its most, as a unit that nothing need heal.
+    pub const fn is_whole(self) -> bool {
+        self.0.is_full()
+    }
+
     pub const fn meter(self) -> Meter {
         self.0
     }

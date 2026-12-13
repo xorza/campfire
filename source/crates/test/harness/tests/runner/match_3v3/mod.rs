@@ -12,7 +12,7 @@
 mod showcase;
 
 use bevy_ecs::world::World;
-use campfire_actions::{ActionProgress, ActionSlot, ActionSlots, SlotKind};
+use campfire_actions::{ActionProgress, ActionSlot, ActionSlots, AttackAim, SlotKind};
 use campfire_capabilities::Match;
 use campfire_combat::Respawn;
 use campfire_common::Tick;
@@ -237,7 +237,11 @@ impl Seen {
         let [_, gale, husk, kensho, ..] = heroes;
         let target = |unit| {
             let entity = world.entity_of(unit).unwrap();
-            world.get::<ActionProgress>(entity).unwrap().attack_target()
+            world
+                .get::<ActionProgress>(entity)
+                .unwrap()
+                .attack_target()
+                .and_then(AttackAim::unit)
         };
         let xp = || heroes.map(|hero| level_xp(moba, world, hero)).to_vec();
         if [1400, 1401].contains(&tick) {

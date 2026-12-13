@@ -1,4 +1,5 @@
 use std::f32::consts::FRAC_PI_2;
+use std::fmt::Write;
 
 use campfire_client_files::{DeathFall, DeathLook, EffectsFile, FallStage, GroundDeath};
 use campfire_math::Num;
@@ -342,6 +343,268 @@ End
 }
 
 #[test]
+fn a_projectile_s_stream_draws_its_stream_object_s_strip_and_a_stream_of_no_draw_drops() {
+    // By the weapons' names: the sprayer's stream object draws a strip of `EXStream.tga`, 1.5 wide, the texture 2 times
+    // a segment, scrolled 6 times a second, through its 14 newest shots; its texture converts.
+    // The leaker's stream names no object, and its shot plays nothing; the dripper's draws a
+    // texture no archive holds, and its shot plays nothing.
+    let mut weapons = WeaponIni::default();
+    let text = "Weapon Sprayer\n  ProjectileStreamName = SprayStream\nEnd\n\
+                Weapon Leaker\n  ProjectileStreamName = Missing\nEnd\n\
+                Weapon Dripper\n  ProjectileStreamName = DripStream\nEnd\n";
+    weapons.read(text.as_bytes()).unwrap();
+    let mut objects = ObjectFiles::default();
+    let text = "Object SprayStream\n  Draw = W3DProjectileStreamDraw D\n    \
+                Texture = EXStream.tga\n    Width = 1.5\n    TileFactor = 2.0\n    \
+                ScrollRate = 6.0\n    MaxSegments = 14\n  End\nEnd\n\
+                Object DripStream\n  Draw = W3DProjectileStreamDraw D\n    \
+                Texture = LostStream.tga\n  End\nEnd\n";
+    objects.read(text.as_bytes()).unwrap();
+    let objects = objects.finish();
+    let mut losses = LossLog::default();
+    let mut effects = effects(PARTICLE_SYSTEMS, FX_LISTS, &mut losses);
+    let audio = AudioIni::default();
+    let mut sounds = SoundImport::new(
+        &audio,
+        None,
+        |path: &ArchivePath| Ok(sound_file(path)),
+        |_: &PackagePath, _: &[u8]| Ok(()),
+    );
+    let [spray, leak, drip] = ["spray", "leak", "drip"].map(declared);
+    let actions = ["weapon_sprayer", "weapon_leaker", "weapon_dripper"].map(declared);
+    let shots = [&spray, &leak, &drip]
+        .into_iter()
+        .zip(&actions)
+        .map(|(projectile, action)| {
+            [ConvertedShot {
+                action,
+                shot: WeaponShot::Projectile(projectile),
+            }]
+        })
+        .collect::<Vec<_>>();
+    let converted = |weapon: &str| match weapon {
+        "Sprayer" => &shots[0][..],
+        "Leaker" => &shots[1][..],
+        "Dripper" => &shots[2][..],
+        _ => &[],
+    };
+    let path = ArchivePath::of("art\\textures\\exstream.tga");
+    let sources = ActionSources {
+        weapons: &weapons,
+        objects: &objects,
+        converted,
+        texture: |name: &str| {
+            (!name.starts_with("Lost")).then(|| ArchivePath::of(&format!("art\\textures\\{name}")))
+        },
+    };
+    let before = losses.losses().len();
+    let mut units = BTreeMap::new();
+    let looks = effects
+        .action_looks(sources, &mut sounds, &mut units, &mut losses)
+        .unwrap();
+    assert!(looks.is_empty());
+    let stream = StreamLook {
+        texture: game_path::texture(&path).unwrap(),
+        width: Num::ONE + Num::HALF,
+        tiles: Num::int(2),
+        scroll: Num::int(6),
+        shots: NonZeroU8::new(14),
+    };
+    assert_eq!(units.keys().collect::<Vec<_>>(), [&spray]);
+    assert_eq!(units[&spray].stream, Some(stream));
+    assert!(effects.textures.contains(&path));
+    assert_eq!(
+        losses.losses()[before..],
+        [
+            dropped("DripStream", EffectDropCause::Texture),
+            dropped("Missing", EffectDropCause::NoStream),
+        ]
+    );
+}
+
+#[test]
+fn a_laser_draws_its_laser_object_s_beam_and_a_beam_the_engine_cannot_draw_drops() {
+    // By the weapons' names: the lance's object draws three layers of `EXLaser4.tga` from 0.5
+    // wide to 4.5, from a magenta of alpha 0.2 to an opaque green, tiled by a scalar below 0, so
+    // its texture stands still along it, scrolled 2,500 times a second, living 95 ms, the 3
+    // frames of 100; its texture converts. The sweep's draws one layer 2 wide, yellow at alpha
+    // 0.2, untiled, once along it, living 33 ms, 1 frame. The others draw nothing, each counted:
+    // a life drawn at random, a curve, a tiling by length, a texture no archive holds, an object
+    // of no laser draw and none at all.
+    let mut weapons = WeaponIni::default();
+    let lasers = [
+        "Lance",
+        "Sweep",
+        "Wobble",
+        "Arc",
+        "Tiled",
+        "LostLight",
+        "Plain",
+        "Missing",
+    ];
+    let text = lasers.iter().fold(String::new(), |mut text, laser| {
+        writeln!(text, "Weapon {laser}Gun\n  LaserName = {laser}\nEnd").unwrap();
+        text
+    });
+    weapons.read(text.as_bytes()).unwrap();
+    let laser = |name: &str, lines: &str, life: &str| {
+        format!(
+            "Object {name}\n  Draw = W3DLaserDraw D\n{lines}  End\n  \
+             Behavior = LifetimeUpdate L\n    {life}\n  End\nEnd\n"
+        )
+    };
+    let fixed = |ms: u32| format!("MinLifetime = {ms}\n    MaxLifetime = {ms}");
+    let objects_text = [
+        laser(
+            "Lance",
+            "    Texture = EXLaser4.tga\n    NumBeams = 3\n    InnerBeamWidth = 0.5\n    \
+             OuterBeamWidth = 4.5\n    InnerColor = R:255 G:0 B:255 A:51\n    \
+             OuterColor = R:0 G:255 B:0\n    Tile = Yes\n    TilingScalar = -3\n    \
+             ScrollRate = -2500\n",
+            &fixed(95),
+        ),
+        laser(
+            "Sweep",
+            "    Texture = EXLaser4.tga\n    InnerBeamWidth = 2\n    \
+             InnerColor = R:255 G:255 B:0 A:51\n",
+            &fixed(33),
+        ),
+        laser(
+            "Wobble",
+            "    Texture = EXLaser4.tga\n",
+            "MinLifetime = 95\n    MaxLifetime = 640",
+        ),
+        laser(
+            "Arc",
+            "    Texture = EXLaser4.tga\n    Segments = 20\n    ArcHeight = 30\n",
+            &fixed(95),
+        ),
+        laser(
+            "Tiled",
+            "    Texture = EXLaser4.tga\n    Tile = Yes\n    TilingScalar = 0.25\n",
+            &fixed(95),
+        ),
+        laser("LostLight", "    Texture = LostLaser.tga\n", &fixed(95)),
+        "Object Plain\nEnd\n".to_owned(),
+    ]
+    .concat();
+    let mut objects = ObjectFiles::default();
+    objects.read(objects_text.as_bytes()).unwrap();
+    let objects = objects.finish();
+    let mut losses = LossLog::default();
+    let mut effects = effects(PARTICLE_SYSTEMS, FX_LISTS, &mut losses);
+    let audio = AudioIni::default();
+    let mut sounds = SoundImport::new(
+        &audio,
+        None,
+        |path: &ArchivePath| Ok(sound_file(path)),
+        |_: &PackagePath, _: &[u8]| Ok(()),
+    );
+    let actions: Vec<DeclaredName> = lasers
+        .iter()
+        .map(|laser| declared(&format!("weapon_{}gun", laser.to_ascii_lowercase())))
+        .collect();
+    let shots: Vec<[ConvertedShot<'_>; 1]> = actions
+        .iter()
+        .map(|action| {
+            [ConvertedShot {
+                action,
+                shot: WeaponShot::Shot,
+            }]
+        })
+        .collect();
+    let converted = |weapon: &str| {
+        let at = lasers
+            .iter()
+            .position(|laser| format!("{laser}Gun") == weapon);
+        at.map_or(&[][..], |at| &shots[at][..])
+    };
+    let sources = ActionSources {
+        weapons: &weapons,
+        objects: &objects,
+        converted,
+        texture: |name: &str| {
+            (!name.starts_with("Lost")).then(|| ArchivePath::of(&format!("art\\textures\\{name}")))
+        },
+    };
+    let before = losses.losses().len();
+    let mut units = BTreeMap::new();
+    let looks = effects
+        .action_looks(sources, &mut sounds, &mut units, &mut losses)
+        .unwrap();
+    // Each layer's color, of channels of 255 in the game's `f32`: of three, the inner color
+    // moved towards the outer by its share, 0, 0.5 or 1, times the inner alpha, 51 / 255; of one,
+    // the inner times its alpha.
+    let num = |value: f32| game_float::to_num(value).unwrap();
+    let alpha = 51.0 / 255.0;
+    let toward = |inner: f32, outer: f32, scale: f32| num(inner + scale * (outer - inner) * alpha);
+    let layer = |width: f32, color: [Num; 3]| BeamLayer {
+        width: num(width),
+        color,
+    };
+    let path = ArchivePath::of("art\\textures\\exlaser4.tga");
+    let texture = game_path::texture(&path).unwrap();
+    let lance = BeamLook {
+        texture: texture.clone(),
+        layers: vec![
+            layer(0.5, [Num::ONE, Num::ZERO, Num::ONE]),
+            layer(
+                2.5,
+                [
+                    toward(1.0, 0.0, 0.5),
+                    toward(0.0, 1.0, 0.5),
+                    toward(1.0, 0.0, 0.5),
+                ],
+            ),
+            layer(
+                4.5,
+                [
+                    toward(1.0, 0.0, 1.0),
+                    toward(0.0, 1.0, 1.0),
+                    toward(1.0, 0.0, 1.0),
+                ],
+            ),
+        ],
+        tiles: Num::ZERO,
+        scroll: Num::int(-2500),
+        ms: 100,
+    };
+    let sweep = BeamLook {
+        texture,
+        layers: vec![layer(2.0, [num(alpha), num(alpha), Num::ZERO])],
+        tiles: Num::ONE,
+        scroll: Num::ZERO,
+        ms: 33,
+    };
+    let beamed = |beam| ActionLook {
+        beam: Some(beam),
+        ..ActionLook::default()
+    };
+    assert_eq!(
+        looks,
+        BTreeMap::from([
+            (actions[0].clone(), beamed(lance)),
+            (actions[1].clone(), beamed(sweep)),
+        ])
+    );
+    // The layers' colors differ from a color of no alpha: the middle red is 0.9, not 0.5.
+    assert_eq!(toward(1.0, 0.0, 0.5), num(0.9));
+    assert!(units.is_empty());
+    assert!(effects.textures.contains(&path));
+    assert_eq!(
+        losses.losses()[before..],
+        [
+            dropped("Arc", EffectDropCause::BeamArc),
+            dropped("LostLight", EffectDropCause::Texture),
+            dropped("Missing", EffectDropCause::NoBeam),
+            dropped("Plain", EffectDropCause::NoBeam),
+            dropped("Tiled", EffectDropCause::BeamTiling),
+            dropped("Wobble", EffectDropCause::BeamLife),
+        ]
+    );
+}
+
+#[test]
 fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_file_holds() {
     // A system no list names, which a projectile carries, plays; with none, it goes.
     let exhaust = format!(
@@ -371,8 +634,8 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     weapons.read(WEAPONS.as_bytes()).unwrap();
     let shell = declared("tank_shell");
     let [starting, upgraded, rifle] = [
-        "weapon_tankcannon_starting",
-        "weapon_tankcannon_upgraded",
+        "weapon_tankcannon_if_nu",
+        "weapon_tankcannon_if_u",
         "weapon_rangerrifle",
     ]
     .map(declared);
@@ -396,9 +659,20 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         "Launcher" => &fired_rocket[..],
         _ => &[],
     };
+    let objects = ObjectFiles::default().finish();
     let mut units = BTreeMap::new();
     let looks = effects
-        .action_looks(&weapons, projectile, &mut sounds, &mut units, &mut losses)
+        .action_looks(
+            ActionSources {
+                weapons: &weapons,
+                objects: &objects,
+                converted: projectile,
+                texture: |_: &str| None,
+            },
+            &mut sounds,
+            &mut units,
+            &mut losses,
+        )
         .unwrap();
     // The cannon's fire plays its sound, whose loop over 80 ms is counted.
     let cannon = |look: ActionLook| {
@@ -426,7 +700,17 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         _ => &[],
     };
     let looks = effects
-        .action_looks(&weapons, shot, &mut sounds, &mut units, &mut losses)
+        .action_looks(
+            ActionSources {
+                weapons: &weapons,
+                objects: &objects,
+                converted: shot,
+                texture: |_: &str| None,
+            },
+            &mut sounds,
+            &mut units,
+            &mut losses,
+        )
         .unwrap();
     assert_eq!(
         looks,
@@ -436,7 +720,18 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         })
     );
     assert!(units.is_empty());
-    let none = effects.action_looks(&weapons, |_| &[], &mut sounds, &mut units, &mut losses);
+    let nothing = |_: &str| -> &[ConvertedShot<'_>] { &[] };
+    let none = effects.action_looks(
+        ActionSources {
+            weapons: &weapons,
+            objects: &objects,
+            converted: nothing,
+            texture: |_: &str| None,
+        },
+        &mut sounds,
+        &mut units,
+        &mut losses,
+    );
     assert!(none.unwrap().is_empty());
     let looped = Dropped::of("TankCannonFire", SoundDropCause::Loop);
     assert_eq!(losses.losses()[listed..], [ImportLoss::Sound(looped)]);
@@ -541,12 +836,8 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         }
     );
     assert!(units[&declared("rock")].death.is_empty());
-    let tank_losses = [
-        EffectDropCause::DeathChoice,
-        EffectDropCause::DeathWeapon,
-        EffectDropCause::NoSystem,
-    ]
-    .map(|cause| dropped("Tank", cause));
+    let tank_losses = [EffectDropCause::DeathChoice, EffectDropCause::NoSystem]
+        .map(|cause| dropped("Tank", cause));
     let mut expected = vec![dropped("Jet", EffectDropCause::FallPhase)];
     expected.extend(tank_losses);
     let mut seen = losses.losses()[before..].to_vec();

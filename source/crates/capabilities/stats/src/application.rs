@@ -23,6 +23,8 @@ pub struct Application<S = Vec<StatShare>, T = Vec<StateValue>> {
     pub instance: NewInstance<S, T>,
     pub reapply: Reapply,
     pub max_stacks: Option<NonZeroU32>,
+    /// Whether its modifier names a start action, which a new instance runs.
+    pub starts: bool,
 }
 
 /// Where and when a modifier applies: the tick, the rate its times count in, and the param book
@@ -76,6 +78,7 @@ where
             instance,
             reapply,
             max_stacks,
+            starts,
         } = self;
         let NewInstance {
             id,
@@ -110,6 +113,7 @@ where
             },
             reapply,
             max_stacks,
+            starts,
         }
     }
 }
@@ -152,6 +156,7 @@ pub(crate) mod internals {
                 instance,
                 reapply: Reapply::Refresh,
                 max_stacks: None,
+                starts: false,
             }
         }
     }

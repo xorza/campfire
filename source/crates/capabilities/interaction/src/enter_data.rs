@@ -20,7 +20,20 @@ use serde::{Deserialize, Serialize};
 /// container's modifier holds on its riders); the tags it holds while it takes riders, every time
 /// when absent (04-capabilities/interaction.md, A bunker is an entry a tag opens); and the share of
 /// its life above which a rider leaves to fight as it is ordered to attack, none for riders that
-/// stay (04-capabilities/interaction.md, A transport may assault).
+/// stay (04-capabilities/interaction.md, A transport may assault); whether it heals its riders
+/// whole, taking only a hurt one and letting each out once its life is whole
+/// (04-capabilities/interaction.md, A container may heal its riders whole); whether it shares
+/// its riders with its player's other containers of a network, its capacity theirs together
+/// (04-capabilities/interaction.md, A container may share its riders with its player's others); the
+/// modifiers of its package it holds by the type of its first rider
+/// (04-capabilities/interaction.md, A rider may change its container); the milliseconds after its
+/// last rider left alive that it dies, none for one that stands empty
+/// (04-capabilities/interaction.md, An empty container may fall); and the actions of its package
+/// its riders cast as they enter, by their types, and run inside (04-capabilities/interaction.md, A
+/// rider may work inside); and the paths its riders leave by, each in turn, 256 at most, none for
+/// riders that walk out behind it (04-capabilities/interaction.md, A rider leaves by its
+/// container's exit path); and whether, a flier, it lets every rider out at once as it stands on
+/// the ground (strikes-from-the-air.md, A parachute is a flying container).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnterData {
@@ -51,6 +64,47 @@ pub struct EnterData {
     pub open: Option<TagFilterData>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assault: Option<Share>,
+    #[serde(default)]
+    pub heals: bool,
+    #[serde(default)]
+    pub network: bool,
+    #[serde(default)]
+    pub changes: Vec<ChangeData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scuttle_ms: Option<u32>,
+    #[serde(default)]
+    pub work: Vec<WorkData>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exit_paths: Vec<ExitPathData>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lands: bool,
+}
+
+/// The path a container's riders leave by: the point, `[x, z]` meters of its frame, where each
+/// comes out, and the one it walks to from there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExitPathData {
+    pub start: [Num; 2],
+    pub end: [Num; 2],
+}
+
+/// A rider's work inside a container: the action of its package, of no target, a rider of the
+/// unit type `unit` of its package casts as it enters, and runs while it rides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkData {
+    pub unit: DeclaredName,
+    pub action: DeclaredName,
+}
+
+/// A change of a container by its rider: the modifier of its package it holds while its first
+/// rider is of the unit type `unit` of its package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeData {
+    pub unit: DeclaredName,
+    pub modifier: DeclaredName,
 }
 
 /// Where a container's riders fire from: nowhere; its own place, those of the tags of a filter;

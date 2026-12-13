@@ -231,6 +231,17 @@ impl<'a> IniLine<'a> {
         IniLine::real_of(self.value()?, self.number)
     }
 
+    /// The value of a field of a percent as a fraction of 1, as `parsePercentToReal` reads `90`
+    /// and `90%`.
+    pub(crate) fn percent(&self) -> Result<f32, IniError> {
+        Ok(self.real()? / 100.0)
+    }
+
+    /// The percent of its token at `at` as a fraction of 1, as `percent` reads a field's value.
+    pub(crate) fn percent_at(&self, at: usize) -> Result<f32, IniError> {
+        Ok(self.real_at(at)? / 100.0)
+    }
+
     /// The whole number of its token at `at`, as `int` reads a field's value.
     pub(crate) fn int_at(&self, at: usize) -> Result<i32, IniError> {
         let token = self
@@ -421,6 +432,41 @@ impl<'a> IniLine<'a> {
     /// for; `NotListed` for a value of another name.
     pub(crate) fn listed<T: Copy>(&self, names: &[(&str, T)]) -> Result<T, IniError> {
         self.listed_at(1, names)
+    }
+
+    /// Its list of the flags `names` names, as `INI::parseDeathTypeFlags` and
+    /// `INI::parseVeterancyLevelFlags` read it, a bit by each name's place: from all of them,
+    /// `ALL` all, `NONE` none, `+` one more and `-` one less, each name of either case; any other
+    /// token fails the read.
+    pub(crate) fn flags_from_all(&self, names: &[&str]) -> Result<u32, IniError> {
+        debug_assert!(names.len() < 32);
+        let all = (1 << names.len()) - 1;
+        let mut flags = all;
+        for &token in &self.tokens[1..] {
+            if token.eq_ignore_ascii_case("all") {
+                flags = all;
+                continue;
+            }
+            if token.eq_ignore_ascii_case("none") {
+                flags = 0;
+                continue;
+            }
+            let (set, name) = match token.split_at_checked(1) {
+                Some(("+", name)) => (true, name),
+                Some(("-", name)) => (false, name),
+                _ => return Err(IniError::NotListed { line: self.number }),
+            };
+            let at = names
+                .iter()
+                .position(|known| name.eq_ignore_ascii_case(known));
+            let at = at.ok_or(IniError::NotListed { line: self.number })?;
+            if set {
+                flags |= 1 << at;
+            } else {
+                flags &= !(1 << at);
+            }
+        }
+        Ok(flags)
     }
 
     /// Its token at `at` as one of `names`, as `listed` reads its value.

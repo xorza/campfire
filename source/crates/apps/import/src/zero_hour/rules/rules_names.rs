@@ -1,7 +1,11 @@
 use campfire_common::DeclaredName;
 use campfire_values::{FilterData, FilterTag, RelationSet, Stat, TagFilterData};
 
-use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
+use crate::zero_hour::format::ini::battle_plan::BattlePlan;
+use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// The names the import's stages write that the rules package beside the mode declares,
 /// `source/packages/zero-hour/data/rules.toml`, each checked once as the import's rules are
@@ -31,6 +35,26 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, A propaganda tower is an aura).
     pub(crate) propaganda_rate: Stat,
     pub(crate) life_regen_share: Stat,
+    /// What a horde, Nationalism and Fanaticism add to a weapon's rate of fire, one stat as a
+    /// weapon sums their bonuses (09-zero-hour.md, The horde's bonuses are one stat).
+    pub(crate) horde_rate: Stat,
+    /// The stat that scales the experience a unit gains on the veterancy track, which an
+    /// `ExperienceScalarUpgrade` adds to (04-capabilities/progression.md, A track may scale its
+    /// gains).
+    pub(crate) xp_scale: Stat,
+    /// The tag of a unit a designator marked, the stat a shot at such a unit adds to its
+    /// shooter's rate of fire, and the modifier the shooter holds for it
+    /// (09-zero-hour.md, A designator marks its target).
+    pub(crate) designated: DeclaredName,
+    pub(crate) designated_rate: Stat,
+    pub(crate) target_designated: DeclaredName,
+    /// The life a unit regains a second, which a heal of a module adds to, the heal of a base's
+    /// building, and the modifier a damage gives the unit it takes life of, which keeps that heal
+    /// off (04-capabilities/stats.md, A heal over time is regen; 04-capabilities/combat.md, A
+    /// struck unit holds a modifier for a time).
+    pub(crate) life_regen: Stat,
+    pub(crate) base_regen: DeclaredName,
+    pub(crate) struck: DeclaredName,
     /// The stat of the power a unit gives above 0 and takes below, its object's `EnergyProduction`,
     /// the tag of an object of `KindOf = POWERED`, and the modifier a short player holds, which
     /// disables its units of that tag (09-zero-hour.md, A disabled unit is the rules package's).
@@ -54,17 +78,162 @@ pub(crate) struct RulesNames {
     /// (04-capabilities/interaction.md, A container says who rides).
     pub(crate) huge_vehicle: DeclaredName,
     pub(crate) no_garrison: DeclaredName,
+    /// The tag of a garrison a missile's garrison kill clears
+    /// (04-capabilities/interaction.md, A hit may clear a container).
+    pub(crate) clearable: DeclaredName,
     /// The tags of a dozer, a harvester, a hero, a unit select all passes over and a command
     /// center, of the objects' `KindOf`, which the selection's keys take by
-    /// (selection-and-camera.md, The import tags what the keys select).
+    /// (09-zero-hour.md, The import tags what the keys select).
     pub(crate) dozer: DeclaredName,
     pub(crate) harvester: DeclaredName,
     pub(crate) hero: DeclaredName,
     pub(crate) ignores_select_all: DeclaredName,
     pub(crate) command_center: DeclaredName,
+    /// The tags of a salvager, a weapon salvager and an armor salvager, of `KindOf = SALVAGER`,
+    /// `WEAPON_SALVAGER` and `ARMOR_SALVAGER`, and of a trainable type, of `IsTrainable`, which a
+    /// salvage crate's drop and its cases test (09-zero-hour.md, A science a crate tests is a tag).
+    pub(crate) salvager: DeclaredName,
+    pub(crate) weapon_salvager: DeclaredName,
+    pub(crate) armor_salvager: DeclaredName,
+    /// The tags of a structure a capture takes from the neutrals, of `KindOf = CAPTURABLE`, and of
+    /// one no capture takes, of `IMMUNE_TO_CAPTURE`; and what a capture targets
+    /// (09-zero-hour.md, The import takes what a capture may target by tags).
+    pub(crate) capturable: DeclaredName,
+    pub(crate) immune_to_capture: DeclaredName,
+    pub(crate) captured: [FilterData; 2],
+    /// The tags of an object that makes money, of `KindOf = CASH_GENERATOR`, and of a faction's
+    /// tech building, of `FS_TECHNOLOGY`; the modifier a hack disables its target by, of the tag
+    /// `disabled`; and what a building's hack, a vehicle's hack and a steal of cash target
+    /// (09-zero-hour.md, A hack disables for its time).
+    pub(crate) cash_generator: DeclaredName,
+    pub(crate) tech_building: DeclaredName,
+    pub(crate) hacked: DeclaredName,
+    pub(crate) hacked_structures: [FilterData; 2],
+    pub(crate) hacked_vehicles: FilterData,
+    pub(crate) robbed: FilterData,
+    /// What a laser lock targets, an enemy vehicle (09-zero-hour.md, A laser lock is
+    /// an assist of the unit's own).
+    pub(crate) laser_locked: FilterData,
+    /// What a disguise takes the look of, a vehicle of any side that is no aircraft, no boat and no
+    /// cliff jumper, as `canDoSpecialPowerAtObject` tests it (04-capabilities/vision.md, A disguise
+    /// is a look and a pass).
+    pub(crate) disguised: FilterData,
+    /// The engine's tag of a building under construction or sold, which a sabotage passes over,
+    /// and of a container that holds riders, which a hijack passes over in a transport.
+    pub(crate) constructing: DeclaredName,
+    pub(crate) holding: DeclaredName,
+    /// The tag of a vehicle whose pilot a shot killed, which infantry crews
+    /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
+    pub(crate) unmanned: DeclaredName,
+    /// The tag and the modifier of no end of a vehicle a hijacker took, which no hijacker takes
+    /// again and whose death ejects no pilot (09-zero-hour.md, A hijack marks its vehicle).
+    pub(crate) hijacked: DeclaredName,
+    /// The tag and the modifier of a unit between its unpack and the end of its pack, whose tag
+    /// blocks moving (09-zero-hour.md, The Nuke Cannon deploys).
+    pub(crate) deployed: DeclaredName,
+    /// The battle plans' names (09-zero-hour.md, A plan's bonuses are its player's
+    /// modifier): the tag of a member, which a plan's player modifier holds on; the tags of a
+    /// center whose plan stands and whose plan is under way, and of each plan, by its place; the
+    /// stats its weapon bonuses add to every weapon's damage, range and rate of fire, each named
+    /// only when a plan changes it; and the stats that scale the damage a unit takes and its sight
+    /// (04-capabilities/combat.md, A stat scales the damage a unit takes;
+    /// 04-capabilities/vision.md, A stat scales a unit's sight).
+    pub(crate) plan_member: DeclaredName,
+    pub(crate) plan_active: DeclaredName,
+    pub(crate) plan_changing: DeclaredName,
+    pub(crate) plans: [DeclaredName; BattlePlan::ALL.len()],
+    pub(crate) plan_damage: Stat,
+    pub(crate) plan_range: Stat,
+    pub(crate) plan_rate: Stat,
+    pub(crate) damage_taken: Stat,
+    pub(crate) sight_scale: Stat,
+    /// The engine's stat of the share a player pays over a cost, which a `CostModifierUpgrade`'s
+    /// player modifier adds to (04-capabilities/production.md, A player's modifiers may change its
+    /// prices).
+    pub(crate) cost_scale: Stat,
+    /// The stat whose whole part a gatherer's player gains beside each delivery, which a gatherer's
+    /// boost adds to while its player holds its upgrade (04-capabilities/production.md, A
+    /// gatherer's delivery may take a bonus).
+    pub(crate) supply_bonus: Stat,
+    /// The tag of a pilot, which enters an allied vehicle and gives it its levels
+    /// (09-zero-hour.md, A pilot's entry is a use).
+    pub(crate) pilot: DeclaredName,
+    /// The track of veterancy, the one the import gives its trainable types, on which an ejected
+    /// pilot takes its vehicle's level (04-capabilities/actions.md, A spawn may take its maker's
+    /// level).
+    pub(crate) veterancy: DeclaredName,
+    /// The tag of a vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb, and
+    /// the modifier of a car bomb, of its set's tag, of no end (09-zero-hour.md, A car
+    /// bomb is a cast).
+    pub(crate) car_bombable: DeclaredName,
+    pub(crate) car_bomb: DeclaredName,
+    /// The tag of a charge, of a `StickyBombUpdate`, which no attack or order targets, as a
+    /// weapon of the original reaches a `PROJECTILE` only when it is anti-projectile
+    /// (04-capabilities/actions.md, A charge is a unit stuck to its target).
+    pub(crate) charge: DeclaredName,
+    /// The tags of a boat, of `KindOf = BOAT`, a drone, of `DRONE`, and a transport, of
+    /// `TRANSPORT`, which a hijack passes over (09-zero-hour.md, A hijack captures
+    /// and spends its unit).
+    pub(crate) boat: DeclaredName,
+    pub(crate) drone: DeclaredName,
+    pub(crate) transport: DeclaredName,
+    /// The tags of the buildings a sabotage tells apart, each of its kind of `KindOf`: a power
+    /// plant, `FS_POWER`, a barracks, a war factory, an airfield, an aircraft carrier, a
+    /// superweapon, a strategy center, a supply center, a supply drop zone, an internet center
+    /// and a fake building (09-zero-hour.md, A sabotage is a cast that spends its
+    /// unit).
+    pub(crate) power_plant: DeclaredName,
+    pub(crate) barracks: DeclaredName,
+    pub(crate) war_factory: DeclaredName,
+    pub(crate) airfield: DeclaredName,
+    pub(crate) aircraft_carrier: DeclaredName,
+    pub(crate) superweapon: DeclaredName,
+    pub(crate) strategy_center: DeclaredName,
+    pub(crate) supply_center: DeclaredName,
+    pub(crate) supply_dropzone: DeclaredName,
+    pub(crate) internet_center: DeclaredName,
+    pub(crate) fake_building: DeclaredName,
+    /// The tag of shrubbery, of `KindOf = SHRUBBERY`.
+    pub(crate) shrubbery: DeclaredName,
+    /// The engine's tag of a projectile, which a filter selects only when it names it, and the
+    /// tags of a small and of a ballistic missile, of `KindOf = SMALL_MISSILE` and
+    /// `BALLISTIC_MISSILE`, which a weapon that shoots missiles down names.
+    pub(crate) projectile: DeclaredName,
+    pub(crate) small_missile: DeclaredName,
+    pub(crate) ballistic_missile: DeclaredName,
+    /// The tags of a mine and a demo trap, of `KindOf = MINE` and `DEMOTRAP`, which an anti-mine
+    /// weapon reaches and a mine detector detects alone.
+    pub(crate) mine: DeclaredName,
+    pub(crate) demo_trap: DeclaredName,
+    /// The tag of a cliff jumper, of `KindOf = CLIFF_JUMPER`, which a disguise passes over.
+    pub(crate) cliff_jumper: DeclaredName,
+    /// The tag of a money hacker, of `KindOf = MONEY_HACKER`, which an Internet Center takes.
+    pub(crate) money_hacker: DeclaredName,
+    /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
+    pub(crate) poisonable: DeclaredName,
+    /// The tag of a unit aflame, and of one burned, which flame sets aflame no more, of a
+    /// `FlammableUpdate`.
+    pub(crate) aflame: DeclaredName,
+    pub(crate) burned: DeclaredName,
+    pub(crate) trainable: DeclaredName,
     /// The tag of a unit that gives its player a radar, which the minimap shows by
     /// (02-engine-core.md, A minimap by a radar tag).
     pub(crate) radar: DeclaredName,
+    /// The tag of a unit that may stealth, which a `StealthUpgrade` gives and a stealth of
+    /// `InnateStealth = No` requires, and of a detector, of the property `detects`
+    /// (09-zero-hour.md, Camouflage is a tag; 09-zero-hour.md, A `StealthDetectorUpdate` detects).
+    pub(crate) can_stealth: DeclaredName,
+    pub(crate) detector: DeclaredName,
+    /// The test of a unit that holds `can_stealth`, which a stealth of `InnateStealth = No`
+    /// requires; and of a unit that does not hide, of no engine tag `hiding`, which the idle scan
+    /// of a type that hides requires but of `AutoAcquireEnemiesWhenIdle`'s `Stealthed`
+    /// (04-capabilities/control.md, A hiding unit scans as its type allows).
+    pub(crate) camouflaged: TagFilterData,
+    pub(crate) shown: TagFilterData,
+    /// The test of a unit shown to its enemies and the neutrals, of neither engine tag `hiding` nor
+    /// `constructing`, as `ShroudRevealToAllRange` looks (09-zero-hour.md, `ShroudRevealToAllRange`
+    /// shows its object).
+    pub(crate) exposed: TagFilterData,
     /// The tags an upgrade module gives its unit as it sets the armor set's or the weapon set's
     /// `PLAYER_UPGRADE` (09-zero-hour.md, Zero Hour's upgrade flags are tags and stats).
     pub(crate) armor_upgrade: DeclaredName,
@@ -73,16 +242,25 @@ pub(crate) struct RulesNames {
     /// a stage, `SLOW`.
     pub(crate) continuous_fire: [DeclaredName; 2],
     pub(crate) continuous_fire_slow: DeclaredName,
-    /// The tests of a unit of each, and of one of no `weapon_upgrade`.
-    pub(crate) armor_upgraded: TagFilterData,
-    pub(crate) weapon_upgraded: TagFilterData,
-    pub(crate) weapon_unupgraded: TagFilterData,
-    /// The tag of a unit in its second life, which its modifier gives and its armor tests, and its
-    /// test (04-capabilities/combat.md, A type may live twice).
+    /// The tags of a unit a crusher of each level crushes, from level 1
+    /// (09-zero-hour.md, The levels become tags).
+    pub(crate) crushable: [DeclaredName; IniCrush::LEVELS],
+    /// The tag of a unit in its second life, which its modifier gives and its armor tests
+    /// (04-capabilities/combat.md, A type may live twice).
     pub(crate) second_life: DeclaredName,
-    pub(crate) in_second_life: TagFilterData,
+    /// The tag of each condition of a set, by its place among `SetCondition`'s, which the
+    /// tests of a set's weapons and armors take (09-zero-hour.md, Each set condition is a tag):
+    /// the weapon set's `PLAYER_UPGRADE` at its place, which `set_condition` reads as the armor
+    /// set's for an armor set's.
+    set_conditions: [DeclaredName; SetCondition::ALL.len()],
+    /// The tag of a lock of each weapon slot, by its place, which a switched type's weapons test
+    /// and its switches give (09-zero-hour.md, A lock is a tag of a slot).
+    weapon_locks: [DeclaredName; WeaponSlot::ALL.len()],
     /// The test of a unit that is no site, of no engine tag `constructing`.
     pub(crate) built: TagFilterData,
+    /// The test of a unit no orphan, of no engine tag `orphaned` (04-capabilities/actions.md, A tie
+    /// names its end).
+    pub(crate) unorphaned: TagFilterData,
     /// The tags of the markers the players start at and their starting units rally at, which a
     /// map's `Player_<n>_Start` and `Player_<n>_Rally` waypoints carry, and their param, the
     /// player slot, from 0 (09-zero-hour.md, A skirmish starts with the faction's start objects).
@@ -112,23 +290,55 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, A weapon's anti flags are its targets).
     pub(crate) enemies_in_air: FilterData,
     pub(crate) enemies_on_ground: FilterData,
+    /// The enemies an anti-mine weapon reaches off the ground: a mine and a demo trap, which
+    /// `getVictimAntiMask` gives the anti-mine bit (09-zero-hour.md, An anti-mine weapon
+    /// reaches mines).
+    pub(crate) enemy_mines: [FilterData; 2],
+    /// The tag of a unit in the air, which a weapon's anti flags and a radius that spares the
+    /// airborne test.
+    pub(crate) air_target: DeclaredName,
     /// Every unit of a team the unit's own regards as friendly.
     pub(crate) allies: FilterData,
     /// Every unit but a structure of a team the unit's own regards as friendly.
     pub(crate) allied_units: FilterData,
     /// Every unit that is no structure.
     pub(crate) no_structures: FilterData,
-    /// Every structure its own team may attack, and every structure of a friendly team.
+    /// Every structure its own team may attack, every structure of a friendly team, and every
+    /// structure of a neutral team.
     pub(crate) enemy_structures: FilterData,
     pub(crate) allied_structures: FilterData,
+    pub(crate) neutral_structures: FilterData,
+    /// Every structure.
+    pub(crate) structures: FilterData,
+    /// Every vehicle of a friendly team but an aircraft.
+    pub(crate) allied_ground_vehicles: FilterData,
     /// Every wall.
     pub(crate) walls: FilterData,
+    /// Every unit of the tag `shrubbery`, of `KindOf = SHRUBBERY`, which a projectile of
+    /// `ProjectileCollidesWith = SHRUBBERY` meets.
+    pub(crate) shrubs: FilterData,
 }
 
 impl RulesNames {
+    /// The tags of the kinds of `mask`, each `negated` or not; none for a mask of a kind the
+    /// import does not read or of no tag.
+    pub(crate) fn mask_tags(&self, mask: KindMask, negated: bool) -> Option<Vec<FilterTag>> {
+        let tags = self.kind_tags();
+        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
+        if mask.unread || mask.kinds.intersection(tagged) != mask.kinds {
+            return None;
+        }
+        let held = tags.into_iter().filter(|&(kind, _)| mask.kinds.holds(kind));
+        let tag = |(_, name): (ObjectKind, &DeclaredName)| FilterTag {
+            name: name.clone(),
+            negated,
+        };
+        Some(held.map(tag).collect())
+    }
+
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 13] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 41] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -143,7 +353,56 @@ impl RulesNames {
             (ObjectKind::Hero, &self.hero),
             (ObjectKind::IgnoresSelectAll, &self.ignores_select_all),
             (ObjectKind::CommandCenter, &self.command_center),
+            (ObjectKind::Salvager, &self.salvager),
+            (ObjectKind::WeaponSalvager, &self.weapon_salvager),
+            (ObjectKind::ArmorSalvager, &self.armor_salvager),
+            (ObjectKind::Shrubbery, &self.shrubbery),
+            (ObjectKind::Capturable, &self.capturable),
+            (ObjectKind::ImmuneToCapture, &self.immune_to_capture),
+            (ObjectKind::CashGenerator, &self.cash_generator),
+            (ObjectKind::FsTechnology, &self.tech_building),
+            (ObjectKind::Boat, &self.boat),
+            (ObjectKind::Drone, &self.drone),
+            (ObjectKind::Transport, &self.transport),
+            (ObjectKind::FsPower, &self.power_plant),
+            (ObjectKind::FsBarracks, &self.barracks),
+            (ObjectKind::FsWarfactory, &self.war_factory),
+            (ObjectKind::FsAirfield, &self.airfield),
+            (ObjectKind::AircraftCarrier, &self.aircraft_carrier),
+            (ObjectKind::FsSuperweapon, &self.superweapon),
+            (ObjectKind::FsStrategyCenter, &self.strategy_center),
+            (ObjectKind::FsSupplyCenter, &self.supply_center),
+            (ObjectKind::FsSupplyDropzone, &self.supply_dropzone),
+            (ObjectKind::FsInternetCenter, &self.internet_center),
+            (ObjectKind::FsFake, &self.fake_building),
+            (ObjectKind::SmallMissile, &self.small_missile),
+            (ObjectKind::BallisticMissile, &self.ballistic_missile),
+            (ObjectKind::Mine, &self.mine),
+            (ObjectKind::Demotrap, &self.demo_trap),
+            (ObjectKind::CliffJumper, &self.cliff_jumper),
+            (ObjectKind::MoneyHacker, &self.money_hacker),
         ]
+    }
+}
+
+impl RulesNames {
+    /// The tag of `condition` in a set of `kind`: the armor set's `PLAYER_UPGRADE` its own, and
+    /// every other condition's one of both kinds, as a salvage crate sets the weapon's and the
+    /// armor's levels together (`SalvageCrateCollide`).
+    pub(crate) const fn set_condition(
+        &self,
+        kind: SetKind,
+        condition: SetCondition,
+    ) -> &DeclaredName {
+        match (kind, condition) {
+            (SetKind::Armor, SetCondition::PlayerUpgrade) => &self.armor_upgrade,
+            _ => &self.set_conditions[condition as usize],
+        }
+    }
+
+    /// The tag of a lock of `slot`.
+    pub(crate) const fn weapon_lock(&self, slot: WeaponSlot) -> &DeclaredName {
+        &self.weapon_locks[slot.index()]
     }
 }
 
@@ -165,6 +424,7 @@ impl Default for RulesNames {
         let air_target = name("air_target");
         let structure = name("structure");
         let wall = name("wall");
+        let shrubbery = name("shrubbery");
         let armor_upgrade = name("armor_upgrade");
         let weapon_upgrade = name("weapon_upgrade");
         let second_life = name("second_life");
@@ -184,23 +444,117 @@ impl Default for RulesNames {
             garrison_damage: stat(&name("garrison_damage")),
             garrisoned: name("garrisoned"),
             propaganda_rate: stat(&name("propaganda_rate")),
+            horde_rate: stat(&name("horde_rate")),
+            xp_scale: stat(&name("xp_scale")),
+            designated: name("designated"),
+            designated_rate: stat(&name("designated_rate")),
+            target_designated: name("target_designated"),
             life_regen_share: stat(&name("life_regen_share")),
+            life_regen: stat(&name("life_regen")),
+            base_regen: name("base_regen"),
+            struck: name("struck"),
             power: stat(&name("power")),
             powered: name("powered"),
             underpowered: name("underpowered"),
             disabled: name("disabled"),
             huge_vehicle: name("huge_vehicle"),
             no_garrison: name("no_garrison"),
+            clearable: name("clearable"),
             use_slot: name("use"),
             enter: name("enter"),
             counts_for_victory: name("counts_for_victory"),
             base_defense: name("base_defense"),
             radar: name("radar"),
+            camouflaged: tagged(&name("can_stealth"), false),
+            shown: tagged(&name("hiding"), true),
+            exposed: TagFilterData::new([&name("hiding"), &name("constructing")].map(|name| {
+                FilterTag {
+                    name: name.clone(),
+                    negated: true,
+                }
+            })),
+            can_stealth: name("can_stealth"),
+            detector: name("detector"),
             dozer: name("dozer"),
             harvester: name("harvester"),
             hero: name("hero"),
             ignores_select_all: name("ignores_select_all"),
             command_center: name("command_center"),
+            salvager: name("salvager"),
+            weapon_salvager: name("weapon_salvager"),
+            armor_salvager: name("armor_salvager"),
+            shrubbery: shrubbery.clone(),
+            capturable: name("capturable"),
+            immune_to_capture: name("immune_to_capture"),
+            captured: [
+                "hostiles:structure:!immune_to_capture:!constructing:!holding",
+                "neutrals:structure:capturable:!immune_to_capture:!constructing:!holding",
+            ]
+            .map(|text| FilterData::parse(text).expect("a filter the import gives")),
+            cash_generator: name("cash_generator"),
+            tech_building: name("tech_building"),
+            constructing: name("constructing"),
+            holding: name("holding"),
+            unmanned: name("unmanned"),
+            hijacked: name("hijacked"),
+            pilot: name("pilot"),
+            deployed: name("deployed"),
+            plan_member: name("plan_member"),
+            plan_active: name("plan_active"),
+            plan_changing: name("plan_changing"),
+            plans: BattlePlan::ALL
+                .map(|plan| DeclaredName::new(&format!("plan_{}", plan.name())).expect("a name")),
+            plan_damage: stat(&name("plan_damage")),
+            plan_range: stat(&name("plan_range")),
+            plan_rate: stat(&name("plan_rate")),
+            damage_taken: stat(&name("damage_taken")),
+            sight_scale: stat(&name("sight_scale")),
+            cost_scale: stat(&name("cost_scale")),
+            supply_bonus: stat(&name("supply_bonus")),
+            veterancy: name("veterancy"),
+            car_bombable: name("car_bombable"),
+            car_bomb: name("car_bomb"),
+            charge: name("charge"),
+            boat: name("boat"),
+            drone: name("drone"),
+            transport: name("transport"),
+            power_plant: name("power_plant"),
+            barracks: name("barracks"),
+            war_factory: name("war_factory"),
+            airfield: name("airfield"),
+            aircraft_carrier: name("aircraft_carrier"),
+            superweapon: name("superweapon"),
+            strategy_center: name("strategy_center"),
+            supply_center: name("supply_center"),
+            supply_dropzone: name("supply_dropzone"),
+            internet_center: name("internet_center"),
+            fake_building: name("fake_building"),
+            hacked: name("hacked"),
+            hacked_structures: [
+                "hostiles:structure:capturable",
+                "hostiles:structure:tech_building:!immune_to_capture",
+            ]
+            .map(|text| FilterData::parse(text).expect("a filter the import gives")),
+            enemy_mines: ["enemies:mine", "enemies:demo_trap"]
+                .map(|text| FilterData::parse(text).expect("a filter the import gives")),
+            hacked_vehicles: FilterData::parse("hostiles:vehicle:!aircraft:!air_target")
+                .expect("a filter the import gives"),
+            robbed: FilterData::parse("hostiles:cash_generator:capturable:!constructing")
+                .expect("a filter the import gives"),
+            laser_locked: FilterData::parse("enemies:vehicle").expect("a filter the import gives"),
+            disguised: FilterData::parse("all:vehicle:!aircraft:!boat:!cliff_jumper")
+                .expect("a filter the import gives"),
+            projectile: name("projectile"),
+            small_missile: name("small_missile"),
+            ballistic_missile: name("ballistic_missile"),
+            mine: name("mine"),
+            demo_trap: name("demo_trap"),
+            cliff_jumper: name("cliff_jumper"),
+            money_hacker: name("money_hacker"),
+            poisonable: name("poisonable"),
+            aflame: name("aflame"),
+            burned: name("burned"),
+            trainable: name("trainable"),
             infantry: name("infantry"),
             vehicle: name("vehicle"),
             aircraft: name("aircraft"),
@@ -217,22 +571,65 @@ impl Default for RulesNames {
             enemies: filter(RelationSet::Enemies, None),
             enemies_in_air: filter(RelationSet::Enemies, Some((&air_target, false))),
             enemies_on_ground: filter(RelationSet::Enemies, Some((&air_target, true))),
+            air_target: air_target.clone(),
             allies: filter(RelationSet::Allies, None),
             allied_units: filter(RelationSet::Allies, Some((&structure, true))),
             no_structures: filter(RelationSet::All, Some((&structure, true))),
             enemy_structures: filter(RelationSet::Enemies, Some((&structure, false))),
             allied_structures: filter(RelationSet::Allies, Some((&structure, false))),
+            neutral_structures: filter(RelationSet::Neutrals, Some((&structure, false))),
+            structures: filter(RelationSet::All, Some((&structure, false))),
+            allied_ground_vehicles: FilterData {
+                relations: RelationSet::Allies,
+                tags: vec![
+                    FilterTag {
+                        name: name("vehicle"),
+                        negated: false,
+                    },
+                    FilterTag {
+                        name: name("aircraft"),
+                        negated: true,
+                    },
+                ],
+            },
             walls: filter(RelationSet::All, Some((&wall, false))),
-            armor_upgraded: tagged(&armor_upgrade, false),
-            weapon_upgraded: tagged(&weapon_upgrade, false),
-            weapon_unupgraded: tagged(&weapon_upgrade, true),
-            in_second_life: tagged(&second_life, false),
+            shrubs: filter(RelationSet::All, Some((&shrubbery, false))),
+            set_conditions: SetCondition::ALL.map(|condition| match condition {
+                SetCondition::PlayerUpgrade => weapon_upgrade.clone(),
+                SetCondition::SecondLife => second_life.clone(),
+                SetCondition::Veteran => name("set_veteran"),
+                SetCondition::Elite => name("set_elite"),
+                SetCondition::Hero => name("set_hero"),
+                SetCondition::CrateUpgradeOne => name("set_crate_upgrade_one"),
+                SetCondition::CrateUpgradeTwo => name("set_crate_upgrade_two"),
+                SetCondition::VehicleHijack => name("set_vehicle_hijack"),
+                SetCondition::CarBomb => name("set_car_bomb"),
+                SetCondition::MineClearingDetail => name("set_mine_clearing_detail"),
+                SetCondition::Rider1 => name("set_rider_1"),
+                SetCondition::Rider2 => name("set_rider_2"),
+                SetCondition::Rider3 => name("set_rider_3"),
+                SetCondition::Rider4 => name("set_rider_4"),
+                SetCondition::Rider5 => name("set_rider_5"),
+                SetCondition::Rider6 => name("set_rider_6"),
+                SetCondition::Rider7 => name("set_rider_7"),
+                SetCondition::Rider8 => name("set_rider_8"),
+                SetCondition::WeakVersusBaseDefenses => name("set_weak_versus_base_defenses"),
+            }),
+            weapon_locks: WeaponSlot::ALL.map(|slot| match slot {
+                WeaponSlot::Primary => name("weapon_lock_primary"),
+                WeaponSlot::Secondary => name("weapon_lock_secondary"),
+                WeaponSlot::Tertiary => name("weapon_lock_tertiary"),
+            }),
             built: tagged(&name("constructing"), true),
+            unorphaned: tagged(&name("orphaned"), true),
             second_life,
             armor_upgrade,
             weapon_upgrade,
             continuous_fire: [name("continuous_fire_mean"), name("continuous_fire_fast")],
             continuous_fire_slow: name("continuous_fire_slow"),
+            crushable: std::array::from_fn(|at| {
+                DeclaredName::new(&format!("crushable_{}", at + 1)).expect("a name")
+            }),
             life,
             structure,
             wall,
@@ -258,18 +655,38 @@ mod tests {
             (&names.no_structures, "all:!structure"),
             (&names.enemy_structures, "enemies:structure"),
             (&names.allied_structures, "allies:structure"),
+            (&names.neutral_structures, "neutrals:structure"),
+            (&names.allied_ground_vehicles, "allies:vehicle:!aircraft"),
             (&names.walls, "all:wall"),
+            (&names.shrubs, "all:shrubbery"),
         ] {
             assert_eq!(*filter, FilterData::parse(text).unwrap(), "{text}");
         }
         for (filter, text) in [
-            (&names.armor_upgraded, "all:armor_upgrade"),
-            (&names.weapon_upgraded, "all:weapon_upgrade"),
-            (&names.weapon_unupgraded, "all:!weapon_upgrade"),
-            (&names.in_second_life, "all:second_life"),
             (&names.built, "all:!constructing"),
+            (&names.unorphaned, "all:!orphaned"),
+            (&names.camouflaged, "all:can_stealth"),
+            (&names.shown, "all:!hiding"),
+            (&names.exposed, "all:!hiding:!constructing"),
         ] {
             assert_eq!(*filter.filter(), FilterData::parse(text).unwrap(), "{text}");
+        }
+        // The upgrade's tag is its kind's; a crate's level and a second life are one of both.
+        let tag = |kind, condition| names.set_condition(kind, condition).as_str();
+        assert_eq!(
+            tag(SetKind::Weapon, SetCondition::PlayerUpgrade),
+            "weapon_upgrade"
+        );
+        assert_eq!(
+            tag(SetKind::Armor, SetCondition::PlayerUpgrade),
+            "armor_upgrade"
+        );
+        for kind in [SetKind::Weapon, SetKind::Armor] {
+            assert_eq!(
+                tag(kind, SetCondition::CrateUpgradeOne),
+                "set_crate_upgrade_one"
+            );
+            assert_eq!(tag(kind, SetCondition::SecondLife), "second_life");
         }
     }
 }

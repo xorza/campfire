@@ -147,7 +147,7 @@ impl PlayerCameraPlugin {
 
     /// Saves the rig's pose as the view of each save chord that went down this frame, then sets
     /// the rig to the view of each recall chord that did, within its limits; a view never saved
-    /// recalls nothing (selection-and-camera.md, A view is the camera's pose).
+    /// recalls nothing (02-engine-core.md, A view is the camera's pose).
     fn views(
         (keys, input): (Res<'_, ButtonInput<KeyCode>>, Res<'_, InputMap>),
         mut saved: ResMut<'_, SavedViews>,

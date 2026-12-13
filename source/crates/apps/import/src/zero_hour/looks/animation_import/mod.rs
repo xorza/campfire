@@ -107,7 +107,7 @@ impl<'a> AnimationBuilder<'a> {
     /// glTF file of its own): the hierarchy's pivot nodes, then for each pivot past the root, which
     /// `Anim_Update` places by its parent's alone, a track of its moves and one of its turns,
     /// each of the keys a line needs of its channels' key frames, its first frame and its last
-    /// (model-meshes.md, A track holds the keys a line needs); a pivot of no channel, a key of
+    /// (09-zero-hour.md, A track holds the keys a line needs); a pivot of no channel, a key of
     /// its pose at its first frame and at its last. A key's pose is
     /// `Anim_Update`'s, its pivot's pose, then the channels' move, then their turn, on glTF's
     /// axes; each pivot's visibility is in the animation's extras.

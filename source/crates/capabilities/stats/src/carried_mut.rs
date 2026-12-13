@@ -8,7 +8,7 @@ use campfire_sim::{SimWorld, StableId};
 use campfire_values::ModifierId;
 
 use crate::application::{Adding, Application, ApplyAt};
-use crate::instance::StatShare;
+use crate::instance::{Instance, StatShare};
 use crate::interval_revival::IntervalRevival;
 use crate::lifetime::Hold;
 use crate::modifier_book::ModifierBook;
@@ -43,15 +43,21 @@ impl<'w> CarriedMut<'w> {
         &self.modifiers
     }
 
-    /// See `Modifiers::apply`.
+    /// See `Modifiers::apply`; a new instance of a modifier of a start action waits for its
+    /// run among the starts.
     pub fn apply<S, T>(&mut self, application: Application<S, T>)
     where
         S: IntoIterator<Item = StatShare, IntoIter: ExactSizeIterator>,
         T: IntoIterator<Item = StateValue, IntoIter: ExactSizeIterator>,
     {
+        let (id, source) = (application.instance.id, application.instance.source);
+        let starts = application.starts && self.modifiers.position(id, source).is_none();
         let Parts { modifiers, clocks } = self.parts();
         let touched = modifiers.apply(clocks, application);
         self.mark(touched);
+        if starts && self.modifiers.position(id, source).is_some() {
+            self.dues.start(id, source);
+        }
     }
 
     /// Applies `adding` as `book` makes it `at`, as `Modifiers::apply` does: a new instance, or
@@ -84,16 +90,20 @@ impl<'w> CarriedMut<'w> {
     }
 
     /// See `Modifiers::purge`.
-    pub(crate) fn purge(&mut self, grants: impl Fn(ModifierId) -> bool) {
+    pub(crate) fn purge(
+        &mut self,
+        grants: impl Fn(ModifierId) -> bool,
+        purged: impl FnMut(ModifierId),
+    ) {
         let Parts { modifiers, clocks } = self.parts();
-        let touched = modifiers.purge(clocks, grants);
+        let touched = modifiers.purge(clocks, grants, purged);
         self.mark(touched);
     }
 
     /// See `Modifiers::expire`.
-    pub(crate) fn expire(&mut self, now: Tick) {
+    pub(crate) fn expire(&mut self, now: Tick, ended: impl FnMut(&Instance)) {
         let Parts { modifiers, clocks } = self.parts();
-        let touched = modifiers.expire(clocks, now);
+        let touched = modifiers.expire(clocks, now, ended);
         self.mark(touched);
     }
 
@@ -304,6 +314,7 @@ mod tests {
             },
             reapply: Reapply::Refresh,
             max_stacks: None,
+            starts: false,
         };
         let mut world = World::new();
         world.init_resource::<EntityIndex>();

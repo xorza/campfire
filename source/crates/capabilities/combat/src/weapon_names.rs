@@ -9,8 +9,8 @@ use campfire_sim::MatchRate;
 use campfire_stats::{ModifierBook, StatBook};
 use campfire_units::StatId;
 use campfire_values::{
-    DamageKind, ModifierId, NameKind, Named, Names, Number, Rank, Ranked, Scalar, Stat, Tag,
-    TimeTooLarge,
+    DamageKind, DeathKind, ModifierId, NameKind, Named, Names, Number, Rank, Ranked, Scalar, Stat,
+    Tag, TimeTooLarge,
 };
 
 use crate::attack_data::{AttackData, SplashData, StreakData, WeaponValue};
@@ -23,7 +23,8 @@ use crate::weapon::{
 };
 
 /// What an attack's weapon resolves by: its action as the load holds it and as the book holds
-/// it, the match's rate, and the names of the match's stats, damage kinds, tags and modifiers.
+/// it, the match's rate, and the names of the match's stats, damage kinds, death kinds, tags and
+/// modifiers.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WeaponNames<'c> {
     pub(crate) loaded: LoadedAction<'c>,
@@ -31,6 +32,7 @@ pub(crate) struct WeaponNames<'c> {
     pub(crate) tick_rate: MatchRate,
     pub(crate) stats: Option<&'c StatBook>,
     pub(crate) kinds: Option<&'c Names<DamageKind>>,
+    pub(crate) deaths: Option<&'c Names<DeathKind>>,
     pub(crate) tags: &'c TagNames,
     pub(crate) modifiers: Option<&'c ModifierBook>,
 }
@@ -81,6 +83,13 @@ impl WeaponNames<'_> {
             .kinds
             .and_then(|kinds| kinds.named(data.damage_kind.as_str()));
         let kind = kind.ok_or_else(|| self.unknown(DamageKind::NAMES, &data.damage_kind))?;
+        let death = match &data.death_kind {
+            None => DeathKind::FIRST,
+            Some(name) => {
+                let death = self.deaths.and_then(|deaths| deaths.named(name.as_str()));
+                death.ok_or_else(|| self.unknown(DeathKind::NAMES, name))?
+            }
+        };
         let clip = data.clip.as_ref().map(|clip| {
             self.at_ranks(|rank| {
                 let whole = |ranked: &Ranked<Number>| self.loaded.data.whole_at(rank, ranked);
@@ -117,30 +126,24 @@ impl WeaponNames<'_> {
                 each: pre_attack.each,
             })
         });
-        // A splash goes off where a projectile of its delivery ends, and a speed delays the hit
-        // of a weapon of no delivery (04-capabilities/combat.md, An attack may splash;
-        // 04-capabilities/combat.md, A slow weapon delays its damage).
-        let delivery = match (&self.action.delivery, &data.splash, data.speed) {
-            (None, Some(_), _) => return Err(self.loaded.broken(CombatDataError::Splash)),
-            (Some(delivery), Some(_), _) if !delivery.aim.flies() => {
-                return Err(self.loaded.broken(CombatDataError::Splash));
-            }
-            (Some(_), _, Some(_)) => return Err(self.loaded.broken(CombatDataError::Speed)),
-            (None, None, Some(speed)) => WeaponDelivery::Slow(speed),
-            (None, None, None) => WeaponDelivery::AtOnce,
-            (Some(_), splash, None) => WeaponDelivery::Projectile {
-                splash: splash
-                    .as_ref()
-                    .map(|splash| self.splash(splash))
-                    .transpose()?,
+        // A speed delays the hit of a weapon of no delivery (04-capabilities/combat.md, A slow
+        // weapon delays its damage).
+        let delivery = match (&self.action.delivery, data.speed) {
+            (Some(_), Some(_)) => return Err(self.loaded.broken(CombatDataError::Speed)),
+            (None, Some(speed)) => WeaponDelivery::Slow(speed),
+            (None, None) => WeaponDelivery::AtOnce,
+            (Some(_), None) => WeaponDelivery::Projectile {
                 scatter: scatter.transpose()?,
             },
         };
+        let splash = data.splash.as_ref().map(|splash| self.splash(splash));
         Ok(Weapon {
             rate,
             damage,
             kind,
+            death,
             delivery,
+            splash: splash.transpose()?,
             prefers: data
                 .prefers
                 .as_ref()
@@ -152,6 +155,8 @@ impl WeaponNames<'_> {
             streak: streak.transpose()?,
             pre_attack: pre_attack.transpose()?,
             aim: data.aim_deg,
+            assist: data.assist.map(|assist| assist.range),
+            suicide: data.suicide,
         })
     }
 
@@ -181,8 +186,11 @@ impl WeaponNames<'_> {
         });
         Ok(Splash {
             radius: Distance::new(data.radius).expect("a splash's data holds a radius from 0"),
-            affects: data.affects,
+            affects: Filter::resolve(&data.affects, self.tags)
+                .map_err(|name| self.loaded.unknown(name))?,
             spares_source: data.spares_source,
+            at_source: data.at_source,
+            spares_kin: data.spares_kin,
             outer: outer.transpose()?,
         })
     }
@@ -230,6 +238,14 @@ impl WeaponNames<'_> {
             Err(CombatDataError::Delivery)
         } else if data.scatter.is_some() && !aim.is_some_and(DeliveryAim::flies_to_point) {
             Err(CombatDataError::Scatter)
+        } else if delivery.is_some()
+            && (data.suicide.is_some()
+                || (data.splash.as_ref())
+                    .is_some_and(|splash| splash.at_source || splash.spares_kin))
+        {
+            Err(CombatDataError::AtAttacker)
+        } else if data.suicide.is_some_and(|suicide| suicide <= Num::ZERO) {
+            Err(CombatDataError::Suicide)
         } else if data.damage.own().is_none()
             && data
                 .splash
@@ -284,7 +300,7 @@ pub(crate) mod internals {
     use campfire_names::MatchNames;
     use campfire_sim::MatchRate;
     use campfire_stats::{ModifierBook, StatBook};
-    use campfire_values::{ActionId, DamageKind, PackageIndex};
+    use campfire_values::{ActionId, DamageKind, DeathKind, PackageIndex};
 
     use crate::Combat;
     use crate::attack_data::AttackData;
@@ -316,6 +332,7 @@ pub(crate) mod internals {
                 tick_rate: *world.resource::<MatchRate>(),
                 stats: world.get_resource::<StatBook>(),
                 kinds: world.resource::<MatchNames>().table::<DamageKind>(),
+                deaths: world.resource::<MatchNames>().table::<DeathKind>(),
                 tags: world.resource::<MatchNames>().tags(),
                 modifiers: world.get_resource::<ModifierBook>(),
             };

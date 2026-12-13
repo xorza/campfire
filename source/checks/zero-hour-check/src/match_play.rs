@@ -23,10 +23,11 @@ use campfire_protocol::PlayerSlotPlan;
 use campfire_runner::SessionWorld;
 use campfire_sim::MatchRate;
 use campfire_sim::{Position, SimWorld, StableId};
+use campfire_stats::Stats;
 use campfire_units::{
-    BuildTarget, Destination, GroundPoint, Life, MapPoint, MoveStep, Units, UnitsWorld,
+    BuildTarget, Destination, GroundPoint, Life, MapPoint, MoveStep, Owner, Units, UnitsWorld,
 };
-use campfire_values::{Block, ResourceId, UnitTags, UnitType};
+use campfire_values::{Block, ResourceId, Stat, UnitTags, UnitType};
 use campfire_vision::{CellBits, ExploredCells, SeenCells};
 use tracing::info;
 
@@ -217,19 +218,85 @@ impl AgainstAmerica {
     }
 }
 
-/// A play's match of two players, each from its faction's base start and ordered by the play alone
-/// (09-zero-hour.md, A play walks its units out of the base starts): their factions' picks.
+/// A play's match of two players, each from its faction's base start, but one a play builds its
+/// own, and ordered by the play alone (09-zero-hour.md, A play walks its units out of the base
+/// starts): their factions' and their starts' picks.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BaseStarts {
-    factions: [&'static str; 2],
+    picks: [&'static str; 4],
 }
 
 impl BaseStarts {
+    pub(crate) const GLA_AMERICA: Self = Self {
+        picks: [
+            "0:faction=gla",
+            "0:start=base",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
     pub(crate) const AMERICA_GLA: Self = Self {
-        factions: ["0:faction=america", "1:faction=gla"],
+        picks: [
+            "0:faction=america",
+            "0:start=base",
+            "1:faction=gla",
+            "1:start=base",
+        ],
     };
     pub(crate) const AMERICA_CHINA: Self = Self {
-        factions: ["0:faction=america", "1:faction=china"],
+        picks: [
+            "0:faction=america",
+            "0:start=base",
+            "1:faction=china",
+            "1:start=base",
+        ],
+    };
+    pub(crate) const AMERICA_AMERICA: Self = Self {
+        picks: [
+            "0:faction=america",
+            "0:start=base",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
+    pub(crate) const AMERICA_STEALTH_GLA: Self = Self {
+        picks: [
+            "0:faction=america",
+            "0:start=base",
+            "1:faction=glastealthgeneral",
+            "1:start=base",
+        ],
+    };
+    /// America from its standard start, which no base defends, and China from its base start.
+    pub(crate) const STANDARD_AMERICA_CHINA: Self = Self {
+        picks: [
+            "0:faction=america",
+            "0:start=standard",
+            "1:faction=china",
+            "1:start=base",
+        ],
+    };
+
+    /// GLA from its standard start, whose command center no unit defends, and America from its
+    /// own.
+    pub(crate) const STANDARD_GLA_AMERICA: Self = Self {
+        picks: [
+            "0:faction=gla",
+            "0:start=standard",
+            "1:faction=america",
+            "1:start=standard",
+        ],
+    };
+
+    /// America from its base start, and China from its standard start, whose command center no
+    /// unit defends.
+    pub(crate) const AMERICA_STANDARD_CHINA: Self = Self {
+        picks: [
+            "0:faction=america",
+            "0:start=base",
+            "1:faction=china",
+            "1:start=standard",
+        ],
     };
 
     /// Plays `steps` in a match of `packages` at `rate` ticks a second, from the tick before its
@@ -240,20 +307,20 @@ impl BaseStarts {
         packages: ModePackages,
         rate: NonZeroU32,
         tools: PlayTools,
-        steps: impl FnOnce(&mut MatchPlay<'_>) -> Result<T, CheckFailure>,
+        steps: impl FnOnce(&mut MatchPlay<'_>, &ModePackages) -> Result<T, CheckFailure>,
     ) -> Result<T, CheckFailure> {
         let start_money: OptionValue = START_MONEY.parse().expect("the play's option");
         let picks = OptionPicks::named(&packages.data().options, &[start_money])
             .map_err(CheckFailure::Options)?;
-        let [one, two] = self.factions;
-        let player_slot_picks: Vec<PlayerSlotPick> = [one, "0:start=base", two, "1:start=base"]
+        let player_slot_picks: Vec<PlayerSlotPick> = self
+            .picks
             .map(|pick| pick.parse().expect("the play's pick"))
             .into();
         let session = FixedSession::planned(packages, [PlayerSlotPlan::Player; 2])
             .rate(rate)
             .picked(picks.places())
             .player_slot_picked(&player_slot_picks);
-        MatchPlay::play(&session, tools, |play, _| steps(play))
+        MatchPlay::play(&session, tools, steps)
     }
 }
 
@@ -592,6 +659,20 @@ impl<'p> MatchPlay<'p> {
         Ok(living.map(|(id, _)| id).collect())
     }
 
+    /// The first living unit player `player_slot` owns of the type `name`; a failure when the mode
+    /// has no such type or the player holds none.
+    pub(crate) fn first_owned(
+        &self,
+        name: &'static str,
+        player_slot: u32,
+    ) -> Result<StableId, CheckFailure> {
+        let owned = self.owned(name, player_slot)?;
+        (owned.first().copied()).ok_or(CheckFailure::NoStartUnit {
+            player_slot,
+            unit: name,
+        })
+    }
+
     /// The ticks it runs until `done` holds, at most `STEP_LIMIT`; none past it.
     pub(crate) fn run_until(&mut self, done: impl Fn(&Self) -> bool) -> Option<u64> {
         for ticks in 1..=STEP_LIMIT {
@@ -637,6 +718,12 @@ impl<'p> MatchPlay<'p> {
     /// Whether `unit` died or is gone.
     pub(crate) fn dead(&self, unit: StableId) -> bool {
         self.life(unit).is_none_or(|life| life == Num::ZERO)
+    }
+
+    /// The player that owns `unit`, which the match holds; none for a free one.
+    pub(crate) fn owner(&self, unit: StableId) -> Option<u32> {
+        let unit = MatchUnits::of(self.game()).unit(unit);
+        unit.get::<Owner>().map(|owner| owner.player_slot().get())
     }
 
     /// What `unit`, which the match holds, has under way.
@@ -728,6 +815,13 @@ impl<'p> MatchPlay<'p> {
                 .filter(|&&unit| !units.unit(unit).contains::<Site>());
             Ok(built.len() == count && whole.count() == count)
         })
+    }
+
+    /// The value of the stat `name` of `unit`, as its modifiers leave it; a failure when the mode
+    /// declares no such stat.
+    pub(crate) fn stat(&self, unit: StableId, name: &'static str) -> Result<Num, CheckFailure> {
+        let stat = Stat::named(name).ok_or(CheckFailure::NoStat(name))?;
+        Stats::value(self.game(), unit, &stat).ok_or(CheckFailure::NoStat(name))
     }
 
     /// The life of `unit`, none once it is gone.

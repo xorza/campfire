@@ -50,7 +50,8 @@ impl GarrisonPlay {
         tools: PlayTools,
         failures: &mut Vec<CheckFailure>,
     ) -> Option<GarrisonSteps> {
-        let played = BaseStarts::AMERICA_GLA.play(packages, rate, tools, Self::steps);
+        let played =
+            BaseStarts::AMERICA_GLA.play(packages, rate, tools, |play, _| Self::steps(play));
         played.map_err(|failure| failures.push(failure)).ok()
     }
 
@@ -68,7 +69,7 @@ impl GarrisonPlay {
         let garrisoned = play.step_until("the Rebels' garrison", |play| {
             units.rebels.iter().all(|&rebel| play.riding(rebel))
         })?;
-        let turned = Self::owner(play, building) == Some(1);
+        let turned = play.owner(building) == Some(1);
 
         let ranger = units.ranger;
         let shots = |play: &MatchPlay<'_>| -> Vec<_> {
@@ -103,7 +104,7 @@ impl GarrisonPlay {
         let held = play
             .life_of(building)
             .is_some_and(|life| !life.is_empty() && life.current() <= full.of_num(life.max()));
-        let freed = Self::owner(play, building).is_none();
+        let freed = play.owner(building).is_none();
         Ok(GarrisonSteps {
             ticks: GarrisonTicks {
                 garrisoned,
@@ -115,12 +116,6 @@ impl GarrisonPlay {
             held,
             freed,
         })
-    }
-
-    /// The player slot that owns `unit`, from 0; none for a unit of no player.
-    fn owner(play: &MatchPlay<'_>, unit: StableId) -> Option<u32> {
-        let unit = MatchUnits::of(play.game()).unit(unit);
-        unit.get::<Owner>().map(|owner| owner.player_slot().get())
     }
 }
 

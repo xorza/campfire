@@ -46,6 +46,13 @@ impl Share {
         part <= i128::from(self.0) * i128::from(whole.to_bits())
     }
 
+    /// Whether `part` is below this share of `whole`, decided exactly, as a unit at 60.9 of 100
+    /// life is below 0.61 of it, and one at 61 is not.
+    pub fn exceeds(self, part: Num, whole: Num) -> bool {
+        let part = i128::from(part.to_bits()) * i128::from(Self::WHOLE);
+        part < i128::from(self.0) * i128::from(whole.to_bits())
+    }
+
     /// The share of `parts` billionths; `None` past 1.
     pub const fn billionths(parts: u32) -> Option<Self> {
         if parts > Self::WHOLE {

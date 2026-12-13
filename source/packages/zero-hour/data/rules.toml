@@ -14,8 +14,13 @@ marker_params = ["name", "player_slot"]
 # bonus condition, the range and the damage a garrison adds to every weapon of its riders, as
 # `GarrisonContain::onContaining` sets `GARRISONED`, the rate of fire a propaganda tower adds to
 # every weapon, as `PropagandaTowerBehavior::effectLogic` sets `ENTHUSIASTIC` and `SUBLIMINAL`,
-# the share of its most life a unit regains a second, which the tower's heal adds to, and the
-# power a unit gives above 0 and takes below, its object's `EnergyProduction`.
+# the rate of fire a shot at a designated unit adds to every weapon, as `FiringTracker::shotFired`
+# sets `TARGET_FAERIE_FIRE`, the share of its most life a unit regains a second, which the tower's heal adds to, the life
+# it regains a second, which a heal of a module adds to, the power a unit gives above 0 and
+# takes below, its object's `EnergyProduction`, the damage, the range and the rate of fire a
+# battle plan adds to every weapon of its members, as `Player::applyBattlePlanBonusesForObject`
+# sets `BATTLEPLAN_*`, and the share of the damage past its armor a unit takes and of its sight
+# beyond its own, which a battle plan's armor and sight scalars give.
 [stats]
 move_speed = {}
 turn_rate = {}
@@ -27,15 +32,27 @@ veterancy_rate = {}
 garrison_range = {}
 garrison_damage = {}
 propaganda_rate = {}
+horde_rate = {}
+xp_scale = {}
+designated_rate = {}
 life_regen_share = {}
+life_regen = {}
 power = {}
+plan_damage = {}
+plan_range = {}
+plan_rate = {}
+damage_taken = {}
+sight_scale = {}
+cost_scale = {}
+supply_bonus = {}
 
 [pools.life]
 max = "life"
+regen = "life_regen"
 regen_share = "life_regen_share"
 
 # The game's damage types, as its INI names them, in lower case, in the order of its
-# `DamageType`, and the pool a damage takes.
+# `DamageType`, its death types, and the pool a damage takes.
 [combat]
 damage_kinds = [
     "explosion",
@@ -77,7 +94,46 @@ damage_kinds = [
     "kill_garrisoned",
     "status",
 ]
+# The game's death types, as its INI names them, in lower case, in the order of its
+# `DeathType`: a damage that names none kills by `normal`.
+death_kinds = [
+    "normal",
+    "none",
+    "crushed",
+    "burned",
+    "exploded",
+    "poisoned",
+    "toppled",
+    "flooded",
+    "suicided",
+    "lasered",
+    "detonated",
+    "splatted",
+    "poisoned_beta",
+    "extra_2",
+    "extra_3",
+    "extra_4",
+    "extra_5",
+    "extra_6",
+    "extra_7",
+    "extra_8",
+    "poisoned_gamma",
+]
 life = "life"
+# What Hold the Line's armor scalar scales: the damage past the armor, but the damage
+# `ActiveBody::attemptDamage` counts apart or handles itself, healing, unresistable, a pilot's, a
+# garrison's, a status's and subdual damage.
+damage_scale = { stat = "damage_taken", spares = [
+    "healing",
+    "unresistable",
+    "kill_pilot",
+    "kill_garrisoned",
+    "status",
+    "subdual_missile",
+    "subdual_vehicle",
+    "subdual_building",
+    "subdual_unresistable",
+] }
 
 # The tags its rules name: of a building that counts for victory, of a structure, of a wall, of a
 # base defense, and of infantry; and the tags an upgrade gives as it sets the armor set's and the
@@ -98,11 +154,101 @@ life = "life"
 # An aircraft, of `KindOf = AIRCRAFT`, which a weapon may prefer and a Chinook refuses.
 [tags.aircraft]
 
+# A unit a designator marked, of the status `FAERIE_FIRE`, which its attackers gain by.
+[tags.designated]
+
 # A huge vehicle, of `KindOf = HUGE_VEHICLE`, which a Chinook refuses, and one of `NO_GARRISON`,
 # which no garrison takes.
 [tags.huge_vehicle]
 
 [tags.no_garrison]
+
+# A structure a capture takes from the neutrals, of `KindOf = CAPTURABLE`, and one no capture
+# takes, of `IMMUNE_TO_CAPTURE`.
+[tags.capturable]
+
+[tags.immune_to_capture]
+
+# An object that makes money, of `KindOf = CASH_GENERATOR`, which a steal of cash takes from.
+[tags.cash_generator]
+
+# A faction's tech building, of `KindOf = FS_TECHNOLOGY`, which a hacker may hack.
+[tags.tech_building]
+
+# The buildings a sabotage tells apart, each of its kind of `KindOf`: a power plant, `FS_POWER`, a
+# barracks, a war factory, an airfield, an aircraft carrier, a superweapon, a strategy center, a
+# supply center, a supply drop zone, an internet center and a fake building.
+[tags.power_plant]
+
+[tags.barracks]
+
+[tags.war_factory]
+
+[tags.airfield]
+
+[tags.aircraft_carrier]
+
+[tags.superweapon]
+
+[tags.strategy_center]
+
+[tags.supply_center]
+
+[tags.supply_dropzone]
+
+[tags.internet_center]
+
+[tags.fake_building]
+
+# The vehicles a hijack passes over, each of its kind of `KindOf`: a boat, a drone, and a transport
+# while it holds riders.
+[tags.boat]
+
+[tags.drone]
+
+[tags.transport]
+
+# A vehicle whose pilot a shot killed, `DISABLED_UNMANNED`, which any infantry crews.
+[tags.unmanned]
+
+# A vehicle a hijacker took, `OBJECT_STATUS_HIJACKED`, which no hijacker takes again
+# and whose death ejects no pilot.
+[tags.hijacked]
+
+# A unit between its unpack and the end of its pack, `DEPLOYED`, which holds still.
+[tags.deployed]
+blocks = ["move"]
+
+# A pilot, of `VeterancyCrateCollide`'s `IsPilot`, which enters an allied vehicle and gives it its
+# levels.
+[tags.pilot]
+
+# A battle plan's member, of its `ValidMemberKindOf` and none of its `InvalidMemberKindOf`, which
+# the plan's bonuses hold on; a strategy center whose plan stands, whose plan is under way, and of
+# each plan, which arms the center's gun under Bombardment.
+[tags.plan_member]
+
+[tags.plan_active]
+
+[tags.plan_changing]
+
+[tags.plan_bombardment]
+
+[tags.plan_hold_the_line]
+
+[tags.plan_search_and_destroy]
+
+# A vehicle of a weapon set of `CARBOMB`, which a Terrorist makes a car bomb.
+[tags.car_bombable]
+
+# A charge, of a `StickyBombUpdate`, which no weapon targets, as the original's
+# reach a `PROJECTILE` only when they are anti-projectile.
+[tags.charge]
+blocks = ["target"]
+
+# A garrison a missile's garrison kill clears, of a `GarrisonContain` not
+# `ImmuneToClearBuildingAttacks`.
+[tags.clearable]
 
 # A dozer, a harvester, a hero, a unit select all passes over and a command center, of `KindOf =
 # DOZER`, `HARVESTER`, `HERO`, `IGNORES_SELECT_ALL` and `COMMANDCENTER`, which the selection's keys
@@ -117,9 +263,45 @@ life = "life"
 
 [tags.command_center]
 
+# A salvager, a weapon salvager and an armor salvager, of `KindOf = SALVAGER`, `WEAPON_SALVAGER`
+# and `ARMOR_SALVAGER`, and a trainable unit, of `IsTrainable`, which a salvage crate's drop and
+# its cases test.
+[tags.salvager]
+
+[tags.weapon_salvager]
+
+[tags.armor_salvager]
+
+# Shrubbery, of `KindOf = SHRUBBERY`, which a projectile of `ProjectileCollidesWith = SHRUBBERY`
+# meets.
+[tags.shrubbery]
+
+# A small and a ballistic missile, of `KindOf = SMALL_MISSILE` and `BALLISTIC_MISSILE`, which a
+# weapon that shoots missiles down names.
+[tags.small_missile]
+
+[tags.ballistic_missile]
+
+# A unit a poison hurts, of a `PoisonedBehavior`, which a hit of `POISON` poisons.
+[tags.poisonable]
+
+# A unit aflame, and one burned, which flame sets aflame no more, of a `FlammableUpdate`, as its
+# modifiers give them.
+[tags.aflame]
+[tags.burned]
+
+[tags.trainable]
+
 # The tag of a unit that gives its player a radar, which a `RadarUpgrade` gives and the minimap
 # shows by.
 [tags.radar]
+
+# A unit that may stealth, which a `StealthUpgrade` gives and a stealth of `InnateStealth = No`
+# requires, and a detector, of a `StealthDetectorUpdate`, which shows its player hidden enemies.
+[tags.can_stealth]
+
+[tags.detector]
+detects = true
 
 # A unit its player's shortage of power disables, of `KindOf = POWERED`, and a disabled unit, which
 # neither moves, attacks, casts, uses nor produces, as `AIUpdate` runs under no disabling but
@@ -128,6 +310,16 @@ life = "life"
 
 [tags.disabled]
 blocks = ["move", "attack", "cast", "use", "produce"]
+
+# A unit a crusher of each level crushes, of a `CrushableLevel` below it or of a `SquishCollide`
+# (09-zero-hour.md, The levels become tags).
+[tags.crushable_1]
+
+[tags.crushable_2]
+
+[tags.crushable_3]
+
+[tags.crushable_4]
 
 # A unit in its second life, as an undead body's first death leaves it, held where it stands as
 # `BattleBusSlowDeathBehavior` holds the bus, which its second life's armor tests
@@ -138,6 +330,50 @@ blocks = ["move"]
 [tags.armor_upgrade]
 
 [tags.weapon_upgrade]
+
+# The tags of the other conditions of a weapon set or an armor set, which its weapons and armors
+# test by the original's best match: its veterancy, a salvage crate's levels, a hijacked vehicle, a
+# car bomb, a mine clearing detail, a combat bike's rider and a weakness to base defenses, which
+# the slices that set them grant (09-zero-hour.md, Each set condition is a tag).
+[tags.set_veteran]
+
+[tags.set_elite]
+
+[tags.set_hero]
+
+[tags.set_crate_upgrade_one]
+
+[tags.set_crate_upgrade_two]
+
+[tags.set_vehicle_hijack]
+
+[tags.set_car_bomb]
+
+[tags.set_mine_clearing_detail]
+
+[tags.set_rider_1]
+
+[tags.set_rider_2]
+
+[tags.set_rider_3]
+
+[tags.set_rider_4]
+
+[tags.set_rider_5]
+
+[tags.set_rider_6]
+
+[tags.set_rider_7]
+
+[tags.set_rider_8]
+
+[tags.set_weak_versus_base_defenses]
+
+# The tags of a lock of each weapon slot, which a type that switches its weapons holds while it
+# fires that slot alone (09-zero-hour.md, A lock is a tag of a slot).
+[tags.weapon_lock_primary]
+[tags.weapon_lock_secondary]
+[tags.weapon_lock_tertiary]
 
 # The tags of a unit at each stage of its continuous fire, and of one fallen from a stage, which the
 # stages' and the fall's modifiers give and its looks' `CONTINUOUS_FIRE_*` conditions test.
@@ -180,6 +416,22 @@ defeat = "kill_all"
 [bounty]
 killer = "enemies"
 victim = "all:!constructing"
+
+# A scatter steps each unit 4 of its radii from its group's center, as `AIGroup::groupScatter` steps
+# it 4 times its bounding circle's radius (04-capabilities/control.md, Scatter steps each unit away
+# from the group's center).
+[scatter]
+radii = 4
+
+# A guard's numbers where the install's `AIData.ini` gives none, as `TAiData`'s constructor sets
+# them: ranges and a chase of 0, a scan each half second and one each second on the way back. The
+# import gives the file's over them (09-zero-hour.md, The import writes the guard's numbers).
+[guard]
+inner = "0"
+outer = "0"
+chase_ms = 0
+scan_ms = 500
+return_scan_ms = 1000
 
 # The slot kinds of its units' weapons, of their command buttons, and of the entry a rider runs.
 [[slots]]

@@ -1,6 +1,11 @@
 use bevy::ecs::system::SystemId;
 use bevy::ecs::world::World;
 use campfire_actions::{Cooldowns, SlotKind};
+use campfire_combat::{Defense, DefenseShot, Pulse, PulseAim};
+use campfire_common::Ticks;
+use campfire_math::{Distance, Num};
+use campfire_names::Filters;
+use campfire_sim::IdAllocator;
 use campfire_values::Rank;
 
 use super::*;
@@ -29,7 +34,7 @@ impl Sighting {
             world.entity_mut(unit).insert(Unpredicted);
         }
         let root = world.spawn(DrawingOf(unit)).id();
-        let sight = FireSeen::new(world.get::<SlotTimes>(unit).unwrap());
+        let sight = FireSeen::new(world.get::<SlotTimes>(unit), None);
         world.entity_mut(root).insert(sight);
         let predicted = world.register_system(FireSeen::see_predicted);
         let received = world.register_system(FireSeen::see_received);
@@ -63,7 +68,7 @@ impl Sighting {
     const fn at(&self, tick: u64) -> ShotSeen {
         ShotSeen {
             unit: self.unit,
-            slot: 0,
+            from: ShotFrom::Slot(0),
             action: ActionId::new(0),
             tick: Tick::new(tick),
         }
@@ -115,7 +120,7 @@ fn the_frames_fired_shots_are_those_seen_since_the_last_that_fire() {
     let [unit, gone, root, node] = [1, 2, 3, 4].map(Entity::from_raw_u32).map(Option::unwrap);
     let shot = |unit, tick| ShotSeen {
         unit,
-        slot: 0,
+        from: ShotFrom::Slot(0),
         action: ActionId::new(0),
         tick: Tick::new(tick),
     };
@@ -150,6 +155,66 @@ fn a_received_shot_plays_in_each_frame_it_rises() {
     assert!(sighting.tick(TickRun::First, 10, 0).is_empty());
     assert_eq!(sighting.tick(TickRun::Replay, 11, 20), [sighting.at(11)]);
     assert!(sighting.tick(TickRun::First, 12, 20).is_empty());
+}
+
+#[test]
+fn a_defenses_shot_is_seen_as_its_last_shot_changes() {
+    // A type of a pulse at its place, of action 0, then two defenses, of actions 1 and 2.
+    let pulse = |action, aim| Pulse {
+        action: ActionId::new(action),
+        delay: Ticks::ZERO,
+        aim,
+    };
+    let defense = || {
+        PulseAim::Defense(Defense {
+            targets: Box::new([Filters::from([])]),
+            scan: Ticks::new(1),
+            scan_range: Distance::new(Num::ZERO).unwrap(),
+        })
+    };
+    let pulses = Pulses::from([
+        pulse(0, PulseAim::Place),
+        pulse(1, defense()),
+        pulse(2, defense()),
+    ]);
+    let unit = Entity::from_raw_u32(1).unwrap();
+    let mut ids = IdAllocator::default();
+    let [first, second] = [(); 2].map(|()| ids.allocate());
+    let mut shots = DefenseShots::new(2);
+    let mut sight = FireSeen::new(None, Some(&shots));
+    let mut seen = SeenShots::default();
+    let mut see = |sight: &mut FireSeen, shots: &DefenseShots, tick| {
+        sight.defend(unit, &pulses, shots, Tick::new(tick), &mut seen);
+        std::mem::take(&mut seen.seen)
+    };
+    let at = |action, tick, target| ShotSeen {
+        unit,
+        action: ActionId::new(action),
+        tick: Tick::new(tick),
+        from: ShotFrom::Defense(target),
+    };
+    // No shot before the first; the second defense's shot of tick 10 is a shot of its action, at
+    // its target, of the tick the client saw it in.
+    assert_eq!(see(&mut sight, &shots, 10), []);
+    let shot = |tick, target| DefenseShot {
+        tick: Tick::new(tick),
+        target,
+    };
+    shots.fire(1, shot(10, first));
+    assert_eq!(see(&mut sight, &shots, 11), [at(2, 11, first)]);
+    // Seen again unchanged, it is no shot; both shots changed are two, in the type's order.
+    assert_eq!(see(&mut sight, &shots, 12), []);
+    shots.fire(0, shot(12, second));
+    shots.fire(1, shot(12, first));
+    assert_eq!(
+        see(&mut sight, &shots, 13),
+        [at(1, 13, second), at(2, 13, first)]
+    );
+    // Defenses that change in number start again, with no shot.
+    let mut three = DefenseShots::new(3);
+    three.fire(2, shot(14, first));
+    assert_eq!(see(&mut sight, &three, 14), []);
+    assert_eq!(see(&mut sight, &three, 15), []);
 }
 
 #[test]

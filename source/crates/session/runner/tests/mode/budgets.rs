@@ -4,6 +4,7 @@ use campfire_codec::{Binary, BinaryError};
 use campfire_combat::{Kept, UnansweredDeaths};
 use campfire_common::Tick;
 use campfire_progression::LevelUps;
+use campfire_values::DeathKind;
 
 use super::*;
 
@@ -140,7 +141,9 @@ fn on_level_up(ctx, unit, track, level) {
                 target,
                 amount: Num::int(10),
                 kind: DamageKind::new(0),
-                cause: DamageCause::Effect,
+                cause: DamageCause::Effect {
+                    death: DeathKind::FIRST,
+                },
                 action: None,
                 depth: 0,
                 hit: None,

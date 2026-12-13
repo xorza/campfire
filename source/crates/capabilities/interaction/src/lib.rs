@@ -2,20 +2,26 @@
 // in none (07-determinism-core.md, One step: an `i128`, rounded once).
 #![warn(clippy::float_arithmetic)]
 
-use bevy_ecs::schedule::SystemSet;
+use bevy_ecs::schedule::common_conditions::any_with_component;
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionSlots, SlotClaims};
 use campfire_common::EnumAll;
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_sim::{Breach, Capability, EntityIndex, SimEdgeSystems, SimSystems, StableId};
 use campfire_stats::StatsSystems;
-use campfire_units::{BodyUnit, LeaveCallbacks, SpawnCallbacks};
+use campfire_units::{
+    BodyUnit, FiringRiders, LeaveCallbacks, SpawnCallbacks, StealthRider, UnitEntity, UnitGrid,
+    UnitsSystems,
+};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
 use crate::containers::Containers;
 use crate::use_orders::UseOrders;
 
 mod boarding;
+mod capture_effect_data;
+mod clear_effect_data;
 mod containers;
 mod enter_action_data;
 mod enter_data;
@@ -27,6 +33,11 @@ mod interaction_api;
 mod interaction_books;
 mod interaction_effect;
 mod interaction_rules;
+mod network;
+mod pickup;
+mod pickup_action_data;
+mod pickup_data;
+mod pickup_spec;
 mod rider_size;
 mod riders;
 mod rides_data;
@@ -40,20 +51,29 @@ mod uses_data;
 mod using;
 
 pub use crate::boarding::Boarding;
+pub use crate::capture_effect_data::CaptureEffectData;
+pub use crate::clear_effect_data::ClearEffectData;
 pub use crate::enter_action_data::EnterActionData;
-pub use crate::enter_data::{EnterData, FireData, PayloadData, RiderCount};
-pub use crate::enter_spec::{EnterSpec, FireSpec, RiderPayload};
-pub use crate::error::{EnterError, UseError};
+pub use crate::enter_data::{
+    ChangeData, EnterData, ExitPathData, FireData, PayloadData, RiderCount, WorkData,
+};
+pub use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload, RiderWork};
+pub use crate::error::{EnterError, InsideError, PickupError, UseError};
 pub use crate::fire_point::FirePoint;
 pub use crate::interaction_api::InteractionApi;
+pub use crate::network::Network;
+pub use crate::pickup::Pickup;
+pub use crate::pickup_action_data::PickupActionData;
+pub use crate::pickup_data::PickupData;
+pub use crate::pickup_spec::PickupSpec;
 pub use crate::rider_size::RiderSize;
 pub use crate::riders::{HeldFrom, Rider, Riders};
 pub use crate::rides_data::RidesData;
 pub use crate::riding::Riding;
 pub use crate::use_action_data::UseActionData;
-pub use crate::use_data::UseData;
+pub use crate::use_data::{TypeUsesData, UseData};
 pub use crate::use_slot::UseSlot;
-pub use crate::use_spec::UseSpec;
+pub use crate::use_spec::{UseSpec, UseSpecs};
 pub use crate::uses_data::UsesData;
 pub use crate::using::{UnitUse, Using};
 
@@ -76,16 +96,28 @@ pub enum InteractionSystems {
     /// After the units moved: each container's riders stand where it does, or at their fire
     /// points.
     Carry,
+    /// After the containers' riders stood and armed: each pickup goes to the first unit that
+    /// touches it.
+    Pickup,
     /// After the units' stats derived again from the moves: each rider of a container whose tags
     /// changed fires from it while they pass its fire's tags.
     Arm,
     /// After the hits and before the damage: each container holds its modifier on its riders.
     Hold,
+    /// After the strikes: each container of a stealth records a rider that attacks from it.
+    Expose,
     /// After the units died: the riders of each container that fell leave, hurt, and those of
     /// each container whose life fell to its `full` share start to leave.
     Fall,
-    /// After the containers fell: the riders whose exits came leave their containers.
+    /// After the containers fell: each rider of a container that heals whose life is whole
+    /// starts to leave.
+    Heal,
+    /// After the containers fell and healed: the riders whose exits came leave their containers.
     Exit,
+    /// After the riders left: each container that hides by its rider's stealth records its first.
+    Lead,
+    /// After the casts resolved: each rider that works inside is ordered its work.
+    Work,
 }
 
 impl InteractionSystems {
@@ -100,19 +132,35 @@ impl ModuleSystems for InteractionSystems {
         match self {
             Self::Aim => SetPlace::gap(SimEdgeSystems::After(SimSystems::Think)),
             Self::Land => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
-            Self::Carry => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide)),
+            // Before the stuck units follow, so one stuck to a carried unit stands where it rides.
+            Self::Carry => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide))
+                .before(UnitsSystems::Follow),
+            // After the stuck units follow, so the grid holds a charge where its host stands.
+            Self::Pickup => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide))
+                .after(Self::Carry)
+                .after(Self::Arm)
+                .after(UnitsSystems::Follow),
             Self::Arm => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide)).after(
                 StatsSystems::Refresh(SimEdgeSystems::After(SimSystems::Collide)),
             ),
             // Before the tick's damage, so the stats' hold of Resolve takes it beside the other
             // holds, in an order of its own.
             Self::Hold => SetPlace::gap(SimEdgeSystems::After(SimSystems::Hit)),
+            Self::Expose => SetPlace::gap(SimEdgeSystems::After(SimSystems::Hit)),
             // Before the units' stats derive again, so a rider out derives with them.
             Self::Fall => {
                 SetPlace::gap(Self::RESOLVED).before(StatsSystems::Refresh(Self::RESOLVED))
             }
+            Self::Heal => SetPlace::gap(Self::RESOLVED)
+                .after(Self::Fall)
+                .before(Self::Exit),
             Self::Exit => SetPlace::gap(Self::RESOLVED)
                 .after(Self::Fall)
+                .before(StatsSystems::Refresh(Self::RESOLVED)),
+            // Before the units' stats derive again, as the exits it follows.
+            Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Hit)).after(Self::Expose),
+            Self::Lead => SetPlace::gap(Self::RESOLVED)
+                .after(Self::Exit)
                 .before(StatsSystems::Refresh(Self::RESOLVED)),
         }
     }
@@ -121,7 +169,7 @@ impl ModuleSystems for InteractionSystems {
 impl Interaction {
     /// The engine tag of a container that holds a rider, which its looks test and a scan's
     /// filter may select (04-capabilities/interaction.md, A container holding riders holds a tag).
-    pub const HOLDING: EngineTag = EngineTag::new(12, "holding", TagProperties::NONE);
+    pub const HOLDING: EngineTag = EngineTag::new(14, "holding", TagProperties::NONE);
 
     /// A unit of a type with a use slot holds one slot of its kind, as it spawns with, which a use
     /// fills: a restored user without one would fill a slot of another kind, or one past its last.
@@ -174,14 +222,19 @@ impl Module for Interaction {
     fn declare<D: Declarations>(d: &mut D) {
         d.listed::<UseActionData>();
         d.listed::<EnterActionData>();
-        d.section::<UseData>();
+        d.listed::<PickupActionData>();
+        d.listed::<ClearEffectData>();
+        d.listed::<CaptureEffectData>();
+        d.section::<TypeUsesData>();
         d.section::<UsesData>();
         d.section::<EnterData>();
         d.section::<RidesData>();
-        d.book::<ById<UnitType, UseSpec>>(UseSpec::book);
+        d.section::<PickupData>();
+        d.book::<ById<UnitType, UseSpecs>>(UseSpecs::book);
         d.book::<ById<UnitType, UseSlot>>(UseSlot::book);
         d.book::<ById<UnitType, EnterSpec>>(EnterSpec::book);
         d.book::<ById<UnitType, RiderSize>>(RiderSize::book);
+        d.book::<ById<UnitType, PickupSpec>>(PickupSpec::book);
         d.engine_tags(&[Self::HOLDING]);
         d.component::<Riding>();
         d.state::<BodyUnit, Riding>();
@@ -189,6 +242,13 @@ impl Module for Interaction {
         d.component::<Riders>();
         d.timed::<Riders>();
         d.part::<BodyUnit, Riders>(|at| at.of_type::<EnterSpec>().map(|_| Riders::default()));
+        d.component::<FiringRiders>();
+        d.part::<BodyUnit, FiringRiders>(|at| {
+            let spec = at.of_type::<EnterSpec>()?;
+            (spec.fire != FireSpec::None).then(FiringRiders::default)
+        });
+        d.component::<Pickup>();
+        d.part::<UnitEntity, Pickup>(|at| at.of_type::<PickupSpec>().map(|_| Pickup));
         d.component::<Boarding>();
         d.part::<BodyUnit, Boarding>(|at| at.of_type::<EnterSpec>().map(|_| Boarding::default()));
         d.callback::<SpawnCallbacks>(Capability::Interaction, Containers::fill);
@@ -198,6 +258,8 @@ impl Module for Interaction {
         d.extend::<ById<UnitType, ActionSlots>>(Self::use_slots);
         d.extend::<SlotClaims>(Self::claim_slots);
         d.rule(Self::rule);
+        d.rule(Self::pickups_rule);
+        d.rule(Self::insides_rule);
         d.check::<ActionSlots>(Self::users_hold_their_slot);
         d.api(InteractionApi::register);
         d.observer(UseOrders::ordered);
@@ -207,19 +269,56 @@ impl Module for Interaction {
     /// target changed takes the free fire point nearest it; in the gap after Act, each flier a unit
     /// comes to, or a rider of which waits to leave, lands, and climbs once none does; in the gap
     /// after Collide, each container's riders stand where it does, or at their points; in the gap
-    /// after Hit, each container holds its modifier on its riders, which stats hold in Resolve; in
+    /// after Hit, each container holds its modifier on its riders, which stats hold in Resolve, and
+    /// each container of a stealth records a rider that attacks from it; in
     /// the gap after Resolve, the riders of the containers that fell leave, hurt, those of the
-    /// containers whose life fell to their `full` share start to leave, and then the riders whose
-    /// exits came leave. A `use` or an `enter` order fills a use slot as it is given, and the
-    /// abilities' casts run it.
+    /// containers whose life fell to their `full` share start to leave, the whole riders of the
+    /// containers that heal start to leave, and then the riders whose exits came leave. A `use` or
+    /// an `enter` order fills a use slot as it is given, and the abilities' casts run it. In a
+    /// match of pickups, each goes to the first unit that touches it, after the riders stood.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
+        let pickups = cx
+            .book::<ById<UnitType, PickupSpec>>()
+            .is_some_and(|pickups| !pickups.is_empty());
+        if pickups {
+            cx.server(
+                InteractionSystems::Pickup,
+                UnitGrid::before_reading(Pickup::take),
+            );
+        }
         cx.server(InteractionSystems::Aim, Containers::aim);
         cx.server(InteractionSystems::Land, Containers::land);
         cx.server(InteractionSystems::Carry, Containers::carry);
         cx.server(InteractionSystems::Arm, Containers::arm);
         cx.server(InteractionSystems::Hold, Containers::hold);
+        cx.server(InteractionSystems::Expose, Containers::expose);
         cx.server(InteractionSystems::Fall, Containers::fall);
+        cx.server(InteractionSystems::Heal, Containers::heal_out);
         cx.server(InteractionSystems::Exit, Containers::let_out);
+        // A match of no container that lands its riders lands none.
+        let lands = cx
+            .book::<ById<UnitType, EnterSpec>>()
+            .is_some_and(|book| book.iter().any(|(_, spec)| spec.lands));
+        if lands {
+            cx.server(
+                InteractionSystems::Exit,
+                Containers::alight.before(Containers::let_out),
+            );
+        }
+        // A match of no work orders none (02-engine-core.md, Books before the install).
+        let works = cx
+            .book::<ById<UnitType, EnterSpec>>()
+            .is_some_and(|book| book.iter().any(|(_, spec)| !spec.work.is_empty()));
+        if works {
+            cx.server(InteractionSystems::Work, Containers::work);
+        }
+        cx.server(
+            InteractionSystems::Lead,
+            (
+                Containers::lead.run_if(any_with_component::<StealthRider>),
+                Containers::muster.run_if(any_with_component::<FiringRiders>),
+            ),
+        );
     }
 }
 

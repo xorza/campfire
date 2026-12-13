@@ -1,7 +1,7 @@
 use campfire_declarations::ByIdBuilder;
 use campfire_math::Num;
-use campfire_sim::IdAllocator;
-use campfire_values::DamageKind;
+use campfire_sim::{IdAllocator, StableId};
+use campfire_values::{DamageKind, DeathKind};
 
 use super::*;
 use crate::weapon::{Rate, WeaponDamage, WeaponDelivery};
@@ -28,7 +28,7 @@ fn gattling() -> Streak {
 fn shot(target: u64, now: u64, period: u64) -> StreakShot {
     StreakShot {
         weapon: ActionId::new(0),
-        target: unit(target),
+        target: AttackAim::Enemy(unit(target)),
         now: Tick::new(now),
         ready: Tick::new(now + period),
     }
@@ -210,13 +210,17 @@ fn the_modifier_is_the_stages_or_the_falls() {
         rate: Rate::period([Ticks::new(4)]),
         damage: WeaponDamage::amount([Num::ONE]),
         kind: DamageKind::new(0),
+        death: DeathKind::FIRST,
         delivery: WeaponDelivery::AtOnce,
+        splash: None,
         prefers: None,
         clip: None,
         pitch: None,
         streak: Some(gattling.clone()),
         pre_attack: None,
         aim: None,
+        assist: None,
+        suicide: None,
     };
     let mut weapons = ByIdBuilder::default();
     weapons.set(ActionId::new(0), weapon);

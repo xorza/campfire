@@ -4,12 +4,14 @@ use bevy::ecs::event::Event;
 use bevy::ecs::query::{Allow, Changed, With};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::SystemSet;
-use bevy::ecs::system::{Query, Res, ResMut, SystemParam};
+use bevy::ecs::system::{If, Query, Res, ResMut, SystemParam};
 use campfire_actions::{ActionSlots, SlotTimes};
+use campfire_combat::{DefenseShots, Pulses};
 use campfire_common::Tick;
+use campfire_declarations::ById;
 use campfire_host::TickRun;
-use campfire_sim::{SimTick, Unpredicted};
-use campfire_values::ActionId;
+use campfire_sim::{SimTick, StableId, Unpredicted};
+use campfire_values::{ActionId, UnitType};
 
 use crate::view::drawing::Drawing;
 
@@ -18,14 +20,23 @@ use crate::view::drawing::Drawing;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SightSystems;
 
-/// A shot the client saw a unit fire: the unit, the place of the slot that fired among its slots,
-/// the slot's action, and the sim's tick after the tick it fired in.
+/// A shot the client saw a unit fire: the unit, its action, the sim's tick after the tick it
+/// fired in, and what fired it.
 #[derive(Event, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ShotSeen {
     pub(crate) unit: Entity,
-    pub(crate) slot: usize,
     pub(crate) action: ActionId,
     pub(crate) tick: Tick,
+    pub(crate) from: ShotFrom,
+}
+
+/// What fired a shot: a slot of its unit's, by its place among its slots, which aims at what its
+/// unit's attack aims at; or a defense of its type's, at the unit it struck
+/// (04-capabilities/combat.md, A type may defend with a weapon of its own).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShotFrom {
+    Slot(usize),
+    Defense(StableId),
 }
 
 /// The shots the client saw since its drawings last fired them, in the order it saw them, and
@@ -45,11 +56,13 @@ pub(crate) struct DrawnShot {
     pub(crate) at: Entity,
 }
 
-/// On the root of the drawing of a unit of slots, from its spawn: the latest tick the client saw
-/// each slot of its unit ready at, a rise past which is a shot, and the tick it saw each slot's
-/// last shot in, the one tick its effect and its look's phase name (02-engine-core.md, The client
-/// derives an attack's phase), a rollback that sets a slot back and fires it again playing no
-/// second shot; the barrel of its look each weapon slot of its look fires its next shot from
+/// On the root of the drawing of a unit of slots or defenses, from its spawn: the latest tick the
+/// client saw each slot of its unit ready at, a rise past which is a shot, and the tick it saw
+/// each slot's last shot in, the one tick its effect and its look's phase name (02-engine-core.md,
+/// The client derives an attack's phase), a rollback that sets a slot back and fires it again
+/// playing no second shot; the tick each defense of its unit fired its last shot the client saw
+/// in, another tick a shot (02-engine-core.md, A beam is a look of its shot); the
+/// barrel of its look each weapon slot of its look fires its next shot from
 /// (02-engine-core.md, A shot's effect at its barrel); and the barrel of its type each of its
 /// unit's slots launches its next projectile from (02-engine-core.md, A predicted shot draws a
 /// stand-in).
@@ -57,6 +70,7 @@ pub(crate) struct DrawnShot {
 pub(crate) struct FireSeen {
     ready: Vec<Tick>,
     fired: Vec<Option<Tick>>,
+    defended: Vec<Option<Tick>>,
     pub(crate) turns: SlotTurns,
     pub(crate) launches: SlotTurns,
 }
@@ -104,6 +118,20 @@ type Predicted<'w, 's> = Query<'w, 's, Timed, Changed<SlotTimes>>;
 type Received<'w, 's> =
     Query<'w, 's, Timed, (Changed<SlotTimes>, With<Unpredicted>, Allow<Unpredicted>)>;
 
+/// The units whose defenses' last shots changed in the frame, each with its type and its drawing:
+/// the server's alone, which no client predicts.
+type Defended<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static UnitType,
+        &'static DefenseShots,
+        &'static Drawing,
+    ),
+    (Changed<DefenseShots>, Allow<Unpredicted>),
+>;
+
 impl FireSeen {
     /// Sees the shots of the units the client predicts, in each tick it runs: a rise of a slot's
     /// ready tick is a shot in a tick the client predicts the first time, and a tick a rollback
@@ -131,14 +159,69 @@ impl FireSeen {
         sights.see(units.iter(), Sight::Plays(tick.start()));
     }
 
-    /// The sight of a drawing as it is spawned, of a unit at `times`, which holds no shot.
-    pub(crate) fn new(times: &SlotTimes) -> Self {
-        let ready: Vec<Tick> = times.iter().map(|time| time.ready_at).collect();
+    /// Sees the shots of each unit's defenses, each frame, as each last shot changes: a shot of
+    /// the defense's action at the unit it struck; in a match of combat, whose book of pulses it
+    /// reads. A unit whose drawing holds no sight fires none.
+    pub(crate) fn see_defenses(
+        (tick, If(pulses)): (Res<'_, SimTick>, If<Res<'_, ById<UnitType, Pulses>>>),
+        units: Defended<'_, '_>,
+        mut sights: Sights<'_, '_>,
+    ) {
+        for (unit, &unit_type, shots, drawing) in &units {
+            let Ok(mut seen) = sights.seen.get_mut(drawing.root()) else {
+                continue;
+            };
+            let pulses = pulses
+                .get(unit_type)
+                .expect("a unit of defense shots is of a type of defenses");
+            seen.defend(unit, pulses, shots, tick.start(), &mut sights.shots);
+        }
+    }
+
+    /// The sight of a drawing as it is spawned, of a unit of slots at `times` and of defenses'
+    /// last shots `shots`, each none for a unit of none, which holds no shot.
+    pub(crate) fn new(times: Option<&SlotTimes>, shots: Option<&DefenseShots>) -> Self {
+        let ready: Vec<Tick> = times
+            .into_iter()
+            .flat_map(SlotTimes::iter)
+            .map(|time| time.ready_at)
+            .collect();
+        let defended = shots.into_iter().flat_map(DefenseShots::iter);
         Self {
             fired: vec![None; ready.len()],
             ready,
+            defended: defended.map(|shot| shot.map(|shot| shot.tick)).collect(),
             ..Self::default()
         }
+    }
+
+    /// Takes `shots`, the last shots of the defenses `pulses` gives `unit`'s type: each whose
+    /// tick is other than the one it holds is a shot it adds to `seen`, of `tick`, none when its
+    /// defenses changed in number, which start again with no shot; then it holds each.
+    fn defend(
+        &mut self,
+        unit: Entity,
+        pulses: &Pulses,
+        shots: &DefenseShots,
+        tick: Tick,
+        seen: &mut SeenShots,
+    ) {
+        if self.defended.len() == shots.iter().len() {
+            let held = self.defended.iter().zip(shots.iter());
+            for ((&held, shot), pulse) in held.zip(pulses.defenses()) {
+                if let Some(shot) = shot.filter(|shot| held != Some(shot.tick)) {
+                    seen.seen.push(ShotSeen {
+                        unit,
+                        action: pulse.action,
+                        tick,
+                        from: ShotFrom::Defense(shot.target),
+                    });
+                }
+            }
+        }
+        self.defended.clear();
+        self.defended
+            .extend(shots.iter().map(|shot| shot.map(|shot| shot.tick)));
     }
 
     /// The tick the client saw `slot` fire its last shot in; none before its first, and for a
@@ -160,9 +243,9 @@ impl FireSeen {
                     self.fired[at] = Some(tick);
                     shots.seen.push(ShotSeen {
                         unit,
-                        slot: at,
                         action,
                         tick,
+                        from: ShotFrom::Slot(at),
                     });
                 }
             }

@@ -1,22 +1,26 @@
 use campfire_actions::ActionBook;
-use campfire_common::{PlayerSlot, Ticks};
+use campfire_common::{DeclaredName, PlayerSlot, Ticks};
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
 use campfire_math::Num;
 use campfire_names::{Filter, Filters, UnknownName};
 use campfire_stats::ModifierBook;
-use campfire_units::UnitTypes;
+use campfire_units::{Life, UnitTypes, WorkingRider};
 use campfire_values::{
     ActionId, ModifierId, Named, Relation, Share, TagSet, TimeTooLarge, TypeScope, UnitType,
 };
 
-use crate::enter_data::{EnterData, FireData, RiderCount};
+use crate::enter_data::{EnterData, ExitPathData, FireData, RiderCount};
 
 /// A container type's `enter` as a match reads it, package data and not state
 /// (04-capabilities/interaction.md, A container says who rides): its entry, how many it holds and
 /// how it counts them, the riders it takes, the ticks between two exits, the share of each rider's
 /// life most its death deals it, the share of its own life at or below which it holds none, whether
 /// it takes its first rider's player, the riders it spawns with, where its riders fire from,
-/// whether they see from inside, and the modifier each rider holds inside.
+/// whether they see from inside, the modifier each rider holds inside, the share of its life above
+/// which its riders assault, whether it heals its riders whole, whether it shares its riders
+/// with its player's network, the modifiers it holds by its first rider's type, the ticks after
+/// its last rider left alive that it dies, the actions its riders work by their types, the
+/// paths its riders leave by, in turn, and whether it lets its riders out as it lands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnterSpec {
     pub action: ActionId,
@@ -34,6 +38,29 @@ pub struct EnterSpec {
     pub modifier: Option<ModifierId>,
     pub open: Option<Filter>,
     pub assault: Option<Share>,
+    pub heals: bool,
+    pub network: bool,
+    pub changes: Box<[RiderChange]>,
+    pub scuttle: Option<Ticks>,
+    pub work: Box<[RiderWork]>,
+    pub exit_paths: Box<[ExitPathData]>,
+    pub lands: bool,
+}
+
+/// A rider's work inside a container: the action, of no target, a rider of `unit_type` casts as
+/// it enters and runs while it rides (04-capabilities/interaction.md, A rider may work inside).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RiderWork {
+    pub unit_type: UnitType,
+    pub action: ActionId,
+}
+
+/// A change of a container by its rider: the modifier it holds while its first rider is of
+/// `unit_type` (04-capabilities/interaction.md, A rider may change its container).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RiderChange {
+    pub unit_type: UnitType,
+    pub modifier: ModifierId,
 }
 
 /// Where a container's riders fire from, its names resolved (04-capabilities/combat.md, A container
@@ -92,12 +119,26 @@ impl EnterSpec {
                 .is_none_or(|when| when.selects_tags(tags))
     }
 
+    /// The work of a rider of `unit_type` inside a container of it, none for a type of no work
+    /// (04-capabilities/interaction.md, A rider may work inside).
+    pub fn work_of(&self, unit_type: UnitType) -> Option<WorkingRider> {
+        let work = self.work.iter().find(|work| work.unit_type == unit_type)?;
+        Some(WorkingRider::new(work.action))
+    }
+
     /// Whether a container of it of `tags` takes riders: one of no `open`, or of tags it selects
     /// (04-capabilities/interaction.md, A bunker is an entry a tag opens).
     pub fn opens(&self, tags: TagSet) -> bool {
         self.open
             .as_ref()
             .is_none_or(|open| open.selects_tags(tags))
+    }
+
+    /// Whether it takes a rider of `life`: any, or into a container that heals, one below its most
+    /// life, as Zero Hour's `canEnterObject` refuses a whole rider a `HealContain`
+    /// (04-capabilities/interaction.md, A container may heal its riders whole).
+    pub fn takes_life(&self, life: Option<&Life>) -> bool {
+        !self.heals || life.is_some_and(|life| !life.is_whole())
     }
 
     /// Whether a rider of `rider`'s player may enter a container of it that `held_by`'s player
@@ -160,10 +201,33 @@ impl EnterSpec {
                 .fire_when
                 .as_ref()
                 .map(|when| Filter::resolve(when.filter(), tags));
-            let modifier = data.modifier.as_ref().map(|name| {
+            let named_modifier = |name: &DeclaredName| {
                 let modifier =
                     modifiers.and_then(|book| book.names().named((unit.package, name.as_str())));
                 modifier.ok_or_else(|| unknown(UnknownName::new(ModifierId::NAMES, name)))
+            };
+            let modifier = data.modifier.as_ref().map(named_modifier);
+            let changes = data.changes.iter().map(|change| {
+                let unit_type = cx.type_named(scope, change.unit.as_str());
+                let unit_type = unit_type
+                    .ok_or_else(|| unknown(UnknownName::new(UnitType::NAMES, &change.unit)))?;
+                Ok(RiderChange {
+                    unit_type,
+                    modifier: named_modifier(&change.modifier)?,
+                })
+            });
+            let work = data.work.iter().map(|work| {
+                let unit_type = cx.type_named(scope, work.unit.as_str());
+                let unit_type = unit_type
+                    .ok_or_else(|| unknown(UnknownName::new(UnitType::NAMES, &work.unit)))?;
+                let action = actions.names().named((unit.package, work.action.as_str()));
+                let action = action
+                    .ok_or_else(|| unknown(UnknownName::new(ActionId::NAMES, &work.action)))?;
+                Ok(RiderWork { unit_type, action })
+            });
+            let scuttle = data.scuttle_ms.map(|ms| {
+                let ticks = cx.rate().ticks(u64::from(ms));
+                ticks.ok_or_else(|| BookError::rule(unit.package, at(), TimeTooLarge))
             });
             let spec = Self {
                 action,
@@ -181,6 +245,13 @@ impl EnterSpec {
                 modifier: modifier.transpose()?,
                 open: open.transpose().map_err(unknown)?,
                 assault: data.assault,
+                heals: data.heals,
+                network: data.network,
+                changes: changes.collect::<Result<_, BookError>>()?,
+                scuttle: scuttle.transpose()?,
+                work: work.collect::<Result<_, BookError>>()?,
+                exit_paths: data.exit_paths.iter().copied().collect(),
+                lands: data.lands,
             };
             book.set(unit.unit_type, spec);
         }
@@ -194,8 +265,8 @@ pub(crate) mod internals {
     use campfire_names::{Filter, Filters};
     use campfire_values::{ActionId, ModifierId, Share};
 
-    use crate::enter_data::RiderCount;
-    use crate::enter_spec::{EnterSpec, FireSpec, RiderPayload};
+    use crate::enter_data::{ExitPathData, RiderCount};
+    use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload, RiderWork};
 
     impl EnterSpec {
         /// The builder of the spec of entry `action` and `capacity`.
@@ -216,13 +287,21 @@ pub(crate) mod internals {
                 modifier: None,
                 open: None,
                 assault: None,
+                heals: false,
+                network: false,
+                changes: Box::new([]),
+                scuttle: None,
+                work: Box::new([]),
+                exit_paths: Box::new([]),
+                lands: false,
             })
         }
     }
 
-    /// An `EnterSpec` of its entry and capacity, each other field as a container of no `enter` field
-    /// set has it: riders counted by size, none selected, no exit time, no damage or full share, no
-    /// capture, payload, fire, sight, modifier, open tags or assault.
+    /// An `EnterSpec` of its entry and capacity, each other field as a container of no `enter`
+    /// field set has it: riders counted by size, none selected, no exit time, no damage or full
+    /// share, no capture, payload, fire, sight, modifier, open tags or assault, no heal, no
+    /// network, no change, no scuttle, no work and no exit path.
     #[derive(Debug, Clone)]
     pub struct EnterSpecBuilder(EnterSpec);
 
@@ -302,6 +381,48 @@ pub(crate) mod internals {
         #[must_use]
         pub const fn assault(mut self, assault: Option<Share>) -> Self {
             self.0.assault = assault;
+            self
+        }
+
+        #[must_use]
+        pub const fn heals(mut self, heals: bool) -> Self {
+            self.0.heals = heals;
+            self
+        }
+
+        #[must_use]
+        pub const fn lands(mut self, lands: bool) -> Self {
+            self.0.lands = lands;
+            self
+        }
+
+        #[must_use]
+        pub const fn network(mut self, network: bool) -> Self {
+            self.0.network = network;
+            self
+        }
+
+        #[must_use]
+        pub fn changes(mut self, changes: Box<[RiderChange]>) -> Self {
+            self.0.changes = changes;
+            self
+        }
+
+        #[must_use]
+        pub const fn scuttle(mut self, scuttle: Option<Ticks>) -> Self {
+            self.0.scuttle = scuttle;
+            self
+        }
+
+        #[must_use]
+        pub fn work(mut self, work: Box<[RiderWork]>) -> Self {
+            self.0.work = work;
+            self
+        }
+
+        #[must_use]
+        pub fn exit_paths(mut self, exit_paths: Box<[ExitPathData]>) -> Self {
+            self.0.exit_paths = exit_paths;
             self
         }
 

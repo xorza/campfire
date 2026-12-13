@@ -12,7 +12,7 @@ use crate::client_path;
 /// A mode's `client/keys.toml`: the keys of each of the client's actions, each a list of
 /// chords, any of which does it; a field the file does not give keeps the engine's own keys, as
 /// a mode of no file does (02-engine-core.md, Keys are the mode's data). A chord does one action,
-/// or one slot of one row (selection-and-camera.md, A chord does one act).
+/// or one slot of one row (02-engine-core.md, A chord does one act).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct KeysFile {
     /// The chords that cast the avatar's abilities, one for each of its slots in their order.
@@ -42,7 +42,7 @@ pub struct KeysFile {
     pub report: Vec<Chord>,
     /// The chords that select the player's army, its aircraft and its units of the selection's
     /// types, the next and the previous of its units and of its workers, its next idle worker
-    /// and its hero, and the one that looks at its base (selection-and-camera.md, The mode names
+    /// and its hero, and the one that looks at its base (02-engine-core.md, The mode names
     /// what each key takes).
     pub select_army: Vec<Chord>,
     pub select_aircraft: Vec<Chord>,
@@ -54,9 +54,13 @@ pub struct KeysFile {
     pub idle_worker: Vec<Chord>,
     pub select_hero: Vec<Chord>,
     pub view_base: Vec<Chord>,
+    /// The chords that scatter the selection and that make it a formation or break the one it
+    /// holds (02-engine-core.md, Scatter and formation are acts of the keys file).
+    pub scatter: Vec<Chord>,
+    pub formation: Vec<Chord>,
     /// The chords that make, select, add and look at a control group, one for each group in
     /// their order, and the ones that save and recall a view of the camera, one for each view
-    /// (selection-and-camera.md, Groups and saved views are the client's).
+    /// (02-engine-core.md, Groups and saved views are the client's).
     pub group_make: Vec<Chord>,
     pub group_select: Vec<Chord>,
     pub group_add: Vec<Chord>,
@@ -83,21 +87,33 @@ pub struct KeysFile {
     /// Shift adds, a double click takes a kind).
     pub add: KeyModifiers,
     pub across_map: KeyModifiers,
+    /// The modifiers held with a right click that force an attack at the unit under the cursor
+    /// or the ground, and that send a waypoint to the ground, the first where both are held
+    /// (02-engine-core.md, Two held modifiers change a click's order).
+    pub force_attack: KeyModifiers,
+    pub waypoints: KeyModifiers,
     /// What a press of a button is, a selection's and the camera's.
     pub press: Press,
 }
 
 /// A package's file is untrusted, so a file whose chords give one chord to two actions or slots,
-/// after the engine's keys fill the fields it does not give, fails to read, naming the chord.
+/// after the engine's keys fill the fields it does not give, fails to read, naming the chord; so
+/// does one whose force-attack and waypoint modifiers are the same, which would leave the
+/// waypoints none.
 impl<'de> Deserialize<'de> for KeysFile {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let file = Unchecked::deserialize(deserializer)?;
-        match file.repeated() {
-            None => Ok(file),
-            Some(chord) => Err(D::Error::custom(format!(
+        if let Some(chord) = file.repeated() {
+            return Err(D::Error::custom(format!(
                 "the chord `{chord}` does more than one action"
-            ))),
+            )));
         }
+        if file.force_attack == file.waypoints && file.waypoints != KeyModifiers::NONE {
+            return Err(D::Error::custom(
+                "a right click's force-attack and waypoint modifiers differ",
+            ));
+        }
+        Ok(file)
     }
 }
 
@@ -132,6 +148,8 @@ struct Unchecked {
     idle_worker: Vec<Chord>,
     select_hero: Vec<Chord>,
     view_base: Vec<Chord>,
+    scatter: Vec<Chord>,
+    formation: Vec<Chord>,
     group_make: Vec<Chord>,
     group_select: Vec<Chord>,
     group_add: Vec<Chord>,
@@ -150,6 +168,8 @@ struct Unchecked {
     orbit: KeyModifiers,
     add: KeyModifiers,
     across_map: KeyModifiers,
+    force_attack: KeyModifiers,
+    waypoints: KeyModifiers,
     press: Press,
 }
 
@@ -390,6 +410,8 @@ impl KeysFile {
             idle_worker,
             select_hero,
             view_base,
+            scatter,
+            formation,
             group_make,
             group_select,
             group_add,
@@ -408,6 +430,8 @@ impl KeysFile {
             orbit: _,
             add: _,
             across_map: _,
+            force_attack: _,
+            waypoints: _,
             press: _,
         } = self;
         [
@@ -434,6 +458,8 @@ impl KeysFile {
             idle_worker,
             select_hero,
             view_base,
+            scatter,
+            formation,
             group_make,
             group_select,
             group_add,
@@ -473,10 +499,13 @@ impl KeysFile {
 /// or the keypad's minus and plus step the speed, F5 saves and F9 loads; the arrows scroll, and the
 /// keypad's 8, 2, 4 and 6 zoom and turn, as the arrows do with Alt, for a keyboard with no keypad;
 /// the keypad's 5 and Alt with Backspace set the camera back; Control with the middle button orbits
-/// it; and Shift adds to the selection and Alt takes a double click's type across the map, as Zero
-/// Hour's do (02-engine-core.md, Every key on a keyboard with no keypad). The selection's sets, its
-/// groups and the camera's views take none, as a MOBA has no group and its items take the digits
-/// (selection-and-camera.md, The selection's and the camera's keys are acts of the keys file).
+/// it; Shift adds to the selection and Alt takes a double click's type across the map, as Zero
+/// Hour's do (02-engine-core.md, Every key on a keyboard with no keypad); and a right click with
+/// Control forces an attack and with Shift sends a waypoint, as OpenRA's and StarCraft II's do
+/// (02-engine-core.md, Two held modifiers change a click's order). The selection's sets, its
+/// groups, the camera's views, the scatter and the formation take none, as a MOBA has no group and
+/// its items take the digits (02-engine-core.md, The selection's and the camera's keys are acts of
+/// the keys file).
 impl Default for KeysFile {
     fn default() -> Self {
         let alt = KeyModifiers {
@@ -525,6 +554,8 @@ impl Default for KeysFile {
             idle_worker: Vec::new(),
             select_hero: Vec::new(),
             view_base: Vec::new(),
+            scatter: Vec::new(),
+            formation: Vec::new(),
             group_make: Vec::new(),
             group_select: Vec::new(),
             group_add: Vec::new(),
@@ -543,6 +574,8 @@ impl Default for KeysFile {
             orbit: control,
             add: shift,
             across_map: alt,
+            force_attack: control,
+            waypoints: shift,
             press: Press::default(),
         }
     }

@@ -22,14 +22,17 @@ use crate::riding::Riding;
 
 /// A container's riders, in the order they entered, its owner's state
 /// (04-capabilities/interaction.md, A container keeps its riders in order): each with the room it
-/// takes and whether an exit waits for it; the first tick the next may leave; and while a rider's
-/// player holds it, the player and the team it had before (04-capabilities/interaction.md, A free
-/// building takes its riders' side). Every unit of a container type holds one from its spawn.
+/// takes and whether an exit waits for it; the first tick the next may leave; the exit path the
+/// next leaves by, of a container of exit paths (04-capabilities/interaction.md, A rider leaves by
+/// its container's exit path); and while a rider's player holds it, the player and the team it had
+/// before (04-capabilities/interaction.md, A free building takes its riders' side). Every unit of
+/// a container type holds one from its spawn.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[component(on_insert = DueIndex::<Self>::pushed)]
 pub struct Riders {
     riders: Vec<Rider>,
     next_exit: Tick,
+    next_path: u8,
     held_from: Option<HeldFrom>,
 }
 
@@ -186,6 +189,15 @@ impl Riders {
     pub(crate) fn exit_due(&self) -> Option<Tick> {
         self.any_leaves().then_some(self.next_exit)
     }
+
+    /// The exit path, of its container's `paths`, one at least, that the next rider leaves by,
+    /// and the next one after it, in turn, as Zero Hour's `OpenContain` cycles `ExitStart01` on.
+    pub(crate) fn take_path(&mut self, paths: usize) -> usize {
+        debug_assert!(paths > 0, "a container of exit paths holds one");
+        let at = usize::from(self.next_path) % paths;
+        self.next_path = u8::try_from((at + 1) % paths).expect("at most 256 exit paths");
+        at
+    }
 }
 
 /// A living container is due as its next rider may leave, while one waits to; a dead one lets every
@@ -234,7 +246,8 @@ impl SimComponent for Riders {
         });
         let fit = self.room() <= u64::from(spec.capacity);
         let held = self.held_from.is_none() || !self.riders.is_empty();
-        ride && once && pointed && fit && held
+        let path = usize::from(self.next_path) < spec.exit_paths.len().max(1);
+        ride && once && pointed && fit && held && path
     }
 }
 

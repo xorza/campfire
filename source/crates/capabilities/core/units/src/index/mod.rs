@@ -3,6 +3,7 @@
 pub(crate) mod deaths;
 pub(crate) mod died;
 pub(crate) mod due;
+pub(crate) mod host_traps;
 pub(crate) mod living_spawns;
 pub(crate) mod player_units;
 pub(crate) mod unit_grid;

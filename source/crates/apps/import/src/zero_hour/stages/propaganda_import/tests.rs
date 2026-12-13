@@ -130,13 +130,16 @@ fn a_tower_is_an_aura_of_its_heal_an_upgrade_of_its_own_type_while_built_or_of_i
     let entry = |triggers: &[&str], all, conflicts: &[&str], modifier| UpgradeData {
         triggers: triggers.iter().map(|name| declared(name)).collect(),
         all,
+        sources: NonZeroU32::MIN,
         conflicts: conflicts.iter().map(|name| declared(name)).collect(),
         when: None,
+        below: None,
+        stays: false,
         modifier: declared(modifier),
     };
     let built = |triggers, modifier| UpgradeData {
         when: Some(rules.names.built.clone()),
-        ..entry(triggers, true, &[], modifier)
+        ..entry(triggers, false, &[], modifier)
     };
     assert_eq!(
         upgrades,
@@ -183,6 +186,7 @@ fn a_tower_is_an_aura_of_its_heal_an_upgrade_of_its_own_type_while_built_or_of_i
         aura: Some(ImportedAura {
             radius: number(150.0),
             affects: FilterData::parse("allies:!structure").unwrap(),
+            spares_source: false,
             modifier: declared(modifier),
         }),
         ..ImportedModifier::default()

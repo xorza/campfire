@@ -1,21 +1,34 @@
+use std::collections::BTreeMap;
+
 use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity_disabling::Disabled;
+use campfire_areas::{Area, AreaData, AreaInsideData, AreaTrigger, Areas};
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
+use campfire_combat::Combat;
 use campfire_common::PlayerSlot;
-use campfire_deliveries::Deliveries;
+use campfire_common::{Tick, Ticks};
+use campfire_declarations::ById;
+use campfire_deliveries::{Deliveries, Delivering};
 use campfire_geometry::{Bounds, Grid, Polygon};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
+use campfire_names::Filter;
 use campfire_players::{Players, PlayersWorld};
+use campfire_production::Production;
 use campfire_script::FailureKind;
 use campfire_script::{ApiError, Unit};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimResource, SimWorld, SnapshotError, StableId};
+use campfire_stats::{StatBook, StatRule, Stats};
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, Dead, Layer, Life, MoveStep, SeeingRider, UnitTypeCore, Units, UnitsWorld,
+    BodyForm, BodyShape, BreakTicks, Dead, Disguise, Layer, Life, MoveStep, Orphaned, SeeingRider,
+    StatusTags, StealthRider, UnitTypeCore, Units, UnitsWorld,
 };
-use campfire_values::{Relation, TagProperties, Team, TeamSet, TypeScope, VisionShare};
+use campfire_values::{
+    EngineStat, PackageIndex, Rank, Relation, RelationSet, Stat, TagProperties, Team, TeamSet,
+    TypeScope, UnitType, VisionShare,
+};
 use campfire_vision::*;
 
 /// A match of three teams.
@@ -29,7 +42,7 @@ fn vision_match_of_teams(teams: usize) -> Match {
 }
 
 /// A match of `teams` teams whose map has the brush of `brush`'s areas, in order, with the
-/// tests' seers.
+/// tests' seers and a husk, a type of no life.
 fn vision_match_with_brush(teams: usize, brush: &[Polygon]) -> Match {
     let declared = [Capability::Stats, Capability::Combat, Capability::Vision];
     let mut game = Match::builder(&declared).build();
@@ -37,6 +50,7 @@ fn vision_match_with_brush(teams: usize, brush: &[Polygon]) -> Match {
     let grid = Grid::new(Num::int(1), bounds).unwrap();
     Vision::load_grid(&mut game, grid, brush, teams);
     Vision::load_seers(&mut game);
+    Units::load_type(&mut game, TypeScope::Mode, "husk", &UnitTypeCore::default());
     game
 }
 
@@ -51,9 +65,9 @@ fn each_team_sees_the_cells_its_living_units_reveal() {
     // A dead unit reveals nothing, however far it sees.
     let dead = Vision::spawn_seer(&mut game, 5, 5, Team::new(2), Some(20));
     game.insert_parts(dead, Dead);
-    // An enemy with no life pool, a projectile of team 1, is no target: no query finds it.
-    let blind = Units::type_named(&game, "blind").unwrap();
-    let shell = Deliveries::spawn_of(&mut game, near, blind, (1, 0, 0), ());
+    // An enemy of a type of no life, a projectile of team 1, is no target: no query finds it.
+    let husk = Units::type_named(&game, "husk").unwrap();
+    let shell = Deliveries::spawn_of(&mut game, near, husk, (1, 0, 0), ());
     let team = |index| TeamSet::of(Team::new(index));
 
     // Before the first Vision stage each unit is seen by its vision group: here its team alone.
@@ -146,6 +160,36 @@ fn each_team_sees_the_cells_its_living_units_reveal() {
     let mut restored = vision_match();
     Release::restore_into(&game, &mut restored);
     assert_eq!(Vision::seen_by(&restored, new), team(2).with(Team::new(1)));
+}
+
+#[test]
+fn a_sight_scale_widens_a_units_sight_by_its_stats() {
+    // A seer of 1 m whose type gives `sight_scale` 2 sees 3 m: team 1's unit at (2, 0), whose
+    // cell's center lies √6.5 ≈ 2.55 m off, is seen by team 0, and its type's sight stays 1 m; a
+    // seer of 2 m at (−6, 0) whose type gives none keeps its 2 m and sees nothing of team 1's unit
+    // at (−4, 0), whose cell's center lies as far.
+    let mut game = vision_match();
+    let scale = Stat::Engine(EngineStat::SightScale);
+    let rules = BTreeMap::from([(scale, StatRule::default())]);
+    Stats::load_book(&mut game, StatBook::new(&rules, Num::MAX));
+    let scaled = Units::type_named(&game, &Vision::seer(Some(1))).unwrap();
+    Stats::give_type_stats(&mut game, scaled, &[Num::int(2)]);
+    let wide = Vision::spawn_seer(&mut game, 0, 0, Team::new(0), Some(1));
+    let seen = Vision::spawn_seer(&mut game, 2, 0, Team::new(1), None);
+    let narrow = Vision::spawn_seer(&mut game, -6, 0, Team::new(2), Some(2));
+    let unseen = Vision::spawn_seer(&mut game, -4, 0, Team::new(1), None);
+    game.step();
+    let range = |game: &Match, id| game.part::<Sight>(id).range();
+    assert_eq!(range(&game, wide), Num::int(3));
+    assert_eq!(range(&game, narrow), Num::int(2));
+    let team = |index| TeamSet::of(Team::new(index));
+    assert_eq!(Vision::seen_by(&game, seen), team(1).with(Team::new(0)));
+    assert_eq!(Vision::seen_by(&game, unseen), team(1));
+    let sights = game.resource::<ById<UnitType, Sight>>();
+    assert_eq!(
+        sights.get(scaled).map(|sight| sight.range()),
+        Some(Num::ONE)
+    );
 }
 
 #[test]
@@ -537,4 +581,455 @@ fn a_neutral_unit_that_does_not_walk_is_seen_by_a_neutral_team_where_it_explored
         shrouded.step();
         assert_eq!(seen(&shrouded, building), still, "player {player_slot}");
     }
+}
+
+/// A unit type of 100 life that `world` loads, named `name`, of `stealth`, and of no sight.
+fn load_stealthy(world: &mut Match, name: &str, stealth: Stealth) {
+    let core = UnitTypeCore::default();
+    let unit_type = Units::load_type(world, TypeScope::Mode, name, &core);
+    Units::give_type(world, unit_type, Life::full(Num::int(100)));
+    Units::give_type(world, unit_type, stealth);
+}
+
+/// Whether the unit `id`'s stealth hides it.
+fn hiding(game: &Match, id: StableId) -> bool {
+    let tags = game.part::<StatusTags>(id).get();
+    tags.contains(Vision::HIDING.tag())
+}
+
+#[test]
+fn a_unit_of_a_stealth_hides_once_no_break_held_for_its_delay() {
+    // Team 0 sees 6 m from (0, 0); team 1's sneak, at (2, 0), well within, hides 3 ticks after
+    // its spawn and after each tick a break of its own held: a step past 1 m, a shot or a strike,
+    // these two through the tick after theirs, or a rider attacking from it.
+    let mut game = vision_match_of_teams(2);
+    Units::name_kinds(&mut game, &["true"], &[], &[]);
+    let all = Filter::of_match_relations(&game, RelationSet::All);
+    let stealth = |breaks: &[StealthBreak]| Stealth {
+        delay: Ticks::new(3),
+        breaks: breaks.iter().copied().collect(),
+        step_max: Num::ONE,
+        requires: all,
+        rider: false,
+    };
+    let every = [
+        StealthBreak::Move,
+        StealthBreak::Fire,
+        StealthBreak::Damage,
+        StealthBreak::Riders,
+    ];
+    load_stealthy(&mut game, "sneak", stealth(&every));
+    load_stealthy(&mut game, "still", stealth(&[StealthBreak::Move]));
+    let seer = Vision::spawn_seer(&mut game, 0, 0, Team::new(0), Some(6));
+    let spawn = |game: &mut Match, name: &str, z: i64| {
+        let at = Vec3::new(Num::int(2), Num::ZERO, Num::int(z));
+        Spawn::named(game, name, at).team(Team::new(1)).place(game)
+    };
+    let sneak = spawn(&mut game, "sneak", 0);
+    let still = spawn(&mut game, "still", 2);
+    let team = |index| TeamSet::of(Team::new(index));
+    let both = team(0).with(Team::new(1));
+    // Spawned before tick 0, each counts its delay from it: seen in ticks 0 to 2, hidden from 3.
+    let steps = |game: &mut Match, count: usize| {
+        (0..count)
+            .map(|_| {
+                game.step();
+                [sneak, still].map(|id| hiding(game, id))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        steps(&mut game, 4),
+        [[false; 2], [false; 2], [false; 2], [true; 2]]
+    );
+    assert_eq!(Vision::seen_by(&game, sneak), team(1));
+    assert_eq!(Vision::seen_by(&game, seer), team(0));
+
+    // A step of 1 m, in tick 4, is no break; one of 1.5 m shows the sneak in the tick it lands,
+    // 5, and it hides again 3 ticks on, in 8.
+    let step_to = |game: &mut Match, x: Num| {
+        let entity = game.unit_entity(sneak);
+        *game.get_mut::<Position>(entity).unwrap() =
+            Position::from(Vec3::new(x, Num::ZERO, Num::ZERO));
+    };
+    step_to(&mut game, Num::int(3));
+    assert_eq!(steps(&mut game, 1), [[true; 2]]);
+    step_to(&mut game, Num::int(3) + Num::HALF + Num::ONE);
+    assert_eq!(
+        steps(&mut game, 4),
+        [[false, true], [false, true], [false, true], [true, true]]
+    );
+    assert_eq!(Vision::seen_by(&game, sneak), team(1));
+
+    // A shot fired in tick 9 holds through 10: the sneak shows from 9 and hides in 13. A strike,
+    // dealt in 14, shows it as long, to 17; `still`, whose stealth breaks on no strike, stays
+    // hidden.
+    let fired = Tick::new(9);
+    game.part_mut::<BreakTicks>(sneak).fire(fired);
+    let shown = |game: &mut Match| {
+        let flags = steps(game, 5);
+        flags
+            .into_iter()
+            .map(|[sneak, _]| sneak)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&mut game), [false, false, false, false, true]);
+    assert_eq!(Vision::seen_by(&game, sneak), team(1));
+    Combat::queue_damage(&mut game, None, sneak, Num::ONE, "true");
+    Combat::queue_damage(&mut game, None, still, Num::ONE, "true");
+    assert_eq!(steps(&mut game, 1), [[false, true]]);
+    assert_eq!(Vision::seen_by(&game, sneak), both);
+    assert_eq!(shown(&mut game), [false, false, false, true, true]);
+
+    // A rider attacking from it in 20 shows it in 20 alone, and it hides 3 ticks on, in 23.
+    game.part_mut::<BreakTicks>(sneak)
+        .rider_attacks(Tick::new(20));
+    assert_eq!(shown(&mut game), [false, false, false, true, true]);
+
+    // What its stealth counted is state, restored with the rest.
+    let mut restored = vision_match_of_teams(2);
+    Units::name_kinds(&mut restored, &["true"], &[], &[]);
+    load_stealthy(&mut restored, "sneak", stealth(&every));
+    load_stealthy(&mut restored, "still", stealth(&[StealthBreak::Move]));
+    Release::restore_into(&game, &mut restored);
+    assert_eq!(
+        restored.part::<StealthClock>(sneak),
+        game.part::<StealthClock>(sneak)
+    );
+    assert!(hiding(&restored, sneak));
+}
+
+#[test]
+fn a_stealth_waits_for_the_tags_it_requires() {
+    // A camouflaged unit requires the test tag that detects, as Zero Hour's camouflage waits for
+    // its upgrade: lacking it in ticks 0 to 4, it hides 3 ticks after the last, in 7.
+    let mut game = vision_match_of_teams(2);
+    Stats::load_test_modifiers(&mut game);
+    let requires = Filter::of_match(&game, "all:test_detects");
+    let stealth = Stealth {
+        delay: Ticks::new(3),
+        breaks: Breaks::default(),
+        step_max: Num::ZERO,
+        requires,
+        rider: false,
+    };
+    load_stealthy(&mut game, "camo", stealth);
+    let at = Vec3::new(Num::int(2), Num::ZERO, Num::ZERO);
+    let camo = Spawn::named(&game, "camo", at)
+        .team(Team::new(1))
+        .place(&mut game);
+    for _ in 0..5 {
+        game.step();
+        assert!(!hiding(&game, camo));
+    }
+    Units::hold_properties(&mut game, camo, TagProperties::default().with_detects());
+    let hidden: Vec<bool> = (0..4)
+        .map(|_| {
+            game.step();
+            hiding(&game, camo)
+        })
+        .collect();
+    assert_eq!(hidden, [false, false, true, true]);
+}
+
+#[test]
+fn a_stealth_by_its_rider_takes_its_first_riders_rules_and_its_own_while_none_rides() {
+    // A bike, of no break and no delay of its own, hides in its first tick while empty. Led by
+    // a camouflaged rider, which lacks the tag its stealth requires in tick 1, it shows; once the
+    // rider holds it, the bike hides 3 ticks, the rider's delay, after the last it showed in, 1,
+    // in 4. Led by a rider of no stealth, it shows; empty again, it hides in the next tick
+    // (04-capabilities/vision.md, A container may hide as its rider does).
+    let mut game = vision_match_of_teams(2);
+    Stats::load_test_modifiers(&mut game);
+    let all = Filter::of_match_relations(&game, RelationSet::All);
+    let bike = Stealth {
+        delay: Ticks::ZERO,
+        breaks: Breaks::default(),
+        step_max: Num::ZERO,
+        requires: all,
+        rider: true,
+    };
+    load_stealthy(&mut game, "bike", bike);
+    let camo = Stealth {
+        delay: Ticks::new(3),
+        requires: Filter::of_match(&game, "all:test_detects"),
+        rider: false,
+        ..bike
+    };
+    load_stealthy(&mut game, "camo", camo);
+    let core = UnitTypeCore::default();
+    let plain = Units::load_type(&mut game, TypeScope::Mode, "plain", &core);
+    Units::give_type(&mut game, plain, Life::full(Num::int(100)));
+    let spawn = |game: &mut Match, name: &str, x: i64| {
+        let at = Vec3::new(Num::int(x), Num::ZERO, Num::ZERO);
+        Spawn::named(game, name, at).team(Team::new(1)).place(game)
+    };
+    let bike = spawn(&mut game, "bike", 2);
+    let [camo, plain] = [("camo", 3), ("plain", 4)].map(|(name, x)| spawn(&mut game, name, x));
+    assert_eq!(game.part::<StealthRider>(bike).get(), None);
+    let step = |game: &mut Match| {
+        game.step();
+        hiding(game, bike)
+    };
+    assert!(step(&mut game));
+    *game.part_mut::<StealthRider>(bike) = StealthRider::new(Some(camo));
+    assert!(!step(&mut game));
+    Units::hold_properties(&mut game, camo, TagProperties::default().with_detects());
+    let hidden: Vec<bool> = (0..4).map(|_| step(&mut game)).collect();
+    assert_eq!(hidden, [false, false, true, true]);
+    *game.part_mut::<StealthRider>(bike) = StealthRider::new(Some(plain));
+    assert!(!step(&mut game));
+    *game.part_mut::<StealthRider>(bike) = StealthRider::default();
+    assert!(step(&mut game));
+}
+
+#[test]
+fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
+    // Team 1's sneak, hidden at once, stands at (5, 0), its cell's center at (5.5, 0.5), √30.5 ≈
+    // 5.52 m from team 0's detectors at (0, 0). One sees 6 m and detects 4: none shows it. One sees
+    // 6 m and detects 9: it shows it to team 0, and to no third team. One sees 3 m and detects 9,
+    // alone: its group does not see the cell, so its detection shows nothing. One that sees 6 m and
+    // detects 9 orphans alone, as a detector of mines detects mines alone, shows a second sneak, an
+    // orphan, at (5, 1), and not the first (04-capabilities/vision.md, A detector may detect mines
+    // alone).
+    let mut game = vision_match_of_teams(3);
+    let all = Filter::of_match_relations(&game, RelationSet::All);
+    let stealth = Stealth {
+        delay: Ticks::ZERO,
+        breaks: Breaks::default(),
+        step_max: Num::ZERO,
+        requires: all,
+        rider: false,
+    };
+    load_stealthy(&mut game, "sneak", stealth);
+    let core = UnitTypeCore::default();
+    let detector = |game: &mut Match, name: &str, sight: i64, detect: i64| {
+        let unit_type = Units::load_type(game, TypeScope::Mode, name, &core);
+        Units::give_type(game, unit_type, Life::full(Num::int(100)));
+        Units::give_type(game, unit_type, Sight::new(Num::int(sight)).unwrap());
+        let range = Distance::new(Num::int(detect)).unwrap();
+        Units::give_type(game, unit_type, DetectRange::new(range));
+        unit_type
+    };
+    detector(&mut game, "short", 6, 4);
+    detector(&mut game, "long", 6, 9);
+    detector(&mut game, "near", 3, 9);
+    let sapper = detector(&mut game, "sapper", 6, 9);
+    Units::give_type(&mut game, sapper, DetectedTag(Orphaned::TAG.tag()));
+    let at = Vec3::new(Num::int(5), Num::ZERO, Num::ZERO);
+    let sneak = Spawn::named(&game, "sneak", at)
+        .team(Team::new(1))
+        .place(&mut game);
+    Vision::spawn_seer(&mut game, 9, 9, Team::new(2), Some(20));
+    let place = |game: &mut Match, name: &str| {
+        let id = Spawn::named(game, name, Vec3::ZERO)
+            .team(Team::new(0))
+            .place(game);
+        Units::hold_properties(game, id, TagProperties::default().with_detects());
+        id
+    };
+    let team = |index| TeamSet::of(Team::new(index));
+    let short = place(&mut game, "short");
+    game.step();
+    assert!(hiding(&game, sneak));
+    assert_eq!(Vision::seen_by(&game, sneak), team(1));
+    let long = place(&mut game, "long");
+    game.step();
+    assert_eq!(Vision::seen_by(&game, sneak), team(1).with(Team::new(0)));
+    for id in [short, long] {
+        game.insert_parts(id, Dead);
+    }
+    let near = place(&mut game, "near");
+    game.step();
+    assert_eq!(Vision::seen_by(&game, sneak), team(1));
+    game.insert_parts(near, Dead);
+    let at = Vec3::new(Num::int(5), Num::ONE, Num::ZERO);
+    let orphan = Spawn::named(&game, "sneak", at)
+        .team(Team::new(1))
+        .place(&mut game);
+    let entity = game.unit_entity(orphan);
+    game.entity_mut(entity).insert(Orphaned);
+    let mut status = game.get_mut::<StatusTags>(entity).unwrap();
+    *status = status.turned(Orphaned::TAG, true);
+    place(&mut game, "sapper");
+    game.step();
+    assert!(hiding(&game, orphan));
+    assert_eq!(Vision::seen_by(&game, sneak), team(1));
+    assert_eq!(Vision::seen_by(&game, orphan), team(1).with(Team::new(0)));
+}
+
+/// Team 1's disguised husk, which does not hide, stands at (5, 0), √30.5 ≈ 5.52 m from the
+/// detectors at (0, 0), each of which sees 6 m. Team 0 sees it by sight alone. Team 2, friendly to
+/// team 1, detects it 9 m, and its disguise stays; team 0's detector of 4 m falls short of it, and
+/// it stays; team 0's of 9 m ends it as the stage ends (04-capabilities/vision.md, A disguise is a
+/// look and a pass).
+#[test]
+fn a_disguise_ends_as_a_team_hostile_to_its_own_detects_it() {
+    let mut game = vision_match_of_teams(3);
+    let mut relations = game.relations_mut();
+    relations.set(
+        Team::new(2),
+        Team::new(1),
+        Relation::Friendly,
+        VisionShare::Shared,
+    );
+    relations.set(
+        Team::new(1),
+        Team::new(2),
+        Relation::Friendly,
+        VisionShare::Shared,
+    );
+    let core = UnitTypeCore::default();
+    let detector = |game: &mut Match, name: &str, detect: i64| {
+        let unit_type = Units::load_type(game, TypeScope::Mode, name, &core);
+        Units::give_type(game, unit_type, Life::full(Num::int(100)));
+        Units::give_type(game, unit_type, Sight::new(Num::int(6)).unwrap());
+        let range = Distance::new(Num::int(detect)).unwrap();
+        Units::give_type(game, unit_type, DetectRange::new(range));
+    };
+    detector(&mut game, "short", 4);
+    detector(&mut game, "long", 9);
+    let husk = Units::type_named(&game, "husk").unwrap();
+    let at = Vec3::new(Num::int(5), Num::ZERO, Num::ZERO);
+    let disguised = Spawn::named(&game, "husk", at)
+        .team(Team::new(1))
+        .place(&mut game);
+    game.insert_parts(
+        disguised,
+        Disguise {
+            unit_type: husk,
+            team: Team::new(0),
+            reveal_range: None,
+        },
+    );
+    let place = |game: &mut Match, name: &str, team: u8| {
+        let id = Spawn::named(game, name, Vec3::ZERO)
+            .team(Team::new(team))
+            .place(game);
+        Units::hold_properties(game, id, TagProperties::default().with_detects());
+    };
+    let kept = |game: &mut Match| game.try_part::<Disguise>(disguised).is_some();
+    place(&mut game, "long", 2);
+    game.step();
+    assert!(kept(&mut game));
+    place(&mut game, "short", 0);
+    game.step();
+    assert!(kept(&mut game));
+    let teams = TeamSet::of(Team::new(1))
+        .with(Team::new(2))
+        .with(Team::new(0));
+    assert_eq!(Vision::seen_by(&game, disguised), teams);
+    place(&mut game, "long", 0);
+    game.step();
+    assert!(!kept(&mut game));
+}
+
+#[test]
+fn a_shown_type_is_seen_by_every_other_team_while_its_tags_pass() {
+    // Team 1's beacon at (5, 0), of 1 m of sight, is shown within 2 m: teams 0 and 2, which see
+    // nothing of their own, see it. One that requires the test tag that detects is not shown
+    // until it holds it.
+    let mut game = vision_match_of_teams(3);
+    Stats::load_test_modifiers(&mut game);
+    let core = UnitTypeCore::default();
+    let beacon = |game: &mut Match, name: &str, requires: &str| {
+        let unit_type = Units::load_type(game, TypeScope::Mode, name, &core);
+        Units::give_type(game, unit_type, Life::full(Num::int(100)));
+        Units::give_type(game, unit_type, Sight::new(Num::ONE).unwrap());
+        let requires = Filter::of_match(game, requires);
+        let range = Num::int(2);
+        Units::give_type(game, unit_type, ShownRange { range, requires });
+    };
+    beacon(&mut game, "open", "all");
+    beacon(&mut game, "tagged", "all:test_detects");
+    let at = Vec3::new(Num::int(5), Num::ZERO, Num::ZERO);
+    let place =
+        |game: &mut Match, name: &str| Spawn::named(game, name, at).team(Team::new(1)).place(game);
+    let team = |index| TeamSet::of(Team::new(index));
+    let all = team(0).with(Team::new(1)).with(Team::new(2));
+    let open = place(&mut game, "open");
+    game.step();
+    assert_eq!(Vision::seen_by(&game, open), all);
+    game.insert_parts(open, Dead);
+    let tagged = place(&mut game, "tagged");
+    game.step();
+    assert_eq!(Vision::seen_by(&game, tagged), team(1));
+    Units::hold_properties(&mut game, tagged, TagProperties::default().with_detects());
+    game.step();
+    assert_eq!(Vision::seen_by(&game, tagged), all);
+}
+
+#[test]
+fn an_area_of_sight_shows_its_casters_team_the_cells_round_it_while_it_lasts() {
+    // Team 0's caster at (−8, 0) sees nothing; its scan, an area type that sees 3 m, lands at
+    // (6, 0) and ends at tick 3: team 1's unit at (7, 0), its cell's center √3.25 ≈ 1.80 m from
+    // the scan's, is seen by team 0 from the stage after it lands until it ends, and the scan
+    // itself detects nothing, so team 1's hidden sneak beside it stays unseen.
+    let declared = [
+        Capability::Stats,
+        Capability::Combat,
+        Capability::Vision,
+        Capability::Areas,
+    ];
+    let mut game = Match::builder(&declared).build();
+    let bounds = Bounds::new([Num::int(-10), Num::int(-10)], [Num::int(10), Num::int(10)]).unwrap();
+    Vision::load_grid(&mut game, Grid::new(Num::ONE, bounds).unwrap(), &[], 2);
+    Vision::load_seers(&mut game);
+    let core = UnitTypeCore::default();
+    let scan = Units::load_type(&mut game, TypeScope::Mode, "scan", &core);
+    let area = AreaData {
+        radius: Distance::new(Num::int(3)).unwrap(),
+        delay_ms: 0,
+        duration_ms: 0,
+        affects: None,
+        inside: AreaInsideData::default(),
+    };
+    Areas::load_type(&mut game, scan, PackageIndex::MODE, &area);
+    Units::give_type(&mut game, scan, Sight::new(Num::int(3)).unwrap());
+    let action = Production::add_train(&mut game, scan, Ticks::ZERO, None);
+    let all = Filter::of_match_relations(&game, RelationSet::All);
+    let stealth = Stealth {
+        delay: Ticks::ZERO,
+        breaks: Breaks::default(),
+        step_max: Num::ZERO,
+        requires: all,
+        rider: false,
+    };
+    load_stealthy(&mut game, "sneak", stealth);
+    let caster = Vision::spawn_seer(&mut game, -8, 0, Team::new(0), None);
+    let enemy = Vision::spawn_seer(&mut game, 7, 0, Team::new(1), None);
+    let sneak = Spawn::named(&game, "sneak", Vec3::new(Num::int(6), Num::ZERO, Num::ONE))
+        .team(Team::new(1))
+        .place(&mut game);
+    game.step();
+    let team = |index| TeamSet::of(Team::new(index));
+    assert_eq!(Vision::seen_by(&game, enemy), team(1));
+    let by = Delivering {
+        source: caster,
+        action,
+        rank: Rank::FIRST,
+        start: None,
+        launch: None,
+    };
+    let lasts = (
+        Area::new(by, None, Tick::new(3)),
+        AreaTrigger::at(Tick::new(3)),
+    );
+    Deliveries::spawn_of(&mut game, caster, scan, (6, 0, 0), lasts);
+    let seen: Vec<[TeamSet; 2]> = (0..4)
+        .map(|_| {
+            game.step();
+            [enemy, sneak].map(|id| Vision::seen_by(&game, id))
+        })
+        .collect();
+    let both = team(1).with(Team::new(0));
+    assert_eq!(
+        seen,
+        [
+            [both, team(1)],
+            [both, team(1)],
+            [team(1), team(1)],
+            [team(1), team(1)]
+        ]
+    );
 }

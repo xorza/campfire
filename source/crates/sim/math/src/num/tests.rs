@@ -104,6 +104,27 @@ fn mul_rounds_to_nearest_even() {
 }
 
 #[test]
+fn a_decay_rounds_once_from_its_wide_power() {
+    // (factor in bits, power, result in bits). ½²⁴ is the last bit, ½²⁵ a tie to 0; (¾)¹⁰ is
+    // 944 784 bits exactly; (1 − 2⁻²⁴)^(2²⁴) is 6 171 992.66… bits, about 1/e, and (16 217 975
+    // bits)⁹⁰, a friction of 1/30 a tick over 3 s, 793 643.85… bits, each rounded once.
+    let cases = [
+        (HALF, 24, 1),
+        (HALF, 25, 0),
+        (HALF + QUARTER, 10, 944_784),
+        (ONE - 1, 1 << 24, 6_171_993),
+        (16_217_975, 90, 793_644),
+        (ONE, 1 << 30, ONE),
+        (0, 0, ONE),
+        (0, 3, 0),
+        (HALF, 0, ONE),
+    ];
+    for (factor, exp, power) in cases {
+        assert_eq!(n(factor).fraction_pow(exp), n(power), "{factor} ^ {exp}");
+    }
+}
+
+#[test]
 fn a_product_of_three_rounds_once() {
     // The bits 17 117 393, 1 978 348 and 8 312 022: their product over 2⁴⁸ is 1 000 016.58…, so
     // rounds up to 1 000 017; the product of two rounded first, 2 018 461.24… to 2 018 461, then

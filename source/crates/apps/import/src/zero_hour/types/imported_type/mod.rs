@@ -2,36 +2,41 @@ use std::num::NonZeroU32;
 
 use campfire_airfields::{SortieData, StrandedData};
 use campfire_combat::{
-    CombatData, CombatPatch, OnDeath, TaggedArmorData, TurretData, TurretPatch, TurretPitchData,
+    CombatData, CombatPatch, DeployData, OnDeath, TaggedArmorData, TurretData, TurretPatch,
+    TurretPitchData,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::SectionWriter;
 use campfire_geometry::BodyBox;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_mode::{BountyData, IncomeData, IncomePays, Pays};
-use campfire_navigation::{FlightData, Gait, UnitNavigationData, WingsData};
+use campfire_navigation::{CrushData, FlightData, Gait, ToppleData, UnitNavigationData, WingsData};
 use campfire_orders::{AcquirePatch, RetaliatePatch};
 use campfire_projectiles::ProjectileData;
 use campfire_stats::{StatValue, StatsData, TypePoolsData};
 use campfire_units::{BodyShape, CollisionData, TypeTagsData, VariationData, VariationsData};
 use campfire_values::{EngineStat, Stat};
-use campfire_vision::{Sight, VisionData};
+use campfire_vision::{ShownRangeData, Sight, VisionData};
 
 use crate::zero_hour::error::TypeError;
 use crate::zero_hour::format::game_float;
-use crate::zero_hour::format::ini::ai_data_ini::AiRetaliation;
+use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::locomotor_ini::Locomotor;
 use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, IniTurretPitch};
 use crate::zero_hour::format::ini::object_ini::geometry::GeometryShape;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSpawn;
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
-use crate::zero_hour::types::model_bones::ModelBones;
+use crate::zero_hour::types::additions::TypeAdditions;
+use crate::zero_hour::types::crush_import::CrushImport;
 use crate::zero_hour::types::mover_import::ImportedMover;
+use crate::zero_hour::types::set_choice::SetChoice;
 
 /// An object's unit type as the import writes it in `data/units.toml`  (09-zero-hour.md, Units move
 /// by the generic backends with the original's numbers; 09-zero-hour.md, Only walkers and standing
@@ -57,9 +62,10 @@ use crate::zero_hour::types::mover_import::ImportedMover;
 /// its mover). Every other object has none of these. What every type shares, a death that despawns
 /// and a turret's tolerance and slot kind, is Zero Hour's rules data, `[defaults]`, which lies
 /// under each type's own (03-game-scripting.md, Defaults under each unit type). A fired
-/// projectile's type is a projectile alone (09-zero-hour.md, The import converts shells, splash,
-/// scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile converts to a steered
-/// projectile).
+/// projectile's type is a projectile, with its life alone of a unit's (09-zero-hour.md, The import
+/// converts shells, splash, scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile
+/// converts to a steered projectile; 04-capabilities/actions.md, A projectile type may have
+/// life).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ImportedType {
     Unit(Box<ImportedUnit>),
@@ -67,8 +73,13 @@ pub(crate) enum ImportedType {
     /// tags alone, as it has no life, body, walk, turret or scan of its own, its health theirs
     /// (09-zero-hour.md, The import converts a mob).
     Leader(ImportedLeader),
-    /// A fired projectile's type, which holds its flight alone: no life, no body and no tag.
-    Projectile(ProjectileData),
+    /// A fired projectile's type: its flight, and, of an object of a living body, the life, the
+    /// armor and the tags of its unit, as `unit`, which an attack that names its tags shoots down
+    /// (04-capabilities/actions.md, A projectile type may have life).
+    Projectile {
+        flight: ProjectileData,
+        unit: Option<Box<ImportedUnit>>,
+    },
 }
 
 /// A leader's type: the tags of its kinds.
@@ -78,7 +89,7 @@ pub(crate) struct ImportedLeader {
 }
 
 /// A unit's type, each part of it the install gives.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ImportedUnit {
     /// Its most life, of a type that lives, which its `stats` hold too.
     life: Option<Num>,
@@ -98,6 +109,12 @@ pub(crate) struct ImportedUnit {
     bounty: Option<BountyData>,
     income: Option<IncomeData>,
     navigation: Option<UnitNavigationData>,
+    /// The units it drives over, of a type that drives and crushes (09-zero-hour.md, The
+    /// levels become tags).
+    crush: Option<CrushData>,
+    /// How long it lies once felled, of a type of a `ToppleUpdate`, of no life, whose fall's
+    /// death keeps it (09-zero-hour.md, `ToppleUpdate` topples a unit of no life).
+    topple: Option<ToppleData>,
     /// Its mover, of a type whose locomotor drives as one (04-capabilities/navigation.md, Each
     /// appearance moves as its mover).
     mover: Option<ImportedMover>,
@@ -112,7 +129,8 @@ pub(crate) struct ImportedUnit {
     sortie: Option<SortieData>,
     /// The period of its AI module's idle scan, and every hostile unit for one that attacks
     /// buildings, as the install gives them, completed from the rules data's defaults, for a type
-    /// of a weapon (09-zero-hour.md, A scan follows `AutoAcquireEnemiesWhenIdle`).
+    /// of a weapon that neither builds nor gathers (09-zero-hour.md, A scan follows
+    /// `AutoAcquireEnemiesWhenIdle`).
     acquire: Option<AcquirePatch>,
     /// Its leash and its target's reach as it answers an ally's call, of a type of an AI module
     /// that drives, of no kind that answers none (09-zero-hour.md, The import converts what the
@@ -131,14 +149,6 @@ struct ImportedTurret {
     slots: [bool; 3],
 }
 
-/// A type's weapons, as its slots of the kind `weapon` hold them, `all`, and as each of its weapon
-/// sets' slots does, `PRIMARY` first, `by_slot`.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct TypeWeapons<'a> {
-    pub(crate) all: &'a [DeclaredName],
-    pub(crate) by_slot: &'a [Vec<DeclaredName>],
-}
-
 /// The widest a driving type's circle is, 25 m: the original's largest pathfinding footprint, 2
 /// cells of 10 m on each side of a center cell (`MAX_RADIUS` of `getRadiusAndCenter`), which our
 /// one body for collision and pathfinding takes (09-zero-hour.md, Only walkers and standing
@@ -146,6 +156,47 @@ pub(crate) struct TypeWeapons<'a> {
 const MAX_WALKER: f32 = 25.0;
 
 impl ImportedType {
+    /// The type of the projectile `object`, of `flight`, with the life, the death, the armor and
+    /// the tags of its unit when its body lives, and nothing else of a unit's: its flight moves it
+    /// (04-capabilities/actions.md, A projectile type may have life).
+    pub(crate) fn projectile(
+        flight: ProjectileData,
+        object: &IniObject,
+        rules: &ZeroHourRules,
+    ) -> Result<Self, TypeError> {
+        let unit = match Self::plain(object, rules)? {
+            Self::Unit(unit) => unit.life.map(|life| {
+                let ImportedUnit {
+                    pools,
+                    tags,
+                    combat,
+                    ..
+                } = *unit;
+                let life_stat = (rules.names.life_stat.clone(), StatValue::flat(life));
+                Box::new(ImportedUnit {
+                    life: Some(life),
+                    pools,
+                    tags,
+                    stats: StatsData::from([life_stat]),
+                    combat,
+                    ..ImportedUnit::default()
+                })
+            }),
+            Self::Leader(_) | Self::Projectile { .. } => None,
+        };
+        Ok(Self::Projectile { flight, unit })
+    }
+
+    /// The type of a decoy `object`, which a thrower's decoys name: its tags of `names` alone, as
+    /// a decoy stands where it is thrown, of no life and no body
+    /// (04-capabilities/actions.md, A type may throw decoys).
+    pub(crate) fn decoy(object: &IniObject, names: &RulesNames) -> Self {
+        Self::Unit(Box::new(ImportedUnit {
+            tags: Self::tags(object, names),
+            ..ImportedUnit::default()
+        }))
+    }
+
     /// The unit type of `object`, its locomotors found in `rules`, its names those `rules`
     /// give; an error for a locomotor no file defines, as the game refuses one, a number past what
     /// the engine holds, or a body or a turret a unit type's load refuses, as the engine's types
@@ -168,7 +219,7 @@ impl ImportedType {
         let first = variations.next().expect("a parent's variations are some");
         let mut varied = match Self::plain(first, rules)? {
             Self::Unit(unit) => unit,
-            other @ (Self::Leader(_) | Self::Projectile(_)) => return Ok(other),
+            other @ (Self::Leader(_) | Self::Projectile { .. }) => return Ok(other),
         };
         let Some(collision) = varied.collision.take() else {
             return Ok(Self::Unit(varied));
@@ -194,8 +245,10 @@ impl ImportedType {
                 .locomotors
                 .get(name)
                 .ok_or_else(|| TypeError::NoLocomotor(name.clone()))?;
-            let jet = locomotor.wings() && object.fight().jet.is_some();
-            if drive.is_none() && (locomotor.drives() || locomotor.hovers() || jet) {
+            // A jet and a delivery's transport fly their wings; another winged object flies none.
+            let fight = object.fight();
+            let flies = locomotor.wings() && (fight.jet.is_some() || fight.delivery.is_some());
+            if drive.is_none() && (locomotor.drives() || locomotor.hovers() || flies) {
                 drive = Some(locomotor);
             }
         }
@@ -204,7 +257,7 @@ impl ImportedType {
             .map(|locomotor| Self::flight(locomotor, rules.game_data.gravity))
             .transpose()?;
         let sortie = drive
-            .filter(|locomotor| locomotor.wings())
+            .filter(|locomotor| locomotor.wings() && object.fight().jet.is_some())
             .map(|locomotor| Self::sortie_of(object, locomotor, rules))
             .transpose()?;
         if drive.is_some() && object.supply().kept().is_some_and(IniSpawn::leads) {
@@ -267,16 +320,8 @@ impl ImportedType {
             stats.push((Stat::Engine(EngineStat::Acceleration), acceleration));
         }
         let fight = object.fight();
-        let body = fight.body.filter(|body| {
-            matches!(
-                body.kind,
-                BodyKind::Active | BodyKind::Structure | BodyKind::Undead
-            )
-        });
-        let life = body
-            .filter(|body| body.max > 0.0)
-            .map(|body| num(body.max))
-            .transpose()?;
+        let body = object.living_body();
+        let life = body.map(|body| num(body.max)).transpose()?;
         if let Some(life) = life {
             stats.push((names.life_stat.clone(), StatValue::flat(life)));
         }
@@ -286,53 +331,85 @@ impl ImportedType {
             let power = Num::from_int(i64::from(object.energy())).expect("an `Int` is a `Num`");
             stats.push((names.power.clone(), StatValue::flat(power)));
         }
-        let armor = fight
-            .starting_armor()
-            .map(|armor| ImportName::latin(armor).declared())
-            .transpose()?;
-        let upgraded = fight
-            .upgrade_armor()
-            .filter(|&upgraded| fight.starting_armor() != Some(upgraded))
-            .map(|upgraded| ImportName::latin(upgraded).declared())
-            .transpose()?;
+        // Each armor its sets hold where the original's best match chooses them, the one of no
+        // condition its own, and each other by the tests of its conditions
+        // (09-zero-hour.md, The import compiles the best match into tests).
+        let mut armor = None;
+        let mut armors = Vec::new();
+        if !fight.armor_sets.is_empty() {
+            let choice = SetChoice::of(&fight.armor_conditions()).ok_or(TypeError::ArmorSets)?;
+            let held = |at: usize| fight.armor_sets[at].armor.as_deref();
+            armor = held(choice.starting())
+                .map(|armor| ImportName::latin(armor).declared())
+                .transpose()?;
+            let mut seen = vec![held(choice.starting())];
+            for at in (0..fight.armor_sets.len()).filter(|&at| choice.chooses(at)) {
+                if seen.contains(&held(at)) {
+                    continue;
+                }
+                seen.push(held(at));
+                let named = held(at).ok_or(TypeError::ArmorSets)?;
+                let named = ImportName::latin(named).declared()?;
+                for test in choice.tests(|chosen| held(chosen) == held(at)) {
+                    let when = test.when(SetKind::Armor, names);
+                    armors.push(TaggedArmorData {
+                        when: when.ok_or(TypeError::ArmorSets)?,
+                        armor: named.clone(),
+                    });
+                }
+            }
+        }
         // An undead body's second life raises its most life to its `SecondLifeMaxHealth`, and its
-        // armor is that of its set of `SECOND_LIFE`, ahead of an upgrade's
-        // (04-capabilities/combat.md, A type may live twice).
+        // armor is that of its set of `SECOND_LIFE` (04-capabilities/combat.md, A type may live
+        // twice).
         let second_life = body
             .filter(|body| body.kind == BodyKind::Undead && life.is_some())
             .map(|body| Ok::<_, TypeError>(num(body.second_life)? - num(body.max)?))
             .transpose()?;
-        let second_armor = second_life
-            .and_then(|_| fight.second_life_armor())
-            .map(|armor| ImportName::latin(armor).declared())
-            .transpose()?;
-        let armors: Vec<TaggedArmorData> = [
-            (second_armor, &names.in_second_life),
-            (upgraded, &names.armor_upgraded),
-        ]
-        .into_iter()
-        .filter_map(|(armor, when)| {
-            Some(TaggedArmorData {
-                when: when.clone(),
-                armor: armor?,
-            })
-        })
-        .collect();
         let armors = (!armors.is_empty()).then_some(armors);
         // A death keeps the object for the delay of the slow death a normal death of it most
-        // likely takes (04-capabilities/combat.md, A death keeps its unit for its animation).
-        let kept = object.slow_death().map(|death| {
-            let ms = game_time::of_duration(death.delay_ms).map_err(|_| TypeError::DeathDelay)?;
-            u32::try_from(ms).map_err(|_| TypeError::DeathDelay)
-        });
+        // likely takes (04-capabilities/combat.md, A death keeps its unit for its animation), or
+        // until its collapse is under the ground (09-zero-hour.md, A collapse keeps its
+        // building until it is under the ground).
+        let collapses = object
+            .collapse()
+            .map(|collapse| collapse.lasts_ms(object.geometry().height, rules.game_data.gravity));
+        let kept = collapses
+            .or_else(|| object.slow_death().map(|death| death.delay_ms))
+            .map(|delay_ms| {
+                let ms = game_time::of_duration(delay_ms).map_err(|_| TypeError::DeathDelay)?;
+                u32::try_from(ms).map_err(|_| TypeError::DeathDelay)
+            });
         let on_death = kept
             .transpose()?
             .and_then(NonZeroU32::new)
             .map(|ms| OnDeath::Keep { ms });
+        // A `DeployStyleAIUpdate` deploys its unit to attack, which holds `deployed` from its
+        // unpack to the end of its pack (09-zero-hour.md, The Nuke Cannon deploys).
+        let deploy = fight
+            .deploy
+            .filter(|_| life.is_some())
+            .map(|deploy| {
+                let ms = |ms| game_time::of_ms(ms).map_err(|_| TypeError::Deploy);
+                Ok::<_, TypeError>(DeployData {
+                    unpack_ms: ms(deploy.unpack_ms)?,
+                    pack_ms: ms(deploy.pack_ms)?,
+                    modifier: names.deployed.clone(),
+                })
+            })
+            .transpose()?;
         let combat = life.map(|_| CombatPatch {
             on_death,
             armor,
             armors,
+            deaths: None,
+            pulses: None,
+            defenses: None,
+            mine: None,
+            responses: None,
+            assists: None,
+            struck: None,
+            deploy,
         });
         // A turret that turns no weapon, or does not turn, aims nothing the engine's turret aims.
         let turret = fight
@@ -359,15 +436,17 @@ impl ImportedType {
                     .ok_or(TypeError::Turret)
             })
             .transpose()?;
+        // A dozer's or a worker's scan would take it from its builds' and gathers' loops, which
+        // the engine refuses (09-zero-hour.md, A clearer's idle scan).
         let scan = fight.scan;
-        let acquire = scan
-            .idle
+        let acquire = (scan.idle && object.repair().is_none())
             .then(|| {
                 let scan_ms = game_time::of_ms(scan.check_rate_ms);
                 let scan_ms = scan_ms.map_err(|_| TypeError::Number)?;
                 Ok::<_, TypeError>(AcquirePatch {
                     scan_ms: Some(scan_ms),
                     targets: scan.attack_buildings.then(|| vec![names.hostiles.clone()]),
+                    requires: (!scan.stealthed).then(|| names.shown.clone()),
                 })
             })
             .transpose()?;
@@ -377,6 +456,19 @@ impl ImportedType {
             pays: Pays::Cost(u32::from(cost)),
         });
         let income = Self::income(object, names)?;
+        let crush = navigation
+            .map(|_| CrushImport::crush(object.crush(), names))
+            .transpose()?
+            .flatten();
+        let topple = object
+            .felled()
+            .map(|felled| {
+                let ms = game_time::of_duration(felled.death.delay_ms);
+                let ms = ms.map_err(|_| TypeError::DeathDelay)?;
+                let keep_ms = u32::try_from(ms).map_err(|_| TypeError::DeathDelay)?;
+                Ok::<_, TypeError>(ToppleData { keep_ms })
+            })
+            .transpose()?;
         Ok(Self::Unit(Box::new(ImportedUnit {
             life,
             pools: life.map(|_| TypePoolsData(vec![names.life.clone()])),
@@ -389,13 +481,15 @@ impl ImportedType {
             bounty,
             income,
             navigation,
+            crush,
+            topple,
             mover,
             second_life,
             flight,
             sortie,
             acquire,
-            retaliate: Self::retaliating(object, rules.ai.retaliation, navigation.is_some())?,
-            vision: Self::vision(object)?,
+            retaliate: Self::retaliating(object, rules.ai.human, navigation.is_some())?,
+            vision: Self::vision(object, names)?,
         })))
     }
 
@@ -407,7 +501,7 @@ impl ImportedType {
     /// factor of `AIData`.
     fn retaliating(
         object: &IniObject,
-        ai: AiRetaliation,
+        ai: HumanAi,
         drives: bool,
     ) -> Result<Option<RetaliatePatch>, TypeError> {
         let answers = object.fight().ai && drives && object.may_retaliate();
@@ -452,8 +546,24 @@ impl ImportedType {
         if !locomotor.wings() {
             return Ok(flight);
         }
-        let wings = WingsData::new(num(locomotor.min_speed)?, num(locomotor.circling_radius)?);
+        let wings = WingsData::new(num(locomotor.min_speed)?, num(Self::circling(locomotor)?)?);
         Ok(flight.winged(wings.ok_or(TypeError::Flight)?))
+    }
+
+    /// The radius winged `locomotor` circles at: its `CirclingRadius`, or for 0 the least it
+    /// turns at, its least speed over its turn rate, each a frame's, as
+    /// `maintainCurrentPositionWings` takes `calcMinTurnRadius` (strikes-from-the-air.md, Wings of
+    /// no circling radius circle at their least turn); `Flight` for one below 0, which circles the
+    /// other way, or of no turn, which the engine's wings do not hold.
+    fn circling(locomotor: &Locomotor) -> Result<f32, TypeError> {
+        let radius = locomotor.circling_radius;
+        if radius != 0.0 {
+            return (radius > 0.0).then_some(radius).ok_or(TypeError::Flight);
+        }
+        let frame = 1.0 / game_frames::PER_SECOND;
+        let speed = locomotor.min_speed * frame;
+        let turn = locomotor.turn_rate * (frame * (std::f32::consts::PI / 180.0));
+        (turn > 0.0).then(|| speed / turn).ok_or(TypeError::Flight)
     }
 
     /// The sortie of the jet `object` of the wings `locomotor`: its `JetAIUpdate`'s `TakeoffPause`
@@ -492,19 +602,41 @@ impl ImportedType {
         })
     }
 
-    /// The sight of `object`, of its range that clears the shroud; none for one of no range above
-    /// 0, which reveals nothing, as `Object::look` skips it.
-    fn vision(object: &IniObject) -> Result<Option<VisionData>, TypeError> {
+    /// The sight of `object`, of its range that clears the shroud, shown to the others within its
+    /// `ShroudRevealToAllRange` above 0 while neither hiding nor constructing (09-zero-hour.md,
+    /// `ShroudRevealToAllRange` shows its object); none for one of no range above 0, which
+    /// reveals nothing, nor shows it, as `Object::look` skips both.
+    fn vision(object: &IniObject, names: &RulesNames) -> Result<Option<VisionData>, TypeError> {
         let range = object.sight_range();
         if range <= 0.0 {
             return Ok(None);
         }
         let sight = Sight::new(num(range)?).expect("a range above 0 is no negative sight");
-        Ok(Some(VisionData { sight }))
+        let shown = object.reveal_to_all_range();
+        let shown = if shown > 0.0 {
+            let range = Distance::new(num(shown)?).expect("a range above 0 is a distance");
+            Some(ShownRangeData {
+                range,
+                requires: names.exposed.clone(),
+            })
+        } else {
+            None
+        };
+        Ok(Some(VisionData {
+            sight,
+            detect: None,
+            detects: None,
+            shown,
+        }))
     }
 
-    /// The tags of `object`'s kinds that the rules data declares, and a wall's; a radar is its
-    /// upgrade's (09-zero-hour.md, The radar falls by an upgrade's conflict).
+    /// The tags of `object`'s kinds that the rules data declares, a wall's, a garrison's a garrison
+    /// kill clears, a poison's victim's, a vehicle's a car bomb takes, a charge's, and those of the
+    /// crushers that crush it, and the condition of a mine clearing set, which it holds for good,
+    /// as its type clears mines whenever it is idle or ordered to and its set reaches mines alone
+    /// (09-zero-hour.md, A clearer holds its clearing set); a radar is its upgrade's
+    /// (09-zero-hour.md, The radar falls by an upgrade's conflict; 09-zero-hour.md, The levels
+    /// become tags).
     fn tags(object: &IniObject, names: &RulesNames) -> Option<TypeTagsData> {
         let kinds = object.kinds();
         let of_kinds = names
@@ -512,13 +644,26 @@ impl ImportedType {
             .into_iter()
             .map(|(kind, tag)| (kinds.holds(kind), tag));
         let victory = (object.counts_for_victory(), &names.counts_for_victory);
-        let others = [(object.is_wall(), &names.wall)];
+        let others = [
+            (object.is_wall(), &names.wall),
+            (object.experience().trainable, &names.trainable),
+            (object.clearable(), &names.clearable),
+            (object.poisoned().is_some(), &names.poisonable),
+            (object.car_bombable(), &names.car_bombable),
+            (object.sticky().is_some(), &names.charge),
+            (
+                object.clears_mines(),
+                names.set_condition(SetKind::Weapon, SetCondition::MineClearingDetail),
+            ),
+        ];
         let tags: Vec<DeclaredName> = [victory]
             .into_iter()
             .chain(of_kinds)
             .chain(others)
             .filter(|&(holds, _)| holds)
-            .map(|(_, tag)| tag.clone())
+            .map(|(_, tag)| tag)
+            .chain(CrushImport::tags(object.crush(), names))
+            .cloned()
             .collect();
         (!tags.is_empty()).then_some(TypeTagsData(tags))
     }
@@ -564,32 +709,45 @@ impl ImportedType {
     /// (`AIUpdateInterface::getWhichTurretForWeaponSlot`); none when they are every one, as a
     /// turret carries every slot of its kind by default (04-capabilities/combat.md, A unit type may
     /// have a turret). A weapon of a slot it names and of one it does not is carried.
-    fn places(slots: [bool; 3], weapons: TypeWeapons<'_>) -> Option<Vec<u8>> {
+    fn places(
+        slots: [bool; 3],
+        all: &[DeclaredName],
+        by_slot: &[Vec<DeclaredName>],
+    ) -> Option<Vec<u8>> {
         let carried = |weapon: &DeclaredName| {
-            let named = weapons.by_slot.iter().zip(slots);
+            let named = by_slot.iter().zip(slots);
             named
                 .into_iter()
                 .any(|(of_slot, named)| named && of_slot.contains(weapon))
         };
         let places: Vec<u8> = (0_u8..)
-            .zip(weapons.all)
+            .zip(all)
             .filter(|(_, weapon)| carried(weapon))
             .map(|(place, _)| place)
             .collect();
-        (places.len() < weapons.all.len()).then_some(places)
+        (places.len() < all.len()).then_some(places)
     }
 
-    /// Its parts, of a unit's type; none for a leader's or a projectile's.
-    const fn unit(&self) -> Option<&ImportedUnit> {
+    /// Its parts, of a unit's type or a projectile's of life; none for a leader's or another
+    /// projectile's.
+    fn unit(&self) -> Option<&ImportedUnit> {
         match self {
             Self::Unit(unit) => Some(unit),
-            Self::Leader(_) | Self::Projectile(_) => None,
+            Self::Projectile { unit, .. } => unit.as_deref(),
+            Self::Leader(_) => None,
         }
     }
 
-    /// Its idle scan, which a type of a weapon gives.
-    pub(crate) fn acquire(&self) -> Option<&AcquirePatch> {
-        self.unit()?.acquire.as_ref()
+    /// Its idle scan, which a type of a weapon gives, its requirement that its unit not hide kept
+    /// only for a type `added` gives a stealth (04-capabilities/control.md, A hiding unit scans as
+    /// its type allows).
+    pub(crate) fn acquire(&self, added: &TypeAdditions) -> Option<AcquirePatch> {
+        let acquire = self.unit()?.acquire.as_ref()?;
+        let hides = added.stealth.is_some();
+        Some(AcquirePatch {
+            requires: acquire.requires.clone().filter(|_| hides),
+            ..acquire.clone()
+        })
     }
 
     /// Its `retaliate`, of a type that answers an ally's call.
@@ -598,14 +756,11 @@ impl ImportedType {
     }
 
     /// Writes each section it gives into `writer`, a unit type's table: whole, or the patch of
-    /// what the install gives, its turret turning and pitching about the pivots of `bones`, the
-    /// bones its model gives.
-    pub(crate) fn write(
-        &self,
-        writer: &mut SectionWriter,
-        bones: Option<&ModelBones>,
-        weapons: TypeWeapons<'_>,
-    ) {
+    /// what the install gives, with what the stages gave it, `added`: its turret turning and
+    /// pitching about the pivots of the bones its model gives and carrying its weapons, its
+    /// death actions in its `combat`, the tags they give beside its kinds', and its detection's
+    /// range in its `vision`.
+    pub(crate) fn write(&self, writer: &mut SectionWriter, added: &TypeAdditions) {
         let unit = match self {
             Self::Unit(unit) => unit,
             Self::Leader(leader) => {
@@ -614,16 +769,28 @@ impl ImportedType {
                 }
                 return;
             }
-            Self::Projectile(projectile) => {
-                writer.section(projectile);
-                return;
+            Self::Projectile { flight, unit } => {
+                writer.section(flight);
+                match unit {
+                    Some(unit) => unit,
+                    None => return,
+                }
             }
         };
         if let Some(pools) = &unit.pools {
             writer.section(pools);
         }
-        if let Some(tags) = &unit.tags {
-            writer.section(tags);
+        let mut tags = unit
+            .tags
+            .as_ref()
+            .map_or_else(Vec::new, |tags| tags.0.clone());
+        for tag in &added.tags {
+            if !tags.contains(tag) {
+                tags.push(tag.clone());
+            }
+        }
+        if !tags.is_empty() {
+            writer.section(&TypeTagsData(tags));
         }
         if !unit.stats.is_empty() {
             writer.section(&unit.stats);
@@ -634,10 +801,33 @@ impl ImportedType {
         if let Some(variations) = &unit.variations {
             writer.section(variations);
         }
-        if let Some(combat) = &unit.combat {
+        let mut combat = unit.combat.clone();
+        if !added.deaths.is_empty() {
+            combat.get_or_insert_default().deaths = Some(added.deaths.clone());
+        }
+        if !added.pulses.is_empty() {
+            combat.get_or_insert_default().pulses = Some(added.pulses.clone());
+        }
+        if !added.defenses.is_empty() {
+            combat.get_or_insert_default().defenses = Some(added.defenses.clone());
+        }
+        if let Some(mine) = &added.mine {
+            combat.get_or_insert_default().mine = Some(mine.clone());
+        }
+        if !added.responses.is_empty() {
+            combat.get_or_insert_default().responses = Some(added.responses.clone());
+        }
+        if let Some(assists) = &added.assists {
+            combat.get_or_insert_default().assists = Some(assists.clone());
+        }
+        if let Some(struck) = &added.struck {
+            combat.get_or_insert_default().struck = Some(struck.clone());
+        }
+        if let Some(combat) = &combat {
             writer.patch::<CombatData>(combat);
         }
         if let Some(ImportedTurret { patch, slots }) = &unit.turret {
+            let bones = added.bones.as_ref();
             let pivot = bones.and_then(|bones| bones.pivot);
             let pitch_pivot = bones.and_then(|bones| bones.pitch_pivot);
             let turret = TurretPatch {
@@ -645,7 +835,7 @@ impl ImportedType {
                 pitch: patch
                     .pitch
                     .map(|pitch| pitch.about(pitch_pivot.unwrap_or_default())),
-                places: Self::places(*slots, weapons),
+                places: Self::places(*slots, &added.weapons, &added.weapon_slots),
                 ..patch.clone()
             };
             writer.patch::<TurretData>(&turret);
@@ -659,6 +849,12 @@ impl ImportedType {
         if let Some(navigation) = &unit.navigation {
             writer.section(navigation);
         }
+        if let Some(crush) = &unit.crush {
+            writer.section(crush);
+        }
+        if let Some(topple) = &unit.topple {
+            writer.section(topple);
+        }
         if let Some(mover) = &unit.mover {
             writer.section(&mover.data());
         }
@@ -669,8 +865,23 @@ impl ImportedType {
             writer.section(flight);
         }
         if let Some(vision) = &unit.vision {
-            writer.section(vision);
+            writer.section(&VisionData {
+                detect: added.detect_range,
+                detects: added.detects.clone(),
+                ..vision.clone()
+            });
         }
+    }
+
+    /// Whether it crushes.
+    pub(crate) fn crushes(&self) -> bool {
+        self.unit().is_some_and(|unit| unit.crush.is_some())
+    }
+
+    /// Whether it deploys to attack.
+    pub(crate) fn deploys(&self) -> bool {
+        let combat = self.unit().and_then(|unit| unit.combat.as_ref());
+        combat.is_some_and(|combat| combat.deploy.is_some())
     }
 
     /// Its mover, of a type whose locomotor drives as one.
@@ -695,7 +906,7 @@ impl ImportedType {
 
     /// Whether it is a fired projectile's type, which holds its flight alone.
     pub(crate) const fn is_projectile(&self) -> bool {
-        matches!(self, Self::Projectile(_))
+        matches!(self, Self::Projectile { .. })
     }
 
     /// Its armor, of a type that lives.
@@ -734,6 +945,12 @@ impl ImportedType {
         bodies
             .map(reach)
             .reduce(|far, reach| [0, 1].map(|axis| far[axis].max(reach[axis])))
+    }
+
+    /// Whether it flies on wings, as a jet and a delivery's transport do.
+    pub(crate) fn flies_on_wings(&self) -> bool {
+        let flight = self.unit().and_then(|unit| unit.flight);
+        flight.and_then(|flight| flight.wings()).is_some()
     }
 
     /// Its sortie, of a jet an airfield parks.
@@ -785,7 +1002,7 @@ pub(crate) mod reach_in {
         pub(crate) fn into_unit(self) -> ImportedUnit {
             match self {
                 Self::Unit(unit) => *unit,
-                Self::Leader(_) | Self::Projectile(_) => panic!("a unit's type"),
+                Self::Leader(_) | Self::Projectile { .. } => panic!("a unit's type"),
             }
         }
 

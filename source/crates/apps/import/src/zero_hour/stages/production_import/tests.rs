@@ -1,14 +1,18 @@
 use std::num::{NonZeroU8, NonZeroU32};
 
-use campfire_actions::{ChannelData, ChannelPaysData};
-use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
+use campfire_actions::{ChannelData, ChannelPaysData, CooldownHolder};
+use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunEnd, RunwayData};
+use campfire_client_files::{PanelButton, PanelPlace, PanelPlaces, PanelUpgrade};
 use campfire_codec::Toml;
-use campfire_interaction::{EnterData, FireData, RiderCount};
+use campfire_interaction::{EnterData, FireData, RiderCount, UseData};
 use campfire_math::Distance;
 use campfire_production::{
     DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
 };
-use campfire_values::{FilterData, Scalar, Stat};
+use campfire_projectiles::{FreeFallData, ProjectileData, ProjectileFlightData, ProjectileHits};
+use campfire_stats::{UpgradeData, UpgradesData};
+use campfire_units::{Stick, Tether};
+use campfire_values::{FilterTag, RelationSet, Scalar, Stat, TagFilterData};
 
 use super::*;
 use crate::zero_hour::error::NameSpace;
@@ -16,6 +20,7 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
@@ -24,15 +29,25 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::combat_import::CombatImport;
+use crate::zero_hour::stages::production_import::ability_cast::{
+    AbilityEffect, AbilityKind, EffectCase, Persistence, Spending,
+};
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
-use crate::zero_hour::stages::production_import::power_cast::PowerNames;
+use crate::zero_hour::stages::production_import::power_cast::{
+    PowerEffect, PowerNames, PowerReload,
+};
+use crate::zero_hour::stages::production_import::power_strike::{
+    StrikeDrops, StrikeFormation, StrikeRun,
+};
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::stages::supply_import::ImportedGather;
 use crate::zero_hour::types::airfield_bones::{AirfieldBones, PlaceBones};
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::ImportNames;
+use crate::zero_hour::types::imported_type::ImportedType;
 use crate::zero_hour::types::stores::Stores;
+use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
 /// A production's import of the types `names` holds, and what it gave them and dropped.
 #[derive(Debug)]
@@ -69,7 +84,8 @@ impl Produced {
 #[test]
 fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction_building() {
     // The dozer builds the center, which the start already holds, the barracks twice, by two
-    // buttons, and gathers, which makes nothing; the worker the barracks again and the factory.
+    // buttons, and gathers, which makes nothing; the worker the barracks again and the factory,
+    // and the fake, which its upgraded set alone builds, so its start does not.
     // The center trains the dozer, the barracks the ranger, the dozer again and the mortar, the
     // factory the tank, the truck, which gathers, the scout, the technical, the mob, which leads
     // rangers, and the rabble, whose rangers act on their own: the base is the barracks and the
@@ -119,6 +135,7 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
         ("build_barracks", build("barracks")),
         ("raise_barracks", build("barracks")),
         ("build_factory", build("factory")),
+        ("build_fake", build("fake")),
         ("train_dozer", train("dozer")),
         ("train_ranger", train("ranger")),
         ("train_tank", train("tank")),
@@ -137,7 +154,7 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
             "dozer",
             &["build_center", "build_barracks", "gather", "raise_barracks"][..],
         ),
-        ("worker", &["build_barracks", "build_factory"]),
+        ("worker", &["build_barracks", "build_factory", "build_fake"]),
         ("center", &["train_dozer"]),
         ("barracks", &["train_ranger", "train_dozer", "train_mortar"]),
         (
@@ -161,6 +178,8 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
         .supply
         .gathers
         .insert(name("gather"), ImportedGather::of_box());
+    let upgraded = BTreeSet::from([name("build_fake")]);
+    (import.upgraded_actions).insert(TypeName::named("worker"), upgraded);
     let money = DropOffData {
         resources: vec![name("money")],
         dock: None,
@@ -208,6 +227,13 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
         modifier: None,
         open: None,
         assault: Some(Share::billionths(500_000_000).unwrap()),
+        heals: false,
+        network: false,
+        changes: Vec::new(),
+        scuttle_ms: None,
+        work: Vec::new(),
+        exit_paths: Vec::new(),
+        lands: false,
     };
     additions.type_mut(&TypeName::named("scout")).enter = Some(assault);
     let sources = BaseSources {
@@ -453,7 +479,7 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
             Num::int(10),
         )))),
-        ..ActionKeys::new(Targeting::Unit(FilterData::parse("all").unwrap()))
+        ..ActionKeys::new(Targeting::Unit(vec![FilterData::parse("all").unwrap()]))
     };
     let gather = GatherData {
         resource: declared("money"),
@@ -461,6 +487,7 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         unit: NonZeroU32::new(75),
         bounce: Distance::new(Num::int(700)),
         deliver_ms: Some(400),
+        bonus: None,
     };
     assert_eq!(
         supply.gathers[&declared("gather_truck")].table(),
@@ -587,8 +614,12 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
 /// walk, so their own command sets convert too: the center trains the jeep and the rover, whose
 /// one variation, the scout, fields each, and whose set trains the wisp, a command of both; the
 /// wisp needs the lab, which no button makes and no map places, and whose set trains the ghost.
+/// The lab's upgraded set's buttons convert as its own set's do, once each: it trains the imp,
+/// which joins the walk, beside the ghost (09-zero-hour.md, An upgrade's set builds what it
+/// shows).
 #[test]
-fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_refund() {
+fn a_variation_a_prerequisite_and_an_upgraded_set_convert_their_command_sets_and_a_sale_its_refund()
+{
     const OBJECTS: &str = "\
         Object Center\n BuildCost = 1001\n CommandSet = CenterSet\n\
          Behavior = ProductionUpdate M1\n End\nEnd\n\
@@ -599,18 +630,25 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
         Object Wisp\n Locomotor = SET_NORMAL TankTreads\n BuildCost = 100\n BuildTime = 1.0\n\
          Prerequisites\n  Object = Lab\n End\nEnd\n\
         Object Lab\n BuildCost = 1001\n RefundValue = 300\n CommandSet = LabSet\n\
-         Behavior = ProductionUpdate M1\n End\nEnd\n\
+         Behavior = ProductionUpdate M1\n End\n\
+         Behavior = CommandSetUpgrade M2\n  TriggeredBy = Upgrade_Lab\n  CommandSet = LabUpSet\n\
+         End\nEnd\n\
         Object Ghost\n Locomotor = SET_NORMAL TankTreads\n BuildCost = 100\n BuildTime = 1.0\n\
+        End\n\
+        Object Imp\n Locomotor = SET_NORMAL TankTreads\n BuildCost = 100\n BuildTime = 1.0\n\
         End\n";
     const SETS: &str = "CommandSet CenterSet\n 1 = Command_Jeep\n 2 = Command_Rover\n\
                          14 = Command_Sell\nEnd\n\
                         CommandSet ScoutSet\n 1 = Command_Wisp\nEnd\n\
-                        CommandSet LabSet\n 1 = Command_Ghost\n 14 = Command_Sell\nEnd\n";
+                        CommandSet LabSet\n 1 = Command_Ghost\n 14 = Command_Sell\nEnd\n\
+                        CommandSet LabUpSet\n 1 = Command_Ghost\n 2 = Command_Imp\n\
+                         3 = Command_Imp\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Jeep\n Command = UNIT_BUILD\n Object = Jeep\nEnd\n\
         CommandButton Command_Rover\n Command = UNIT_BUILD\n Object = Rover\nEnd\n\
         CommandButton Command_Wisp\n Command = UNIT_BUILD\n Object = Wisp\nEnd\n\
         CommandButton Command_Ghost\n Command = UNIT_BUILD\n Object = Ghost\nEnd\n\
+        CommandButton Command_Imp\n Command = UNIT_BUILD\n Object = Imp\nEnd\n\
         CommandButton Command_Sell\n Command = SELL\nEnd\n";
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
@@ -625,7 +663,13 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
     let produced = Produced::of(&rules, names, Additions::default());
     let import = &produced.import;
     let declared = declared;
-    for train in ["train_jeep", "train_rover", "train_wisp", "train_ghost"] {
+    for train in [
+        "train_jeep",
+        "train_rover",
+        "train_wisp",
+        "train_ghost",
+        "train_imp",
+    ] {
         assert!(
             import.actions.contains_key(&declared(train)),
             "{train}: {:?}, {:?}",
@@ -638,6 +682,22 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
         let commands = produced.stores.additions.commands(&TypeName::named(parent));
         assert_eq!(commands, wisp, "{parent}");
     }
+    let lab = TypeName::named("lab");
+    assert_eq!(
+        produced.stores.additions.commands(&lab),
+        [declared("train_ghost"), declared("train_imp")]
+    );
+    let at = |place: u8, action: &str| PanelPlace {
+        place: NonZeroU8::new(place).unwrap(),
+        button: PanelButton::Action(declared(action)),
+    };
+    let upgraded = [at(1, "train_ghost"), at(2, "train_imp"), at(3, "train_imp")];
+    let upgraded = PanelPlaces::try_from(upgraded.to_vec()).unwrap();
+    let tag = declared("upgrade_lab_commandset");
+    assert_eq!(
+        import.panel.upgraded[&lab],
+        [PanelUpgrade::new(tag, upgraded).unwrap()]
+    );
     // The center's sale gives back half of its 1001, 500.5 rounded down to 500; the lab's its
     // refund of 300, whatever its cost; each over 6 seconds. The scout's set holds no sale.
     let sale = |refund: u32| SellData {
@@ -966,13 +1026,1030 @@ fn an_overcharge_is_a_toggle_of_its_plant_that_drains_its_life_and_holds_its_bon
 }
 
 #[test]
+fn a_switch_is_a_cast_of_its_unit_that_locks_its_slot_and_tests_the_upgrade_it_needs() {
+    // A ranger made locked to its `PRIMARY`, whose set switches to its `PRIMARY` and, by an
+    // upgrade it needs, to its `SECONDARY`; a cannon made locked to its `SECONDARY`, of the
+    // second button alone, to which it starts switched; a trap,
+    // whose switch names no slot, drops its button. A demo trap starts on its proximity mode's
+    // `SECONDARY`, and its switch to its detonation's `PRIMARY` kills it.
+    const OBJECTS: &str = "\
+        Object Ranger\n CommandSet = RangerSet\n\
+         Behavior = LockWeaponCreate M1\n  SlotToLock = PRIMARY\n End\nEnd\n\
+        Object Cannon\n CommandSet = CannonSet\n\
+         Behavior = LockWeaponCreate M1\n  SlotToLock = SECONDARY\n End\nEnd\n\
+        Object Trap\n CommandSet = TrapSet\nEnd\n\
+        Object Bomb\n CommandSet = BombSet\n\
+         Behavior = DemoTrapUpdate M1\n  DefaultProximityMode = Yes\n\
+          DetonationWeaponSlot = PRIMARY\n  ProximityModeWeaponSlot = SECONDARY\n\
+          ManualModeWeaponSlot = TERTIARY\n End\nEnd\n";
+    const SETS: &str = "\
+        CommandSet RangerSet\n 2 = Command_Gun\n 4 = Command_Flash\nEnd\n\
+        CommandSet CannonSet\n 3 = Command_Flash\nEnd\n\
+        CommandSet TrapSet\n 1 = Command_Trap\nEnd\n\
+        CommandSet BombSet\n 1 = Command_Gun\n 2 = Command_Manual\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Gun\n Command = SWITCH_WEAPON\n WeaponSlot = PRIMARY\nEnd\n\
+        CommandButton Command_Flash\n Command = SWITCH_WEAPON\n WeaponSlot = SECONDARY\n\
+         Options = CHECK_LIKE NEED_UPGRADE\n Upgrade = Upgrade_Flash\nEnd\n\
+        CommandButton Command_Trap\n Command = SWITCH_WEAPON\nEnd\n\
+        CommandButton Command_Manual\n Command = SWITCH_WEAPON\n WeaponSlot = TERTIARY\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Ranger", "Cannon", "Trap", "Bomb"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let import = &produced.import;
+    let switch = |object: &str| WeaponSwitch::of(rules.objects.named(object).unwrap(), &rules);
+    let (ranger, cannon) = (switch("Ranger").unwrap(), switch("Cannon").unwrap());
+    // The switch to `SECONDARY` holds while its unit holds the upgrade's tag.
+    let held = Some(TagFilterData::new([FilterTag {
+        name: declared("upgrade_flash_held"),
+        negated: false,
+    }]));
+    let names = &rules.names;
+    let ranger_made = vec![
+        ("switch_primary_ranger", None, (ranger, WeaponSlot::Primary)),
+        (
+            "switch_secondary_ranger",
+            held.clone(),
+            (ranger, WeaponSlot::Secondary),
+        ),
+    ];
+    let cannon_made = vec![(
+        "switch_secondary_cannon",
+        held,
+        (cannon, WeaponSlot::Secondary),
+    )];
+    for (unit, made) in [("ranger", ranger_made), ("cannon", cannon_made)] {
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        let ids: Vec<DeclaredName> = made.iter().map(|(id, ..)| declared(id)).collect();
+        assert_eq!(commands, ids, "{unit}");
+        for (id, when, (switch, slot)) in made {
+            let message = action_message(&declared(id));
+            let expected = ImportedAction {
+                keys: SwitchCast::keys(when, &message),
+                made: MadeSection::Switch(SwitchCast::of(switch, slot, names)),
+            };
+            assert_eq!(import.actions[&declared(id)], expected, "{id}");
+        }
+    }
+    // The switch back to the start purges each other slot's lock; another purges the rest and
+    // applies its own, of no end, each on its unit.
+    let table = |id: &str| Toml::write(&import.actions[&declared(id)].table());
+    let back = table("switch_primary_ranger");
+    assert!(back.contains("targeting = \"none\""), "{back}");
+    let purge = |tag: &str| {
+        format!("[[on_resolve]]\nto = \"source\"\n\n[on_resolve.purge]\ntag = \"{tag}\"")
+    };
+    let lock = |id: &str| {
+        format!("[[on_resolve]]\nto = \"source\"\n\n[on_resolve.modifier]\nid = \"{id}\"")
+    };
+    for line in [
+        purge("weapon_lock_secondary"),
+        purge("weapon_lock_tertiary"),
+    ] {
+        assert!(back.contains(&line), "{line} of {back}");
+    }
+    assert!(!back.contains("modifier"), "{back}");
+    let flash = table("switch_secondary_ranger");
+    for line in [purge("weapon_lock_tertiary"), lock("weapon_lock_secondary")] {
+        assert!(flash.contains(&line), "{line} of {flash}");
+    }
+    assert!(
+        !flash.contains("tag = \"weapon_lock_secondary\""),
+        "{flash}"
+    );
+    // The cannon's start is its `SECONDARY`, so its switch to it only purges the others' locks.
+    let cannon = table("switch_secondary_cannon");
+    for line in [purge("weapon_lock_primary"), purge("weapon_lock_tertiary")] {
+        assert!(cannon.contains(&line), "{line} of {cannon}");
+    }
+    assert!(!cannon.contains("modifier"), "{cannon}");
+    // The demo trap's switch to its manual mode purges its detonation's lock and applies its own;
+    // its detonation kills it, by 999,999 of `unresistable`, past any armor's share.
+    let bomb = switch("Bomb").unwrap();
+    assert_eq!(bomb.start(), WeaponSlot::Secondary);
+    assert_eq!(bomb.detonates(), Some(WeaponSlot::Primary));
+    let manual = table("switch_tertiary_bomb");
+    for line in [purge("weapon_lock_primary"), lock("weapon_lock_tertiary")] {
+        assert!(manual.contains(&line), "{line} of {manual}");
+    }
+    assert_eq!(
+        table("switch_primary_bomb"),
+        "name = \"action-switch-primary-bomb\"\ntargeting = \"none\"\n\n[[on_resolve]]\n\
+         to = \"source\"\n\n[on_resolve.damage]\namount = 999999\nkind = \"unresistable\"\n"
+    );
+    // Each type of a switch that needs an upgrade holds its tag by an entry of it.
+    let entry = UpgradeData {
+        triggers: vec![declared("upgrade_flash")],
+        all: false,
+        sources: NonZeroU32::MIN,
+        conflicts: Vec::new(),
+        when: None,
+        below: None,
+        stays: false,
+        modifier: declared("upgrade_flash_held"),
+    };
+    for unit in ["ranger", "cannon"] {
+        let added = produced.added(&TypeName::named(unit));
+        assert_eq!(
+            added.upgrades,
+            Some(UpgradesData(vec![entry.clone()])),
+            "{unit}"
+        );
+    }
+    // A modifier of each lock tag, of the upgrade's tag, and of the upgrade, which holds
+    // nothing of its own.
+    let modifiers = &produced.stores.modifiers;
+    for tag in [
+        "weapon_lock_primary",
+        "weapon_lock_secondary",
+        "weapon_lock_tertiary",
+        "upgrade_flash_held",
+    ] {
+        assert_eq!(modifiers.of(tag), &ImportedModifier::tagged(&declared(tag)));
+    }
+    assert_eq!(modifiers.of("upgrade_flash"), &ImportedModifier::default());
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Button(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(dropped, [("Command_Trap", ButtonDropCause::NoSlot)]);
+}
+
+#[test]
+fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_preparation() {
+    // A ranger whose capture needs an upgrade: within 5 m, of an unpack of 3000 ms and a
+    // preparation of 20000, each a whole count of frames, so a windup of 23000, its power's
+    // `ReloadTime` of 15000 its cooldown, and its pack of 2000 lost. A hacker's persistent hack of
+    // a building: an unpack of 7300 and a preparation of 3000, then a channel of no end that
+    // ticks each 333 ms, 10 frames, and winds down 5133, 154 frames, each holding the target
+    // `hacked` 2000 ms. A lotus's steal of 1000 of an unpack of 6730 ms, 202 frames, so 6733,
+    // and a preparation of 6000, its pack of 5800 lost; a capture of an unpack below 0 and a tank
+    // hunter's charge of no object to place drop their buttons. A defender's
+    // laser lock within 200 m, of a preparation of 1000 ms, attacks an enemy vehicle under the
+    // lock of its `SECONDARY` slot, its persistence of 500 ms dropped as the target holds; a
+    // defender of no `SECONDARY` weapon drops its button. A truck's disguise reaches its 1000000 m,
+    // at any vehicle but an aircraft, a boat and a cliff jumper, and ends 100 m from its target,
+    // as its stealth that disguises says; one of no such stealth drops its button. Each loss goes
+    // in the order the walk meets it. The ranger's power is its capture's, which an unpause
+    // names; the lotus's capture, dropped, has none, nor a power of another producer.
+    const OBJECTS: &str = "\
+        Object Ranger\n CommandSet = RangerSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = RangerCapture\n\
+          StartAbilityRange = 5.0\n  UnpackTime = 3000\n  PreparationTime = 20000\n\
+          PackTime = 2000\n End\nEnd\n\
+        Object Hacker\n CommandSet = HackerSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = HackerHack\n\
+          StartAbilityRange = 150.0\n  UnpackTime = 7300\n  PreparationTime = 3000\n\
+          PersistentPrepTime = 333\n  PackTime = 5133\n  EffectDuration = 2000\n End\nEnd\n\
+        Object Lotus\n CommandSet = LotusSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = LotusCash\n\
+          StartAbilityRange = 150.0\n  UnpackTime = 6730\n  PreparationTime = 6000\n\
+          PackTime = 5800\n  EffectValue = 1000\n End\n\
+         Behavior = SpecialAbilityUpdate M2\n  SpecialPowerTemplate = LotusCapture\n\
+          UnpackTime = -1\n End\n\
+         Behavior = SpecialAbilityUpdate M3\n  SpecialPowerTemplate = Charge\n End\nEnd\n\
+        Object Defender\n CommandSet = DefenderSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rocket\n  Weapon = SECONDARY Laser\n\
+          AutoChooseSources = SECONDARY NONE\n End\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Lock\n\
+          StartAbilityRange = 200.0\n  PreparationTime = 1000\n  PersistentPrepTime = 500\n\
+          End\nEnd\n\
+        Object Unarmed\n CommandSet = UnarmedSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rocket\n End\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Lock\n End\nEnd\n\
+        Object Truck\n CommandSet = TruckSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Disguise\n\
+          StartAbilityRange = 1000000.0\n End\n\
+         Behavior = StealthUpdate M2\n  DisguisesAsTeam = Yes\n\
+          RevealDistanceFromTarget = 100.0f\n End\nEnd\n\
+        Object Faker\n CommandSet = FakerSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Disguise\n End\nEnd\n";
+    const SETS: &str = "\
+        CommandSet RangerSet\n 1 = Command_Capture\nEnd\n\
+        CommandSet HackerSet\n 1 = Command_Hack\nEnd\n\
+        CommandSet LotusSet\n 1 = Command_Cash\n 2 = Command_Seize\n 3 = Command_Charge\nEnd\n\
+        CommandSet DefenderSet\n 1 = Command_Lock\nEnd\n\
+        CommandSet UnarmedSet\n 1 = Command_Lock\nEnd\n\
+        CommandSet TruckSet\n 1 = Command_Disguise\nEnd\n\
+        CommandSet FakerSet\n 1 = Command_Disguise\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Capture\n Command = SPECIAL_POWER\n SpecialPower = RangerCapture\n\
+         Options = NEED_TARGET_ENEMY_OBJECT NEED_UPGRADE\n Upgrade = Upgrade_Capture\nEnd\n\
+        CommandButton Command_Hack\n Command = SPECIAL_POWER\n SpecialPower = HackerHack\nEnd\n\
+        CommandButton Command_Cash\n Command = SPECIAL_POWER\n SpecialPower = LotusCash\nEnd\n\
+        CommandButton Command_Seize\n Command = SPECIAL_POWER\n SpecialPower = LotusCapture\nEnd\n\
+        CommandButton Command_Charge\n Command = SPECIAL_POWER\n SpecialPower = Charge\nEnd\n\
+        CommandButton Command_Lock\n Command = SPECIAL_POWER\n SpecialPower = Lock\nEnd\n\
+        CommandButton Command_Disguise\n Command = SPECIAL_POWER\n SpecialPower = Disguise\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower RangerCapture\n Enum = SPECIAL_INFANTRY_CAPTURE_BUILDING\n\
+         ReloadTime = 15000\nEnd\n\
+        SpecialPower HackerHack\n Enum = SPECIAL_HACKER_DISABLE_BUILDING\n ReloadTime = 500\nEnd\n\
+        SpecialPower LotusCash\n Enum = SPECIAL_BLACKLOTUS_STEAL_CASH_HACK\n ReloadTime = 2000\nEnd\n\
+        SpecialPower LotusCapture\n Enum = SPECIAL_BLACKLOTUS_CAPTURE_BUILDING\nEnd\n\
+        SpecialPower Charge\n Enum = SPECIAL_TANKHUNTER_TNT_ATTACK\nEnd\n\
+        SpecialPower Lock\n Enum = SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES\nEnd\n\
+        SpecialPower Disguise\n Enum = SPECIAL_DISGUISE_AS_VEHICLE\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    let weapons = "Weapon Rocket\n AttackRange = 300\nEnd\nWeapon Laser\n AttackRange = 300\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in [
+        "Ranger", "Hacker", "Lotus", "Defender", "Unarmed", "Truck", "Faker",
+    ] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let rules_names = &rules.names;
+    let held = Some(TagFilterData::new([FilterTag {
+        name: declared("upgrade_capture_held"),
+        negated: false,
+    }]));
+    let made = [
+        (
+            "ranger",
+            "capture_ranger",
+            held,
+            AbilityCast {
+                targeting: Targeting::Unit(rules_names.captured.to_vec()),
+                range: ActionRange::meters(Num::int(5)),
+                windup_ms: 23_000,
+                reload_ms: 15_000,
+                persists: None,
+                effect: AbilityEffect::Capture {
+                    team: None,
+                    modifier: None,
+                },
+                spending: Spending::Kept,
+                kind: AbilityKind::Cast,
+            },
+        ),
+        (
+            "hacker",
+            "hack_building_hacker",
+            None,
+            AbilityCast {
+                targeting: Targeting::Unit(rules_names.hacked_structures.to_vec()),
+                range: ActionRange::meters(Num::int(150)),
+                windup_ms: 10_300,
+                reload_ms: 500,
+                persists: Some(Persistence {
+                    tick_ms: 333,
+                    pack_ms: 5133,
+                }),
+                effect: AbilityEffect::Hack {
+                    modifier: declared("hacked"),
+                    duration_ms: 2000,
+                },
+                spending: Spending::Kept,
+                kind: AbilityKind::Cast,
+            },
+        ),
+        (
+            "lotus",
+            "steal_cash_lotus",
+            None,
+            AbilityCast {
+                targeting: Targeting::Unit(vec![rules_names.robbed.clone()]),
+                range: ActionRange::meters(Num::int(150)),
+                windup_ms: 12_733,
+                reload_ms: 2000,
+                persists: None,
+                effect: AbilityEffect::Steal {
+                    resource: declared("money"),
+                    amount: 1000,
+                },
+                spending: Spending::Kept,
+                kind: AbilityKind::Cast,
+            },
+        ),
+        (
+            "defender",
+            "laser_lock_defender",
+            None,
+            AbilityCast {
+                targeting: Targeting::Unit(vec![FilterData::parse("enemies:vehicle").unwrap()]),
+                range: ActionRange::meters(Num::int(200)),
+                windup_ms: 1000,
+                reload_ms: 0,
+                persists: None,
+                effect: AbilityEffect::Attack {
+                    modifier: declared("weapon_lock_secondary"),
+                },
+                spending: Spending::Kept,
+                kind: AbilityKind::Cast,
+            },
+        ),
+        (
+            "truck",
+            "disguise_truck",
+            None,
+            AbilityCast {
+                targeting: Targeting::Unit(vec![
+                    FilterData::parse("all:vehicle:!aircraft:!boat:!cliff_jumper").unwrap(),
+                ]),
+                range: ActionRange::meters(Num::int(1_000_000)),
+                windup_ms: 0,
+                reload_ms: 0,
+                persists: None,
+                effect: AbilityEffect::Disguise {
+                    reveal_range: Distance::new(Num::int(100)),
+                },
+                spending: Spending::Kept,
+                kind: AbilityKind::Cast,
+            },
+        ),
+    ];
+    for (unit, id, when, cast) in made {
+        let id = declared(id);
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert_eq!(commands, std::slice::from_ref(&id), "{unit}");
+        let expected = ImportedAction {
+            keys: cast.keys(when, Some(&action_message(&id))),
+            made: MadeSection::Ability(cast),
+        };
+        assert_eq!(produced.import.actions[&id], expected, "{unit}");
+    }
+    let power = |unit, power| produced.import.power_action(&TypeName::named(unit), power);
+    assert_eq!(
+        power("ranger", "RangerCapture"),
+        Some(&declared("capture_ranger"))
+    );
+    assert_eq!(power("lotus", "LotusCapture"), None);
+    assert_eq!(power("hacker", "RangerCapture"), None);
+    let table = |id: &str| Toml::write(&produced.import.actions[&declared(id)].table());
+    let capture = table("capture_ranger");
+    for line in [
+        "windup_ms = 23000",
+        "cooldown_ms = 15000",
+        "range = \"5\"",
+        "when = \"all:upgrade_capture_held\"",
+        "[[on_resolve]]\n\n[on_resolve.capture]",
+    ] {
+        assert!(capture.contains(line), "{line} of {capture}");
+    }
+    assert!(!capture.contains("cooldown_holder"), "{capture}");
+    assert!(!capture.contains("channel"), "{capture}");
+    let hack = table("hack_building_hacker");
+    let held = "duration_ms = 2000\nid = \"hacked\"";
+    for line in [
+        "[channel]\ndamage_interrupts = false\ntick_ms = 333\nwind_down_ms = 5133",
+        &format!("[on_resolve.modifier]\n{held}"),
+        &format!("[on_channel_tick.modifier]\n{held}"),
+    ] {
+        assert!(hack.contains(line), "{line} of {hack}");
+    }
+    let steal = table("steal_cash_lotus");
+    let line = "[on_resolve.steal]\namount = 1000\nname = \"money\"";
+    assert!(steal.contains(line), "{line} of {steal}");
+    let lock = table("laser_lock_defender");
+    let line = "[on_resolve.attack]\nmodifier = \"weapon_lock_secondary\"";
+    assert!(lock.contains(line), "{line} of {lock}");
+    assert!(!lock.contains("channel"), "{lock}");
+    let disguise = table("disguise_truck");
+    let line = "[on_resolve.disguise]\nreveal_range = ";
+    assert!(disguise.contains(line), "{line} of {disguise}");
+    assert_eq!(
+        produced.stores.modifiers.of("weapon_lock_secondary"),
+        &ImportedModifier::tagged(&declared("weapon_lock_secondary"))
+    );
+    assert_eq!(
+        produced.stores.modifiers.of("hacked"),
+        &ImportedModifier::tagged(&declared("disabled"))
+    );
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Disguise", PowerDropCause::Disguise),
+            ("Lotus", PowerDropCause::AbilityPack),
+            ("Command_Seize", PowerDropCause::AbilityNumber),
+            ("Command_Charge", PowerDropCause::Charge),
+            ("Ranger", PowerDropCause::AbilityPack),
+            ("Command_Lock", PowerDropCause::LaserLock),
+        ]
+    );
+}
+
+#[test]
+fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_detonates() {
+    // A colonel's remote charge, of a target, plants its object, tethered to him as his charges do
+    // not outlive him, after an unpack of 5500 ms, within touch, 0 m, on an enemy or a neutral
+    // building or vehicle; its button of no target detonates them at once, as it skips its unpack
+    // with no target. His timed charge plants one of a 20000 ms life that dies at its end, not
+    // tethered, as they outlive him. A hunter's TNT, ready again after 7500 ms, plants one of
+    // 10000 ms within 5 m, on no aircraft, and a rebel's booby trap, a trap, on an allied or a
+    // neutral building within 5 m; each trips the traps on its target. A detonation of a timed
+    // charge drops its button, and so does a charge of no object a file defines.
+    const OBJECTS: &str = "\
+        Object Colonel\n CommandSet = ColonelSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Remote\n\
+          StartAbilityRange = 0.0\n  UnpackTime = 5500\n  SkipPackingWithNoTarget = Yes\n\
+          SpecialObject = RemoteBomb\n  SpecialObjectsPersistWhenOwnerDies = No\n End\n\
+         Behavior = SpecialAbilityUpdate M2\n  SpecialPowerTemplate = Timed\n\
+          StartAbilityRange = 0.0\n  UnpackTime = 5500\n  SpecialObject = TimedBomb\n\
+          SpecialObjectsPersistWhenOwnerDies = Yes\n End\n\
+         Behavior = SpecialAbilityUpdate M3\n  SpecialPowerTemplate = Lost\n\
+          SpecialObject = Nothing\n End\nEnd\n\
+        Object Hunter\n CommandSet = HunterSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Tnt\n\
+          StartAbilityRange = 5.0\n  SpecialObject = Sticky\n\
+          SpecialObjectsPersistWhenOwnerDies = Yes\n End\n\
+         Behavior = SpecialAbilityUpdate M2\n  SpecialPowerTemplate = Trap\n\
+          StartAbilityRange = 5.0\n  SpecialObject = Booby\n\
+          SpecialObjectsPersistWhenOwnerDies = Yes\n End\nEnd\n\
+        Object Booby\n Body = HighlanderBody B\n  MaxHealth = 1.0\n End\n\
+         Behavior = StickyBombUpdate S\n  GeometryBasedDamageWeapon = BoobyBlast\n End\nEnd\n\
+        Object RemoteBomb\n Body = HighlanderBody B\n  MaxHealth = 1.0\n End\n\
+         Behavior = StickyBombUpdate S\n End\nEnd\n\
+        Object TimedBomb\n Body = HighlanderBody B\n  MaxHealth = 1.0\n End\n\
+         Behavior = LifetimeUpdate L\n  MinLifetime = 20000\n  MaxLifetime = 20000\n End\n\
+         Behavior = StickyBombUpdate S\n End\nEnd\n\
+        Object Sticky\n Body = HighlanderBody B\n  MaxHealth = 1.0\n End\n\
+         Behavior = LifetimeUpdate L\n  MinLifetime = 10000\n  MaxLifetime = 10000\n End\n\
+         Behavior = StickyBombUpdate S\n End\nEnd\n";
+    const SETS: &str = "\
+        CommandSet ColonelSet\n 1 = Command_Remote\n 2 = Command_Detonate\n\
+         3 = Command_Timed\n 4 = Command_TimedBlow\n 5 = Command_Lost\nEnd\n\
+        CommandSet HunterSet\n 1 = Command_Tnt\n 2 = Command_Trap\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Remote\n Command = SPECIAL_POWER\n SpecialPower = Remote\n\
+         Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n\
+        CommandButton Command_Detonate\n Command = SPECIAL_POWER\n SpecialPower = Remote\nEnd\n\
+        CommandButton Command_Timed\n Command = SPECIAL_POWER\n SpecialPower = Timed\n\
+         Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n\
+        CommandButton Command_TimedBlow\n Command = SPECIAL_POWER\n SpecialPower = Timed\nEnd\n\
+        CommandButton Command_Lost\n Command = SPECIAL_POWER\n SpecialPower = Lost\n\
+         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n\
+        CommandButton Command_Tnt\n Command = SPECIAL_POWER\n SpecialPower = Tnt\n\
+         Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n\
+        CommandButton Command_Trap\n Command = SPECIAL_POWER\n SpecialPower = Trap\n\
+         Options = NEED_TARGET_NEUTRAL_OBJECT NEED_TARGET_ALLY_OBJECT\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Remote\n Enum = SPECIAL_REMOTE_CHARGES\nEnd\n\
+        SpecialPower Timed\n Enum = SPECIAL_TIMED_CHARGES\nEnd\n\
+        SpecialPower Lost\n Enum = SPECIAL_TIMED_CHARGES\nEnd\n\
+        SpecialPower Tnt\n Enum = SPECIAL_TANKHUNTER_TNT_ATTACK\n ReloadTime = 7500\nEnd\n\
+        SpecialPower Trap\n Enum = SPECIAL_BOOBY_TRAP\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Colonel", "Hunter"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let targets = |tags: &str| {
+        let filters = ["hostiles", "neutrals"]
+            .into_iter()
+            .flat_map(|relations| {
+                [
+                    format!("{relations}:structure"),
+                    format!("{relations}:vehicle{tags}"),
+                ]
+            })
+            .map(|filter| FilterData::parse(&filter).unwrap());
+        Targeting::Unit(filters.collect())
+    };
+    let plant = |unit_type: &str, life_ms: Option<[u64; 2]>, tethered| AbilityEffect::Plant {
+        unit_type: declared(unit_type),
+        stick: Stick::Rider,
+        life_ms,
+        tethered,
+    };
+    let buildings = ["allies:structure", "neutrals:structure"];
+    let buildings = buildings.map(|filter| FilterData::parse(filter).unwrap());
+    let cast = |targeting, range, windup_ms, reload_ms, effect| AbilityCast {
+        targeting,
+        range,
+        windup_ms,
+        reload_ms,
+        persists: None,
+        effect,
+        spending: Spending::Kept,
+        kind: AbilityKind::Cast,
+    };
+    let touch = ActionRange::meters(Num::ZERO);
+    let made = [
+        (
+            "remote_charge_colonel",
+            cast(
+                targets(""),
+                touch,
+                5500,
+                0,
+                plant("remotebomb", None, Some(Tether::Leaves)),
+            ),
+        ),
+        (
+            "detonate_colonel",
+            cast(
+                Targeting::None,
+                ActionRange::Global,
+                0,
+                0,
+                AbilityEffect::Detonate {
+                    unit_type: declared("remotebomb"),
+                },
+            ),
+        ),
+        (
+            "timed_charge_colonel",
+            cast(
+                targets(""),
+                touch,
+                5500,
+                0,
+                plant("timedbomb", Some([20_000; 2]), None),
+            ),
+        ),
+        (
+            "tnt_hunter",
+            cast(
+                targets(":!aircraft"),
+                ActionRange::meters(Num::int(5)),
+                0,
+                7500,
+                plant("sticky", Some([10_000; 2]), None),
+            ),
+        ),
+        (
+            "booby_trap_hunter",
+            cast(
+                Targeting::Unit(buildings.into()),
+                ActionRange::meters(Num::int(5)),
+                0,
+                0,
+                AbilityEffect::Plant {
+                    unit_type: declared("booby"),
+                    stick: Stick::Trap,
+                    life_ms: None,
+                    tethered: None,
+                },
+            ),
+        ),
+    ];
+    for (id, cast) in made {
+        let id = declared(id);
+        let expected = ImportedAction {
+            keys: cast.keys(None, Some(&action_message(&id))),
+            made: MadeSection::Ability(cast),
+        };
+        assert_eq!(produced.import.actions[&id], expected, "{id}");
+    }
+    assert_eq!(
+        produced
+            .stores
+            .additions
+            .commands(&TypeName::named("colonel")),
+        [
+            "remote_charge_colonel",
+            "detonate_colonel",
+            "timed_charge_colonel"
+        ]
+        .map(declared)
+    );
+    let table = |id: &str| Toml::write(&produced.import.actions[&declared(id)].table());
+    let remote = table("remote_charge_colonel");
+    for line in [
+        "trips = true",
+        "[on_resolve.spawn]\nstick = \"rider\"\ntethered = \"leaves\"\nunit_type = \"remotebomb\"",
+    ] {
+        assert!(remote.contains(line), "{line} of {remote}");
+    }
+    let detonate = table("detonate_colonel");
+    assert!(!detonate.contains("trips"), "{detonate}");
+    for line in [
+        "targeting = \"none\"",
+        "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.end_tethered]\nend = \"dies\"\nunit_type = \"remotebomb\"",
+    ] {
+        assert!(detonate.contains(line), "{line} of {detonate}");
+    }
+    let timed = table("timed_charge_colonel");
+    let line = "[on_resolve.spawn]\ndies = true\nduration_ms = 20000\nstick = \"rider\"\nunit_type = \"timedbomb\"";
+    assert!(timed.contains(line), "{line} of {timed}");
+    let trap = table("booby_trap_hunter");
+    let line = "[on_resolve.spawn]\nstick = \"trap\"\nunit_type = \"booby\"";
+    assert!(trap.contains(line), "{line} of {trap}");
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_TimedBlow", PowerDropCause::Charge),
+            ("Command_Lost", PowerDropCause::Charge),
+        ]
+    );
+}
+
+#[test]
+fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
+    // A saboteur of six modules, in its order: a power plant's power cut 30000 ms, a superweapon's
+    // and a strategy center's powers and a command center's recharged, a supply center's 1000
+    // cash stolen, a barracks', a war factory's and an airfield's hack of 30000 ms but an
+    // aircraft carrier's, and a fake's damage of the most life of a fake, 1000.5 and 400, so
+    // 1001, unresistable: a case for each building, at a hostile structure of its tag not under
+    // construction, within a cell's 10 m, then the saboteur leaves. A spy's internet center's
+    // hack of 15000 ms leaves its hackers inside alone, a loss; a thug of no module drops its
+    // button. A hijacker's hijack captures a hostile vehicle within touch but one no capture
+    // takes, an aircraft, a boat, a drone, a hijacked one or a transport that holds riders, each a
+    // negated tag, the last as either of no transport or of no riders, and marks it `hijacked`,
+    // then the hijacker leaves; one whose
+    // module forbids a kind of no tag, a projectile, drops its button, as one of no module. A
+    // terrorist's car bomb captures for his side an allied or a neutral vehicle within touch of a
+    // set of `CARBOMB`, no car bomb yet, neither an aircraft nor a boat, which then holds the
+    // modifier `car_bomb` of the set's tag, of no end, and the terrorist leaves; a bomber of no
+    // module drops its button.
+    const OBJECTS: &str = "\
+        Object Terrorist\n CommandSet = CarBombSet\n\
+         Behavior = ConvertToCarBombCrateCollide M1\n  RequiredKindOf = VEHICLE\n End\nEnd\n\
+        Object Bomber\n CommandSet = CarBombSet\nEnd\n\
+        Object Hijacker\n CommandSet = HijackSet\n\
+         Behavior = ConvertToHijackedVehicleCrateCollide M1\n  RequiredKindOf = VEHICLE\n End\nEnd\n\
+        Object Carjacker\n CommandSet = HijackSet\n\
+         Behavior = ConvertToHijackedVehicleCrateCollide M1\n  RequiredKindOf = VEHICLE\n\
+          ForbiddenKindOf = PROJECTILE\n End\nEnd\n\
+        Object Walker\n CommandSet = HijackSet\nEnd\n\
+        Object Saboteur\n CommandSet = SabotageSet\n\
+         Behavior = SabotagePowerPlantCrateCollide M1\n  SabotagePowerDuration = 30000\n End\n\
+         Behavior = SabotageSuperweaponCrateCollide M2\n End\n\
+         Behavior = SabotageCommandCenterCrateCollide M3\n End\n\
+         Behavior = SabotageSupplyCenterCrateCollide M4\n  StealCashAmount = 1000\n End\n\
+         Behavior = SabotageMilitaryFactoryCrateCollide M5\n  SabotageDuration = 30000\n End\n\
+         Behavior = SabotageFakeBuildingCrateCollide M6\n End\nEnd\n\
+        Object Spy\n CommandSet = SabotageSet\n\
+         Behavior = SabotageInternetCenterCrateCollide M1\n  SabotageDuration = 15000\n End\nEnd\n\
+        Object Thug\n CommandSet = SabotageSet\nEnd\n\
+        Object FakeCenter\n KindOf = STRUCTURE FS_FAKE\n\
+         Body = ActiveBody M1\n  MaxHealth = 1000.5\n End\nEnd\n\
+        Object FakeBarracks\n KindOf = STRUCTURE FS_FAKE\n\
+         Body = ActiveBody M1\n  MaxHealth = 400\n End\nEnd\n";
+    const SETS: &str = "CommandSet SabotageSet\n 1 = Command_Sabotage\nEnd\n\
+        CommandSet HijackSet\n 1 = Command_Hijack\nEnd\n\
+        CommandSet CarBombSet\n 1 = Command_CarBomb\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Sabotage\n Command = SABOTAGE_BUILDING\n\
+         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n\
+        CommandButton Command_Hijack\n Command = HIJACK_VEHICLE\n\
+         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n\
+        CommandButton Command_CarBomb\n Command = CONVERT_TO_CARBOMB\n\
+         Options = NEED_TARGET_ALLY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let objects = [
+        "Saboteur",
+        "Spy",
+        "Thug",
+        "Hijacker",
+        "Carjacker",
+        "Walker",
+        "Terrorist",
+        "Bomber",
+    ];
+    for object in objects {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let filter = |text: &str| FilterData::parse(text).unwrap();
+    let when = |text: &str| filter(text).tags;
+    let case = |tags: &str, effect: AbilityEffect| EffectCase {
+        when: TagFilterData::new(when(tags)),
+        effect,
+    };
+    let hack = |duration_ms| AbilityEffect::Hack {
+        modifier: declared("hacked"),
+        duration_ms,
+    };
+    let sabotage = |cases: Vec<EffectCase>| {
+        let targets = cases.iter().map(|case| {
+            let mut tags = when("all:structure");
+            tags.extend(case.when.filter().tags.iter().cloned());
+            tags.extend(when("all:!constructing"));
+            FilterData {
+                relations: RelationSet::Hostiles,
+                tags,
+            }
+        });
+        AbilityCast {
+            targeting: Targeting::Unit(targets.collect()),
+            range: ActionRange::meters(Num::int(10)),
+            windup_ms: 0,
+            reload_ms: 0,
+            persists: None,
+            effect: AbilityEffect::First(cases),
+            spending: Spending::Spent,
+            kind: AbilityKind::Cast,
+        }
+    };
+    let saboteur = sabotage(vec![
+        case(
+            "all:power_plant",
+            AbilityEffect::Outage {
+                duration_ms: 30_000,
+            },
+        ),
+        case("all:superweapon", AbilityEffect::Recharge),
+        case("all:strategy_center", AbilityEffect::Recharge),
+        case("all:command_center", AbilityEffect::Recharge),
+        case(
+            "all:supply_center",
+            AbilityEffect::Steal {
+                resource: declared("money"),
+                amount: 1000,
+            },
+        ),
+        case("all:barracks:!aircraft_carrier", hack(30_000)),
+        case("all:war_factory:!aircraft_carrier", hack(30_000)),
+        case("all:airfield:!aircraft_carrier", hack(30_000)),
+        case(
+            "all:fake_building",
+            AbilityEffect::Damage {
+                kind: declared("unresistable"),
+                amount: 1001,
+            },
+        ),
+    ]);
+    let spy = sabotage(vec![case("all:internet_center", hack(15_000))]);
+    let hijacker = AbilityCast {
+        targeting: Targeting::Unit(
+            ["transport", "holding"]
+                .map(|last| {
+                    let vehicle =
+                        "hostiles:vehicle:!immune_to_capture:!aircraft:!boat:!drone:!hijacked";
+                    filter(&format!("{vehicle}:!{last}"))
+                })
+                .into(),
+        ),
+        effect: AbilityEffect::Capture {
+            team: None,
+            modifier: Some(declared("hijacked")),
+        },
+        ..sabotage(Vec::new())
+    };
+    let Targeting::Unit(sabotaged) = &saboteur.targeting else {
+        panic!("{:?}", saboteur.targeting);
+    };
+    assert_eq!(
+        filter("hostiles:structure:power_plant:!constructing"),
+        sabotaged[0]
+    );
+    let terrorist = AbilityCast {
+        targeting: Targeting::Unit(
+            ["allies", "neutrals"]
+                .map(|relations| {
+                    filter(&format!(
+                        "{relations}:vehicle:car_bombable:!set_car_bomb:!aircraft:!boat"
+                    ))
+                })
+                .into(),
+        ),
+        effect: AbilityEffect::Capture {
+            team: None,
+            modifier: Some(declared("car_bomb")),
+        },
+        ..sabotage(Vec::new())
+    };
+    let made = [
+        ("sabotage", "saboteur", saboteur),
+        ("sabotage", "spy", spy),
+        ("hijack", "hijacker", hijacker),
+        ("car_bomb", "terrorist", terrorist),
+    ];
+    for (kind, unit, cast) in made {
+        let id = declared(&format!("{kind}_{unit}"));
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert_eq!(commands, std::slice::from_ref(&id), "{unit}");
+        let expected = ImportedAction {
+            keys: cast.keys(None, Some(&action_message(&id))),
+            made: MadeSection::Ability(cast),
+        };
+        assert_eq!(produced.import.actions[&id], expected, "{unit}");
+    }
+    let table = Toml::write(&produced.import.actions[&declared("sabotage_saboteur")].table());
+    for line in [
+        "range = \"10\"",
+        "[[on_resolve.first]]\nwhen = \"all:power_plant\"\n\n[[on_resolve.first.then]]\n\n\
+         [on_resolve.first.then.outage]\nduration_ms = 30000",
+        "[on_resolve.first.then.recharge]",
+        "[on_resolve.first.then.damage]\namount = 1001\nkind = \"unresistable\"",
+        "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.remove]",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    assert!(!table.contains("windup_ms"), "{table}");
+    let table = Toml::write(&produced.import.actions[&declared("hijack_hijacker")].table());
+    assert!(
+        table.ends_with(
+            "[[on_resolve]]\n\n[on_resolve.capture]\n\n[[on_resolve]]\n\n\
+             [on_resolve.modifier]\nid = \"hijacked\"\n\n[[on_resolve]]\nto = \"source\"\n\n\
+             [on_resolve.remove]\n"
+        ),
+        "{table}"
+    );
+    let table = Toml::write(&produced.import.actions[&declared("car_bomb_terrorist")].table());
+    assert!(
+        table.ends_with(
+            "[[on_resolve]]\n\n[on_resolve.capture]\n\n[[on_resolve]]\n\n\
+             [on_resolve.modifier]\nid = \"car_bomb\"\n\n[[on_resolve]]\nto = \"source\"\n\n\
+             [on_resolve.remove]\n"
+        ),
+        "{table}"
+    );
+    assert_eq!(
+        produced.stores.modifiers.of("hacked"),
+        &ImportedModifier::tagged(&declared("disabled"))
+    );
+    assert_eq!(
+        produced.stores.modifiers.of("car_bomb"),
+        &ImportedModifier::tagged(&declared("set_car_bomb"))
+    );
+    assert_eq!(
+        produced.stores.modifiers.of("hijacked"),
+        &ImportedModifier::tagged(&declared("hijacked"))
+    );
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_CarBomb", PowerDropCause::CarBomb),
+            ("Command_Hijack", PowerDropCause::Hijack),
+            ("Spy", PowerDropCause::SabotageLeftover),
+            ("Command_Sabotage", PowerDropCause::Sabotage),
+        ]
+    );
+    for unit in ["carjacker", "walker", "thug", "bomber"] {
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert!(commands.is_empty(), "{unit}");
+    }
+}
+
+#[test]
+fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_crew() {
+    // A sniper's button fires its secondary weapon, which no source chooses, of a clip of one
+    // shot that kills a pilot, 225 m off, reloaded in 30000 ms, after a pre-attack of 100 ms: a
+    // cast at a hostile vehicle neither a drone, airborne nor unmanned, whose resolve gives it the
+    // neutral team and the modifier `unmanned`, of the tags `disabled` and `unmanned`, of no end.
+    // A grenadier's button fires its primary weapon, which its source chooses, and a gunner's
+    // fires a weapon of damage: each drops its button. A tank gets the crew's use, which any
+    // infantry runs while it is unmanned, within a cell's 10 m, capturing it, purging its
+    // modifier and spending its user; a drone gets none.
+    const OBJECTS: &str = "\
+        Object Sniper\n CommandSet = SnipeSet\n KindOf = INFANTRY\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rifle\n  Weapon = SECONDARY Snipe\n\
+          AutoChooseSources = SECONDARY NONE\n End\nEnd\n\
+        Object Grenadier\n CommandSet = SnipeSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = SECONDARY Snipe\n End\nEnd\n\
+        Object Gunner\n CommandSet = SnipeSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = SECONDARY Rifle\n\
+          AutoChooseSources = SECONDARY NONE\n End\nEnd\n\
+        Object Tank\n KindOf = VEHICLE\nEnd\n\
+        Object Drone\n KindOf = VEHICLE DRONE\nEnd\n";
+    const WEAPONS: &str = "\
+        Weapon Rifle\n PrimaryDamage = 5\n AttackRange = 100\n DelayBetweenShots = 100\nEnd\n\
+        Weapon Snipe\n PrimaryDamage = 1\n AttackRange = 225\n DamageType = KILL_PILOT\n\
+         ClipSize = 1\n ClipReloadTime = 30000\n PreAttackDelay = 100\nEnd\n";
+    const SETS: &str = "CommandSet SnipeSet\n 1 = Command_Snipe\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Snipe\n Command = FIRE_WEAPON\n WeaponSlot = SECONDARY\n\
+         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.weapons.read(WEAPONS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Sniper", "Grenadier", "Gunner", "Tank", "Drone"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let filter = |text: &str| FilterData::parse(text).unwrap();
+    let snipe = AbilityCast {
+        targeting: Targeting::Unit(vec![filter(
+            "hostiles:vehicle:!drone:!air_target:!unmanned",
+        )]),
+        range: ActionRange::meters(Num::int(225)),
+        windup_ms: 100,
+        reload_ms: 30_000,
+        persists: None,
+        effect: AbilityEffect::Capture {
+            team: Some(declared("neutral")),
+            modifier: Some(declared("unmanned")),
+        },
+        spending: Spending::Kept,
+        kind: AbilityKind::Cast,
+    };
+    let id = declared("snipe_sniper");
+    let commands = produced
+        .stores
+        .additions
+        .commands(&TypeName::named("sniper"));
+    assert_eq!(commands, std::slice::from_ref(&id));
+    let expected = ImportedAction {
+        keys: snipe.keys(None, Some(&action_message(&id))),
+        made: MadeSection::Ability(snipe),
+    };
+    assert_eq!(produced.import.actions[&id], expected);
+    let table = Toml::write(&produced.import.actions[&id].table());
+    assert!(
+        table.contains(
+            "[on_resolve.capture]\nteam = \"neutral\"\n\n[[on_resolve]]\n\n\
+             [on_resolve.modifier]\nid = \"unmanned\"\n"
+        ),
+        "{table}"
+    );
+    let crew = AbilityCast {
+        targeting: Targeting::Unit(vec![filter("all:unmanned")]),
+        range: ActionRange::meters(Num::int(10)),
+        windup_ms: 0,
+        reload_ms: 0,
+        persists: None,
+        effect: AbilityEffect::Crew {
+            tag: declared("unmanned"),
+        },
+        spending: Spending::Spent,
+        kind: AbilityKind::Use,
+    };
+    let id = declared("crew");
+    let expected = ImportedAction {
+        keys: crew.keys(None, None),
+        made: MadeSection::Ability(crew),
+    };
+    assert_eq!(produced.import.actions[&id], expected);
+    let table = Toml::write(&produced.import.actions[&id].table());
+    assert!(
+        table.starts_with("kind = \"use\"\n") || table.contains("\nkind = \"use\"\n"),
+        "{table}"
+    );
+    assert!(
+        table.contains(
+            "[on_resolve.capture]\n\n[[on_resolve]]\n\n[on_resolve.purge]\ntag = \"unmanned\"\n\n\
+             [[on_resolve]]\nto = \"source\"\n\n[on_resolve.remove]\n"
+        ),
+        "{table}"
+    );
+    let used = |unit: &str| {
+        let added = produced.stores.additions.get(&TypeName::named(unit));
+        added.map_or_else(Vec::new, |added| added.uses.0.clone())
+    };
+    let crewed = UseData {
+        action: id,
+        users: filter("all:infantry"),
+        open: Some(TagFilterData::new(filter("all:unmanned").tags)),
+    };
+    assert_eq!(used("tank"), [crewed]);
+    assert_eq!(used("drone"), []);
+    assert_eq!(used("sniper"), []);
+    assert_eq!(
+        produced.stores.modifiers.of("unmanned"),
+        &ImportedModifier {
+            tags: vec![declared("disabled"), declared("unmanned")],
+            ..ImportedModifier::tagged(&declared("disabled"))
+        }
+    );
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(dropped, [("Command_Snipe", PowerDropCause::FireWeapon)]);
+    for unit in ["grenadier", "gunner"] {
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert!(commands.is_empty(), "{unit}");
+    }
+}
+
+#[test]
 fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_its_heal() {
     // Emergency Repair: the center's power of `SCIENCE_Repair1`, ready again 240 s after a use,
     // makes a marker that heals vehicles by 100 within 100 m, 200 by `SCIENCE_Repair2`'s list and
     // 300 by `SCIENCE_Repair3`'s. Patch, a second power of `SCIENCE_Repair1`, makes the first
     // marker too. An outpost, which comes after the center, holds Emergency Repair of the second
     // marker alone, whose button drops, as the power is the center's lists. A power of a list
-    // of two objects, and one of infantry, drop.
+    // of two objects, and one of infantry, drop. A van's scan, of no science, needs an upgrade
+    // and makes a ping of 150 m that holds 7.5 s and shrinks over 2.5 s: an area that sees, of
+    // 8333 ms (`PingScan`), on the van's own timer; a ping that shrinks to 50 m drops.
     const OBJECTS: &str = "\
         Object Center\n CommandSet = CenterSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Repair\n\
@@ -987,6 +2064,17 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         Object Outpost\n CommandSet = OutpostSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Repair\n  OCL = Heal2\n\
           CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n\
+        Object Van\n CommandSet = VanSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Scan\n  OCL = Ping\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Far\n  OCL = Far\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n\
+        Object Ping\n VisionRange = 150.0\n\
+         Behavior = DynamicShroudClearingRangeUpdate M1\n  ShrinkDelay = 7500\n\
+          ShrinkTime = 2500\n End\n\
+         Behavior = DeletionUpdate M2\n  MinLifetime = 10000\n  MaxLifetime = 10000\n End\nEnd\n\
+        Object Far\n VisionRange = 150.0\n\
+         Behavior = DynamicShroudClearingRangeUpdate M1\n  FinalVision = 50\n End\nEnd\n\
         Object Marker1\n Behavior = AutoHealBehavior M1\n  HealingAmount = 100\n  Radius = 100.0\n\
           KindOf = VEHICLE\n  SingleBurst = Yes\n  StartsActive = Yes\n End\nEnd\n\
         Object Marker2\n Behavior = AutoHealBehavior M1\n  HealingAmount = 200\n  Radius = 100.0\n\
@@ -1001,22 +2089,30 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         ObjectCreationList Heal3\n CreateObject\n  ObjectNames = Marker3\n  Count = 1\n End\nEnd\n\
         ObjectCreationList Two\n CreateObject\n  ObjectNames = Marker1 Marker2\n  Count = 1\n End\n\
          End\n\
-        ObjectCreationList Medic\n CreateObject\n  ObjectNames = Medic\n  Count = 1\n End\nEnd\n";
+        ObjectCreationList Medic\n CreateObject\n  ObjectNames = Medic\n  Count = 1\n End\nEnd\n\
+        ObjectCreationList Ping\n CreateObject\n  ObjectNames = Ping\n  Count = 1\n End\nEnd\n\
+        ObjectCreationList Far\n CreateObject\n  ObjectNames = Far\n  Count = 1\n End\nEnd\n";
     const POWERS: &str = "\
         SpecialPower Repair\n ReloadTime = 240000\n RequiredScience = SCIENCE_Repair1\n\
          SharedSyncedTimer = Yes\nEnd\n\
         SpecialPower Twice\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
         SpecialPower Medic\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
-        SpecialPower Patch\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n";
+        SpecialPower Patch\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
+        SpecialPower Scan\n ReloadTime = 30000\nEnd\n\
+        SpecialPower Far\n ReloadTime = 30000\nEnd\n";
     const SETS: &str = "\
         CommandSet CenterSet\n 8 = Command_Repair\n 9 = Command_Twice\n 10 = Command_Medic\n\
          11 = Command_Patch\nEnd\n\
-        CommandSet OutpostSet\n 8 = Command_Repair\nEnd\n";
+        CommandSet OutpostSet\n 8 = Command_Repair\nEnd\n\
+        CommandSet VanSet\n 1 = Command_Scan\n 2 = Command_Far\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Repair\n Command = SPECIAL_POWER\n SpecialPower = Repair\nEnd\n\
         CommandButton Command_Twice\n Command = SPECIAL_POWER\n SpecialPower = Twice\nEnd\n\
         CommandButton Command_Medic\n Command = SPECIAL_POWER\n SpecialPower = Medic\nEnd\n\
-        CommandButton Command_Patch\n Command = SPECIAL_POWER\n SpecialPower = Patch\nEnd\n";
+        CommandButton Command_Patch\n Command = SPECIAL_POWER\n SpecialPower = Patch\nEnd\n\
+        CommandButton Command_Scan\n Command = SPECIAL_POWER\n SpecialPower = Scan\n\
+         Options = NEED_UPGRADE\n Upgrade = Upgrade_Scan\nEnd\n\
+        CommandButton Command_Far\n Command = SPECIAL_POWER\n SpecialPower = Far\nEnd\n";
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
     };
@@ -1025,7 +2121,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for producer in ["Center", "Outpost"] {
+    for producer in ["Center", "Outpost", "Van"] {
         let producer = rules.objects.named(producer).unwrap();
         names.unit_type(producer, &rules).unwrap();
     }
@@ -1044,9 +2140,14 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     let heal = Stat::named("power_repair_heal").unwrap();
     let names = PowerNames::of("Repair").unwrap();
     assert_eq!((&names.id, &names.tag, &names.heal), (&id, &id, &heal));
+    let cast = PowerCast::new(declared("marker1"), PowerEffect::Heal(heal.clone()));
+    let shared = PowerReload {
+        reload_ms: 240_000,
+        holder: CooldownHolder::Player,
+    };
     let expected = ImportedAction {
-        keys: PowerCast::keys(&names, 240_000, "action-power-repair"),
-        made: MadeSection::Cast(PowerCast::new(declared("marker1"))),
+        keys: cast.keys(Some(names.when()), shared, "action-power-repair"),
+        made: MadeSection::Cast(cast),
     };
     assert_eq!(import.actions[&id], expected);
     // Its table: a point anywhere, its player's cooldown, its tag, and the heal of its area.
@@ -1092,10 +2193,52 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         .collect();
     let area = AreaWrite {
         radius: Num::int(100),
-        affects: FilterData::parse("allies:vehicle").unwrap(),
+        duration_ms: 0,
+        affects: Some(FilterData::parse("allies:vehicle").unwrap()),
+    };
+    let ping = AreaWrite {
+        radius: Num::int(150),
+        duration_ms: 8333,
+        affects: None,
     };
     // The outpost's marker is no area, as its button dropped before it.
-    assert_eq!(areas, [("marker1", &area)]);
+    assert_eq!(areas, [("marker1", &area), ("ping", &ping)]);
+    // The scan: the van's own timer, while the van holds the tag of its upgrade, and no heal.
+    let scan = declared("power_scan");
+    let van = TypeName::named("van");
+    assert_eq!(
+        produced.stores.additions.commands(&van),
+        std::slice::from_ref(&scan)
+    );
+    let cast = PowerCast::new(declared("ping"), PowerEffect::Scan);
+    let own = PowerReload {
+        reload_ms: 30_000,
+        holder: CooldownHolder::Unit,
+    };
+    let held = TagFilterData::new([FilterTag {
+        name: declared("upgrade_scan_held"),
+        negated: false,
+    }]);
+    let expected = ImportedAction {
+        keys: cast.keys(Some(held), own, "action-power-scan"),
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(import.actions[&scan], expected);
+    let table = Toml::write(&import.actions[&scan].table());
+    for line in [
+        "cooldown_ms = 30000",
+        "when = \"all:upgrade_scan_held\"",
+        "[delivery]\narea = \"ping\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    for absent in ["cooldown_holder", "on_hit", "params"] {
+        assert!(!table.contains(absent), "{absent} of {table}");
+    }
+    let modifiers = &produced.stores.modifiers;
+    let tag = "upgrade_scan_held";
+    assert_eq!(modifiers.of(tag), &ImportedModifier::tagged(&declared(tag)));
+    assert_eq!(modifiers.of("upgrade_scan"), &ImportedModifier::default());
     let outpost = produced
         .stores
         .additions
@@ -1115,9 +2258,217 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     assert_eq!(
         dropped,
         [
-            ("Command_Twice", PowerDropCause::NoBurst),
+            ("Command_Twice", PowerDropCause::NoMarker),
             ("Command_Medic", PowerDropCause::Kind),
             ("Command_Repair", PowerDropCause::OtherLists),
+            ("Command_Far", PowerDropCause::Scan),
+        ]
+    );
+}
+
+#[test]
+fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
+    // Carpet, of `SCIENCE_Carpet` and created at the edge near its source by default, sends 3
+    // bombers of a 500 ms door delay 1.5 × 400 = 600 m back, 35 m apart, closing half on the lead,
+    // each drop but the lead's within 100 m, each waiting up to 3000 ms, dropping 15 bombs every
+    // 300 ms within 400 m, or 450 m as they close in, trying twice, then gone at once; every time
+    // a whole count of frames: 300 ms is 9 frames, 300 ms again. Its drop's offset and variance,
+    // and its bomb's height over structures, are lost. A dud of no death weapon, a payload in a
+    // parachute, a power above its point, a power of levels, a list that makes more than its
+    // delivery, a transport of no delivery and a formation of no aircraft drop.
+    const OBJECTS: &str = "\
+        Object Center\n CommandSet = CenterSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Carpet\n  OCL = Carpet\n End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Cutter\n  OCL = Cutter\n End\n\
+         Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Para\n  OCL = Para\n End\n\
+         Behavior = OCLSpecialPower M4\n  SpecialPowerTemplate = Above\n  OCL = Carpet\n\
+          CreateLocation = CREATE_ABOVE_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M5\n  SpecialPowerTemplate = Levels\n  OCL = Carpet\n\
+          UpgradeOCL = SCIENCE_Carpet2 Cutter\n End\n\
+         Behavior = OCLSpecialPower M6\n  SpecialPowerTemplate = Mixed\n  OCL = Mixed\n End\n\
+         Behavior = OCLSpecialPower M7\n  SpecialPowerTemplate = Grounded\n  OCL = Grounded\n\
+          End\n\
+         Behavior = OCLSpecialPower M8\n  SpecialPowerTemplate = Lone\n  OCL = Lone\n End\nEnd\n\
+        Object Bomber\n KindOf = VEHICLE AIRCRAFT\n Locomotor = SET_NORMAL RaptorWings\n\
+         Behavior = DeliverPayloadAIUpdate M1\n  DoorDelay = 500\n End\n\
+         Geometry = CYLINDER\n GeometryMajorRadius = 6.5\n GeometryHeight = 20.0\nEnd\n\
+        Object Bomb\n KindOf = PROJECTILE\n Locomotor = SET_NORMAL None\n\
+         Body = ActiveBody M1\n  MaxHealth = 100.0\n  InitialHealth = 100.0\n End\n\
+         Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 1\n End\n\
+         Behavior = FireWeaponWhenDeadBehavior M3\n  DeathWeapon = BombWeapon\n\
+          StartsActive = Yes\n End\n\
+         Behavior = HeightDieUpdate M4\n  TargetHeight = 1.0\n\
+          TargetHeightIncludesStructures = Yes\n End\nEnd\n\
+        Object Dud\n Behavior = PhysicsBehavior M1\n  AerodynamicFriction = 1\n End\n\
+         Behavior = HeightDieUpdate M2\n  TargetHeight = 50.0\n End\nEnd\n";
+    const LISTS: &str = "\
+        ObjectCreationList Carpet\n DeliverPayload\n  Transport = Bomber\n  FormationSize = 3\n\
+          FormationSpacing = 35.0\n  WeaponConvergenceFactor = 0.5\n  WeaponErrorRadius = 100\n\
+          DelayDeliveryMax = 3000\n  Payload = Bomb 15\n  DeliveryDistance = 400\n\
+          PreOpenDistance = 50\n  MaxAttempts = 2\n  DropDelay = 300\n\
+          DropOffset = X:0 Y:0 Z:-2\n  DropVariance = X:30 Y:40 Z:0\n\
+          SelfDestructObject = Yes\n End\nEnd\n\
+        ObjectCreationList Cutter\n DeliverPayload\n  Transport = Bomber\n  Payload = Dud\n End\n\
+         End\n\
+        ObjectCreationList Para\n DeliverPayload\n  Transport = Bomber\n  Payload = Bomb 5\n\
+          PutInContainer = Chute\n End\nEnd\n\
+        ObjectCreationList Mixed\n DeliverPayload\n  Transport = Bomber\n  Payload = Bomb\n End\n\
+         CreateObject\n  ObjectNames = Bomb\n End\nEnd\n\
+        ObjectCreationList Grounded\n DeliverPayload\n  Transport = Center\n  Payload = Bomb\n\
+         End\nEnd\n\
+        ObjectCreationList Lone\n DeliverPayload\n  Transport = Bomber\n  FormationSize = 0\n\
+          Payload = Bomb\n End\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Carpet\n ReloadTime = 150000\n RequiredScience = SCIENCE_Carpet\n\
+         SharedSyncedTimer = Yes\nEnd\n\
+        SpecialPower Cutter\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Para\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Above\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Levels\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Mixed\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Grounded\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Lone\n ReloadTime = 1000\nEnd\n";
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Carpet\n 2 = Command_Cutter\n\
+         3 = Command_Para\n 4 = Command_Above\n 5 = Command_Levels\n 6 = Command_Mixed\n\
+         7 = Command_Grounded\n 8 = Command_Lone\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Carpet\n Command = SPECIAL_POWER\n SpecialPower = Carpet\nEnd\n\
+        CommandButton Command_Cutter\n Command = SPECIAL_POWER\n SpecialPower = Cutter\nEnd\n\
+        CommandButton Command_Para\n Command = SPECIAL_POWER\n SpecialPower = Para\nEnd\n\
+        CommandButton Command_Above\n Command = SPECIAL_POWER\n SpecialPower = Above\nEnd\n\
+        CommandButton Command_Levels\n Command = SPECIAL_POWER\n SpecialPower = Levels\nEnd\n\
+        CommandButton Command_Mixed\n Command = SPECIAL_POWER\n SpecialPower = Mixed\nEnd\n\
+        CommandButton Command_Grounded\n Command = SPECIAL_POWER\n SpecialPower = Grounded\nEnd\n\
+        CommandButton Command_Lone\n Command = SPECIAL_POWER\n SpecialPower = Lone\nEnd\n";
+    let mut rules = ZeroHourRules {
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
+    };
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    rules.game_data.gravity = -64.0;
+    rules.creation_lists.read(LISTS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let center = rules.objects.named("Center").unwrap();
+    names.unit_type(center, &rules).unwrap();
+    let mut names = names.into_production();
+    let mut stores = Stores::default();
+    let cx = ProductionCx {
+        rules: &rules,
+        names: &mut names,
+        stores: &mut stores,
+    };
+    let import = ProductionImport::of(cx).unwrap();
+    let carpet = PowerNames::of("Carpet").unwrap();
+    let drop = ImportName::latin("Carpet").id("drop").unwrap();
+    assert_eq!(
+        stores.additions.commands(&TypeName::named("center")),
+        std::slice::from_ref(&carpet.id)
+    );
+    let ms = |ms: i64| Number::from(ms);
+    let run = StrikeRun {
+        unit_type: declared("bomber"),
+        lead: Num::int(600),
+        formation: StrikeFormation {
+            count: NonZeroU8::new(3).unwrap(),
+            spacing: Num::int(35),
+            converge: Num::ONE / Num::int(2),
+            scatter: Num::int(100),
+        },
+        drops: StrikeDrops {
+            action: drop.clone(),
+            count: Number::from(15),
+            every_ms: ms(300),
+            door_ms: Some(ms(500)),
+            reach: Num::int(400),
+            early: Num::int(50),
+            tries: Number::from(2),
+            ends: RunEnd::Vanishes,
+        },
+        delay_ms_max: Some(ms(3000)),
+    };
+    let shared = PowerReload {
+        reload_ms: 150_000,
+        holder: CooldownHolder::Player,
+    };
+    let expected = ImportedAction {
+        keys: shared.keys(Some(carpet.when()), "action-power-carpet"),
+        made: MadeSection::Strike(PowerStrike::new(run)),
+    };
+    assert_eq!(import.actions[&carpet.id], expected);
+    let table = Toml::write(&import.actions[&carpet.id].table());
+    for line in [
+        "targeting = \"point\"",
+        "range = \"global\"",
+        "when = \"all:power_carpet\"",
+        "[on_resolve.run]\ndelay_ms_max = 3000\nlead = \"600\"\nunit_type = \"bomber\"",
+        "[on_resolve.run.drops]\naction = \"drop_carpet\"",
+        "ends = \"vanishes\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    // Its drop delivers a bomb of its own type, which falls from rest toward 64 ÷ 1 = 64 m a
+    // second under the game's gravity of 64, until it is below 1 m, hitting nothing.
+    let dropped = ImportedAction {
+        keys: ActionKeys::new(Targeting::Point),
+        made: MadeSection::Drop(StrikeDrop {
+            bomb: declared("bomb"),
+        }),
+    };
+    assert_eq!(import.actions[&drop], dropped);
+    let table = Toml::write(&import.actions[&drop].table());
+    for line in ["kind = \"drop\"", "[delivery]\nprojectile = \"bomb\""] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    let fall = FreeFallData::new(Num::int(64), Num::ONE).unwrap();
+    let flight = ProjectileData::new(
+        Num::int(64),
+        Num::ZERO,
+        ProjectileHits::Nothing,
+        ProjectileFlightData::Fall(fall),
+    )
+    .unwrap();
+    let object = rules.objects.named("Bomb").unwrap();
+    assert_eq!(
+        StrikeDrop::fall(object, rules.game_data.gravity),
+        Ok(flight.clone())
+    );
+    let bomb_type = names.imported(&TypeName::named("bomb"));
+    assert_eq!(
+        bomb_type,
+        &ImportedType::projectile(flight, object, &rules).unwrap()
+    );
+    assert!(bomb_type.life().is_some());
+    // The science's perk gives the power's tag; the bomber flies, the bomb falls, and the dud of
+    // the dropped power is no type.
+    assert_eq!(
+        import.powers.modifiers[&declared("science_carpet")].tags,
+        std::slice::from_ref(&carpet.id)
+    );
+    assert!(import.sciences.contains("SCIENCE_Carpet"));
+    let types: Vec<String> = names
+        .typed_objects()
+        .into_iter()
+        .map(|named| named.name.to_string())
+        .collect();
+    assert_eq!(types, ["bomb", "bomber", "center"]);
+    let dropped = stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Carpet", PowerDropCause::DropScatter),
+            ("Command_Carpet", PowerDropCause::StructureHeight),
+            ("Command_Cutter", PowerDropCause::Bomb),
+            ("Command_Para", PowerDropCause::Payload),
+            ("Command_Above", PowerDropCause::NotAtLocation),
+            ("Command_Levels", PowerDropCause::StrikeLevels),
+            ("Command_Mixed", PowerDropCause::NoDelivery),
+            ("Command_Grounded", PowerDropCause::Transport),
+            ("Command_Lone", PowerDropCause::StrikeNumber),
         ]
     );
 }

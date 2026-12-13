@@ -8,13 +8,13 @@ use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
 use campfire_values::{Number, Ranked};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `use`, a use of an object: it has no field of its own. The
 /// abilities' casts run it, within a range in meters, so it takes a cast's script, cost, windup,
 /// channel and hold, and no cooldown, toggle, charge, passive or delivery
 /// (04-capabilities/actions.md, Each kind owns its section).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(
     clippy::empty_structs_with_brackets,
@@ -44,10 +44,12 @@ impl KindSection for UseActionData {
                     PipelineField::Script,
                     PipelineField::Cost,
                     PipelineField::WindupMs,
+                    PipelineField::Trips,
                     PipelineField::Channel,
                     PipelineField::Hold,
                     PipelineField::Params,
                     PipelineField::OnResolve,
+                    PipelineField::OnChannelTick,
                 ],
             )
     }

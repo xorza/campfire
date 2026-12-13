@@ -1,6 +1,5 @@
 use std::num::NonZeroU8;
 
-use campfire_common::Ticks;
 use campfire_math::Num;
 use campfire_values::Rank;
 

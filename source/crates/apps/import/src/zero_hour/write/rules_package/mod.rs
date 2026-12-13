@@ -12,7 +12,7 @@ use campfire_mode::{
     ChoiceData, ListEntry, ModeData, ModeParam, ModePatch, Offers, OptionData, RelationData,
     TeamData, TeamManifest,
 };
-use campfire_orders::{ModeRetaliationData, ModeRetaliationPatch};
+use campfire_orders::{ModeGuardData, ModeGuardPatch, ModeRetaliationData, ModeRetaliationPatch};
 use campfire_package::{
     BotData, BotList, Dependency, Language, ModeManifest, PackageHeader, ScriptOrder, TickRange,
 };
@@ -26,20 +26,25 @@ use campfire_values::{PackageName, PackagePath, Relation, Scalar, ScriptSource, 
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
-use crate::zero_hour::format::ini::ai_data_ini::AiRetaliation;
+use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
 use crate::zero_hour::modifiers::mode_modifiers::ModeModifiers;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
+use crate::zero_hour::stages::crate_import::CrateImport;
+use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
+use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
 use crate::zero_hour::stages::science_import::ScienceImport;
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
+use crate::zero_hour::stages::upgrade_import::UpgradeImport;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::additions::Additions;
+use crate::zero_hour::types::crush_import::CrushImport;
 use crate::zero_hour::types::import_team::ImportTeam;
 
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
@@ -191,8 +196,14 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) contains: &'a ContainImport,
     pub(crate) start_money: &'a MoneyChoices,
     pub(crate) retaliation: Option<&'a ModeRetaliationPatch>,
+    pub(crate) guard: &'a ModeGuardPatch,
+    pub(crate) heals: &'a HealImport,
     pub(crate) modifiers: &'a ModeModifiers,
     pub(crate) energy: &'a EnergyImport,
+    pub(crate) crates: &'a CrateImport,
+    pub(crate) crush: &'a CrushImport,
+    pub(crate) upgrades: &'a UpgradeImport,
+    pub(crate) drones: &'a DroneImport,
 }
 
 impl ModeImport<'_> {
@@ -218,8 +229,14 @@ impl ModeImport<'_> {
             contains,
             start_money,
             retaliation,
+            guard,
+            heals,
             modifiers,
             energy,
+            crates,
+            crush,
+            upgrades,
+            drones,
         } = self;
         let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
         let text = |id: &str| TextId::new(id).expect("a message id the import gives");
@@ -346,14 +363,21 @@ impl ModeImport<'_> {
         if let Some(retaliation) = retaliation {
             writer.patch::<ModeRetaliationData>(retaliation);
         }
+        if *guard != ModeGuardPatch::default() {
+            writer.patch::<ModeGuardData>(guard);
+        }
         if energy.power != ModePowerPatch::default() {
             writer.patch::<ModePowerData>(&energy.power);
         }
-        if !combat.armors.is_empty() {
-            writer.patch::<ModeCombatData>(&ModeCombatPatch {
-                armors: Some(combat.armors.clone()),
-                ..ModeCombatPatch::default()
-            });
+        let combat_patch = ModeCombatPatch {
+            armors: (!combat.armors.is_empty()).then(|| combat.armors.clone()),
+            struck: heals.struck.clone(),
+            target_modifiers: (!combat.target_modifiers.is_empty())
+                .then(|| combat.target_modifiers.clone()),
+            ..ModeCombatPatch::default()
+        };
+        if combat_patch != ModeCombatPatch::default() {
+            writer.patch::<ModeCombatData>(&combat_patch);
         }
         let weapons = combat
             .actions
@@ -375,12 +399,24 @@ impl ModeImport<'_> {
             )
         });
         let entries = contains.entry_tables();
+        let crates = crates.actions.iter().map(|(id, table)| (id, table.clone()));
+        let crush = crush.actions.iter().map(|(id, table)| (id, table.clone()));
+        let intervals = (combat.intervals.iter()).map(|(id, table)| (id, table.clone()));
+        let deaths = (combat.deaths.iter()).map(|(id, table)| (id, table.clone()));
+        let starts = (upgrades.starts.iter()).map(|(id, table)| (id, table.clone()));
+        let releases = (drones.deaths.iter()).map(|(id, table)| (id, table.clone()));
         let actions = merged_actions(
             weapons
                 .chain(trains)
                 .chain(gathers)
                 .chain(hacks)
-                .chain(entries),
+                .chain(entries)
+                .chain(crates)
+                .chain(crush)
+                .chain(intervals)
+                .chain(deaths)
+                .chain(starts)
+                .chain(releases),
         );
         if !actions.is_empty() {
             writer.value::<ActionsData>(TomlValue::of(&actions));
@@ -440,7 +476,7 @@ fn merged_actions<'a>(
 /// converts what the choice and the answer read); none when `AIData` gives none of them, and an
 /// error for a value the engine holds no number of.
 pub(crate) fn retaliation(
-    ai: AiRetaliation,
+    ai: HumanAi,
     names: &RulesNames,
 ) -> Result<Option<ModeRetaliationPatch>, ZeroHourError> {
     let (Some(distance), Some(radius), Some(chase_ms)) = (ai.distance, ai.radius, ai.chase_ms)
@@ -460,6 +496,29 @@ pub(crate) fn retaliation(
         radius: Some(length(radius)?),
         chase_ms: Some(u64::try_from(chase_ms).map_err(|_| ZeroHourError::Retaliation)?),
     }))
+}
+
+/// The mode's `[guard]` of `ai`'s values, over the rules package's, which holds the game's own
+/// where `AIData` gives none (09-zero-hour.md, The import writes the guard's numbers); an error for
+/// a value the engine holds no number of, as a time below 0; the mode's load checks the rest.
+pub(crate) fn guard(ai: HumanAi) -> Result<ModeGuardPatch, ZeroHourError> {
+    let ratio = |value: Option<f32>| {
+        value
+            .map(|value| game_float::to_num(value).map_err(|_| ZeroHourError::Guard))
+            .transpose()
+    };
+    let ms = |value: Option<i32>| {
+        value
+            .map(|value| u64::try_from(value).map_err(|_| ZeroHourError::Guard))
+            .transpose()
+    };
+    Ok(ModeGuardPatch {
+        inner: ratio(ai.inner)?,
+        outer: ratio(ai.outer)?,
+        chase_ms: ms(ai.chase_ms)?,
+        scan_ms: ms(ai.scan_ms)?,
+        return_scan_ms: ms(ai.return_scan_ms)?,
+    })
 }
 
 /// The imported package's text in its own language: the names its mode data gives, and each of

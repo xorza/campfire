@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU8, NonZeroU32};
 
 use campfire_common::DeclaredName;
@@ -13,6 +13,7 @@ use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
@@ -47,13 +48,16 @@ pub(crate) struct ScienceImport {
     pub(crate) skill_sets: BTreeMap<DeclaredName, Vec<Vec<DeclaredName>>>,
 }
 
-/// What the sciences' conversion reads: the rules, and the stages whose trains, builds, researches
-/// and starts need sciences, production's powers giving their perks' modifiers.
+/// What the sciences' conversion reads: the rules, the stages whose trains, builds, researches and
+/// starts need sciences, production's powers giving their perks' modifiers, the crates, whose
+/// sciences' perks give their tags, and the sciences the upgrades grant.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScienceSources<'a> {
     pub(crate) rules: &'a ZeroHourRules,
     pub(crate) production: &'a ProductionImport,
     pub(crate) veterancy: &'a VeterancyImport,
+    pub(crate) crates: &'a CrateImport,
+    pub(crate) upgraded: &'a BTreeSet<String>,
 }
 
 /// A perk's button on a page of its faction's panel of perks: its place, from 1, its perk, and its
@@ -115,8 +119,13 @@ impl ScienceImport {
             rules,
             production,
             veterancy,
+            crates,
+            upgraded,
         } = sources;
-        let needed = production.sciences.iter().chain(&veterancy.sciences);
+        let needed = (production.sciences.iter())
+            .chain(&veterancy.sciences)
+            .chain(&crates.sciences)
+            .chain(upgraded);
         let ranks: Vec<_> = rules.ranks.ranks().collect();
         if ranks.is_empty() {
             return Ok(Self::default());
@@ -202,7 +211,12 @@ impl ScienceImport {
             }
             let level = Level::new(rank).filter(|level| level.get() > 1);
             let given = production.powers.modifiers.get(&perk);
-            let given = given.cloned().unwrap_or_default();
+            let mut given = given.cloned().unwrap_or_default();
+            // A science a crate tests gives its tag to every unit of its player (09-zero-hour.md, A
+            // science a crate tests is a tag).
+            if crates.sciences.contains(name) {
+                given.tags.push(perk.clone());
+            }
             (stores.modifiers).insert(ModifierSource::Science, perk.clone(), given)?;
             import.perks.insert(
                 perk.clone(),
@@ -219,7 +233,7 @@ impl ScienceImport {
     }
 
     /// The name of the perk, and of its modifier, of the science `science`.
-    fn perk_name(science: &str) -> Result<DeclaredName, ZeroHourError> {
+    pub(crate) fn perk_name(science: &str) -> Result<DeclaredName, ZeroHourError> {
         Ok(ImportName::latin(science).declared()?)
     }
 

@@ -1,20 +1,23 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
-use campfire_codec::TomlTable;
+use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
 use campfire_production::{
     BuildData, BuildStart, ConstructData, RequiredUnit, RequiresData, ResearchData, ResearchHolder,
     SellData, TrainData,
 };
-use campfire_values::{Number, Ranked, Share, TextId};
+use campfire_stats::StartActionData;
+use campfire_values::{FilterData, Number, Ranked, Share, TextId};
+use serde::Serialize;
 
 use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
 use crate::zero_hour::format::ini::object_ini::ini_build::IniParking;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeKind;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -25,14 +28,22 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::stages::panel_import::PanelButtons;
 use crate::zero_hour::stages::production_cx::ProductionCx;
+use crate::zero_hour::stages::production_import::ability_cast::AbilityCast;
+use crate::zero_hour::stages::production_import::ability_import::{AbilityAt, AbilityImport};
 use crate::zero_hour::stages::production_import::button_plan::{ButtonPlan, Making};
 use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
+use crate::zero_hour::stages::production_import::plan_cast::PlanCast;
+use crate::zero_hour::stages::production_import::plan_import::PlanImport;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
+use crate::zero_hour::stages::production_import::power_strike::{PowerStrike, StrikeDrop};
+use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
+use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
 use crate::zero_hour::stages::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
 use crate::zero_hour::types::import_names::NamedObject;
+use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::types::upgrade_tag;
 
 /// Zero Hour's trains, builds and researches (09-zero-hour.md, Every command set's trains and
@@ -61,6 +72,20 @@ pub(crate) struct ProductionImport {
     pub(crate) sciences: BTreeSet<String>,
     /// The powers it converts to casts and the overcharges to toggles.
     pub(crate) powers: PowerImport,
+    /// The action of each power of a special power button, by its producer and the power's name
+    /// in the game, which an unpause names.
+    powered: BTreeMap<(TypeName, String), DeclaredName>,
+    /// The switches it converts to casts.
+    switches: SwitchImport,
+    /// The special abilities it converts to casts.
+    abilities: AbilityImport,
+    /// The battle plans it converts to casts, and their members.
+    pub(crate) plans: PlanImport,
+    /// The upgrades its buttons need, and the tags their producers hold for them.
+    needed: NeededUpgrades,
+    /// The actions each producer's upgraded command sets alone make, which its base does not
+    /// make, as its own set is what it starts with (09-zero-hour.md, A base start).
+    upgraded_actions: BTreeMap<TypeName, BTreeSet<DeclaredName>>,
 }
 
 /// A button of a command set, by its name in `CommandButton.ini`.
@@ -95,7 +120,15 @@ enum MadeSection {
     Build(BuildData),
     Research(ResearchData),
     Cast(PowerCast),
+    Strike(PowerStrike),
+    Drop(StrikeDrop),
     Toggle,
+    Switch(SwitchCast),
+    Ability(AbilityCast),
+    Plan(PlanCast),
+    /// A start action that applies the modifier it names at its carrier, as a battle plan's chain
+    /// steps (09-zero-hour.md, A battle plan is a cast and a chain of modifiers).
+    Applies(DeclaredName),
 }
 
 impl ImportedAction {
@@ -106,7 +139,36 @@ impl ImportedAction {
             MadeSection::Build(build) => self.keys.table(build),
             MadeSection::Research(research) => self.keys.table(research),
             MadeSection::Cast(cast) => cast.table(&self.keys),
+            MadeSection::Strike(strike) => strike.table(&self.keys),
+            MadeSection::Drop(drop) => drop.table(&self.keys),
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
+            MadeSection::Switch(switch) => switch.table(&self.keys),
+            MadeSection::Ability(ability) => ability.table(&self.keys),
+            MadeSection::Plan(plan) => plan.table(&self.keys),
+            MadeSection::Applies(modifier) => {
+                #[derive(Debug, Serialize)]
+                struct Applied<'a> {
+                    modifier: Modifier<'a>,
+                }
+                #[derive(Debug, Serialize)]
+                struct Modifier<'a> {
+                    id: &'a DeclaredName,
+                }
+                let mut table = self.keys.table(&StartActionData {});
+                let applied = Applied {
+                    modifier: Modifier { id: modifier },
+                };
+                table.insert("on_resolve".to_owned(), TomlValue::of(&[applied]));
+                table
+            }
+        }
+    }
+
+    /// The start action that applies `modifier` at its carrier.
+    fn applying(modifier: &DeclaredName) -> Self {
+        Self {
+            keys: ActionKeys::new(Targeting::Unit(vec![FilterData::all()])),
+            made: MadeSection::Applies(modifier.clone()),
         }
     }
 
@@ -117,7 +179,13 @@ impl ImportedAction {
             MadeSection::Train(_)
             | MadeSection::Build(_)
             | MadeSection::Cast(_)
-            | MadeSection::Toggle => None,
+            | MadeSection::Strike(_)
+            | MadeSection::Drop(_)
+            | MadeSection::Toggle
+            | MadeSection::Switch(_)
+            | MadeSection::Ability(_)
+            | MadeSection::Plan(_)
+            | MadeSection::Applies(_) => None,
         }
     }
 }
@@ -139,7 +207,12 @@ impl ProductionImport {
         let mut queued: VecDeque<NamedObject<'r>> = cx.names.typed_objects().into();
         // A type is visited once, by its name, as several parents may field one variation.
         let mut seen: BTreeSet<TypeName> = queued.iter().map(|named| named.name.clone()).collect();
+        let mut vehicles = Vec::new();
         while let Some(producer) = queued.pop_front() {
+            let kinds = producer.object.kinds();
+            if kinds.holds(ObjectKind::Vehicle) && !kinds.holds(ObjectKind::Drone) {
+                vehicles.push(producer.name.clone());
+            }
             if let Some(parking) = producer.object.build().parking {
                 import.parkings.insert(producer.name.clone(), parking);
             }
@@ -165,7 +238,11 @@ impl ProductionImport {
                     );
                 }
             }
-            import.upgraded_panels(&mut cx, &producer);
+            made.extend(
+                import
+                    .upgraded_panels(&mut cx, &producer)
+                    .map_err(NameError::from)?,
+            );
             made.extend(import.supply_of(&mut cx, &producer));
             made.extend(cx.names.take_fresh());
             for named in made {
@@ -174,19 +251,50 @@ impl ProductionImport {
                 }
             }
         }
+        let crew = import
+            .abilities
+            .crew(&rules.names, &vehicles, &mut cx.stores.additions);
+        import.actions.extend(crew);
         import.airfields(&mut cx.stores.additions);
         for (name, modifier) in import.powers.take_overcharges() {
             (cx.stores.modifiers).insert(ModifierSource::Overcharge, name, modifier)?;
+        }
+        let planned = import
+            .plans
+            .chain(&rules.names, &rules.game_data.plan_bonuses)
+            .map_err(|_| ZeroHourError::BattlePlan)?;
+        import.actions.extend(planned.starts);
+        for (name, modifier) in planned.modifiers {
+            (cx.stores.modifiers).insert(ModifierSource::BattlePlan, name, modifier)?;
+        }
+        let switched = import.switches.take_modifiers(&rules.names);
+        let hacked = import.abilities.take_modifiers(&rules.names);
+        let needed = import.needed.take_modifiers();
+        for (from, name, modifier) in switched.chain(hacked).chain(needed) {
+            (cx.stores.modifiers).insert(from, name, modifier)?;
         }
         Ok(import)
     }
 
     /// Places the panel of each `CommandSetUpgrade` of `producer` that names its set, which the
-    /// upgrade's tag swaps in for its own (02-engine-core.md, An upgrade swaps a look's panel), as
-    /// `PanelButtons::upgraded_place` places each button; the other set one also names is dropped.
-    fn upgraded_panels(&mut self, cx: &mut ProductionCx<'_, '_>, producer: &NamedObject<'_>) {
+    /// upgrade's tag swaps in for its own (02-engine-core.md, An upgrade swaps a look's panel), its
+    /// buttons its own set does not hold converted as its own set's are, once each, so it builds
+    /// what it shows (09-zero-hour.md, An upgrade's set builds what it shows); the other set one
+    /// also names is dropped. The unit types its buttons make, or an error for one whose name
+    /// another object took.
+    fn upgraded_panels<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        producer: &NamedObject<'r>,
+    ) -> Result<Vec<NamedObject<'r>>, NameClash> {
         let rules = cx.rules;
-        let losses = &mut cx.stores.losses;
+        let own = producer.object.build().command_set.as_deref();
+        let own: BTreeSet<&str> = (own.and_then(|set| rules.sets.buttons(set)).into_iter())
+            .flatten()
+            .map(|(_, name)| name)
+            .collect();
+        let mut converted = BTreeSet::new();
+        let mut made = Vec::new();
         for module in producer.object.upgrades() {
             let UpgradeEffect::CommandSet {
                 set: Some(set),
@@ -199,18 +307,39 @@ impl ProductionImport {
                 continue;
             };
             if let Some(alt) = alt {
-                losses.drop(Dropped::of(alt, PanelDropCause::OtherSet));
+                (cx.stores.losses).drop(Dropped::of(alt, PanelDropCause::OtherSet));
             }
-            let buttons = rules.sets.buttons(set).into_iter().flatten();
-            let places = buttons.filter_map(|(place, name)| {
-                let button = rules.buttons.get(name)?;
+            let mut places = Vec::new();
+            for (place, name) in rules.sets.buttons(set).into_iter().flatten() {
+                let action = if own.contains(name) || !converted.insert(name) {
+                    self.panel.made_of(&producer.name, name)
+                } else {
+                    let ButtonMade { action, unit } = self.button(cx, producer, name)?;
+                    made.extend(unit);
+                    if let Some(action) = &action {
+                        (self.upgraded_actions.entry(producer.name.clone()))
+                            .or_default()
+                            .insert(action.clone());
+                    }
+                    action
+                };
+                let Some(button) = rules.buttons.get(name) else {
+                    continue;
+                };
+                let losses = &mut cx.stores.losses;
                 let placed = (place, name);
-                (self.panel).upgraded_place(losses, &rules.strings, &producer.name, placed, button)
-            });
-            let places = places.collect();
-            self.panel
-                .upgrade(losses, &producer.name, (tag, set), places);
+                places.extend((self.panel).upgraded_place(
+                    losses,
+                    &rules.strings,
+                    &producer.name,
+                    placed,
+                    button,
+                    action,
+                ));
+            }
+            (self.panel).upgrade(&mut cx.stores.losses, &producer.name, (tag, set), places);
         }
+        Ok(made)
     }
 
     /// Gives `seller`, whose command set holds a sale, its `sell` section: its `RefundValue` of
@@ -326,13 +455,69 @@ impl ProductionImport {
                 });
             }
             ButtonCommand::SpecialPower => {
-                let made = self.powers.power(cx, producer, named);
+                let power = button.power.as_deref();
+                let plan = producer.object.battle_plan();
+                let planned = |power| plan.is_some_and(|plan| plan.power.as_deref() == Some(power));
+                if power.is_some_and(planned) {
+                    let made = (self.plans).plan(cx, &mut self.needed, producer, named);
+                    return Ok(
+                        made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                    );
+                }
+                let ability = power.and_then(|power| {
+                    let module = producer.object.special_ability(power)?;
+                    Some(AbilityAt { power, module })
+                });
+                let made = match ability {
+                    Some(at) => (self.abilities).ability(cx, &mut self.needed, producer, named, at),
+                    None => self.powers.power(cx, &mut self.needed, producer, named),
+                };
+                if let (Some(made), Some(power)) = (&made, power) {
+                    let at = (producer.name.clone(), power.to_owned());
+                    self.powered.insert(at, made.id.clone());
+                }
                 return Ok(
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );
             }
             ButtonCommand::ToggleOvercharge => {
                 let made = self.powers.overcharge(cx, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
+            ButtonCommand::FireWeapon => {
+                let made = self
+                    .abilities
+                    .fire_weapon(cx, &mut self.needed, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
+            ButtonCommand::HijackVehicle => {
+                let made = self.abilities.hijack(cx, &mut self.needed, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
+            ButtonCommand::ConvertToCarBomb => {
+                let made = self
+                    .abilities
+                    .car_bomb(cx, &mut self.needed, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
+            ButtonCommand::SabotageBuilding => {
+                let made = self
+                    .abilities
+                    .sabotage(cx, &mut self.needed, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
+            ButtonCommand::SwitchWeapon => {
+                let made = self.switches.switch(cx, &mut self.needed, producer, named);
                 return Ok(
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );
@@ -344,6 +529,8 @@ impl ProductionImport {
             | ButtonCommand::SetRallyPoint
             | ButtonCommand::ExitContainer
             | ButtonCommand::Evacuate
+            | ButtonCommand::Guard
+            | ButtonCommand::GuardFlyingUnitsOnly
             | ButtonCommand::PurchaseScience
             | ButtonCommand::Other => return Ok(ButtonMade::default()),
         };
@@ -463,6 +650,7 @@ impl ProductionImport {
             message,
             text,
             action,
+            drop,
             sciences,
             unit,
         } = made;
@@ -470,11 +658,25 @@ impl ProductionImport {
         if let Some(action) = action {
             self.actions.insert(id.clone(), action);
         }
+        if let Some((drop, action)) = drop {
+            self.actions.insert(drop, action);
+        }
         self.sciences.extend(sciences);
         ButtonMade {
             action: Self::command(cx.stores.additions.type_mut(&producer.name), id),
             unit,
         }
+    }
+
+    /// Whether `action` of `producer`'s command slots comes of its upgraded command sets alone.
+    pub(crate) fn upgraded_only(&self, producer: &DeclaredName, action: &DeclaredName) -> bool {
+        (self.upgraded_actions.get(producer)).is_some_and(|actions| actions.contains(action))
+    }
+
+    /// The action of the power `power` of the producer `producer` made, as the game names the
+    /// power; none for a power no button of the producer made.
+    pub(crate) fn power_action(&self, producer: &TypeName, power: &str) -> Option<&DeclaredName> {
+        self.powered.get(&(producer.clone(), power.to_owned()))
     }
 
     /// Converts the research button `named` of the set of `producer`: its action,
@@ -618,17 +820,43 @@ impl ProductionImport {
     }
 }
 
+mod ability_cast;
+mod ability_import;
 mod button_plan;
-mod exit_points;
+pub(crate) mod exit_points;
 pub(crate) mod faction_base;
 mod overcharge_toggle;
+mod ping_scan;
+mod plan_cast;
+pub(crate) mod plan_import;
+mod plan_names;
 pub(crate) mod power_cast;
 mod power_import;
+mod power_strike;
+mod switch_cast;
+mod switch_import;
 
 /// The id of the message that names the action `id`, as the engine's action names look one up:
 /// `action-` and the id, its `_` as `-`.
 fn action_message(id: &DeclaredName) -> String {
     format!("action-{}", id.as_str().replace('_', "-"))
+}
+
+#[cfg(test)]
+pub(crate) mod samples {
+    use campfire_common::DeclaredName;
+
+    use crate::zero_hour::rules::type_name::TypeName;
+    use crate::zero_hour::stages::production_import::ProductionImport;
+
+    impl ProductionImport {
+        /// Production that made the action `action` of the power `power` of `producer` alone.
+        pub(crate) fn powered(producer: TypeName, power: &str, action: DeclaredName) -> Self {
+            let mut made = Self::default();
+            made.powered.insert((producer, power.to_owned()), action);
+            made
+        }
+    }
 }
 
 #[cfg(test)]

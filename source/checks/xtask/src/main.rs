@@ -59,8 +59,8 @@ fn run(args: Args, ci: bool) -> Result<ExitStatus, CheckError> {
     let lanes = Lanes { ci, dirs: &dirs };
     let steps = match args {
         Args::Check => lanes.check(),
-        Args::Test { nextest } => lanes.test(&nextest),
-        Args::Generate => vec![lanes.generate()],
+        Args::Test { packages, nextest } => lanes.test(&packages, &nextest),
+        Args::Generate => vec![lanes.generate(&[])],
         Args::Gate => {
             // CI lints each OS on its own runner (02-engine-core.md, One shape for each lane).
             let cross = if ci {
@@ -70,7 +70,7 @@ fn run(args: Args, ci: bool) -> Result<ExitStatus, CheckError> {
             };
             lanes.gate(cross)
         }
-        Args::Lan => lanes.lan(),
+        Args::Lan => Vec::from(lanes.lan()),
         Args::Package => lanes.package(),
         Args::Benches { criterion } => {
             let available = AvailableMemory::bytes().map_err(CheckError::Memory)?;

@@ -57,7 +57,7 @@ impl VisionApi {
     ) -> Checked<()> {
         let radius = radius.get();
         let ticks = ms.get();
-        ctx.queue(VisionEffect {
+        ctx.queue(VisionEffect::Reveal {
             team,
             position,
             radius,

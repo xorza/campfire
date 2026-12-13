@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use campfire_actions::TargetSource;
+use campfire_actions::{AttackAim, TargetSource};
 use campfire_capabilities::Order;
 use campfire_common::Tick;
 use campfire_harness::MatchUnits;
@@ -30,7 +30,8 @@ const MISSILES: &str = "weapon_comancheantitankmissileweapon_vs_vs";
 /// between the map's ridges, clear of its buildings. The Comanche waits 350 m from its targets,
 /// past its weapons' 200 m, so its orders alone start its fights. The buggy stops 215 m from the
 /// first Crusader, their bodies 181 m apart: past the Crusader's gun of 150 m, within the buggy's
-/// rockets of 300 m and the mode's retaliation distance of 200 m. The second Crusader stands 60 m
+/// rockets of 300 m, which its turret fires as it drives up, and the mode's retaliation distance
+/// of 200 m. The second Crusader stands 60 m
 /// from the first, within the mode's radius of 120 m, and 223 m from the buggy, past its own gun.
 /// The driving Crusader passes 100 m from the second Rebel, within its gun's reach, which stands
 /// 340 m from the other Crusader.
@@ -48,7 +49,7 @@ const DRIVE_TO: [i64; 2] = [150, 0];
 /// player 1, America, and player 2, GLA, each from its base start, ordered nothing but the play's
 /// orders, which walk their units out to the middle of the map. America's Comanche, ordered at a
 /// Rebel and then at a Scorpion, fires its cannon at the one and its missiles at the other; a
-/// rocket buggy fires on a standing Crusader from past the Crusader's reach, and the Crusader and
+/// rocket buggy driving up fires on a standing Crusader from past the Crusader's reach, and the Crusader and
 /// its idle neighbour chase it and walk back to their places; and a Crusader driven past a Rebel
 /// fires on it from its turret and drives on to its goal.
 #[derive(Debug)]
@@ -96,7 +97,8 @@ impl CombatPlay {
         tools: PlayTools,
         failures: &mut Vec<CheckFailure>,
     ) -> Option<CombatSteps> {
-        let played = BaseStarts::AMERICA_GLA.play(packages, rate, tools, Self::steps);
+        let played =
+            BaseStarts::AMERICA_GLA.play(packages, rate, tools, |play, _| Self::steps(play));
         played.map_err(|failure| failures.push(failure)).ok()
     }
 
@@ -134,14 +136,13 @@ impl CombatPlay {
             walk(0, units.crusaders[0], CRUSADERS_AT[0]),
             walk(0, units.crusaders[1], CRUSADERS_AT[1]),
         ])?;
-        play.walk(&[walk(1, units.buggy, BUGGY_AT)])?;
-        let rockets = Self::first_hit(play, units.buggy, units.crusaders[0])?;
+        let rockets = Self::first_hit(play, walk(1, units.buggy, BUGGY_AT), units.crusaders[0])?;
         // The call comes in the tick of the hit, once its damage applied.
         let called = units.crusaders.map(|crusader| {
             let progress = play.progress(crusader);
             match progress.target_source() {
                 Some(TargetSource::Retaliation { from, .. })
-                    if progress.attack_target() == Some(units.buggy) =>
+                    if progress.attack_target() == Some(AttackAim::Enemy(units.buggy)) =>
                 {
                     Some(from)
                 }
@@ -236,16 +237,19 @@ impl CombatPlay {
         })
     }
 
-    /// Orders player 2's `unit` to attack `target` in the tick `play` runs next, then runs ticks
-    /// until the target loses life; the ticks it took, the order's own among them.
+    /// Orders `walk` in the tick `play` runs next, whose unit's turret fires on `target` as it
+    /// comes within reach, then runs ticks until the target loses life; the ticks it took, the
+    /// order's own among them. A turret fires on the move, so its first hit may come before the
+    /// walk's end, and an order to attack at the end finds the clip it fired spent.
     fn first_hit(
         play: &mut MatchPlay<'_>,
-        unit: StableId,
+        walk: PlayWalk,
         target: StableId,
     ) -> Result<u64, CheckFailure> {
         let life = play.life(target);
-        play.order_as(1, &[Order::one(unit, OrdersDirective::Attack { target })]);
-        play.step_until("an attack's first hit", |play| play.life(target) != life)
+        let to = OrdersDirective::Move { to: walk.to };
+        play.order_as(walk.player_slot, &[Order::one(walk.unit, to)]);
+        play.step_until("a turret's first hit", |play| play.life(target) != life)
     }
 }
 

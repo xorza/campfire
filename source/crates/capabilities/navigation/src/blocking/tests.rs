@@ -1,3 +1,4 @@
+use campfire_names::TagNames;
 use campfire_sim::IdAllocator;
 use campfire_units::Facing;
 
@@ -21,13 +22,19 @@ fn unit(id: StableId, (x, z): (Num, Num), way: Option<[i128; 2]>, pace: Num) -> 
         weight: Num::ONE,
         into: None,
         stepping: Stepping::NONE,
+        crush: None,
+        tags: TagSet::NONE,
     }
 }
 
 /// The step a walker at the origin, going along +x a step of 2 m, may take past `others`.
 fn step_past(walker: Blocker, others: &[Blocker]) -> Option<Num> {
     let mut blocking = Blocking::default();
-    blocking.read([walker].into_iter().chain(others.iter().copied()));
+    let relations = Relations::default();
+    blocking.read(
+        [walker].into_iter().chain(others.iter().copied()),
+        &relations,
+    );
     let way = Going {
         way: Direction::of([1, 0]).unwrap(),
         leg: None,
@@ -193,6 +200,49 @@ fn a_unit_walked_into_passed_through_or_of_another_layer_blocks_nothing() {
 }
 
 #[test]
+fn a_crusher_that_walks_passes_through_the_units_its_crush_selects() {
+    // A walker whose crush selects enemies passes through an enemy standing 1.5 m ahead, and is
+    // braked 0.25 m on by one of its team; one of no crush is braked by the enemy; and a walker
+    // is braked by an enemy crusher that stands, and passes one that walks.
+    let mut ids = IdAllocator::default();
+    let enemies = Filter::parse("enemies", &TagNames::default()).unwrap();
+    let walker = unit(
+        ids.allocate(),
+        (Num::ZERO, Num::ZERO),
+        Some([1, 0]),
+        Num::ZERO,
+    );
+    let ahead = unit(
+        ids.allocate(),
+        (Num::ONE + Num::HALF, Num::ZERO),
+        None,
+        Num::ZERO,
+    );
+    let enemy = Blocker {
+        team: Some(Team::new(1)),
+        ..ahead
+    };
+    let crusher = Blocker {
+        crush: Some(enemies),
+        ..walker
+    };
+    let braked = Some(Num::QUARTER);
+    assert_eq!(step_past(crusher, &[enemy]), None);
+    assert_eq!(step_past(crusher, &[ahead]), braked);
+    assert_eq!(step_past(walker, &[enemy]), braked);
+    let standing_crusher = Blocker {
+        crush: Some(enemies),
+        ..enemy
+    };
+    assert_eq!(step_past(walker, &[standing_crusher]), braked);
+    let walking_crusher = Blocker {
+        way: Direction::of([0, 1]),
+        ..standing_crusher
+    };
+    assert_eq!(step_past(walker, &[walking_crusher]), None);
+}
+
+#[test]
 fn of_two_head_on_the_lighter_then_the_higher_id_steps_aside_by_the_two_radii() {
     // Two walkers touching head on, 1.25 m apart along x, each going at the other: each brakes to
     // a stop, and the one of the higher id steps aside, by 1.25 m; of weights 2 and 1, the lighter
@@ -211,7 +261,7 @@ fn of_two_head_on_the_lighter_then_the_higher_id_steps_aside_by_the_two_radii() 
             ..unit(high, (reach, Num::ZERO), Some([-1, 0]), Num::ZERO)
         };
         let mut blocking = Blocking::default();
-        blocking.read([west, east]);
+        blocking.read([west, east], &Relations::default());
         let step = Num::int(2);
         [(low, [1, 0]), (high, [-1, 0])].map(|(id, way)| {
             let way = Going {
@@ -229,7 +279,10 @@ fn of_two_head_on_the_lighter_then_the_higher_id_steps_aside_by_the_two_radii() 
     assert_eq!(brakes([1, 2]), [stop(Some(reach)), stop(None)]);
     let mut blocking = Blocking::default();
     let walker = unit(low, (Num::ZERO, Num::ZERO), Some([1, 0]), Num::ZERO);
-    blocking.read([walker, unit(high, (reach, Num::ZERO), None, Num::ZERO)]);
+    blocking.read(
+        [walker, unit(high, (reach, Num::ZERO), None, Num::ZERO)],
+        &Relations::default(),
+    );
     let way = Going {
         way: Direction::of([1, 0]).unwrap(),
         leg: None,

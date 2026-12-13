@@ -21,9 +21,16 @@ pub enum EffectRule {
     /// reads a scaling param.
     #[error("a duration of no whole milliseconds")]
     Duration,
+    /// A count, as a resource's amount, that is no whole number within a `u32` at every rank, or
+    /// that reads a scaling param.
+    #[error("a count of no whole number")]
+    Count,
     /// A list of a delivery's hit or end on an action that delivers nothing, which never runs.
     #[error("the action delivers nothing to hit or end")]
     NoDelivery,
+    /// A list of a channel's tick on an action that channels nothing, which never runs.
+    #[error("the action channels nothing to tick")]
+    NoChannel,
     /// An effect to the unit reached in a list that reaches none: `on_end`, or `on_resolve` of an
     /// action that aims at no unit.
     #[error("an effect to the unit reached, where the list reaches none")]
@@ -32,6 +39,27 @@ pub enum EffectRule {
     /// placement's checks.
     #[error("spawns a unit type with a box body, which only a placement places")]
     SpawnBox,
+    /// A spawn's most life with no least, from which its draw starts.
+    #[error("a spawn's `duration_ms_max` with no `duration_ms`")]
+    SpawnMaxAlone,
+    /// A spawn's death at its life's end with no life to end.
+    #[error("a spawn's `dies` with no `duration_ms`")]
+    SpawnDiesAlone,
+    /// A border of units stuck to a host, which stand at its place, not about it.
+    #[error("a spawn's `border` of units it sticks")]
+    SpawnBorderStuck,
+    /// A border's spacing of 0 or less, whose rings never part.
+    #[error("a spawn's `border` of a spacing of 0 or less")]
+    SpawnSpacing,
+    /// A clearance of a radius below 0.
+    #[error("a spawn's `clear` of a radius below 0")]
+    SpawnClearRadius,
+    /// A spawn inside a container that ties its unit, gives it a life, a level or a border, which
+    /// its container's riding holds no place for.
+    #[error(
+        "a spawn `inside` a container takes no `stick`, `tethered`, `border`, `duration_ms` or `inherits`"
+    )]
+    SpawnInsideTied,
     /// A purge of a tag only the engine gives.
     #[error("purges {0}, a tag only the engine gives")]
     EngineTag(DeclaredName),

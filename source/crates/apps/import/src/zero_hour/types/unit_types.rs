@@ -10,11 +10,13 @@ use campfire_math::Num;
 use campfire_orders::{AcquireData, RetaliateData};
 use campfire_package::UnitsFile;
 
-use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash};
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
-use crate::zero_hour::types::imported_type::{ImportedType, TypeWeapons};
+use crate::zero_hour::types::crush_import::CrushImport;
+use crate::zero_hour::types::imported_type::ImportedType;
 use crate::zero_hour::types::mover_import::MoverImport;
 use crate::zero_hour::types::second_life_import::SecondLifeImport;
 
@@ -26,12 +28,10 @@ pub(crate) struct ImportedTypes {
     types: BTreeMap<TypeName, ImportedType>,
 }
 
-/// The modifiers the units' file names of the types' movers' hurts and second lives
-/// (04-capabilities/stats.md, A hurt type may hold a modifier; 04-capabilities/combat.md, A type
-/// may live twice).
+/// The modifiers the units' file names of the types' second lives (04-capabilities/combat.md, A
+/// type may live twice).
 #[derive(Debug, Default)]
 pub(crate) struct TypeModifiers {
-    movers: MoverImport,
     second_lives: SecondLifeImport,
 }
 
@@ -52,26 +52,47 @@ impl ImportedTypes {
         self.types.contains_key(name)
     }
 
+    /// The crush's import: its action, when a type crushes.
+    pub(crate) fn crush(&self) -> CrushImport {
+        if self.types.values().any(ImportedType::crushes) {
+            CrushImport::held()
+        } else {
+            CrushImport::default()
+        }
+    }
+
     /// The second lives of its types and the hurts of its movers, their modifiers, of `names`'
-    /// life stat and tag, given to `modifiers`; an error for a modifier's name another stage
-    /// gave.
+    /// life stat and tag, and the deploy's modifier of a type that deploys, given to `modifiers`,
+    /// and the upgrade entry of each mover's hurt to its type's `additions`
+    /// (04-capabilities/stats.md, A hurt is an upgrade entry); an error for a modifier's name
+    /// another stage gave.
     pub(crate) fn modifiers(
         &self,
         names: &RulesNames,
         modifiers: &mut ModeModifiers,
+        additions: &mut Additions,
     ) -> Result<TypeModifiers, ModifierClash> {
         let types = self.types.values();
         let movers = types.clone().filter_map(ImportedType::mover);
-        let raises = types.filter_map(ImportedType::second_life);
+        let raises = types.clone().filter_map(ImportedType::second_life);
+        if types.clone().any(ImportedType::deploys) {
+            let deployed = ImportedModifier::tagged(&names.deployed);
+            modifiers.insert(ModifierSource::Deploy, names.deployed.clone(), deployed)?;
+        }
+        let movers = MoverImport::of(movers, modifiers)?;
+        for (name, imported) in &self.types {
+            if let Some(hurt) = imported.mover().and_then(|mover| movers.hurt(mover)) {
+                additions.type_mut(name).upgrades_mut().push(hurt);
+            }
+        }
         Ok(TypeModifiers {
-            movers: MoverImport::of(movers, modifiers)?,
             second_lives: SecondLifeImport::of(raises, names, modifiers)?,
         })
     }
 
     /// The package's `data/units.toml`: each unit type in the order of their names, of the
     /// fields its object gives, what `additions` gives it, its slots of the kinds `names` gives,
-    /// and the `modifiers` of its hurt and its second life.
+    /// and the `modifiers` of its second life.
     pub(crate) fn units_file(
         &self,
         additions: &Additions,
@@ -85,17 +106,7 @@ impl ImportedTypes {
             .map(|(name, imported)| {
                 let added = additions.get(name).unwrap_or(&none);
                 let mut writer = SectionWriter::default();
-                let weapons = TypeWeapons {
-                    all: &added.weapons,
-                    by_slot: &added.weapon_slots,
-                };
-                imported.write(&mut writer, added.bones.as_ref(), weapons);
-                let hurt = imported
-                    .mover()
-                    .and_then(|mover| modifiers.movers.hurt(mover));
-                if let Some(hurt) = hurt {
-                    writer.section(&hurt);
-                }
+                imported.write(&mut writer, added);
                 if let Some(raise) = imported.second_life() {
                     writer.section(&modifiers.second_lives.data(raise));
                 }
@@ -112,8 +123,8 @@ impl ImportedTypes {
                 if !slots.is_empty() {
                     writer.section(&TypeSlotsData(slots));
                 }
-                if let Some(acquire) = imported.acquire().filter(|_| armed) {
-                    writer.patch::<AcquireData>(acquire);
+                if let Some(acquire) = imported.acquire(added).filter(|_| armed) {
+                    writer.patch::<AcquireData>(&acquire);
                 }
                 if let Some(retaliate) = imported.retaliate().filter(|_| armed) {
                     writer.patch::<RetaliateData>(retaliate);
@@ -145,9 +156,20 @@ impl ImportedTypes {
             airfield_bones: _,
             dock: _,
             fire_points: _,
+            exit_bones: _,
             carried: _,
+            deaths: _,
+            pulses: _,
+            defenses: _,
+            mine: _,
+            responses: _,
+            assists: _,
+            struck: _,
             production,
             sell,
+            repair,
+            follow,
+            repair_dock,
             airfield,
             node,
             drop_off,
@@ -159,12 +181,28 @@ impl ImportedTypes {
             area,
             enter,
             rides,
+            pickup,
+            uses,
+            stealth,
+            decoys,
+            tags: _,
+            detect_range: _,
+            detects: _,
         } = added;
         if let Some(production) = production {
             writer.section(production);
         }
         if let Some(sell) = sell {
             writer.section(sell);
+        }
+        if let Some(repair) = repair {
+            writer.section(repair);
+        }
+        if let Some(follow) = follow {
+            writer.section(follow);
+        }
+        if let Some(dock) = repair_dock {
+            writer.section(dock);
         }
         if let Some(airfield) = airfield {
             writer.section(airfield);
@@ -201,6 +239,18 @@ impl ImportedTypes {
             writer.section(&UsesData {
                 kind: names.use_slot.clone(),
             });
+        }
+        if let Some(pickup) = pickup {
+            writer.section(pickup);
+        }
+        if !uses.0.is_empty() {
+            writer.section(uses);
+        }
+        if let Some(stealth) = stealth {
+            writer.section(stealth);
+        }
+        if let Some(decoys) = decoys {
+            writer.section(decoys);
         }
     }
 }

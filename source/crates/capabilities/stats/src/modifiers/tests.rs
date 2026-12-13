@@ -40,6 +40,7 @@ fn applied(
         },
         reapply,
         max_stacks: max_stacks.and_then(NonZeroU32::new),
+        starts: false,
     }
 }
 
@@ -85,16 +86,16 @@ fn a_hold_and_a_timed_application_of_one_instance_keep_both_lifetimes() {
         lifetime_only
     );
     assert!(modifiers.get(id, a).is_some());
-    modifiers.expire(&mut clocks, Tick::new(5));
+    modifiers.expire(&mut clocks, Tick::new(5), |_| {});
     assert!(modifiers.get(id, a).is_some());
-    modifiers.expire(&mut clocks, Tick::new(6));
+    modifiers.expire(&mut clocks, Tick::new(6), |_| {});
     assert!(modifiers.get(id, a).is_none());
     // Applied until tick 6, then held: past tick 6 the hold keeps it, with no end; when the
     // aura lets go, it ends.
     let (mut modifiers, mut clocks) = (Modifiers::default(), ModifierClocks::default());
     modifiers.apply(&mut clocks, timed());
     assert_eq!(modifiers.join(id, a, Hold::Held), lifetime_only);
-    modifiers.expire(&mut clocks, Tick::new(8));
+    modifiers.expire(&mut clocks, Tick::new(8), |_| {});
     let kept = modifiers.get(id, a).unwrap();
     assert_eq!(kept.lifetime.until(), None);
     assert_eq!(
@@ -121,7 +122,7 @@ fn a_hold_and_a_timed_application_of_one_instance_keep_both_lifetimes() {
         }
     );
     assert_eq!(modifiers.apply(&mut clocks, aura), Touched::default());
-    modifiers.expire(&mut clocks, Tick::new(8));
+    modifiers.expire(&mut clocks, Tick::new(8), |_| {});
     let kept = modifiers.get(id, a).unwrap();
     assert!(kept.lifetime.held_by(Hold::Held));
     assert_eq!(kept.shares[0].value, Num::ONE);
@@ -241,10 +242,10 @@ fn modifiers_refresh_stack_to_their_limit_ignore_and_end() {
 
     // As tick 5 starts nothing has ended but the first stack; as 6 starts, the second; as 7
     // starts the third, and as 8 the last, which ends its instance, and the ignored one.
-    assert!(modifiers.expire(&mut clocks, Tick::new(5)).stats);
+    assert!(modifiers.expire(&mut clocks, Tick::new(5), |_| {}).stats);
     assert_eq!(stacks(&modifiers), [(0, 1), (0, 1), (1, 2), (2, 1)]);
-    assert!(!modifiers.expire(&mut clocks, Tick::new(5)).stats);
-    assert!(modifiers.expire(&mut clocks, Tick::new(8)).stats);
+    assert!(!modifiers.expire(&mut clocks, Tick::new(5), |_| {}).stats);
+    assert!(modifiers.expire(&mut clocks, Tick::new(8), |_| {}).stats);
     assert_eq!(stacks(&modifiers), [(0, 1), (0, 1)]);
 
     // A stack of a shorter life, as at another rank, ends in its order: applied in tick 10
@@ -270,7 +271,7 @@ fn modifiers_refresh_stack_to_their_limit_ignore_and_end() {
     assert_eq!(ends(modifiers.get(id, a).unwrap()), [(15, 2), (31, 1)]);
     // As 15 starts two of the 3 end; writing 0 then ends the instance, with its clock, as its
     // last stack's end would.
-    assert!(modifiers.expire(&mut clocks, Tick::new(15)).stats);
+    assert!(modifiers.expire(&mut clocks, Tick::new(15), |_| {}).stats);
     assert_eq!(
         (
             modifiers.get(id, a).unwrap().stacks,
@@ -291,7 +292,7 @@ fn modifiers_refresh_stack_to_their_limit_ignore_and_end() {
         applied(3, a, Reapply::Stack, None, 1, None, Some((16, 2))),
     );
     modifiers.join(ModifierId::new(3), a, Hold::Passive);
-    assert!(modifiers.expire(&mut clocks, Tick::new(19)).stats);
+    assert!(modifiers.expire(&mut clocks, Tick::new(19), |_| {}).stats);
     assert_eq!(modifiers.get(ModifierId::new(3), a).unwrap().stacks, 0);
     // Written 2 stacks and then 0, it stays alike.
     for stacks in [2, 0] {

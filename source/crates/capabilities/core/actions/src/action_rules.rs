@@ -111,6 +111,7 @@ impl Actions {
                     units: source.units,
                 };
                 at.kind(action)?;
+                at.unslotted(action, source.kind)?;
                 at.effects(action)?;
                 if let Some(delivery) = &action.delivery {
                     at.delivery(&**delivery)?;
@@ -141,7 +142,7 @@ impl Actions {
     }
 
     /// The rule of the unit types' slots: each of a kind the mode declares, holding actions of
-    /// its type's package, each once; and each action of an avatar package sits in a slot of the
+    /// its type's package of kinds a slot holds, each once; and each action of an avatar package sits in a slot of the
     /// avatar or of the package's types that stand.
     fn slots_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let kinds = cx.mode_section::<SlotKinds>();
@@ -161,6 +162,13 @@ impl Actions {
                 for id in ids {
                     if actions.is_none_or(|actions| !actions.0.contains_key(id)) {
                         return Err(unknown(ActionId::NAMES, id));
+                    }
+                    let unslotted = actions
+                        .and_then(|actions| actions.0.get(id))
+                        .is_some_and(|action| action.kind().unslotted().is_some());
+                    if unslotted {
+                        let problem = SlotError::Unslotted(id.clone());
+                        return Err(BookError::rule(unit.package, at(), problem));
                     }
                     if !slotted.insert(id) {
                         let problem = SlotError::Repeated(id.clone());
@@ -214,13 +222,17 @@ impl ActionAt<'_, '_> {
     }
 
     /// Its kind: the pipeline's fields its section takes, and the capabilities its section
-    /// needs. A clamp only of an aim at a point, and a hold only of a toggle or a channel.
+    /// needs. A clamp only of an aim at a point, a trip only of an aim at a unit, and a hold only
+    /// of a toggle or a channel.
     fn kind(self, action: &ActionData) -> Result<(), BookError> {
         if let Some(field) = action.misused() {
             return Err(self.problem(ActionProblem::KindField(field)));
         }
         if action.keys.clamp_to_range && action.keys.targeting != Targeting::Point {
             return Err(self.problem(ActionProblem::ClampAims));
+        }
+        if action.keys.trips && !matches!(action.keys.targeting, Targeting::Unit(_)) {
+            return Err(self.problem(ActionProblem::TripAims));
         }
         if action.keys.hold.is_some()
             && action.keys.toggle.is_none()
@@ -235,6 +247,22 @@ impl ActionAt<'_, '_> {
             .try_for_each(|&capability| self.require(capability))
     }
 
+    /// An action of a kind that sits in no slot: in no loadout, as only what runs it names it, and
+    /// aiming as its runner gives its target (04-capabilities/actions.md, An action of no slot
+    /// aims as its runner gives).
+    fn unslotted(self, action: &ActionData, source: SourceKind<'_>) -> Result<(), BookError> {
+        let Some(aim) = action.kind().unslotted() else {
+            return Ok(());
+        };
+        if matches!(source, SourceKind::Loadout) {
+            return Err(self.problem(ActionProblem::LoadoutHolds));
+        }
+        if !aim.holds(&action.keys.targeting) {
+            return Err(self.problem(ActionProblem::UnslottedAims));
+        }
+        Ok(())
+    }
+
     /// Its delivery: of the capability of its form, and a unit type of its package.
     fn delivery(self, delivery: &dyn DeliverySection) -> Result<(), BookError> {
         self.require(delivery.capability())?;
@@ -245,17 +273,33 @@ impl ActionAt<'_, '_> {
         Ok(())
     }
 
-    /// Its effect lists: a hit's or an end's list only of an action that delivers, or of an
-    /// attack, which reaches its target at once; and each list as `effect_list` checks it.
+    /// Its effect lists: a hit's list only of an action that delivers, or of an attack, which
+    /// reaches its target at once, an end's only of one that delivers, whose delivery ends
+    /// somewhere, and a channel's tick's only of one that channels; and each list as
+    /// `effect_list` checks it.
     fn effects(self, action: &ActionData) -> Result<(), BookError> {
         for (list, effects) in action.effect_lists() {
-            let delivers = action.delivery.is_some() || action.kind() == ActionKind::Attack;
-            if !effects.is_empty() && list != ListHook::OnResolve && !delivers {
+            let delivers = match list {
+                ListHook::OnResolve => true,
+                ListHook::OnHit => action.delivery.is_some() || action.kind() == ActionKind::Attack,
+                ListHook::OnEnd => action.delivery.is_some(),
+                ListHook::OnChannelTick => true,
+            };
+            if !effects.is_empty() && !delivers {
                 let rule = EffectRule::NoDelivery;
                 return Err(self.problem(ActionProblem::Effect { list, rule }));
             }
+            if list == ListHook::OnChannelTick
+                && !effects.is_empty()
+                && action.keys.channel.is_none()
+            {
+                let rule = EffectRule::NoChannel;
+                return Err(self.problem(ActionProblem::Effect { list, rule }));
+            }
             let reaches = match list {
-                ListHook::OnResolve => matches!(action.keys.targeting, Targeting::Unit(_)),
+                ListHook::OnResolve | ListHook::OnChannelTick => {
+                    matches!(action.keys.targeting, Targeting::Unit(_))
+                }
                 ListHook::OnHit => true,
                 ListHook::OnEnd => false,
             };
@@ -266,7 +310,7 @@ impl ActionAt<'_, '_> {
 
     /// The list `effects`, which runs before `list` and reaches a unit when `reaches`: each effect
     /// of a capability the mode declares, to a unit the list reaches, unless it takes the point an
-    /// `on_resolve` aimed at a point reached, and each effect's own rules.
+    /// `on_resolve` aimed at a point or an end reached, and each effect's own rules.
     fn effect_list(
         self,
         action: &ActionData,
@@ -274,12 +318,17 @@ impl ActionAt<'_, '_> {
         effects: &[EffectData],
         reaches: bool,
     ) -> Result<(), BookError> {
-        // An `on_resolve` aimed at a point reaches no unit, and a spawn there takes the point.
-        let aims_point = list == ListHook::OnResolve
-            && matches!(
+        // An `on_resolve` aimed at a point reaches no unit, nor does an end, which reaches the
+        // point its delivery ended at, and a spawn there takes the point
+        // (04-capabilities/actions.md, An end reaches its point).
+        let aims_point = match list {
+            ListHook::OnResolve | ListHook::OnChannelTick => matches!(
                 action.keys.targeting,
                 Targeting::Point | Targeting::Direction
-            );
+            ),
+            ListHook::OnHit => false,
+            ListHook::OnEnd => true,
+        };
         let cx = ListRules {
             at: self,
             action,
@@ -319,6 +368,16 @@ impl EffectRuleCx for ListRules<'_, '_> {
         self.at.units.get(name)
     }
 
+    fn package_action(&self, name: &DeclaredName) -> Option<ActionKind> {
+        let actions = self
+            .at
+            .cx
+            .package(self.at.package)
+            .content
+            .get::<ActionsData>()?;
+        actions.0.get(name).map(ActionData::kind)
+    }
+
     fn engine_tag(&self, tag: &DeclaredName) -> bool {
         EngineTag::named(self.at.cx.source().engine_tags, tag.as_str()).is_some()
     }
@@ -345,5 +404,10 @@ impl EffectRuleCx for ListRules<'_, '_> {
         let (at, action) = (self.at, self.action);
         at.effect_list(action, ListHook::OnHit, &lists.on_hit, true)?;
         at.effect_list(action, ListHook::OnEnd, &lists.on_end, false)
+    }
+
+    fn applied(&self, effects: &[EffectData]) -> Result<(), BookError> {
+        self.at
+            .effect_list(self.action, self.list, effects, self.reaches)
     }
 }

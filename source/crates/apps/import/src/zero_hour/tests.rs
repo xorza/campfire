@@ -47,7 +47,7 @@ use campfire_store::{DirEntries, PathError, ReadError};
 use campfire_units::TypeTagsData;
 use campfire_values::Speed;
 use campfire_values::{
-    FilterData, Number, Ranked, Relation, RelationSet, Scalar, Share, Stat, TextId,
+    FilterData, Number, Ranked, Relation, RelationSet, Scalar, Share, Stat, TagFilterData, TextId,
 };
 
 use super::*;
@@ -60,6 +60,7 @@ use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
 use crate::zero_hour::format::ini::command_button_ini::samples::COMMAND_BUTTONS;
 use crate::zero_hour::format::ini::command_set_ini::samples::COMMAND_SETS;
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::ini::game_data_ini::TerrainDraw;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
@@ -95,7 +96,9 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::samples::{declared, every_rate};
 use crate::zero_hour::stages::combat_import::CombatImport;
-use crate::zero_hour::stages::contain_import::ContainImport;
+use crate::zero_hour::stages::contain_import::{ContainImport, ContainSources};
+use crate::zero_hour::stages::crate_import::CrateImport;
+use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::skirmish_start::SkirmishStart;
@@ -507,7 +510,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         let amount = Number::Value(Scalar::Decimal(Num::int(amount)));
         WeaponValue::Own(Ranked::One(amount))
     };
-    let enemies = Targeting::Unit(FilterData::parse("enemies:!air_target").unwrap());
+    let enemies = Targeting::Unit(vec![FilterData::parse("enemies:!air_target").unwrap()]);
     // Each aims within the least of 0.035 radians, 0.035 × 180 ÷ π degrees, but the cannon's 30°.
     let radians: Num = "0.035".parse().unwrap();
     let least = radians.checked_mul_div(Num::int(180), Num::PI, Rounding::NearestEven);
@@ -522,6 +525,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         damage_bonus: Some(fixed_damage.clone()),
         range_bonus: Some(garrison_range.clone()),
         damage_kind: declared("small_arms"),
+        death_kind: None,
         prefers: None,
         clip: Some(ClipData {
             shots: one(3),
@@ -535,11 +539,22 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         streak: None,
         pre_attack: None,
         aim_deg: least,
+        assist: None,
+        suicide: None,
     };
     let mut rifle = ActionData::of(enemies.clone(), rifle);
     rifle.keys.range = meters(100);
+    // The crusader's rifle, of its set of no condition alone, holds while it holds no crate's
+    // first level, as its set of that level holds no rifle.
+    let mut crusader_rifle = rifle.clone();
+    crusader_rifle.keys.when = Some(TagFilterData::new(
+        FilterData::parse("all:!set_crate_upgrade_one")
+            .unwrap()
+            .tags,
+    ));
     // The crusader's cannon fires its shell, of 60 armor-piercing damage within 5 m of where it
-    // ends, to all but its own unit, which scatters 10 m at infantry, within 15° of level.
+    // ends, to all but its own unit, which scatters 10 m at infantry, within 15° of level, and
+    // kills by `EXPLODED`.
     let cannon = AttackData {
         rate: WeaponValue::Own(one(2000)),
         rate_bonus: Some(every_rate()),
@@ -547,9 +562,10 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         damage_bonus: Some(fixed_damage),
         range_bonus: Some(garrison_range.clone()),
         damage_kind: declared("armor_piercing"),
+        death_kind: Some(declared("exploded")),
         prefers: None,
         clip: None,
-        splash: SplashData::new(Num::int(5), RelationSet::All, true),
+        splash: SplashData::new(Num::int(5), RelationSet::All.into(), true),
         scatter: ScatterData::new(
             Num::ZERO,
             BTreeMap::from([(declared("infantry"), Num::int(10))]),
@@ -559,6 +575,8 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         streak: None,
         pre_attack: None,
         aim_deg: Some(Num::int(30)),
+        assist: None,
+        suicide: None,
     };
     let mut cannon = ActionData::of(enemies.clone(), cannon);
     cannon.keys.range = meters(150);
@@ -577,6 +595,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         ]),
         range_bonus: Some(garrison_range),
         damage_kind: declared("explosion"),
+        death_kind: None,
         prefers: None,
         clip: None,
         splash: None,
@@ -586,10 +605,33 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         streak: None,
         pre_attack: None,
         aim_deg: least,
+        assist: None,
+        suicide: None,
     };
-    let mut bolt = ActionData::of(enemies, bolt);
+    let bolt_attack = bolt.clone();
+    let mut bolt = ActionData::of(enemies.clone(), bolt);
     bolt.keys.range = meters(100);
-    bolt.keys.when = Some(RulesNames::default().weapon_upgraded);
+    bolt.keys.when = Some(TagFilterData::new(
+        FilterData::parse("all:weapon_upgrade").unwrap().tags,
+    ));
+    // The flamer of the same set: 10 flame damage within 60 m, a shot each 300 ms, 9 frames,
+    // of no upgrade's bonus, splashing 5 m about its target to every relation but its own unit.
+    let flamer = AttackData {
+        rate: WeaponValue::Own(one(300)),
+        damage: damage(10),
+        damage_bonus: BonusData::of([
+            RulesNames::default().veterancy_damage,
+            RulesNames::default().garrison_damage,
+        ]),
+        damage_kind: declared("flame"),
+        death_kind: None,
+        splash: SplashData::new(Num::int(5), RelationSet::All.into(), true),
+        speed: None,
+        ..bolt_attack
+    };
+    let mut flamer = ActionData::of(enemies, flamer);
+    flamer.keys.range = meters(60);
+    flamer.keys.when = bolt.keys.when.clone();
     // The center's and the barracks' researches, each of its upgrade's cost and time, 30 s, 15.5
     // s and 10 s, 900, 465 and 300 frames, ⌊frames × 100 / 3⌋ ms; the barracks' walls an
     // object's upgrade, which its producer holds.
@@ -633,8 +675,10 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
                 15500,
                 research("upgrade_americarangerflashbang", ResearchHolder::Player)
             ),
-            (declared("weapon_bolt_upgraded"), bolt),
+            (declared("weapon_bolt_if_u"), bolt),
+            (declared("weapon_flamer_if_u"), flamer),
             (declared("weapon_rangerrifle"), rifle),
+            (declared("weapon_rangerrifle_if_nc1"), crusader_rifle),
             (declared("weapon_tankcannon"), cannon),
         ])
     );
@@ -697,6 +741,13 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         [&combat.damage_kinds[0], &combat.damage_kinds[37]],
         [&declared("explosion"), &declared("status")]
     );
+    // Its 21 death types, in its order, each as its `DeathType` names its kind.
+    let deaths: Vec<DeclaredName> = DeathType::ALL.into_iter().map(DeathType::kind).collect();
+    assert_eq!(combat.death_kinds, deaths);
+    assert_eq!(
+        [&combat.death_kinds[0], &combat.death_kinds[20]],
+        [&declared("normal"), &declared("poisoned_gamma")]
+    );
     assert_eq!(combat.life, Some(declared("life")));
     let share = |share: Num| ArmorShare::new(share).unwrap();
     assert_eq!(
@@ -752,16 +803,20 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     assert_eq!(command("americainfantryranger"), Vec::<DeclaredName>::new());
     // Each type's weapons, of its starting set and its upgraded set, in slot order, those
     // dropped left out: the ranger's rifle, in both of its sets, and its upgraded set's bolt
-    // after its starting set's pistol, which drops; its life, its armor, and the command
-    // center's tag of victory.
+    // after its starting set's pistol, which drops, and its flamer; its life, its armor, and the
+    // command center's tag of victory.
     let weapons = |name: &str| slotted(name, "weapon");
     assert_eq!(
         weapons("americainfantryranger"),
-        all_declared(&["weapon_rangerrifle", "weapon_bolt_upgraded"])
+        all_declared(&[
+            "weapon_rangerrifle",
+            "weapon_bolt_if_u",
+            "weapon_flamer_if_u"
+        ])
     );
     assert_eq!(
         weapons("americatankcrusader"),
-        all_declared(&["weapon_tankcannon", "weapon_rangerrifle"])
+        all_declared(&["weapon_tankcannon", "weapon_rangerrifle_if_nc1"])
     );
     assert_eq!(weapons("americavehicledozer"), Vec::<DeclaredName>::new());
     // The crusader scans each 250 ms, written as 266, for the rules data's targets: a hostile unit
@@ -772,9 +827,11 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         "hostiles:base_defense",
         "hostiles:holding",
     ];
+    // The Crusader hides not, so its scan requires nothing of its tags.
     let acquire = AcquireData {
         scan_ms: 266,
         targets: filters.map(|text| FilterData::parse(text).unwrap()).into(),
+        requires: TagFilterData::default(),
     };
     let scan = |name: &str| unit(name).section::<AcquireData>().cloned();
     assert_eq!(scan("americatankcrusader"), Some(acquire));
@@ -797,6 +854,14 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         on_death: OnDeath::Despawn,
         armor: armor.map(declared),
         armors: Vec::new(),
+        deaths: Vec::new(),
+        pulses: Vec::new(),
+        defenses: Vec::new(),
+        mine: None,
+        responses: Vec::new(),
+        assists: None,
+        struck: None,
+        deploy: None,
     };
     let lives = Some(all_declared(&["life"]));
     // The ranger's slow death keeps it 1001 ms, ⌈1001 · 0.03⌉ = 31 of the game's frames, 1033 ms.
@@ -820,7 +885,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     );
     assert_eq!(
         life("americavehicledozer"),
-        (lives, Some(Num::int(250)), Some(&combat(None)))
+        (lives.clone(), Some(Num::int(250)), Some(&combat(None)))
     );
     assert_eq!(life("fortresswall"), (None, None, None));
     let tags = |name: &str| {
@@ -843,9 +908,9 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     );
     // The crusader's turret turns 180° a second, starts an attack within the original's 0.035
     // radians of its aim, 2.00535… degrees, 33,644,228 · 2⁻²⁴, and carries its `PRIMARY` cannon
-    // alone, at place 0, not its `SECONDARY` rifle; its shell, of no life or
-    // body, flies at its cannon's 400 m/s, 2 m wide, on its curve of 50% and 90%, 10 m up,
-    // detonating on what is no player's own structure and on walls, for 10 s.
+    // alone, at place 0, not its `SECONDARY` rifle; its shell, of no body or tag, lives by its
+    // active body's 100 and flies at its cannon's 400 m/s, 2 m wide, on its curve of 50% and 90%,
+    // 10 m up, detonating on what is no player's own structure and on walls, for 10 s.
     assert_eq!(
         unit("americatankcrusader").section::<TurretData>(),
         TurretData::new(
@@ -856,15 +921,17 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         .and_then(|turret| turret.carrying(vec![0]))
         .as_ref()
     );
-    assert_eq!(life("tankshell"), (None, None, None));
+    assert_eq!(
+        life("tankshell"),
+        (lives, Some(Num::int(100)), Some(&combat(None)))
+    );
     assert_eq!(tags("tankshell"), None);
     assert_eq!(
         unit("tankshell").section::<ProjectileData>(),
         Some(&shell_projectile(400))
     );
     // The weapons dropped, each by its cause, in the order the types are read: the ranger's
-    // pistol of a random delay, the flamer of its upgraded set, of a radius and no projectile,
-    // and the crusader's railgun no file defines. The wall's highlander
+    // pistol of a random delay and the crusader's railgun no file defines. The wall's highlander
     // body gives no life; the dozer starts at 200 of its 250, which the engine starts full.
     let dropped: Vec<(&str, WeaponDropCause)> = imported
         .losses
@@ -878,7 +945,6 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         dropped,
         [
             ("Pistol", WeaponDropCause::RandomDelay),
-            ("Flamer", WeaponDropCause::Radius),
             ("Railgun", WeaponDropCause::NoWeapon),
         ]
     );
@@ -945,8 +1011,11 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
     let entry = |triggers: &[&str], all, conflicts: &[&str], modifier| UpgradeData {
         triggers: all_declared(triggers),
         all,
+        sources: NonZeroU32::MIN,
         conflicts: all_declared(conflicts),
         when: None,
+        below: None,
+        stays: true,
         modifier: declared(modifier),
     };
     let [armor, flash, walls] = [
@@ -1051,7 +1120,6 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
         class: class.to_owned(),
         cause,
     };
-    let sets = Dropped::of("AmericaTankCrusader", UpgradeDropCause::Set);
     assert_eq!(
         dropped,
         [
@@ -1060,7 +1128,6 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
                 "ArmorUpgrade",
                 UpgradeDropCause::NoUpgrade
             ),
-            &ImportLoss::Upgrade(sets),
             &module(
                 "AmericaTankCrusader",
                 "MaxHealthUpgrade",
@@ -1068,8 +1135,8 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
             ),
             &module(
                 "AmericaTankCrusader",
-                "StealthUpgrade",
-                UpgradeDropCause::Effect
+                "LocomotorSetUpgrade",
+                UpgradeDropCause::Locomotor
             ),
             &module(
                 "TankShell",
@@ -1151,7 +1218,7 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
     );
     // The units file holds the map's types and the start's, which the start's own reading
     // of the templates adds, those the command sets make, as the import adds them, their
-    // weapons, and the shell the crusader's cannon fires.
+    // weapons, the shell the crusader's cannon fires, and the dozer's repair.
     SkirmishStart::of(&rules, &mut names).unwrap();
     let mut stores = Stores::default();
     let mut names = names.into_production();
@@ -1161,19 +1228,30 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         stores: &mut stores,
     };
     let production = ProductionImport::of(cx).unwrap();
+    let crates = CrateImport::plan(&rules, &mut names, &mut stores.losses).unwrap();
     let mut names = names.into_projectiles();
     let combat = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let veterancy = VeterancyImport::of(&rules, &names, &mut stores).unwrap();
     let sources = UpgradeSources {
         rules: &rules,
         production: &production,
         combat: &combat,
+        veterancy: &veterancy,
     };
     UpgradeImport::convert(sources, &names, &mut stores).unwrap();
-    VeterancyImport::of(&rules, &names, &mut stores).unwrap();
-    ContainImport::of(&rules, &names, &mut stores).unwrap();
+    HealImport::convert(&rules, &names, &mut stores).unwrap();
+    crates
+        .convert(&rules, &names, &veterancy, &mut stores)
+        .unwrap();
+    let sources = ContainSources {
+        rules: &rules,
+        names: &names,
+        hackers: &production.supply.hackers,
+    };
+    ContainImport::of(sources, &mut stores).unwrap();
     let types = names.close();
     let modifiers = types
-        .modifiers(&rules.names, &mut stores.modifiers)
+        .modifiers(&rules.names, &mut stores.modifiers, &mut stores.additions)
         .unwrap();
     let units = types.units_file(&stores.additions, &modifiers, &rules.names);
     assert_eq!(test_dir.read_text("one/game/data/units.toml"), units.text);
@@ -1695,17 +1773,21 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             ),
             ("americafirebase", empty()),
             ("americainfantrypathfinder", empty()),
-            // The Ranger's rifle, of both its sets, in slot A, and its upgrade set's bolt in slot
-            // B, the groups its look's attack conditions test; the Crusader's cannon in A and its
-            // rifle in B.
+            // The Ranger's rifle, of both its sets, in slot A, its upgrade set's bolt in slot B
+            // and its flamer in C, the groups its look's attack conditions test; the Crusader's
+            // cannon in A and its rifle of no crate level in B.
             (
                 "americainfantryranger",
-                armed(&["weapon_rangerrifle", "weapon_bolt_upgraded"]),
+                armed(&[
+                    "weapon_rangerrifle",
+                    "weapon_bolt_if_u",
+                    "weapon_flamer_if_u",
+                ]),
             ),
             ("americapowerplant", empty()),
             (
                 "americatankcrusader",
-                armed(&["weapon_tankcannon", "weapon_rangerrifle"]),
+                armed(&["weapon_tankcannon", "weapon_rangerrifle_if_nc1"]),
             ),
             (
                 "americavehicledozer",

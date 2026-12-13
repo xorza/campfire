@@ -15,8 +15,8 @@ use crate::entering::EntryResolve;
 /// The section of an action of kind `enter`, a container's entry: it has no field of its own. The
 /// abilities' casts run it as a use, within a range in meters of the container's body, and its
 /// resolve puts its rider in the container (04-capabilities/interaction.md, An entry is an action
-/// of the container's), so it takes a windup, and no script, list, cost, channel, cooldown or
-/// delivery.
+/// of the container's), so it takes a windup and a trip, and no script, list, cost, channel,
+/// cooldown or delivery.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(
@@ -41,7 +41,7 @@ impl KindSection for EnterActionData {
     fn takes(&self) -> KindTakes {
         KindTakes::NONE
             .with(Takes::Must, &[PipelineField::Range])
-            .with(Takes::May, &[PipelineField::WindupMs])
+            .with(Takes::May, &[PipelineField::WindupMs, PipelineField::Trips])
     }
 
     fn numbers(&self) -> Vec<&Ranked<Number>> {

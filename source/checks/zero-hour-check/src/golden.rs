@@ -9,24 +9,27 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::CheckError;
 use crate::pins::{
-    BotBase, BotMatchEnd, CombatTicks, ContainedCounts, DefenseTicks, DrivenCounts, EffectCounts,
-    EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HelicopterTicks, JetTicks, LookCounts,
-    MapCounts, MissileTicks, PanelCounts, PowerSteps, ProducedCounts, RangerLook, RoadCounts,
-    ScienceSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplyTicks, TerrainCounts,
-    TransportTicks, UpgradedCounts,
+    BotBase, BotMatchEnd, CombatTicks, ContainedCounts, CrateCounts, DefenseTicks, DeploySteps,
+    DrivenCounts, DroneTicks, EffectCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks,
+    HealCounts, HelicopterTicks, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersTicks,
+    PanelCounts, PlanSteps, PowerSteps, ProducedCounts, RangerLook, RepairTicks, RoadCounts,
+    ScienceSteps, ShieldSteps, SkirmishTicks, SoundCounts, StealthCounts, SuppliedCounts,
+    SupplyTicks, TerrainCounts, TransportTicks, UpgradedCounts,
 };
 
 /// What the check measured of the known version and this importer, each a value no closed form
 /// gives: the fingerprints, a run on Linux and a run on macOS alike; Tournament Desert's counts and
-/// roads; the import's looks, trains, builds, researches, upgrades, supply, containers, weapons
-/// and movers; the plays'
-/// ticks, the supply play's deliveries, the helicopter play's climb, load and fall, the jet play's
-/// sortie, the science play's Paladin, the combat play's hits and returns, the transport play's
-/// boardings, shot, fall and flight, the entry play's boardings, the garrison play's garrison, hit and leave, the defense plays' hits and kills and the missile play's
-/// shot, hit and kill among them;
-/// the bot's base; and how the base play's and the attack play's matches stood. A run pins them,
-/// and a run that blesses writes them again (09-zero-hour.md, The check's measures are a golden
-/// file).
+/// roads; the import's looks, trains, builds, researches, upgrades, supply, containers, crates,
+/// weapons and movers; the plays' ticks, the supply play's deliveries, the helicopter play's climb,
+/// load and fall, the jet play's sortie, the science play's Paladin, the combat play's hits and
+/// returns, the orders play's walks, shots and guard, the transport play's boardings, shot, fall
+/// and flight, the entry play's boardings, the repair play's heals, the garrison play's garrison,
+/// hit and leave, the defense plays' hits and kills, the missile play's shot, hit and kill, the
+/// shield play's missiles shot down among them, the deploy play's unpack, shot and pack, the
+/// battle plan play's plans and paralysis, and the drone play's launch, guard, weld, fight and
+/// fall; the bot's base; and how the base play's and the attack
+/// play's matches stood. A run pins them, and a run that blesses writes them again
+/// (09-zero-hour.md, The check's measures are a golden file).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Golden {
@@ -42,6 +45,9 @@ pub(crate) struct Golden {
     pub(crate) upgraded: UpgradedCounts,
     pub(crate) supplied: SuppliedCounts,
     pub(crate) contained: ContainedCounts,
+    pub(crate) crates: CrateCounts,
+    pub(crate) stealth: StealthCounts,
+    pub(crate) heals: HealCounts,
     pub(crate) effects: EffectCounts,
     pub(crate) panel: PanelCounts,
     pub(crate) sounds: SoundCounts,
@@ -53,14 +59,20 @@ pub(crate) struct Golden {
     pub(crate) jet: JetTicks,
     pub(crate) science: ScienceSteps,
     pub(crate) combat: CombatTicks,
+    pub(crate) orders: OrdersTicks,
     pub(crate) transport: TransportTicks,
     pub(crate) entry: EntryTicks,
+    pub(crate) repair: RepairTicks,
     pub(crate) garrison: GarrisonTicks,
     pub(crate) defense: DefenseTicks,
     pub(crate) patriot: DefenseTicks,
     pub(crate) stinger: DefenseTicks,
     pub(crate) power: PowerSteps,
     pub(crate) missile: MissileTicks,
+    pub(crate) shield: ShieldSteps,
+    pub(crate) deploy: DeploySteps,
+    pub(crate) plan: PlanSteps,
+    pub(crate) drone: DroneTicks,
     pub(crate) bot: BotBase,
     pub(crate) base: BotMatchEnd,
     pub(crate) attack: BotMatchEnd,
@@ -81,6 +93,9 @@ pub(crate) struct Measured {
     pub(crate) upgraded: Option<UpgradedCounts>,
     pub(crate) supplied: Option<SuppliedCounts>,
     pub(crate) contained: Option<ContainedCounts>,
+    pub(crate) crates: Option<CrateCounts>,
+    pub(crate) stealth: Option<StealthCounts>,
+    pub(crate) heals: Option<HealCounts>,
     pub(crate) effects: Option<EffectCounts>,
     pub(crate) panel: Option<PanelCounts>,
     pub(crate) sounds: Option<SoundCounts>,
@@ -92,14 +107,20 @@ pub(crate) struct Measured {
     pub(crate) jet: Option<JetTicks>,
     pub(crate) science: Option<ScienceSteps>,
     pub(crate) combat: Option<CombatTicks>,
+    pub(crate) orders: Option<OrdersTicks>,
     pub(crate) transport: Option<TransportTicks>,
     pub(crate) entry: Option<EntryTicks>,
+    pub(crate) repair: Option<RepairTicks>,
     pub(crate) garrison: Option<GarrisonTicks>,
     pub(crate) defense: Option<DefenseTicks>,
     pub(crate) patriot: Option<DefenseTicks>,
     pub(crate) stinger: Option<DefenseTicks>,
     pub(crate) power: Option<PowerSteps>,
     pub(crate) missile: Option<MissileTicks>,
+    pub(crate) shield: Option<ShieldSteps>,
+    pub(crate) deploy: Option<DeploySteps>,
+    pub(crate) plan: Option<PlanSteps>,
+    pub(crate) drone: Option<DroneTicks>,
     pub(crate) bot: Option<BotBase>,
     pub(crate) base: Option<BotMatchEnd>,
     pub(crate) attack: Option<BotMatchEnd>,
@@ -158,6 +179,9 @@ impl Measured {
             upgraded: self.upgraded?,
             supplied: self.supplied?,
             contained: self.contained?,
+            crates: self.crates?,
+            stealth: self.stealth?,
+            heals: self.heals?,
             effects: self.effects?,
             panel: self.panel?,
             sounds: self.sounds?,
@@ -169,14 +193,20 @@ impl Measured {
             jet: self.jet?,
             science: self.science?,
             combat: self.combat?,
+            orders: self.orders?,
             transport: self.transport?,
             entry: self.entry?,
+            repair: self.repair?,
             garrison: self.garrison?,
             defense: self.defense?,
             patriot: self.patriot?,
             stinger: self.stinger?,
             power: self.power?,
             missile: self.missile?,
+            shield: self.shield?,
+            deploy: self.deploy?,
+            plan: self.plan?,
+            drone: self.drone?,
             bot: self.bot?,
             base: self.base?,
             attack: self.attack?,

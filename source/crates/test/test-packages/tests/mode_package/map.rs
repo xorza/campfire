@@ -5,12 +5,12 @@ use campfire_declarations::NamesListError;
 use campfire_mode::{ChoiceId, MarkerTag, ModeDataError, ModeError, TimerId};
 use campfire_names::Filter;
 use campfire_navigation::NavigationDataError;
-use campfire_orders::{AcquireError, RetaliationError};
+use campfire_orders::{AcquireError, GuardError, RetaliationError};
 use campfire_package::{LoadProblem, Place};
 use campfire_production::ProductionDataError;
 use campfire_sim::Capability;
 use campfire_test_packages::Edit;
-use campfire_units::Layer;
+use campfire_units::{Layer, StatId};
 use campfire_values::{ModifierId, Named, ResourceId, TimeTooLarge, UnitType};
 
 use crate::flaws::{Flaw, fails_each};
@@ -169,6 +169,26 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
         Edit::Set("units.tower.retaliate", r#"{ leash = "10", reach = "20" }"#),
         MODE,
         |problem| rule_at(problem, &unit_type("tower"), &RetaliationError::NoWalk),
+    ),
+    // A guard's ratios are at least 0, the outer at least the inner (04-capabilities/control.md,
+    // The mode's `[guard]` gives its numbers).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Replace(
+            "[choices.spells]",
+            "[guard]\ninner = \"-0.5\"\nouter = \"2\"\nchase_ms = 1000\nscan_ms = 500\nreturn_scan_ms = 1000\n\n[choices.spells]",
+        ),
+        MODE,
+        |problem| rule(problem, &GuardError::Negative),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Replace(
+            "[choices.spells]",
+            "[guard]\ninner = \"2.2\"\nouter = \"1.8\"\nchase_ms = 1000\nscan_ms = 500\nreturn_scan_ms = 1000\n\n[choices.spells]",
+        ),
+        MODE,
+        |problem| rule(problem, &GuardError::OuterInside),
     ),
     Flaw {
         file: UNITS,
@@ -781,6 +801,17 @@ acquire = { scan_ms = 250, targets = ["enemies"] }"#,
         also: &[(MANIFEST, PRODUCTION), (UNITS, GOLD_MINE)],
         package: MODE,
         refused: |problem| rule_at(problem, &entry("actions", "mine"), &TimeTooLarge),
+    },
+    // A gather's bonus is a stat of the mode.
+    Flaw {
+        file: MODE_DATA,
+        edit: Edit::Replace(
+            "[actions.melee_creep_attack]",
+            "[actions.mine]\nkind = \"gather\"\nrange = \"1\"\nwindup_ms = 1000\ntargeting = \"neutrals\"\nresource = \"gold\"\ntake = 5\nbonus = \"haul\"\n\n[actions.melee_creep_attack]",
+        ),
+        also: &[(MANIFEST, PRODUCTION), (UNITS, GOLD_MINE)],
+        package: MODE,
+        refused: |problem| matches!(problem, LoadProblem::Unknown { of: StatId::NAMES, at: Place::Entry { table: "actions", name: action }, name } if action == "mine" && name == "haul"),
     },
     // A producer frees unit types of its package that walk and that no action delivers.
     Flaw {

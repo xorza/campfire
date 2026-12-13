@@ -14,10 +14,13 @@ use campfire_script::{
 };
 use campfire_sim::{EntityIndex, SimTick, SimWorld, StableId};
 use campfire_stats::{
-    CarriedMut, ModifierBook, ModifierClocks, ModifierEvents, ModifierHooks, StatsWorld, UnitStats,
+    CarriedMut, ModifierBook, ModifierClocks, ModifierEvents, ModifierHooks, Stats, StatsWorld,
+    UnitStats,
 };
-use campfire_units::{DamageHit, DamageHits, Deaths, Fallen, Life, StatId, TagEffect};
-use campfire_values::{Block, DamageKind, NameId, UnitTags, UnitType};
+use campfire_units::{
+    BreakTicks, DamageHit, DamageHits, DeathRecord, Deaths, Fallen, Life, StatId, TagEffect,
+};
+use campfire_values::{ActionId, Block, DamageKind, DeathKind, NameId, UnitTags, UnitType};
 
 use crate::armor_book::ArmorBook;
 use crate::combat_book::CombatBook;
@@ -31,7 +34,10 @@ use crate::next_damage::NextDamage;
 use crate::pass_queue::{PassEntry, PassQueue};
 use crate::recent_attack::RecentAttack;
 use crate::recent_attackers::RecentAttackers;
+use crate::response_limits::{HeardDamage, ResponseLimits};
 use crate::second_life::SecondLife;
+use crate::type_struck::TypeStruck;
+use crate::weapon::Weapon;
 use crate::weighers::{Weigh, Weighers};
 
 /// The tick's damage pass: the queue of damage and heals, dealt in order, with the combat events
@@ -230,12 +236,18 @@ impl DamagePass {
         (world.get::<Life>(entity).is_some() && world.lives(entity)).then_some(entity)
     }
 
-    /// What `damage` deals to `target` through the armor its type gives its tags, before the mode
-    /// weighs it: the whole for none.
+    /// What `damage` deals to `target` through the armor its type gives its tags, the whole for
+    /// none, then through the mode's damage scale of its stats, when the mode names one, before
+    /// the mode weighs it (04-capabilities/combat.md, A stat scales the damage a unit takes).
     fn armored(world: &World, target: Entity, damage: Damage) -> Num {
-        ArmorBook::of_unit(world, target).map_or(damage.amount, |armor| {
+        let armored = ArmorBook::of_unit(world, target).map_or(damage.amount, |armor| {
             armor.take(damage.kind, damage.amount)
-        })
+        });
+        let scale = world.resource::<CombatBook>().damage_scale.as_ref();
+        match (scale, world.get::<UnitStats>(target)) {
+            (Some(scale), Some(stats)) => scale.take(stats.values(), damage.kind, armored),
+            _ => armored,
+        }
     }
 
     /// The entity of `id`, when it is living and its tags let damage reach it.
@@ -359,9 +371,12 @@ impl DamagePass {
     /// channel that damage interrupts, then shields absorb it, and the life pool takes the rest.
     /// The source is recorded as the target's attacker; when the damage took the target to zero,
     /// the source is its killer if it still exists, and the others that damaged it within the
-    /// assist window assisted. A living source heals by its `leech` stat, `attack` for an attack's
-    /// damage and `other` for the rest, times the life taken. Each write follows the reads it
-    /// needs, which go to `scratch`.
+    /// assist window assisted. A target the damage took life of and left living holds the mode's
+    /// struck modifier anew, and its type's responses hear the damage (04-capabilities/combat.md,
+    /// A type answers the damage it takes); of a stealth, the strike is recorded
+    /// (04-capabilities/vision.md, A break comes by a contract). A living source heals by its
+    /// `leech` stat, `attack` for an attack's damage and `other` for the rest, times the life
+    /// taken. Each write follows the reads it needs, which go to `scratch`.
     fn deal(world: &mut World, damage: Damage, scratch: &mut DamageScratch) -> Landed {
         let Some(entity) = Self::damageable(world, damage.target) else {
             return Landed::Nothing;
@@ -418,6 +433,33 @@ impl DamagePass {
             world.entity_mut(entity).insert(InSecondLife);
         }
         let killed = !living(world);
+        // From no source, so that every damage renews one instance (04-capabilities/combat.md, A
+        // struck unit holds a modifier for a time; 04-capabilities/combat.md, A type may hold its
+        // own struck modifier).
+        if taken > Num::ZERO && !killed {
+            let struck = world.resource::<CombatBook>().struck;
+            if let Some(struck) = struck {
+                Stats::apply(world, damage.target, struck, None);
+            }
+            let own = world.get::<UnitType>(entity).and_then(|&unit_type| {
+                let book = world.resource::<ById<UnitType, TypeStruck>>();
+                book.get(unit_type).copied()
+            });
+            if let Some(TypeStruck(own)) = own {
+                Stats::apply(world, damage.target, own, None);
+            }
+            let heard = HeardDamage {
+                kind: damage.kind,
+                taken,
+                source,
+            };
+            ResponseLimits::answer(world, entity, damage.target, heard, now);
+        }
+        if taken > Num::ZERO
+            && let Some(mut ticks) = world.get_mut::<BreakTicks>(entity)
+        {
+            ticks.strike(now);
+        }
         if let Some(source) = source {
             let target = damage.target;
             world
@@ -449,18 +491,24 @@ impl DamagePass {
                 .map(|attack| attack.source);
             scratch.assisters.clear();
             scratch.assisters.extend(assisters);
-            let fallen = Fallen::of(world.entity(entity));
+            let record = DeathRecord {
+                fallen: Fallen::of(world.entity(entity)),
+                killer: source,
+                kind: world
+                    .get_resource::<ById<ActionId, Weapon>>()
+                    .map_or(DeathKind::FIRST, |weapons| damage.death(weapons)),
+            };
             let mut deaths = world.resource_mut::<Deaths>();
-            deaths.push(fallen, source, scratch.assisters.iter().copied())
+            deaths.push(record, scratch.assisters.iter().copied())
         });
         if let Some((id, entity)) =
             source.and_then(|id| Self::living(world, id).map(|entity| (id, entity)))
         {
-            let bindings = *world.resource::<CombatBook>();
+            let book = world.resource::<CombatBook>();
             let stat = if damage.cause.is_attack() {
-                bindings.leech_attack
+                book.leech_attack
             } else {
-                bindings.leech_other
+                book.leech_other
             };
             let amount =
                 taken.saturating_mul(Self::stat(world, entity, stat), Rounding::NearestEven);
@@ -482,8 +530,8 @@ impl DamagePass {
     /// Heals the life pool of `entity`, a living unit, by `amount` times one plus its
     /// `heal_scale` stat.
     pub(super) fn heal(world: &mut World, entity: Entity, amount: Num) {
-        let bindings = *world.resource::<CombatBook>();
-        let scale = Self::stat(world, entity, bindings.heal_scale);
+        let heal_scale = world.resource::<CombatBook>().heal_scale;
+        let scale = Self::stat(world, entity, heal_scale);
         let received = Num::ONE.checked_add(scale).unwrap_or(Num::MAX);
         let amount = amount.saturating_mul(received, Rounding::NearestEven);
         if amount > Num::ZERO {

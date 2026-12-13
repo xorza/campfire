@@ -8,15 +8,44 @@ use crate::zero_hour::format::ini::object_ini::draw_module::{
 };
 use crate::zero_hour::format::ini::object_ini::fight_data::{FightBlock, IniMissile, IniShell};
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
+use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
+use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
+use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
+use crate::zero_hour::format::ini::object_ini::ini_convert::IniConvert;
+use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
+use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
+use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
+use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
+use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
+use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
+use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
+use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
+use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
-use crate::zero_hour::format::ini::object_ini::ini_power::PowerModule;
+use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
+use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
+use crate::zero_hour::format::ini::object_ini::ini_power_module::IniPowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
-use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
+use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
+use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
+use crate::zero_hour::format::ini::object_ini::ini_sabotage::IniSabotage;
+use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
+use crate::zero_hour::format::ini::object_ini::ini_slaved::IniSlaved;
+use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
+use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
+use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
+use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
+use crate::zero_hour::format::ini::object_ini::ini_supply::{GathererClass, SupplyModule};
+use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
+use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
@@ -36,8 +65,11 @@ const MODEL_DRAWS: [&str; 11] = [
     "w3dtruckdraw",
 ];
 
-/// The locomotor set an object moves by, and the one a jet taxis by, of `TheLocomotorSetNames`.
+/// The locomotor set an object moves by, the one it moves by upgraded, and the one a jet taxis
+/// by, of `TheLocomotorSetNames`.
 pub(super) const SET_NORMAL: &str = "set_normal";
+
+pub(super) const SET_NORMAL_UPGRADED: &str = "set_normal_upgraded";
 
 pub(super) const SET_TAXIING: &str = "set_taxiing";
 
@@ -103,20 +135,86 @@ pub(super) enum ReadBlock {
     Production(ProductionModule),
     /// A behavior module whose fields supply reads.
     Supply(SupplyModule),
-    /// A special power's or a heal burst's module.
-    Power(PowerModule),
+    /// A dozer's or a worker's AI module, whose repair the object reads, and whose gather supply
+    /// reads for a worker's.
+    Repairer {
+        gathers: bool,
+    },
+    /// A special power's module.
+    Power,
     /// An upgrade module, the object's last.
     Upgrade,
     /// A `PhysicsBehavior`, whose mass a wreck reads.
     Physics,
     /// A `LifetimeUpdate`, whose lifetime a wreck reads.
     Lifetime,
+    /// A `DeletionUpdate`, whose lifetime a crate reads.
+    Deletion,
+    /// A crate collide module, the object's last.
+    CrateCollide,
+    /// A `CreateCrateDie`, the object's last.
+    CrateDie,
     /// A `PropagandaTowerBehavior`, whose aura heals.
     Propaganda,
+    /// A `HordeUpdate`, whose objects fire faster together.
+    Horde,
+    /// A `SlavedUpdate`, whose object follows its master.
+    Slaved,
+    /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
+    UpgradeDie,
     /// An `OverchargeBehavior`, which its plant toggles.
     Overcharge,
+    /// A `PowerPlantUpdate`, whose rods' time its upgrade reads.
+    PowerPlant,
+    /// A `RepairDockUpdate`, whose dock mends.
+    RepairDock,
+    /// A `StealthUpdate`, whose object hides.
+    Stealth,
+    /// A `StealthDetectorUpdate`, whose object detects.
+    Detector,
+    /// A `ToppleUpdate`, whose object a crusher fells.
+    Topple,
+    /// A `PoisonedBehavior`, whose object a poison hurts over time.
+    Poisoned,
+    /// A `FlammableUpdate`, whose object flame sets aflame.
+    Flammable,
+    /// A `FireWeaponUpdate`, the object's last, whose weapon it fires at its place.
+    FireWeapon,
+    /// A `FireWeaponWhenDeadBehavior`, the object's last, whose weapon it fires as it dies.
+    DeathWeapon,
+    /// An `EjectPilotDie`, whose pilot its object ejects as it dies.
+    EjectPilot,
+    /// A `BattlePlanUpdate`, whose object chooses its player's battle plan.
+    BattlePlan,
+    /// A `PointDefenseLaserUpdate`, the object's last, whose weapon it fires at what it tracks.
+    PointDefense,
+    /// A `SpecialAbilityUpdate`, whose power its object runs at a target.
+    SpecialAbility,
+    /// A power module but an `OCLSpecialPower`, whose power may start paused.
+    PowerModule,
+    /// A `Sabotage*CrateCollide`, what its object does to a building it walks into.
+    Sabotage,
+    /// A `ConvertToHijackedVehicleCrateCollide` or a `ConvertToCarBombCrateCollide`, what
+    /// vehicles its object converts.
+    Convert,
+    /// An `AssistedTargetingUpdate`, whose object answers its allies' calls for help.
+    Assist,
+    /// A `StickyBombUpdate`, which holds its object to its target.
+    StickyBomb,
+    /// A `DemoTrapUpdate`, which detonates its object as an enemy comes near or at a switch.
+    DemoTrap,
+    /// A `MinefieldBehavior`, whose object is a field of mines its touchers set off.
+    Minefield,
+    /// A `StructureCollapseUpdate`, whose object collapses as it dies.
+    Collapse,
+    /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
+    ShroudChange,
+    /// A `HeightDieUpdate`, whose object dies below a height.
+    HeightDie,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
     GrantUpgrade,
+    /// A `LockWeaponCreate`, whose slot the object is made locked to.
+    LockWeapon,
     /// A `VeterancyGainCreate`, whose level the object is made at.
     VeterancyGain,
     /// A slow death module, the object's last.
@@ -162,8 +260,86 @@ impl OpenObject {
             }
             ModuleClass::Spawn => self.supply(SupplyModule::Spawn),
             ModuleClass::AutoDeposit => self.supply(SupplyModule::Deposit),
-            ModuleClass::OclSpecialPower => self.power(PowerModule::Ocl),
-            ModuleClass::AutoHeal => self.power(PowerModule::Heal),
+            ModuleClass::OclSpecialPower => {
+                self.object.powers.open();
+                ReadBlock::Power
+            }
+            ModuleClass::BaseRegenerate => {
+                self.object.regenerates = true;
+                return None;
+            }
+            ModuleClass::StickyBomb => {
+                self.object.sticky = Some(IniStickyBomb::default());
+                ReadBlock::StickyBomb
+            }
+            ModuleClass::DemoTrap => {
+                self.object.demo_trap = Some(IniDemoTrap::default());
+                ReadBlock::DemoTrap
+            }
+            ModuleClass::Minefield => {
+                self.object.minefield = Some(IniMinefield::default());
+                ReadBlock::Minefield
+            }
+            ModuleClass::SquishCollide => {
+                self.object.crush.squishes = true;
+                return None;
+            }
+            ModuleClass::Topple => {
+                self.object.topple = Some(IniTopple::default());
+                ReadBlock::Topple
+            }
+            ModuleClass::Poisoned => {
+                self.object.poisoned = Some(IniPoisoned::default());
+                ReadBlock::Poisoned
+            }
+            ModuleClass::Flammable => {
+                self.object.flammable = Some(IniFlammable::default());
+                ReadBlock::Flammable
+            }
+            ModuleClass::FireWeapon => {
+                self.object.fire_weapons.push(IniFireWeapon::default());
+                ReadBlock::FireWeapon
+            }
+            ModuleClass::DeathWeapon => {
+                self.object.death_weapons.push(IniDeathWeapon::default());
+                ReadBlock::DeathWeapon
+            }
+            ModuleClass::EjectPilot => {
+                self.object.eject_pilots.push(IniEjectPilot::default());
+                ReadBlock::EjectPilot
+            }
+            ModuleClass::BattlePlan => {
+                self.object.battle_plan = Some(IniBattlePlan::default());
+                ReadBlock::BattlePlan
+            }
+            ModuleClass::PointDefense => {
+                self.object.point_defenses.push(IniPointDefense::default());
+                ReadBlock::PointDefense
+            }
+            ModuleClass::SpecialAbility => {
+                (self.object.special_abilities).push(IniSpecialAbility::default());
+                ReadBlock::SpecialAbility
+            }
+            ModuleClass::PowerModule(_) => {
+                (self.object.power_modules).push(IniPowerModule::default());
+                ReadBlock::PowerModule
+            }
+            ModuleClass::Sabotage(kind) => {
+                self.object.sabotages.push(IniSabotage::new(kind));
+                ReadBlock::Sabotage
+            }
+            ModuleClass::Convert(kind) => {
+                self.object.converts.push(IniConvert::new(kind));
+                ReadBlock::Convert
+            }
+            ModuleClass::Assist => {
+                self.object.assist = Some(IniAssist::default());
+                ReadBlock::Assist
+            }
+            ModuleClass::Collapse => {
+                self.object.collapse = Some(IniCollapse::default());
+                ReadBlock::Collapse
+            }
             ModuleClass::Upgrade(class) => {
                 self.object
                     .upgrades
@@ -172,15 +348,65 @@ impl OpenObject {
             }
             ModuleClass::Physics => ReadBlock::Physics,
             ModuleClass::Lifetime => ReadBlock::Lifetime,
+            ModuleClass::DeletionUpdate => ReadBlock::Deletion,
+            ModuleClass::CrateCollide(class) => {
+                (self.object.crate_collides).push(IniCrateCollide::new(class));
+                ReadBlock::CrateCollide
+            }
+            ModuleClass::CreateCrateDie => {
+                self.object.crate_dies.push(IniCrateDie::default());
+                ReadBlock::CrateDie
+            }
             ModuleClass::PropagandaTower => {
                 self.object.propaganda = Some(IniPropaganda::default());
                 ReadBlock::Propaganda
+            }
+            ModuleClass::Horde => {
+                self.object.horde = Some(IniHorde::default());
+                ReadBlock::Horde
+            }
+            ModuleClass::Slaved => {
+                self.object.slaved = Some(IniSlaved::default());
+                ReadBlock::Slaved
+            }
+            ModuleClass::UpgradeDie => {
+                self.object.upgrade_dies.push(IniUpgradeDie::default());
+                ReadBlock::UpgradeDie
             }
             ModuleClass::Overcharge => {
                 self.object.overcharge = Some(IniOvercharge::default());
                 ReadBlock::Overcharge
             }
+            // `PowerPlantUpdateModuleData` starts its `RodsExtendTime` at 0.
+            ModuleClass::PowerPlant => {
+                self.object.rods_ms = Some(0);
+                ReadBlock::PowerPlant
+            }
+            ModuleClass::RepairDock => {
+                self.object.repair_dock = Some(IniRepairDock::default());
+                ReadBlock::RepairDock
+            }
+            ModuleClass::Stealth => {
+                self.object.stealth = Some(IniStealth::default());
+                ReadBlock::Stealth
+            }
+            ModuleClass::StealthDetector => {
+                self.object.detector = Some(IniDetector::default());
+                ReadBlock::Detector
+            }
+            ModuleClass::ShroudChange => {
+                self.object.shroud_change = Some(IniShroudChange::default());
+                ReadBlock::ShroudChange
+            }
+            ModuleClass::HeightDie => {
+                self.object.height_die = Some(IniHeightDie::default());
+                ReadBlock::HeightDie
+            }
             ModuleClass::GrantUpgradeCreate => ReadBlock::GrantUpgrade,
+            ModuleClass::LockWeaponCreate => {
+                self.object.locked_slot = Some(WeaponSlot::Primary);
+                ReadBlock::LockWeapon
+            }
             ModuleClass::VeterancyGainCreate => {
                 self.object.experience.starts.push(IniStart::default());
                 ReadBlock::VeterancyGain
@@ -204,15 +430,27 @@ impl OpenObject {
             ModuleClass::Ai(class) => {
                 self.object.fight.open_ai(class);
                 // A gatherer's or a hacker's module is an AI module, whose own fields supply
-                // reads beside the turret combat reads.
+                // reads beside the turret combat reads, as a repairer's are the repair's.
                 match class {
-                    AiClass::SupplyTruck | AiClass::Worker | AiClass::Chinook => {
-                        self.supply(SupplyModule::Gatherer)
+                    AiClass::Worker | AiClass::Dozer => {
+                        let gathers = class == AiClass::Worker;
+                        if gathers {
+                            let worker = SupplyModule::Gatherer(GathererClass::Worker);
+                            self.object.supply.open(worker);
+                        }
+                        self.object.repair = Some(IniRepair::default());
+                        ReadBlock::Repairer { gathers }
                     }
+                    AiClass::SupplyTruck => {
+                        self.supply(SupplyModule::Gatherer(GathererClass::SupplyTruck))
+                    }
+                    AiClass::Chinook => self.supply(SupplyModule::Gatherer(GathererClass::Chinook)),
                     AiClass::HackInternet => self.supply(SupplyModule::Hacker),
-                    AiClass::Jet | AiClass::AssaultTransport | AiClass::Other => {
-                        ReadBlock::Fight(FightBlock::Ai)
-                    }
+                    AiClass::Jet
+                    | AiClass::Delivery
+                    | AiClass::AssaultTransport
+                    | AiClass::Deploy
+                    | AiClass::Other => ReadBlock::Fight(FightBlock::Ai),
                 }
             }
             ModuleClass::Production => self.production(ProductionModule::Queue),
@@ -224,11 +462,6 @@ impl OpenObject {
     fn supply(&mut self, module: SupplyModule) -> ReadBlock {
         self.object.supply.open(module);
         ReadBlock::Supply(module)
-    }
-
-    fn power(&mut self, module: PowerModule) -> ReadBlock {
-        self.object.powers.open(module);
-        ReadBlock::Power(module)
     }
 
     fn production(&mut self, module: ProductionModule) -> ReadBlock {
@@ -293,14 +526,45 @@ impl Reading {
             | ReadBlock::Fight(_)
             | ReadBlock::Production(_)
             | ReadBlock::Supply(_)
+            | ReadBlock::Repairer { .. }
             | ReadBlock::Upgrade
             | ReadBlock::Physics
             | ReadBlock::Lifetime
+            | ReadBlock::Deletion
+            | ReadBlock::CrateCollide
+            | ReadBlock::CrateDie
             | ReadBlock::Propaganda
+            | ReadBlock::Horde
+            | ReadBlock::Slaved
+            | ReadBlock::UpgradeDie
             | ReadBlock::Overcharge
+            | ReadBlock::PowerPlant
+            | ReadBlock::RepairDock
+            | ReadBlock::Stealth
+            | ReadBlock::Detector
+            | ReadBlock::Topple
+            | ReadBlock::Poisoned
+            | ReadBlock::Flammable
+            | ReadBlock::FireWeapon
+            | ReadBlock::DeathWeapon
+            | ReadBlock::EjectPilot
+            | ReadBlock::BattlePlan
+            | ReadBlock::PointDefense
+            | ReadBlock::SpecialAbility
+            | ReadBlock::PowerModule
+            | ReadBlock::Sabotage
+            | ReadBlock::Convert
+            | ReadBlock::Assist
+            | ReadBlock::StickyBomb
+            | ReadBlock::DemoTrap
+            | ReadBlock::Minefield
+            | ReadBlock::Collapse
+            | ReadBlock::ShroudChange
+            | ReadBlock::HeightDie
             | ReadBlock::GrantUpgrade
+            | ReadBlock::LockWeapon
             | ReadBlock::VeterancyGain
-            | ReadBlock::Power(_)
+            | ReadBlock::Power
             | ReadBlock::Death
             | ReadBlock::Contain
             | ReadBlock::UnitSounds
@@ -430,6 +694,14 @@ impl Reading {
                     "modelname" if matches!(*kind, DrawKind::Tree | DrawKind::Prop) => {
                         module.model = ObjectFiles::model(tokens);
                     }
+                    _ if module.stream.is_some() => {
+                        let stream = module.stream.as_mut().expect("a stream draw's");
+                        stream.field(word, at)?;
+                    }
+                    _ if module.laser.is_some() => {
+                        let laser = module.laser.as_mut().expect("a laser draw's");
+                        laser.field(word, at)?;
+                    }
                     _ if ObjectFiles::opens(word, tokens) => self.stack.push(ReadBlock::Other),
                     _ => {}
                 }
@@ -487,6 +759,8 @@ impl Reading {
                 );
                 draw.tread_dust = tank
                     .then(|| ["TrackDebrisDirtLeft", "TrackDebrisDirtRight"].map(str::to_owned));
+                draw.stream = (module == "w3dprojectilestreamdraw").then(IniStreamDraw::default);
+                draw.laser = (module == "w3dlaserdraw").then(IniLaserDraw::default);
                 self.draw = Some(draw);
                 self.stack.push(ReadBlock::Draw {
                     kind,
@@ -525,10 +799,9 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
-            ReadBlock::Power(module) => {
-                let module = *module;
+            ReadBlock::Power => {
                 let open = self.object.as_mut().expect("a module is an object's");
-                open.object.powers.module_field(module, word, at)?;
+                open.object.powers.module_field(word, at)?;
                 if ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
@@ -537,6 +810,16 @@ impl Reading {
                 let open = self.object.as_mut().expect("a module is an object's");
                 open.object.experience.start_field(word, at)?;
                 if ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::LockWeapon => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                if word == "slottolock" {
+                    let slot = WeaponSlot::of(at.value()?);
+                    let slot = slot.ok_or(IniError::NotListed { line: at.number })?;
+                    open.object.locked_slot = Some(slot);
+                } else if ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }
@@ -557,6 +840,30 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
+            ReadBlock::Horde => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let horde = open.object.horde.as_mut();
+                let horde = horde.expect("a horde block opened its module");
+                if !horde.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Slaved => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let slaved = open.object.slaved.as_mut();
+                let slaved = slaved.expect("a slave's block opened its module");
+                if !slaved.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::UpgradeDie => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.upgrade_dies.last_mut();
+                let module = module.expect("an upgrade death's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
             ReadBlock::Overcharge => {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let overcharge = open.object.overcharge.as_mut();
@@ -565,19 +872,234 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
-            ReadBlock::Physics | ReadBlock::Lifetime => {
-                let lifetime = matches!(self.stack.last(), Some(ReadBlock::Lifetime));
+            ReadBlock::PowerPlant => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                match word {
+                    // `parseDurationUnsignedInt` reads whole milliseconds.
+                    "rodsextendtime" => {
+                        let ms = u32::try_from(at.int()?).map_err(|_| IniError::Range { line })?;
+                        open.object.rods_ms = Some(ms);
+                    }
+                    _ if ObjectFiles::opens(word, tokens) => self.stack.push(ReadBlock::Other),
+                    _ => {}
+                }
+            }
+            ReadBlock::RepairDock => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let dock = open.object.repair_dock.as_mut();
+                let dock = dock.expect("a repair dock's block opened its module");
+                if !dock.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Stealth => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let stealth = open.object.stealth.as_mut();
+                let stealth = stealth.expect("a stealth's block opened its module");
+                if !stealth.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Topple => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let topple = open.object.topple.as_mut();
+                let topple = topple.expect("a topple's block opened its module");
+                if !topple.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Poisoned => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let poisoned = open.object.poisoned.as_mut();
+                let poisoned = poisoned.expect("a poisoned behavior's block opened its module");
+                if !poisoned.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Flammable => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let flammable = open.object.flammable.as_mut();
+                let flammable = flammable.expect("a flammable update's block opened its module");
+                if !flammable.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::FireWeapon => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.fire_weapons.last_mut();
+                let module = module.expect("a fire weapon block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::DeathWeapon => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.death_weapons.last_mut();
+                let module = module.expect("a death weapon block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::EjectPilot => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.eject_pilots.last_mut();
+                let module = module.expect("an ejection block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::BattlePlan => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.battle_plan.as_mut();
+                let module = module.expect("a battle plan's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::PointDefense => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.point_defenses.last_mut();
+                let module = module.expect("a point defense block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::SpecialAbility => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.special_abilities.last_mut();
+                let module = module.expect("a special ability's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::PowerModule => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.power_modules.last_mut();
+                let module = module.expect("a power's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Sabotage => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.sabotages.last_mut();
+                let module = module.expect("a sabotage's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Convert => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.converts.last_mut();
+                let module = module.expect("a convert's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::StickyBomb => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let sticky = open.object.sticky.as_mut();
+                let sticky = sticky.expect("a sticky bomb's block opened its module");
+                if !sticky.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::DemoTrap => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let trap = open.object.demo_trap.as_mut();
+                let trap = trap.expect("a demo trap's block opened its module");
+                if !trap.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Minefield => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let field = open.object.minefield.as_mut();
+                let field = field.expect("a minefield's block opened its module");
+                if !field.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Assist => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let assist = open.object.assist.as_mut();
+                let assist = assist.expect("an assist's block opened its module");
+                if !assist.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Collapse => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let collapse = open.object.collapse.as_mut();
+                let collapse = collapse.expect("a collapse's block opened its module");
+                if !collapse.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Detector => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let detector = open.object.detector.as_mut();
+                let detector = detector.expect("a detector's block opened its module");
+                if !detector.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::ShroudChange => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let change = open.object.shroud_change.as_mut();
+                let change = change.expect("a shroud change's block opened its module");
+                if !change.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::HeightDie => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let die = open.object.height_die.as_mut();
+                let die = die.expect("a height death's block opened its module");
+                if !die.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Physics | ReadBlock::Lifetime | ReadBlock::Deletion => {
+                let block = self.stack.last();
+                let lifetime = matches!(block, Some(ReadBlock::Lifetime));
+                let deletion = matches!(block, Some(ReadBlock::Deletion));
+                let physics = !lifetime && !deletion;
                 let open = self.object.as_mut().expect("a module is an object's");
                 let object = &mut open.object;
                 match word {
-                    "mass" if !lifetime => object.mass = at.real()?,
-                    "lateralfriction" if !lifetime => object.lateral_friction = Some(at.real()?),
-                    "minlifetime" | "maxlifetime" if lifetime => {
-                        let ms = object.lifetime_ms.get_or_insert([0.0; 2]);
+                    "mass" if physics => object.mass = at.real()?,
+                    "lateralfriction" if physics => object.lateral_friction = Some(at.real()?),
+                    "aerodynamicfriction" if physics => {
+                        object.aerodynamic_friction = Some(at.real()?);
+                    }
+                    "minlifetime" | "maxlifetime" if !physics => {
+                        let ms = if lifetime {
+                            &mut object.lifetime_ms
+                        } else {
+                            &mut object.deletion_ms
+                        };
+                        let ms = ms.get_or_insert([0.0; 2]);
                         ms[usize::from(word == "maxlifetime")] = at.real()?;
                     }
                     _ if ObjectFiles::opens(word, tokens) => self.stack.push(ReadBlock::Other),
                     _ => {}
+                }
+            }
+            ReadBlock::CrateCollide => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.crate_collides.last_mut();
+                let module = module.expect("a crate collide block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::CrateDie => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.crate_dies.last_mut();
+                let module = module.expect("a crate die block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
                 }
             }
             ReadBlock::Death => {
@@ -596,12 +1118,28 @@ impl Reading {
                 open.object.supply.module_field(module, word, at)?;
                 // A gatherer's or a hacker's module is an AI module, whose turret combat reads.
                 let inner = match module {
-                    SupplyModule::Gatherer | SupplyModule::Hacker => {
+                    SupplyModule::Gatherer(_) | SupplyModule::Hacker => {
                         open.object.fight.field(FightBlock::Ai, word, at)?
                     }
                     SupplyModule::Dock | SupplyModule::Spawn | SupplyModule::Deposit => None,
                 };
                 match inner {
+                    Some(inner) => self.stack.push(ReadBlock::Fight(inner)),
+                    None if ObjectFiles::opens(word, tokens) => self.stack.push(ReadBlock::Other),
+                    None => {}
+                }
+            }
+            ReadBlock::Repairer { gathers } => {
+                let gathers = *gathers;
+                let open = self.object.as_mut().expect("a module is an object's");
+                let repair = open.object.repair.as_mut();
+                let repair = repair.expect("a repairer's block opened its repair");
+                if !repair.field(word, at)? && gathers {
+                    let worker = SupplyModule::Gatherer(GathererClass::Worker);
+                    (open.object.supply).module_field(worker, word, at)?;
+                }
+                // A repairer's module is an AI module, whose turret combat reads.
+                match open.object.fight.field(FightBlock::Ai, word, at)? {
                     Some(inner) => self.stack.push(ReadBlock::Fight(inner)),
                     None if ObjectFiles::opens(word, tokens) => self.stack.push(ReadBlock::Other),
                     None => {}
@@ -680,6 +1218,7 @@ impl Reading {
                     | "locomotor"
                     | "visionrange"
                     | "shroudclearingrange"
+                    | "shroudrevealtoallrange"
                     | "radarpriority"
                     | "experiencevalue"
                     | "experiencerequired"
@@ -688,6 +1227,8 @@ impl Reading {
                     | "energyproduction"
                     | "energybonus"
                     | "buttonimage"
+                    | "crusherlevel"
+                    | "crushablelevel"
             ) || word.starts_with("geometry") =>
             {
                 let open = self
@@ -711,10 +1252,14 @@ impl Reading {
                     "energybonus" => object.energy_bonus = at.int()?,
                     "buttonimage" => object.button_image = Some(at.value()?.to_owned()),
                     "visionrange" => object.vision_range = at.real()?,
+                    "crusherlevel" | "crushablelevel" => {
+                        object.crush.field(word, at)?;
+                    }
                     "experiencevalue" | "experiencerequired" | "istrainable" => {
                         object.experience.field(word, at)?;
                     }
                     "shroudclearingrange" => object.shroud_clearing_range = at.real()?,
+                    "shroudrevealtoallrange" => object.reveal_to_all_range = at.real()?,
                     "radarpriority" => {
                         object.radar_priority = match at.value()?.to_ascii_uppercase().as_str() {
                             "INVALID" => RadarPriority::Unset,
@@ -734,6 +1279,8 @@ impl Reading {
                             .map(|&name| name.to_owned());
                         if set.eq_ignore_ascii_case(SET_NORMAL) {
                             object.locomotors = names.collect();
+                        } else if set.eq_ignore_ascii_case(SET_NORMAL_UPGRADED) {
+                            object.upgraded_locomotors = names.collect();
                         } else if set.eq_ignore_ascii_case(SET_TAXIING) {
                             object.taxi_locomotors = names.collect();
                         }

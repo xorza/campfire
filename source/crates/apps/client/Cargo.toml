@@ -26,6 +26,7 @@ internals = [
     "dep:campfire-measure",
     "campfire-mode/internals",
     "campfire-names/internals",
+    "campfire-navigation/internals",
     "campfire-net-endpoint/internals",
     "campfire-net-socket/internals",
     "campfire-net/internals",
@@ -68,6 +69,7 @@ campfire-items.workspace = true
 campfire-logging.workspace = true
 campfire-math.workspace = true
 campfire-mode.workspace = true
+campfire-navigation.workspace = true
 campfire-net = { workspace = true, features = ["udp"] }
 campfire-net-connection.workspace = true
 campfire-net-core.workspace = true

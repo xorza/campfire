@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniBlock, IniLine, IniList, IniText};
 
@@ -10,19 +11,19 @@ pub(crate) struct CreationListIni {
     lists: BTreeMap<String, Vec<CreationNugget>>,
 }
 
-/// A nugget of a list: what it creates, of objects by name or of debris models, or a nugget of
-/// another kind, which the import does not read past its kind.
+/// A nugget of a list: what it creates, of objects by name or of debris models, a delivery, or a
+/// nugget of another kind, which the import does not read past its kind.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CreationNugget {
     Objects(Creation),
     Debris(Creation),
+    Deliver(IniDeliverPayload),
     Other(CreationKind),
 }
 
-/// A kind of nugget past a creation's (`TheObjectCreationListFieldParse`).
+/// A kind of nugget past a creation's and a delivery's (`TheObjectCreationListFieldParse`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum CreationKind {
-    DeliverPayload,
     ApplyRandomForce,
     FireWeapon,
     Attack,
@@ -84,9 +85,9 @@ impl CreationListIni {
 }
 
 impl CreationNugget {
-    /// The nugget of `block`, by its head word: a creation's, of objects or of debris, each of
-    /// its fields set, or one of another kind, whose fields the import skips. A head of no kind
-    /// of nugget is an error.
+    /// The nugget of `block`, by its head word: a creation's, of objects or of debris, or a
+    /// delivery's, each of its fields set, or one of another kind, whose fields the import skips.
+    /// A head of no kind of nugget is an error.
     fn of(block: &IniBlock<'_>) -> Result<Self, IniError> {
         let creation = || {
             let mut creation = Creation::new();
@@ -98,7 +99,13 @@ impl CreationNugget {
         Ok(match block.head.word() {
             "createobject" => Self::Objects(creation()?),
             "createdebris" => Self::Debris(creation()?),
-            "deliverpayload" => Self::Other(CreationKind::DeliverPayload),
+            "deliverpayload" => {
+                let mut deliver = IniDeliverPayload::new();
+                for line in &block.fields {
+                    deliver.set(line)?;
+                }
+                Self::Deliver(deliver)
+            }
             "applyrandomforce" => Self::Other(CreationKind::ApplyRandomForce),
             "fireweapon" => Self::Other(CreationKind::FireWeapon),
             "attack" => Self::Other(CreationKind::Attack),
@@ -194,6 +201,7 @@ impl FlagSet for Disposition {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliveryPayload;
 
     /// A tank's death of its hulk and a debris piece, a turret's of a random force, and a payload.
     const LISTS: &str = "ObjectCreationList OCL_TankDeath
@@ -225,6 +233,9 @@ ObjectCreationList OCL_TankTurret
   End
   DeliverPayload
     Transport = Plane
+    Payload = Bomb 3
+    Payload = Shell
+    DropOffset = X:0 Y:0 Z:-2
     DeliveryDecal
       Texture = Scorch
     End
@@ -279,11 +290,23 @@ End
                 ..Creation::new()
             })
         );
+        // A delivery reads its transport, each payload of its count or of 1, and its drop's
+        // offset; the rest stays as the nugget starts it.
+        let payload = |object: &str, count| IniDeliveryPayload {
+            object: object.to_owned(),
+            count,
+        };
         assert_eq!(
             turret[1],
-            CreationNugget::Other(CreationKind::DeliverPayload)
+            CreationNugget::Deliver(IniDeliverPayload {
+                transport: Some("Plane".to_owned()),
+                payloads: vec![payload("Bomb", 3), payload("Shell", 1)],
+                drop_offset: [0.0, 0.0, -2.0],
+                ..IniDeliverPayload::new()
+            })
         );
-        // A disposition of no name the game lists, and a nugget of none, are refused.
+        // A disposition of no name the game lists, a nugget of none, a formation of fewer than no
+        // aircraft and a strafe of no weapon slot are refused.
         let refused = |from: &str, to: &str| {
             CreationListIni::default()
                 .read(LISTS.replacen(from, to, 1).as_bytes())
@@ -296,6 +319,14 @@ End
         assert_eq!(
             refused("  DeliverPayload", "  DeliverPizza"),
             IniError::NotBlock { line: 28 }
+        );
+        assert_eq!(
+            refused("Transport = Plane", "FormationSize = -1"),
+            IniError::Range { line: 29 }
+        );
+        assert_eq!(
+            refused("Transport = Plane", "StrafingWeaponSlot = FOURTH"),
+            IniError::WeaponSlot { line: 29 }
         );
     }
 }

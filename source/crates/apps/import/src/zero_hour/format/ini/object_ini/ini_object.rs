@@ -2,21 +2,58 @@ use campfire_client_files::ModelScale;
 
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
-use crate::zero_hour::format::ini::object_ini::fight_data::FightData;
+use crate::zero_hour::format::ini::object_ini::fight_data::{FightData, IniBody};
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
+use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
+use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
+use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniContain};
+use crate::zero_hour::format::ini::object_ini::ini_convert::{ConvertKind, IniConvert};
+use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
+use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
+use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
+use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
+use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
+use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
+use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
+use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
+use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
+use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
+use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
+use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
+use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
+use crate::zero_hour::format::ini::object_ini::ini_power_module::IniPowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
+use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
+use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
+use crate::zero_hour::format::ini::object_ini::ini_sabotage::IniSabotage;
+use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
+use crate::zero_hour::format::ini::object_ini::ini_slaved::IniSlaved;
+use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
+use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
+use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
+use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
-use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
+use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
+use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
+use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
+    IniUpgradeModule, UpgradeEffect,
+};
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
+use crate::zero_hour::format::ini::object_ini::set_condition::SetCondition;
 use crate::zero_hour::format::ini::object_ini::{IniFile, ObjectId};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// An object as the game holds it once read, a reskin a copy of its base with its own fields
 /// over it (`ThingTemplate::copyFrom`): its name as the INI writes it, its draw modules, and the
@@ -35,9 +72,11 @@ pub(crate) struct IniObject {
     pub(super) scale: ModelScale,
     pub(super) is_bridge: bool,
     pub(super) geometry: Geometry,
-    /// The locomotors of its `SET_NORMAL`, in the order its line names them, and of its
+    /// The locomotors of its `SET_NORMAL`, in the order its line names them, of its
+    /// `SET_NORMAL_UPGRADED`, by which it moves once a `LocomotorSetUpgrade` runs, and of its
     /// `SET_TAXIING`, by which a jet moves on the ground.
     pub(super) locomotors: Vec<String>,
+    pub(super) upgraded_locomotors: Vec<String>,
     pub(super) taxi_locomotors: Vec<String>,
     pub(super) build: IniBuild,
     pub(super) supply: IniSupply,
@@ -48,17 +87,48 @@ pub(crate) struct IniObject {
     pub(super) mass: f32,
     /// Its `PhysicsBehavior`'s `LateralFriction`, a share a second, none when it has none.
     pub(super) lateral_friction: Option<f32>,
+    /// Its `PhysicsBehavior`'s `AerodynamicFriction`, a share a second, none when it has none.
+    pub(super) aerodynamic_friction: Option<f32>,
+    /// Its last `HeightDieUpdate`, none when it has none.
+    pub(super) height_die: Option<IniHeightDie>,
     /// Its `LifetimeUpdate`'s `MinLifetime` and `MaxLifetime`, in milliseconds.
     pub(super) lifetime_ms: Option<[f32; 2]>,
+    /// Its `DeletionUpdate`'s `MinLifetime` and `MaxLifetime`, in milliseconds, which destroy it
+    /// with no death.
+    pub(super) deletion_ms: Option<[f32; 2]>,
+    /// Its crate collide modules, and its `CreateCrateDie`s, each in the order it gives them.
+    pub(super) crate_collides: Vec<IniCrateCollide>,
+    pub(super) crate_dies: Vec<IniCrateDie>,
     /// Its `PropagandaTowerBehavior`, none when it has none.
     pub(super) propaganda: Option<IniPropaganda>,
+    /// Its last `HordeUpdate`, none when it has none.
+    pub(super) horde: Option<IniHorde>,
+    /// Its last `SlavedUpdate`, none when it has none.
+    pub(super) slaved: Option<IniSlaved>,
+    /// Its `UpgradeDie`s, in the order it gives them.
+    pub(super) upgrade_dies: Vec<IniUpgradeDie>,
     /// Its `OverchargeBehavior`, none when it has none.
     pub(super) overcharge: Option<IniOvercharge>,
+    /// Its `RepairDockUpdate`, none when it has none.
+    pub(super) repair_dock: Option<IniRepairDock>,
+    /// Its last `StealthUpdate` and its last `StealthDetectorUpdate`, none when it has none, as
+    /// `Object` keeps its last stealth.
+    pub(super) stealth: Option<IniStealth>,
+    pub(super) detector: Option<IniDetector>,
+    /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.
+    pub(super) shroud_change: Option<IniShroudChange>,
+    /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
+    pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
     /// Its `VisionRange`, 0 when absent, and its `ShroudClearingRange`, -1 when absent, as
     /// `ThingTemplate` starts them.
     pub(super) vision_range: f32,
     pub(super) shroud_clearing_range: f32,
+    /// Its `ShroudRevealToAllRange`, -1 when absent, as `ThingTemplate` starts it.
+    pub(super) reveal_to_all_range: f32,
+    /// The slot its `LockWeaponCreate` locks it to as it is made, `PRIMARY` by default; none
+    /// for an object of none.
+    pub(super) locked_slot: Option<WeaponSlot>,
     /// The upgrade each of its `GrantUpgradeCreate`s grants it as it is made.
     pub(super) granted: Vec<String>,
     /// Its `RadarPriority`.
@@ -75,6 +145,50 @@ pub(crate) struct IniObject {
     pub(super) button_image: Option<String>,
     pub(super) experience: IniExperience,
     pub(super) powers: IniPowers,
+    /// Whether it has a `BaseRegenerateUpdate`.
+    pub(super) regenerates: bool,
+    /// Its last `PowerPlantUpdate`'s `RodsExtendTime`, in milliseconds; none when it has none.
+    pub(super) rods_ms: Option<u32>,
+    /// Its `StickyBombUpdate`, which holds it to its target: a charge's or a trap's.
+    pub(super) sticky: Option<IniStickyBomb>,
+    /// Its last `DemoTrapUpdate`, which detonates it as an enemy comes near or at a switch.
+    pub(super) demo_trap: Option<IniDemoTrap>,
+    /// Its last `MinefieldBehavior`, which makes it a field of mines its touchers set off.
+    pub(super) minefield: Option<IniMinefield>,
+    pub(super) crush: IniCrush,
+    pub(super) topple: Option<IniTopple>,
+    pub(super) collapse: Option<IniCollapse>,
+    pub(super) poisoned: Option<IniPoisoned>,
+    pub(super) flammable: Option<IniFlammable>,
+    /// Its `FireWeaponUpdate`s, in the order it gives them.
+    pub(super) fire_weapons: Vec<IniFireWeapon>,
+    pub(super) death_weapons: Vec<IniDeathWeapon>,
+    /// Its `EjectPilotDie`s, in the order it gives them.
+    pub(super) eject_pilots: Vec<IniEjectPilot>,
+    /// Its last `BattlePlanUpdate`, none when it has none.
+    pub(super) battle_plan: Option<IniBattlePlan>,
+    /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
+    pub(super) point_defenses: Vec<IniPointDefense>,
+    /// Its `SpecialAbilityUpdate`s, in the order it gives them.
+    pub(super) special_abilities: Vec<IniSpecialAbility>,
+    /// Its power modules but its `OCLSpecialPower`s, in the order it gives them.
+    pub(super) power_modules: Vec<IniPowerModule>,
+    /// Its `Sabotage*CrateCollide`s, in the order it gives them, the order the original tests
+    /// them in.
+    pub(super) sabotages: Vec<IniSabotage>,
+    /// Its `ConvertToHijackedVehicleCrateCollide` and `ConvertToCarBombCrateCollide`, in its
+    /// order.
+    pub(super) converts: Vec<IniConvert>,
+    /// Its `AssistedTargetingUpdate`, if it has one.
+    pub(super) assist: Option<IniAssist>,
+}
+
+/// How an object falls once felled, as a crusher topples it: its `ToppleUpdate` and the slow
+/// death of `TOPPLED` that keeps it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct IniFelled<'a> {
+    pub(crate) topple: &'a IniTopple,
+    pub(crate) death: &'a IniDeath,
 }
 
 /// An object's `RadarPriority` (`RadarPriorityNames`): none set, `INVALID`; one the radar draws
@@ -105,6 +219,16 @@ impl IniObject {
         &self.draws
     }
 
+    /// Its first `W3DProjectileStreamDraw`, if it has one.
+    pub(crate) fn stream_draw(&self) -> Option<&IniStreamDraw> {
+        self.draws.iter().find_map(|draw| draw.stream.as_ref())
+    }
+
+    /// Its first `W3DLaserDraw`, if it has one.
+    pub(crate) fn laser_draw(&self) -> Option<&IniLaserDraw> {
+        self.draws.iter().find_map(|draw| draw.laser.as_ref())
+    }
+
     pub(crate) const fn file(&self) -> IniFile {
         self.file
     }
@@ -116,6 +240,7 @@ impl IniObject {
             && self.fence_width == other.fence_width
             && self.is_bridge == other.is_bridge
             && self.locomotors == other.locomotors
+            && self.upgraded_locomotors == other.upgraded_locomotors
             && self.taxi_locomotors == other.taxi_locomotors
             && self.build == other.build
             && self.supply == other.supply
@@ -151,6 +276,11 @@ impl IniObject {
         &self.locomotors
     }
 
+    /// The names of the locomotors it moves by once upgraded, its `SET_NORMAL_UPGRADED`'s.
+    pub(crate) fn upgraded_locomotors(&self) -> &[String] {
+        &self.upgraded_locomotors
+    }
+
     /// The names of the locomotors it taxis by, its `SET_TAXIING`'s.
     pub(crate) fn taxi_locomotors(&self) -> &[String] {
         &self.taxi_locomotors
@@ -171,6 +301,33 @@ impl IniObject {
         &self.fight
     }
 
+    /// Its `StickyBombUpdate`, which holds it to its target: a charge's or a trap's.
+    pub(crate) const fn sticky(&self) -> Option<&IniStickyBomb> {
+        self.sticky.as_ref()
+    }
+
+    /// Its last `DemoTrapUpdate`, none when it has none.
+    pub(crate) const fn demo_trap(&self) -> Option<&IniDemoTrap> {
+        self.demo_trap.as_ref()
+    }
+
+    /// Its last `MinefieldBehavior`, none when it has none.
+    pub(crate) const fn minefield(&self) -> Option<&IniMinefield> {
+        self.minefield.as_ref()
+    }
+
+    /// Its body of life, its fight's, or of a charge its highlander body, as no damage takes a
+    /// charge below 1 and its time or its detonation alone kills it (04-capabilities/actions.md, A
+    /// charge is a unit stuck to its target).
+    pub(crate) fn living_body(&self) -> Option<&IniBody> {
+        let charge = || {
+            self.fight
+                .highlander_body()
+                .filter(|_| self.sticky.is_some())
+        };
+        self.fight.living_body().or_else(charge)
+    }
+
     /// The voices it answers with.
     pub(crate) const fn voices(&self) -> &IniVoices {
         &self.voices
@@ -185,6 +342,51 @@ impl IniObject {
             .iter()
             .filter(|death| death.effect.is_none() && death.fall.is_none() && death.applies());
         applies.rev().max_by_key(|death| death.weight)
+    }
+
+    /// The names of the weapons it fires as it dies: each `FireWeaponWhenDeadBehavior`'s, then
+    /// each of its slow deaths' phases'.
+    pub(crate) fn fired_at_death(&self) -> impl Iterator<Item = &str> {
+        let modules = self.death_weapons.iter();
+        let modules = modules.filter_map(|module| module.weapon.as_deref());
+        let phases = self.slow_deaths().flat_map(|death| &death.phases);
+        modules.chain(phases.flat_map(|phase| phase.weapons.iter().map(String::as_str)))
+    }
+
+    /// Its slow deaths, an aircraft's falls among them, in the order it gives them.
+    pub(crate) fn slow_deaths(&self) -> impl Iterator<Item = &IniDeath> + Clone {
+        self.deaths.iter().filter(|death| death.effect.is_none())
+    }
+
+    /// Its `PoisonedBehavior`, of an object a poison hurts over time.
+    pub(crate) const fn poisoned(&self) -> Option<IniPoisoned> {
+        self.poisoned
+    }
+
+    /// Its `FlammableUpdate`, of an object flame sets aflame.
+    pub(crate) const fn flammable(&self) -> Option<IniFlammable> {
+        self.flammable
+    }
+
+    /// How it falls once felled, of an object of a `ToppleUpdate` and of no life, with the slow
+    /// death its death by toppling most likely takes, as `slow_death` chooses one of a normal
+    /// death; none of no slow death of `TOPPLED` (09-zero-hour.md, `ToppleUpdate` topples a
+    /// unit of no life).
+    pub(crate) fn felled(&self) -> Option<IniFelled<'_>> {
+        let topple = self.topple.as_ref()?;
+        if self.living_body().is_some() {
+            return None;
+        }
+        let applies = self.deaths.iter().filter(|death| {
+            death.effect.is_none() && death.fall.is_none() && death.applies_toppled()
+        });
+        let death = applies.rev().max_by_key(|death| death.weight)?;
+        Some(IniFelled { topple, death })
+    }
+
+    /// Its `StructureCollapseUpdate`, none of none.
+    pub(crate) const fn collapse(&self) -> Option<&IniCollapse> {
+        self.collapse.as_ref()
     }
 
     /// The fall a normal death of it takes, its first aircraft's slow death that applies; none
@@ -255,7 +457,22 @@ impl IniObject {
         )
     }
 
-    /// The power it gives above 0 and takes below, its `EnergyProduction` (`Energy::objectEnteringInfluence`).
+    /// Whether a missile's garrison kill clears its garrison: a `GarrisonContain` not
+    /// `ImmuneToClearBuildingAttacks`, as `isGarrisonable` and `isImmuneToClearBuildingAttacks`
+    /// test it.
+    pub(crate) const fn clearable(&self) -> bool {
+        matches!(
+            &self.contain,
+            Some(IniContain {
+                class: ContainClass::Garrison,
+                clear_immune: false,
+                ..
+            })
+        )
+    }
+
+    /// The power it gives above 0 and takes below, its `EnergyProduction`
+    /// (`Energy::objectEnteringInfluence`).
     pub(crate) const fn energy(&self) -> i32 {
         self.energy
     }
@@ -311,6 +528,13 @@ impl IniObject {
             || self.kinds.holds(ObjectKind::CannotRetaliate))
     }
 
+    /// Whether its weapons need a clear line to their targets: `ATTACK_NEEDS_LINE_OF_SIGHT`, and
+    /// not `IMMOBILE`, which `Pathfinder::isAttackViewBlockedByObstacle` tests no terrain for.
+    pub(crate) const fn needs_clear_line(&self) -> bool {
+        self.kinds.holds(ObjectKind::AttackNeedsLineOfSight)
+            && !self.kinds.holds(ObjectKind::Immobile)
+    }
+
     /// Whether it is a hulk, of `KindOf`: a wreck of a death, which no rule reads.
     pub(crate) const fn is_hulk(&self) -> bool {
         self.kinds.holds(ObjectKind::Hulk)
@@ -329,6 +553,11 @@ impl IniObject {
             .map_or(0.15, |per_second| per_second * game_frames::SECONDS)
     }
 
+    /// Its crush levels and its squish.
+    pub(crate) const fn crush(&self) -> IniCrush {
+        self.crush
+    }
+
     /// Its `VisionRange`, 0 when absent.
     pub(crate) const fn vision_range(&self) -> f32 {
         self.vision_range
@@ -344,9 +573,49 @@ impl IniObject {
         }
     }
 
-    /// Its special powers and its heal burst.
+    /// How far it clears the shroud for its enemies and the neutrals besides: its
+    /// `ShroudRevealToAllRange`, -1 when absent.
+    pub(crate) const fn reveal_to_all_range(&self) -> f32 {
+        self.reveal_to_all_range
+    }
+
+    /// Its special powers.
     pub(crate) const fn powers(&self) -> &IniPowers {
         &self.powers
+    }
+
+    /// How long its rods take to extend as its `PowerPlantUpgrade` comes, in milliseconds, its
+    /// `PowerPlantUpdate`'s `RodsExtendTime`; none for an object of no `PowerPlantUpdate`, whose
+    /// rods do not extend (`PowerPlantUpgrade::upgradeImplementation`).
+    pub(crate) const fn rods_ms(&self) -> Option<u32> {
+        self.rods_ms
+    }
+
+    /// Whether it regenerates as a base's building does, by a `BaseRegenerateUpdate`.
+    pub(crate) const fn regenerates(&self) -> bool {
+        self.regenerates
+    }
+
+    /// Its `AutoHealBehavior`s, in their order.
+    pub(crate) fn auto_heals(&self) -> impl Iterator<Item = (&IniUpgradeModule, &IniAutoHeal)> {
+        self.upgrades
+            .iter()
+            .filter_map(|module| match &module.effect {
+                UpgradeEffect::AutoHeal(heal) => Some((module, heal)),
+                _ => None,
+            })
+    }
+
+    /// Its `GenerateMinefieldBehavior`s, in their order.
+    pub(crate) fn minefield_makers(
+        &self,
+    ) -> impl Iterator<Item = (&IniUpgradeModule, &IniMinefieldMaker)> {
+        self.upgrades
+            .iter()
+            .filter_map(|module| match &module.effect {
+                UpgradeEffect::Minefield(field) => Some((module, field)),
+                _ => None,
+            })
     }
 
     /// Its veterancy: what its death gives, what each level needs, whether it gains any, and the
@@ -355,9 +624,39 @@ impl IniObject {
         &self.experience
     }
 
+    /// The slot its `LockWeaponCreate` locks it to as it is made; none for an object of none.
+    pub(crate) const fn locked_slot(&self) -> Option<WeaponSlot> {
+        self.locked_slot
+    }
+
+    /// Its last `StealthUpdate`, none when it has none.
+    pub(crate) const fn stealth(&self) -> Option<&IniStealth> {
+        self.stealth.as_ref()
+    }
+
+    /// Its last `StealthDetectorUpdate`, none when it has none.
+    pub(crate) const fn detector(&self) -> Option<&IniDetector> {
+        self.detector.as_ref()
+    }
+
     /// Its `PropagandaTowerBehavior`, none when it has none.
     pub(crate) const fn propaganda(&self) -> Option<&IniPropaganda> {
         self.propaganda.as_ref()
+    }
+
+    /// Its last `HordeUpdate`, none when it has none.
+    pub(crate) const fn horde(&self) -> Option<&IniHorde> {
+        self.horde.as_ref()
+    }
+
+    /// Its last `SlavedUpdate`, none when it has none.
+    pub(crate) const fn slaved(&self) -> Option<&IniSlaved> {
+        self.slaved.as_ref()
+    }
+
+    /// Its `UpgradeDie`s, in the order it gives them.
+    pub(crate) fn upgrade_dies(&self) -> &[IniUpgradeDie] {
+        &self.upgrade_dies
     }
 
     /// Its `OverchargeBehavior`, none when it has none.
@@ -365,10 +664,130 @@ impl IniObject {
         self.overcharge.as_ref()
     }
 
+    /// Its `RepairDockUpdate`, none when it has none.
+    pub(crate) const fn repair_dock(&self) -> Option<&IniRepairDock> {
+        self.repair_dock.as_ref()
+    }
+
+    /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
+    pub(crate) const fn repair(&self) -> Option<&IniRepair> {
+        self.repair.as_ref()
+    }
+
     /// The least and the most of its lifetime in milliseconds, its `LifetimeUpdate`'s; none for
     /// an object of none.
     pub(crate) const fn lifetime_ms(&self) -> Option<[f32; 2]> {
         self.lifetime_ms
+    }
+
+    /// The least and the most of the time it stands before it is destroyed with no death, in
+    /// milliseconds, its `DeletionUpdate`'s; none for an object of none.
+    pub(crate) const fn deletion_ms(&self) -> Option<[f32; 2]> {
+        self.deletion_ms
+    }
+
+    /// The share of its velocity a second the air takes from it, its `PhysicsBehavior`'s
+    /// `AerodynamicFriction`, or 0, `DEFAULT_AERO_FRICTION`, with none.
+    pub(crate) fn aerodynamic_friction(&self) -> f32 {
+        self.aerodynamic_friction.unwrap_or(0.0)
+    }
+
+    /// Its last `HeightDieUpdate`, none when it has none.
+    pub(crate) const fn height_die(&self) -> Option<IniHeightDie> {
+        self.height_die
+    }
+
+    /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.
+    pub(crate) const fn shroud_change(&self) -> Option<&IniShroudChange> {
+        self.shroud_change.as_ref()
+    }
+
+    /// Its crate collide modules, in the order it gives them.
+    pub(crate) fn crate_collides(&self) -> &[IniCrateCollide] {
+        &self.crate_collides
+    }
+
+    /// Its `FireWeaponUpdate`s, in the order it gives them.
+    pub(crate) fn fire_weapons(&self) -> &[IniFireWeapon] {
+        &self.fire_weapons
+    }
+
+    /// Its `FireWeaponWhenDeadBehavior`s, in the order it gives them.
+    pub(crate) fn death_weapons(&self) -> &[IniDeathWeapon] {
+        &self.death_weapons
+    }
+
+    /// Its `EjectPilotDie`s, in the order it gives them.
+    pub(crate) fn eject_pilots(&self) -> &[IniEjectPilot] {
+        &self.eject_pilots
+    }
+
+    /// Its last `BattlePlanUpdate`, none when it has none.
+    pub(crate) const fn battle_plan(&self) -> Option<&IniBattlePlan> {
+        self.battle_plan.as_ref()
+    }
+
+    /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
+    pub(crate) fn point_defenses(&self) -> &[IniPointDefense] {
+        &self.point_defenses
+    }
+
+    /// Its first `SpecialAbilityUpdate` of the power `power`, of its case; none for no such
+    /// module.
+    pub(crate) fn special_ability(&self, power: &str) -> Option<&IniSpecialAbility> {
+        let mut abilities = self.special_abilities.iter();
+        abilities.find(|ability| ability.power.as_deref() == Some(power))
+    }
+
+    /// Whether a power module of its of the power `power`, of its case, starts paused, which an
+    /// unpause then starts (`SpecialPowerModule::pauseCountdown`).
+    pub(crate) fn starts_paused(&self, power: &str) -> bool {
+        let ocl = (self.powers.ocl.iter()).map(|module| (module.power.as_deref(), module.paused));
+        let others =
+            (self.power_modules.iter()).map(|module| (module.power.as_deref(), module.paused));
+        ocl.chain(others)
+            .any(|(held, paused)| paused && held == Some(power))
+    }
+
+    /// Its `Sabotage*CrateCollide`s, in the order it gives them.
+    pub(crate) fn sabotages(&self) -> &[IniSabotage] {
+        &self.sabotages
+    }
+
+    /// Its last convert of `kind`, if it has one, as a module read again replaces the one before.
+    pub(crate) fn convert(&self, kind: ConvertKind) -> Option<IniConvert> {
+        self.converts
+            .iter()
+            .rev()
+            .find(|convert| convert.kind == kind)
+            .copied()
+    }
+
+    /// Whether a set of its weapons is of `CARBOMB`, which a Terrorist's car bomb gives it
+    /// (`ConvertToCarBombCrateCollide::isValidToExecute`).
+    pub(crate) fn car_bombable(&self) -> bool {
+        let sets = self.fight().weapon_sets.iter();
+        sets.map(|set| set.conditions)
+            .any(|conditions| conditions.holds(SetCondition::CarBomb))
+    }
+
+    /// Whether a set of its weapons is of `MINE_CLEARING_DETAIL`, the set a dozer and a worker
+    /// clear mines with, which they hold whenever they are idle or ordered to clear
+    /// (`DozerAIUpdate`, `AIGroup::setMineClearingDetail`).
+    pub(crate) fn clears_mines(&self) -> bool {
+        let sets = self.fight().weapon_sets.iter();
+        sets.map(|set| set.conditions)
+            .any(|conditions| conditions.holds(SetCondition::MineClearingDetail))
+    }
+
+    /// Its `AssistedTargetingUpdate`, if it has one.
+    pub(crate) const fn assist(&self) -> Option<IniAssist> {
+        self.assist
+    }
+
+    /// Its `CreateCrateDie`s, in the order it gives them.
+    pub(crate) fn crate_dies(&self) -> &[IniCrateDie] {
+        &self.crate_dies
     }
 
     /// Whether it is a wall, which a projectile of `WALLS` detonates on: a fence, of a

@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use campfire_actions::ActionTarget;
 use campfire_capabilities::Order;
 use campfire_harness::{FixedSession, MatchUnits};
+use campfire_math::Num;
 use campfire_mode::{OptionPicks, OptionValue, PlayerSlotPick};
 use campfire_navigation::FlightData;
 use campfire_orders::OrdersDirective;
@@ -22,6 +23,10 @@ const COMANCHE: &str = "americavehiclecomanche";
 /// The Chinook's gather, and the docks it gathers at.
 const GATHER: &str = "gather_americavehiclechinook";
 const DOCK: &str = "supplydock";
+/// America's strategy center, its research of Supply Lines, and the stat the research raises.
+const CENTER: &str = "americastrategycenter";
+const SUPPLY_LINES: &str = "research_upgrade_americasupplylines";
+const BONUS: &str = "supply_bonus";
 
 /// Zero Hour's helicopters on Tournament Desert (04-capabilities/production.md, A flying gatherer
 /// docks over its dock; 04-capabilities/stats.md, Airborne is a tag of height): player 1, America,
@@ -29,7 +34,9 @@ const DOCK: &str = "supplydock";
 /// nothing but the play's orders. Player 1's first Chinook gathers at the dock nearest it and
 /// brings a full load home, its other Chinooks standing, as its first Comanche climbs from the
 /// ground to its height; then the Comanche flies to GLA's start, where the weapons of GLA's base
-/// that hit the air shoot it down.
+/// that hit the air shoot it down; then America's strategy center researches Supply Lines, and the
+/// Chinook's next load pays its bonus beside its boxes (04-capabilities/production.md, A gatherer's
+/// delivery may take a bonus).
 #[derive(Debug)]
 pub(crate) struct HelicopterPlay;
 
@@ -140,6 +147,18 @@ impl HelicopterPlay {
                     .is_ok_and(|owned| !owned.contains(&comanche))
             })
             .ok_or(CheckFailure::NoShotDown)?;
+        let center = play.first_owned(CENTER, 0)?;
+        let research = OrdersDirective::Slot {
+            slot: match_play::slot(packages, CENTER, SUPPLY_LINES)?,
+            target: ActionTarget::None,
+        };
+        play.until(center, research, |play| {
+            Ok(play.stat(chinook, BONUS)? > Num::ZERO)
+        })?;
+        let before = play.money(money);
+        play.run_until(|play| play.money(money) != before)
+            .ok_or(CheckFailure::NoLoad)?;
+        let lined = play.money(money) - before;
         Ok(HelicopterSteps {
             ticks: HelicopterTicks {
                 climbed,
@@ -147,6 +166,7 @@ impl HelicopterPlay {
                 shot_down,
             },
             load,
+            lined,
         })
     }
 

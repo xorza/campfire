@@ -5,25 +5,29 @@ use crate::zero_hour::format::ini::ini_text::IniText;
 
 /// The skill sets of Zero Hour's `AIData.ini` files, as `AI::parseSideInfo` reads them: each side's
 /// sets of sciences a skirmish AI buys, by the side's name, of its case, each set in the order of
-/// its number and its sciences in their order; and the values of a human player's retaliation,
-/// each its last line's.
+/// its number and its sciences in their order; and the values of a human player's retaliation and
+/// guard, each its last line's.
 #[derive(Debug, Default)]
 pub(crate) struct AiDataIni {
     sides: BTreeMap<String, BTreeMap<u8, Vec<String>>>,
-    pub(crate) retaliation: AiRetaliation,
+    pub(crate) human: HumanAi,
 }
 
-/// What `AIData` gives a human player's retaliation (`TAiData`): its `MaxRetaliationDistance`,
-/// its `RetaliationFriendsRadius`, its `GuardChaseUnitsDuration` in milliseconds, and its
-/// `GuardInnerModifierHuman` and `GuardOuterModifierHuman`, the vision range's factors of a
-/// retaliator's leash and of its target's reach past it; each none when no file gives it.
+/// What `AIData` gives a human player's retaliation and guard (`TAiData`): its
+/// `MaxRetaliationDistance`, its `RetaliationFriendsRadius`, its `GuardChaseUnitsDuration` in
+/// milliseconds, its `GuardInnerModifierHuman` and `GuardOuterModifierHuman`, the vision range's
+/// factors of a retaliator's leash and of its target's reach past it, and of a guard's ranges, and
+/// its `GuardEnemyScanRate` and `GuardEnemyReturnScanRate` in milliseconds; each none when no
+/// file gives it.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(crate) struct AiRetaliation {
+pub(crate) struct HumanAi {
     pub(crate) distance: Option<f32>,
     pub(crate) radius: Option<f32>,
     pub(crate) chase_ms: Option<i32>,
     pub(crate) inner: Option<f32>,
     pub(crate) outer: Option<f32>,
+    pub(crate) scan_ms: Option<i32>,
+    pub(crate) return_scan_ms: Option<i32>,
 }
 
 /// The block a line of an `AIData` file is inside.
@@ -62,13 +66,15 @@ impl AiDataIni {
                 (Some(Inside::AiData), "sideinfo") => Some(Inside::Side(line.value()?.to_owned())),
                 (Some(Inside::AiData), "skirmishbuildlist") => Some(Inside::BuildList),
                 (Some(Inside::AiData), field) => {
-                    let retaliation = &mut self.retaliation;
+                    let human = &mut self.human;
                     match field {
-                        "maxretaliationdistance" => retaliation.distance = Some(line.real()?),
-                        "retaliationfriendsradius" => retaliation.radius = Some(line.real()?),
-                        "guardchaseunitsduration" => retaliation.chase_ms = Some(line.int()?),
-                        "guardinnermodifierhuman" => retaliation.inner = Some(line.real()?),
-                        "guardoutermodifierhuman" => retaliation.outer = Some(line.real()?),
+                        "maxretaliationdistance" => human.distance = Some(line.real()?),
+                        "retaliationfriendsradius" => human.radius = Some(line.real()?),
+                        "guardchaseunitsduration" => human.chase_ms = Some(line.int()?),
+                        "guardinnermodifierhuman" => human.inner = Some(line.real()?),
+                        "guardoutermodifierhuman" => human.outer = Some(line.real()?),
+                        "guardenemyscanrate" => human.scan_ms = Some(line.int()?),
+                        "guardenemyreturnscanrate" => human.return_scan_ms = Some(line.int()?),
                         _ => {}
                     }
                     None
@@ -122,6 +128,7 @@ pub(crate) mod samples {
   GuardInnerModifierHuman = 1.8 ;1.1\r
   GuardOuterModifierHuman = 2.2\r
   GuardChaseUnitsDuration = 10000\r
+  GuardEnemyScanRate = 500\r
   MaxRetaliationDistance = 200.0\r
   RetaliationFriendsRadius = 120.0\r
   SideInfo America\r
@@ -164,15 +171,18 @@ mod tests {
             ]
         );
         assert_eq!(ini.sets("China").count(), 0);
-        // The retaliation's values, each its line's.
+        // The retaliation's and the guard's values, each its line's; the return's scan, which the
+        // file does not give, none.
         assert_eq!(
-            ini.retaliation,
-            AiRetaliation {
+            ini.human,
+            HumanAi {
                 distance: Some(200.0),
                 radius: Some(120.0),
                 chase_ms: Some(10_000),
                 inner: Some(1.8),
                 outer: Some(2.2),
+                scan_ms: Some(500),
+                return_scan_ms: None,
             }
         );
         // A set read again starts again.

@@ -75,7 +75,7 @@ impl StatsData {
 }
 
 impl Section for StatsData {
-    const TABLE: SectionTable = SectionTable::UnitType;
+    const TABLE: SectionTable = SectionTable::AnyType;
     const KEY: &'static str = "stats";
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 }

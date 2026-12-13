@@ -2,7 +2,7 @@ use std::num::NonZeroI64;
 
 use bevy_ecs::change_detection::{DetectChangesMut, Mut};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Added, Has, Or, With, Without};
+use bevy_ecs::query::{Added, Changed, Has, Or, With, Without};
 use bevy_ecs::system::{Commands, Local, Query, Res};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionProgress, ActionSlots, ProgressIndexes};
@@ -14,6 +14,7 @@ use campfire_declarations::ById;
 use campfire_math::{Num, Rounding, Vec3};
 use campfire_navigation::FlightData;
 use campfire_production::{Doors, FramePoint, HeldPlaces, MadeAt, ProducerSpec, Rehome, Sold};
+use campfire_projectiles::Decoys;
 use campfire_sim::{EntityIndex, Keyed, MatchRate, Ordered, Position, SimTick, SimWorld, StableId};
 use campfire_units::{
     DashTo, Dead, Destination, Facing, FlightGoal, ForcedMove, ForcedStep, LeaveCause, Life,
@@ -82,6 +83,10 @@ type Sortied<'w, 's> = Query<
     ),
     (Without<Dead>, Without<Runways>),
 >;
+
+/// The living units of a sortie whose sortie changed this tick, with their decoys.
+type SortieDecoys<'w, 's> =
+    Query<'w, 's, (&'static Sortie, &'static mut Decoys), (Changed<Sortie>, Without<Dead>)>;
 
 /// The units of a sortie that died this tick, with where they were made.
 type DeadSorties<'w, 's> =
@@ -426,6 +431,18 @@ impl Sorties {
     fn let_go(mut runways: Mut<'_, Runways>, runway: u8, unit: StableId) {
         if runways.holder(runway) == Some(unit) {
             runways.release(runway, unit);
+        }
+    }
+
+    /// Refills the decoys of each unit that comes back to its place, as it starts its reload or
+    /// parks, as Zero Hour's `JetOrHeliTaxiState` reloads a jet's countermeasures as it taxis to
+    /// its place: the projectiles' part, which the sortie's rule does not write, and the server's
+    /// alone, as decoys are (04-capabilities/actions.md, A type may throw decoys).
+    pub(crate) fn refill_decoys(mut units: SortieDecoys<'_, '_>) {
+        for (sortie, mut decoys) in &mut units {
+            if matches!(sortie, Sortie::Reload { .. } | Sortie::Parked) && decoys.spent() {
+                decoys.refill();
+            }
         }
     }
 

@@ -18,7 +18,7 @@ use campfire_players::DroppedOrders;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, SimSystems};
 use campfire_stats::{ModifierAppliers, StatsSystems};
-use campfire_units::{BodyUnit, Due, UnitGrid};
+use campfire_units::{BodyUnit, Due, MoveStep, UnitGrid};
 use campfire_values::UnitType;
 use campfire_vision::{ByHolding, ByVision, TeamSight};
 
@@ -33,9 +33,16 @@ mod ai_data;
 mod attack_move;
 mod destinations;
 mod error;
+mod formation;
+mod guard;
+mod guard_book;
+mod guarding;
+mod mode_guard_data;
 mod mode_retaliation_data;
+mod mode_scatter_data;
 mod next_turn;
 mod order_drop_cause;
+mod order_group;
 mod orders_api;
 mod orders_directive;
 mod orders_effect;
@@ -44,9 +51,11 @@ mod retaliate;
 mod retaliate_data;
 mod retaliating;
 mod retaliation_book;
+mod scatter_book;
 mod thinking;
 mod unit_order;
 mod unit_orders;
+mod waypoints;
 
 pub use crate::acquire::{Acquire, NextScan};
 pub use crate::acquire_data::{AcquireData, AcquirePatch};
@@ -55,8 +64,14 @@ pub use crate::ai::{Ai, NextThink};
 pub use crate::ai_data::AiData;
 pub use crate::attack_move::AttackMove;
 pub use crate::destinations::Destinations;
-pub use crate::error::{AcquireError, AiError, OrdersRefusal, RetaliationError};
+pub use crate::error::{AcquireError, AiError, GuardError, OrdersRefusal, RetaliationError};
+pub use crate::formation::{Formation, FormationKey, FormationPlace};
+pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardTargets};
+pub use crate::guard_book::GuardBook;
+pub use crate::guarding::Guarding;
+pub use crate::mode_guard_data::{ModeGuardData, ModeGuardPatch};
 pub use crate::mode_retaliation_data::{ModeRetaliationData, ModeRetaliationPatch};
+pub use crate::mode_scatter_data::{ModeScatterData, ModeScatterPatch};
 pub use crate::next_turn::{NextTurn, TurnSpec};
 pub use crate::order_drop_cause::OrderDropCause;
 pub use crate::orders_api::OrdersApi;
@@ -66,9 +81,11 @@ pub use crate::retaliate::Retaliate;
 pub use crate::retaliate_data::{RetaliateData, RetaliatePatch};
 pub use crate::retaliating::Retaliating;
 pub use crate::retaliation_book::RetaliationBook;
+pub use crate::scatter_book::ScatterBook;
 pub use crate::thinking::Thinking;
 pub use crate::unit_order::{HeldOrder, UnitOrder};
 pub use crate::unit_orders::{OrderQueue, UnitOrders};
+pub use crate::waypoints::Waypoints;
 
 /// The steps of `orders`.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]
@@ -123,6 +140,11 @@ impl Module for Orders {
         d.component::<AttackMove>();
         d.timed::<AttackMove>();
         d.part::<BodyUnit, AttackMove>(|at| at.of_type::<Acquire>().map(|_| AttackMove::None));
+        d.section::<ModeGuardData>();
+        d.book::<GuardBook>(GuardBook::build);
+        d.component::<Guard>();
+        d.timed::<Guard>();
+        d.part::<BodyUnit, Guard>(|at| at.of_type::<Acquire>().map(|_| Guard::NONE));
         d.book::<ById<UnitType, Acquire>>(Acquire::book);
         d.section::<ModeRetaliationData>();
         d.section::<RetaliateData>();
@@ -132,6 +154,15 @@ impl Module for Orders {
         d.timed::<NextThink>();
         d.observer(NextThink::revived);
         d.part::<BodyUnit, NextThink>(|at| at.of_type::<Ai>().map(|_| NextThink::FIRST));
+        d.section::<ModeScatterData>();
+        d.book::<ScatterBook>(ScatterBook::build);
+        d.component::<Waypoints>();
+        d.timed::<Waypoints>();
+        d.require::<MoveStep, Waypoints>();
+        d.part::<BodyUnit, Waypoints>(|at| at.of_type::<MoveStep>().map(|_| Waypoints::NONE));
+        d.component::<Formation>();
+        d.require::<MoveStep, Formation>();
+        d.part::<BodyUnit, Formation>(|at| at.of_type::<MoveStep>().map(|_| Formation::NONE));
         d.component::<HeldOrder>();
         d.timed::<HeldOrder>();
         d.require::<ActionSlots, HeldOrder>();
@@ -150,8 +181,10 @@ impl Module for Orders {
     }
 
     /// Adds orders to a match: in Inputs, after the orders of the capabilities before it, the
-    /// tick's orders are checked and become current; in Think, on a match that computes the state,
-    /// the units that attack-move and stand walk on and the idle units due scan for a target, then
+    /// units on a move that stand walk on along their paths, and the tick's orders are checked and
+    /// become current; in Think, on a match that computes the state,
+    /// the units that attack-move and stand walk on, the guards due watch, and the idle units due
+    /// scan for a target, then
     /// the resets whose units arrived end, and the
     /// units due this tick think; in Resolve, once its dead died, on a server of a mode of
     /// `[retaliation]`, the units the tick's damage struck call their allies; in Act, before combat starts attacks, after path walkers
@@ -169,6 +202,7 @@ impl Module for Orders {
             OrdersSystems::Scan,
             (
                 AttackMove::walk_on,
+                UnitGrid::before_reading(Guarding::watch),
                 UnitGrid::before_reading(Acquiring::scan),
             )
                 .chain(),
@@ -195,10 +229,12 @@ impl Module for Orders {
 }
 
 impl Orders {
-    /// The systems that check the tick's orders, each order's targets as `S` sees them, and
-    /// apply them.
+    /// The systems that walk the units on a move on along their paths, as a predicting client
+    /// runs them too, so it predicts each path's end, then check the tick's orders, each order's
+    /// targets as `S` sees them, and apply them.
     fn check_orders<S: TeamSight>() -> ScheduleConfigs<ScheduleSystem> {
         (
+            Waypoints::walk_on,
             UnitOrders::release_held,
             UnitOrders::check_player_orders::<S>,
             UnitOrders::apply_player_orders,
@@ -209,26 +245,30 @@ impl Orders {
 
 #[cfg(feature = "internals")]
 pub mod internals {
+    use std::mem;
+
     use bevy_ecs::world::World;
     use campfire_actions::{ActionProgress, InProgress, SlotTimes};
     use campfire_common::Tick;
     use campfire_declarations::ById;
     use campfire_declarations::internals::BookLoad;
     use campfire_math::{Distance, Num};
-    use campfire_names::{Filters, MatchNames};
+    use campfire_names::{Filter, Filters, MatchNames};
     use campfire_script::ScriptId;
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{MatchRate, StableId};
     use campfire_units::{ScriptBook, UnitTypeCore, Units};
-    use campfire_values::{FilterData, PackagePath, Scalar, ScriptSource, UnitType};
+    use campfire_values::{FilterData, PackagePath, Scalar, ScriptSource, TagFilterData, UnitType};
 
     use crate::Orders;
     use crate::acquire::Acquire;
     use crate::ai::Ai;
     use crate::ai_data::AiData;
     use crate::error::AiError;
+    use crate::guard_book::{GuardBook, GuardRule};
     use crate::retaliate::Retaliate;
     use crate::retaliation_book::{RetaliationBook, RetaliationRule};
+    use crate::scatter_book::ScatterBook;
 
     impl Orders {
         /// Gives `unit_type` its AI, with its compiled script: the think period in milliseconds
@@ -261,11 +301,28 @@ pub mod internals {
                 .map(|text| FilterData::parse(text).expect("a test's filter"))
                 .collect();
             let tags = world.resource::<MatchNames>().tags();
+            let every = TagFilterData::default();
             let acquire = Acquire {
                 period: rate.duration(scan_ms).expect("a test's period"),
                 targets: Filters::resolve(&targets, tags).expect("a test's tags"),
+                requires: Filter::resolve(every.filter(), tags).expect("a test's tags"),
             };
             ById::<UnitType, Acquire>::amend(world, |_, book| book.set(unit_type, acquire));
+        }
+
+        /// Makes the idle scan of `unit_type`, which `load_acquire` gave it, require of its unit's
+        /// tags what the filter of `text` does, as its `acquire.requires` would.
+        pub fn require_to_scan(world: &mut World, unit_type: UnitType, text: &str) {
+            let filter = FilterData::parse(text).expect("a test's filter");
+            let requires = Filter::resolve(&filter, world.resource::<MatchNames>().tags());
+            let requires = requires.expect("a test's tags");
+            ById::<UnitType, Acquire>::amend(world, |_, book| {
+                let mut built = mem::take(book).reopen();
+                let mut acquire = built.take(unit_type).expect("a scan of the type");
+                acquire.requires = requires;
+                built.set(unit_type, acquire);
+                *book = built.build();
+            });
         }
 
         /// Gives the match the mode's `[retaliation]`: the aggressors `aggressors` selects, within
@@ -288,6 +345,31 @@ pub mod internals {
                 chase: rate.duration(chase_ms).expect("a test's chase"),
             };
             RetaliationBook::amend(world, |_, book| book.0 = Some(rule));
+        }
+
+        /// Gives the match the mode's `[guard]`: ranges of `inner` and `outer` times its units'
+        /// sight, a chase of `chase_ms`, and scans every `scan_ms` at the point and every
+        /// `return_scan_ms` on the way back.
+        pub fn load_guard(
+            world: &mut World,
+            [inner, outer]: [Num; 2],
+            [chase_ms, scan_ms, return_scan_ms]: [u64; 3],
+        ) {
+            let rate = *world.resource::<MatchRate>();
+            let time = |ms| rate.duration(ms).expect("a test's time");
+            let rule = GuardRule {
+                inner,
+                outer,
+                chase: time(chase_ms),
+                scan: time(scan_ms),
+                return_scan: time(return_scan_ms),
+            };
+            GuardBook::amend(world, |_, book| book.0 = Some(rule));
+        }
+
+        /// Gives the match the mode's `[scatter]`, of `radii`.
+        pub fn load_scatter(world: &mut World, radii: u8) {
+            ScatterBook::amend(world, |_, book| book.0 = Some(radii));
         }
 
         /// A test's length of `meters`, which is none below 0.

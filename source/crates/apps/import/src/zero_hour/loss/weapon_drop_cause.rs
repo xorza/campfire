@@ -13,40 +13,33 @@ pub enum WeaponDropCause {
     /// It fires a `ProjectileObject` of neither a `DumbProjectileBehavior` nor a
     /// `MissileAIUpdate` of a `THRUST` locomotor, or one no file defines.
     NoFlight,
-    /// It draws its projectiles as a stream, a `ProjectileStreamName`, as a flamethrower or a
-    /// toxin sprayer.
-    Stream,
     /// Its missile's fuel lasts a frame at most, so it bursts where it leaves, as the toxin
     /// truck's contamination.
     Sprayer,
-    /// Its missile detonates as its fuel runs out, `DetonateOnNoFuel`.
-    FuelBurst,
-    /// Its missile kills units garrisoned in what it strikes, a `GarrisonHitKillCount`.
+    /// Its projectile kills units garrisoned in what it strikes, a `GarrisonHitKillCount`, of a
+    /// kind the import does not read or no tag says.
     GarrisonKill,
     /// Its missile's fuel lasts for ever, a `FuelLifetime` of 0.
     NoFuel,
-    /// Its projectile creates objects where it detonates, a `ProjectileDetonationOCL`, as a
-    /// poison field.
+    /// Its projectile creates objects where it detonates, a `ProjectileDetonationOCL`, that no
+    /// spawn makes: of a list no file defines, of a nugget past one object made on the ground,
+    /// or of an object of no unit type.
     DetonationObjects,
-    /// It damages a `PrimaryDamageRadius` or a `SecondaryDamageRadius` with no projectile, which
-    /// alone ends where a splash is dealt.
-    Radius,
+    /// It creates objects at its attacker as it fires, a `FireOCL`, as a death weapon's field.
+    FireObjects,
     /// It aims within a `ScatterRadius`, or a `ScatterRadiusVsInfantry` at infantry, with no
     /// projectile, which alone flies to a point it scatters to.
     Scatter,
-    /// Its radius spares the airborne, `NOT_AIRBORNE`, or damages a set of relations no filter
-    /// names.
+    /// Its radius damages a set of relations no filter names.
     Affects,
-    /// Its shell detonates on shrubbery, projectiles or missiles, which are no units of the
-    /// engine's.
+    /// Its shell detonates on projectiles or missiles, which are no units of the engine's.
     Collides,
     /// It may hit neither the ground nor a vehicle in the air, `AntiGround = No` and no
     /// `AntiAirborneVehicle`.
     NoTarget,
-    /// It kills its own unit, `RadiusDamageAffects` of `SUICIDE`.
+    /// It kills its own unit as its unit stands within its radius about its target, `SUICIDE`
+    /// of a radius of no projectile not dealt at its unit's place.
     Suicide,
-    /// It deals its damage at its own place, `DamageDealtAtSelfPosition`.
-    AtSelf,
     /// Its continuous fire's stages change a field other than its rate of fire, or coast for no
     /// time.
     ContinuousFire,
@@ -76,6 +69,50 @@ pub enum WeaponDropCause {
     /// It is a portable structure's, whose slots would pass the 256 a carrier's weapon slots
     /// number, as a carrier of 85 such upgrades or more gives.
     Slots,
+    /// Its holder fires it by itself, a `FireWeaponUpdate`, a `PointDefenseLaserUpdate`, a
+    /// `DemoTrapUpdate` or a `MinefieldBehavior`, and has no life, which a type of combat has.
+    PulseHolder,
+    /// Its holder fires it at its own place, and it has no radius, fires a projectile, or refills
+    /// its clip at home, so as a pulse it strikes no unit.
+    PulseStrike,
+    /// Its holder fires it as it dies, and has no life to die of.
+    DeathHolder,
+    /// Its holder fires it at its own place as it dies, and it has no radius, fires a projectile,
+    /// or refills its clip at home, so it strikes no unit.
+    DeathStrike,
+    /// Its holder fires it as it dies under a status or at a level, a `RequiredStatus`, an
+    /// `ExemptStatus` or `VeterancyLevels` without `REGULAR`, which no test of its tags says.
+    DeathCondition,
+    /// Its holder fires it as it dies once any one of several upgrades makes its module active,
+    /// which a test of tags, all of which hold, does not say.
+    DeathTriggers,
+    /// A phase of its holder's slow death draws one of its weapons, where the import fires the
+    /// first.
+    DeathDraw,
+    /// Its holder's slow death is one of several a death of one type draws from by their weights,
+    /// so it fires only when drawn.
+    DeathChoice,
+    /// Its holder fires it at what a `PointDefenseLaserUpdate` tracks, and it fires a projectile,
+    /// has a speed or refills its clip at home, so as a defense it strikes no unit at once.
+    DefenseStrike,
+    /// Its holder fires it at what a `PointDefenseLaserUpdate` tracks, whose target kinds hold none
+    /// first, or one the import does not read or no tag says, or whose weapon hits no ground, so
+    /// its scan takes only what is airborne, which no tag says.
+    DefenseTargets,
+    /// Its holder is a `DemoTrapUpdate`'s, which fires a `DetonationWeapon` as it detonates, lets
+    /// a unit not its enemy in range keep an enemy from setting it off, or ignores kinds but
+    /// projectiles and unattackables, which no object of the game does
+    /// (09-zero-hour.md, A demo trap is a defense that spends its unit).
+    DemoTrap,
+    /// Its damage is `DISARM` and it reaches more than the mines and the demo traps, by its anti
+    /// flags or its radius, where the original's disarm leaves any other victim whole, which no
+    /// weapon of the game does (09-zero-hour.md, An anti-mine weapon reaches mines).
+    Disarm,
+    /// Its holder is a `MinefieldBehavior`'s, whose weapon fires a projectile or has a speed, so
+    /// strikes no unit at once, which creates objects as a mine goes off, holds no mine, or whose
+    /// `DetonatedBy` names relations no set of the engine's says
+    /// (04-capabilities/combat.md, A mine is a unit its toucher sets off).
+    Minefield,
 }
 
 /// A time the import writes none of is a number of no worth to the engine.

@@ -59,13 +59,18 @@ impl CallExtension for ScriptCall {
 
 impl ScriptCall {
     /// Whether a draw with probability `probability`, from 0 to 1, comes true.
-    pub(crate) fn chance(&mut self, probability: Num) -> bool {
+    pub fn chance(&mut self, probability: Num) -> bool {
         debug_assert!((Num::ZERO..=Num::ONE).contains(&probability));
         self.sequence().chance(probability)
     }
 
+    /// A fraction at least 0 and less than 1, as an attack's roll is drawn.
+    pub fn fraction(&mut self) -> Num {
+        self.sequence().fraction()
+    }
+
     /// An index into `len` entries, each as likely.
-    pub(crate) fn pick(&mut self, len: NonZeroUsize) -> usize {
+    pub fn pick(&mut self, len: NonZeroUsize) -> usize {
         self.sequence().pick(len)
     }
 

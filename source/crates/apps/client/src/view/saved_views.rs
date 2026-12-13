@@ -2,7 +2,7 @@ use bevy::ecs::resource::Resource;
 use campfire_console::CameraPose;
 
 /// The camera's saved views, one for each slot of the keys file's rows of views, each the rig's
-/// pose as its save left it (selection-and-camera.md, A view is the camera's pose).
+/// pose as its save left it (02-engine-core.md, A view is the camera's pose).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct SavedViews(Vec<Option<CameraPose>>);
 

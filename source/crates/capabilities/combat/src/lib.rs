@@ -7,7 +7,9 @@
 )]
 
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
-use campfire_actions::{Action, ActionBook, ActionSlots, ActionsSystems, RangeBonus, TurretMount};
+use campfire_actions::{
+    Action, ActionBook, ActionProgress, ActionSlots, ActionsSystems, RangeBonus, TurretMount,
+};
 use campfire_common::EnumAll;
 use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, NameSets, ServerForm,
@@ -15,12 +17,12 @@ use campfire_declarations::{
 };
 use campfire_math::RngStream;
 use campfire_script::{ApiVersion, EventPhase, Status};
-use campfire_sim::{Capability, SimSystems};
+use campfire_sim::{Capability, SimSystems, SimTick};
 use campfire_stats::{LifePool, ModifierAppliers, StatsSystems, TypePools};
 use campfire_units::{
-    BodyUnit, DamageHits, Dead, Deaths, Due, Life, SpawnPoint, UnitGrid, UnitsSystems,
+    BodyUnit, DamageHits, Dead, Deaths, Due, Life, SpawnPoint, UnitEntity, UnitGrid, UnitsSystems,
 };
-use campfire_values::{ActionId, DamageKind, UnitType};
+use campfire_values::{ActionId, DamageKind, DeathKind, UnitType};
 
 use crate::attacks::choosing::Choosing;
 use crate::attacks::hits::Hits;
@@ -29,16 +31,24 @@ use crate::attacks::striking::Striking;
 use crate::combat_column::RowReads;
 use crate::combat_event::{OnAttack, OnAttackHit, OnDamageTaken, OnKill, OnTakedown};
 use crate::damage_kind_book::DamageKindBook;
+use crate::fired_units::FiredUnits;
 use crate::held_hits::HeldHits;
 use crate::next_damage::NextDamage;
+use crate::part_hold::PartHold;
+use crate::splash_shot::SplashShot;
 use crate::streak_shots::StreakShots;
 use crate::turret::aiming::Aiming;
 use crate::volley::{GoingOff, Volley};
 
+mod ability_target_book;
 mod armed;
 mod armor;
 mod armor_book;
+mod assist_data;
+mod assists;
+mod assists_data;
 mod attack_data;
+mod attack_effect_data;
 mod attacks;
 mod barrel_turns;
 mod barrels;
@@ -56,30 +66,60 @@ mod damage_effect_data;
 mod damage_handle;
 mod damage_kind_book;
 mod damage_pass;
+mod damage_scale;
+mod damage_scale_data;
+mod death_action_data;
+mod death_actions;
 mod decay;
+mod defense_data;
+mod defense_scan;
+mod defense_shots;
+mod deploy;
+mod deploy_data;
+mod deployment;
+mod detonate_effect_data;
+mod disarm_effect_data;
 mod dying;
 mod error;
+mod fired_units;
 mod heal;
 mod heal_effect_data;
 mod heal_handle;
 mod held_hits;
 mod in_second_life;
 mod kept;
+mod mine_data;
+mod mine_spec;
+mod mines;
 mod mode_combat_data;
 mod next_damage;
 mod on_death;
+mod own_shot;
+mod part_hold;
 mod pass_queue;
 mod per_rank;
+mod pulse_data;
+mod pulse_times;
+mod pulses;
 mod recent_attack;
 mod recent_attackers;
 mod respawn;
+mod response_data;
+mod response_limits;
+mod responses;
 mod second_life;
 mod second_life_data;
 mod shot_source;
 mod shot_streak;
+mod splash_scan;
+mod splash_shot;
 mod streak_shots;
+mod target_gains;
+mod target_modifier_book;
+mod target_modifier_data;
 mod turret;
 mod type_armor;
+mod type_struck;
 mod unanswered_deaths;
 mod unit_offset;
 mod volley;
@@ -88,12 +128,17 @@ mod weapon_names;
 mod weighers;
 mod wielded;
 
+pub use crate::ability_target_book::AbilityTargetBook;
 pub use crate::armor::{Armor, ArmorId, ArmorShare};
 pub use crate::armor_book::ArmorBook;
+pub use crate::assist_data::AssistData;
+pub use crate::assists::Assists;
+pub use crate::assists_data::AssistsData;
 pub use crate::attack_data::{
     AttackData, ClipData, ClipRefill, FallData, OuterData, PitchData, PreAttackData, PreAttackEach,
     ScatterData, SplashData, StageData, StreakData, WeaponValue,
 };
+pub use crate::attack_effect_data::AttackEffectData;
 pub use crate::attacks::Attacks;
 pub use crate::barrel_turns::BarrelTurns;
 pub use crate::barrels::Barrels;
@@ -108,29 +153,55 @@ pub use crate::damage::{Damage, DamageCause};
 pub use crate::damage_effect_data::DamageEffectData;
 pub use crate::damage_handle::DamageHandle;
 pub use crate::damage_pass::{CalcDamage, CalcHeal, DamagePass};
+pub use crate::damage_scale_data::DamageScaleData;
+pub use crate::death_action_data::DeathActionData;
+pub use crate::death_actions::DeathActions;
 pub use crate::decay::Decay;
+pub use crate::defense_data::DefenseData;
+pub use crate::defense_shots::{DefenseShot, DefenseShots};
+pub use crate::deploy::Deploy;
+pub use crate::deploy_data::DeployData;
+pub use crate::deployment::Deployment;
+pub use crate::detonate_effect_data::DetonateEffectData;
+pub use crate::disarm_effect_data::DisarmEffectData;
 pub use crate::dying::Dying;
-pub use crate::error::{CombatDataError, CombatRefusal};
+pub use crate::error::{
+    CombatDataError, CombatRefusal, DeathError, DefenseError, DeployError, DetonateError,
+    MineError, PulseError, ResponseError,
+};
 pub use crate::heal::{Heal, HealCause};
 pub use crate::heal_effect_data::HealEffectData;
 pub use crate::heal_handle::HealHandle;
 pub use crate::in_second_life::InSecondLife;
 pub use crate::kept::Kept;
+pub use crate::mine_data::MineData;
+pub use crate::mine_spec::MineSpec;
+pub use crate::mines::Mines;
 pub use crate::mode_combat_data::{LeechData, ModeCombatData, ModeCombatPatch};
 pub use crate::on_death::OnDeath;
 pub use crate::pass_queue::{PassEntry, PassQueue};
 pub use crate::per_rank::PerRank;
+pub use crate::pulse_data::PulseData;
+pub use crate::pulse_times::PulseTimes;
+pub use crate::pulses::{Defense, Pulse, PulseAim, Pulses};
 pub use crate::recent_attack::RecentAttack;
 pub use crate::recent_attackers::RecentAttackers;
 pub use crate::respawn::Respawn;
+pub use crate::response_data::ResponseData;
+pub use crate::response_limits::ResponseLimits;
+pub use crate::responses::{Response, Responses};
 pub use crate::second_life::SecondLife;
 pub use crate::second_life_data::SecondLifeData;
 pub use crate::shot_source::ShotSource;
 pub use crate::shot_streak::ShotStreak;
+pub use crate::target_gains::TargetGains;
+pub use crate::target_modifier_book::{TargetModifier, TargetModifierBook};
+pub use crate::target_modifier_data::TargetModifierData;
 pub use crate::turret::Turret;
 pub use crate::turret::turret_aim::TurretAim;
 pub use crate::turret::turret_data::{TurretData, TurretPatch, TurretPitchData};
 pub use crate::type_armor::{TaggedArmor, TypeArmor};
+pub use crate::type_struck::TypeStruck;
 pub use crate::unanswered_deaths::{DeathCall, OnUnitDeath, UnansweredDeaths};
 pub use crate::unit_offset::UnitOffset;
 pub use crate::weapon::{
@@ -156,9 +227,13 @@ pub enum CombatSystems {
     /// Dead units whose respawn is due come back, before any input of the tick can reach
     /// them.
     Respawn,
-    /// The streaks whose coast ended lose their stage, and the units whose streak changed push
-    /// their grants, before the grant pass of Inputs.
+    /// The streaks whose coast ended lose their stage, and the units whose streak changed, or
+    /// that lived again, push their grants, before the grant pass of Inputs.
     StreakAtInputs,
+    /// Then those whose target gains changed.
+    GainsAtInputs,
+    /// Then, after the orders, those whose assist began or ended.
+    AssistAtInputs,
     /// Before the chase: each attacker chooses its weapon against its attack target.
     Choose,
     /// Attacks start, and targets that are gone are dropped.
@@ -175,11 +250,18 @@ pub enum CombatSystems {
     /// The units whose streak changed as they struck push their grants, before the grant pass of
     /// Resolve.
     StreakAtResolve,
+    /// Then those whose target gains changed.
+    GainsAtResolve,
+    /// Then those whose assist began or ended.
+    AssistAtResolve,
     /// Units at zero life die.
     Die,
-    /// Once the dead died, each unit in its second life holds its type's modifier, before stats
-    /// hold the tick's.
-    SecondLives,
+    /// Once the dead died, each unit in its second life and each unit between its unpack and the
+    /// end of its pack holds its type's modifier, before stats hold the tick's.
+    TypeHolds,
+    /// Then the tick's dead run their types' death actions, whose effects the tick applies after
+    /// them, as it does a cast's.
+    DeathActions,
     /// The dead whose type despawns go, after the Mode stage saw them, and those whose type kept
     /// them go as their time ends.
     Despawn,
@@ -194,16 +276,36 @@ impl ModuleSystems for CombatSystems {
             Self::StreakAtInputs => SetPlace::stage(SimSystems::Inputs)
                 .after(UnitsSystems::Begin)
                 .before(ActionsSystems::HoldAtInputs),
+            Self::GainsAtInputs => SetPlace::stage(SimSystems::Inputs)
+                .after(Self::StreakAtInputs)
+                .before(ActionsSystems::HoldAtInputs),
+            Self::AssistAtInputs => SetPlace::stage(SimSystems::Inputs)
+                .after(Self::GainsAtInputs)
+                .after(ActionsSystems::Order)
+                .before(ActionsSystems::HoldAtInputs),
             Self::Choose => SetPlace::stage(SimSystems::Act).before(ActionsSystems::Chase),
             Self::Attack => SetPlace::at(ActionsSystems::WindUp),
             Self::Hits => SetPlace::at(ActionsSystems::Hit),
             Self::Pay => SetPlace::at(ActionsSystems::Pay),
             Self::Strike => SetPlace::at(ActionsSystems::Strike),
-            Self::Damage => SetPlace::stage(SimSystems::Resolve).before(ActionsSystems::Resolve),
+            // The timed deaths die after the damage, which clears the tick's deaths, and before
+            // the deaths are found.
+            Self::Damage => SetPlace::stage(SimSystems::Resolve)
+                .before(ActionsSystems::Resolve)
+                .before(UnitsSystems::Expire),
             Self::StreakAtResolve => SetPlace::at(ActionsSystems::Resolve),
+            Self::GainsAtResolve => {
+                SetPlace::at(ActionsSystems::Resolve).after(Self::StreakAtResolve)
+            }
+            Self::AssistAtResolve => {
+                SetPlace::at(ActionsSystems::Resolve).after(Self::GainsAtResolve)
+            }
             Self::Die => (SetPlace::stage(SimSystems::Resolve).after(StatsSystems::GrantAtResolve))
+                .after(UnitsSystems::Expire)
                 .before(StatsSystems::ClearDead),
-            Self::SecondLives => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
+            Self::TypeHolds => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
+                .before(StatsSystems::ClearDead),
+            Self::DeathActions => (SetPlace::stage(SimSystems::Resolve).after(Self::TypeHolds))
                 .before(StatsSystems::ClearDead),
             Self::Despawn => SetPlace::stage(SimSystems::Vision).after(UnitsSystems::Leave),
         }
@@ -213,12 +315,13 @@ impl ModuleSystems for CombatSystems {
 impl Module for Combat {
     const CAPABILITY: Option<Capability> = Some(Capability::Combat);
     const NEEDS: &'static [Capability] = &[Capability::Stats];
-    const USES: &'static [Capability] = &[];
+    const USES: &'static [Capability] = &[Capability::Vision];
     type Systems = CombatSystems;
 
     fn declare<D: Declarations>(d: &mut D) {
         d.removals::<Dead>();
         d.scratch::<Due<GoingOff>>();
+        d.scratch::<Due<SplashShot>>();
         d.section::<CombatData>();
         d.section::<TurretData>();
         d.section::<ModeCombatData>();
@@ -249,6 +352,15 @@ impl Module for Combat {
         d.server_part::<ActionSlots, ShotStreak>();
         d.timed::<ShotStreak>();
         d.scratch::<StreakShots>();
+        d.component::<TargetGains>();
+        // And it holds what its last target's tags gave it, which a client never holds.
+        d.server_part::<ActionSlots, TargetGains>();
+        d.book::<TargetModifierBook>(TargetModifierBook::build);
+        d.book::<ById<UnitType, Assists>>(Assists::book);
+        d.extend::<ModifierAppliers>(Assists::applied_ways);
+        d.extend::<ModifierAppliers>(AttackEffectData::applied_ways);
+        d.book::<AbilityTargetBook>(AbilityTargetBook::build);
+        d.scratch::<FiredUnits>();
         d.component::<Respawn>();
         d.timed::<Respawn>();
         d.state::<BodyUnit, Respawn>();
@@ -266,6 +378,7 @@ impl Module for Combat {
         d.mode_events::<UnansweredDeaths>(EventPhase::Losses);
         d.calls::<Weighers>();
         d.names::<DamageKind>(Self::damage_kinds);
+        d.names::<DeathKind>(Self::death_kinds);
         d.book::<DamageKindBook>(DamageKindBook::build);
         d.fact::<LifePool>(Self::life_pool);
         d.book::<CombatBook>(CombatBook::build);
@@ -273,9 +386,19 @@ impl Module for Combat {
         d.book::<ById<ActionId, Weapon>>(Weapon::book);
         d.book::<ById<ActionId, RangeBonus>>(Self::range_bonuses);
         d.extend::<ModifierAppliers>(ShotStreak::applied_ways);
+        d.extend::<ModifierAppliers>(ModeCombatData::applied_ways);
+        d.extend::<ModifierAppliers>(Responses::applied_ways);
+        d.extend::<ModifierAppliers>(TypeStruck::applied_ways);
         d.rule(Self::rule);
         d.rule(Self::attacks_rule);
+        d.listed::<DeathActionData>();
+        d.book::<ById<UnitType, DeathActions>>(DeathActions::book);
+        d.rule(Self::deaths_rule);
         d.listed::<DamageEffectData>();
+        d.listed::<AttackEffectData>();
+        d.listed::<DetonateEffectData>();
+        d.listed::<DisarmEffectData>();
+        d.rule(DetonateEffectData::rule);
         d.listed::<HealEffectData>();
         d.require::<Respawn, Dead>();
         d.require::<Decay, Dead>();
@@ -295,7 +418,43 @@ impl Module for Combat {
         d.book::<ArmorBook>(ArmorBook::build);
         d.book::<ById<UnitType, SecondLife>>(SecondLife::book);
         d.component::<InSecondLife>();
-        d.part::<BodyUnit, Life>(|at| at.of_type::<Life>().copied());
+        // A unit of a type of life takes it as it spawns, a projectile's too, so an attack
+        // reaches it (04-capabilities/actions.md, A projectile type may have life).
+        d.part::<UnitEntity, Life>(|at| at.of_type::<Life>().copied());
+        d.book::<ById<UnitType, Pulses>>(Pulses::book);
+        d.component::<PulseTimes>();
+        d.timed::<PulseTimes>();
+        d.observer(PulseTimes::revived);
+        d.observer(PulseTimes::finished);
+        // A unit of a type of pulses fires them from its spawn on, on a server, as the tick it
+        // spawns in counts their delays.
+        d.part::<BodyUnit, PulseTimes>(|at| {
+            let now = at.world().get_resource::<SimTick>()?.start();
+            at.of_type::<Pulses>()
+                .map(|pulses| PulseTimes::start(pulses, now))
+        });
+        // And a unit of a type of defenses holds their last shots, which its clients draw.
+        d.component::<DefenseShots>();
+        d.part::<BodyUnit, DefenseShots>(|at| {
+            let defenses = at.of_type::<Pulses>()?.defenses().count();
+            (defenses > 0).then(|| DefenseShots::new(defenses))
+        });
+        d.book::<ById<UnitType, MineSpec>>(MineSpec::book);
+        d.component::<Mines>();
+        // A unit of a type of a mine holds its mines, from its spawn on, on a server.
+        d.part::<BodyUnit, Mines>(|at| at.of_type::<MineSpec>().map(Mines::full));
+        d.book::<ById<UnitType, Responses>>(Responses::book);
+        d.book::<ById<UnitType, TypeStruck>>(TypeStruck::book);
+        d.book::<ById<UnitType, Deploy>>(Deploy::book);
+        d.extend::<ModifierAppliers>(Deploy::applied_ways);
+        d.component::<Deployment>();
+        d.timed::<Deployment>();
+        // A unit of a type that deploys stands packed from its spawn on.
+        d.part::<BodyUnit, Deployment>(|at| at.of_type::<Deploy>().map(|_| Deployment::Packed));
+        d.component::<ResponseLimits>();
+        d.part::<BodyUnit, ResponseLimits>(|at| {
+            at.of_type::<Responses>().map(ResponseLimits::start)
+        });
         // A unit that can die keeps who struck it, for its death's assisters.
         d.part::<BodyUnit, RecentAttackers>(|at| {
             at.of_type::<OnDeath>().map(|_| RecentAttackers::default())
@@ -305,16 +464,20 @@ impl Module for Combat {
     /// Adds combat to a match: in Inputs, dead units whose respawn is due come back; in Act, each
     /// attacker chooses its weapon, and attacks in range start once ready; in DamageHit, windups
     /// that end strike, or fire when ranged and the match has projectiles; in Resolve, the tick's
-    /// damage is dealt, then units at zero life die, each with its killer and assisters; in Vision,
-    /// the dead whose type despawns go, after the Mode stage saw them. A streak weapon's shot
-    /// counts in its unit's streak, whose stage's modifier its unit holds, the stage ending in
-    /// Inputs past its coast. A unit's hits, damage, death and despawn, its attackers, its toggles'
-    /// pay and its streak are the server's: a predicting client deals no damage, as its pools and
-    /// its deaths come from the server, despawns no unit, forgets no attacker it never held, pays
-    /// no toggle and counts no streak; it predicts a respawn that is due. The server gives each
-    /// shot of a weapon of barrels its launch once it struck. The turrets' aim, the slow weapons'
-    /// hits, the pay of toggles that cost an attack, the barrels and the streaks install only in a
-    /// match whose books have them (02-engine-core.md, Books before the install).
+    /// damage is dealt, and each mine's life gives its mines, then units at zero life die, each
+    /// with its killer and assisters, and run their types' death actions; in Vision, the dead whose
+    /// type despawns go, after the Mode stage saw them. A streak weapon's shot counts in its unit's
+    /// streak, whose stage's modifier its unit holds, the stage ending in Inputs past its coast;
+    /// each shot sets its unit's target gains, whose modifiers its unit holds. A unit's hits,
+    /// damage, death and despawn, its attackers, its toggles' pay, its streak and its target gains
+    /// are the server's: a predicting client deals no damage, as its pools and its deaths come from
+    /// the server, despawns no unit, forgets no attacker it never held, pays no toggle and counts
+    /// no streak; it predicts a respawn that is due. The server gives each shot of a weapon of
+    /// barrels its launch once it struck, and sets off each mine at the units that touch it after
+    /// the strikes. The turrets' aim, the slow weapons' hits, the pay of toggles that cost an
+    /// attack, the barrels, the mines, the streaks and the target gains install only in a match
+    /// whose books have them, and so do the death actions (02-engine-core.md, Books before the
+    /// install).
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         let turrets = cx
             .book::<ById<UnitType, Turret>>()
@@ -322,14 +485,41 @@ impl Module for Combat {
         let slow = cx
             .book::<ById<ActionId, Weapon>>()
             .is_some_and(|weapons| weapons.values().any(Weapon::is_slow));
+        let direct_splash = cx.book::<ById<ActionId, Weapon>>().is_some_and(|weapons| {
+            weapons
+                .values()
+                .any(|weapon| weapon.splash().is_some() && !weapon.fires_projectile())
+        });
+        let pulses = cx
+            .book::<ById<UnitType, Pulses>>()
+            .is_some_and(|pulses| !pulses.is_empty());
+        let mine_specs = cx.book::<ById<UnitType, MineSpec>>();
+        let mines = mine_specs.is_some_and(|mines| !mines.is_empty());
+        let drains =
+            mine_specs.is_some_and(|mines| mines.iter().any(|(_, mine)| mine.drain.is_some()));
         let barrels = cx
             .book::<ById<UnitType, Barrels>>()
             .is_some_and(|barrels| !barrels.is_empty());
         let streaks = cx
             .book::<ById<ActionId, Weapon>>()
             .is_some_and(|weapons| weapons.values().any(|weapon| weapon.streak.is_some()));
+        let target_gains = cx
+            .book::<TargetModifierBook>()
+            .is_some_and(|targets| !targets.is_empty());
+        let assists = cx
+            .book::<ById<UnitType, Assists>>()
+            .is_some_and(|assists| !assists.is_empty());
+        let given = cx
+            .book::<AbilityTargetBook>()
+            .is_some_and(|given| !given.is_empty());
         let actions = cx.book::<ActionBook>();
         let toggles = actions.is_some_and(|book| book.iter().any(Action::toggles_per_attack));
+        let deaths = cx
+            .book::<ById<UnitType, DeathActions>>()
+            .is_some_and(|deaths| !deaths.is_empty());
+        let deploys = cx
+            .book::<ById<UnitType, Deploy>>()
+            .is_some_and(|deploys| !deploys.is_empty());
         if turrets {
             cx.add(
                 CombatSystems::Attack,
@@ -339,13 +529,46 @@ impl Module for Combat {
         cx.add(CombatSystems::Choose, Choosing::choose_weapons);
         cx.add(CombatSystems::Attack, Starts::start_attacks);
         cx.add(CombatSystems::Respawn, Dying::respawn);
-        cx.server(
-            CombatSystems::Hits,
-            UnitGrid::before_reading(Hits::take_hits),
-        );
-        cx.server(CombatSystems::Damage, DamagePass::run);
+        // A slow weapon's hits land, a splash's as it reads the grid, before the deliveries', as
+        // a detonation's, whose weapon splashes at once (04-capabilities/combat.md, A detonation
+        // is an effect).
+        if slow || direct_splash {
+            cx.server(
+                CombatSystems::Hits,
+                UnitGrid::before_reading((Hits::land_held, Hits::take_hits).chain()),
+            );
+        } else {
+            cx.server(
+                CombatSystems::Hits,
+                UnitGrid::before_reading(Hits::take_hits),
+            );
+        }
+        // A mine's life falls or rises as the tick's damage and heals are dealt.
+        if mines {
+            cx.server(
+                CombatSystems::Damage,
+                (DamagePass::run, Mines::fall).chain(),
+            );
+        } else {
+            cx.server(CombatSystems::Damage, DamagePass::run);
+        }
         cx.server(CombatSystems::Die, Dying::die);
-        cx.add(CombatSystems::SecondLives, InSecondLife::hold);
+        if deaths {
+            cx.server(CombatSystems::DeathActions, DeathActions::run);
+        }
+        cx.add(CombatSystems::TypeHolds, InSecondLife::hold);
+        if deploys {
+            cx.add(
+                CombatSystems::Attack,
+                Deployment::advance
+                    .before(Aiming::aim)
+                    .before(Starts::start_attacks),
+            );
+            cx.add(
+                CombatSystems::TypeHolds,
+                Deployment::hold.after(InSecondLife::hold),
+            );
+        }
         cx.add(CombatSystems::Pay, Volley::collect);
         cx.by_role(
             CombatSystems::Strike,
@@ -354,6 +577,7 @@ impl Module for Combat {
                     .chain()
                     .run_if(Volley::any),
                 Striking::strike::<ServerForm>,
+                Striking::record_fire,
             )
                 .chain(),
             Striking::strike::<ClientForm>,
@@ -369,8 +593,40 @@ impl Module for Combat {
             Dying::forget_attackers.before(Dying::respawn),
         );
         cx.server(CombatSystems::Despawn, Dying::decay);
-        if slow {
-            cx.server(CombatSystems::Hits, Hits::land_held.before(Hits::take_hits));
+        // A pulse's or a mine's splash goes off as an attack's of no projectile, in the strike's
+        // tick, after the pulses fire, whose defenses scan the grid, and the mines' touchers set
+        // them off: as no unit moves between them, a refresh before each finds the grid current.
+        let strike = Striking::strike::<ServerForm>;
+        if pulses {
+            cx.server(
+                CombatSystems::Strike,
+                UnitGrid::before_reading(PulseTimes::fire).after(strike),
+            );
+        }
+        // An orphan's drain ditches the mines it takes before a toucher sets one off.
+        if drains {
+            cx.server(
+                CombatSystems::Strike,
+                UnitGrid::before_reading((Mines::drain, Mines::touch).chain())
+                    .after(strike)
+                    .after(PulseTimes::fire),
+            );
+        } else if mines {
+            cx.server(
+                CombatSystems::Strike,
+                UnitGrid::before_reading(Mines::touch)
+                    .after(strike)
+                    .after(PulseTimes::fire),
+            );
+        }
+        if direct_splash {
+            cx.server(
+                CombatSystems::Strike,
+                UnitGrid::before_reading(Hits::splash_struck)
+                    .after(strike)
+                    .after(PulseTimes::fire)
+                    .after(Mines::touch),
+            );
         }
         if barrels {
             cx.server(
@@ -379,15 +635,41 @@ impl Module for Combat {
             );
         }
         if streaks {
+            cx.server(CombatSystems::Strike, ShotStreak::count.after(strike));
+        }
+        if target_gains {
+            cx.server(
+                CombatSystems::Strike,
+                TargetGains::gain
+                    .after(strike)
+                    .before(Striking::record_fire),
+            );
+        }
+        // Each part's grants push in its own set, so the parts push in one order every run.
+        if streaks {
             cx.server(
                 CombatSystems::StreakAtInputs,
                 (ShotStreak::coast, ShotStreak::want).chain(),
             );
+            cx.server(CombatSystems::StreakAtResolve, ShotStreak::want);
+        }
+        if target_gains {
+            cx.server(CombatSystems::GainsAtInputs, TargetGains::want);
+            cx.server(CombatSystems::GainsAtResolve, TargetGains::want);
+        }
+        if assists {
             cx.server(
                 CombatSystems::Strike,
-                ShotStreak::count.after(Striking::strike::<ServerForm>),
+                UnitGrid::before_reading(Assists::call)
+                    .after(strike)
+                    .after(PulseTimes::fire)
+                    .after(Hits::splash_struck)
+                    .before(Striking::record_fire),
             );
-            cx.server(CombatSystems::StreakAtResolve, ShotStreak::want);
+        }
+        if assists || given {
+            cx.server(CombatSystems::AssistAtInputs, ActionProgress::want);
+            cx.server(CombatSystems::AssistAtResolve, ActionProgress::want);
         }
     }
 }

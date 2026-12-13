@@ -42,6 +42,7 @@ mod actions_column;
 mod actions_data;
 mod actions_effect;
 mod amount;
+mod attack_aim;
 mod cast_spends;
 mod channel_call;
 mod channel_pay;
@@ -55,8 +56,10 @@ mod delivery_section;
 mod dyn_eq;
 mod effect_list_book;
 mod effect_names;
+mod end_tethered_effect_data;
 mod error;
 mod fan;
+mod first_effect_data;
 mod holds;
 mod in_progress;
 mod kind_section;
@@ -71,6 +74,7 @@ mod payer;
 mod pipeline_field;
 mod planned_effect;
 mod player_cooldowns;
+mod price;
 mod purse;
 mod range_bonus;
 mod range_field;
@@ -78,6 +82,8 @@ mod range_fit;
 mod rank_toggle;
 mod rank_values;
 mod reached;
+mod remove_effect_data;
+mod replace_effect_data;
 mod shot_damage;
 mod shots;
 mod slot_aim;
@@ -89,8 +95,10 @@ mod slot_kinds;
 mod spawn_effect_data;
 mod targeting;
 mod targets;
+mod tethered_end;
 mod turret_mount;
 mod type_slots_data;
+mod unslotted_cast;
 
 pub use crate::action::{Action, Aim, Passive};
 pub use crate::action_book::{ActionBook, PackageAction};
@@ -100,7 +108,7 @@ pub use crate::action_keys::{
     ActionKeys, ActionPassiveData, ChannelData, ChannelPaysData, ChargeUpData, ChargesData,
     SecondCost, ShareCost, Toggle,
 };
-pub use crate::action_kind::ActionKind;
+pub use crate::action_kind::{ActionKind, UnslottedAim};
 pub use crate::action_load::ActionLoad;
 pub use crate::action_names::ActionNames;
 pub use crate::action_parts::ActionParts;
@@ -124,6 +132,7 @@ pub use crate::action_target::ActionTarget;
 pub use crate::actions_column::{ActionsColumn, SlotRow};
 pub use crate::actions_data::ActionsData;
 pub use crate::amount::Amount;
+pub use crate::attack_aim::AttackAim;
 pub use crate::cast_spends::CastSpends;
 pub use crate::channel_call::{ChannelCall, ChannelStep, CutChannels};
 pub use crate::channel_pay::ChannelPay;
@@ -135,16 +144,20 @@ pub use crate::cut::Cut;
 pub use crate::delivery::{Delivery, DeliveryAim, DeliveryAims};
 pub use crate::delivery_section::{DeliverySection, DeliverySections};
 pub use crate::dyn_eq::DynEq;
-pub use crate::effect_list_book::{EffectListBook, EffectSpec, ListCall};
+pub use crate::effect_list_book::{EffectListBook, ListCall};
 pub use crate::effect_names::EffectNames;
+pub use crate::end_tethered_effect_data::EndTetheredEffectData;
 pub use crate::error::{ActionError, ActionField, ActionProblem, SlotError, SlotKindsError};
 pub use crate::fan::Fan;
+pub use crate::first_effect_data::{FirstCaseData, FirstEffectData};
 pub use crate::in_progress::{InProgress, OrderPhase};
 pub use crate::kind_section::{KindSection, KindSections};
 pub use crate::kind_takes::{KindTakes, Takes};
 pub use crate::launch_id::LaunchId;
-pub use crate::list_hook::{ListHook, OnEnd, OnHit, OnResolve};
+pub use crate::list_hook::{ListHook, OnChannelTick, OnEnd, OnHit, OnResolve};
+pub use crate::listed_effect::applied_list::AppliedList;
 pub use crate::listed_effect::effect_data::{EffectData, LaunchLists};
+pub use crate::listed_effect::effect_spec::EffectSpec;
 pub use crate::listed_effect::error::{EffectError, EffectRule};
 pub use crate::listed_effect::listed_spec::{EffectTo, ListedAt, ListedSpec};
 pub use crate::listed_effect::{
@@ -157,6 +170,7 @@ pub use crate::payer::Payer;
 pub use crate::pipeline_field::PipelineField;
 pub use crate::planned_effect::PlannedEffect;
 pub use crate::player_cooldowns::{PlayerCooldown, PlayerCooldowns};
+pub use crate::price::Price;
 pub use crate::purse::Purse;
 pub use crate::range_bonus::{RangeBonus, Stretch};
 pub use crate::range_field::RangeField;
@@ -164,6 +178,8 @@ pub use crate::range_fit::RangeFit;
 pub use crate::rank_toggle::{DrainRate, PoolDrain, RankToggle, ToggleDrain};
 pub use crate::rank_values::{ChannelRule, ChargeRule, LoadedRanks, RankValues};
 pub use crate::reached::Reached;
+pub use crate::remove_effect_data::RemoveEffectData;
+pub use crate::replace_effect_data::ReplaceEffectData;
 pub use crate::shot_damage::ShotDamage;
 pub use crate::shots::{Shot, ShotLaunch, Shots};
 pub use crate::slot_aim::SlotAim;
@@ -172,11 +188,13 @@ pub use crate::slot_kind::SlotKind;
 pub use crate::slot_kind_book::SlotKindBook;
 pub use crate::slot_kind_data::{SlotKindData, SlotRanks};
 pub use crate::slot_kinds::SlotKinds;
-pub use crate::spawn_effect_data::SpawnEffectData;
+pub use crate::spawn_effect_data::{SpawnBorder, SpawnClearData, SpawnEffectData, SpawnInsideData};
 pub use crate::targeting::Targeting;
-pub use crate::targets::Targets;
+pub use crate::targets::{AimedTarget, Targets};
+pub use crate::tethered_end::TetheredEnd;
 pub use crate::turret_mount::TurretMount;
 pub use crate::type_slots_data::TypeSlotsData;
+pub use crate::unslotted_cast::UnslottedCast;
 
 /// The core's actions: every action a match loads, and the slots units hold them in.
 #[derive(Debug)]
@@ -257,7 +275,8 @@ impl ModuleSystems for ActionsSystems {
             Self::Cast => stage(SimSystems::Hit).after(Self::Fire),
             Self::Launch => stage(SimSystems::Hit).after(Self::Cast),
             Self::Land => stage(SimSystems::Hit).after(Self::Launch),
-            Self::Resolve => stage(SimSystems::Resolve),
+            // After the timed deaths, which a kill of the tethered this tick asks for.
+            Self::Resolve => stage(SimSystems::Resolve).after(UnitsSystems::Expire),
         }
     }
 }
@@ -295,6 +314,10 @@ impl Module for Actions {
         d.book::<SlotKindBook>(SlotKindBook::build);
         d.names::<SlotKind>(SlotKindBook::name_table);
         d.listed::<SpawnEffectData>();
+        d.listed::<RemoveEffectData>();
+        d.listed::<ReplaceEffectData>();
+        d.listed::<EndTetheredEffectData>();
+        d.listed::<FirstEffectData>();
         d.column::<ActionsColumn, RowReads>(ActionsColumn::fill_row);
         d.api(ActionsApi::register);
         d.book::<ById<UnitType, ActionSlots>>(ActionSlots::book);
@@ -377,6 +400,7 @@ pub mod internals {
                     ranks: vec![RankValues {
                         range: action.range,
                         min_range: action.min_range,
+                        clear_line: action.clear_line,
                         cooldown: Ticks::ZERO,
                         cost: action.cost,
                         windup: action.windup,
@@ -412,6 +436,7 @@ pub mod internals {
                     ranks: vec![RankValues {
                         range: ActionRange::meters(Num::ZERO),
                         min_range: None,
+                        clear_line: None,
                         cooldown: Ticks::ZERO,
                         cost: PoolCost::default(),
                         windup: Ticks::ZERO,
@@ -444,14 +469,16 @@ pub mod internals {
         }
     }
 
-    /// An action tests add: its kind, its aim, its range and its windup at its one rank, its cost
+    /// An action tests add: its kind, its aim, its range, its minimum, its clear line and its
+    /// windup at its one rank, its cost
     /// in pools and in a player resource, and its delivery.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct TestAction {
         pub kind: ActionKind,
         pub aim: Aim,
         pub range: ActionRange,
         pub min_range: Option<Distance>,
+        pub clear_line: Option<Distance>,
         pub windup: Ticks,
         pub cost: PoolCost,
         pub resource_cost: Option<ResourceAmount>,
@@ -467,6 +494,7 @@ pub mod internals {
                 aim,
                 range,
                 min_range: None,
+                clear_line: None,
                 windup,
                 cost: PoolCost::default(),
                 resource_cost: None,
@@ -476,7 +504,7 @@ pub mod internals {
 
         /// The same action, delivering a homing projectile of `unit_type`.
         #[must_use]
-        pub const fn homing(self, unit_type: UnitType) -> Self {
+        pub fn homing(self, unit_type: UnitType) -> Self {
             Self {
                 delivery: Some(Delivery {
                     unit_type,
@@ -499,8 +527,9 @@ pub mod internals {
             package: PackageIndex,
             data: &ActionData,
         ) {
-            let tables = world.resource::<MatchNames>().tables();
-            let names = EffectNames::new(tables, &data.keys.params, package);
+            let match_names = world.resource::<MatchNames>();
+            let (tables, tags) = (match_names.tables(), match_names.tags());
+            let names = EffectNames::new(tables, tags, &data.keys.params, package);
             let lists = world
                 .resource::<EffectListBook>()
                 .pushed(action, data, names);

@@ -8,9 +8,10 @@ use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
 use campfire_math::{Num, Vec3};
-use campfire_names::Filter;
+use campfire_names::Filters;
 use campfire_players::{OnMatch, PlayerResources, PlayerRows, ResourceAmount};
 use campfire_sim::{EntityIndex, Position, SimTick, StableId, Unpredicted};
+use campfire_stats::UnitStats;
 use campfire_units::{Body, Dead, Facing, MapBook, Owner, WalkReadOnlyItem};
 use campfire_values::{ActionId, Motion, Relations, ResourceId, Team, UnitTags, UnitType};
 
@@ -85,7 +86,7 @@ type NodeRow<'a> = (
 /// read once for each step.
 #[derive(Debug, Clone, Copy)]
 struct Seeker<'a> {
-    gather: Gather,
+    gather: Gather<'a>,
     team: Team,
     relations: &'a Relations,
 }
@@ -95,7 +96,7 @@ struct Seeker<'a> {
 #[derive(Debug, Clone, Copy)]
 struct NodeRule<'a> {
     resource: ResourceId,
-    filter: Filter,
+    filter: &'a Filters,
     team: Team,
     relations: &'a Relations,
 }
@@ -113,7 +114,8 @@ impl<'a> Seeker<'a> {
 }
 
 /// A worker as it takes its load to a drop-off: where it stands, its owner, its loop, its load,
-/// its node while it stands, how it looks at nodes, and its walk.
+/// its node while it stands, how it looks at nodes, its walk, and its stats, which its delivery
+/// reads.
 #[derive(Debug, Clone, Copy)]
 struct Hauler<'a> {
     worker: LoopTarget,
@@ -123,6 +125,7 @@ struct Hauler<'a> {
     node: Option<FoundNode>,
     seeker: Seeker<'a>,
     walk: Option<&'a WalkReadOnlyItem<'a, 'a>>,
+    stats: Option<&'a UnitStats>,
 }
 
 /// A load a worker of `owner` brings: its resource, which a drop-off of the player takes or not.
@@ -142,11 +145,14 @@ pub(super) struct FoundNode {
 impl GatherView<'_, '_> {
     /// The gather in `slot` of `slots`; `None` for a slot that holds none, or holds one not yet
     /// learned.
-    pub(crate) fn gather(&self, slots: &ActionSlots, slot: u8) -> Option<Gather> {
+    pub(crate) fn gather(&self, slots: &ActionSlots, slot: u8) -> Option<Gather<'_>> {
         let action_slot = slots.slot(slot)?;
         let action = self.book.get(action_slot.action?)?;
         let spec = *self.gathers.get(action_slot.action?)?;
-        let Aim::Unit(filter) = action.aim else {
+        let Aim::Unit {
+            filters: filter, ..
+        } = &action.aim
+        else {
             return None;
         };
         let rank = action_slot.rank?;
@@ -169,16 +175,22 @@ impl GatherView<'_, '_> {
             .index
             .get(worker)
             .and_then(|at| self.workers.get(at).ok());
-        let Some((.., &team, _, slots, _, _, _)) = found else {
+        let Some((.., &team, _, slots, _, _, _, _)) = found else {
             return false;
         };
         let Some(action) = slots.slot(slot).and_then(|held| held.action) else {
             return false;
         };
-        let (Some(spec), Some(Aim::Unit(filter))) = (
+        let (
+            Some(spec),
+            Some(Aim::Unit {
+                filters: filter, ..
+            }),
+        ) = (
             self.gathers.get(action),
-            self.book.get(action).map(|action| action.aim),
-        ) else {
+            self.book.get(action).map(|action| &action.aim),
+        )
+        else {
             return false;
         };
         let relations = self.relations.get();
@@ -300,20 +312,16 @@ impl GatherView<'_, '_> {
             .map(|(_, id)| id)
     }
 
-    /// Whether player `owner`'s resources take `load`: a match that keeps them, and an amount the
-    /// load does not carry past the largest an amount holds.
-    fn joins(&self, owner: PlayerSlot, load: Load) -> bool {
-        let amount = ResourceAmount {
-            resource: load.resource,
-            amount: i64::from(load.amount),
-        };
+    /// Whether player `owner`'s resources take `delivery`: a match that keeps them, and an amount
+    /// the delivery does not carry past the largest an amount holds.
+    fn joins(&self, owner: PlayerSlot, delivery: ResourceAmount) -> bool {
         self.resources
             .of_player_slot(owner)
-            .is_some_and(|resources| resources.takes(slice::from_ref(&amount)))
+            .is_some_and(|resources| resources.takes(slice::from_ref(&delivery)))
     }
 
     /// Whether `worker`, with a gather of `gather`, reaches `at`.
-    pub(super) fn reaches(&self, worker: LoopTarget, gather: Gather, at: LoopTarget) -> bool {
+    pub(super) fn reaches(&self, worker: LoopTarget, gather: Gather<'_>, at: LoopTarget) -> bool {
         let shape = Body::shape_of(worker.body.as_ref());
         let to = Body::shape_of(at.body.as_ref());
         self.map.metric().reaches(
@@ -326,7 +334,7 @@ impl GatherView<'_, '_> {
     /// What the worker of `entity` does in its loop this tick, with the match's `relations`, which
     /// the caller reads once for each read of the view.
     pub(crate) fn step(&self, entity: Entity, relations: &Relations) -> Step {
-        let Ok((_, &id, &from, body, &team, owner, slots, gatherer, walk, tags)) =
+        let Ok((_, &id, &from, body, &team, owner, slots, gatherer, walk, tags, stats)) =
             self.workers.get(entity)
         else {
             return Step::Hold;
@@ -375,6 +383,7 @@ impl GatherView<'_, '_> {
             node,
             seeker,
             walk: walk.as_ref(),
+            stats,
         };
         match order.step {
             GatherStep::Ordered => Step::Hold,
@@ -466,7 +475,7 @@ impl GatherView<'_, '_> {
             Some(since) if self.tick.start() < since.after(deliver) => return Step::Hold,
             _ => {}
         }
-        if !self.joins(owner, load) {
+        if !self.joins(owner, gather.spec.delivery(load, at.stats)) {
             return Step::Stand;
         }
         let gone = LoopTarget {

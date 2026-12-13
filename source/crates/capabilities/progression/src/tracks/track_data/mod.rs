@@ -2,6 +2,7 @@ use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_script::{DataSection, DataTable};
 use campfire_stats::Level;
+use campfire_values::Stat;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -25,6 +26,11 @@ pub struct TrackData {
     /// (04-capabilities/progression.md, A track gives points by level).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<Vec<u32>>,
+    /// The stat of its units that scales each amount of experience they gain on it, times one plus
+    /// the stat; none for gains as they come (04-capabilities/progression.md, A track may scale its
+    /// gains).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Stat>,
 }
 
 impl TrackData {
@@ -36,6 +42,7 @@ impl TrackData {
             holder: TrackHolder::Unit,
             modifiers: Vec::new(),
             points: None,
+            scale: None,
         }
     }
 }
@@ -106,6 +113,16 @@ impl<'a> TrackThresholds<'a> {
     pub fn level_at(self, xp: Num) -> Level {
         let met = self.0.partition_point(|&threshold| threshold <= xp);
         Level::new(u32::try_from(met + 1).expect("levels fit u32")).expect("a level from 1")
+    }
+
+    /// The experience a unit at `level` with `xp` needs for `levels` levels more, or for the last
+    /// level when that is fewer: none at the last, or when it holds that much already.
+    pub fn raise(self, level: Level, xp: Num, levels: u32) -> Num {
+        let last = u32::try_from(self.0.len() + 1).expect("levels fit u32");
+        let to = level.get().saturating_add(levels).min(last);
+        let to = Level::new(to).expect("a level from 1");
+        self.of_level(to)
+            .map_or(Num::ZERO, |needed| (needed - xp).max(Num::ZERO))
     }
 }
 

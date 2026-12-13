@@ -1,52 +1,55 @@
 use std::fmt::Write as _;
+use std::num::NonZeroU32;
 
 use campfire_actions::ActionKeys;
 use campfire_actions::ActionRange;
 use campfire_actions::RangeField;
 use campfire_actions::Targeting;
-use campfire_client_files::{
-    ClientModel, ClipRounds, FireBarrel, FireBone, LookDraw, LookVariation, ModelScale,
-};
+use campfire_client_files::{ClientModel, ClipRounds, LookVariation, ModelScale};
+use campfire_codec::Toml;
+use campfire_combat::AssistData;
 use campfire_combat::AttackData;
 use campfire_combat::BonusData;
 use campfire_combat::ClipData;
-use campfire_combat::ClipRefill;
 use campfire_combat::FallData;
 use campfire_combat::OuterData;
 use campfire_combat::PitchData;
 use campfire_combat::PreAttackData;
 use campfire_combat::PreAttackEach;
+use campfire_combat::ResponseData;
 use campfire_combat::ScatterData;
 use campfire_combat::SplashData;
 use campfire_combat::StageData;
 use campfire_combat::StreakData;
 use campfire_combat::UnitOffset;
 use campfire_combat::WeaponValue;
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_projectiles::{
-    CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
+    CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData, SteerDataBuilder,
 };
-use campfire_values::FilterData;
 use campfire_values::PackagePath;
 use campfire_values::Ranked;
-use campfire_values::RelationSet;
 use campfire_values::Scalar;
 use campfire_values::Speed;
 
 use super::*;
 use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::locomotor_ini::samples;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
-use crate::zero_hour::format::ini::weapon_ini::RadiusAffects;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
+use crate::zero_hour::format::ini::weapon_ini::{AntiProjectiles, RadiusAffects};
 use crate::zero_hour::looks::object_flight::samples::shell_projectile;
-use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
-use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::samples::{declared, every_rate};
+use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, ModifierHit};
+use crate::zero_hour::stages::combat_import::weapon_designation::WeaponDesignation;
+use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 use crate::zero_hour::types::carried_look::CarriedParts;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::model_bones::ModelBones;
+use crate::zero_hour::types::set_choice::SetTest;
 
 /// A rocket of a `MissileAIUpdate` and no locomotor that thrusts, which the import flies not.
 const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n  End\nEnd\n";
@@ -54,9 +57,12 @@ const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n
 /// The missiles of the fixture: a guided one, 2 m wide, that flies 1,250 ms, leaves at 150 u/s
 /// and flies 20 u straight; a point one, as a Scud's, that flies 5 s, leaves at 50 u/s, flies
 /// 200 u straight and dives within 200 u of its point; a missile that ignites late, one of no fuel
-/// limit, one that flies a frame, one that bursts as its fuel ends, one that kills a garrison,
-/// and one that walks.
-const MISSILES: &str = "Object Missile\n  Behavior = MissileAIUpdate ModuleTag_01\n    \
+/// limit, one that flies a frame, one that bursts as its fuel ends, one that kills 3 of a
+/// garrison's infantry but heroes, one that kills of a kind no tag says, and one that walks.
+const MISSILES: &str = "Object PoisonField\n  Body = ActiveBody ModuleTag_01\n    \
+    MaxHealth = 100\n    InitialHealth = 100\n  End\n  Behavior = LifetimeUpdate ModuleTag_02\n    \
+    MinLifetime = 1000\n    MaxLifetime = 2000\n  End\nEnd\n\
+    Object Missile\n  Behavior = MissileAIUpdate ModuleTag_01\n    \
     TryToFollowTarget = Yes\n    FuelLifetime = 1250\n    InitialVelocity = 150\n    \
     DistanceToTravelBeforeTurning = 20\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\n  \
     Geometry = Sphere\n  GeometryMajorRadius = 1.0\nEnd\n\
@@ -72,7 +78,11 @@ const MISSILES: &str = "Object Missile\n  Behavior = MissileAIUpdate ModuleTag_0
     Object Burster\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n    \
     DetonateOnNoFuel = Yes\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
     Object Flasher\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n    \
+    GarrisonHitKillRequiredKindOf = INFANTRY\n    GarrisonHitKillForbiddenKindOf = HERO\n    \
     GarrisonHitKillCount = 3\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
+    Object Blinder\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n    \
+    GarrisonHitKillRequiredKindOf = PARACHUTABLE\n    GarrisonHitKillCount = 1\n  End\n  \
+    Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
     Object Walker\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n  End\n  \
     Locomotor = SET_NORMAL Feet\nEnd\n";
 
@@ -87,8 +97,11 @@ const LOCOMOTORS: &str = "Locomotor MissileLocomotor\n  Speed = 225\n  Accelerat
 /// The weapons of the missiles: a Tank Hunter's of a radius of 5 and a minimum range of 5; a
 /// Scud's of an outer ring of 100 dealing 50 and a minimum range of 200; a torch that sprays a
 /// stream; a poisoner whose missile leaves a poison field; a buggy's that scatters 10 m; one of
-/// each missile that drops; one whose minimum range is its range; and clips of one shot, of no
-/// delay, of a random delay, and of no reload.
+/// each missile that drops; one whose minimum range is its range; clips of one shot, of no delay,
+/// of a random delay, and of no reload; a radius of no projectile that spares its own type; a
+/// missile that leaves a pair of fields, one whose list no file defines, a weapon that leaves a
+/// field as it fires, one that names a detonation's list but fires no projectile, and a missile
+/// whose blast kills itself and hurts its attacker.
 const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     PrimaryDamageRadius = 5\n  AttackRange = 175\n  MinimumAttackRange = 5\n  \
     DelayBetweenShots = 1000\n  ProjectileObject = Missile\nEnd\n\
@@ -111,6 +124,8 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     ProjectileObject = Burster\nEnd\n\
     Weapon Flasher\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Flasher\nEnd\n\
+    Weapon Blinder\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Blinder\nEnd\n\
     Weapon Walker\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Walker\nEnd\n\
     Weapon Close\n  PrimaryDamage = 10\n  AttackRange = 50\n  MinimumAttackRange = 50\n  \
@@ -120,15 +135,45 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     Weapon RandomShot\n  PrimaryDamage = 10\n  AttackRange = 75\n  \
     DelayBetweenShots = Min:200 Max:400\n  ClipSize = 1\n  ClipReloadTime = 1000\nEnd\n\
     Weapon NoReload\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
-    ClipSize = 1\nEnd\n";
+    ClipSize = 1\nEnd\n\
+    Weapon Kin\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  \
+    RadiusDamageAffects = ALLIES ENEMIES NEUTRALS NOT_SIMILAR\n  AttackRange = 75\n  \
+    DelayBetweenShots = 100\nEnd\n\
+    Weapon Scatterer\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Pair\nEnd\n\
+    Weapon Lost\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Lost\nEnd\n\
+    Weapon Firer\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    FireOCL = OCL_Poison\nEnd\n\
+    Weapon Shell\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileDetonationOCL = OCL_Poison\nEnd\n\
+    Weapon Nuker\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  AttackRange = 75\n  \
+    DelayBetweenShots = 100\n  ProjectileObject = Missile\n  \
+    RadiusDamageAffects = SUICIDE SELF ENEMIES\nEnd\n";
 
-/// The weapon `name` of `ini` as a type holds it in both its sets, of no preference.
+/// The creation lists of the missiles' detonations: a poison field on the ground, and a pair of
+/// fields.
+const MISSILE_LISTS: &str = "ObjectCreationList OCL_Poison\n  CreateObject\n    \
+    ObjectNames = PoisonField\n    Disposition = ON_GROUND_ALIGNED\n  End\nEnd\n\
+    ObjectCreationList OCL_Pair\n  CreateObject\n    ObjectNames = PoisonField\n    Count = 2\n  \
+    End\nEnd\n";
+
+/// The weapon `name` of `ini` as a type holds it in every set, of no preference.
 fn converted<'a>(
     ini: &'a WeaponIni,
     rules: &'a ZeroHourRules,
     name: &str,
 ) -> Result<ConvertedWeapon<'a>, WeaponDropCause> {
-    let key = WeaponKey::new(name, WeaponForm::Gated(WeaponGate::Both), None);
+    let always = SetTest {
+        held: SetConditions::NONE,
+        lacked: SetConditions::NONE,
+    };
+    let form = WeaponForm::Own {
+        test: always,
+        lock: None,
+        armed: None,
+    };
+    let key = WeaponKey::new(name, form, None);
     ConvertedWeapon::of(&key, ini.get(name).unwrap(), rules)
 }
 
@@ -147,7 +192,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     let own = ConvertedWeapon::own;
     let decimal = |value: i64| Ranked::One(Number::Value(Scalar::Decimal(Num::int(value))));
     let range = |meters: i64| Ranked::One(RangeField::Range(ActionRange::meters(Num::int(meters))));
-    let enemies = Targeting::Unit(FilterData::parse("enemies:!air_target").unwrap());
+    let enemies = Targeting::Unit(vec![FilterData::parse("enemies:!air_target").unwrap()]);
     let rifle = ImportedWeapon {
         keys: ActionKeys {
             range: Some(range(100)),
@@ -160,6 +205,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             damage_bonus: Some(fixed_damage()),
             range_bonus: Some(garrison_range()),
             damage_kind: DamageType::SmallArms.kind(),
+            death_kind: None,
             prefers: None,
             clip: Some(ClipData {
                 shots: own(3),
@@ -173,8 +219,14 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             streak: None,
             pre_attack: None,
             aim_deg: Some(ConvertedWeapon::least_aim()),
+            assist: None,
+            suicide: None,
         },
         delivery: None,
+        clear: None,
+        mark: None,
+        disarms: false,
+        spawns: Vec::new(),
     };
     assert_eq!(weapon("RangerRifle"), Ok(rifle.clone()));
     assert!(of("RangerRifle").unwrap().fired.is_none());
@@ -197,9 +249,10 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
                 damage_bonus: Some(fixed_damage()),
                 range_bonus: Some(garrison_range()),
                 damage_kind: DamageType::ArmorPiercing.kind(),
+                death_kind: Some(DeathType::Exploded.kind()),
                 prefers: None,
                 clip: None,
-                splash: SplashData::new(Num::int(5), RelationSet::All, true),
+                splash: SplashData::new(Num::int(5), RelationSet::All.into(), true),
                 scatter: ScatterData::new(
                     Num::ZERO,
                     [(RulesNames::default().infantry, Num::int(10))].into()
@@ -209,8 +262,14 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
                 streak: None,
                 pre_attack: None,
                 aim_deg: Some(Num::int(30)),
+                assist: None,
+                suicide: None,
             },
             delivery: None,
+            clear: None,
+            mark: None,
+            disarms: false,
+            spawns: Vec::new(),
         }
     );
     let shell = cannon.fired.unwrap();
@@ -220,18 +279,35 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     // are dropped.
     assert_eq!(weapon("Launcher"), Err(WeaponDropCause::NoFlight));
     assert_eq!(weapon("Phantom"), Err(WeaponDropCause::NoFlight));
-    // A radius or a scatter of no projectile, which alone ends where it is dealt or aims at its
-    // scattered point; a second radius of no projectile; a shell that detonates on shrubbery. A
-    // shell's radius that spares its own kind spares only shells, which take no damage, so it
-    // splashes the enemies its mask names.
-    assert_eq!(weapon("Flamer"), Err(WeaponDropCause::Radius));
-    assert_eq!(weapon("Shotgun"), Err(WeaponDropCause::Radius));
+    // A radius of no projectile splashes about its target, every relation by default; a second
+    // radius alone is an outer ring past a splash of 0 m. A scatter of no projectile, which alone
+    // aims at its scattered point, drops. A shell's radius that spares its own kind spares only
+    // shells, which take no damage, so it splashes the enemies its mask names; a shell detonates
+    // on the shrubbery its mask names, every unit of the tag.
+    assert_eq!(
+        weapon("Flamer").map(|flamer| flamer.attack.splash),
+        Ok(SplashData::new(Num::int(5), RelationSet::All.into(), true))
+    );
+    let ring = OuterData::new(Num::int(4), decimal(5));
+    let shotgun = SplashData::new(Num::ZERO, RelationSet::All.into(), true).unwrap();
+    assert_eq!(
+        weapon("Shotgun").map(|shotgun| shotgun.attack.splash),
+        Ok(shotgun.with_outer(ring))
+    );
     assert_eq!(weapon("Gatling"), Err(WeaponDropCause::Scatter));
     assert_eq!(
         weapon("Lobber").map(|lobber| lobber.attack.splash),
-        Ok(SplashData::new(Num::int(10), RelationSet::Hostiles, true))
+        Ok(SplashData::new(
+            Num::int(10),
+            RelationSet::Hostiles.into(),
+            true
+        ))
     );
-    assert_eq!(weapon("Popper"), Err(WeaponDropCause::Collides));
+    let popper = of("Popper").unwrap().fired.unwrap().projectile;
+    let structures_and_shrubs = ["enemies:structure", "all:shrubbery"]
+        .map(|text| FilterData::parse(text).unwrap())
+        .to_vec();
+    assert_eq!(popper.hits(), &ProjectileHits::Units(structures_and_shrubs));
     // The knife's 833 ms are 25 frames, ⌈833 × 0.03⌉, so 833 ms again, once for each target as
     // its `PER_ATTACK` says.
     assert_eq!(
@@ -257,24 +333,98 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         Ok((WeaponValue::Own(decimal(30)), None))
     );
     // A weapon's anti flags give its targets: the rifle's ground alone, the enemies no air
-    // target; the Stinger's air alone, the air targets; the interceptor's neither, which drops.
+    // target; the Stinger's air alone, the air targets; the interceptor's projectiles but
+    // missiles; a dud's nothing, which drops.
     let targets = |name| weapon(name).map(|weapon| weapon.keys.targeting);
     let names = RulesNames::default();
     assert_eq!(
         targets("RangerRifle"),
-        Ok(Targeting::Unit(names.enemies_on_ground))
+        Ok(Targeting::Unit(vec![names.enemies_on_ground.clone()]))
     );
     assert_eq!(
         targets("Stinger"),
-        Ok(Targeting::Unit(names.enemies_in_air))
+        Ok(Targeting::Unit(vec![names.enemies_in_air.clone()]))
     );
-    assert_eq!(weapon("Interceptor"), Err(WeaponDropCause::NoTarget));
+    let filter = |text| FilterData::parse(text).unwrap();
+    assert_eq!(
+        targets("Interceptor"),
+        Ok(Targeting::Unit(vec![filter(
+            "enemies:projectile:!small_missile:!ballistic_missile"
+        )]))
+    );
+    assert_eq!(weapon("Dud"), Err(WeaponDropCause::NoTarget));
+    // Each set of the projectiles a weapon is anti- names `projectile` and the missiles' kinds it
+    // takes, or spares those it does not, in as few filters as they say: small and ballistic
+    // missiles alone take a filter each, as no tag says a projectile of neither.
+    let projectiles = |small_missile, ballistic_missile, other| {
+        let anti = AntiProjectiles {
+            small_missile,
+            ballistic_missile,
+            other,
+        };
+        ConvertedWeapon::projectiles(anti, &names)
+    };
+    let small = "enemies:projectile:small_missile";
+    let ballistic = "enemies:projectile:ballistic_missile";
+    for (anti, written) in [
+        ((false, false, false), vec![]),
+        ((true, true, true), vec!["enemies:projectile"]),
+        ((true, false, false), vec![small]),
+        ((false, true, false), vec![ballistic]),
+        (
+            (false, false, true),
+            vec!["enemies:projectile:!small_missile:!ballistic_missile"],
+        ),
+        (
+            (true, false, true),
+            vec!["enemies:projectile:!ballistic_missile"],
+        ),
+        (
+            (false, true, true),
+            vec!["enemies:projectile:!small_missile"],
+        ),
+        ((true, true, false), vec![small, ballistic]),
+    ] {
+        let (small_missile, ballistic_missile, other) = anti;
+        let filters: Vec<FilterData> = written.into_iter().map(filter).collect();
+        assert_eq!(
+            projectiles(small_missile, ballistic_missile, other),
+            filters,
+            "{anti:?}"
+        );
+    }
     // A clip that returns to base refills at home; the rifle's refills by its time.
     let refill = |name| weapon(name).map(|weapon| weapon.attack.clip.map(|clip| clip.refill));
     assert_eq!(refill("JetMissile"), Ok(Some(ClipRefill::Home)));
     assert_eq!(refill("RangerRifle"), Ok(Some(ClipRefill::Time)));
-    assert_eq!(weapon("Blast"), Err(WeaponDropCause::Suicide));
-    assert_eq!(weapon("Pulse"), Err(WeaponDropCause::AtSelf));
+    // A suicide of no projectile deals its attacker `HUGE_DAMAGE_AMOUNT`, 999,999, and fires
+    // once, so its period is a frame, 33 ms, not its delay of 1,000; a radius dealt at its
+    // attacker's place goes off about it.
+    let blast = weapon("Blast").unwrap().attack;
+    assert_eq!(blast.suicide, Some(Num::int(999_999)));
+    assert_eq!(blast.rate, WeaponValue::Own(ConvertedWeapon::own(33)));
+    assert_eq!(blast.splash, None);
+    // The terrorist's radius affects only itself, which its suicide stands for, so it has no
+    // splash; the car bomb's spares its attacker, whose suicide stands for its damage there, and
+    // its attacker's kin; a suicide about its target drops, as it reaches its attacker only as
+    // it stands within it.
+    let terrorist = weapon("Terrorist").unwrap().attack;
+    assert_eq!(terrorist.suicide, Some(Num::int(999_999)));
+    assert_eq!(terrorist.splash, None);
+    let car_bomb = weapon("CarBomb").unwrap().attack;
+    assert_eq!(car_bomb.suicide, Some(Num::int(999_999)));
+    assert_eq!(
+        Toml::write(&car_bomb.splash.unwrap()),
+        "radius = \"20\"\naffects = \"all\"\nspares_source = true\nat_source = true\n\
+         spares_kin = true\n"
+    );
+    assert_eq!(weapon("Shelled"), Err(WeaponDropCause::Suicide));
+    assert_eq!(weapon("RangerRifle").unwrap().attack.suicide, None);
+    let splash = |name| Toml::write(&weapon(name).unwrap().attack.splash.unwrap());
+    assert_eq!(
+        splash("Pulse"),
+        "radius = \"10\"\naffects = \"all\"\nspares_source = true\nat_source = true\n"
+    );
     // The minigun's 250 ms are ⌈7.5⌉ = 8 frames, 266 ms; past 1 and 5 shots in a row, its
     // stages add 2 − 1 = 1 and 3 − 1 = 2 to its rate of fire, each a modifier named for it that
     // gives its stage's tag, and its coast is 2,000 ms; its fall, a modifier that gives the fall's
@@ -291,6 +441,8 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         BonusData::of([
             RulesNames::default().veterancy_rate,
             RulesNames::default().propaganda_rate,
+            RulesNames::default().horde_rate,
+            RulesNames::default().designated_rate,
             RulesNames::default().rate_of_fire
         ])
     );
@@ -335,6 +487,79 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     assert_eq!(weapon("Spinner"), Err(WeaponDropCause::ContinuousFire));
     assert_eq!(weapon("Disabler"), Err(WeaponDropCause::NoLife));
     assert_eq!(weapon("Mender"), Err(WeaponDropCause::Healing));
+    // The designator, of `STATUS` of `FAERIE_FIRE`, deals none of `status` and marks what it hits
+    // for its damage, 200 ms, by `designated_200`, of the tag `designated`; a status of another
+    // kind takes no life and marks nothing.
+    let designator = of("Designator").unwrap();
+    let zero = Ranked::One(Number::Value(Scalar::Decimal(Num::ZERO)));
+    assert_eq!(designator.weapon.attack.damage, WeaponValue::Own(zero));
+    assert_eq!(designator.weapon.attack.damage_kind, declared("status"));
+    assert_eq!(designator.designation, Some(WeaponDesignation::of(200)));
+    assert_eq!(designator.poison, None);
+    assert_eq!(
+        designator.weapon.mark,
+        Some(ModifierHit {
+            victims: TagFilterData::default(),
+            modifier: declared("designated_200"),
+        })
+    );
+    assert_eq!(
+        WeaponDesignation::of(200).modifier(&RulesNames::default()),
+        ImportedModifier {
+            duration_ms: Some(Number::from(200)),
+            tags: vec![declared("designated")],
+            ..ImportedModifier::default()
+        }
+    );
+    assert_eq!(weapon("Stunner"), Err(WeaponDropCause::NoLife));
+}
+
+/// A weapon that designates gives the mode its mark's modifier, and, of a `TARGET_FAERIE_FIRE` of
+/// 150 %, the modifier that adds 0.5 to the rate of fire of whoever fires at a designated unit,
+/// and the target modifier that gives it; a bonus of 100 % gives neither
+/// (09-zero-hour.md, A designator marks its target).
+#[test]
+fn a_designator_marks_its_target_and_a_shot_at_a_marked_one_gains_the_games_bonus() {
+    let combat = |rate: f32| {
+        let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[SIGHTED]));
+        rules.game_data.faerie_fire_rate = rate;
+        let weapons = "Weapon Rifle\n  PrimaryDamage = 200\n  AttackRange = 100\n  \
+            DamageType = STATUS\n  DamageStatusType = FAERIE_FIRE\n  DelayBetweenShots = 200\nEnd\n";
+        rules.weapons.read(weapons.as_bytes()).unwrap();
+        let mut names = ImportNames::default();
+        let object = rules.objects.named("Lobber").unwrap();
+        names.unit_type(object, &rules).unwrap();
+        let mut names = names.into_production().into_projectiles();
+        let mut stores = Stores::default();
+        let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+        (import, stores.modifiers)
+    };
+    let (import, modifiers) = combat(1.5);
+    let mark = ImportedModifier {
+        duration_ms: Some(Number::from(200)),
+        ..ImportedModifier::tagged(&declared("designated"))
+    };
+    assert_eq!(*modifiers.of("designated_200"), mark);
+    let names = RulesNames::default();
+    let half = Number::Value(Scalar::Decimal(Num::ONE / 2));
+    assert_eq!(
+        *modifiers.of("target_designated"),
+        ImportedModifier::adding([(names.designated_rate, half)])
+    );
+    assert_eq!(
+        import.target_modifiers,
+        [TargetModifierData {
+            when: TagFilterData::new([FilterTag {
+                name: declared("designated"),
+                negated: false,
+            }]),
+            modifier: declared("target_designated"),
+        }]
+    );
+    let (import, modifiers) = combat(1.0);
+    let held: Vec<&str> = modifiers.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(held, ["designated_200"]);
+    assert_eq!(import.target_modifiers, []);
 }
 
 #[test]
@@ -345,14 +570,30 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES]))
     };
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    rules.creation_lists.read(MISSILE_LISTS.as_bytes()).unwrap();
     let of = |name: &str| converted(&ini, &rules, name);
     let int = |value: i64| Num::int(value);
     let decimal = |value: i64| Ranked::One(Number::Value(Scalar::Decimal(Num::int(value))));
+    // The poisoner's missile leaves a field where it ends, on the neutral team, living from
+    // 1,000 ms, 30 frames, to 2,000 ms, 60 frames (04-capabilities/combat.md, A weapon's end may
+    // run a list); a list of no projectile runs never, so leaves nothing.
+    let field = WeaponSpawn {
+        unit_type: DeclaredName::new("poisonfield").unwrap(),
+        team: DeclaredName::new("neutral").unwrap(),
+        life_ms: Some([1000, 2000]),
+    };
+    assert_eq!(of("Poisoner").unwrap().weapon.spawns, [field]);
+    assert_eq!(of("Shell").unwrap().weapon.spawns, []);
+    // A missile's `SUICIDE` kills the missile, which detonates as it does, so it converts, and its
+    // `SELF` reaches its attacker, the producer of its missile, which its blast spares unless it
+    // names `SELF` (`dealDamageInternal`).
+    let nuker = SplashData::new(int(5), RelationSet::Hostiles.into(), false);
+    assert_eq!(of("Nuker").unwrap().weapon.attack.splash, nuker);
     // The Tank Hunter's missile: its locomotor's 225 u/s, 675 u/s² and 100 °/s, its own launch of
     // 150 u/s and straight run of 20 u, the default lock of 75 u, half that at a point, its
-    // 1,250 ms of fuel, ⌈37.5⌉ =
-    // 38 frames, 1,266 ms, tracking its target, 2 m wide, striking structures on its way; a splash
-    // of 5 m and a minimum range of 5 m.
+    // 1,250 ms of fuel, ⌈37.5⌉ = 38 frames, 1,266 ms, after which it falls by the game's gravity
+    // of 1 u a frame squared, 900 u/s², tracking its target, 2 m wide, striking structures on its
+    // way; a splash of 5 m and a minimum range of 5 m.
     let hunter = of("TankHunter").unwrap();
     let steer = SteerData::builder(int(100), 1266)
         .launch_speed(int(150))
@@ -360,6 +601,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .straight(int(20))
         .lock(int(75))
         .point_lock(int(75) / 2)
+        .fall_gravity(int(900))
         .build()
         .unwrap();
     let structures = vec![FilterData::parse("enemies:structure").unwrap()];
@@ -375,7 +617,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     assert_eq!(hunter.weapon.keys.min_range, Some(decimal(5)));
     assert_eq!(
         hunter.weapon.attack.splash,
-        SplashData::new(int(5), RelationSet::All, true)
+        SplashData::new(int(5), RelationSet::All.into(), true)
     );
     // The Scud's: at its point, which it locks on within half its 75 u, cruising 120 u up until
     // within 200 u,
@@ -390,6 +632,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .point_lock(int(75) / 2)
         .cruise(CruiseData::new(int(120), int(200)))
         .tracks(false)
+        .fall_gravity(int(900))
         .build()
         .unwrap();
     let point = {
@@ -398,7 +641,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     };
     assert_eq!(scud.fired.unwrap().projectile, point);
     let ring = OuterData::new(int(100), decimal(50));
-    let splash = SplashData::new(int(50), RelationSet::All, true)
+    let splash = SplashData::new(int(50), RelationSet::All.into(), true)
         .unwrap()
         .with_outer(ring);
     assert_eq!(scud.weapon.attack.splash, splash);
@@ -407,31 +650,57 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     let buggy = of("BuggyRocket").unwrap();
     let scatter = ScatterData::new(int(10), [].into());
     assert_eq!(buggy.weapon.attack.scatter, scatter);
-    // A missile that ignites late converts as one that ignites at once: its locomotor's, the
-    // default launch of 0 u/s and lock, and its 1,000 ms of fuel, 30 frames, 1,000 ms, striking
-    // structures on its way.
+    // A missile that ignites late coasts its 30 ms, ⌈0.9⌉ = 1 frame, 33 ms: its locomotor's, the
+    // default launch of 0 u/s and lock, and its 1,000 ms of fuel, 30 frames, 1,000 ms, after
+    // which it falls, striking structures on its way.
     let steer = SteerData::builder(int(100), 1000)
         .launch_speed(int(0))
         .acceleration(int(675))
         .lock(int(75))
-        .point_lock(int(75) / 2)
-        .build()
-        .unwrap();
+        .point_lock(int(75) / 2);
     let structures = vec![FilterData::parse("enemies:structure").unwrap()];
-    let ignited = {
-        let hits = ProjectileHits::Units(structures);
-        ProjectileData::new(int(225), int(2), hits, ProjectileFlightData::Steered(steer)).unwrap()
+    let steered = |steer: SteerDataBuilder| {
+        let hits = ProjectileHits::Units(structures.clone());
+        let flight = ProjectileFlightData::Steered(steer.build().unwrap());
+        ProjectileData::new(int(225), int(2), hits, flight).unwrap()
     };
+    let ignited = steered(steer.ignition_ms(33).fall_gravity(int(900)));
     assert_eq!(of("Igniter").unwrap().fired.unwrap().projectile, ignited);
+    // One that bursts as its fuel ends ignites at once and ends where it stands as its fuel
+    // runs out, falling not; neither it nor a stream's missile kills a garrison's riders.
+    let burster = of("Burster").unwrap();
+    assert_eq!(burster.fired.unwrap().projectile, steered(steer));
+    assert_eq!(burster.weapon.clear, None);
+    assert_eq!(of("Torch").unwrap().weapon.clear, None);
+    // A missile that kills a garrison's riders clears 3 of its infantry but heroes, of a garrison
+    // its tag `clearable` says.
+    let tags = |terms: &[(&str, bool)]| {
+        TagFilterData::new(terms.iter().map(|&(name, negated)| FilterTag {
+            name: DeclaredName::new(name).unwrap(),
+            negated,
+        }))
+    };
+    let clear = GarrisonClear {
+        garrison: tags(&[("clearable", false)]),
+        count: NonZeroU32::new(3).unwrap(),
+        riders: tags(&[("infantry", false), ("hero", true)]),
+    };
+    assert_eq!(of("Flasher").unwrap().weapon.clear, Some(clear));
+    // A radius of no projectile that spares the attacker's similar allies spares its kin.
+    let kin = Toml::write(&of("Kin").unwrap().weapon.attack.splash.unwrap());
+    assert_eq!(
+        kin,
+        "radius = \"5\"\naffects = \"all\"\nspares_source = true\nspares_kin = true\n"
+    );
     // Each other drops by its own cause.
     let dropped = |name: &str| of(name).map(|converted| converted.weapon).err();
     for (name, cause) in [
-        ("Torch", WeaponDropCause::Stream),
-        ("Poisoner", WeaponDropCause::DetonationObjects),
+        ("Scatterer", WeaponDropCause::DetonationObjects),
+        ("Lost", WeaponDropCause::DetonationObjects),
+        ("Firer", WeaponDropCause::FireObjects),
         ("Endless", WeaponDropCause::NoFuel),
         ("Puffer", WeaponDropCause::Sprayer),
-        ("Burster", WeaponDropCause::FuelBurst),
-        ("Flasher", WeaponDropCause::GarrisonKill),
+        ("Blinder", WeaponDropCause::GarrisonKill),
         ("Walker", WeaponDropCause::NoFlight),
         ("Close", WeaponDropCause::MinRange),
         ("NoReload", WeaponDropCause::NoDelay),
@@ -451,6 +720,164 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         let expected = (WeaponValue::Own(own(reload)), Some(clip));
         assert_eq!((attack.rate, attack.clip), expected, "{name}");
     }
+}
+
+/// Objects a poison hurts: two whose poison hurts each 100 ms for 3,000 ms, as most of the game's,
+/// and one of each 200 ms for 1,000 ms.
+const POISONED: &str = "Object Rebel\n  Behavior = PoisonedBehavior ModuleTag_01\n    \
+    PoisonDamageInterval = 100\n    PoisonDuration = 3000\n  End\nEnd\n\
+    Object Worker\n  Behavior = PoisonedBehavior ModuleTag_01\n    \
+    PoisonDamageInterval = 100\n    PoisonDuration = 3000\n  End\nEnd\n\
+    Object Hacker\n  Behavior = PoisonedBehavior ModuleTag_01\n    \
+    PoisonDamageInterval = 200\n    PoisonDuration = 1000\n  End\nEnd\n";
+
+/// Weapons of `POISON`: a toxin gun of 12.5, a missile of 10 that also clears a garrison, a
+/// sprayer of none; and a rifle of 5 of another kind.
+const POISON_WEAPONS: &str = "Weapon ToxinGun\n  PrimaryDamage = 12.5\n  DamageType = POISON\n  \
+    DeathType = POISONED\n  AttackRange = 75\n  DelayBetweenShots = 100\nEnd\n\
+    Weapon ToxinFlasher\n  PrimaryDamage = 10\n  DamageType = POISON\n  \
+    DeathType = POISONED_BETA\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Flasher\nEnd\n\
+    Weapon Dry\n  PrimaryDamage = 0\n  DamageType = POISON\n  AttackRange = 75\n  \
+    DelayBetweenShots = 100\nEnd\n\
+    Weapon Rifle\n  PrimaryDamage = 5\n  DamageType = SMALL_ARMS\n  AttackRange = 75\n  \
+    DelayBetweenShots = 100\nEnd\n";
+
+#[test]
+fn a_poison_weapons_hit_poisons_a_poisonable_unit_whose_modifier_casts_its_amount_each_interval() {
+    let mut ini = WeaponIni::default();
+    ini.read(POISON_WEAPONS.as_bytes()).unwrap();
+    let mut rules = ZeroHourRules {
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES, POISONED]))
+    };
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    // Two of the three poisoned objects hurt each 100 ms, ⌈3⌉ frames, for 3,000 ms, 90 frames:
+    // the profile, written back as 100 and 3,000.
+    let profile = rules.poison.unwrap();
+    assert_eq!(
+        profile,
+        PoisonProfile {
+            interval_ms: 100,
+            duration_ms: 3000,
+        }
+    );
+    let poison = |kind, amount, death| WeaponPoison::of(kind, amount, death, profile);
+    let twelve = poison(
+        DamageType::Poison,
+        "12.5".parse().unwrap(),
+        DeathType::Poisoned,
+    )
+    .unwrap();
+    assert_eq!(
+        twelve.modifier(),
+        ImportedModifier {
+            duration_ms: Some(Number::from(3000)),
+            interval_ms: Some(Number::from(100)),
+            interval_action: Some(declared("poison_12_5")),
+            ..ImportedModifier::default()
+        }
+    );
+    assert_eq!(twelve.modifier_id(), declared("poisoned_12_5"));
+    // Its action deals its amount of `POISON` at the unit it reaches, which its armor takes as
+    // it took the hit, and kills by `POISONED`.
+    assert_eq!(
+        Toml::write(&twelve.action()),
+        "kind = \"interval\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n[on_resolve.damage]\n\
+         amount = \"12.5\"\ndeath = \"poisoned\"\nkind = \"poison\"\n"
+    );
+    // A poison of the hit of another death type kills by it, its names apart.
+    let beta = poison(
+        DamageType::Poison,
+        "12.5".parse().unwrap(),
+        DeathType::PoisonedBeta,
+    );
+    let beta = beta.unwrap();
+    assert_eq!(
+        [beta.modifier_id(), beta.action_id()],
+        [
+            declared("poisoned_12_5_poisoned_beta"),
+            declared("poison_12_5_poisoned_beta")
+        ]
+    );
+    assert_eq!(
+        Toml::write(&beta.action()),
+        "kind = \"interval\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n[on_resolve.damage]\n\
+         amount = \"12.5\"\ndeath = \"poisoned_beta\"\nkind = \"poison\"\n"
+    );
+    // A poison of no damage, or a damage of another kind, poisons nothing.
+    assert_eq!(
+        poison(DamageType::Poison, Num::ZERO, DeathType::Poisoned),
+        None
+    );
+    assert_eq!(
+        poison(DamageType::SmallArms, Num::int(5), DeathType::Poisoned),
+        None
+    );
+    let of = |name: &str| converted(&ini, &rules, name).unwrap();
+    let tags = |name: &str| {
+        TagFilterData::new([FilterTag {
+            name: declared(name),
+            negated: false,
+        }])
+    };
+    let hit = |amount: &str| ModifierHit {
+        victims: tags("poisonable"),
+        modifier: declared(&format!("poisoned_{amount}")),
+    };
+    let gun = of("ToxinGun");
+    assert_eq!(gun.poison, Some(twelve));
+    assert_eq!(gun.weapon.mark, Some(hit("12_5")));
+    // Each of a hit's cases is the first of its own, at a unit its filter selects.
+    let on_hit = |weapon: &ImportedWeapon| {
+        let table = Toml::write(&weapon.table());
+        table[table.find("[[on_hit]]").unwrap()..].to_owned()
+    };
+    let poisons = |id: &str| {
+        format!(
+            "[[on_hit]]\n\n[[on_hit.first]]\nwhen = \"all:poisonable\"\n\n[[on_hit.first.then]]\n\n\
+             [on_hit.first.then.modifier]\nid = \"{id}\"\n"
+        )
+    };
+    assert_eq!(on_hit(&gun.weapon), poisons("poisoned_12_5"));
+    // A poison missile that clears a garrison holds both, the clear first; its poison kills by its
+    // `POISONED_BETA`.
+    let flasher = of("ToxinFlasher").weapon;
+    assert_eq!(flasher.mark, Some(hit("10_poisoned_beta")));
+    let clears = "[[on_hit]]\n\n[[on_hit.first]]\nwhen = \"all:clearable\"\n\n\
+                  [[on_hit.first.then]]\n\n[on_hit.first.then.clear]\ncount = 3\n\
+                  riders = \"all:infantry:!hero\"\n\n";
+    assert_eq!(
+        on_hit(&flasher),
+        format!("{clears}{}", poisons("poisoned_10_poisoned_beta"))
+    );
+    for name in ["Dry", "Rifle"] {
+        let converted = of(name);
+        assert_eq!(converted.poison, None, "{name}");
+        assert_eq!(converted.weapon.mark, None, "{name}");
+    }
+    // A game of no poisoned object has no profile, and its poison weapons poison nothing.
+    rules.set_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES]));
+    assert_eq!(rules.poison, None);
+    let gun = converted(&ini, &rules, "ToxinGun").unwrap();
+    assert_eq!(gun.weapon.mark, None);
+    // Of a tie, the least times: 100 ms before 200 ms; and a poison of no interval never hurts.
+    let poisoned = |interval: u32, duration: u32| {
+        format!(
+            "Object P{interval}x{duration}\n  Behavior = PoisonedBehavior ModuleTag_01\n    \
+             PoisonDamageInterval = {interval}\n    PoisonDuration = {duration}\n  End\nEnd\n"
+        )
+    };
+    let profile = |objects: &[String]| {
+        let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+        PoisonProfile::of(&ObjectIni::of(&objects))
+    };
+    let tie = [poisoned(200, 1000), poisoned(100, 3000)];
+    let least = PoisonProfile {
+        interval_ms: 100,
+        duration_ms: 3000,
+    };
+    assert_eq!(profile(&tie), Some(least));
+    assert_eq!(profile(&[poisoned(0, 3000)]), None);
 }
 
 #[test]
@@ -517,8 +944,9 @@ fn a_pitch_bound_reads_within_a_quarter_turn_and_a_radius_its_relations() {
         assert_eq!(pitch(bound), Err(WeaponDropCause::BadNumber), "{bound}");
     }
     // Each player a team of its own: all three relations are all, enemies and neutrals the
-    // engine's enemies, and one alone its own set; two others, none, or a radius that spares
-    // the airborne, none; one that spares a projectile's own kind, its relations.
+    // engine's enemies, and one alone its own set; two others, none; one that spares a
+    // projectile's own kind, its relations; one that spares the airborne, its relations of no
+    // air target.
     let affects = |allies, enemies, neutrals| RadiusAffects {
         allies,
         enemies,
@@ -543,20 +971,21 @@ fn a_pitch_bound_reads_within_a_quarter_turn_and_a_radius_its_relations() {
             ..affects(true, true, true)
         },
     ]
-    .map(ConvertedWeapon::relations);
+    .map(|affects| ConvertedWeapon::affects(affects, &RulesNames::default()));
+    let filter = |text| Some(FilterData::parse(text).unwrap());
     assert_eq!(
         relations,
         [
-            Some(RelationSet::All),
-            Some(RelationSet::Enemies),
-            Some(RelationSet::Hostiles),
-            Some(RelationSet::Neutrals),
-            Some(RelationSet::Allies),
+            filter("all"),
+            filter("enemies"),
+            filter("hostiles"),
+            filter("neutrals"),
+            filter("allies"),
             None,
             None,
             None,
-            Some(RelationSet::All),
-            None,
+            filter("all"),
+            filter("all:!air_target"),
         ]
     );
 }
@@ -692,10 +1121,112 @@ Object Tank
     Weapon = PRIMARY Cannon
   End
 End
+Object Ranger
+  CommandSet = RangerSet
+  Behavior = LockWeaponCreate ModuleTag_01
+    SlotToLock = SECONDARY
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Cannon
+    Weapon = SECONDARY Missiles
+    AutoChooseSources = PRIMARY NONE
+  End
+End
+Object Sniper
+  CommandSet = RangerSet
+  WeaponSet
+    Conditions = None
+    Weapon = SECONDARY Missiles
+  End
+  WeaponSet
+    Conditions = PLAYER_UPGRADE
+    Weapon = PRIMARY Cannon
+  End
+End
 ";
 
+/// Holders of one rifle, one knife and one flak gun: of a line of sight, an immobile one of it,
+/// and one of none.
+const SIGHTED: &str = "Object Crusader
+  KindOf = VEHICLE ATTACK_NEEDS_LINE_OF_SIGHT
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Rifle
+    Weapon = SECONDARY Knife
+    Weapon = TERTIARY Flak
+  End
+End
+Object Patriot
+  KindOf = IMMOBILE ATTACK_NEEDS_LINE_OF_SIGHT
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Rifle
+  End
+End
+Object Lobber
+  KindOf = VEHICLE
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Rifle
+  End
+End
+";
+
+/// A weapon of a holder of `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line of 0.5 m, an action
+/// of its own, but a contact weapon's, whose 9.5 reaches 9.975 stretched by 5 %, under 10, and
+/// one that strikes no ground's; an immobile holder's and one of no line of sight need none
+/// (09-zero-hour.md, `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line).
 #[test]
-fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_drops() {
+fn a_holder_of_a_line_of_sight_needs_a_clear_line_for_each_weapon_that_strikes_the_ground_afar() {
+    let mut rules = ZeroHourRules {
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[SIGHTED]))
+    };
+    let weapons = "Weapon Rifle\n  PrimaryDamage = 5\n  AttackRange = 100\n  DelayBetweenShots = 100\nEnd\n\
+        Weapon Knife\n  PrimaryDamage = 5\n  AttackRange = 9.5\n  DelayBetweenShots = 100\nEnd\n\
+        Weapon Flak\n  PrimaryDamage = 5\n  AttackRange = 100\n  DelayBetweenShots = 100\n  \
+        AntiGround = No\n  AntiAirborneVehicle = Yes\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Crusader", "Patriot", "Lobber"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let lines: Vec<(&str, Option<Ranked<Number>>)> = import
+        .actions
+        .iter()
+        .map(|(id, weapon)| (id.as_str(), weapon.keys.clear_line.clone()))
+        .collect();
+    let half = Ranked::One(Number::Value(Scalar::Decimal(Num::ONE / 2)));
+    assert_eq!(
+        lines,
+        [
+            ("weapon_flak", None),
+            ("weapon_knife", None),
+            ("weapon_rifle", None),
+            ("weapon_rifle_clear", Some(half)),
+        ]
+    );
+    let held = |unit: &str| {
+        let held = &stores
+            .additions
+            .get(&TypeName::named(unit))
+            .unwrap()
+            .weapons;
+        held.iter().map(DeclaredName::as_str).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        held("crusader"),
+        ["weapon_rifle_clear", "weapon_knife", "weapon_flak"]
+    );
+    assert_eq!([held("patriot"), held("lobber")], [["weapon_rifle"]; 2]);
+}
+
+#[test]
+fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_drops_unswitched() {
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[PREFERRING]))
     };
@@ -704,8 +1235,14 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     };
     let guns: String = ["Cannon", "Missiles", "Assist", "Flak"].map(gun).concat();
     rules.weapons.read(guns.as_bytes()).unwrap();
+    rules
+        .sets
+        .read(b"CommandSet RangerSet\n 1 = Switch\nEnd\n")
+        .unwrap();
+    let switch = b"CommandButton Switch\n Command = SWITCH_WEAPON\n WeaponSlot = PRIMARY\nEnd\n";
+    rules.buttons.read(switch).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Gunship", "Battery", "Raider", "Tank"] {
+    for object in ["Gunship", "Battery", "Raider", "Tank", "Ranger", "Sniper"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -736,10 +1273,14 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     assert_eq!(
         prefers,
         [
-            ("weapon_cannon_upgraded", None),
+            ("weapon_cannon_if_lp", None),
+            ("weapon_cannon_if_u", None),
+            ("weapon_cannon_if_u_nls_nlt", None),
             ("weapon_cannon_vs_i", all("infantry")),
             ("weapon_flak", None),
             ("weapon_missiles", None),
+            ("weapon_missiles_if_nlp_nlt", None),
+            ("weapon_missiles_if_nu_ls", None),
             ("weapon_missiles_vs_vs", all("vehicle:structure")),
         ]
     );
@@ -752,7 +1293,26 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
         ["weapon_cannon_vs_i", "weapon_missiles_vs_vs"]
     );
     assert_eq!(weapons("raider"), ["weapon_cannon_vs_i", "weapon_missiles"]);
-    assert_eq!(weapons("tank"), ["weapon_cannon_upgraded"]);
+    assert_eq!(weapons("tank"), ["weapon_cannon_if_u"]);
+    // A switched type's weapon fires by its slot's lock (09-zero-hour.md, A lock is a tag of a
+    // slot): the ranger's `SECONDARY`, its start, while it holds no other lock, and its `PRIMARY`,
+    // which no source chooses but its lock, while it holds that slot's; the sniper's start is its
+    // `PRIMARY`, of no lock, its missiles of its starting set without its upgrade. A type is armed
+    // by a weapon of its start of no set condition alone: the ranger, and not the sniper, whose
+    // missiles fire only while locked.
+    assert_eq!(
+        weapons("ranger"),
+        ["weapon_cannon_if_lp", "weapon_missiles_if_nlp_nlt"]
+    );
+    assert_eq!(
+        weapons("sniper"),
+        ["weapon_cannon_if_u_nls_nlt", "weapon_missiles_if_nu_ls"]
+    );
+    let armed = |unit: &str| import.arms(&DeclaredName::new(unit).unwrap());
+    assert_eq!(
+        [armed("ranger"), armed("sniper"), armed("gunship")],
+        [true, false, true]
+    );
     // The flak's preference goes, once however many types carry it, and the assist weapon, which
     // no source chooses, is dropped.
     let flak = ImportLoss::Unpreferred("Flak".to_owned());
@@ -763,6 +1323,176 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
         _ => None,
     });
     assert_eq!(dropped, [("Assist", WeaponDropCause::Locked)]);
+}
+
+/// Batteries that answer calls for help: one whose assisting slot holds a weapon of no source,
+/// one whose slot holds none, and one whose slot's weapon the game does not define.
+const ASSISTING: &str = "Object Battery
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 10
+    InitialHealth = 10
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Missile
+    Weapon = SECONDARY Assist
+    Weapon = TERTIARY Flak
+    AutoChooseSources = SECONDARY NONE
+  End
+  Behavior = AssistedTargetingUpdate ModuleTag_02
+    AssistingClipSize = 4
+    AssistingWeaponSlot = SECONDARY
+    LaserFromAssisted = Beam
+  End
+End
+Object Gunless
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 10
+    InitialHealth = 10
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Missile
+  End
+  Behavior = AssistedTargetingUpdate ModuleTag_02
+    AssistingWeaponSlot = SECONDARY
+  End
+End
+Object Broken
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 10
+    InitialHealth = 10
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Missile
+    Weapon = SECONDARY Missing
+  End
+  Behavior = AssistedTargetingUpdate ModuleTag_02
+    AssistingWeaponSlot = SECONDARY
+  End
+End
+";
+
+#[test]
+fn an_assisting_type_fires_its_slot_alone_under_its_lock_and_a_weapon_of_a_range_calls_it() {
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[ASSISTING]));
+    let weapons = "Weapon Missile\n  PrimaryDamage = 5\n  AttackRange = 300\n  \
+        RequestAssistRange = 200\n  DelayBetweenShots = 100\nEnd\n\
+        Weapon Assist\n  PrimaryDamage = 5\n  AttackRange = 450\n  DelayBetweenShots = 250\nEnd\n\
+        Weapon Flak\n  PrimaryDamage = 5\n  AttackRange = 300\n  DelayBetweenShots = 100\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Battery", "Gunless", "Broken"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    // The battery's assisting slot fires while it holds its lock, the others while it does not,
+    // and the missile calls for help within its 200 (04-capabilities/combat.md, An attack
+    // may ask for help).
+    let held = |unit: &str| {
+        let added = stores.additions.get(&TypeName::named(unit)).unwrap();
+        let weapons = added.weapons.iter().map(DeclaredName::as_str);
+        (weapons.collect::<Vec<_>>(), added.assists.clone())
+    };
+    let lock = declared("weapon_lock_secondary");
+    assert_eq!(
+        held("battery"),
+        (
+            vec![
+                "weapon_missile_if_nls",
+                "weapon_assist_if_ls",
+                "weapon_flak_if_nls"
+            ],
+            Some(AssistsData {
+                shots: NonZeroU8::new(4).unwrap(),
+                modifier: Some(lock.clone()),
+            })
+        )
+    );
+    let assist = |id: &str| import.actions[&declared(id)].attack.assist;
+    let range = Distance::new(Num::int(200)).unwrap();
+    assert_eq!(
+        [
+            "weapon_missile_if_nls",
+            "weapon_assist_if_ls",
+            "weapon_missile"
+        ]
+        .map(assist),
+        [Some(AssistData { range }), None, Some(AssistData { range })]
+    );
+    assert!(import.arms(&declared("battery")));
+    assert_eq!(
+        *stores.modifiers.of("weapon_lock_secondary"),
+        ImportedModifier::tagged(&lock)
+    );
+    // The gunless battery's slot holds no weapon, so it answers none, and neither does the broken
+    // one, whose slot's weapon drops, its other weapons locked to no lock it holds; no weapon drops
+    // as locked.
+    assert_eq!(held("gunless"), (vec!["weapon_missile"], None));
+    assert_eq!(held("broken"), (vec!["weapon_missile_if_nls"], None));
+    assert_eq!(
+        stores.losses.losses(),
+        [
+            ImportLoss::Weapon(Dropped::of("Missing", WeaponDropCause::NoWeapon)),
+            ImportLoss::Unassisting("Broken".to_owned()),
+            ImportLoss::Unassisting("Gunless".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn a_laser_lock_s_type_fires_its_locked_slot_alone_under_its_lock() {
+    // A defender's laser lock locks its `SECONDARY` slot, whose weapon no source chooses: it keeps
+    // the weapon, which fires while it holds the slot's lock, and its missile while it does not
+    // (09-zero-hour.md, A laser lock is an assist of the unit's own).
+    const DEFENDING: &str = "Object Defender
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 10
+    InitialHealth = 10
+  End
+  CommandSet = DefenderSet
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Missile
+    Weapon = SECONDARY Laser
+    AutoChooseSources = SECONDARY NONE
+  End
+  Behavior = SpecialAbilityUpdate ModuleTag_02
+    SpecialPowerTemplate = Lock
+  End
+End
+";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[DEFENDING]));
+    let weapons = "Weapon Missile\n  PrimaryDamage = 5\n  AttackRange = 300\n  \
+        DelayBetweenShots = 100\nEnd\n\
+        Weapon Laser\n  PrimaryDamage = 5\n  AttackRange = 300\n  DelayBetweenShots = 100\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let sets = "CommandSet DefenderSet\n 1 = Command_Lock\nEnd\n";
+    rules.sets.read(sets.as_bytes()).unwrap();
+    let buttons =
+        "CommandButton Command_Lock\n Command = SPECIAL_POWER\n SpecialPower = Lock\nEnd\n";
+    rules.buttons.read(buttons.as_bytes()).unwrap();
+    let powers = "SpecialPower Lock\n Enum = SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES\nEnd\n";
+    rules.powers.read(powers.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let object = rules.objects.named("Defender").unwrap();
+    names.unit_type(object, &rules).unwrap();
+    let mut names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let added = stores.additions.get(&TypeName::named("defender")).unwrap();
+    let weapons = added.weapons.iter().map(DeclaredName::as_str);
+    assert_eq!(
+        weapons.collect::<Vec<_>>(),
+        ["weapon_missile_if_nls", "weapon_laser_if_ls"]
+    );
+    assert_eq!(added.assists, None);
+    assert!(import.arms(&declared("defender")));
+    assert_eq!(stores.losses.losses(), []);
 }
 
 #[test]
@@ -862,19 +1592,24 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
                 )
             })
             .collect();
-        let shells: Vec<(String, ImportedType)> = names
+        let shells: Vec<(String, ProjectileData, Option<Num>)> = names
             .types()
             .filter(|typed| typed.name.as_str().starts_with("tankshell"))
-            .map(|typed| (typed.name.as_str().to_owned(), typed.imported.clone()))
+            .map(|typed| {
+                let ImportedType::Projectile { flight, .. } = &typed.imported else {
+                    panic!("a shell's type is a projectile's");
+                };
+                let name = typed.name.as_str().to_owned();
+                (name, flight.clone(), typed.imported.life())
+            })
             .collect();
         Ok::<_, ZeroHourError>((deliveries, shells, combat.projectile_looks))
     };
     let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    // Each type of the shell lives by its active body's 100.
     let shell = |name: &str, speed| {
-        (
-            name.to_owned(),
-            ImportedType::Projectile(shell_projectile(speed)),
-        )
+        let life = Some(Num::int(100));
+        (name.to_owned(), shell_projectile(speed), life)
     };
     // Two weapons of one speed fire one type, of the object's name, which keeps its look.
     let (deliveries, shells, looks) = import("Howitzer", [(400, ""), (400, "")], "").unwrap();
@@ -1048,10 +1783,12 @@ fn garrison_range() -> BonusData {
 }
 
 #[test]
-fn a_portable_structures_weapons_arm_its_carrier_by_its_upgrades_tag_past_its_own_slots() {
+fn a_portable_structures_weapons_arm_its_carrier_by_its_upgrades_tag_or_as_its_payload_always() {
     // A carrier of a cannon whose upgrade makes a turret of flak and missiles inside it, as the
     // Overlord's makes its Gattling cannon (09-zero-hour.md, A portable structure is a
-    // part of its carrier). The turret's model, drawn at a bone, holds the barrels of its own two
+    // part of its carrier), and which is made with a laser of a beam inside it, as the Avenger
+    // with its laser turret (09-zero-hour.md, A payload's portable structure is a part of its
+    // carrier). The turret's model, drawn at a bone, holds the barrels of its own two
     // slots and the rounds of its first; a second structure's, which no weapon of the carrier's
     // is, holds one barrel (02-engine-core.md, A carried model's barrels are its carrier's).
     let objects = "Object Carrier
@@ -1063,6 +1800,10 @@ fn a_portable_structures_weapons_arm_its_carrier_by_its_upgrades_tag_past_its_ow
     UpgradeObject = OCL_Turret
     TriggeredBy = Upgrade_Turret
   End
+  Behavior = OverlordContain ModuleTag_02
+    Slots = 1
+    PayloadTemplateName = Laser
+  End
 End
 Object Turret
   KindOf = PORTABLE_STRUCTURE
@@ -1070,6 +1811,13 @@ Object Turret
     Conditions = None
     Weapon = PRIMARY Flak
     Weapon = SECONDARY Missiles
+  End
+End
+Object Laser
+  KindOf = PORTABLE_STRUCTURE
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Beam
   End
 End
 ";
@@ -1082,7 +1830,7 @@ End
     let gun = |name: &str| {
         format!("Weapon {name}\n  PrimaryDamage = 5\n  DelayBetweenShots = 100\nEnd\n")
     };
-    let guns: String = ["Cannon", "Flak", "Missiles"].map(gun).concat();
+    let guns: String = ["Cannon", "Flak", "Missiles", "Beam"].map(gun).concat();
     rules.weapons.read(guns.as_bytes()).unwrap();
     let mut names = ImportNames::default();
     let carrier = rules.objects.named("Carrier").unwrap();
@@ -1127,7 +1875,8 @@ End
     let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
     let additions = &stores.additions;
     // Its own cannon in its first slot, then the turret's two in the slots of a second set, each
-    // named for the turret and armed while it holds the upgrade's tag.
+    // named for the turret and armed while it holds the upgrade's tag, then the laser's beam in
+    // the first of a third, armed always.
     let slots = &additions
         .get(&TypeName::named("carrier"))
         .unwrap()
@@ -1141,6 +1890,8 @@ End
             vec![],
             named(&["weapon_flak_turret"]),
             named(&["weapon_missiles_turret"]),
+            vec![],
+            named(&["weapon_beam_laser"]),
         ]
     );
     let when = |weapon: &str| {
@@ -1160,6 +1911,7 @@ End
         when("weapon_missiles_turret"),
         Some("all:upgrade_turret_created".to_owned())
     );
+    assert_eq!(when("weapon_beam_laser"), None);
     // A look of the carrier's own model, then the turret's and the tower's at a bone, and a
     // variation of the turret's alone: the turret's barrels and rounds go to slots 3 and 4, of the
     // turret's model's place in each, 1 and 0; the tower's, of no slot, nowhere.
@@ -1233,11 +1985,11 @@ fn the_exhausts_are_of_every_action_a_weapon_converts_to_that_fires_a_projectile
     hunter.delivery = Some(ProjectileDeliveryData::one(id("missile")));
     let combat = CombatImport {
         actions: BTreeMap::from([
-            (id("weapon_tankhunter_upgraded"), hunter),
+            (id("weapon_tankhunter_if_u"), hunter),
             (id("weapon_oneshot"), weapon("OneShot")),
         ]),
         sources: BTreeMap::from([
-            (id("weapon_tankhunter_upgraded"), "TankHunter".to_owned()),
+            (id("weapon_tankhunter_if_u"), "TankHunter".to_owned()),
             (id("weapon_oneshot"), "OneShot".to_owned()),
         ]),
         ..CombatImport::default()
@@ -1297,4 +2049,833 @@ fn a_portable_structure_whose_slots_pass_its_carriers_drops_its_weapons() {
         _ => None,
     });
     assert_eq!(dropped, [("Flak", WeaponDropCause::Slots)]);
+}
+
+#[test]
+fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
+    // A field of 100 life whose first module fires a burn of 5 within 10 from 1,010 ms on, ⌈30.3⌉
+    // = 31 frames, 1,033 ms; whose second fires a gun of no radius; whose third fires an emitter
+    // dealt at its own place, held after its field's own shots; and whose fourth names no weapon.
+    // A ghost of no body fires the burn too.
+    let objects = "Object Field\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+        InitialHealth = 100\n  End\n  \
+        Behavior = FireWeaponUpdate ModuleTag_02\n    Weapon = Burn\n    InitialDelay = 1010\n  \
+        End\n  Behavior = FireWeaponUpdate ModuleTag_03\n    Weapon = Gun\n  End\n  \
+        Behavior = FireWeaponUpdate ModuleTag_04\n    Weapon = Emitter\n    \
+        ExclusiveWeaponDelay = 1000\n  End\n  Behavior = FireWeaponUpdate ModuleTag_05\n  End\n\
+        End\nObject Ghost\n  Behavior = FireWeaponUpdate ModuleTag_01\n    Weapon = Burn\n  \
+        End\nEnd\n";
+    let weapons = "Weapon Burn\n  PrimaryDamage = 5\n  PrimaryDamageRadius = 10\n  \
+        RadiusDamageAffects = ALLIES ENEMIES NEUTRALS\n  AttackRange = 15\n  \
+        DelayBetweenShots = 250\nEnd\n\
+        Weapon Gun\n  PrimaryDamage = 5\n  AttackRange = 15\n  DelayBetweenShots = 250\nEnd\n\
+        Weapon Emitter\n  PrimaryDamage = 8\n  PrimaryDamageRadius = 100\n  \
+        DamageDealtAtSelfPosition = Yes\n  RadiusDamageAffects = ENEMIES\n  AttackRange = 100\n  \
+        DelayBetweenShots = 250\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[objects]));
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Field", "Ghost"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let pulses = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores
+            .additions
+            .get(&name)
+            .map(|added| added.pulses.clone())
+    };
+    let pulse = |weapon: &str, delay_ms| PulseData {
+        weapon: declared(weapon),
+        delay_ms,
+    };
+    assert_eq!(
+        pulses("Field"),
+        Some(vec![
+            pulse("weapon_burn_pulse", 1033),
+            pulse("weapon_emitter_pulse", 0)
+        ])
+    );
+    assert_eq!(pulses("Ghost"), None);
+    // Each is an attack of no slot's test, splashing about its holder, its own unit spared.
+    let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(ids, ["weapon_burn_pulse", "weapon_emitter_pulse"]);
+    let burn = &import.actions[&declared("weapon_burn_pulse")];
+    assert_eq!(burn.keys.when, None);
+    assert_eq!(
+        burn.attack.splash,
+        SplashData::new(Num::int(10), RelationSet::All.into(), true)
+    );
+    let emitter = &import.actions[&declared("weapon_emitter_pulse")];
+    assert_eq!(
+        emitter.attack.splash,
+        SplashData::new(Num::int(100), RelationSet::Hostiles.into(), true)
+    );
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::PulseStrike)),
+            ImportLoss::Exclusive("Field".to_owned()),
+            ImportLoss::Weapon(Dropped::of("Burn", WeaponDropCause::PulseHolder)),
+        ]
+    );
+}
+
+#[test]
+fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
+    // A bomber of 100 life whose death modules fire a blast: the first from its start, on each
+    // death but a crush; the second once it holds both of two upgrades and not a third; the third
+    // once it holds either of two; the fourth from its start, under a status, which a later
+    // `NONE` keeps; the fifth never,
+    // of no trigger; the sixth fires a gun of no radius; the seventh a toxin of a radius that
+    // leaves a poison field as it fires, of no delay, which kills its source, dead already; the
+    // eighth a seed that only leaves the field; the ninth a pair of fields, which no spawn makes;
+    // the tenth the blast on no death, so never; the eleventh the gun past the first level.
+    // Its first slow death, on a burn, fires the blast or the gun at its start; its second and
+    // third, on an explosion, draw between them, the second firing the blast. A ghost of no body
+    // fires the blast too, and so does a reactor, a structure, and a booby trap, of a highlander
+    // body, whose sticky bomb deals it past its host's body.
+    let module = |tag: &str, weapon: &str, lines: &str| {
+        format!(
+            "  Behavior = FireWeaponWhenDeadBehavior {tag}\n    DeathWeapon = {weapon}\n{lines}  \
+             End\n"
+        )
+    };
+    let objects = [
+        "Object Bomber\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+         InitialHealth = 100\n  End\n",
+        &module(
+            "ModuleTag_02",
+            "Blast",
+            "    StartsActive = Yes\n    DeathTypes = ALL -CRUSHED\n",
+        ),
+        &module(
+            "ModuleTag_03",
+            "Blast",
+            "    TriggeredBy = Upgrade_A Upgrade_B\n    RequiresAllTriggers = Yes\n    \
+             ConflictsWith = Upgrade_C\n",
+        ),
+        &module(
+            "ModuleTag_04",
+            "Blast",
+            "    TriggeredBy = Upgrade_A Upgrade_B\n",
+        ),
+        &module(
+            "ModuleTag_05",
+            "Blast",
+            "    StartsActive = Yes\n    RequiredStatus = IS_CARBOMB\n    ExemptStatus = NONE\n",
+        ),
+        &module("ModuleTag_06", "Blast", ""),
+        &module("ModuleTag_07", "Gun", "    StartsActive = Yes\n"),
+        &module("ModuleTag_11", "Toxin", "    StartsActive = Yes\n"),
+        &module("ModuleTag_12", "Seed", "    StartsActive = Yes\n"),
+        &module("ModuleTag_13", "Pair", "    StartsActive = Yes\n"),
+        &module(
+            "ModuleTag_14",
+            "Blast",
+            "    StartsActive = Yes\n    DeathTypes = NONE\n",
+        ),
+        &module(
+            "ModuleTag_15",
+            "Gun",
+            "    StartsActive = Yes\n    VeterancyLevels = ALL -REGULAR\n",
+        ),
+        "  Behavior = SlowDeathBehavior ModuleTag_08\n    DeathTypes = NONE +BURNED\n    \
+         Weapon = INITIAL Blast\n    Weapon = INITIAL Gun\n  End\n\
+           Behavior = SlowDeathBehavior ModuleTag_09\n    DeathTypes = NONE +EXPLODED\n    \
+         Weapon = FINAL Blast\n  End\n\
+           Behavior = SlowDeathBehavior ModuleTag_10\n    DeathTypes = NONE +EXPLODED\n  End\n\
+         End\nObject Ghost\n",
+        &module("ModuleTag_01", "Blast", "    StartsActive = Yes\n"),
+        "End\nObject Reactor\n  KindOf = STRUCTURE\n  Body = ActiveBody ModuleTag_01\n    \
+         MaxHealth = 100\n    InitialHealth = 100\n  End\n",
+        &module("ModuleTag_02", "Blast", "    StartsActive = Yes\n"),
+        "End\nObject Trap\n  Body = HighlanderBody ModuleTag_01\n    MaxHealth = 1\n    \
+         InitialHealth = 1\n  End\n  Behavior = StickyBombUpdate ModuleTag_02\n    \
+         GeometryBasedDamageWeapon = Blast\n  End\nEnd\n",
+    ]
+    .concat();
+    let weapons = "Weapon Blast\n  PrimaryDamage = 50\n  PrimaryDamageRadius = 20\n  \
+        RadiusDamageAffects = ALLIES ENEMIES NEUTRALS\n  AttackRange = 10\n  \
+        DelayBetweenShots = 250\nEnd\n\
+        Weapon Gun\n  PrimaryDamage = 5\n  AttackRange = 15\n  DelayBetweenShots = 250\nEnd\n\
+        Weapon Toxin\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  \
+        RadiusDamageAffects = ENEMIES SUICIDE\n  AttackRange = 10\n  FireOCL = OCL_Poison\nEnd\n\
+        Weapon Seed\n  FireOCL = OCL_Poison\nEnd\n\
+        Weapon Pair\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  AttackRange = 10\n  \
+        DelayBetweenShots = 250\n  FireOCL = OCL_Pair\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects, MISSILES]));
+    rules.creation_lists.read(MISSILE_LISTS.as_bytes()).unwrap();
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Bomber", "Ghost", "Reactor", "Trap"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let added = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores
+            .additions
+            .get(&name)
+            .map(|added| added.deaths.clone())
+    };
+    let deaths = (1..=5).map(|at| declared(&format!("bomber_death_{at}")));
+    let deaths: Vec<DeclaredName> = deaths.collect();
+    assert_eq!(added("Bomber"), Some(deaths));
+    assert_eq!(added("Ghost"), None);
+    assert_eq!(added("Trap"), Some(vec![declared("trap_death_1")]));
+    // The blast is one attack of no slot's test, splashing about its holder, its own unit spared;
+    // the toxin another, which fires once, so of a frame's period, 33 ms.
+    let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(ids, ["weapon_blast_death", "weapon_toxin_death"]);
+    let toxin = &import.actions[&declared("weapon_toxin_death")];
+    assert_eq!(
+        toxin.attack.rate,
+        WeaponValue::Own(ConvertedWeapon::own(33))
+    );
+    let blast = &import.actions[&declared("weapon_blast_death")];
+    assert_eq!(blast.keys.when, None);
+    assert_eq!(
+        blast.attack.splash,
+        SplashData::new(Num::int(20), RelationSet::All.into(), true)
+    );
+    // Each death action detonates it about its unit: the first on the 20 kinds but `crushed`,
+    // the second under the upgrades' tags, the third on a burn alone.
+    let table = |id: &str| Toml::write(&import.deaths[&declared(id)]);
+    let detonates = "\n\n[[on_resolve]]\nto = \"source\"\n\n[on_resolve.detonate]\n\
+                     weapon = \"weapon_blast_death\"\n";
+    let kinds: Vec<String> = DeathType::ALL
+        .into_iter()
+        .filter(|&death| death != DeathType::Crushed)
+        .map(|death| format!("\"{}\"", death.kind()))
+        .collect();
+    assert_eq!(kinds.len(), 20);
+    assert_eq!(
+        table("bomber_death_1"),
+        format!(
+            "deaths = [{}]\nkind = \"death\"\ntargeting = \"none\"{detonates}",
+            kinds.join(", ")
+        )
+    );
+    assert_eq!(
+        table("bomber_death_2"),
+        format!(
+            "kind = \"death\"\ntargeting = \"none\"\n\
+             when = \"all:upgrade_a_held:upgrade_b_held:!upgrade_c_held\"{detonates}"
+        )
+    );
+    // The toxin's detonates it and then spawns the field at its unit, of no player, for 1 s to
+    // 2 s; the seed's only spawns it.
+    let field = "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.spawn]\nduration_ms = 1000\n\
+                 duration_ms_max = 2000\nteam = \"neutral\"\nunit_type = \"poisonfield\"\n";
+    assert_eq!(
+        table("bomber_death_3"),
+        format!(
+            "kind = \"death\"\ntargeting = \"none\"\n\n[[on_resolve]]\nto = \"source\"\n\n\
+             [on_resolve.detonate]\nweapon = \"weapon_toxin_death\"\n\n{field}"
+        )
+    );
+    assert_eq!(
+        table("bomber_death_4"),
+        format!("kind = \"death\"\ntargeting = \"none\"\n\n{field}")
+    );
+    // The reactor's fires but under construction, as `onDie` tests its status.
+    assert_eq!(
+        table("reactor_death_1"),
+        format!("kind = \"death\"\ntargeting = \"none\"\nwhen = \"all:!constructing\"{detonates}")
+    );
+    assert_eq!(
+        table("bomber_death_5"),
+        format!("deaths = [\"burned\"]\nkind = \"death\"\ntargeting = \"none\"{detonates}")
+    );
+    assert_eq!(
+        table("trap_death_1"),
+        "kind = \"death\"\ntargeting = \"none\"\n\n[[on_resolve]]\nto = \"source\"\n\n\
+         [on_resolve.detonate]\npast_host = true\nweapon = \"weapon_blast_death\"\n"
+    );
+    // The bomber holds each upgrade's tag while it or its player holds the upgrade.
+    let bomber = TypeName::new(&ImportName::latin("Bomber")).unwrap();
+    let upgrades = stores.additions.get(&bomber).unwrap().upgrades.clone();
+    assert_eq!(upgrades.unwrap().0.len(), 3);
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::DeathDraw)),
+            ImportLoss::Weapon(Dropped::of("Blast", WeaponDropCause::DeathTriggers)),
+            ImportLoss::Weapon(Dropped::of("Blast", WeaponDropCause::DeathCondition)),
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::DeathStrike)),
+            ImportLoss::Weapon(Dropped::of("Pair", WeaponDropCause::FireObjects)),
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::DeathCondition)),
+            ImportLoss::Weapon(Dropped::of("Blast", WeaponDropCause::DeathChoice)),
+            ImportLoss::Weapon(Dropped::of("Blast", WeaponDropCause::DeathHolder)),
+        ]
+    );
+}
+
+#[test]
+fn a_types_pilot_ejections_are_its_death_actions_by_level_or_drop_by_their_cause() {
+    // A tank of 100 life ejects its pilot on each death but a crush and a fall, unhijacked and
+    // past the first level: a death action for each of the three levels above it; a jeep at
+    // every level and status, one of no test; a truck only under a status, which no tag states;
+    // a van from a list of no file; and a bus a soldier, who gains no level.
+    let body = "  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+                InitialHealth = 100\n  End\n";
+    let eject = |name: &str, lines: &str| {
+        format!("Object {name}\n{body}  Behavior = EjectPilotDie ModuleTag_02\n{lines}  End\nEnd\n")
+    };
+    let objects = [
+        eject(
+            "Tank",
+            "    GroundCreationList = OCL_Eject\n    AirCreationList = OCL_Eject\n    \
+             DeathTypes = ALL -CRUSHED -SPLATTED\n    ExemptStatus = HIJACKED\n    \
+             VeterancyLevels = ALL -REGULAR\n",
+        ),
+        eject("Jeep", "    GroundCreationList = OCL_Eject\n"),
+        eject(
+            "Truck",
+            "    GroundCreationList = OCL_Eject\n    RequiredStatus = IS_CARBOMB\n",
+        ),
+        eject("Van", "    GroundCreationList = OCL_Missing\n"),
+        eject("Bus", "    GroundCreationList = OCL_Soldier\n"),
+        format!("Object Pilot\n{body}  IsTrainable = Yes\nEnd\nObject Soldier\n{body}End\n"),
+    ]
+    .concat();
+    let lists = "ObjectCreationList OCL_Eject\n  CreateObject\n    ObjectNames = Pilot\n    \
+                 InheritsVeterancy = Yes\n    Disposition = RANDOM_FORCE\n  End\nEnd\n\
+                 ObjectCreationList OCL_Soldier\n  CreateObject\n    ObjectNames = Soldier\n  \
+                 End\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    rules.creation_lists.read(lists.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Tank", "Jeep", "Truck", "Van", "Bus", "Pilot", "Soldier"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let added = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores
+            .additions
+            .get(&name)
+            .map(|added| added.deaths.clone())
+    };
+    let levels = ["veteran", "elite", "heroic"];
+    let tank = levels.map(|level| declared(&format!("tank_eject_{level}")));
+    assert_eq!(added("Tank"), Some(tank.to_vec()));
+    assert_eq!(added("Jeep"), Some(vec![declared("jeep_eject")]));
+    for dropped in ["Truck", "Van", "Bus"] {
+        assert_eq!(added(dropped), None);
+    }
+    // Each spawns the pilot where its unit died, at the unit's level on the track of veterancy.
+    let table = |id: &str| Toml::write(&import.deaths[&declared(id)]);
+    let spawn = "\n\n[[on_resolve]]\nto = \"source\"\n\n[on_resolve.spawn]\n\
+                 inherits = \"veterancy\"\nunit_type = \"pilot\"\n";
+    let kinds: Vec<String> = DeathType::ALL
+        .into_iter()
+        .filter(|&death| !matches!(death, DeathType::Crushed | DeathType::Splatted))
+        .map(|death| format!("\"{}\"", death.kind()))
+        .collect();
+    assert_eq!(kinds.len(), 19);
+    let tags = ["set_veteran", "set_elite", "set_hero"];
+    for (id, tag) in tank.iter().zip(tags) {
+        assert_eq!(
+            table(id.as_str()),
+            format!(
+                "deaths = [{}]\nkind = \"death\"\ntargeting = \"none\"\n\
+                 when = \"all:{tag}:!hijacked\"{spawn}",
+                kinds.join(", ")
+            )
+        );
+    }
+    assert_eq!(
+        table("jeep_eject"),
+        format!("kind = \"death\"\ntargeting = \"none\"{spawn}")
+    );
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Eject(Dropped::of("Bus", EjectDropCause::NoPilot)),
+            ImportLoss::Eject(Dropped::of("Truck", EjectDropCause::Filtered)),
+            ImportLoss::Eject(Dropped::of("Van", EjectDropCause::List)),
+        ]
+    );
+}
+
+#[test]
+fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
+    // A tank of 100 life whose first module fires a laser at a missile first, else at infantry,
+    // scanning each 500 ms, 15 frames, within 120, its velocity's prediction read as nothing;
+    // whose second fires a gun of a speed, whose hit waits; whose third takes a mine, a kind the
+    // import does not read; whose fourth fires a laser that hits no ground; and whose fifth
+    // names no weapon. A ghost of no body fires the laser too. A demo trap of 100 life, made in
+    // its proximity mode, whose panel switches to its detonation, scans each frame within 40 for
+    // an enemy on the ground, ignoring projectiles and unattackables, as its switch holds its
+    // proximity slot; a bare one of no switch scans always; one made in its manual mode of no
+    // switch never scans; one whose friends stop it drops.
+    let trap = |name: &str, lines: &str| {
+        format!(
+            "Object {name}\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+             InitialHealth = 100\n  End\n  Behavior = DemoTrapUpdate ModuleTag_02\n    \
+             DetonationWeaponSlot = PRIMARY\n    ProximityModeWeaponSlot = SECONDARY\n    \
+             ManualModeWeaponSlot = TERTIARY\n    TriggerDetonationRange = 40.0\n    \
+             IgnoreTargetTypes = PROJECTILE UNATTACKABLE\n{lines}  End\nEnd\n"
+        )
+    };
+    let friends = "    AutoDetonationWithFriendsInvolved = Yes\n";
+    let proximity = format!("    DefaultProximityMode = Yes\n{friends}");
+    let traps = [
+        trap("Trap", &proximity).replace("Object Trap\n", "Object Trap\n  CommandSet = TrapSet\n"),
+        trap("Bare", &proximity),
+        trap("Manual", friends),
+        trap("Friendly", "    DefaultProximityMode = Yes\n"),
+    ]
+    .concat();
+    let defense = |tag: &str, weapon: &str, kinds: &str| {
+        format!(
+            "  Behavior = PointDefenseLaserUpdate {tag}\n    WeaponTemplate = {weapon}\n    \
+             PrimaryTargetTypes = {kinds}\n    ScanRate = 500\n    ScanRange = 120.0\n  End\n"
+        )
+    };
+    let objects = [
+        "Object Tank\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+         InitialHealth = 100\n  End\n  Behavior = PointDefenseLaserUpdate ModuleTag_02\n    \
+         WeaponTemplate = Laser\n    PrimaryTargetTypes = BALLISTIC_MISSILE SMALL_MISSILE\n    \
+         SecondaryTargetTypes = INFANTRY\n    ScanRate = 500\n    ScanRange = 120.0\n    \
+         PredictTargetVelocityFactor = 3.0\n  End\n",
+        &defense("ModuleTag_03", "Gun", "SMALL_MISSILE"),
+        &defense("ModuleTag_04", "Laser", "PARACHUTE"),
+        &defense("ModuleTag_05", "Skyward", "SMALL_MISSILE"),
+        "  Behavior = PointDefenseLaserUpdate ModuleTag_06\n  End\nEnd\nObject Ghost\n",
+        &defense("ModuleTag_01", "Laser", "SMALL_MISSILE"),
+        "End\n",
+        &traps,
+    ]
+    .concat();
+    let weapons = "Weapon Laser\n  PrimaryDamage = 100\n  AttackRange = 65\n  \
+        DelayBetweenShots = 1000\n  AntiSmallMissile = Yes\n  LaserName = Beam\n  \
+        LaserBoneName = LazerSpot01\nEnd\n\
+        Weapon Gun\n  PrimaryDamage = 5\n  AttackRange = 65\n  WeaponSpeed = 100\n  \
+        DelayBetweenShots = 250\n  AntiSmallMissile = Yes\nEnd\n\
+        Weapon Skyward\n  PrimaryDamage = 5\n  AttackRange = 65\n  AntiGround = No\n  \
+        AntiAirborneVehicle = Yes\n  DelayBetweenShots = 250\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let sets = "CommandSet TrapSet\n 1 = Command_Blow\nEnd\n";
+    rules.sets.read(sets.as_bytes()).unwrap();
+    let buttons =
+        "CommandButton Command_Blow\n Command = SWITCH_WEAPON\n WeaponSlot = PRIMARY\nEnd\n";
+    rules.buttons.read(buttons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Tank", "Ghost", "Trap", "Bare", "Manual", "Friendly"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let defenses = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores
+            .additions
+            .get(&name)
+            .map(|added| added.defenses.clone())
+    };
+    let filters = |filters: &[&str]| -> Vec<FilterData> {
+        filters
+            .iter()
+            .map(|text| FilterData::parse(text).unwrap())
+            .collect()
+    };
+    assert_eq!(
+        defenses("Tank"),
+        Some(vec![DefenseData {
+            weapon: declared("weapon_laser_defense"),
+            targets: vec![
+                filters(&[
+                    "enemies:projectile:small_missile",
+                    "enemies:projectile:ballistic_missile"
+                ]),
+                filters(&["enemies:infantry"]),
+            ],
+            scan_ms: 500,
+            scan_range: Num::int(120),
+        }])
+    );
+    assert_eq!(defenses("Ghost"), None);
+    let proximity = |name: &str| DefenseData {
+        weapon: declared(&format!("{name}_proximity")),
+        targets: vec![filters(&["enemies:!air_target"])],
+        scan_ms: 0,
+        scan_range: Num::int(40),
+    };
+    assert_eq!(defenses("Trap"), Some(vec![proximity("trap")]));
+    assert_eq!(defenses("Bare"), Some(vec![proximity("bare")]));
+    assert_eq!(defenses("Manual"), None);
+    assert_eq!(defenses("Friendly"), None);
+    // A trap's attack, within 40, deals none and spends its unit, once, so each frame; the
+    // switched one's while its unit holds neither the detonation's lock nor the manual mode's.
+    let trap = Toml::write(&import.actions[&declared("trap_proximity")].table());
+    assert_eq!(
+        trap,
+        "amount = 0\ndamage_kind = \"unresistable\"\nkind = \"attack\"\nperiod_ms = 33\n\
+         range = \"40\"\nsuicide = \"999999\"\ntargeting = \"enemies:!air_target\"\n\
+         when = \"all:!weapon_lock_primary:!weapon_lock_tertiary\"\n"
+    );
+    let bare = &import.actions[&declared("bare_proximity")];
+    assert_eq!(bare.keys.when, None);
+    // The laser is an attack of no slot's test that hits at once.
+    let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(
+        ids,
+        ["bare_proximity", "trap_proximity", "weapon_laser_defense"]
+    );
+    let laser = &import.actions[&declared("weapon_laser_defense")];
+    assert_eq!(laser.keys.when, None);
+    assert_eq!(laser.attack.speed, None);
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Weapon(Dropped::of("Friendly", WeaponDropCause::DemoTrap)),
+            ImportLoss::Weapon(Dropped::of("Laser", WeaponDropCause::PulseHolder)),
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::DefenseStrike)),
+            ImportLoss::Weapon(Dropped::of("Laser", WeaponDropCause::DefenseTargets)),
+            ImportLoss::Weapon(Dropped::of("Skyward", WeaponDropCause::DefenseTargets)),
+        ]
+    );
+    // The tank's look holds its defense's group after its slots', of none, and its laser's bone,
+    // in the case of a model's nodes, at the first model of each state that it draws at no bone:
+    // the second of a state that draws a turret at a bone first; none of a state of no model.
+    let path = |name: &str| PackagePath::parse(&format!("client/models/{name}.glb")).unwrap();
+    let model = |name: &str, bone: Option<&str>| ClientModel {
+        model: path(name),
+        scale: ModelScale::ONE,
+        hide: Vec::new(),
+        top: None,
+        upgrades: Vec::new(),
+        rounds: Vec::new(),
+        bone: bone.map(str::to_owned),
+    };
+    let draws = vec![
+        LookDraw::still(vec![
+            model("turret", Some("firepoint01")),
+            model("tank", None),
+        ]),
+        LookDraw::still(Vec::new()),
+    ];
+    let mut looks = BTreeMap::from([(declared("tank"), ClientUnit::new(draws))]);
+    import.complete_looks(&stores.additions, &mut looks);
+    let look = &looks[&declared("tank")];
+    assert_eq!(look.weapons, [vec![declared("weapon_laser_defense")]]);
+    let barrel = FireBone {
+        slot: 0,
+        model: 1,
+        barrels: vec![FireBarrel {
+            bone: Some("lazerspot01".to_owned()),
+            flash: None,
+        }],
+    };
+    assert_eq!(look.draws[0].states()[0].fire_bones, [barrel]);
+    assert_eq!(look.draws[1].states()[0].fire_bones, []);
+}
+
+#[test]
+fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
+    // A minefield of 100 life and a body of radius 30 of 8 mines that its enemies and neutrals set
+    // off once until they move 5, but a worker, which grows its mines back and drains 3.33 % a
+    // second once orphaned: its blast's speed of 99,999 crosses its 30 within a frame, 30 · 30 /
+    // 99,999 < 1, so it strikes at once. One that workers set off too, and its enemies alone, of
+    // the defaults otherwise: one mine, a move of 1, and none back. One that grows them back and
+    // goes on as its maker dies, which drains nothing. One whose blast's speed of 100 crosses its
+    // body in 9 frames; one its allies set off with its enemies, which no set says; and a ghost of
+    // no body.
+    let field = |name: &str, lines: &str| {
+        format!(
+            "Object {name}\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+             InitialHealth = 100\n  End\n  Behavior = MinefieldBehavior ModuleTag_02\n{lines}  \
+             End\n  Geometry = CYLINDER\n  GeometryMajorRadius = 30.0\nEnd\n"
+        )
+    };
+    let objects = [
+        field(
+            "Mine",
+            "    DetonationWeapon = Blast\n    DetonatedBy = ENEMIES NEUTRAL\n    \
+             NumVirtualMines = 8\n    RepeatDetonateMoveThresh = 5.0\n    Regenerates = Yes\n    \
+             DegenPercentPerSecondAfterCreatorDies = 3.33%\n",
+        ),
+        field(
+            "Kept",
+            "    DetonationWeapon = Blast\n    DetonatedBy = ENEMIES\n    Regenerates = Yes\n    \
+             StopsRegenAfterCreatorDies = No\n",
+        ),
+        field(
+            "Workers",
+            "    DetonationWeapon = Blast\n    DetonatedBy = ENEMIES\n    WorkersDetonate = Yes\n",
+        ),
+        field("Slow", "    DetonationWeapon = Lob\n"),
+        field("Allied", "    DetonationWeapon = Blast\n    DetonatedBy = ALLIES ENEMIES\n"),
+        "Object Ghost\n  Behavior = MinefieldBehavior ModuleTag_01\n    DetonationWeapon = Blast\n  \
+         End\nEnd\n"
+            .to_owned(),
+    ]
+    .concat();
+    let weapons = "Weapon Blast\n  PrimaryDamage = 100\n  PrimaryDamageRadius = 3\n  \
+        RadiusDamageAffects = ENEMIES NEUTRALS\n  WeaponSpeed = 99999\nEnd\n\
+        Weapon Lob\n  PrimaryDamage = 100\n  PrimaryDamageRadius = 3\n  WeaponSpeed = 100\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Mine", "Kept", "Workers", "Slow", "Allied", "Ghost"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let mine = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores.additions.get(&name)?.mine.clone()
+    };
+    let toucher = |relations, tags: &[&str]| FilterData {
+        relations,
+        tags: ["structure"]
+            .iter()
+            .chain(tags)
+            .map(|tag| FilterTag {
+                name: declared(tag),
+                negated: true,
+            })
+            .collect(),
+    };
+    let unresistable = DamageType::Unresistable.kind();
+    assert_eq!(
+        mine("Mine"),
+        Some(MineData {
+            weapon: declared("weapon_blast_mine"),
+            touchers: vec![
+                toucher(RelationSet::Enemies, &["infantry"]),
+                toucher(RelationSet::Enemies, &["dozer"]),
+            ],
+            count: NonZeroU16::new(8).unwrap(),
+            moved: Num::int(5),
+            spend: unresistable.clone(),
+            least: Some(game_float::to_num(0.1).unwrap()),
+            drain: Some(game_float::to_num(0.0333).unwrap()),
+        })
+    );
+    assert_eq!(
+        mine("Kept"),
+        Some(MineData {
+            weapon: declared("weapon_blast_mine"),
+            touchers: vec![
+                toucher(RelationSet::Hostiles, &["infantry"]),
+                toucher(RelationSet::Hostiles, &["dozer"]),
+            ],
+            count: NonZeroU16::MIN,
+            moved: Num::ONE,
+            spend: unresistable.clone(),
+            least: Some(game_float::to_num(0.1).unwrap()),
+            drain: None,
+        })
+    );
+    assert_eq!(
+        mine("Workers"),
+        Some(MineData {
+            weapon: declared("weapon_blast_mine"),
+            touchers: vec![toucher(RelationSet::Hostiles, &[])],
+            count: NonZeroU16::MIN,
+            moved: Num::ONE,
+            spend: unresistable,
+            least: None,
+            drain: None,
+        })
+    );
+    for dropped in ["Slow", "Allied", "Ghost"] {
+        assert_eq!(mine(dropped), None, "{dropped}");
+    }
+    // Its blast is one attack of no speed, splashing about where it goes off.
+    let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(ids, ["weapon_blast_mine"]);
+    let blast = &import.actions[&declared("weapon_blast_mine")];
+    assert_eq!(blast.attack.speed, None);
+    assert_eq!(
+        blast.attack.splash,
+        SplashData::new(Num::int(3), RelationSet::Enemies.into(), true)
+    );
+    // A disarm of `AntiGround = No` reaches the mines and the demo traps alone, deals nothing
+    // and disarms what it hits; one of `AntiGround`, or of a radius, would take out what else it
+    // reaches, which the original's leaves whole, and one of no anti flag reaches nothing.
+    let disarms = "Weapon Disarm\n  PrimaryDamage = 1\n  AttackRange = 5\n  DamageType = DISARM\n  \
+        DelayBetweenShots = 1000\n  AntiGround = No\n  AntiMine = Yes\nEnd\n\
+        Weapon Sweep\n  PrimaryDamage = 1\n  AttackRange = 5\n  DamageType = DISARM\n  \
+        DelayBetweenShots = 1000\n  AntiMine = Yes\nEnd\n\
+        Weapon Wide\n  PrimaryDamage = 1\n  PrimaryDamageRadius = 3\n  AttackRange = 5\n  \
+        DamageType = DISARM\n  DelayBetweenShots = 1000\n  AntiGround = No\n  AntiMine = Yes\nEnd\n\
+        Weapon Spade\n  PrimaryDamage = 1\n  AttackRange = 5\n  DamageType = DISARM\n  \
+        DelayBetweenShots = 1000\n  AntiGround = No\nEnd\n";
+    let mut ini = WeaponIni::default();
+    ini.read(disarms.as_bytes()).unwrap();
+    let disarm = converted(&ini, &rules, "Disarm").unwrap().weapon;
+    let table = Toml::write(&disarm.table());
+    assert!(table.contains("amount = \"0\"\ndamage_bonus"), "{table}");
+    assert_eq!(
+        &table[table.find("targeting").unwrap()..],
+        "targeting = [\"enemies:mine\", \"enemies:demo_trap\"]\n\n[[on_hit]]\n\n[on_hit.disarm]\n"
+    );
+    for wide in ["Sweep", "Wide"] {
+        let dropped = converted(&ini, &rules, wide).err();
+        assert_eq!(dropped, Some(WeaponDropCause::Disarm), "{wide}");
+    }
+    assert_eq!(
+        converted(&ini, &rules, "Spade").err(),
+        Some(WeaponDropCause::NoTarget)
+    );
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Weapon(Dropped::of("Allied", WeaponDropCause::Minefield)),
+            ImportLoss::Weapon(Dropped::of("Ghost", WeaponDropCause::PulseHolder)),
+            ImportLoss::Weapon(Dropped::of("Slow", WeaponDropCause::Minefield)),
+        ]
+    );
+}
+
+#[test]
+fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
+    // A hut of the defaults, a limit of 20 that is whole again after 2,000 ms, 60 frames, burning
+    // 5,000 ms and taking 5 each 500 ms, 15 frames; a tree of a limit of 2 and no window, burning
+    // 3,500 ms, of no damage, burned after 2,500 ms; a shed burning and burned alike, of a damage
+    // too; a rock that burns for no time; a ghost of no body; and a coal of a time no frame
+    // counts.
+    let flammable = |name: &str, body: bool, lines: &str| {
+        let body = if body {
+            "  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n"
+        } else {
+            ""
+        };
+        format!(
+            "Object {name}\n{body}  Behavior = FlammableUpdate ModuleTag_02\n{lines}  End\nEnd\n"
+        )
+    };
+    let objects = [
+        flammable(
+            "Hut",
+            true,
+            "    AflameDuration = 5000\n    AflameDamageAmount = 5\n    AflameDamageDelay = 500\n",
+        ),
+        flammable(
+            "Tree",
+            true,
+            "    FlameDamageLimit = 2\n    FlameDamageExpiration = 0\n    AflameDuration = 3500\n    \
+             BurnedDelay = 2500\n",
+        ),
+        flammable(
+            "Shed",
+            true,
+            "    AflameDuration = 5000\n    AflameDamageAmount = 3\n    AflameDamageDelay = 500\n    \
+             BurnedDelay = 2500\n",
+        ),
+        flammable("Rock", true, "    FlameDamageLimit = 5\n"),
+        flammable("Ghost", false, "    AflameDuration = 5000\n"),
+        flammable("Coal", true, "    AflameDuration = -1\n"),
+    ];
+    let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+    let rules = ZeroHourRules::of_objects(ObjectIni::of(&objects));
+    let mut names = ImportNames::default();
+    for object in ["Hut", "Tree", "Shed", "Rock", "Ghost", "Coal"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let responses = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        (stores.additions.get(&name)).map(|added| added.responses.clone())
+    };
+    let response = |limit: i64, window_ms, modifiers: &[&str]| ResponseData {
+        kinds: vec![declared("flame"), declared("particle_beam")],
+        limit: Num::int(limit),
+        window_ms,
+        modifiers: modifiers.iter().map(|name| declared(name)).collect(),
+    };
+    assert_eq!(
+        responses("Hut"),
+        Some(vec![response(20, 2000, &["aflame_5_500_5000_0"])])
+    );
+    assert_eq!(
+        responses("Tree"),
+        Some(vec![response(2, 0, &["aflame_0_0_3500_2500"])])
+    );
+    // The shed's burning casts its damage, so its burned comes at once.
+    assert_eq!(
+        responses("Shed"),
+        Some(vec![response(
+            20,
+            2000,
+            &["aflame_3_500_5000_2500", "burned"]
+        )])
+    );
+    for name in ["Rock", "Ghost", "Coal"] {
+        assert_eq!(responses(name), None, "{name}");
+    }
+    // The hut's burning gives `aflame` for 5,000 ms, its interval of 500 casting `burn_5`; the
+    // tree's, of no damage, casts `burn_out` once, 2,500 ms in.
+    let ms = |ms: i64| Some(Number::from(ms));
+    let aflame = |interval_ms: i64, action: &str| ImportedModifier {
+        duration_ms: ms(if action == "burn_out" { 3500 } else { 5000 }),
+        interval_ms: ms(interval_ms),
+        interval_action: Some(declared(action)),
+        tags: vec![declared("aflame")],
+        ..ImportedModifier::default()
+    };
+    let modifiers = &stores.modifiers;
+    assert_eq!(*modifiers.of("aflame_5_500_5000_0"), aflame(500, "burn_5"));
+    assert_eq!(
+        *modifiers.of("aflame_0_0_3500_2500"),
+        aflame(2500, "burn_out")
+    );
+    assert_eq!(
+        *modifiers.of("aflame_3_500_5000_2500"),
+        aflame(500, "burn_3")
+    );
+    assert_eq!(
+        *modifiers.of("burned"),
+        ImportedModifier::tagged(&declared("burned"))
+    );
+    // `burn_5` deals 5 of `FLAME` at the burning unit, which kills by `BURNED`, and `burn_out`
+    // burns it out.
+    let actions: Vec<(&str, String)> = (import.intervals.iter())
+        .map(|(id, table)| (id.as_str(), Toml::write(table)))
+        .collect();
+    let at_unit = "kind = \"interval\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n";
+    let burn = |amount| {
+        format!(
+            "{at_unit}[on_resolve.damage]\namount = {amount}\ndeath = \"burned\"\n\
+             kind = \"flame\"\n"
+        )
+    };
+    assert_eq!(
+        actions,
+        [
+            ("burn_3", burn(3)),
+            ("burn_5", burn(5)),
+            (
+                "burn_out",
+                format!("{at_unit}[on_resolve.modifier]\nid = \"burned\"\n")
+            ),
+        ]
+    );
+    assert_eq!(
+        stores.losses.finish(),
+        [ImportLoss::Unflammable("Coal".to_owned())]
+    );
 }

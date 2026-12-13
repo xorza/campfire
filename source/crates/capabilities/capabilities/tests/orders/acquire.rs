@@ -2,7 +2,7 @@
 //! its type declares).
 
 use campfire_actions::ActionProgress;
-use campfire_actions::{ActionRange, ActionSlots, SlotKind, TurretMount};
+use campfire_actions::{ActionRange, ActionSlots, AttackAim, SlotKind, TurretMount};
 use campfire_capabilities::Match;
 use campfire_capabilities::Order;
 use campfire_codec::Binary;
@@ -12,6 +12,7 @@ use campfire_combat::{OnDeath, Rate, Turret, TurretData, WeaponDamage};
 use campfire_common::PlayerSlot;
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::Role;
+use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
 use campfire_names::Filter;
 use campfire_orders::{AttackMove, Orders, OrdersDirective};
@@ -19,7 +20,10 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{MatchRate, Position, SimComponent, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
-use campfire_units::{Destination, GroundPoint, Life, MoveStep, SeenBy, UnitTypeCore, Units};
+use campfire_units::{
+    CellSplit, Destination, Ground, GroundPoint, HeightGrid, Life, MapBook, MapSpace, MoveStep,
+    SeenBy, StatusTags, UnitTypeCore, Units,
+};
 use campfire_values::{Rank, Relation, RelationSet, Team, TeamSet, UnitType};
 use campfire_vision::Vision;
 
@@ -75,7 +79,10 @@ impl Scene {
     }
 
     fn target(&self, id: StableId) -> Option<StableId> {
-        self.game.part::<ActionProgress>(id).attack_target()
+        self.game
+            .part::<ActionProgress>(id)
+            .attack_target()
+            .and_then(AttackAim::unit)
     }
 
     fn tick(&mut self) {
@@ -222,6 +229,65 @@ fn a_scan_passes_a_unit_inside_its_minimum_range_and_an_order_backs_away_from_it
     assert_eq!(Stats::health(&scene.game, near), 90);
 }
 
+/// A weapon that needs a clear line reaches no target while the ground stands between them
+/// (04-capabilities/combat.md, A blocked target is out of reach). On samples 1 m apart from (−10, −10), all
+/// at 0 but the column of x = 2 at 1 m, a scanner at the origin, in the cell 10, scans two enemies
+/// 3 m off: the one at (3, 0, 0), of the lower id, lies past the cells 10 to 12, and the cell 11,
+/// of x 1 to 2, has a corner of 1 m, more than the slack of 0.5 above the line at 0; the one at
+/// (0, 0, 3) lies along the cells of x 0 to 1, all at 0. The scanner takes the second, and one
+/// whose weapon needs no line the first. Ordered at the first, the scanner walks a meter a tick:
+/// in tick 1 it stands at x = 1, on the ground at 0, and the cell 11 still rises 1 m over it; in
+/// tick 2 at x = 2, on the ridge at 1 m, its line crosses the cell 12 alone, whose 1 m is not
+/// above it, and it stops there, starts its attack in tick 3 and strikes in tick 4.
+#[test]
+fn a_weapon_that_needs_a_clear_line_reaches_no_target_behind_the_ground() {
+    let scene = |slack: Option<i64>| {
+        let weapon = combatant(100, 4, 1, 30, 10);
+        let weapon = match slack {
+            Some(tenths) => weapon.lined(Num::int(tenths) / 10),
+            None => weapon,
+        };
+        let mut scene = Scene::armed(orders_match(), weapon, &["enemies"], Some(meter()));
+        let mut samples = vec![0; 30 * 20];
+        for row in 0..20 {
+            samples[row * 30 + 12] = 1;
+        }
+        let origin = [Num::int(-10); 2];
+        let grid = HeightGrid::new(origin, Num::ONE, Num::ONE, 30, samples).unwrap();
+        let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
+        MapBook::amend(&mut scene.game, |_, map| {
+            map.space = MapSpace::Planar(ground);
+        });
+        let scanner = scene.scanner((0, 0, 0));
+        let behind = scene.dummy((3, 0, 0), 1);
+        let beside = scene.dummy((0, 0, 3), 1);
+        scene.tick();
+        (scene, [scanner, behind, beside])
+    };
+    let (unlined, [scanner, behind, _]) = scene(None);
+    assert_eq!(unlined.target(scanner), Some(behind));
+    let (mut scene, [scanner, behind, beside]) = scene(Some(5));
+    assert_eq!(scene.target(scanner), Some(beside));
+    Combat::attack(&mut scene.game, scanner, behind);
+    let mut walked = Vec::new();
+    for _ in 1..5 {
+        scene.tick();
+        walked.push((
+            scene.game.part::<Position>(scanner).get(),
+            Stats::health(&scene.game, behind),
+        ));
+    }
+    assert_eq!(
+        walked,
+        [
+            (Vec3::from((1, 0, 0)), 100),
+            (Vec3::from((2, 0, 0)), 100),
+            (Vec3::from((2, 0, 0)), 100),
+            (Vec3::from((2, 0, 0)), 90),
+        ]
+    );
+}
+
 /// A scan reaches by any weapon, and a chase walks to the range of the weapon its unit chose
 /// (04-capabilities/control.md, The scan reaches by any weapon; 04-capabilities/combat.md, The
 /// chosen weapon is the attack's). A scanner of 10 within 2 m in slot 0 and of 30 within 6 m in
@@ -273,7 +339,12 @@ fn a_scan_reaches_by_any_weapon_and_a_chase_walks_to_the_chosen_weapons_range() 
         let x = game.part::<Position>(second).get().x.to_int().unwrap();
         walked.push((x, progress(&game, second).weapon()));
     }
-    assert_eq!(progress(&game, first).attack_target(), Some(near));
+    assert_eq!(
+        progress(&game, first)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        Some(near)
+    );
     let mut expected: Vec<_> = (86..=99).rev().map(|x| (x, Some(0))).collect();
     expected.extend([(86, Some(1)); 7]);
     assert_eq!(walked, expected);
@@ -348,7 +419,10 @@ fn a_walking_turret_fires_on_what_its_scan_finds_and_its_unit_walks_on() {
     Combat::attack(&mut scene.game, scanner, other);
     let progress = scene.game.part::<ActionProgress>(scanner);
     assert_eq!(
-        (progress.turret_target(), progress.attack_target()),
+        (
+            progress.turret_target(),
+            progress.attack_target().and_then(AttackAim::unit)
+        ),
         (None, Some(other))
     );
 }
@@ -467,4 +541,51 @@ fn an_attack_move_takes_what_its_scan_finds_on_the_way_and_walks_on() {
         &[Order::one(scanner, OrdersDirective::Stop)],
     );
     assert_eq!(state(&scene), (z(11), None, None, AttackMove::None));
+}
+
+/// A scanner whose type requires `!hiding` scans idle only while it does not hide (04-capabilities/control.md, A
+/// hiding unit scans as its type allows): hiding beside an enemy at 2 m, its weapon's reach, its
+/// scans of ticks 0 and 3 take nothing; shown from tick 4, its scan of tick 6 takes the enemy.
+/// One that hides as it attack-moves scans whatever its tags, as the attack-move's own test: it
+/// stops and takes the hostile at (2, 0, 6) in tick 6.
+#[test]
+fn a_hiding_unit_scans_idle_only_as_its_type_allows_and_always_as_it_attack_moves() {
+    let hiding = || StatusTags::from([Vision::HIDING]);
+    let mut scene = Scene::new(&["enemies"], Some(meter()));
+    Orders::require_to_scan(&mut scene.game, scene.scanner, "all:!hiding");
+    let scanner = scene.scanner((0, 0, 0));
+    let enemy = scene.dummy((2, 0, 0), 1);
+    *scene.game.part_mut::<StatusTags>(scanner) = hiding();
+    for _ in 0..4 {
+        scene.tick();
+    }
+    assert_eq!(scene.target(scanner), None);
+    *scene.game.part_mut::<StatusTags>(scanner) = StatusTags::default();
+    for _ in 4..6 {
+        scene.tick();
+    }
+    assert_eq!(scene.target(scanner), None);
+    scene.tick();
+    assert_eq!(scene.target(scanner), Some(enemy));
+
+    let mut scene = Scene::new(&["enemies"], Some(meter()));
+    Orders::require_to_scan(&mut scene.game, scene.scanner, "all:!hiding");
+    let scanner = Spawn::of(scene.scanner, (0, 0, 0))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .place(&mut scene.game);
+    *scene.game.part_mut::<StatusTags>(scanner) = hiding();
+    let hostile = scene.dummy((2, 0, 6), 1);
+    let to = GroundPoint {
+        x: Num::ZERO,
+        z: Num::int(12),
+    };
+    scene.game.step_orders(
+        PlayerSlot::new(0),
+        &[Order::one(scanner, OrdersDirective::AttackMove { to })],
+    );
+    for _ in 1..7 {
+        scene.tick();
+    }
+    assert_eq!(scene.target(scanner), Some(hostile));
 }

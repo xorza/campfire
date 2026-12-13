@@ -11,11 +11,14 @@ use campfire_values::{ModifierId, Relation, TagSet, UnitTags};
 use crate::grants::{GrantFrom, Grants};
 use crate::lifetime::Hold;
 use crate::modifier_book::ModifierBook;
+use crate::modifier_carriers::ModifierCarriers;
 use crate::modifiers::Modifiers;
+use crate::player_given::PlayerGiven;
 use crate::player_modifiers::PlayerModifiers;
 
-/// The grants of the modifiers each unit holds from its player: each modifier its player holds
-/// that the modifier's `affects` selects, from no source, at rank 1, while the unit lives.
+/// The grants of the modifiers each unit holds from its player: each modifier its player holds,
+/// or holds from its units, that the modifier's `affects` selects, from no source, at rank 1,
+/// while the unit lives.
 #[derive(Debug)]
 pub(crate) struct PlayerGrants;
 
@@ -27,6 +30,15 @@ pub(crate) struct Revisits<'w, 's> {
     players: Query<'w, 's, (&'static Player, Ref<'static, PlayerModifiers>)>,
     unowned: Removals<'w, 's, Owner>,
     revived: Removals<'w, 's, Dead>,
+}
+
+/// The modifiers each player holds from its units, and what reading them again reads: the
+/// units that carry a modifier that gives its player one, and their parts.
+#[derive(SystemParam, Debug)]
+pub(crate) struct Givers<'w, 's> {
+    carriers: Res<'w, ModifierCarriers>,
+    units: Query<'w, 's, (Option<&'static Owner>, &'static Modifiers, Has<Dead>)>,
+    given: ResMut<'w, PlayerGiven>,
 }
 
 impl Revisits<'_, '_> {
@@ -57,15 +69,15 @@ type PlayerUnit = (
 );
 
 impl PlayerGrants {
-    /// Pushes the grants of each unit's player modifiers: each one its player holds that its
-    /// `affects` selects, at rank 1, while the unit lives, and none of each other it holds by its
+    /// Pushes the grants of each unit's player modifiers: each one its player holds, or holds from
+    /// its units, that its `affects` selects, at rank 1, while the unit lives, and none of each other it holds by its
     /// player. What a unit wants follows from its owner, its tags, its death, its modifiers, its
     /// player's modifiers and the book, so a run visits only the units of which one changed since
     /// its last, unless the book changed.
     pub(crate) fn want(
         book: Res<'_, ModifierBook>,
         players: PlayerRows<'_, '_, PlayerModifiers>,
-        mut revisits: Revisits<'_, '_>,
+        (mut revisits, givers): (Revisits<'_, '_>, Givers<'_, '_>),
         mut grants: ResMut<'_, Grants>,
         units: Query<'_, '_, PlayerUnit>,
         (mut changed, mut again, mut wanted): (
@@ -75,6 +87,12 @@ impl PlayerGrants {
         ),
     ) {
         revisits.read_into(&mut changed, &mut again);
+        let Givers {
+            carriers,
+            units: carrying,
+            mut given,
+        } = givers;
+        given.read(&book, &carriers, &carrying, &mut changed);
         let every = book.is_changed();
         for (entity, &id, owner, tags, modifiers, dead) in &units {
             let visits = every
@@ -88,14 +106,20 @@ impl PlayerGrants {
                 continue;
             }
             wanted.clear();
-            if !dead && let Some(held) = players.of(owner.as_deref()) {
+            if !dead && let Some(owner) = owner.as_deref() {
                 let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
-                wanted.extend(held.iter().filter(|&modifier| {
+                let held = players
+                    .of(Some(owner))
+                    .into_iter()
+                    .flat_map(PlayerModifiers::iter);
+                let given = given.of(owner.player_slot());
+                wanted.extend(held.chain(given).filter(|&modifier| {
                     let affects = book.get(modifier).spec.affects;
                     affects.is_none_or(|filter| filter.selects(Relation::Friendly, tags))
                 }));
             }
             wanted.sort_unstable();
+            wanted.dedup();
             grants.of(entity, id).hold_exactly(
                 Hold::Player,
                 GrantFrom::Nobody,

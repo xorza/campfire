@@ -19,6 +19,20 @@ fn a_time_is_written_as_the_milliseconds_of_the_games_frames() {
 }
 
 #[test]
+fn a_wait_ends_at_the_first_frame_past_its_real_frames() {
+    // 5,000 ms are 150 frames, past which the 151st ends it, ⌊151 × 100 / 3⌋ = 5,033 ms; 1,001
+    // ms are 30.03 frames, ended by the 31st, 1,033 ms; no time ends at the first frame, 33 ms.
+    // Below 0 is refused; a time not finite, or of 2³¹ frames and past, holds no `Int`.
+    assert_eq!(of_wait(5000.0), Ok(5033));
+    assert_eq!(of_wait(1001.0), Ok(1033));
+    assert_eq!(of_wait(0.0), Ok(33));
+    assert_eq!(of_wait(-0.5), Err(TimeError::Negative));
+    for past in [f32::NAN, f32::INFINITY, 1e11] {
+        assert_eq!(of_wait(past), Err(TimeError::PastInt), "{past}");
+    }
+}
+
+#[test]
 #[expect(
     clippy::lossy_float_literal,
     reason = "71,582,784 and 71,582,792 are multiples of 8, which an f32 of 2²⁶ to 2²⁷ holds exactly"

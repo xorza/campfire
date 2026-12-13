@@ -1,5 +1,5 @@
 /// The keys of one linear track: its first, its last, and each between that differs from a
-/// neighbour, as a key equal to both lies on the line between them (model-meshes.md, A track
+/// neighbour, as a key equal to both lies on the line between them (09-zero-hour.md, A track
 /// holds the keys a line needs).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LinearTrack<const N: usize> {

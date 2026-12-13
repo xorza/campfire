@@ -50,15 +50,24 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
     );
     let sell = button(ButtonCommand::Sell, "CONTROLBAR:Sell", Some("SSSell2"));
     let stop = button(ButtonCommand::Stop, "CONTROLBAR:Stop", Some("Turned"));
-    let guard = button(ButtonCommand::Other, "CONTROLBAR:Guard", None);
-    // The dozer's train at 1, the sell at 14, the stop at 13, a power at 2 the engine holds no
-    // order for, a dozer's train again past 14, and a train the import dropped at 3.
+    let follow = button(ButtonCommand::Other, "CONTROLBAR:Guard", None);
+    let guard = button(ButtonCommand::Guard, "CONTROLBAR:Guard", None);
+    let guard_air = button(
+        ButtonCommand::GuardFlyingUnitsOnly,
+        "CONTROLBAR:Guard",
+        None,
+    );
+    // The dozer's train at 1, the sell at 14, the stop at 13, a command at 2 the engine holds no
+    // order for, a dozer's train again past 14, a train the import dropped at 3, and the guards
+    // of every target and of aircraft at 4 and 5.
     place(1, "Command_ConstructAmericaDozer", &train, Some(&dozer));
     place(14, "Command_Sell", &sell, None);
     place(13, "Command_Stop", &stop, None);
-    place(2, "Command_Guard", &guard, None);
+    place(2, "Command_Follow", &follow, None);
     place(15, "Command_ConstructAmericaDozer", &train, Some(&dozer));
     place(3, "Command_ConstructGhost", &train, None);
+    place(4, "Command_Guard", &guard, None);
+    place(5, "Command_GuardFlyingUnitsOnly", &guard_air, None);
     let at = |place: u8, button| PanelPlace {
         place: NonZeroU8::new(place).unwrap(),
         button,
@@ -69,6 +78,8 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
             at(1, PanelButton::Action(dozer.clone())),
             at(14, PanelButton::Command(PanelCommand::Sell)),
             at(13, PanelButton::Command(PanelCommand::Stop)),
+            at(4, PanelButton::Command(PanelCommand::Guard)),
+            at(5, PanelButton::Command(PanelCommand::GuardAir)),
         ]
     );
     // The dozer's face, its key the letter after its `&`, and the stop's a digit's.
@@ -84,7 +95,7 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
     assert_eq!(
         causes(losses),
         [
-            ("Command_Guard".to_owned(), PanelDropCause::Command),
+            ("Command_Follow".to_owned(), PanelDropCause::Command),
             (
                 "Command_ConstructAmericaDozer".to_owned(),
                 PanelDropCause::Place
@@ -156,11 +167,17 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         (grid.columns.get(), grid.rows.get(), grid.order),
         (7, 2, PlaceOrder::Columns)
     );
+    // The guards' label gives no key, and they name no image.
+    let lost = |name: &str, cause| (name.to_owned(), cause);
     assert_eq!(
         causes(losses),
         [
-            ("Command_Sell".to_owned(), PanelDropCause::NoTexture),
-            ("Command_Stop".to_owned(), PanelDropCause::Rotated),
+            lost("Command_Sell", PanelDropCause::NoTexture),
+            lost("Command_Stop", PanelDropCause::Rotated),
+            lost("Command_Guard", PanelDropCause::NoKey),
+            lost("Command_Guard", PanelDropCause::NoImage),
+            lost("Command_GuardFlyingUnitsOnly", PanelDropCause::NoKey),
+            lost("Command_GuardFlyingUnitsOnly", PanelDropCause::NoImage),
         ]
     );
 }
@@ -263,10 +280,11 @@ fn a_transports_set_places_an_exit_at_each_of_its_places_and_its_evacuation() {
 }
 
 #[test]
-fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_commands() {
+fn an_upgrade_s_set_places_the_actions_its_buttons_made_and_its_commands() {
     // The Overlord's own set trains a bunker at 1; its bunker's set places that train at 1 again,
-    // an exit at 2, and a train its own set does not make at 3, which the panel drops, once of
-    // its name; a set of that train alone is dropped whole.
+    // an exit at 2, the train of a Gattling its set made at 3, which its producer's buttons then
+    // hold, and a train of no action at 4, which the panel leaves out, as its button's conversion
+    // counted why; a set of that train alone is dropped whole.
     let strings = strings();
     let overlord = TypeName::named("chinatankoverlord");
     let bunker = DeclaredName::new("upgrade_bunker").unwrap();
@@ -283,18 +301,26 @@ fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_comma
         &train,
         Some(bunker.clone()),
     );
-    let mut place = |at: u8, name: &str, button: &CommandButton| {
-        buttons.upgraded_place(&mut losses, &strings, &overlord, (at, name), button)
+    let made = buttons.made_of(&overlord, "Command_UpgradeBunker");
+    assert_eq!(made, Some(bunker.clone()));
+    let gattling_train = DeclaredName::new("train_gattling").unwrap();
+    let mut place = |at: u8, name: &str, button: &CommandButton, action| {
+        buttons.upgraded_place(&mut losses, &strings, &overlord, (at, name), button, action)
     };
     let places = [
-        place(1, "Command_UpgradeBunker", &train),
-        place(2, "Command_TransportExit", &exit),
-        place(3, "Command_UpgradeGattling", &train),
+        place(1, "Command_UpgradeBunker", &train, made),
+        place(2, "Command_TransportExit", &exit, None),
+        place(3, "Command_Gattling", &train, Some(gattling_train.clone())),
+        place(4, "Command_Lost", &train, None),
     ];
     let places = places.into_iter().flatten().collect();
     buttons.upgrade(&mut losses, &overlord, (tag.clone(), "BunkerSet"), places);
-    let placed = (1, "Command_UpgradeGattling");
-    let alone = buttons.upgraded_place(&mut losses, &strings, &overlord, placed, &train);
+    assert_eq!(
+        buttons.made_of(&overlord, "Command_Gattling"),
+        Some(gattling_train.clone())
+    );
+    let placed = (1, "Command_Lost");
+    let alone = buttons.upgraded_place(&mut losses, &strings, &overlord, placed, &train, None);
     let gattling = DeclaredName::new("upgrade_gattling_commandset").unwrap();
     buttons.upgrade(
         &mut losses,
@@ -309,6 +335,7 @@ fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_comma
     let panel = vec![
         at(1, PanelButton::Action(bunker.clone())),
         at(2, PanelButton::Command(PanelCommand::Exit)),
+        at(3, PanelButton::Action(gattling_train)),
     ];
     assert_eq!(
         buttons.upgraded[&overlord],
@@ -320,12 +347,6 @@ fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_comma
     );
     assert_eq!(
         causes(losses),
-        [
-            (
-                "Command_UpgradeGattling".to_owned(),
-                PanelDropCause::UpgradedAction
-            ),
-            ("GattlingSet".to_owned(), PanelDropCause::EmptySet),
-        ]
+        [("GattlingSet".to_owned(), PanelDropCause::EmptySet)]
     );
 }

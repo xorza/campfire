@@ -4,7 +4,7 @@ use campfire_math::Num;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::StableId;
 use campfire_units::PoolId;
-use campfire_values::{ModifierId, Tag};
+use campfire_values::ModifierId;
 
 use crate::Stats;
 use crate::applier::Applier;
@@ -12,6 +12,7 @@ use crate::carried_mut::CarriedMut;
 use crate::modifier_adds::{HeldModifierAdds, ModifierAdd};
 use crate::modifier_book::ModifierBook;
 use crate::modifier_handle::ModifierHandle;
+use crate::purged::Purged;
 use crate::stats_world::StatsWorld;
 
 /// A change to a unit's modifiers that a call queued.
@@ -33,9 +34,9 @@ pub(crate) enum StatsEffect {
         id: ModifierId,
         source: Option<StableId>,
     },
-    /// The end of the applications of `carrier`'s modifiers that grant `tag`, whatever their
+    /// The end of the applications of `carrier`'s modifiers that `ends` selects, whatever their
     /// source; an instance a hold keeps stays.
-    Purge { carrier: StableId, tag: Tag },
+    Purge { carrier: StableId, ends: Purged },
     /// `amount` of `unit`'s `pool`, unscaled, when it lives.
     Restore {
         unit: StableId,
@@ -45,8 +46,8 @@ pub(crate) enum StatsEffect {
 }
 
 impl StatsEffect {
-    /// `ctx.remove_modifier(m)`: the effect that ends the instance of `handle`, which the call now sees
-    /// as gone.
+    /// `ctx.remove_modifier(m)`: the effect that ends the instance of `handle`, which the call now
+    /// sees as gone.
     pub(crate) fn removing(handle: &ModifierHandle) -> Self {
         let mut data = handle.data();
         data.removed = true;
@@ -94,12 +95,16 @@ impl StatsEffect {
                 CarriedMut::with_unit(world, carrier, |carried| carried.remove(id, source));
             }
             // An instance no hold keeps ends, and one a passive, an aura, an area or a player
-            // holds stays, as its holder would apply it again.
-            Self::Purge { carrier, tag } => {
+            // holds stays, as its holder would apply it again; each upgrade that stays of a
+            // modifier whose application ended lets go of its modifier
+            // (04-capabilities/stats.md, A purge of a trigger lets its upgrades run again).
+            Self::Purge { carrier, ends } => {
                 let book = world.resource::<ModifierBook>().clone();
+                let mut purged = Vec::new();
                 CarriedMut::with_unit(world, carrier, |carried| {
-                    carried.purge(|id| book.tags(id).contains(tag));
+                    carried.purge(|id| ends.ends(id, book.tags(id)), |id| purged.push(id));
                 });
+                Stats::reset_upgrades(world, carrier, &purged);
             }
             Self::Restore { unit, pool, amount } => Stats::restore(world, unit, pool, amount),
         }

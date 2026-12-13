@@ -117,6 +117,10 @@ impl RefMap<NamedRefs, Loaded> for LoadRefs<'_, '_> {
         self.filter(&unit)
     }
 
+    fn forced(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
+        self.filter(&unit)
+    }
+
     fn aimed(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
         self.filter(&unit)
     }
@@ -126,6 +130,14 @@ impl RefMap<NamedRefs, Loaded> for LoadRefs<'_, '_> {
     }
 
     fn entered(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
+        self.filter(&unit)
+    }
+
+    fn repaired(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
+        self.filter(&unit)
+    }
+
+    fn docked(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
         self.filter(&unit)
     }
 

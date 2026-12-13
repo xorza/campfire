@@ -7,7 +7,9 @@
 )]
 
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
-use campfire_actions::{Action, ActionBook, ActionTarget, ActionsSystems, CastSpends, OnResolve};
+use campfire_actions::{
+    Action, ActionBook, ActionTarget, ActionsSystems, CastSpends, OnChannelTick, OnResolve,
+};
 use campfire_common::EnumAll;
 use campfire_declarations::{Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_deliveries::Deliverers;
@@ -16,8 +18,7 @@ use campfire_sim::Capability;
 use campfire_units::Due;
 
 use crate::casts::CastDue;
-use crate::channels::ChannelDue;
-use crate::channels::{OnChannelTick, OnInterrupt};
+use crate::channels::{ChannelDue, OnInterrupt};
 use crate::toggles::ToggledOn;
 
 mod abilities_api;
@@ -27,6 +28,7 @@ mod cast_reads;
 mod casts;
 mod channels;
 mod error;
+mod recharge_effect_data;
 mod toggles;
 
 pub use crate::abilities_api::AbilitiesApi;
@@ -34,6 +36,7 @@ pub use crate::cast_data::CastData;
 pub use crate::casts::Casts;
 pub use crate::channels::Channeling;
 pub use crate::error::AbilitiesRefusal;
+pub use crate::recharge_effect_data::RechargeEffectData;
 pub use crate::toggles::Toggles;
 
 /// The `abilities` capability: abilities in slots, cast through their checks, with the effect a
@@ -77,6 +80,7 @@ impl Module for Abilities {
         d.calls::<Deliverers>();
         d.calls::<CastSpends>();
         d.listed::<CastData>();
+        d.listed::<RechargeEffectData>();
         d.api(AbilitiesApi::register);
         d.hook::<OnResolve>(Status::Runs(ApiVersion::FIRST));
         d.hook::<OnChannelTick>(Status::Runs(ApiVersion::FIRST));

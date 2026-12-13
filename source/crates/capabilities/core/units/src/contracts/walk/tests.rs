@@ -1,11 +1,12 @@
 use bevy_ecs::world::World;
 use campfire_common::StableNumber;
-use campfire_math::Vec3;
+use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::StableId;
 
 use crate::contracts::arrived_short::ArrivedShort;
 use crate::contracts::destination::{Destination, WalkGoal};
 use crate::contracts::walk::{Walk, WalkReadOnly};
+use crate::contracts::walk_pace::WalkPace;
 
 #[test]
 fn a_walk_to_a_goal_it_arrived_short_of_keeps_the_unit_standing_and_one_into_a_unit_names_it() {
@@ -66,4 +67,51 @@ fn a_walk_to_a_goal_it_arrived_short_of_keeps_the_unit_standing_and_one_into_a_u
         Some(WalkGoal::Point(other))
     );
     assert_eq!(destination(&world, unit).unit(), None);
+}
+
+#[test]
+fn a_pace_holds_only_on_its_walk_which_a_capabilitys_walk_drops() {
+    let goal = Vec3::from((8, 0, 0));
+    let quarter = Num::from_bits(Num::HALF.to_bits() / 2);
+    let pace = WalkPace::to(goal, Distance::new(quarter).unwrap());
+    let half = Num::HALF;
+    // On its walk the least of the two steps; to another point, into a unit at its point, or
+    // standing, the unit's own.
+    let step = |walk| pace.step(walk, half);
+    let into = WalkGoal::Into {
+        unit: StableId::from(StableNumber::new(7)),
+        at: goal,
+    };
+    assert_eq!(
+        [
+            step(Some(WalkGoal::Point(goal))),
+            step(Some(WalkGoal::Point(Vec3::from((0, 0, 8))))),
+            step(Some(into)),
+            step(None),
+        ],
+        [quarter, half, half, half]
+    );
+    assert_eq!(
+        pace.step(
+            Some(WalkGoal::Point(goal)),
+            Num::from_bits(Num::HALF.to_bits() / 4)
+        ),
+        Num::from_bits(Num::HALF.to_bits() / 4)
+    );
+    // A walk short of its goal leaves the pace, as it leaves the destination; any other drops it.
+    let short = Vec3::from((4, 0, 0));
+    let mut world = World::new();
+    let unit = world
+        .spawn((Destination::default(), ArrivedShort::of(Some(short)), pace))
+        .id();
+    Walk::go_to(&mut world, unit, Some(short));
+    assert_eq!(*world.get::<WalkPace>(unit).unwrap(), pace);
+    let mut walks = world.query::<Walk>();
+    walks.get_mut(&mut world, unit).unwrap().to(Some(short));
+    assert_eq!(*world.get::<WalkPace>(unit).unwrap(), pace);
+    walks.get_mut(&mut world, unit).unwrap().to(Some(goal));
+    assert_eq!(*world.get::<WalkPace>(unit).unwrap(), WalkPace::NONE);
+    world.entity_mut(unit).insert(pace);
+    Walk::go_to(&mut world, unit, None);
+    assert_eq!(*world.get::<WalkPace>(unit).unwrap(), WalkPace::NONE);
 }

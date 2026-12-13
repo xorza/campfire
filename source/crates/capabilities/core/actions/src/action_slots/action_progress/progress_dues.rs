@@ -165,10 +165,12 @@ impl ProgressIndexes<'_> {
     }
 
     /// Moves each unit whose resolve of `kind` is due at `now` or before into `due`, out of the
-    /// index of the resolves, by tick, then stable id. `progress` reads a unit's progress, none
-    /// for a unit gone or dead, which the index then forgets. A unit whose resolve moved later is
-    /// pushed again at it, and one whose resolve ended is forgotten. A unit whose resolve of the
-    /// other kind is due stays, for the other kind's pass.
+    /// index of the resolves, by tick, then stable id. `progress` reads the progress of every
+    /// living unit, in the world or out of it, none for a unit gone or dead, which the index then
+    /// forgets. A unit whose resolve moved later is pushed again at it, and one whose resolve ended
+    /// is forgotten. A unit whose resolve of the other kind is due stays, for the other kind's
+    /// pass, whichever units that pass runs; the caller keeps of `due` those its own pass runs, and
+    /// the index forgets the rest, which it pushes again as they come back to the passes.
     pub fn take_resolves<'p>(
         &mut self,
         now: Tick,
@@ -350,6 +352,7 @@ mod tests {
     use crate::action_call::StartedOrder;
     use crate::action_slots::action_progress::attack_target::AttackTarget;
     use crate::action_target::ActionTarget;
+    use crate::attack_aim::AttackAim;
     use crate::internals::LooseDues;
 
     #[test]
@@ -363,7 +366,10 @@ mod tests {
         let [attack, cast, moved, gone, ordered] = [(); 5].map(|()| ids.allocate());
         let loose = &mut LooseDues::default();
         let mut attacking = ActionProgress::default();
-        attacking.set_attack_target(Some(AttackTarget::ordered(cast)), &mut loose.dues());
+        attacking.set_attack_target(
+            Some(AttackTarget::ordered(AttackAim::Enemy(cast))),
+            &mut loose.dues(),
+        );
         attacking.schedule_attack(0, Tick::new(0)..=Tick::new(2), &mut loose.dues());
         let mut waiting = ActionProgress::default();
         waiting.order(0, ActionTarget::None, &mut loose.dues());
@@ -445,7 +451,10 @@ mod tests {
         // back to its order by an interrupt, until it ends.
         assert_eq!(
             change(&mut world, |progress, dues| {
-                progress.set_attack_target(Some(AttackTarget::ordered(StableId::MATCH)), dues);
+                progress.set_attack_target(
+                    Some(AttackTarget::ordered(AttackAim::Enemy(StableId::MATCH))),
+                    dues,
+                );
             }),
             None
         );

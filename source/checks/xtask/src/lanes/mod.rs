@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 
 use campfire_platform::{DebugSplit, ExecutableName, MoveBy};
@@ -18,6 +19,10 @@ const EVERY_TARGET: [&str; 3] = ["--workspace", "--all-targets", "--all-features
 /// The targets of other OSes a local gate lints where rustup holds them, as CI lints each on its
 /// own runner.
 const CROSS_LINTED: [&str; 1] = ["x86_64-pc-windows-gnu"];
+/// The packages whose tests write the generated files, which nextest's profile `generate` selects:
+/// a run narrowed to some packages builds these beside them, so its two steps build one selection
+/// and one set of units.
+const GENERATING: [&str; 2] = ["campfire-package-disk", "campfire-capabilities"];
 /// The binaries a release ships.
 const SHIPPED: [&str; 4] = [
     "campfire-client",
@@ -44,16 +49,18 @@ impl Lanes<'_> {
         steps
     }
 
-    /// The generated files, then the tests, with `nextest`'s arguments.
-    pub(crate) fn test(&self, nextest: &[OsString]) -> Vec<BuildStep> {
-        vec![self.generate(), self.tests(nextest)]
+    /// The generated files, then the tests, with `nextest`'s arguments: the workspace's, or with
+    /// `packages`, theirs and those of the packages that write the generated files
+    /// (02-engine-core.md, A test run may name its packages).
+    pub(crate) fn test(&self, packages: &[String], nextest: &[OsString]) -> Vec<BuildStep> {
+        vec![self.generate(packages), self.tests(packages, nextest)]
     }
 
     /// Each package's index and the script API's reference, written by the tests that check them,
-    /// which nextest's profile `generate` selects (02-engine-core.md, The generated files come
-    /// first).
-    pub(crate) fn generate(&self) -> BuildStep {
-        let mut args = self.nextest();
+    /// which nextest's profile `generate` selects, in a build of the workspace or of `packages`
+    /// (02-engine-core.md, The generated files come first).
+    pub(crate) fn generate(&self, packages: &[String]) -> BuildStep {
+        let mut args = self.nextest(packages);
         args.extend(words(["--profile", "generate"]));
         BuildStep::process("generate", "cargo", args).with_vars([StepVar {
             name: "CAMPFIRE_BLESS",
@@ -61,15 +68,23 @@ impl Lanes<'_> {
         }])
     }
 
-    /// Every check CI runs: in CI the lockfile, then the format, the lints, the shipped build's
-    /// lint, `cross`, the tests, the LAN check and the build of every bench.
+    /// Every check CI runs: in CI the lockfile, then the format, the lint, the tests, the build of
+    /// every bench and the LAN check, then the shipped build's lint and `cross`, which a local gate
+    /// runs beside the LAN match, as they write no binary the match starts (02-engine-core.md, The
+    /// gate lints beside the LAN match).
     pub(crate) fn gate(&self, cross: Vec<BuildStep>) -> Vec<BuildStep> {
         let mut steps = Vec::from_iter(self.lockfile());
-        steps.extend([self.fmt(), self.lint(), self.ship()]);
+        steps.extend([
+            self.fmt(),
+            self.lint(),
+            self.tests(&[], &[]),
+            self.benches(),
+        ]);
+        let [build, play] = self.lan();
+        steps.push(build);
+        steps.push(if self.ci { play } else { play.beside() });
+        steps.push(self.ship());
         steps.extend(cross);
-        steps.push(self.tests(&[]));
-        steps.extend(self.lan());
-        steps.push(self.benches());
         steps
     }
 
@@ -79,11 +94,10 @@ impl Lanes<'_> {
         let step = |target: &str| {
             let name = format!("cross {target}");
             if !installed.holds(target) {
+                let reason = format!("rustup holds no {target}: `rustup target add {target}`");
                 return BuildStep {
                     name,
-                    work: StepWork::Skipped {
-                        reason: format!("rustup holds no {target}: `rustup target add {target}`"),
-                    },
+                    work: StepWork::Skipped { reason },
                 };
             }
             let mut lint = words(EVERY_TARGET);
@@ -95,7 +109,7 @@ impl Lanes<'_> {
 
     /// The build of the LAN check and the processes it starts, in one build, then the check, with
     /// its run root in the target directory.
-    pub(crate) fn lan(&self) -> Vec<BuildStep> {
+    pub(crate) fn lan(&self) -> [BuildStep; 2] {
         let mut build = words(["lan-build"]);
         build.extend(words(QUIET));
         build.extend(self.lock());
@@ -103,7 +117,7 @@ impl Lanes<'_> {
         let check = target
             .join("debug")
             .join(ExecutableName::of("campfire-lan-check"));
-        vec![
+        [
             BuildStep::process("lan-build", "cargo", build),
             BuildStep::process("lan", check, [target.join("lan-check").into()]),
         ]
@@ -190,13 +204,6 @@ impl Lanes<'_> {
         args
     }
 
-    /// The tests with every feature, with `nextest`'s arguments.
-    fn tests(&self, nextest: &[OsString]) -> BuildStep {
-        let mut args = self.nextest();
-        args.extend(nextest.iter().cloned());
-        BuildStep::process("tests", "cargo", args)
-    }
-
     /// The build of every bench target, which runs none: the dev profile and the tests' features
     /// build no unit the tests did not but the benches' own (02-engine-core.md, The gate builds
     /// every bench).
@@ -228,13 +235,32 @@ impl Lanes<'_> {
         BuildStep::process("benches", "cargo", args)
     }
 
-    /// Nextest's run of every test with every feature, its build quiet and no line for a test
-    /// still running, which no profile of nextest's configuration can say.
-    fn nextest(&self) -> Vec<OsString> {
-        let mut args = words(["nextest", "run", "--workspace", "--all-features"]);
+    /// Nextest's run with every feature of the workspace's tests, or with `packages` of theirs and
+    /// those of `GENERATING`, each once, its build quiet and no line for a test still running,
+    /// which no profile of nextest's configuration can say.
+    fn nextest(&self, packages: &[String]) -> Vec<OsString> {
+        let mut args = words(["nextest", "run"]);
+        if packages.is_empty() {
+            args.push("--workspace".into());
+        } else {
+            let selected = packages.iter().map(String::as_str).chain(GENERATING);
+            let mut seen = BTreeSet::new();
+            for name in selected.filter(|&name| seen.insert(name)) {
+                args.extend(words(["-p", name]));
+            }
+        }
+        args.push("--all-features".into());
         args.extend(words(["--cargo-quiet", "--show-progress", "none"]));
         args.extend(self.lock());
         args
+    }
+
+    /// The tests with every feature, of the workspace or of `packages`, with `nextest`'s
+    /// arguments.
+    fn tests(&self, packages: &[String], nextest: &[OsString]) -> BuildStep {
+        let mut args = self.nextest(packages);
+        args.extend(nextest.iter().cloned());
+        BuildStep::process("tests", "cargo", args)
     }
 
     /// `--locked` in CI, which builds the committed lockfile or fails.

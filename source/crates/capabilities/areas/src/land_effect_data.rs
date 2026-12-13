@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use campfire_actions::{
-    EffectError, EffectResolveCx, EffectRuleCx, LaunchId, LaunchLists, ListedAt, ListedEffect,
-    ListedEffects, ListedSpec,
+    EffectData, EffectError, EffectResolveCx, EffectRuleCx, LaunchId, LaunchLists, ListedAt,
+    ListedEffect, ListedEffects, ListedSpec,
 };
 use campfire_codec::{TomlError, TomlTable, TomlValue};
 use campfire_common::DeclaredName;
@@ -79,16 +79,20 @@ impl ListedEffect for LandEffectData {
         Vec::new()
     }
 
-    fn duration(&self) -> Option<&Number> {
-        None
+    fn durations(&self) -> Vec<&Number> {
+        Vec::new()
+    }
+
+    fn counts(&self) -> Vec<&Number> {
+        Vec::new()
     }
 
     fn modifier(&self) -> Option<&DeclaredName> {
         None
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        Some(&self.lists)
+    fn held(&self) -> Vec<&EffectData> {
+        self.lists.effects().collect()
     }
 
     fn takes_point(&self) -> bool {
@@ -127,7 +131,7 @@ impl ListedSpec for LandEffectSpec {
         };
         // A unit gone, as a source despawned while its delivery flew, has no place: its area
         // lands nothing, as one whose source is gone does.
-        let Some(row) = view.row(at.unit(frame)) else {
+        let Some(row) = view.row(at.unit()) else {
             return Ok(());
         };
         let by = Delivering {

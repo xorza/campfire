@@ -9,7 +9,8 @@ const fn chord(key: Key, modifiers: KeyModifiers) -> Chord {
 fn a_block_maps_its_event_and_a_later_one_changes_the_fields_it_gives() {
     let mut map = CommandMapIni::default();
     // `SELECT_ALL` ends with `END`, as the install's does; the hero's modifiers are a pair; stop
-    // takes a release; the scatter is no event the import converts; a group's and a view's carry
+    // takes a release; the follow is no event the import converts; force attack begins as Control
+    // alone goes down; a group's and a view's carry
     // their digits, a view's of none the game lists passed over.
     map.read(
         b"CommandMap SELECT_ALL\r\n  Key = KEY_Q\r\n  Transition = DOWN\r\n  Modifiers = NONE\r\n  \
@@ -17,7 +18,9 @@ fn a_block_maps_its_event_and_a_later_one_changes_the_fields_it_gives() {
           CommandMap SELECT_HERO\n  Key = KEY_H\n  Transition = Down\n  Modifiers = SHIFT_CTRL\n  \
           UseableIn = GAME SHELL\nEnd\n\
           CommandMap STOP\n  Key = KEY_S\n  Transition = UP\n  UseableIn = GAME\nEnd\n\
-          CommandMap SCATTER\n  Key = KEY_X\n  UseableIn = GAME\nEnd\n\
+          CommandMap FOLLOW\n  Key = KEY_X\n  UseableIn = GAME\nEnd\n\
+          CommandMap BEGIN_FORCEATTACK\n  Key = KEY_NONE\n  Transition = DOWN\n  Modifiers = CTRL\n  \
+          UseableIn = GAME\nEnd\n\
           CommandMap SELECT_TEAM0\n  Key = KEY_0\n  UseableIn = GAME\nEnd\n\
           CommandMap VIEW_VIEW8\n  Key = KEY_F8\n  UseableIn = GAME\nEnd\n\
           CommandMap VIEW_VIEW9\n  Key = KEY_F9\n  UseableIn = GAME\nEnd\n\
@@ -44,7 +47,18 @@ fn a_block_maps_its_event_and_a_later_one_changes_the_fields_it_gives() {
     assert_eq!(map.chord(view), Some(Chord::plain(Key::F8)));
     assert_eq!(MetaEvent::named("VIEW_VIEW9"), None);
     assert_eq!(MetaEvent::named("VIEW_VIEW0"), None);
-    assert_eq!(MetaEvent::named("scatter"), None);
+    assert_eq!(MetaEvent::named("follow"), None);
+    // A mode of no key gives its modifiers and no chord; an event of a key, none; the waypoints,
+    // which no block maps, none.
+    let force = MetaEvent::Own(OwnEvent::BeginForceAttack);
+    assert_eq!(force.to_string(), "BEGIN_FORCEATTACK");
+    assert_eq!(map.modifiers(force), Some(control));
+    assert_eq!(map.chord(force), None);
+    assert_eq!(map.modifiers(MetaEvent::Own(OwnEvent::SelectHero)), None);
+    assert_eq!(
+        map.modifiers(MetaEvent::Own(OwnEvent::BeginWaypoints)),
+        None
+    );
     assert_eq!(view.to_string(), "VIEW_VIEW8");
     assert_eq!(group.to_string(), "SELECT_TEAM0");
     // A later file's block changes the key alone: the hero keeps Shift with Control, and the

@@ -6,6 +6,7 @@ use campfire_sim::{EntityIndex, StableId};
 use campfire_units::Body;
 use campfire_values::UnitType;
 
+use crate::decoyed::Decoyed;
 use crate::flight_state::FlightState;
 use crate::projectile::{Flight, LaunchAim, Payload, Projectile};
 use crate::projectile_flight::ProjectileFlight;
@@ -18,11 +19,11 @@ pub struct Launching;
 
 impl Launching {
     /// Makes each of the tick's shots a launch, from its barrel when it leaves one, else homing on
-    /// its target from where its attacker stood, or for a type that flies a curve or is steered,
-    /// from its attacker's center: at its target's center, none when its target no longer lives,
-    /// or at the point it scattered to (04-capabilities/actions.md, A projectile may fly a curve;
-    /// 04-capabilities/actions.md, A projectile may be steered; 04-capabilities/combat.md, A shot
-    /// leaves its weapon's barrel).
+    /// its target from where its attacker stood, or for a type that flies a curve, is steered or
+    /// falls, from its attacker's center: at its target's center, none when its target no longer
+    /// lives, or at the point it scattered to (04-capabilities/actions.md, A projectile may fly a
+    /// curve; 04-capabilities/actions.md, A projectile may be steered; strikes-from-the-air.md,
+    /// A dropped bomb falls from rest; 04-capabilities/combat.md, A shot leaves its weapon's barrel).
     pub(super) fn take_shots(
         (mut shots, mut launches): (ResMut<'_, Shots>, ResMut<'_, ProjectileLaunches>),
         specs: Res<'_, ById<UnitType, ProjectileSpec>>,
@@ -35,8 +36,8 @@ impl Launching {
                 .get(shot.unit_type)
                 .expect("a shot's projectile type has a spec");
             let map = targets.map();
-            // A curve and a steered projectile launch from their barrel or their attacker's
-            // center to their target's or their point.
+            // A curve, a steered and a falling projectile launch from their barrel or their
+            // attacker's center to their target's or their point.
             let aim = || {
                 let (to, aimed) = match shot.target {
                     ActionTarget::Unit(target) => {
@@ -73,7 +74,7 @@ impl Launching {
                         .map_or(shot.from, |launch| map.position(launch.at));
                     (Flight::homing(target), from)
                 }
-                ProjectileFlight::Curve | ProjectileFlight::Steered => {
+                ProjectileFlight::Curve | ProjectileFlight::Steered | ProjectileFlight::Fall => {
                     let Some(aim) = aim() else {
                         continue;
                     };
@@ -89,13 +90,14 @@ impl Launching {
                     source: shot.source,
                     damage: shot.damage,
                 },
+                decoyed: None,
             });
         }
     }
 
     /// Spawns the tick's launches, in the order of their source's stable id and then the order
     /// launched, so each takes the same id in every run: a unit of its type, of its source's team
-    /// and player, with its type's tags. A cast's projectiles share the id of its first as their
+    /// and player, with its type's tags, and the turn its target's decoys drew for it, if one. A cast's projectiles share the id of its first as their
     /// group: a cast is one source's, and the stable sort keeps its launches together. A launch
     /// whose source is gone launches nothing.
     pub(super) fn launch(
@@ -112,6 +114,7 @@ impl Launching {
                 unit_type,
                 flight,
                 payload,
+                decoyed,
             } = launch;
             let source = launch.source();
             let delivery = NewDelivery {
@@ -143,7 +146,8 @@ impl Launching {
                 let projectile = Projectile::new(source, flight, payload)
                     .expect("a launch flies a range and carries what holds");
                 let spec = specs.get(unit_type).expect("a launch's type has a spec");
-                (projectile, FlightState::of(flight, spec))
+                let decoyed = decoyed.map_or(Decoyed::No, Decoyed::Due);
+                (projectile, FlightState::of(flight, spec), decoyed)
             });
         }
         launches.clear();

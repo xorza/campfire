@@ -2,6 +2,7 @@ use std::slice;
 
 use bevy_ecs::resource::Resource;
 use campfire_actions::ShotDamage;
+use campfire_common::Tick;
 use campfire_declarations::{Role, Scratch};
 use campfire_deliveries::Delivering;
 use campfire_math::Vec3;
@@ -29,6 +30,9 @@ pub struct Launch {
     pub(crate) unit_type: UnitType,
     pub(crate) flight: Flight,
     pub(crate) payload: LaunchPayload,
+    /// The tick it turns to a decoy at, when its target's decoys drew it
+    /// (04-capabilities/actions.md, A type may throw decoys).
+    pub(crate) decoyed: Option<Tick>,
 }
 
 /// What a launch carries: an attack's damage of `kind`, the rank of its weapon's slot and the
@@ -77,6 +81,11 @@ impl ProjectileLaunches {
         self.launches.iter()
     }
 
+    /// The launches, in the order they hold, each to change.
+    pub(crate) fn iter_mut(&mut self) -> slice::IterMut<'_, Launch> {
+        self.launches.iter_mut()
+    }
+
     pub fn push(&mut self, launch: Launch) {
         self.launches.push(launch);
     }
@@ -113,5 +122,14 @@ impl<'a> IntoIterator for &'a ProjectileLaunches {
 
     fn into_iter(self) -> slice::Iter<'a, Launch> {
         self.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut ProjectileLaunches {
+    type Item = &'a mut Launch;
+    type IntoIter = slice::IterMut<'a, Launch>;
+
+    fn into_iter(self) -> slice::IterMut<'a, Launch> {
+        self.iter_mut()
     }
 }

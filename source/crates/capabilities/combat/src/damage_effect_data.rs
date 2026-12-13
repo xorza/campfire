@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use campfire_actions::{
-    Amount, EffectError, EffectResolveCx, EffectRuleCx, LaunchLists, ListedAt, ListedEffect,
+    Amount, EffectData, EffectError, EffectResolveCx, EffectRuleCx, ListedAt, ListedEffect,
     ListedEffects, ListedSpec,
 };
 use campfire_common::DeclaredName;
@@ -12,25 +12,29 @@ use campfire_script::{
 };
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, StableId};
-use campfire_values::{DamageKind, Number};
+use campfire_values::{DamageKind, DeathKind, Number};
 use serde::Deserialize;
 
 use crate::combat_effect::CombatEffect;
 use crate::error::CombatRefusal;
 
-/// `damage = { amount, kind }`: `amount` of `kind` damage, which joins the damage pass.
+/// `damage = { amount, kind, death }`: `amount` of `kind` damage, which joins the damage pass,
+/// and kills of the death kind `death`, the mode's first when none (04-capabilities/combat.md, A
+/// death has a kind).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DamageEffectData {
     pub amount: Number,
     pub kind: DeclaredName,
+    pub death: Option<DeclaredName>,
 }
 
-/// A listed damage, its kind resolved.
+/// A listed damage, its kinds resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DamageEffectSpec {
     amount: Amount,
     kind: DamageKind,
+    death: DeathKind,
 }
 
 impl Listed for DamageEffectData {
@@ -85,6 +89,7 @@ fn deal(
         unit: target.id,
         amount,
         kind,
+        death: DeathKind::FIRST,
         source,
     })
 }
@@ -98,16 +103,20 @@ impl ListedEffect for DamageEffectData {
         vec![&self.amount]
     }
 
-    fn duration(&self) -> Option<&Number> {
-        None
+    fn durations(&self) -> Vec<&Number> {
+        Vec::new()
+    }
+
+    fn counts(&self) -> Vec<&Number> {
+        Vec::new()
     }
 
     fn modifier(&self) -> Option<&DeclaredName> {
         None
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        None
+    fn held(&self) -> Vec<&EffectData> {
+        Vec::new()
     }
 
     fn takes_point(&self) -> bool {
@@ -119,9 +128,14 @@ impl ListedEffect for DamageEffectData {
     }
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Arc<dyn ListedSpec>, EffectError> {
+        let death = match &self.death {
+            None => DeathKind::FIRST,
+            Some(death) => cx.names().named::<DeathKind>(death.as_str())?,
+        };
         Ok(Arc::new(DamageEffectSpec {
             amount: cx.amount(&self.amount)?,
             kind: cx.names().named::<DamageKind>(self.kind.as_str())?,
+            death,
         }))
     }
 }
@@ -129,9 +143,10 @@ impl ListedEffect for DamageEffectData {
 impl ListedSpec for DamageEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         frame.queue(CombatEffect::Damage {
-            unit: at.unit(frame),
+            unit: at.unit(),
             amount: self.amount.number(frame),
             kind: self.kind,
+            death: self.death,
             source: None,
         });
         Ok(())

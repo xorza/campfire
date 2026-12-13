@@ -14,6 +14,7 @@ use crate::zero_hour::format::error::FloatError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::VeterancyBonus;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::modifiers::imported_modifier::{ImportedModifier, ImportedStat};
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
@@ -33,12 +34,12 @@ const LEVEL_MODIFIERS: [&str; 3] = ["veteran", "elite", "heroic"];
 /// its modifier and none giving a point, and its share, to a hostile killer that has the track, of
 /// every death but a site's, as `Object::scoreTheKill` gives none to an ally or the neutral player
 /// and none for a victim `UNDER_CONSTRUCTION`. It gives the mode the modifiers of its levels, of
-/// `GameData.ini`'s bonuses, each of what it adds to a stat or the share it raises one by; gives each trainable type its entry on the track, of its own
-/// thresholds where they are not the track's and the levels its `VeterancyGainCreate` modules
-/// start it at, each always or by its science's perk's modifier
-/// (04-capabilities/progression.md, A start level by a modifier), and each type its
-/// `experience`, its `ExperienceValue` by level, as additions, and writes the trainable objects
-/// of thresholds that do not ascend from 0, which gain no level, to the losses.
+/// `GameData.ini`'s bonuses, each of what it adds to a stat or the share it raises one by; gives
+/// each trainable type its entry on the track, of its own thresholds where they are not the track's
+/// and the levels its `VeterancyGainCreate` modules start it at, each always or by its science's
+/// perk's modifier (04-capabilities/progression.md, A start level by a modifier), and each type its
+/// `experience`, its `ExperienceValue` by level, as additions, and writes the trainable objects of
+/// thresholds that do not ascend from 0, which gain no level, to the losses.
 #[derive(Debug, Default)]
 pub(crate) struct VeterancyImport {
     pub(crate) track: Option<(DeclaredName, TrackData)>,
@@ -102,7 +103,7 @@ impl VeterancyImport {
         else {
             return Ok(import);
         };
-        let track = DeclaredName::new("veterancy").expect("a track's name");
+        let track = names.veterancy.clone();
         for (name, (thresholds, starts)) in trained {
             let own = (thresholds != common).then_some(thresholds);
             let entry = TypeTrackData {
@@ -115,13 +116,27 @@ impl VeterancyImport {
         let modifiers: Vec<DeclaredName> = LEVEL_MODIFIERS
             .map(|name| DeclaredName::new(name).expect("a modifier's name"))
             .to_vec();
-        for (name, bonus) in modifiers.iter().zip(&game_data.veterancy) {
-            let modifier = Self::level(*bonus, names).map_err(|_| ZeroHourError::VeterancyBonus)?;
+        // A level holds its set condition's tag, as `Object::onVeterancyLevelChanged` sets one
+        // and clears the others (09-zero-hour.md, A level holds its set tag).
+        let conditions = [
+            SetCondition::Veteran,
+            SetCondition::Elite,
+            SetCondition::Hero,
+        ];
+        for ((name, bonus), condition) in modifiers.iter().zip(&game_data.veterancy).zip(conditions)
+        {
+            let mut modifier =
+                Self::level(*bonus, names).map_err(|_| ZeroHourError::VeterancyBonus)?;
+            let tag = names.set_condition(SetKind::Weapon, condition);
+            modifier.tags.push(tag.clone());
             given.insert(ModifierSource::Level, name.clone(), modifier)?;
         }
+        // Each gain is times one plus the unit's scale, as `addExperiencePoints` multiplies by
+        // the experience scalar (04-capabilities/progression.md, A track may scale its gains).
         let data = TrackData {
             modifiers,
             points: Some(vec![0; 4]),
+            scale: Some(names.xp_scale.clone()),
             ..TrackData::new(common, true)
         };
         import.share = Some(ShareData {
@@ -133,6 +148,20 @@ impl VeterancyImport {
         });
         import.track = Some((track, data));
         Ok(import)
+    }
+
+    /// The modifier of the level whose upgrade `upgrade` names, `Upgrade_Veterancy_<LEVEL>` of a
+    /// level past regular, as `UpgradeCenter` makes one for each and
+    /// `Object::onVeterancyLevelChanged` gives its object the one of its new level
+    /// (09-zero-hour.md, A veterancy upgrade is its level's modifier); none for another name, or
+    /// for a mode of no track.
+    pub(crate) fn level_modifier(&self, upgrade: &str) -> Option<&DeclaredName> {
+        let level = upgrade.strip_prefix("Upgrade_Veterancy_")?;
+        let at = ["VETERAN", "ELITE", "HEROIC"]
+            .iter()
+            .position(|&name| name == level)?;
+        let (_, track) = self.track.as_ref()?;
+        track.modifiers.get(at)
     }
 
     /// The starts of `experience`'s `VeterancyGainCreate` modules past regular, each at the

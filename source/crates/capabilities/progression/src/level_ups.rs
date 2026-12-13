@@ -2,22 +2,24 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_declarations::ById;
-use campfire_math::Num;
+use campfire_math::{Num, Rounding};
 use campfire_players::PlayersWorld;
 use campfire_script::{
     Ctx, Hook, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptRole, ScriptText, Unit,
 };
 use campfire_sim::{SimResource, StableId};
-use campfire_stats::{Level, PlayerModifiers};
-use campfire_units::{LevelRaised, Owner};
+use campfire_stats::{Level, PlayerModifiers, UnitStats};
+use campfire_units::{LevelRaised, Owner, SpawnLevel};
 use campfire_values::{NameId, TrackId, UnitType};
 use serde::{Deserialize, Serialize};
 
 use crate::experience::Experience;
+use crate::experience_grant::ExperienceGrant;
 use crate::player_experience::PlayerExperience;
 use crate::player_points::PlayerPoints;
 use crate::points::Points;
 use crate::tracks::track_book::TrackBook;
+use crate::tracks::track_data::TrackThresholds;
 use crate::tracks::type_tracks::{TrackStart, TypeTracks};
 
 /// The levels units reached, in the order reached, whose `on_level_up` has yet to run. The Mode
@@ -35,6 +37,29 @@ pub struct LevelUp {
 }
 
 impl LevelUps {
+    /// Gives a unit the experience `gained` names, times one plus its stat that scales the
+    /// track, at least 0, rounded down to the bit, as `grant` gives it; a track of no scale's as
+    /// it comes (04-capabilities/progression.md, A track may scale its gains).
+    pub(crate) fn gain(world: &mut World, gained: ExperienceGrant) {
+        let ExperienceGrant {
+            entity,
+            id,
+            track,
+            amount,
+        } = gained;
+        let scale = world.resource::<TrackBook>().scale(track);
+        let amount = scale.map_or(amount, |stat| {
+            let by = world
+                .get::<UnitStats>(entity)
+                .map_or(Num::ZERO, |stats| stats.values()[stat.index()]);
+            let scale = Num::ONE.saturating_add(by).max(Num::ZERO);
+            amount
+                .checked_mul_div(scale, Num::ONE, Rounding::Floor)
+                .unwrap_or(Num::MAX)
+        });
+        Self::grant(world, entity, id, track, amount);
+    }
+
     /// Gives the unit `id`, of `entity`, `amount` of experience on `track`, which it has: its level
     /// rises to what the experience reaches, and each level reached joins the tick's level-ups. A
     /// level reached on the `level` track gives the unit a point for each level, and raises the
@@ -48,14 +73,7 @@ impl LevelUps {
     ) {
         let book = world.resource::<TrackBook>().clone();
         let types = world.get_resource::<ById<UnitType, TypeTracks>>().cloned();
-        let tracks = types
-            .as_ref()
-            .zip(world.get::<UnitType>(entity))
-            .and_then(|(types, &unit_type)| types.get(unit_type));
-        let thresholds = tracks.map_or_else(
-            || book.thresholds(track),
-            |tracks| tracks.thresholds(track, &book),
-        );
+        let thresholds = Self::thresholds(&book, types.as_ref(), world, entity, track);
         let raised = world
             .get_mut::<Experience>(entity)
             .expect("a unit given experience has tracks")
@@ -87,6 +105,49 @@ impl LevelUps {
 }
 
 impl LevelUps {
+    /// Gives the unit `id`, of `entity`, the experience it needs on `track`, which it has, for
+    /// `levels` levels more, none past the track's last, as `grant` gives experience
+    /// (04-capabilities/progression.md, A level is an effect).
+    pub(crate) fn grant_levels(
+        world: &mut World,
+        entity: Entity,
+        id: StableId,
+        track: TrackId,
+        levels: u32,
+    ) {
+        let book = world.resource::<TrackBook>().clone();
+        let types = world.get_resource::<ById<UnitType, TypeTracks>>().cloned();
+        let thresholds = Self::thresholds(&book, types.as_ref(), world, entity, track);
+        let held = world
+            .get::<Experience>(entity)
+            .and_then(|held| held.get(track));
+        let held = held.expect("a unit given levels has the track");
+        let amount = thresholds.raise(held.level, held.xp, levels);
+        if amount > Num::ZERO {
+            Self::grant(world, entity, id, track, amount);
+        }
+    }
+
+    /// The thresholds of `track` for the unit of `entity`: its type's own, by `types`, or the
+    /// track's in `book`.
+    fn thresholds<'a>(
+        book: &'a TrackBook,
+        types: Option<&'a ById<UnitType, TypeTracks>>,
+        world: &World,
+        entity: Entity,
+        track: TrackId,
+    ) -> TrackThresholds<'a> {
+        let tracks = types
+            .zip(world.get::<UnitType>(entity))
+            .and_then(|(types, &unit_type)| types.get(unit_type));
+        tracks.map_or_else(
+            || book.thresholds(track),
+            |tracks| tracks.thresholds(track, book),
+        )
+    }
+}
+
+impl LevelUps {
     /// Gives the player of `player` `amount` of experience on `track`, one of the player tracks it
     /// holds: its level rises to what the experience reaches, and its points by those the levels
     /// reached give (04-capabilities/progression.md, A track of players). A player's level-up runs
@@ -109,10 +170,15 @@ impl LevelUps {
 
     /// Gives the unit of `entity`, which the mode's spawner spawned, the experience of the highest
     /// of its type's start levels on each track that holds, always or by a modifier its player
-    /// holds, as `grant` raises a level: the spawn callback of progression
-    /// (04-capabilities/progression.md, A start level by a modifier).
+    /// holds, and of the level its spawn inherits, which it takes from the unit, as `grant` raises
+    /// a level: the spawn callback of progression (04-capabilities/progression.md, A start level
+    /// by a modifier; 04-capabilities/actions.md, A spawn may take its maker's level).
     pub(crate) fn start(world: &mut World, entities: &[Entity]) {
         for &entity in entities {
+            let inherited = world.get::<SpawnLevel>(entity).copied();
+            if inherited.is_some() {
+                world.entity_mut(entity).remove::<SpawnLevel>();
+            }
             let unit = world.entity(entity);
             let (Some(&unit_type), Some(&id)) = (unit.get::<UnitType>(), unit.get::<StableId>())
             else {
@@ -122,27 +188,35 @@ impl LevelUps {
             let Some(types) = world.get_resource::<ById<UnitType, TypeTracks>>() else {
                 continue;
             };
-            let Some(tracks) = types
-                .get(unit_type)
-                .filter(|tracks| !tracks.starts().is_empty())
-            else {
+            let Some(tracks) = types.get(unit_type) else {
                 continue;
             };
+            let inherited = inherited.filter(|SpawnLevel(at)| tracks.set().contains(at.track));
+            if tracks.starts().is_empty() && inherited.is_none() {
+                continue;
+            }
             let tracks = tracks.clone();
             let held = owner
                 .and_then(|owner| world.player_entity(owner))
                 .and_then(|player| world.get::<PlayerModifiers>(player));
             let book = world.resource::<TrackBook>().clone();
-            // The highest level of each track's starts that hold, as one grant reaches it.
+            // The highest level of each track's starts that hold and of the inherited one, as one
+            // grant reaches it.
             let mut highest = [None::<Level>; TrackId::LIMIT];
             let holds = |start: &&TrackStart| {
                 start
                     .requires
                     .is_none_or(|requires| held.is_some_and(|held| held.holds(requires)))
             };
-            for start in tracks.starts().iter().filter(holds) {
-                let at = &mut highest[start.track.index()];
-                *at = Some(at.map_or(start.level, |level| level.max(start.level)));
+            let starts = tracks.starts().iter().filter(holds);
+            let starts = starts.map(|start| (start.track, start.level));
+            let inherited = inherited.map(|SpawnLevel(at)| {
+                let level = Level::new(at.level.get()).expect("a level is above 0");
+                (at.track, level)
+            });
+            for (track, level) in starts.chain(inherited) {
+                let at = &mut highest[track.index()];
+                *at = Some(at.map_or(level, |held| held.max(level)));
             }
             let mut gains = [None; TrackId::LIMIT];
             for (at, level) in highest.into_iter().enumerate() {

@@ -31,8 +31,6 @@ pub enum EffectDropCause {
     /// An object's slow death names a phase's FX lists past its first, of which the game draws
     /// one at random and the import takes the first.
     DeathChoice,
-    /// An object's slow death fires a weapon in a phase.
-    DeathWeapon,
     /// A death names an object creation list no list holds.
     NoCreationList,
     /// A creation list makes an object of gameplay, no hulk.
@@ -51,4 +49,15 @@ pub enum EffectDropCause {
     /// A number of an object's wrecks, its chassis or its track is not finite or past what a
     /// number holds, so that part of its look goes.
     Number,
+    /// A weapon's `ProjectileStreamName` names no object of a `W3DProjectileStreamDraw`.
+    NoStream,
+    /// A weapon's `LaserName` names no object of a `W3DLaserDraw`.
+    NoBeam,
+    /// A beam's object lives for ever, or for a time drawn at random, where a beam is drawn for
+    /// one time.
+    BeamLife,
+    /// A beam curves in segments by its `ArcHeight`.
+    BeamArc,
+    /// A beam tiles its texture by its length.
+    BeamTiling,
 }

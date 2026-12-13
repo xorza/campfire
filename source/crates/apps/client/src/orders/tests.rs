@@ -109,4 +109,33 @@ fn a_right_click_no_module_took_attacks_a_hostile_unit_and_else_walks() {
         OrdersPlugin::click_directive(far, regard(Some(north))),
         None
     );
+    // With its modifiers, a click forces an attack at any unit under it, a friend's too, or at
+    // the ground, and sends a waypoint whatever is under it; far off any map, it orders nothing.
+    let to = GroundPoint { x, z };
+    let modified = |under, kind| OrdersPlugin::modified_directive(ClickAt { under, point }, kind);
+    assert_eq!(
+        modified(Some(friend), ClickKind::ForceAttack),
+        Some((
+            OrdersDirective::ForceAttack { target: friend.id }.into(),
+            SelectionVoice::Attack
+        ))
+    );
+    assert_eq!(
+        modified(None, ClickKind::ForceAttack),
+        Some((
+            OrdersDirective::AttackGround { at: to }.into(),
+            SelectionVoice::Attack
+        ))
+    );
+    assert_eq!(
+        modified(Some(enemy), ClickKind::Waypoint),
+        Some((
+            OrdersDirective::Waypoint { to }.into(),
+            SelectionVoice::Move
+        ))
+    );
+    assert_eq!(
+        OrdersPlugin::modified_directive(far, ClickKind::Waypoint),
+        None
+    );
 }

@@ -45,14 +45,35 @@ fn a_field_keeps_the_default_until_a_file_sets_it_and_the_last_file_wins() {
             ..none
         }
     );
-    ini.read(b"GameData\n  WeaponBonus = GARRISONED DAMAGE 125%\nEnd\n")
-        .unwrap();
+    assert_eq!(ini.plan_bonuses, [PlanBonus::NONE; 3]);
+    ini.read(
+        b"GameData\n  WeaponBonus = GARRISONED DAMAGE 125%\n  \
+          WeaponBonus = BATTLEPLAN_BOMBARDMENT DAMAGE 120%\n  \
+          WeaponBonus = BATTLEPLAN_SEARCHANDDESTROY RANGE 130%\n  \
+          WeaponBonus = BATTLEPLAN_HOLDTHELINE RATE_OF_FIRE 90%\n  \
+          WeaponBonus = BATTLEPLAN_HOLDTHELINE RADIUS 150%\nEnd\n",
+    )
+    .unwrap();
     assert_eq!(
         ini.garrison,
         GarrisonBonus {
             range: 1.33,
             damage: 1.25
         }
+    );
+    // Each plan's damage, range and rate of fire, by its condition; a radius passes over.
+    let planned = |damage, range, rate_of_fire| PlanBonus {
+        damage,
+        range,
+        rate_of_fire,
+    };
+    assert_eq!(
+        ini.plan_bonuses,
+        [
+            planned(1.2, 1.0, 1.0),
+            planned(1.0, 1.0, 0.9),
+            planned(1.0, 1.3, 1.0)
+        ]
     );
     let veteran = VeterancyBonus {
         damage: 1.1,
@@ -64,6 +85,24 @@ fn a_field_keeps_the_default_until_a_file_sets_it_and_the_last_file_wins() {
         ..VeterancyBonus::NONE
     };
     assert_eq!(ini.veterancy, [veteran, VeterancyBonus::NONE, heroic]);
+    // A horde's rate of fire, not its damage, and Nationalism's and Fanaticism's, each 1 until
+    // it reads.
+    let morale = |horde, nationalism, fanaticism| MoraleRates {
+        horde,
+        nationalism,
+        fanaticism,
+    };
+    assert_eq!(ini.morale_rates, morale(1.0, 1.0, 1.0));
+    ini.read(
+        b"GameData
+  WeaponBonus = HORDE RATE_OF_FIRE 150%
+            WeaponBonus = NATIONALISM RATE_OF_FIRE 125%
+            WeaponBonus = FANATICISM RATE_OF_FIRE 130%
+End
+",
+    )
+    .unwrap();
+    assert_eq!(ini.morale_rates, morale(1.5, 1.25, 1.3));
     // A box pays 100 by default, the shipped file's 75 once it reads; none of no money.
     assert_eq!(ini.box_value.get(), 100);
     ini.read(b"GameData\n  ValuePerSupplyBox = 75\nEnd\n")
@@ -142,6 +181,21 @@ End
     ini.read(b"GameData\n  SellPercentage = 50%\nEnd\n")
         .unwrap();
     assert_eq!(ini.sell_share, 0.5);
+    // A base regenerates nothing and waits no time by default; the shipped 0.3 % a second, the
+    // game's `f32` of 0.3 ÷ 100, after 3,000 ms once it reads.
+    assert_eq!((ini.base_regen_share, ini.base_regen_ms), (0.0, 0.0));
+    ini.read(b"GameData\n  BaseRegenHealthPercentPerSecond = 0.3%\n  BaseRegenDelay = 3000\nEnd\n")
+        .unwrap();
+    assert_eq!(
+        (ini.base_regen_share, ini.base_regen_ms),
+        (0.3 / 100.0, 3000.0)
+    );
+    // A minefield reaches 40 from its object's center by default; the shipped 40 too once it
+    // reads, here 55.
+    assert_eq!(ini.minefield_distance, 40.0);
+    ini.read(b"GameData\n  StandardMinefieldDistance = 55\nEnd\n")
+        .unwrap();
+    assert_eq!(ini.minefield_distance, 55.0);
     // The shroud: white, with clear cells whole, fogged ones at 127 and shrouded ones dark, until
     // a file sets them; a level past a byte refused.
     assert_eq!(

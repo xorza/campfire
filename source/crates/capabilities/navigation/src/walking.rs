@@ -6,12 +6,13 @@ use campfire_actions::ActionProgress;
 use campfire_declarations::ById;
 use campfire_deliveries::DashDelivering;
 use campfire_math::{Direction, Num, Vec3};
+use campfire_players::OnMatch;
 use campfire_sim::{Position, SimTick, StableId};
 use campfire_units::{
     AccelStep, AtWork, Body, Dead, Destination, Facing, FlightGoal, ForcedMove, Leaving, MapBook,
-    MoveStep, OnWings, StatusTags, TurnStep,
+    MoveStep, OnWings, StatusTags, TurnStep, WalkPace,
 };
-use campfire_values::{Block, Motion, Team, UnitTags, UnitType};
+use campfire_values::{Block, Motion, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::altitude::Altitude;
 use crate::arrived_at::ArrivedAt;
@@ -20,6 +21,7 @@ use crate::blocking::{Blocker, Blocking, Brake, Going};
 use crate::body_index::BodyIndex;
 use crate::braked_step::BrakedStep;
 use crate::crowd_book::CrowdBook;
+use crate::crush_spec::CrushSpec;
 use crate::hemmed::Hemmed;
 use crate::movement_model::MovementModel;
 use crate::pathing_grid::PathingGrid;
@@ -107,7 +109,7 @@ impl Walking {
                 &mut Destination,
                 RouteMut,
                 (&mut Progress, &mut ArrivedAt, &mut AsideDepth, &mut Hemmed),
-                (&MoveStep, Option<&TurnStep>, Option<&AccelStep>),
+                (&MoveStep, Option<&TurnStep>, Option<&AccelStep>, &WalkPace),
                 (&UnitType, Option<&Body>, Option<&mut ZeroHourDrive>),
                 (Option<&UnitTags>, Option<&Team>, &Leaving),
                 &mut BrakedStep,
@@ -117,15 +119,19 @@ impl Walking {
         >,
         mut blocking: Local<'_, Blocking>,
         tick: Res<'_, SimTick>,
+        (crushers, relations): (
+            Res<'_, ById<UnitType, CrushSpec>>,
+            OnMatch<'_, '_, Relations>,
+        ),
     ) {
-        blocking.read(units.iter().filter_map(
+        let read = units.iter().filter_map(
             |(
                 (&id, position, facing, _),
                 (status, goal),
                 destination,
                 route,
                 _,
-                (step, _, _),
+                (step, _, _, pace),
                 (&unit_type, body, drive),
                 (tags, team, leaving),
                 last,
@@ -142,7 +148,7 @@ impl Walking {
                     .then(|| Self::going(&model, position.get(), *facing, route.read().ahead()))
                     .flatten()
                     .map(|going| going.way);
-                let full = step.get();
+                let full = pace.step(destination.goal(), step.get());
                 let pace = match drive {
                     Some(drive) => drive.speed(),
                     None => last.get().map_or(full, |braked| braked.min(full)),
@@ -161,16 +167,19 @@ impl Walking {
                     weight: data.weight,
                     into: destination.unit(),
                     stepping: crowd.crossing.stepping(data.gait, *facing),
+                    crush: crushers.get(unit_type).map(|crush| crush.crushes),
+                    tags: tags.map_or(TagSet::NONE, |tags| tags.tags),
                 })
             },
-        ));
+        );
+        blocking.read(read, &relations.get());
         for (
             (&id, mut position, mut facing, flies),
             (status, goal),
             mut destination,
             mut route,
             (mut progress, mut arrived, mut depth, mut hemmed),
-            (step, turn, accel),
+            (step, turn, accel, pace),
             (unit_type, body, drive),
             (tags, ..),
             mut last,
@@ -190,8 +199,11 @@ impl Walking {
             }
             ArrivedAt::set(&mut arrived, None);
             let model = MovementModel::of(&models, *unit_type);
+            // A walk at a pace takes it for its step (04-capabilities/control.md, A formation keeps
+            // its offsets at its slowest pace).
+            let full = pace.step(destination.goal(), step.get());
             let brake = Self::going(&model, at, *facing, route.read().ahead())
-                .map(|way| (blocking.brake(id, &way, step.get()), way));
+                .map(|way| (blocking.brake(id, &way, full), way));
             if let Some((
                 Brake {
                     aside: Some(aside), ..
@@ -216,7 +228,6 @@ impl Walking {
                 }
             }
             let braked = brake.and_then(|(brake, _)| brake.step);
-            let full = step.get();
             let allowed = braked.map_or(full, |braked| braked.min(full));
             let at = match model {
                 MovementModel::Step => {
@@ -265,7 +276,7 @@ impl Walking {
                 // that moved it asks it no more; one that went on its way and ends short is asked
                 // again from there (04-capabilities/navigation.md, A friend that cannot yield is
                 // firm, and a stuck walker's route walls it).
-                if !end.reached && depth.went_nowhere(at, step.get()) {
+                if !end.reached && depth.went_nowhere(at, full) {
                     Hemmed::mark(&mut hemmed, tick.start());
                 }
                 AsideDepth::set(&mut depth, AsideDepth::default());
@@ -326,10 +337,11 @@ impl Walking {
 
     /// Whether a unit is firm, with `progress`, `at_work`, `tags` and `hemmed`: it has an action
     /// under way or a target to attack, it works, its tags root it, or it found no place to step
-    /// aside to of late, `hemmed`, as no push or step aside moves such a unit, as Zero Hour's `moveAllies` leaves a
-    /// busy ally and StarCraft II's hold position stays (04-capabilities/navigation.md, Who may
-    /// move whom is the game's; 04-capabilities/navigation.md, A friend that cannot yield is
-    /// firm, and a stuck walker's route walls it).
+    /// aside to of late, `hemmed`, as no push or step aside moves such a unit, as Zero Hour's
+    /// `moveAllies` leaves a busy ally and StarCraft II's hold position stays
+    /// (04-capabilities/navigation.md, Who may move whom is the game's;
+    /// 04-capabilities/navigation.md, A friend that cannot yield is firm, and a stuck walker's
+    /// route walls it).
     pub(crate) fn firm(
         progress: Option<&ActionProgress>,
         at_work: Option<&AtWork>,

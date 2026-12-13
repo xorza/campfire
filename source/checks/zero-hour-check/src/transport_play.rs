@@ -71,7 +71,8 @@ impl TransportPlay {
         tools: PlayTools,
         failures: &mut Vec<CheckFailure>,
     ) -> Option<TransportSteps> {
-        let played = BaseStarts::AMERICA_CHINA.play(packages, rate, tools, Self::steps);
+        let played =
+            BaseStarts::AMERICA_CHINA.play(packages, rate, tools, |play, _| Self::steps(play));
         played.map_err(|failure| failures.push(failure)).ok()
     }
 

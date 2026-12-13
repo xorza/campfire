@@ -6,7 +6,7 @@ use bevy::ecs::system::{Query, Res, SystemParam};
 use bevy::math::Vec2;
 use campfire_actions::ActionProgress;
 use campfire_interaction::Riding;
-use campfire_production::{Activity, ActivityParts, Builder, Gatherer, Sold};
+use campfire_production::{Activity, ActivityParts, Builder, Docker, Gatherer, Repairer, Sold};
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
 use campfire_units::{Dead, Destination, Owner, TagBook};
 use campfire_values::{TagSet, UnitType};
@@ -15,7 +15,7 @@ use crate::own_player::OwnPlayer;
 use crate::view::float_num::FloatNum;
 
 /// The player's own units as the selection's keys read them: those living and not sold, riders
-/// among them, none before the match's tags come (selection-and-camera.md, A key's set is the
+/// among them, none before the match's tags come (02-engine-core.md, A key's set is the
 /// player's own units in the world).
 #[derive(SystemParam)]
 pub(crate) struct OwnUnits<'w, 's> {
@@ -57,6 +57,8 @@ type UnitParts<'w, 's> = Query<
             Option<&'static Destination>,
             Option<&'static Gatherer>,
             Option<&'static Builder>,
+            Option<&'static Repairer>,
+            Option<&'static Docker>,
         ),
     ),
     (Allow<Unpredicted>, Allow<Disabled>),
@@ -71,6 +73,8 @@ type Parts<'a> = (
         Option<&'a Destination>,
         Option<&'a Gatherer>,
         Option<&'a Builder>,
+        Option<&'a Repairer>,
+        Option<&'a Docker>,
     ),
 );
 
@@ -93,16 +97,18 @@ impl OwnUnits<'_, '_> {
         if !own {
             return None;
         }
-        let (progress, destination, gatherer, builder) = activity;
-        // The server alone holds `AtWork`, which holds while a build order does, so the client's
-        // parts give the same answer (selection-and-camera.md, An idle worker is production's
-        // idle).
+        let (progress, destination, gatherer, builder, repairer, docker) = activity;
+        // The server alone holds `AtWork`, which holds while a build or a repair order does, so
+        // the client's parts give the same answer (02-engine-core.md, An idle worker is
+        // production's idle).
         let parts = ActivityParts {
             progress,
             destination,
             at_work: None,
             gatherer,
             builder,
+            repairer,
+            docker,
         };
         let at = position.get();
         Some(OwnUnit {

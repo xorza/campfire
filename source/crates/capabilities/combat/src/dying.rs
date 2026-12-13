@@ -8,9 +8,9 @@ use campfire_declarations::ById;
 use campfire_sim::{DueIndex, DueUnit, Keyed, MatchRate, Ordered, Position, SimTick, StableId};
 use campfire_stats::UnitPools;
 use campfire_units::{Avatar, Dead, Died, Life, Owner, SpawnPoint, Teleported};
-use campfire_units::{Deaths, Fallen, UnitsWorld};
-use campfire_values::TagSet;
+use campfire_units::{DeathRecord, Deaths, Fallen, UnitsWorld};
 use campfire_values::UnitTags;
+use campfire_values::{DeathKind, TagSet};
 use campfire_values::{Team, UnitType};
 
 use crate::decay::Decay;
@@ -91,7 +91,12 @@ impl Dying {
                     avatar,
                     tags: tags.map_or(TagSet::NONE, |tags| tags.tags),
                 };
-                deaths.push(fallen, None, []);
+                let record = DeathRecord {
+                    fallen,
+                    killer: None,
+                    kind: DeathKind::FIRST,
+                };
+                deaths.push(record, []);
             }
         }
     }

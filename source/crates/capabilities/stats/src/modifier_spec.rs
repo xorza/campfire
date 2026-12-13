@@ -13,6 +13,7 @@ use crate::applier_param::ApplierParam;
 use crate::error::{ModifierProblem, SpecError};
 use crate::interval_revival::IntervalRevival;
 use crate::modifier_data::{HeldSources, ModifierData, Reapply};
+use crate::projection::Affects;
 use crate::stat_op::StatOp;
 
 /// A modifier as a match runs it: its data with every name resolved at load, its stats to their
@@ -36,6 +37,9 @@ pub struct ModifierSpec {
     pub aura: Option<AuraSpec>,
     /// The units of its player a player modifier holds on; absent, all of them.
     pub affects: Option<Filter>,
+    /// The player modifier its carrier's player holds while a living carrier of the player holds
+    /// it.
+    pub player: Option<ModifierId>,
     /// Its script state's fields, each of class `none`, as one run of values holds them.
     pub state: StateSchema,
 }
@@ -52,7 +56,7 @@ pub struct SpecChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuraSpec {
     pub radius: SpecNumber,
-    pub affects: Filter,
+    pub affects: Affects,
     pub modifier: ModifierId,
 }
 
@@ -87,7 +91,7 @@ struct ParamPlaces<'a> {
 }
 
 /// What resolving a modifier's names reads: each stat's place, the tags of the match, the
-/// tick rate, and its aura's modifier by name in its package.
+/// tick rate, and its aura's modifier and its player's by name in its package.
 #[derive(Debug)]
 pub struct SpecNames<'a, S, M> {
     pub stat: S,
@@ -139,7 +143,11 @@ impl ModifierSpec {
         let aura = match &data.aura {
             Some(aura) => Some(AuraSpec {
                 radius: places.number(&aura.radius)?,
-                affects: filter(&aura.affects)?,
+                affects: if aura.spares_source {
+                    Affects::Others(filter(&aura.affects)?)
+                } else {
+                    Affects::Filter(filter(&aura.affects)?)
+                },
                 modifier: (names.modifier)(aura.modifier.as_str())?,
             }),
             None => None,
@@ -156,6 +164,11 @@ impl ModifierSpec {
             shield,
             aura,
             affects: data.affects.as_ref().map(filter).transpose()?,
+            player: data
+                .player
+                .as_ref()
+                .map(|player| (names.modifier)(player.as_str()))
+                .transpose()?,
             state: StateSchema::new(
                 data.state
                     .iter()

@@ -133,8 +133,9 @@ impl BaseSources<'_> {
         })
     }
 
-    /// The unit types the actions of `kind` of `producer`'s command set make, in its order, but a
-    /// jet, made at a place of its airfield, which a base start does not hold.
+    /// The unit types the actions of `kind` of `producer`'s own command set make, in its order,
+    /// but a jet, made at a place of its airfield, which a base start does not hold; an upgraded
+    /// set's, as a GLA worker's fake buildings, are not its start's.
     fn made<'a>(
         &'a self,
         producer: &DeclaredName,
@@ -152,6 +153,7 @@ impl BaseSources<'_> {
         self.additions
             .commands(producer)
             .iter()
+            .filter(|id| !self.production.upgraded_only(producer, id))
             .filter_map(|id| self.production.actions.get(id))
             .filter_map(move |action| match (&action.made, kind) {
                 (MadeSection::Train(train), ActionKind::Train)

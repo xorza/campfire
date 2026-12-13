@@ -1,11 +1,13 @@
 use campfire_script::{Ctx, Hook, HookDecl, ScriptRole, ScriptValue, Unit};
 
-/// The hook an action's effect list runs before: its resolve's, or its delivery's hit or end.
+/// The hook an action's effect list runs before: its resolve's, its delivery's hit or end, or a
+/// tick of its channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListHook {
     OnResolve,
     OnHit,
     OnEnd,
+    OnChannelTick,
 }
 
 /// `on_resolve(ctx, caster, target)`: an action resolves, from its caster at the unit, the point or
@@ -21,6 +23,10 @@ pub struct OnHit;
 /// `on_end(ctx, caster, hit)`: an action's delivery ends, from its caster, who may be gone.
 #[derive(Debug)]
 pub struct OnEnd;
+
+/// `on_channel_tick(ctx, caster, target)`: a channel's tick, at the target it aims at.
+#[derive(Debug)]
+pub struct OnChannelTick;
 
 impl HookDecl for OnResolve {
     const NAME: &'static str = "on_resolve";
@@ -43,6 +49,13 @@ impl HookDecl for OnEnd {
     type Args = (Ctx, ScriptValue, ScriptValue);
 }
 
+impl HookDecl for OnChannelTick {
+    const NAME: &'static str = "on_channel_tick";
+    const ROLE: ScriptRole = ScriptRole::Action;
+    const PARAMS: &'static [&'static str] = &["ctx", "caster", "target"];
+    type Args = (Ctx, Unit, ScriptValue);
+}
+
 impl ListHook {
     /// Its place among an action's lists.
     pub const fn index(self) -> usize {
@@ -50,6 +63,7 @@ impl ListHook {
             Self::OnResolve => 0,
             Self::OnHit => 1,
             Self::OnEnd => 2,
+            Self::OnChannelTick => 3,
         }
     }
 
@@ -59,6 +73,7 @@ impl ListHook {
             Self::OnResolve => Hook::of::<OnResolve>(),
             Self::OnHit => Hook::of::<OnHit>(),
             Self::OnEnd => Hook::of::<OnEnd>(),
+            Self::OnChannelTick => Hook::of::<OnChannelTick>(),
         }
     }
 

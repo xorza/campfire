@@ -4,7 +4,7 @@ use campfire_actions::ActionTarget;
 use campfire_codec::Binary;
 use campfire_items::ItemsDirective;
 use campfire_math::{Num, Vec3};
-use campfire_orders::OrdersDirective;
+use campfire_orders::{GuardTargets, OrdersDirective};
 use campfire_players::CapabilityDirective;
 use campfire_production::{ProductionDirective, RallyTarget};
 use campfire_progression::ProgressionDirective;
@@ -258,6 +258,14 @@ const fn variant(directive: &Directive) -> usize {
             OrdersDirective::Enter { .. } => 16,
             OrdersDirective::Exit { .. } => 17,
             OrdersDirective::Evacuate => 18,
+            OrdersDirective::ForceAttack { .. } => 19,
+            OrdersDirective::AttackGround { .. } => 20,
+            OrdersDirective::Waypoint { .. } => 21,
+            OrdersDirective::Scatter => 22,
+            OrdersDirective::Formation => 23,
+            OrdersDirective::Guard { .. } => 24,
+            OrdersDirective::Repair { .. } => 25,
+            OrdersDirective::Dock { .. } => 26,
         },
         Directive::Progression(directive) => match directive {
             ProgressionDirective::Learn { .. } => 7,
@@ -361,8 +369,20 @@ fn every_directive() -> Vec<Directive> {
         OrdersDirective::Enter { target: unit }.into(),
         OrdersDirective::Exit { rider: unit }.into(),
         OrdersDirective::Evacuate.into(),
+        OrdersDirective::ForceAttack { target: unit }.into(),
+        OrdersDirective::AttackGround { at: ground }.into(),
+        OrdersDirective::Waypoint { to: ground }.into(),
+        OrdersDirective::Scatter.into(),
+        OrdersDirective::Formation.into(),
+        OrdersDirective::Guard {
+            at: ground,
+            targets: GuardTargets::Air,
+        }
+        .into(),
+        OrdersDirective::Repair { target: unit }.into(),
+        OrdersDirective::Dock { target: unit }.into(),
     ];
     let listed: Vec<usize> = directives.iter().map(variant).collect();
-    assert_eq!(listed, (0..19).collect::<Vec<_>>());
+    assert_eq!(listed, (0..27).collect::<Vec<_>>());
     directives
 }

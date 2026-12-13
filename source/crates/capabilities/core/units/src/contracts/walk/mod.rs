@@ -7,14 +7,17 @@ use campfire_sim::StableId;
 
 use crate::contracts::arrived_short::ArrivedShort;
 use crate::contracts::destination::{Destination, WalkGoal};
+use crate::contracts::walk_pace::WalkPace;
 
 /// A unit's walk, as a capability sets it: its destination, with its report of the goal it
-/// arrived short of, so each write keeps the one rule of a short arrival.
+/// arrived short of, so each write keeps the one rule of a short arrival, and its pace, which a
+/// walk a capability sets drops, as only an order walks a unit at a formation's pace.
 #[derive(QueryData, Debug)]
 #[query_data(mutable, derive(Debug))]
 pub struct Walk {
     destination: &'static mut Destination,
     arrived: Option<&'static ArrivedShort>,
+    pace: Option<&'static mut WalkPace>,
 }
 
 impl Walk {
@@ -22,10 +25,14 @@ impl Walk {
     /// `WalkItem::to`, as a capability's own loop walks its unit.
     pub fn go_to(world: &mut World, entity: Entity, target: Option<Vec3>) {
         let arrived = world.get::<ArrivedShort>(entity).copied();
-        if let Some(mut destination) = world.get_mut::<Destination>(entity)
-            && !short(arrived.as_ref(), target)
-        {
+        if short(arrived.as_ref(), target) {
+            return;
+        }
+        if let Some(mut destination) = world.get_mut::<Destination>(entity) {
             destination.set_if_neq(Destination::of(target.map(WalkGoal::Point)));
+        }
+        if let Some(mut pace) = world.get_mut::<WalkPace>(entity) {
+            pace.set_if_neq(WalkPace::NONE);
         }
     }
 }
@@ -48,6 +55,9 @@ impl WalkItem<'_, '_> {
     fn go(&mut self, goal: Option<WalkGoal>) {
         if !short(self.arrived, goal.map(WalkGoal::at)) {
             self.destination.set_if_neq(Destination::of(goal));
+            if let Some(pace) = &mut self.pace {
+                pace.set_if_neq(WalkPace::NONE);
+            }
         }
     }
 

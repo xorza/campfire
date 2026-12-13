@@ -185,9 +185,30 @@ impl StatBook {
         self.names.named(stat.name())
     }
 
+    /// The id of engine stat `stat`; `None` when the mode does not declare it.
+    pub(crate) fn engine_id(&self, stat: EngineStat) -> Option<StatId> {
+        self.engine[stat as usize].map(StatId::at)
+    }
+
     /// Engine stat `stat` among `values`; `None` when the mode does not declare it.
     pub(crate) fn engine(&self, values: &[Num], stat: EngineStat) -> Option<Num> {
         self.engine[stat as usize].map(|at| values[at])
+    }
+
+    /// Whether the mode declares `sight_scale`, which scales each unit's sight.
+    pub const fn scales_sight(&self) -> bool {
+        self.engine[EngineStat::SightScale as usize].is_some()
+    }
+
+    /// The sight of a unit with `values` whose type sees `base` meters: `base` times one plus its
+    /// `sight_scale`, rounded once, at least 0; `None` when the mode declares no sight scale
+    /// (04-capabilities/vision.md, A stat scales a unit's sight).
+    pub fn sight(&self, values: &[Num], base: Num) -> Option<Num> {
+        let scale = Num::ONE.saturating_add(self.engine(values, EngineStat::SightScale)?);
+        Some(
+            base.saturating_mul(scale, Rounding::NearestEven)
+                .max(Num::ZERO),
+        )
     }
 
     /// How far a unit with `values` walks a tick at `rate`: its `move_speed`, from 0 to the
@@ -234,8 +255,10 @@ impl StatBook {
 }
 
 impl StatBook {
-    /// The mode's stats, with each unit type that stands and its `stats` section, refreshed in the
-    /// order the load gives; an error for a stat the mode does not declare.
+    /// The mode's stats, with each unit type and its `stats` section, a projectile type's among
+    /// them, whose life its stats give (04-capabilities/actions.md, A projectile type may
+    /// have life), refreshed in the order the load gives; an error for a stat the mode does not
+    /// declare.
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let rules = cx.mode_section::<ModeStatsData>();
         let none = BTreeMap::new();
@@ -244,7 +267,7 @@ impl StatBook {
             .given::<MoveSpeedCap>()
             .expect("the load gives the move speed cap");
         let mut book = Self::new(rules, cap.0);
-        for unit in cx.standing() {
+        for unit in cx.types() {
             let Some(stats) = unit.data.section::<StatsData>() else {
                 continue;
             };

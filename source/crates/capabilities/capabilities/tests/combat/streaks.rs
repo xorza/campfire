@@ -1,9 +1,8 @@
-//! A weapon's rate bonus and its shot streak (04-capabilities/combat.md, A weapon's own
-//! period may speed up by a stat; 04-capabilities/combat.md, A shot streak gives a stage's
-//! modifier).
+//! A weapon's rate bonus, its shot streak and its target's gains (04-capabilities/combat.md, A
+//! weapon's own period may speed up by a stat; 04-capabilities/combat.md, A shot streak gives a
+//! stage's modifier; 04-capabilities/combat.md, An attacker may gain by its target's tags).
 
 use campfire_stats::{StatChange, StatOp};
-use campfire_values::{Number, Scalar};
 
 use super::*;
 
@@ -136,6 +135,81 @@ fn a_streak_speeds_its_weapon_a_stage_at_a_time_and_its_coast_ends_it() {
     assert_eq!(held(&game, gunner), [fast]);
     game.run_until(98);
     assert_eq!(held(&game, gunner), []);
+}
+
+#[test]
+fn a_target_of_a_tag_gives_its_attacker_a_modifier_until_it_fires_at_another() {
+    // The mode's one target modifier gives `mean`, +1 rate of fire, to an attacker of a target
+    // `designated`, which the first dummy holds from `tagged`, a modifier of that tag, loaded after
+    // the match's others by its name; the gun, of no
+    // streak, fires at it, then at the second dummy, 2 m off on its other side.
+    let mut game = streak_match(Match::builder(&GUN));
+    let data = ModifierData {
+        tags: vec![DeclaredName::new("designated").unwrap()],
+        ..ModifierData::default()
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "tagged", &data, None);
+    let [tagged, mean] = ["tagged", "mean"].map(|name| modifier(&game, name));
+    let target = TargetModifier {
+        when: Filter::of_match(&game, "all:designated"),
+        modifier: mean,
+    };
+    TargetModifierBook::from_iter([target]).load_into(&mut game);
+    let [dummy] = load_types(&mut game, [dummy()]);
+    let weapon = TestWeapon {
+        rate: Rate::Period {
+            ticks: PerRank::of([Ticks::new(8)]),
+            bonus: Some(BonusStats::from([RATE_OF_FIRE])),
+        },
+        damage: WeaponDamage::amount([Num::ONE]),
+        ..TestWeapon::new(
+            Filter::of_match_relations(&game, RelationSet::Enemies),
+            ActionRange::meters(Num::int(2)),
+            Ticks::ZERO,
+        )
+    };
+    let gun = Combat::add_weapon(&mut game, weapon);
+    let slots = ActionSlots::new([(gun, SlotKind::new(0), Rank::new(1))]);
+    let gunner = wielder(&mut game, slots, &[Num::ZERO; 3]);
+    let gunner = Spawn::of(gunner, (4, 0, 0)).place(&mut game);
+    let [marked, other] = [6, 2].map(|x| {
+        Spawn::of(dummy, (x, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game)
+    });
+    Stats::apply(&mut game, marked, tagged, None);
+    Combat::attack(&mut game, gunner, marked);
+    assert_eq!(game.part::<TargetGains>(other), &TargetGains::default());
+
+    // The shot of tick 0 reads the gun's own 8 ticks, and gives `mean` as it strikes the marked
+    // dummy: the shots from tick 8 on read 8 ÷ (1 + 1) = 4, so the hits come in 0, 8, 12 and 16.
+    // At the other dummy, the shot of tick 20 still reads 4, and its target, of no tag, takes
+    // `mean` away: the next comes 4 ticks on, in 24, and the one after it 8 on, in 32.
+    let mut hits = Vec::new();
+    let mut gains = Vec::new();
+    let mut health = [marked, other].map(|dummy| Stats::health(&game, dummy));
+    for tick in 0..34 {
+        if tick == 17 {
+            Combat::attack(&mut game, gunner, other);
+        }
+        game.run_until(tick + 1);
+        let now = [marked, other].map(|dummy| Stats::health(&game, dummy));
+        for (at, (now, before)) in now.iter().zip(&mut health).enumerate() {
+            if now != before {
+                hits.push((tick, at));
+                *before = *now;
+            }
+        }
+        let holds = held(&game, gunner);
+        if gains.last().map(|(_, last)| last) != Some(&holds) {
+            gains.push((tick, holds));
+        }
+    }
+    assert_eq!(
+        hits,
+        [(0, 0), (8, 0), (12, 0), (16, 0), (20, 1), (24, 1), (32, 1)]
+    );
+    assert_eq!(gains, [(0, vec![mean]), (20, vec![])]);
 }
 
 #[test]

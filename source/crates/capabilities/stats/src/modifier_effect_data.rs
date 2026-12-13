@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use campfire_actions::{
-    Amount, EffectError, EffectResolveCx, EffectRuleCx, LaunchLists, ListedAt, ListedEffect,
+    Amount, EffectData, EffectError, EffectResolveCx, EffectRuleCx, ListedAt, ListedEffect,
     ListedEffects, ListedSpec,
 };
 use campfire_common::DeclaredName;
@@ -98,16 +98,20 @@ impl ListedEffect for ModifierEffectData {
         self.duration_ms.iter().collect()
     }
 
-    fn duration(&self) -> Option<&Number> {
-        self.duration_ms.as_ref()
+    fn durations(&self) -> Vec<&Number> {
+        self.duration_ms.iter().collect()
+    }
+
+    fn counts(&self) -> Vec<&Number> {
+        Vec::new()
     }
 
     fn modifier(&self) -> Option<&DeclaredName> {
         Some(&self.id)
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        None
+    fn held(&self) -> Vec<&EffectData> {
+        Vec::new()
     }
 
     fn takes_point(&self) -> bool {
@@ -132,7 +136,7 @@ impl ListedSpec for ModifierEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let duration = self.duration_ms.map(|ms| ms.duration(frame, view.rate()));
         frame.queue(StatsEffect::Add {
-            target: at.unit(frame),
+            target: at.unit(),
             id: self.id,
             duration,
         });

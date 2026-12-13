@@ -29,34 +29,58 @@ use crate::pins::{Fingerprints, MAP};
 use crate::play_selection::PlaySelection;
 
 mod attack_play;
+mod avenger_play;
 mod base_play;
 #[cfg(feature = "internals")]
 pub mod bench;
+mod bike_play;
+mod capture_play;
+mod cause_counts;
 mod combat_play;
 mod command_line;
+mod crush_play;
 mod decal_ground;
 mod defense_play;
+mod demolitions_play;
+mod deploy_play;
+mod drone_play;
 mod entry_play;
 mod error;
 mod failure;
 mod garrison_play;
 mod golden;
 mod helicopter_play;
+mod hijack_play;
 mod import_check;
 mod import_stamp;
 mod jet_play;
+mod line_play;
 mod match_play;
+mod mines_play;
 mod missile_play;
+mod orders_play;
+mod pilot_play;
 mod pins;
+mod plan_play;
 mod play;
+mod play_run;
 mod play_selection;
 mod power_play;
 mod probe_arg;
+mod repair_play;
+mod salvage_play;
 mod science_play;
+mod sets_play;
+mod shield_play;
 mod skirmish_play;
 mod start_drive;
+mod steal_play;
+mod stealth_play;
 mod supply_play;
+mod toxin_play;
 mod transport_play;
+mod tunnel_play;
+mod worker_play;
 
 /// Runs the check as its command line says, and gives the process's exit status.
 pub fn run() -> ExitCode {
@@ -110,12 +134,13 @@ fn check(out: &Path, selection: &PlaySelection) -> Result<Vec<CheckFailure>, Che
     };
     let imported = import(out)?;
     let map = MapName::parse(MAP).expect("a map's name");
-    // The mode read once, its scripts compiled once, for its check and each play's match.
-    let read =
-        ModeRead::at(&PackageDir::new(out.join(ZeroHour::GAME))).map_err(CheckError::Load)?;
+    // The mode read for its check; each play, on a thread of its own, reads it again, as its
+    // compiled scripts stay on the thread that compiled them.
+    let dir = PackageDir::new(out.join(ZeroHour::GAME));
+    let read = ModeRead::at(&dir).map_err(CheckError::Load)?;
     let mut check = ImportCheck {
         imported: &imported,
-        read: &read,
+        dir: &dir,
         map: &map,
         packages: read.on(Some(&map)).map_err(CheckError::Load)?,
         golden,
@@ -145,6 +170,9 @@ fn check(out: &Path, selection: &PlaySelection) -> Result<Vec<CheckFailure>, Che
     check.upgrades();
     check.supply();
     check.contains();
+    check.crates();
+    check.stealth();
+    check.heals();
     check.effects()?;
     check.panel()?;
     check.sounds()?;

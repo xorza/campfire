@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "463eaa230d5b49dbacbf795a6f8328669a55637507c0c763a5985de8c67c9f8c"
-rules = "77717e16552173828387ad71357e023716dc6bd36769b5efa6b633246d25bb7d"
+game = "1dd6d8287a03f8875af91dfc94c132598b80075756f0435945147eb84c2aa6d6"
+rules = "867de3e22375eff41560da6c719e5e12624ba136dedfb0af6954749561d59eee"
 
 [map]
 heights = [270, 340]
@@ -15,7 +15,7 @@ object_looks = 22
 markers = 28
 walls = 286
 grid = [68, 85]
-seers = 575
+seers = 600
 trainable = 236
 untrainable = 0
 perks = 73
@@ -40,15 +40,15 @@ joins = 16
 dropped = [0, 0, 0, 0, 0]
 
 [looks]
-varied = 895
-empty = 142
-states = 17203
-untested = 190
+varied = 929
+empty = 174
+states = 18336
+untested = 172
 night = 15
 snowy = 17
-animations = 2678
+animations = 2701
 dropped_animations = [47, 0, 1]
-dropped_states = [324, 24, 0]
+dropped_states = [322, 24, 0]
 
 [ranger]
 stands = ["airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_ida", "airngr_skl.airngr_idb"]
@@ -58,16 +58,16 @@ dies = ["airngr_skl.airngr_dta", "airngr_skl.airngr_dtb"]
 
 [produced]
 trains = 245
-builds = 160
-sells = 173
-dropped = [0, 0, 6, 4, 0, 0, 0, 0]
-casts = 11
-powers_dropped = [40, 25, 9, 0, 0, 0, 0]
+builds = 180
+sells = 188
+dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 0]
+casts = 181
+powers_dropped = [19, 7, 5, 6, 0, 0, 5, 0, 5, 0, 7, 0, 0, 0, 0, 1, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0]
 
 [upgraded]
-researches = 70
-modules = 567
-dropped = [182, 0, 0, 7, 0, 14, 0, 116]
+researches = 72
+entries = 1538
+dropped = [0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 62, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0]
 
 [supplied]
 nodes = 4
@@ -77,53 +77,84 @@ hacks = 5
 dropped = [0, 0, 0, 6, 0, 0, 0, 5, 5, 5, 5, 5, 4, 0]
 
 [contained]
-transports = 55
-garrisons = 193
+transports = 71
+garrisons = 205
 fire_points = 159
 riders = 354
-dropped = [0, 0, 15, 4, 1, 9, 0, 12, 6, 0, 0, 1, 0, 0, 0, 0, 14, 4]
+dropped = [0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 4, 4]
+
+[crates]
+pickups = 9
+dying = 268
+dropped = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0]
+
+[stealth]
+stealthy = 115
+camouflaged = 23
+detectors = 82
+ranged = 40
+dropped = [0, 0, 0, 0, 0, 0]
+
+[heals]
+regenerating = 54
+healing = 71
+rider_healing = 45
+whole_healing = 15
+repairing = 18
+searching = 16
+docking = 16
+pointed = 9
+dropped = [2, 0, 0, 0, 0, 0, 0]
 
 [effects]
 systems = 561
 lists = 398
 textures = 46
-fires = 73
+fires = 165
 hits = 0
-trails = 5
-ends = 41
-deaths = 866
-bones = 1883
-dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 42, 1, 9, 3, 0, 14, 77, 0, 0]
+trails = 18
+ends = 72
+deaths = 940
+bones = 2011
+dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 9, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 478
-keys = 478
-panels = 544
-places = 2343
-commands = 6
-dropped = [1, 30, 2, 0, 0, 4, 62, 2, 5, 0]
+icons = 670
+keys = 670
+panels = 559
+places = 2875
+commands = 8
+dropped = [1, 4, 2, 0, 0, 4, 2, 0, 0]
 
 [sounds]
-sounds = 465
+sounds = 475
 lists = 278
-fires = 96
-voiced = 489
-files = 1604
+fires = 178
+voiced = 504
+files = 1622
 tracks = 33
 playlists = 13
-dropped = [2, 7, 0, 0, 32, 0, 7, 11, 168, 0]
+dropped = [3, 8, 0, 3, 35, 0, 7, 12, 178, 0]
 
 [fought]
-weapons = 107
-dropped = [0, 0, 9, 0, 0, 1, 2, 10, 8, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 2, 0, 29, 0]
+weapons = 257
+dropped = [0, 1, 0, 0, 2, 3, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 30, 0, 2, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38
-unliving = 20
+unliving = 26
 wounded = 0
 second_lives = 4
-preferring = 8
-unpreferred = 9
-retaliating = 170
+preferring = 17
+unpreferred = 11
+retaliating = 293
+pulsing = 19
+exclusive = 4
+flammable = 734
+unflammable = 0
+assisting = 3
+unassisting = 2
+decoying = 22
+undecoyed = [0, 0, 0, 0]
 
 [driven]
 movers = [65, 145, 158, 9]
@@ -136,9 +167,9 @@ uncorrected = 16
 barracks = 948
 factory = [760, 650, 933]
 strategy_center = 1879
-shot = 947
-hit = 957
-fight = 2637
+shot = 1031
+hit = 1566
+fight = 2854
 
 [supply]
 built = [777, 418]
@@ -153,11 +184,11 @@ shot_down = 320
 trained = 1260
 took_off = 142
 over = 305
-hit = 107
-home = 236
+hit = 108
+home = 235
 parked = 490
 reloaded = 240
-target_life = 4600
+target_life = 4716
 
 [science]
 queued_before = 0
@@ -167,10 +198,17 @@ paladin = 818
 [combat]
 cannon = 33
 missiles = 4
-rockets = 38
-back = [134, 139]
-turret = 209
+rockets = 330
+back = [133, 138]
+turret = 250
 arrived = 576
+
+[orders]
+scatter = 97
+waypoints = 428
+shots = [15, 75]
+formation = [138, 113]
+guard = [210, 2661, 2777]
 
 [transport]
 loaded = 972
@@ -183,9 +221,16 @@ evacuated = 9
 
 [entry]
 out = 57
-crawler = 1
-helix = 269
-bunker = 873
+crawler = 9
+helix = 351
+bunker = 765
+
+[repair]
+repaired = 682
+regenerated = 841
+docked = 524
+healed_inside = 518
+healed_beside = 434
 
 [garrison]
 garrisoned = 946
@@ -218,17 +263,46 @@ shot = 1119
 hit = 1138
 death = 1318
 
+[shield.avenger]
+launched = 4
+downed = 4
+
+[shield.paladin]
+launched = 4
+downed = 4
+
+[deploy]
+unpacked = 101
+fired = 32
+packed = 101
+packed_where_it_stood = true
+
+[plan]
+bombardment = 213
+bombarding = [true, false]
+paralyzed = true
+paralysis = 152
+hold = 424
+holding = [false, true]
+
+[drone]
+launched = 152
+followed = 1
+mended = 662
+fought = 554
+downed = 181
+
 [bot]
 built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 18238
-standing = [0, 9]
+ended = 18208
+standing = [0, 10]
 ranks = [3, 5]
 perks = [4, 8]
-think_ops = 19928
-stalls = 673
+think_ops = 19784
+stalls = 259
 
 [base.result]
 Won = 1
@@ -253,10 +327,14 @@ log_full = 0
 no_unit = 0
 no_walker = 0
 no_weapon = 0
+itself = 0
 hidden = 0
 slot_kind = 0
 no_build = 0
 unusable = 0
+path_full = 0
+no_rule = 0
+no_scan = 0
 
 [base.drops.production]
 no_unit = 0
@@ -275,13 +353,13 @@ perk_refused = 15
 
 [[base.drops]]
 unread = 0
-untaken = 55
+untaken = 31
 
 [base.drops.unsent]
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 6
+no_target = 8
 no_place = 0
 no_stack = 0
 
@@ -293,10 +371,14 @@ log_full = 0
 no_unit = 0
 no_walker = 0
 no_weapon = 0
+itself = 0
 hidden = 0
 slot_kind = 0
 no_build = 0
 unusable = 0
+path_full = 0
+no_rule = 0
+no_scan = 0
 
 [base.drops.production]
 no_unit = 0
@@ -311,20 +393,20 @@ no_sale = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 55
+perk_refused = 31
 
 [base.sight]
-seen = [5916, 6848]
+seen = [1021, 1667]
 explored = [0, 0]
 words = 91
 
 [attack]
-ended = 14228
-standing = [4, 0]
+ended = 14740
+standing = [9, 0]
 ranks = [1, 1]
 perks = [2, 2]
-think_ops = 9472
-stalls = 54
+think_ops = 9671
+stalls = 68
 
 [attack.result]
 Won = 0
@@ -349,10 +431,14 @@ log_full = 0
 no_unit = 0
 no_walker = 0
 no_weapon = 0
+itself = 0
 hidden = 0
 slot_kind = 0
 no_build = 0
 unusable = 0
+path_full = 0
+no_rule = 0
+no_scan = 0
 
 [attack.drops.production]
 no_unit = 0
@@ -389,10 +475,14 @@ log_full = 0
 no_unit = 0
 no_walker = 0
 no_weapon = 0
+itself = 0
 hidden = 0
 slot_kind = 0
 no_build = 0
 unusable = 0
+path_full = 0
+no_rule = 0
+no_scan = 0
 
 [attack.drops.production]
 no_unit = 0
@@ -410,6 +500,6 @@ no_perk = 0
 perk_refused = 6
 
 [attack.sight]
-seen = [5928, 317]
+seen = [1547, 76]
 explored = [0, 0]
 words = 91

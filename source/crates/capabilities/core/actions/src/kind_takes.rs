@@ -14,7 +14,7 @@ pub enum Takes {
 /// The pipeline's fields a kind of action takes, by field, which its section declares: a field
 /// its kind does not run is one it never takes, so no data the kind ignores loads
 /// (04-capabilities/actions.md, Each kind owns its section). A range a kind must take is in meters
-/// at every rank, and a kind takes a minimum range with any range.
+/// at every rank, and a kind takes a minimum range and a clear line with any range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KindTakes([Takes; <PipelineField as NamedEnum>::ALL.len()]);
 
@@ -25,8 +25,8 @@ impl KindTakes {
     /// A kind that may take every field of the pipeline, as a cast does.
     pub const ANY: Self = Self([Takes::May; <PipelineField as NamedEnum>::ALL.len()]);
 
-    /// It with each of `fields` taken as `takes`; a field it takes with another, a minimum range,
-    /// is a caller's error.
+    /// It with each of `fields` taken as `takes`; a field it takes with another, as a minimum
+    /// range, is a caller's error.
     #[must_use]
     pub const fn with(self, takes: Takes, fields: &[PipelineField]) -> Self {
         let mut held = self.0;
@@ -43,10 +43,12 @@ impl KindTakes {
     /// Whether it takes `field`.
     pub const fn of(self, field: PipelineField) -> Takes {
         match field {
-            PipelineField::MinRange => match self.0[PipelineField::Range as usize] {
-                Takes::Never => Takes::Never,
-                Takes::May | Takes::Must => Takes::May,
-            },
+            PipelineField::MinRange | PipelineField::ClearLine => {
+                match self.0[PipelineField::Range as usize] {
+                    Takes::Never => Takes::Never,
+                    Takes::May | Takes::Must => Takes::May,
+                }
+            }
             _ => self.0[field as usize],
         }
     }

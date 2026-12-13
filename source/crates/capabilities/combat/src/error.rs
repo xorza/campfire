@@ -1,4 +1,4 @@
-use campfire_common::EnumAll;
+use campfire_common::{DeclaredName, EnumAll};
 use campfire_script::CapabilityRefusal;
 use campfire_sim::Capability;
 use campfire_values::TimeTooLarge;
@@ -37,15 +37,22 @@ pub enum CombatDataError {
     /// is a projectile launched at a unit.
     #[error("a weapon's delivery is a projectile launched at a unit")]
     Delivery,
-    /// A splash, and no projectile delivery for it to go off where it ends.
-    #[error("a splash goes off where a projectile of its delivery ends")]
-    Splash,
     /// A splash's outer ring whose amount is not a number at least 0 at a rank.
     #[error("a splash's outer ring deals a number at least 0")]
     OuterAmount,
     /// A scatter, and no projectile delivery that flies to a point for it to aim.
     #[error("a scatter aims a projectile of its delivery that flies to a point")]
     Scatter,
+    /// A splash at its source's place, one that spares its source's kin, or a suicide, each of
+    /// a hit at once, beside a delivery, whose splash goes off where its projectile ends
+    /// (04-capabilities/combat.md, An attack may spend its unit).
+    #[error(
+        "a splash at its source, a splash that spares its kin and a suicide fire no projectile"
+    )]
+    AtAttacker,
+    /// A suicide's damage not above 0.
+    #[error("a suicide deals its unit a damage above 0")]
+    Suicide,
     /// A speed, which delays the hit of a weapon of no delivery, and a delivery.
     #[error("a speed delays the hit of a weapon of no delivery")]
     Speed,
@@ -65,6 +72,120 @@ pub enum CombatDataError {
     /// A streak of no stage, of more than 256, or of stages whose shots do not strictly grow.
     #[error("a streak has 1 to 256 stages, their shots strictly growing")]
     Stages,
+    /// More target modifiers than a unit's gains hold.
+    #[error("the mode lists at most 32 target modifiers")]
+    TargetModifiers,
+}
+
+/// Why a unit type's death actions break a rule of combat (04-capabilities/combat.md, A death
+/// action tests its unit and its killer).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum DeathError {
+    /// A name in `combat.deaths` of an action of another kind.
+    #[error("`combat.deaths` names {0}, an action not of the kind `death`")]
+    NotDeath(DeclaredName),
+}
+
+/// Why an action's detonation breaks a rule of combat (04-capabilities/combat.md, A detonation is
+/// an effect).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum DetonateError {
+    /// A detonation of a name of no attack of its package.
+    #[error("`detonate` names {0}, no attack")]
+    NotAttack(DeclaredName),
+    /// A detonation of a weapon of no splash, which strikes no unit at its place.
+    #[error("`detonate` names {0}, a weapon of no splash")]
+    NoSplash(DeclaredName),
+    /// A detonation of a weapon that fires a projectile, where a detonation goes off at once.
+    #[error("`detonate` names {0}, a weapon of a projectile")]
+    Projectile(DeclaredName),
+}
+
+/// Why a unit type's pulses break a rule of combat (04-capabilities/combat.md, A type may fire at
+/// its place).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum PulseError {
+    /// A pulse of a name of no attack.
+    #[error("`combat.pulses` names {0}, no attack")]
+    NotAttack(DeclaredName),
+    /// A pulse of a weapon of no splash, which strikes no unit at its place.
+    #[error("`combat.pulses` names {0}, a weapon of no splash")]
+    NoSplash(DeclaredName),
+    /// A pulse of a weapon that fires a projectile, where a pulse strikes at once.
+    #[error("`combat.pulses` names {0}, a weapon of a projectile")]
+    Projectile(DeclaredName),
+    /// A pulse of a weapon whose clip refills at a home, which a pulse has not.
+    #[error("`combat.pulses` names {0}, a weapon whose clip refills at home")]
+    HomeClip(DeclaredName),
+    /// A pulse's delay too large to count in ticks at the match's rate.
+    #[error(transparent)]
+    Time(#[from] TimeTooLarge),
+}
+
+/// Why a unit type's defenses break a rule of combat (04-capabilities/combat.md, A type may
+/// defend with a weapon of its own).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum DefenseError {
+    /// A defense of a name of no attack.
+    #[error("`combat.defenses` names {0}, no attack")]
+    NotAttack(DeclaredName),
+    /// A defense of a weapon that fires a projectile, where a defense strikes at once.
+    #[error("`combat.defenses` names {0}, a weapon of a projectile")]
+    Projectile(DeclaredName),
+    /// A defense of a weapon whose speed delays its hit, where a defense strikes at once.
+    #[error("`combat.defenses` names {0}, a weapon whose speed delays its hit")]
+    Slow(DeclaredName),
+    /// A defense of a weapon whose clip refills at a home, which a defense has not.
+    #[error("`combat.defenses` names {0}, a weapon whose clip refills at home")]
+    HomeClip(DeclaredName),
+    /// A defense of no rank of targets, or of a rank of no filter, which selects no unit.
+    #[error("a defense's targets hold at least one rank, and each rank a filter at least")]
+    NoTargets,
+    /// A defense of a scan range below 0.
+    #[error("a defense's scan range is at least 0")]
+    NegativeRange,
+    /// A defense's scan period too large to count in ticks at the match's rate.
+    #[error(transparent)]
+    Time(#[from] TimeTooLarge),
+}
+
+/// Why a unit type's mine breaks a rule of combat (04-capabilities/combat.md, A mine is a unit its
+/// toucher sets off).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum MineError {
+    /// A mine of a name of no attack.
+    #[error("`combat.mine` names {0}, no attack")]
+    NotAttack(DeclaredName),
+    /// A mine of a weapon that fires a projectile, where a mine strikes at once.
+    #[error("`combat.mine` names {0}, a weapon of a projectile")]
+    Projectile(DeclaredName),
+    /// A mine of a weapon whose speed delays its hit, where a mine strikes at once.
+    #[error("`combat.mine` names {0}, a weapon whose speed delays its hit")]
+    Slow(DeclaredName),
+    /// A mine of no filter of touchers, which no unit sets off.
+    #[error("a mine's touchers hold a filter at least")]
+    NoTouchers,
+    /// A mine whose toucher's move or least life lies below 0.
+    #[error("a mine's move and its least life are at least 0")]
+    Negative,
+}
+
+/// Why a unit type's deploy breaks a rule of combat (04-capabilities/combat.md, A type may deploy
+/// to attack).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum DeployError {
+    /// An unpack's or a pack's time too large to count in ticks at the match's rate.
+    #[error(transparent)]
+    Time(#[from] TimeTooLarge),
+}
+
+/// Why a unit type's responses break a rule of combat (04-capabilities/combat.md, A type
+/// answers the damage it takes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum ResponseError {
+    /// A response of a limit below 0.
+    #[error("a response's limit is at least 0")]
+    Negative,
 }
 
 /// Why the combat capability refused a script call: a script gave it a value it does not take.

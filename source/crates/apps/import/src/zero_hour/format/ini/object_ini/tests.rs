@@ -5,22 +5,33 @@ use crate::zero_hour::format::ini::object_ini::draw_module::{
     DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
 };
 use crate::zero_hour::format::ini::object_ini::fight_data::{
-    IniJet, IniShell, IniTurret, IniTurretPitch, WeaponSet,
+    IniGarrisonKill, IniJet, IniShell, IniTurret, IniTurretPitch,
 };
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_animation::{AnimationFlag, IniClip, IniMode};
 use crate::zero_hour::format::ini::object_ini::ini_build::{
     IniDoors, IniParking, Prerequisite, ProductionExit,
 };
+use crate::zero_hour::format::ini::object_ini::ini_crate_collide::{CrateGift, IniCrateCollide};
+use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
+use crate::zero_hour::format::ini::object_ini::ini_crate_template::CrateChoice;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
+use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
-use crate::zero_hour::format::ini::object_ini::ini_supply::{IniSpawn, SupplyDock, SupplyGatherer};
+use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
+use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
+use crate::zero_hour::format::ini::object_ini::ini_supply::{
+    GathererClass, IniSpawn, SupplyBoost, SupplyDock, SupplyGatherer,
+};
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
+use crate::zero_hour::format::ini::object_ini::module_class::CrateClass;
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind};
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetConditions};
 use crate::zero_hour::format::look_conditions::LookConditions;
 
 /// Objects of each kind a placed object can be, their reskins, and lists of each form.
@@ -580,9 +591,17 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
                 Object Pile\n Behavior = SupplyWarehouseDockUpdate M1\n End\nEnd\n\
                 Object Truck\n Behavior = SupplyTruckAIUpdate M1\n  MaxBoxes = 4\n\
                   SupplyCenterActionDelay = 400\n  SupplyWarehouseActionDelay = 1000\n\
-                  SupplyWarehouseScanDistance = 700\n  Turret\n   TurretTurnRate = 60\n  End\n\
+                  SupplyWarehouseScanDistance = 700\n  UpgradedSupplyBoost = 5\n\
+                  Turret\n   TurretTurnRate = 60\n  End\n\
                  End\nEnd\n\
-                Object Worker\n Behavior = WorkerAIUpdate M1\n  MaxBoxes = 1\n End\nEnd\n\
+                Object Worker\n Behavior = WorkerAIUpdate M1\n  MaxBoxes = 1\n  UpgradedSupplyBoost = 8\n\
+                  RepairHealthPercentPerSecond = 2%\n  BoredTime = 5000\n  BoredRange = 150\n\
+                 End\nEnd\n\
+                Object Dozer\n Behavior = DozerAIUpdate M1\n  RepairHealthPercentPerSecond = 3%\n\
+                  Turret\n   TurretTurnRate = 45\n  End\n End\nEnd\n\
+                Object Factory\n Behavior = RepairDockUpdate M1\n  TimeForFullHeal = 5000\n\
+                  NumberApproachPositions = 5\n End\nEnd\n\
+                Object Pad\n Behavior = RepairDockUpdate M1\n End\nEnd\n\
                 Object Zone\n Behavior = OCLUpdate M1\n  OCL = OCL_CargoPlane\n End\nEnd\n\
                 Object Mob\n Behavior = SpawnBehavior M1\n  SpawnNumber = 10\n\
                   SpawnReplaceDelay = 30000\n  SpawnTemplateName = Guard\n\
@@ -639,17 +658,28 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     assert_eq!(supply("Dock").dock, dock(400, true));
     assert_eq!(supply("Pile").dock, dock(1, false));
     assert!(!supply("Dock").center);
-    // A truck's numbers; a worker's past its boxes the game's defaults: no delay, 100 of scan.
-    let gatherer = |max_boxes, center_delay_ms, warehouse_delay_ms, scan_distance| {
+    // A truck's numbers; a worker's past its boxes the game's defaults: no delay, 100 of scan,
+    // and its boost; a truck's class names no upgrade, so its boost is none.
+    let gatherer = |class, max_boxes, center_delay_ms, warehouse_delay_ms, scan_distance, boost| {
         Some(SupplyGatherer {
+            class,
             max_boxes,
             center_delay_ms,
             warehouse_delay_ms,
             scan_distance,
+            boost,
         })
     };
-    assert_eq!(supply("Truck").gatherer, gatherer(4, 400, 1000, 700.0));
-    assert_eq!(supply("Worker").gatherer, gatherer(1, 0, 0, 100.0));
+    let truck = gatherer(GathererClass::SupplyTruck, 4, 400, 1000, 700.0, 5);
+    assert_eq!(supply("Truck").gatherer, truck);
+    let worker = gatherer(GathererClass::Worker, 1, 0, 0, 100.0, 8);
+    assert_eq!(supply("Worker").gatherer, worker);
+    assert_eq!(truck.and_then(SupplyGatherer::boost), None);
+    let shoes = SupplyBoost {
+        upgrade: "Upgrade_GLAWorkerShoes",
+        amount: 8,
+    };
+    assert_eq!(worker.and_then(SupplyGatherer::boost), Some(shoes));
     assert_eq!(supply("Truck").one_shots().count(), 0);
     // An `OCLUpdate`'s objects come over time; no other object has one.
     assert!(supply("Zone").creates_over_time);
@@ -657,6 +687,31 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     // A gatherer's module is an AI module, whose turret combat reads too.
     let turret = ini.named("Truck").unwrap().fight().turret;
     assert_eq!(turret.map(|turret| turret.turn_rate), Some(60.0));
+    // A worker's and a dozer's module repairs: its share a second, its idle time and range, 0
+    // where absent; a dozer's gathers nothing, and its turret combat reads. A truck repairs
+    // nothing.
+    let repair = |name: &str| ini.named(name).unwrap().repair().cloned();
+    let repairs = |share, bored_ms, bored_range| {
+        Some(IniRepair {
+            share,
+            bored_ms,
+            bored_range,
+        })
+    };
+    assert_eq!(repair("Worker"), repairs(0.02, 5000.0, 150.0));
+    assert_eq!(repair("Dozer"), repairs(0.03, 0.0, 0.0));
+    assert_eq!(repair("Truck"), None);
+    assert_eq!(supply("Dozer").gatherer, None);
+    let turret = ini.named("Dozer").unwrap().fight().turret;
+    assert_eq!(turret.map(|turret| turret.turn_rate), Some(45.0));
+    // A repair dock's time to heal a docker whole, a frame's where absent, the game's `f32` of a
+    // 30th of a second times 1,000, 33.333336, a step above the nearest `f32` to 100 / 3; its
+    // dock's fields read past; a dozer docks nothing.
+    let dock = |name: &str| ini.named(name).unwrap().repair_dock().cloned();
+    let heals = |full_heal_ms| Some(IniRepairDock { full_heal_ms });
+    assert_eq!(dock("Factory"), heals(5000.0));
+    assert_eq!(dock("Pad"), heals(33.333_336));
+    assert_eq!(dock("Dozer"), None);
 }
 
 #[test]
@@ -727,14 +782,45 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
     );
     assert_eq!(build(&ini, "AmericaFireBase"), IniBuild::default());
     // An airfield's parking, its rows, columns, hangars, heal a second and approach height; a jet's
-    // AI, its pause, its idle time and its stranded loss of 10%, a fraction of 1.
+    // AI, its pause, its idle time and its stranded loss of 10%, a fraction of 1; a transport's
+    // delivery AI and its doors' delay, 0 of none; a bomb's air friction, 0 of none, and its
+    // height death, its height 0 and not counting structures of none.
     ini.read(
         b"Object Field\n Behavior = ParkingPlaceBehavior M\n  NumRows = 2\n  NumCols = 3\n  \
           ParkInHangars = Yes\n  HealAmountPerSecond = 10\n  ApproachHeight = 50\n End\nEnd\n\
           Object Jet\n Behavior = JetAIUpdate M\n  TakeoffPause = 500\n  \
-          ReturnToBaseIdleTime = 10000\n  OutOfAmmoDamagePerSecond = 10%\n End\nEnd\n",
+          ReturnToBaseIdleTime = 10000\n  OutOfAmmoDamagePerSecond = 10%\n End\nEnd\n\
+          Object Bomber\n Behavior = DeliverPayloadAIUpdate M\n  DoorDelay = 500\n End\nEnd\n\
+          Object Glider\n Behavior = DeliverPayloadAIUpdate M\n End\nEnd\n\
+          Object Bomb\n Behavior = PhysicsBehavior P\n  AerodynamicFriction = 1\n End\n\
+           Behavior = HeightDieUpdate H\n  TargetHeight = 50.0\n  \
+          TargetHeightIncludesStructures = Yes\n End\nEnd\n\
+          Object Dud\n Behavior = HeightDieUpdate H\n End\nEnd\n",
     )
     .unwrap();
+    let named = |name| ini.named(name).unwrap();
+    assert_eq!(named("Bomber").fight().delivery, Some(500.0));
+    assert_eq!(named("Glider").fight().delivery, Some(0.0));
+    assert_eq!(named("Jet").fight().delivery, None);
+    assert_eq!(
+        [
+            named("Bomb").aerodynamic_friction(),
+            named("Dud").aerodynamic_friction()
+        ],
+        [1.0, 0.0]
+    );
+    let dies = |target_height, counts_structures| IniHeightDie {
+        target_height,
+        counts_structures,
+    };
+    assert_eq!(
+        [
+            named("Bomb").height_die(),
+            named("Dud").height_die(),
+            named("Jet").height_die()
+        ],
+        [Some(dies(50.0, true)), Some(dies(0.0, false)), None]
+    );
     assert_eq!(
         build(&ini, "Field").parking,
         Some(IniParking {
@@ -781,8 +867,13 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
         build(&ini, "AmericaCommandCenter")
     );
     assert_eq!(build(&ini, "Twice").prerequisites, [line(&["B"])]);
-    // A cost or a refund past an unsigned short, and a point that lacks a label, are refused.
+    // A cost or a refund past an unsigned short, a laser's color of a channel past 255, and a
+    // point that lacks a label, are refused.
     let fails = |text: &str| ObjectFiles::default().read(text.as_bytes()).unwrap_err();
+    assert_eq!(
+        fails("Object A\n Draw = W3DLaserDraw D\n  InnerColor = R:256 G:0 B:0\n End\nEnd\n"),
+        IniError::Range { line: 3 }
+    );
     assert_eq!(
         fails("Object A\n PlacementViewAngle = 1e40\nEnd\n"),
         IniError::Range { line: 2 }
@@ -813,6 +904,9 @@ const FIGHTERS: &str = "Object Shell
     FlightPathAdjustDistPerSecond = 100
     MaxLifespan = 5000
     TumbleRandomly = Yes
+    GarrisonHitKillRequiredKindOf = INFANTRY HERO
+    GarrisonHitKillForbiddenKindOf = NONE
+    GarrisonHitKillCount = 10
   End
 End
 Object Gun
@@ -852,7 +946,8 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
     let mut ini = ObjectFiles::default();
     ini.read(FIGHTERS.as_bytes()).unwrap();
     let fight = |name: &str| ini.named(name).unwrap().fight().clone();
-    // A percent is a fraction of 1: 50% is 0.5, and 90% is 90 ÷ 100 in the game's `f32`.
+    // A percent is a fraction of 1: 50% is 0.5, and 90% is 90 ÷ 100 in the game's `f32`. Its
+    // garrison kill takes riders of both kinds it requires, and `NONE` forbids none.
     assert_eq!(
         fight("Shell").shell,
         Some(IniShell {
@@ -862,6 +957,11 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
             second_indent: 90.0 / 100.0,
             follow: 100.0,
             lifespan_ms: 5000,
+            garrison_kill: IniGarrisonKill {
+                count: 10,
+                required: KindMask::of(ObjectKinds::of(&[ObjectKind::Infantry, ObjectKind::Hero])),
+                forbidden: KindMask::NONE,
+            },
         })
     );
     // The AI module's first turret, of its slots and its pitch; the death module's block and
@@ -906,86 +1006,64 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
         Err(IniError::WeaponSlot { line: 4 })
     );
 
-    // The ranger starts with its set of no condition, its second, and takes its first, of
-    // `PLAYER_UPGRADE`, by an upgrade; the crusader's crate set is neither, and its armor of
-    // that flag its upgrade's.
+    // Each set's conditions, by its kind's names: the ranger's first set is of the upgrade, its
+    // second of none; the crusader's weapon sets of none and the crate's first level, its armor
+    // sets of none and the upgrade.
     let fixture = ObjectIni::of(&[DEFAULT_OBJECTS, OBJECTS]);
     let object = |name: &str| fixture.named(name).unwrap();
-    let weapons = |set: Option<&WeaponSet>| set.map(|set| set.weapons.clone());
-    let named = |weapons: [Option<&str>; 3]| Some(weapons.map(|weapon| weapon.map(str::to_owned)));
+    let of = |conditions: &[SetCondition]| SetConditions::of(conditions.iter().copied());
     let ranger = object("AmericaInfantryRanger").fight();
     assert_eq!(
-        weapons(ranger.starting_weapons()),
-        named([Some("RangerRifle"), Some("Pistol"), None])
-    );
-    assert_eq!(
-        weapons(ranger.upgrade_weapons()),
-        named([Some("RangerRifle"), Some("Bolt"), Some("Flamer")])
-    );
-    assert_eq!(
-        (ranger.upgrade_armor(), ranger.unconverted_sets()),
-        (None, 0)
+        ranger.weapon_conditions(),
+        [of(&[SetCondition::PlayerUpgrade]), SetConditions::NONE]
     );
     let crusader = object("AmericaTankCrusader").fight();
-    assert_eq!(crusader.upgrade_weapons(), None);
     assert_eq!(
-        (
-            crusader.starting_armor(),
-            crusader.upgrade_armor(),
-            crusader.unconverted_sets()
-        ),
-        (Some("HumanArmor"), Some("StructureArmor"), 1)
+        crusader.weapon_conditions(),
+        [SetConditions::NONE, of(&[SetCondition::CrateUpgradeOne])]
     );
-    // A set of that flag alone it starts with, as it has no other, is no upgrade's.
-    let mut alone = ObjectFiles::default();
-    alone
-        .read(
-            b"Object A
- ArmorSet
-  Conditions = PLAYER_UPGRADE
-  Armor = X
- End
-End
-",
-        )
-        .unwrap();
-    let alone = alone.named("A").unwrap().fight();
     assert_eq!(
-        (alone.starting_armor(), alone.upgrade_armor()),
-        (Some("X"), None)
+        crusader.armor_conditions(),
+        [SetConditions::NONE, of(&[SetCondition::PlayerUpgrade])]
     );
-    // A set is unconverted once whatever takes it. An armor set of `SECOND_LIFE` alone is its
-    // second life's, also when the object starts with it as it has no other, or as it comes
-    // before one of `PLAYER_UPGRADE` alone, which an upgrade then takes; beside a set of no
-    // condition, which it starts with, only one of `VETERAN` is left.
-    let armor_sets = |conditions: &[&str]| {
-        let set = |flags| format!(" ArmorSet\n  Conditions = {flags}\n  Armor = X\n End\n");
-        let sets: String = conditions.iter().map(set).collect();
+    // An armor set names a crate's level `CRATE_UPGRADE_ONE`, and refuses the weapon set's name.
+    let armor_sets = |conditions: &str| {
+        let text = format!("Object A\n ArmorSet\n  Conditions = {conditions}\n End\nEnd\n");
         let mut ini = ObjectFiles::default();
-        ini.read(format!("Object A\n{sets}End\n").as_bytes())
-            .unwrap();
-        ini.named("A").unwrap().fight().clone()
+        ini.read(text.as_bytes())
+            .map(|()| ini.named("A").unwrap().fight().armor_conditions())
     };
-    let unconverted = [
-        &["SECOND_LIFE"][..],
-        &["SECOND_LIFE", "PLAYER_UPGRADE"],
-        &["NONE", "SECOND_LIFE", "VETERAN"],
-        &["NONE", "VETERAN", "VETERAN ELITE"],
-    ]
-    .map(|conditions| armor_sets(conditions).unconverted_sets());
-    assert_eq!(unconverted, [0, 0, 1, 2]);
-    let second = armor_sets(&["SECOND_LIFE", "PLAYER_UPGRADE"]);
     assert_eq!(
-        (second.starting_armor(), second.upgrade_armor()),
-        (Some("X"), Some("X"))
+        armor_sets("CRATE_UPGRADE_ONE SECOND_LIFE"),
+        Ok(vec![of(&[
+            SetCondition::CrateUpgradeOne,
+            SetCondition::SecondLife
+        ])])
     );
-    assert_eq!(second.second_life_armor(), Some("X"));
+    assert_eq!(
+        armor_sets("CRATEUPGRADE_ONE"),
+        Err(IniError::NotListed { line: 3 })
+    );
+    // A horde's `Action` is `HORDE`, of either case, the one the release game knows; another is
+    // no value the module takes.
+    let horde = |action: &str| {
+        let text = format!(
+            "Object A\n  Behavior = HordeUpdate ModuleTag_01\n    Count = 5\n    \
+             Action = {action}\n  End\nEnd\n"
+        );
+        let mut ini = ObjectFiles::default();
+        ini.read(text.as_bytes())
+            .map(|()| ini.named("A").unwrap().horde().map(|horde| horde.count))
+    };
+    assert_eq!(horde("horde"), Ok(Some(5)));
+    assert_eq!(horde("HORDE_FIXED"), Err(IniError::NotListed { line: 4 }));
     // An object of an AI module answers by itself, whatever else reads the module's fields: a
-    // gatherer's, a hacker's and a Chinook's, which supply reads, a jet's, and one of no fields
-    // of its own. A missile's module is no such module, and an object may have none.
+    // gatherer's, a hacker's and a Chinook's, which supply reads, a dozer's, which the repair
+    // reads, a jet's, and one of no fields of its own. A missile's module is no such module, and an object may have none.
     let classes = [
         "SupplyTruckAIUpdate",
         "WorkerAIUpdate",
+        "DozerAIUpdate",
         "ChinookAIUpdate",
         "HackInternetAIUpdate",
         "JetAIUpdate",
@@ -1010,6 +1088,7 @@ End
         [
             (true, true, false),
             (true, true, false),
+            (true, false, false),
             (true, true, false),
             (true, false, true),
             (true, false, false),
@@ -1030,6 +1109,7 @@ End
         effect,
         triggers: names(triggers),
         conflicts: names(conflicts),
+        removes: Vec::new(),
         all,
     };
     let armor = "Upgrade_AmericaCompositeArmor";
@@ -1050,12 +1130,7 @@ End
                 false,
                 &[]
             ),
-            module(
-                UpgradeEffect::Other("StealthUpgrade".to_owned()),
-                &[armor],
-                false,
-                &[]
-            ),
+            module(UpgradeEffect::LocomotorSet, &[armor], false, &[]),
         ]
     );
     let flash = "Upgrade_AmericaRangerFlashBang";
@@ -1072,13 +1147,16 @@ End
             module(UpgradeEffect::Armor, &["Upgrade_Lost"], false, &[]),
         ]
     );
-    // A command set's upgrade of the set it names, and of another set it names besides.
+    // A command set's upgrade of the set it names, and of another set it names besides, the
+    // upgrades it removes as its last line gives them; a replace of the object it names.
     let mut sets = ObjectFiles::default();
     sets.read(
         b"Object A
  Behavior = CommandSetUpgrade M1
   TriggeredBy = Upgrade_B
   CommandSet = BunkerSet
+  RemovesUpgrades = Upgrade_Lost
+  RemovesUpgrades = Upgrade_B Upgrade_C
  End
  Behavior = CommandSetUpgrade M2
   TriggeredBy = Upgrade_C
@@ -1086,6 +1164,9 @@ End
   CommandSetAlt = AltSet
  End
  Behavior = CommandSetUpgrade M3
+ End
+ Behavior = ReplaceObjectUpgrade M4
+  ReplaceObject = RealA
  End
 End
 ",
@@ -1098,7 +1179,10 @@ End
     assert_eq!(
         sets.named("A").unwrap().upgrades(),
         [
-            module(set(Some("BunkerSet"), None), &["Upgrade_B"], false, &[]),
+            IniUpgradeModule {
+                removes: names(&["Upgrade_B", "Upgrade_C"]),
+                ..module(set(Some("BunkerSet"), None), &["Upgrade_B"], false, &[])
+            },
             module(
                 set(Some("OtherSet"), Some("AltSet")),
                 &["Upgrade_C"],
@@ -1106,6 +1190,14 @@ End
                 &[]
             ),
             module(set(None, None), &[], false, &[]),
+            module(
+                UpgradeEffect::ReplaceObject {
+                    object: Some("RealA".to_owned())
+                },
+                &[],
+                false,
+                &[]
+            ),
         ]
     );
     let text = "Object A\n Behavior = MaxHealthUpgrade M\n  ChangeType = HALF\n End\nEnd\n";
@@ -1277,4 +1369,150 @@ End
     // `parseIntList` reads four, and refuses a list of three.
     let short = ObjectFiles::default().read(b"Object A\n ExperienceValue = 1 2 3\nEnd\n");
     assert_eq!(short, Err(IniError::NoValue { line: 2 }));
+}
+
+#[test]
+fn crate_templates_and_crate_modules_read_as_the_crate_system_reads_them() {
+    let mut ini = ObjectFiles::default();
+    ini.read(
+        b"Object Technical\n  KindOf = VEHICLE SALVAGER WEAPON_SALVAGER\n  \
+          Behavior = CreateCrateDie ModuleTag_01\n    CrateData = SalvageCrateData\n  End\n  \
+          Behavior = CreateCrateDie ModuleTag_02\n    CrateData = A\n    CrateData = B\n    \
+          DeathTypes = ALL -CRUSHED\n  End\nEnd\n",
+    )
+    .unwrap();
+    ini.read(
+        b"CrateData SalvageCrateData\n  CreationChance = 1.0\n  KilledByType = SALVAGER\n  \
+          KillerScience = SCIENCE_GLA\n  CrateObject = SalvageCrate 1.0\nEnd\n\
+          CrateData Tank\n  VeterancyLevel = ELITE\n  CrateObject = Money .75\n  \
+          CrateObject = Level .25\n  OwnedByMaker = Yes\nEnd\n\
+          Object SalvageCrate\n  KindOf = PARACHUTABLE SELECTABLE\n  \
+          Behavior = SalvageCrateCollide ModuleTag_02\n    ForbiddenKindOf = PROJECTILE\n    \
+          PickupScience = SCIENCE_GLA\n    WeaponChance = 100%\n    LevelChance = 25%\n    \
+          MinMoney = 25\n    MaxMoney = 75\n  End\n  \
+          Behavior = DeletionUpdate ModuleTag_03\n    MinLifetime = 30000\n    \
+          MaxLifetime = 35000\n  End\nEnd\n\
+          Object Money\n  Behavior = MoneyCrateCollide M\n    MoneyProvided = 1000\n    \
+          UpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:25\n    \
+          BuildingPickup = Yes\n  End\nEnd\n\
+          Object Level\n  Behavior = VeterancyCrateCollide M\n    EffectRange = 100\n    \
+          IsPilot = Yes\n  End\nEnd\n\
+          Object Bare\n  Behavior = SalvageCrateCollide M\n  End\nEnd\n\
+          Object Units\n  Behavior = UnitCrateCollide M\n    RequiredKindOf = INFANTRY\n    \
+          UnitCount = 2\n    UnitName = Crusader\n    HumanOnly = Yes\n  End\nEnd\n",
+    )
+    .unwrap();
+    let ini = ini.finish();
+    // The technical's two deaths, the second of a die filter the import does not read.
+    let technical = ini.named("Technical").unwrap();
+    let die = |templates: &[&str], filtered| IniCrateDie {
+        templates: templates.iter().map(|name| (*name).to_owned()).collect(),
+        filtered,
+    };
+    assert_eq!(
+        technical.crate_dies(),
+        [die(&["SalvageCrateData"], false), die(&["A", "B"], true)]
+    );
+    assert!(technical.crate_collides().is_empty());
+    assert_eq!(technical.deletion_ms(), None);
+    // The templates, a level of elite 2, a chance of 0 by default and of 1 given.
+    let kinds = |kinds: &[ObjectKind]| KindMask::of(ObjectKinds::of(kinds));
+    let choice = |name: &str, chance| CrateChoice {
+        name: name.to_owned(),
+        chance,
+    };
+    assert_eq!(
+        ini.crate_template("SalvageCrateData"),
+        Some(&IniCrateTemplate {
+            chance: 1.0,
+            level: None,
+            killed_by: kinds(&[ObjectKind::Salvager]),
+            killer_science: Some("SCIENCE_GLA".to_owned()),
+            crates: vec![choice("SalvageCrate", 1.0)],
+            owned_by_maker: false,
+        })
+    );
+    assert_eq!(
+        ini.crate_template("Tank"),
+        Some(&IniCrateTemplate {
+            chance: 0.0,
+            level: Some(2),
+            killed_by: KindMask::default(),
+            killer_science: None,
+            crates: vec![choice("Money", 0.75), choice("Level", 0.25)],
+            owned_by_maker: true,
+        })
+    );
+    assert_eq!(ini.crate_template("salvagecratedata"), None);
+    // Each crate's module: its percents over 100; a salvage of none, a weapon's chance of 1, a
+    // level's of 0.25, and 25 to 75 money.
+    let collide = |name: &str| ini.named(name).unwrap().crate_collides().to_vec();
+    let salvage = IniCrateCollide {
+        forbidden: kinds(&[ObjectKind::Projectile]),
+        science: Some("SCIENCE_GLA".to_owned()),
+        gift: CrateGift::Salvage {
+            weapon_chance: 1.0,
+            level_chance: 0.25,
+            money: [25, 75],
+        },
+        ..IniCrateCollide::new(CrateClass::Salvage)
+    };
+    assert_eq!(collide("SalvageCrate"), [salvage]);
+    let bare = IniCrateCollide::new(CrateClass::Salvage);
+    assert_eq!(
+        bare.gift,
+        CrateGift::Salvage {
+            weapon_chance: 1.0,
+            level_chance: 0.25,
+            money: [25, 75],
+        }
+    );
+    assert_eq!(collide("Bare"), [bare]);
+    assert_eq!(
+        ini.named("SalvageCrate").unwrap().deletion_ms(),
+        Some([30000.0, 35000.0])
+    );
+    let money = IniCrateCollide {
+        building_pickup: true,
+        gift: CrateGift::Money {
+            provided: 1000,
+            boosted: true,
+        },
+        ..IniCrateCollide::new(CrateClass::Money)
+    };
+    assert_eq!(collide("Money"), [money]);
+    let level = IniCrateCollide {
+        gift: CrateGift::Veterancy {
+            range: 100,
+            adds_owner: false,
+            pilot: true,
+        },
+        ..IniCrateCollide::new(CrateClass::Veterancy)
+    };
+    assert_eq!(collide("Level"), [level]);
+    let units = IniCrateCollide {
+        required: kinds(&[ObjectKind::Infantry]),
+        human_only: true,
+        gift: CrateGift::Unit {
+            count: 2,
+            name: Some("Crusader".to_owned()),
+        },
+        ..IniCrateCollide::new(CrateClass::Unit)
+    };
+    assert_eq!(collide("Units"), [units]);
+    // A second template of a name is refused, as is a field no template has and a block the
+    // file ends inside.
+    let mut twice = ObjectFiles::default();
+    twice.read(b"CrateData A\nEnd\n").unwrap();
+    assert_eq!(
+        twice.read(b"CrateData A\nEnd\n"),
+        Err(IniError::Redefined { line: 1 })
+    );
+    let read = |text: &str| ObjectFiles::default().read(text.as_bytes());
+    assert_eq!(
+        read("CrateData A\n  Chance = 1\nEnd\n"),
+        Err(IniError::NotListed { line: 2 })
+    );
+    assert_eq!(read("CrateData A\n"), Err(IniError::Unclosed));
+    assert_eq!(read("CrateData\nEnd\n"), Err(IniError::NoName { line: 1 }));
 }

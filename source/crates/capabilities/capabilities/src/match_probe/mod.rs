@@ -2,7 +2,7 @@ use std::fmt::{self, Write as _};
 use std::num::NonZeroU64;
 
 use bevy_ecs::world::{EntityRef, World};
-use campfire_actions::{ActionProgress, ActionTarget, InProgress};
+use campfire_actions::{ActionProgress, ActionTarget, AttackAim, InProgress};
 use campfire_common::{NamedEnum, PlayerSlot};
 use campfire_math::Vec3;
 use campfire_navigation::{Progress, Route};
@@ -258,7 +258,7 @@ impl MatchProbe {
             .and_then(ActionProgress::attack_target)
             .map_or_else(
                 || underway.and_then(Self::aimed).unwrap_or_else(none),
-                |target| format!("#{}", target.get()),
+                Self::attack_aim,
             );
         [
             id.get().to_string(),
@@ -307,12 +307,22 @@ impl MatchProbe {
     }
 
     /// The target of an action under way: a unit by its stable id, or a point.
+    /// What an attack aims at: `#` and its unit's stable id, `!#` and it for a forced one, or its
+    /// point of the ground.
+    fn attack_aim(aim: AttackAim) -> String {
+        match aim {
+            AttackAim::Enemy(unit) => format!("#{}", unit.get()),
+            AttackAim::Forced(unit) => format!("!#{}", unit.get()),
+            AttackAim::Ground(at) => Self::ground(at),
+        }
+    }
+
     fn aimed(underway: InProgress) -> Option<String> {
         let aim = match underway {
             InProgress::Order { aim, .. }
             | InProgress::Charge { aim, .. }
             | InProgress::Channel { aim, .. } => aim,
-            InProgress::Attack { target, .. } => return Some(format!("#{}", target.get())),
+            InProgress::Attack { target, .. } => return Some(Self::attack_aim(target)),
             InProgress::WindDown { .. } => return None,
         };
         match aim.target {

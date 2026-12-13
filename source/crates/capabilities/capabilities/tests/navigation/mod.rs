@@ -94,6 +94,7 @@ fn every_navigation_type_is_state() {
 mod boxes;
 mod collision;
 mod crowds;
+mod crush;
 mod flight;
 mod forced;
 mod groups;

@@ -1,25 +1,52 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use campfire_actions::{ActionBook, ActionKind, ActionsData, LoadedAction, RangeBonus, Targeting};
+use campfire_actions::{
+    ActionBook, ActionData, ActionKind, ActionsData, LoadedAction, RangeBonus, Targeting,
+};
+use campfire_common::DeclaredName;
 use campfire_declarations::{
     BookCx, BookError, BookPlace, ById, ByIdBuilder, NamesListError, Section,
 };
 use campfire_names::UnknownName;
 use campfire_stats::{LifePool, ModifierBook, StatBook, TypePoolsData, UnitStartError};
 use campfire_units::{PoolId, UnitTypes};
-use campfire_values::{ActionId, DamageKind, Names, NamesError, PackageIndex, UnitType};
+use campfire_values::{
+    ActionId, DamageKind, DeathKind, NameId, Names, NamesError, PackageIndex, UnitType,
+};
 
 use crate::Combat;
 use crate::attack_data::AttackData;
 use crate::combat_data::CombatData;
-use crate::error::CombatDataError;
+use crate::error::{CombatDataError, DeathError};
 use crate::mode_combat_data::ModeCombatData;
 use crate::on_death::OnDeath;
 use crate::weapon::Weapon;
 use crate::weapon_names::WeaponNames;
 
 impl Combat {
+    /// The rule of the death actions: each name of a type's `combat.deaths` is an action of its
+    /// package of the kind `death`, which the actions' rule keeps out of slots and loadouts. A
+    /// name the package does not have is the books' problem.
+    pub(crate) fn deaths_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
+        let kind = |package, id| {
+            let actions = cx.package(package).content.get::<ActionsData>();
+            let action = actions.and_then(|actions| actions.0.get(id));
+            action.map(ActionData::kind)
+        };
+        for unit in cx.types() {
+            let at = || BookPlace::UnitType(unit.place());
+            let deaths = unit.data.section::<CombatData>().into_iter();
+            for id in deaths.flat_map(|combat| &combat.deaths) {
+                if kind(unit.package, id).is_some_and(|kind| kind != ActionKind::Death) {
+                    let problem = DeathError::NotDeath(id.clone());
+                    return Err(BookError::rule(unit.package, at(), problem));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The rule of every package's attacks: each aims at a unit.
     pub(crate) fn attacks_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         for (package, source) in cx.packages() {
@@ -65,9 +92,24 @@ impl Combat {
     /// The names of the mode's damage kinds; an error for a name twice, or past the most kinds a
     /// match holds.
     pub(crate) fn damage_kinds(cx: &BookCx<'_>) -> Result<Arc<Names<DamageKind>>, BookError> {
+        let data = cx.mode_section::<ModeCombatData>();
+        Self::kind_names(data.into_iter().flat_map(|data| &data.damage_kinds))
+    }
+
+    /// The names of the mode's death kinds; an error for a name twice, or past the most kinds a
+    /// match holds (04-capabilities/combat.md, A death has a kind).
+    pub(crate) fn death_kinds(cx: &BookCx<'_>) -> Result<Arc<Names<DeathKind>>, BookError> {
+        let data = cx.mode_section::<ModeCombatData>();
+        Self::kind_names(data.into_iter().flat_map(|data| &data.death_kinds))
+    }
+
+    /// The names `listed` gives, in its order; an error for a name twice, or past the most a
+    /// match holds.
+    fn kind_names<'a, T: NameId<Scope = ()>>(
+        listed: impl IntoIterator<Item = &'a DeclaredName>,
+    ) -> Result<Arc<Names<T>>, BookError> {
         let mut names = Names::default();
-        let data = cx.mode_section::<ModeCombatData>().into_iter();
-        for name in data.flat_map(|data| &data.damage_kinds) {
+        for name in listed {
             names.try_add(name.as_str()).map_err(|error| {
                 let error = match error {
                     NamesError::Full => NamesListError::TooMany,
@@ -150,6 +192,7 @@ impl WeaponNames<'_> {
         let actions = cx.book::<ActionBook>()?;
         let stats = cx.book_if::<StatBook>()?;
         let kinds = cx.names_if::<DamageKind>()?.map(|kinds| &**kinds);
+        let deaths = cx.names_if::<DeathKind>()?.map(|deaths| &**deaths);
         let tags = cx.fact::<UnitTypes>()?.tags();
         let modifiers = cx.book_if::<ModifierBook>()?;
         for loaded in LoadedAction::all(cx)? {
@@ -164,6 +207,7 @@ impl WeaponNames<'_> {
                 tick_rate: cx.rate(),
                 stats,
                 kinds,
+                deaths,
                 tags,
                 modifiers,
             };
@@ -174,14 +218,15 @@ impl WeaponNames<'_> {
 }
 
 impl OnDeath {
-    /// What each unit type that stands with a `combat` section does at its death, an avatar
+    /// What each unit type with a `combat` section does at its death, a projectile type's among
+    /// them (04-capabilities/actions.md, A projectile type may have life), an avatar
     /// staying; an error for a type with `combat` and not the life pool, or the life pool and not
     /// `combat`: a unit that can die is one that combat kills.
     pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let life = cx.fact_if::<LifePool>()?.and_then(|life| life.0);
         let pools = cx.names_if::<PoolId>()?;
         let mut book = ByIdBuilder::default();
-        for unit in cx.standing() {
+        for unit in cx.types() {
             let lives = (unit.data.section::<TypePoolsData>()).is_some_and(|held| {
                 held.0.iter().any(|name| {
                     let pool = pools.and_then(|pools| pools.named(name.as_str()));

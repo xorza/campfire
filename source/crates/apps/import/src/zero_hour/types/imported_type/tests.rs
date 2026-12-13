@@ -1,9 +1,11 @@
 use campfire_codec::Toml;
 use campfire_combat::UnitOffset;
-use campfire_values::FilterData;
+use campfire_values::{FilterData, TagFilterData};
+use campfire_vision::StealthData;
 
 use super::*;
 use crate::zero_hour::samples::declared;
+use crate::zero_hour::types::model_bones::ModelBones;
 
 /// The type of the unit `unit`.
 fn unit(unit: ImportedUnit) -> ImportedType {
@@ -12,12 +14,7 @@ fn unit(unit: ImportedUnit) -> ImportedType {
 use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
-
-/// A type of no weapon.
-const NO_WEAPONS: TypeWeapons<'static> = TypeWeapons {
-    all: &[],
-    by_slot: &[],
-};
+use crate::zero_hour::looks::object_flight::samples::shell_projectile;
 
 /// The objects of each kind the import's rule of bodies tells apart.
 const BODIES: &str = "Object Tank
@@ -41,6 +38,16 @@ Object Raptor
     TakeoffPause = 500
     ReturnToBaseIdleTime = 10000
     OutOfAmmoDamagePerSecond = 10%
+  End
+  Geometry = CYLINDER
+  GeometryMajorRadius = 6.5
+  GeometryHeight = 20.0
+End
+Object Bomber
+  KindOf = VEHICLE AIRCRAFT
+  Locomotor = SET_NORMAL RaptorWings
+  Behavior = DeliverPayloadAIUpdate ModuleTag_09
+    DoorDelay = 500
   End
   Geometry = CYLINDER
   GeometryMajorRadius = 6.5
@@ -203,6 +210,8 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             bounty: None,
             income: None,
             navigation: UnitNavigationData::new(gait, radius * radius),
+            crush: None,
+            topple: None,
             mover: None,
             second_life: None,
             flight: None,
@@ -225,6 +234,8 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             bounty: None,
             income: None,
             navigation: None,
+            crush: None,
+            topple: None,
             mover: None,
             second_life: None,
             flight: None,
@@ -316,7 +327,29 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             kind: declared("unresistable"),
         }),
     });
-    assert_eq!(raptor, unit(flies));
+    assert_eq!(raptor, unit(flies.clone()));
+    // A delivery's transport flies the same wings with no sortie, as no airfield parks it.
+    let bomber = ImportedType::of(shipped.objects.named("Bomber").unwrap(), &shipped).unwrap();
+    flies.sortie = None;
+    assert_eq!(bomber, unit(flies));
+    // Wings of no circling radius circle at their least turn, their least speed over their turn
+    // rate: 60 m a second at 25° a second, 60 ÷ (25π ÷ 180) ≈ 137.51 m, to the `f32`'s rounding
+    // of its frame and of π; wings that circle the other way, or turn not at all, the engine's
+    // wings do not hold.
+    shipped
+        .locomotors
+        .read(
+            b"Locomotor Least\n MinSpeed = 60\n TurnRate = 25\n Appearance = WINGS\nEnd\n\
+              Locomotor Back\n CirclingRadius = -100\n Appearance = WINGS\nEnd\n\
+              Locomotor Stiff\n MinSpeed = 60\n Appearance = WINGS\nEnd\n",
+        )
+        .unwrap();
+    let circling = |name: &str| ImportedType::circling(shipped.locomotors.get(name).unwrap());
+    let least = circling("Least").unwrap();
+    assert!((least - 137.509_87).abs() < 1e-3, "{least}");
+    assert_eq!(circling("RaptorWings"), Ok(100.0));
+    assert_eq!(circling("Back"), Err(TypeError::Flight));
+    assert_eq!(circling("Stiff"), Err(TypeError::Flight));
     // A jet of no taxi locomotor has no speed on the ground, so its sortie is none.
     let untaxied = shipped.objects.named("Untaxied").unwrap();
     assert_eq!(ImportedType::of(untaxied, &shipped), Err(TypeError::Sortie));
@@ -398,7 +431,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     let wide_reach = wide.unwrap().shape.circle_radius().unwrap();
     assert_eq!(rig.reach(Num::ZERO), Some([wide_reach; 2]));
     let mut writer = SectionWriter::default();
-    rig.write(&mut writer, None, NO_WEAPONS);
+    rig.write(&mut writer, &TypeAdditions::default());
     let written = Toml::write(&writer.into_table());
     assert!(
         written.contains("[[variations]]") && !written.contains("[collision]"),
@@ -435,6 +468,13 @@ Object Worker
     MaxHealth = 100
   End
 End
+Object Technical
+  KindOf = VEHICLE SALVAGER WEAPON_SALVAGER
+  IsTrainable = Yes
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
 Object Colonel
   KindOf = INFANTRY HERO
   Body = ActiveBody ModuleTag_01
@@ -445,6 +485,27 @@ Object Pilot
   KindOf = INFANTRY IGNORES_SELECT_ALL
   Body = ActiveBody ModuleTag_01
     MaxHealth = 100
+  End
+End
+Object Cannon
+  KindOf = VEHICLE
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+  Behavior = DeployStyleAIUpdate ModuleTag_02
+    Turret
+      TurretTurnRate = 80
+    End
+    PackTime = 1000
+    UnpackTime = 3333
+  End
+End
+Object Unsteady
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+  Behavior = DeployStyleAIUpdate ModuleTag_02
+    UnpackTime = -5
   End
 End
 Object Wall
@@ -508,6 +569,11 @@ Object Idle
     AutoAcquireEnemiesWhenIdle = Yes Stealthed
   End
 End
+Object Digger
+  Behavior = DozerAIUpdate ModuleTag_07
+    AutoAcquireEnemiesWhenIdle = Yes
+  End
+End
 Object Fixed
   Behavior = AIUpdateInterface ModuleTag_07
     Turret
@@ -553,6 +619,26 @@ Object Display
     ActualMoney = No
   End
 End
+Object Patriot
+  KindOf = PROJECTILE SMALL_MISSILE
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+  ArmorSet
+    Conditions = None
+    Armor = ProjectileArmor
+  End
+  Behavior = SlowDeathBehavior ModuleTag_02
+    DestructionDelay = 100
+  End
+  Behavior = AutoDepositUpdate ModuleTag_03
+    DepositTiming = 1000
+    DepositAmount = 200
+  End
+End
+Object Shell
+  KindOf = PROJECTILE BALLISTIC_MISSILE
+End
 ";
 
 #[test]
@@ -580,6 +666,8 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             bounty: None,
             income: None,
             navigation: None,
+            crush: None,
+            topple: None,
             mover: None,
             second_life: None,
             flight: None,
@@ -596,17 +684,33 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     soldier.combat = Some(CombatPatch {
         armor: Some(declared("humanarmor")),
         armors: Some(vec![TaggedArmorData {
-            when: RulesNames::default().armor_upgraded,
+            when: TagFilterData::new(FilterData::parse("all:armor_upgrade").unwrap().tags),
             armor: declared("chemsuitarmor"),
         }]),
         ..CombatPatch::default()
     });
     assert_eq!(of("Soldier"), unit(soldier));
     assert_eq!(of("Veteran"), of("Soldier"));
+    // A `DeployStyleAIUpdate` deploys its unit over its `UnpackTime` of 3,333 ms,
+    // ⌈3333 · 0.03⌉ = 100 frames, 3,333 ms, and packs it over its 1,000 ms, 30 frames, holding the
+    // rules package's `deployed`; a time below 0 is no time the game holds.
+    let deploy = DeployData {
+        unpack_ms: 3333,
+        pack_ms: 1000,
+        modifier: declared("deployed"),
+    };
+    let cannon = of("Cannon").into_unit().combat.unwrap();
+    assert_eq!(cannon.deploy, Some(deploy));
+    let unsteady = ImportedType::of(ini.named("Unsteady").unwrap(), &ZeroHourRules::default());
+    assert_eq!(unsteady, Err(TypeError::Deploy));
     // A worker, a hero and a pilot select all passes over take the tags the selection's keys
-    // take by, beside their infantry's.
+    // take by, beside their infantry's; a trainable salvager the tags a salvage crate tests.
     for (name, tags) in [
         ("Worker", vec!["infantry", "dozer", "harvester"]),
+        (
+            "Technical",
+            vec!["vehicle", "salvager", "weapon_salvager", "trainable"],
+        ),
         ("Colonel", vec!["infantry", "hero"]),
         ("Pilot", vec!["infantry", "ignores_select_all"]),
     ] {
@@ -664,6 +768,24 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             "{name}"
         );
     }
+    // A type's death actions join its `combat`, beside its armor, or alone of a type of none.
+    let deaths = TypeAdditions {
+        deaths: vec![declared("crate_a"), declared("crate_b")],
+        ..TypeAdditions::default()
+    };
+    let combat = |name: &str| {
+        let mut writer = SectionWriter::default();
+        of(name).write(&mut writer, &deaths);
+        let written = Toml::write(&writer.into_table());
+        let combat = written.split("[combat]\n").nth(1).unwrap_or_default();
+        combat.split("\n\n").next().unwrap().trim_end().to_owned()
+    };
+    let named = "deaths = [\"crate_a\", \"crate_b\"]";
+    assert_eq!(
+        combat("Soldier"),
+        format!("armor = \"humanarmor\"\n{named}")
+    );
+    assert_eq!(combat("Ghost"), named);
     // The gunner's turret turns 60° a second, and carries its `SECONDARY` slot; a turret of no
     // weapon, or of no turn, is none.
     let turret = TurretPatch {
@@ -696,7 +818,11 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         ..ModelBones::default()
     };
     let mut writer = SectionWriter::default();
-    of("Launcher").write(&mut writer, Some(&bones), NO_WEAPONS);
+    let added = TypeAdditions {
+        bones: Some(bones),
+        ..TypeAdditions::default()
+    };
+    of("Launcher").write(&mut writer, &added);
     let written = Toml::write(&writer.into_table());
     let turret = "[turret]\npivot = [\"1\", \"2\", \"3\"]\nturn_rate = \"60\"\n\n\
                   [turret.pitch]\nfire_deg = \"70\"\nleast_deg = \"0\"\npivot = [\"0\", \"4\", \"0\"]\n\
@@ -713,11 +839,12 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             by_slot.iter().map(|slot| names(slot)).collect::<Vec<_>>(),
         );
         let mut writer = SectionWriter::default();
-        let weapons = TypeWeapons {
-            all: &all,
-            by_slot: &by_slot,
+        let added = TypeAdditions {
+            weapons: all,
+            weapon_slots: by_slot,
+            ..TypeAdditions::default()
         };
-        of("Gunner").write(&mut writer, None, weapons);
+        of("Gunner").write(&mut writer, &added);
         Toml::write(&writer.into_table())
             .lines()
             .find(|line| line.starts_with("places"))
@@ -731,44 +858,102 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     assert_eq!(places(&["a"], &[&["a"]]), Some("places = []".to_owned()));
     // The gunner scans each 250 ms, ⌈250 × 0.03⌉ = 8 frames, written as ⌊8 × 100 / 3⌋ = 266 ms,
     // for every hostile unit, as it attacks buildings; the idle turret each 2,000 ms, 60 frames,
-    // by default, and for the targets of the rules data's defaults; a `No` scans for none.
+    // by default, and for the targets of the rules data's defaults; a `No` scans for none. The
+    // gunner scans only while it does not hide, the turret of `Stealthed` whatever it is
+    // (04-capabilities/control.md, A hiding unit scans as its type allows).
     let hostiles = FilterData::parse("hostiles").unwrap();
-    let scan = |ms, targets| {
+    let shown = RulesNames::default().shown;
+    let scan = |ms, targets, requires| {
         Some(AcquirePatch {
             scan_ms: Some(ms),
             targets,
+            requires,
         })
     };
-    let scans = |name: &str| of(name).into_unit().acquire;
-    assert_eq!(scans("Gunner"), scan(266, Some(vec![hostiles])));
-    assert_eq!(scans("Idle"), scan(2000, None));
+    let stealth = StealthData {
+        delay_ms: 0,
+        breaks: Vec::new(),
+        speed_max: None,
+        requires: TagFilterData::default(),
+        rider: false,
+    };
+    let hiding = TypeAdditions {
+        stealth: Some(stealth),
+        ..TypeAdditions::default()
+    };
+    let scans = |name: &str| of(name).acquire(&hiding);
+    assert_eq!(
+        scans("Gunner"),
+        scan(266, Some(vec![hostiles.clone()]), Some(shown))
+    );
+    assert_eq!(scans("Idle"), scan(2000, None, None));
+    // A gunner that does not hide writes no requirement.
+    let shown_gunner = of("Gunner").acquire(&TypeAdditions::default());
+    assert_eq!(shown_gunner, scan(266, Some(vec![hostiles]), None));
     assert_eq!(scans("Fixed"), None);
+    // A dozer scans for nothing, as its scan would take it from its builds.
+    assert_eq!(scans("Digger"), None);
+    // A missile of a living body flies with its life of 100, the tag of its kind, its armor and
+    // its death, kept 100 ms, 3 frames, and nothing else of a unit's, as its deposit; one of no
+    // body flies alone.
+    let flight = shell_projectile(400);
+    let projectile = |name: &str| {
+        ImportedType::projectile(
+            flight.clone(),
+            ini.named(name).unwrap(),
+            &ZeroHourRules::default(),
+        )
+    };
+    let mut patriot = lives(100, Some("projectilearmor"), vec!["small_missile"]).into_unit();
+    patriot.combat = Some(CombatPatch {
+        armor: Some(declared("projectilearmor")),
+        on_death: Some(OnDeath::Keep {
+            ms: NonZeroU32::new(100).unwrap(),
+        }),
+        ..CombatPatch::default()
+    });
+    let living = ImportedType::Projectile {
+        flight: flight.clone(),
+        unit: Some(Box::new(patriot)),
+    };
+    assert_eq!(projectile("Patriot"), Ok(living));
+    let alone = ImportedType::Projectile {
+        flight: flight.clone(),
+        unit: None,
+    };
+    assert_eq!(projectile("Shell"), Ok(alone));
+    assert_eq!(projectile("Shell").unwrap().life(), None);
 }
 
 #[test]
 fn an_object_sees_by_its_shroud_clearing_range_or_else_its_vision_range() {
-    // A scout of both ranges clears the shroud by its `ShroudClearingRange`; a tank of a
-    // `VisionRange` alone, by it; a wall of a range of 0, or of none, sees nothing.
+    // A scout of both ranges clears the shroud by its `ShroudClearingRange`, and shows itself
+    // within its `ShroudRevealToAllRange` of 60.5 unless hiding or constructing; a tank of a
+    // `VisionRange` alone, by it, shown to none, as a range of 0 shows nothing; a wall of a range
+    // of 0, or of none, sees nothing, nor is shown, of any `ShroudRevealToAllRange`.
     let ini = ObjectIni::of(&["Object Scout
   VisionRange = 125
   ShroudClearingRange = 300
+  ShroudRevealToAllRange = 60.5
 End
 Object Tank
   VisionRange = 150.5
+  ShroudRevealToAllRange = 0
 End
 Object Wall
   VisionRange = 100
   ShroudClearingRange = 0
+  ShroudRevealToAllRange = 60
 End
 Object Rock
 End
 "]);
-    let sight = |name: &str| {
+    let vision = |name: &str| {
         let object = ini.named(name).unwrap();
         let typed = ImportedType::of(object, &ZeroHourRules::default()).unwrap();
-        let vision = typed.into_unit().vision;
-        vision.map(|vision| vision.sight.range())
+        typed.into_unit().vision
     };
+    let sight = |name: &str| vision(name).map(|vision| vision.sight.range());
     assert_eq!(
         ["Scout", "Tank", "Wall", "Rock"].map(sight),
         [
@@ -778,6 +963,11 @@ End
             None
         ]
     );
+    let exposed = FilterData::parse("all:!hiding:!constructing").unwrap();
+    let scout = vision("Scout").unwrap().shown.unwrap();
+    assert_eq!(scout.range.get(), Num::int(60) + Num::HALF);
+    assert_eq!(*scout.requires.filter(), exposed);
+    assert_eq!(vision("Tank").unwrap().shown, None);
 }
 
 #[test]
@@ -871,4 +1061,171 @@ fn a_type_of_an_ai_module_that_drives_retaliates_by_its_vision_range() {
     assert_eq!(of(&rules, "Tank"), Some(tank));
     assert_eq!(of(&rules, "Fixed"), None);
     assert_eq!(of(&rules, "Mindless"), None);
+}
+
+#[test]
+fn an_objects_crush_levels_become_tags_a_driver_crushes_its_levels_and_a_lifeless_one_topples() {
+    // A crusher of 2 that drives crushes the enemies of `crushable_2`, and, crushable at 2, holds
+    // the tags of the levels above, 3 and 4; a soldier crushable at 0, which a poison hurts, holds
+    // `poisonable` and those of 1 to 4, a palm crushable at 1 those of 2 to 4, and a squish every
+    // level's, a sedan of a set of `CARBOMB` `car_bombable`, a dozer of a set of
+    // `MINE_CLEARING_DETAIL` that set's condition, which it holds for good; a statue of no level
+    // holds none and a wall crushable at 4 none, as no crusher passes 4. A crusher that stands
+    // crushes nothing, and one of level 5 passes the tags the rules package says.
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&["Object Crusader
+  Locomotor = SET_NORMAL TankTreads
+  CrusherLevel = 2
+  CrushableLevel = 2
+  Geometry = CYLINDER
+  GeometryMajorRadius = 5.0
+End
+Object Ranger
+  CrushableLevel = 0
+  Behavior = PoisonedBehavior ModuleTag_01
+    PoisonDamageInterval = 100
+    PoisonDuration = 3000
+  End
+End
+Object Palm
+  CrushableLevel = 1
+End
+Object Sedan
+  WeaponSet
+    Conditions = None
+  End
+  WeaponSet
+    Conditions = CARBOMB
+    Weapon = PRIMARY CarBomb
+  End
+End
+Object Dozer
+  WeaponSet
+    Conditions = MINE_CLEARING_DETAIL
+    Weapon = PRIMARY Disarm
+  End
+End
+Object Squished
+  CrushableLevel = 3
+  Behavior = SquishCollide ModuleTag_01
+  End
+End
+Object Statue
+End
+Object Wall
+  CrushableLevel = 4
+End
+Object Standing
+  CrusherLevel = 2
+End
+Object Train
+  Locomotor = SET_NORMAL TankTreads
+  CrusherLevel = 5
+End
+Object Tree
+  CrushableLevel = 1
+  Behavior = ToppleUpdate ModuleTag_08
+    StumpName = TreeSpruceStump
+  End
+  Behavior = SlowDeathBehavior ModuleTag_09
+    DeathTypes = NONE +TOPPLED
+    DestructionDelay = 20000
+  End
+  Behavior = SlowDeathBehavior ModuleTag_10
+    DestructionDelay = 3000
+  End
+End
+Object Lamp
+  Body = ActiveBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  Behavior = ToppleUpdate ModuleTag_03
+  End
+  Behavior = SlowDeathBehavior ModuleTag_04
+    DeathTypes = NONE +TOPPLED
+    DestructionDelay = 20000
+  End
+End
+Object Post
+  Behavior = ToppleUpdate ModuleTag_03
+  End
+  Behavior = SlowDeathBehavior ModuleTag_04
+    DeathTypes = ALL -TOPPLED
+    DestructionDelay = 20000
+  End
+End
+Object House
+  Body = StructureBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  GeometryHeight = 225.0
+  Behavior = SlowDeathBehavior ModuleTag_03
+    DestructionDelay = 3000
+  End
+  Behavior = StructureCollapseUpdate ModuleTag_04
+    MinCollapseDelay = 500
+    MaxCollapseDelay = 1000
+    CollapseDamping = 0.5
+  End
+End
+Object Shack
+  Body = StructureBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  Behavior = SlowDeathBehavior ModuleTag_03
+    DestructionDelay = 3000
+  End
+End
+"]));
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
+    let tags = |name: &str| {
+        let tags = of(name).unwrap().into_unit().tags;
+        tags.map_or_else(Vec::new, |tags| tags.0)
+    };
+    let levels = |levels: &[u8]| -> Vec<DeclaredName> {
+        levels
+            .iter()
+            .map(|level| declared(&format!("crushable_{level}")))
+            .collect()
+    };
+    let crusader = of("Crusader").unwrap().into_unit();
+    assert_eq!(
+        crusader.crush,
+        Some(CrushData {
+            crushes: FilterData::parse("enemies:crushable_2").unwrap(),
+            action: declared("crush"),
+        })
+    );
+    assert_eq!(tags("Crusader"), levels(&[3, 4]));
+    let mut ranger = vec![declared("poisonable")];
+    ranger.extend(levels(&[1, 2, 3, 4]));
+    assert_eq!(tags("Ranger"), ranger);
+    assert_eq!(tags("Palm"), levels(&[2, 3, 4]));
+    assert_eq!(tags("Sedan"), vec![declared("car_bombable")]);
+    assert_eq!(tags("Dozer"), vec![declared("set_mine_clearing_detail")]);
+    assert_eq!(tags("Squished"), levels(&[1, 2, 3, 4]));
+    assert_eq!(tags("Statue"), levels(&[]));
+    assert_eq!(tags("Wall"), levels(&[]));
+    assert_eq!(of("Standing").unwrap().into_unit().crush, None);
+    assert_eq!(of("Train"), Err(TypeError::CrushLevel));
+    // A tree of no life lies by its slow death of `TOPPLED`, 20,000 ms, not its normal death's
+    // 3,000; a lamp of life, and a post of no slow death of `TOPPLED`, topple not.
+    let topple = |name: &str| of(name).unwrap().into_unit().topple;
+    assert_eq!(topple("Tree"), Some(ToppleData { keep_ms: 20_000 }));
+    assert_eq!(topple("Lamp"), None);
+    assert_eq!(topple("Post"), None);
+    assert_eq!(topple("Ranger"), None);
+    // A collapse keeps its house from its longest delay, 1,000 ms, until its 225 high are under
+    // the ground at the game's gravity of 900 a second squared less its damping of 0.5, 450:
+    // √(2 × 225 / 450) = 1 s more, 2,000 ms, past its slow death's 3,000; a shack of none keeps
+    // its slow death's.
+    let kept = |name: &str| {
+        let combat = of(name).unwrap().into_unit().combat.unwrap();
+        combat.on_death.unwrap()
+    };
+    let ms = |ms| OnDeath::Keep {
+        ms: NonZeroU32::new(ms).unwrap(),
+    };
+    assert_eq!(kept("House"), ms(2000));
+    assert_eq!(kept("Shack"), ms(3000));
 }

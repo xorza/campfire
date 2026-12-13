@@ -6,7 +6,7 @@
     reason = "a Bevy query names its data and its filters in one type"
 )]
 
-use bevy_ecs::schedule::SystemSet;
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::world::World;
 use campfire_actions::{
     ActionBook, ActionRange, ActionTarget, ActionsSystems, Aim, Delivery, DeliveryAims,
@@ -17,17 +17,23 @@ use campfire_deliveries::{Deliverers, Delivering, Launcher};
 use campfire_geometry::Bounds;
 use campfire_math::{Num, Vec3};
 use campfire_sim::{Capability, Position, SimWorld, StableId};
-use campfire_units::{Body, MapBook, UnitGrid, UnitTypes};
+use campfire_units::{Body, BodyUnit, MapBook, UnitGrid, UnitTypes};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
+use crate::decoy_spec::DecoySpec;
 use crate::homers::Homers;
 use crate::projectile::LaunchAim;
 
 mod curve;
+mod decoy_spec;
+mod decoyed;
+mod decoys;
+mod decoys_data;
 mod error;
 mod flight_state;
 mod flights;
 mod flying;
+mod free_fall_data;
 mod heading;
 mod homers;
 mod launching;
@@ -42,11 +48,17 @@ mod projectiles_api;
 mod projectiles_effect;
 mod struck_units;
 
+pub use crate::decoyed::Decoyed;
+pub use crate::decoys::Decoys;
+pub use crate::decoys_data::DecoysData;
 pub use crate::error::{
-    ProjectileDataError, ProjectileDeliveryError, ProjectileError, ProjectilesRefusal,
+    DecoysError, ProjectileDataError, ProjectileDeliveryError, ProjectileError, ProjectilesRefusal,
 };
-pub use crate::flight_state::{CurveState, FlightState, HomingState, LineState, SteeredState};
+pub use crate::flight_state::{
+    CurveState, FallState, FlightState, HomingState, LineState, SteeredState,
+};
 pub use crate::flying::Flying;
+pub use crate::free_fall_data::FreeFallData;
 pub use crate::heading::Heading;
 pub use crate::launching::Launching;
 pub use crate::projectile::{Flight, Payload, Projectile};
@@ -71,6 +83,9 @@ pub struct Projectiles;
 /// The steps of `projectiles`.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]
 pub enum ProjectilesSystems {
+    /// The volleys of decoys due are thrown, and the projectiles they drew turn, before the
+    /// projectiles fly.
+    Decoy,
     /// Projectiles fly a step, and their hits and ends run their actions' hooks.
     Fly,
     /// The ranged attacks and the actions that fire take their shots.
@@ -83,11 +98,12 @@ impl ModuleSystems for ProjectilesSystems {
     const ALL: &'static [Self] = &Self::ALL;
 
     fn place(self) -> SetPlace {
-        SetPlace::at(match self {
-            Self::Fly => ActionsSystems::Travel,
-            Self::TakeShots => ActionsSystems::Fire,
-            Self::Launch => ActionsSystems::Launch,
-        })
+        match self {
+            Self::Decoy => SetPlace::at(ActionsSystems::Travel).before(Self::Fly),
+            Self::Fly => SetPlace::at(ActionsSystems::Travel),
+            Self::TakeShots => SetPlace::at(ActionsSystems::Fire),
+            Self::Launch => SetPlace::at(ActionsSystems::Launch),
+        }
     }
 }
 
@@ -107,6 +123,16 @@ impl Module for Projectiles {
         d.scratch::<ProjectileLaunches>();
         d.callback::<Deliverers>(Capability::Projectiles, Self::deliver);
         d.require::<Projectile, FlightState>();
+        // A unit of a type of decoys holds them from its spawn, and each projectile holds whether
+        // they drew it (04-capabilities/actions.md, A type may throw decoys).
+        d.section::<DecoysData>();
+        d.book::<ById<UnitType, DecoySpec>>(DecoySpec::book);
+        d.component::<Decoys>();
+        d.timed::<Decoys>();
+        d.part::<BodyUnit, Decoys>(|at| at.of_type::<DecoySpec>().map(|_| Decoys::default()));
+        d.component::<Decoyed>();
+        d.timed::<Decoyed>();
+        d.require::<Projectile, Decoyed>();
         d.observer(Flying::lose_teleported);
         d.observer(Flying::lose_died);
         d.extend::<UnitTypes>(|cx, types| {
@@ -129,6 +155,19 @@ impl Module for Projectiles {
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.server(ProjectilesSystems::TakeShots, Launching::take_shots);
         cx.server(ProjectilesSystems::Launch, Launching::launch);
+        let decoys = cx
+            .book::<ById<UnitType, DecoySpec>>()
+            .is_some_and(|decoys| !decoys.is_empty());
+        if decoys {
+            cx.server(
+                ProjectilesSystems::Launch,
+                Decoys::draw.before(Launching::launch),
+            );
+            cx.server(
+                ProjectilesSystems::Decoy,
+                (Decoys::throw, Decoyed::turn).chain(),
+            );
+        }
         cx.server(
             ProjectilesSystems::Fly,
             UnitGrid::before_reading(Flying::fly),
@@ -139,11 +178,11 @@ impl Module for Projectiles {
 impl Projectiles {
     /// The engine tag of projectile types: a filter selects their units only when it names it.
     pub const TAG: EngineTag =
-        EngineTag::new(4, "projectile", TagProperties::NONE.with_named_only());
+        EngineTag::new(6, "projectile", TagProperties::NONE.with_named_only());
 
     /// Launches the fan of `launcher`, which aimed at `target` from `from`: a homing projectile at
-    /// a unit for a homing type; a curve or a steered projectile from its caster's center to its
-    /// unit's center or to its point for a curve or a steered type; or the fan's projectiles along
+    /// a unit for a homing type; a curve, a steered or a falling projectile from its caster's
+    /// center to its unit's center or to its point for a type that flies one; or the fan's projectiles along
     /// lines spread evenly over its spread around the aim, which for an action aimed at a point end
     /// there at the latest; nothing for no target, a unit that is gone, or an aim of no direction.
     fn deliver(world: &mut World, launcher: Launcher, from: Vec3, target: ActionTarget) {
@@ -165,7 +204,7 @@ impl Projectiles {
         }
         if matches!(
             spec.flight(),
-            ProjectileFlight::Curve | ProjectileFlight::Steered
+            ProjectileFlight::Curve | ProjectileFlight::Steered | ProjectileFlight::Fall
         ) {
             let map = world.resource::<MapBook>();
             let to = match target {
@@ -271,6 +310,7 @@ impl Projectiles {
             unit_type,
             flight,
             payload: LaunchPayload::Action { by, cast },
+            decoyed: None,
         }));
         debug_assert!(
             id.is_none() || launches.len() == before + 1,
@@ -292,6 +332,8 @@ pub mod internals {
     use campfire_values::{ActionId, DamageKind, Rank, UnitType};
 
     use crate::Projectiles;
+    use crate::decoy_spec::DecoySpec;
+    use crate::decoys_data::DecoysData;
     use crate::projectile::{Flight, LaunchAim, Payload, Projectile};
     use crate::projectile_data::ProjectileData;
     use crate::projectile_launches::{Launch, LaunchPayload, ProjectileLaunches};
@@ -307,6 +349,21 @@ pub mod internals {
             let spec = ProjectileSpec::of(data, tags, rate)
                 .expect("a test's projectile hits tags its match has");
             ById::<UnitType, ProjectileSpec>::amend(world, |_, book| book.set(unit_type, spec));
+        }
+
+        /// Gives `unit_type` the decoys of `data`, of the decoy type `decoy`, its filters naming
+        /// tags of the match's, its times in ticks of the match's rate.
+        pub fn give_decoys(
+            world: &mut World,
+            unit_type: UnitType,
+            decoy: UnitType,
+            data: &DecoysData,
+        ) {
+            let rate = *world.resource::<MatchRate>();
+            let tags = world.resource::<UnitTypeBook>().tags();
+            let spec = DecoySpec::of(data, decoy, tags, rate)
+                .expect("a test's decoys name tags its match has");
+            Units::give_type(world, unit_type, spec);
         }
 
         /// Launches a projectile of the line type `unit_type` from `source` at the origin along the
@@ -334,13 +391,14 @@ pub mod internals {
                     source,
                     damage: Self::ten(),
                 },
+                decoyed: None,
             });
         }
 
-        /// Launches a projectile of the steered type `unit_type` from `source` at `from`, a point
-        /// in space, at the unit `target`'s center, carrying 10 damage, from the next tick; none
-        /// for a target that is gone.
-        pub fn fire_steered(
+        /// Launches a projectile of the type `unit_type`, which flies at an aim, from `source` at
+        /// `from`, a point in space, at the unit `target`'s center, carrying 10 damage, from the
+        /// next tick; none for a target that is gone.
+        pub fn fire_aimed(
             world: &mut World,
             source: StableId,
             unit_type: UnitType,
@@ -372,6 +430,7 @@ pub mod internals {
                     source,
                     damage: Self::ten(),
                 },
+                decoyed: None,
             });
         }
 

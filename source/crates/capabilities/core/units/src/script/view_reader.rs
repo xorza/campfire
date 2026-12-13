@@ -17,6 +17,7 @@ use campfire_sim::{EntityIndex, Position, SimTick, StableId};
 use campfire_values::{Team, UnitTags, UnitType};
 
 use crate::bodies::body::Body;
+use crate::contracts::tethered::Tethered;
 use crate::kind::entity_filters::UnitFilter;
 use crate::kind::owner::Owner;
 use crate::kind::unit_entity::UnitEntity;
@@ -70,6 +71,7 @@ type CoreReads = (
     Option<&'static SpawnPoint>,
     Option<&'static Owner>,
     Option<&'static UnitTags>,
+    Option<&'static Tethered>,
 );
 
 /// The core's parts of each unit, and the units whose parts changed since the last read.
@@ -474,7 +476,7 @@ impl CoreSource {
         entity: Entity,
         kept: Option<UnitRow>,
     ) -> Option<UnitRow> {
-        let (&position, &team, &unit_type, body, spawn, owner, tags) =
+        let (&position, &team, &unit_type, body, spawn, owner, tags, tethered) =
             self.parts.get_manual(world, entity).ok()?;
         let (alive, targetable) = kept.map_or((true, false), |row| (row.alive, row.targetable));
         Some(UnitRow {
@@ -487,6 +489,7 @@ impl CoreSource {
             targetable,
             unit_type,
             owner: owner.map(|owner| owner.player_slot()),
+            maker: tethered.map(|tethered| tethered.maker()),
             tags: tags.copied().unwrap_or_default(),
         })
     }

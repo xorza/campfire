@@ -1,4 +1,6 @@
 use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
+use crate::zero_hour::format::ini::object_ini::ini_convert::ConvertKind;
+use crate::zero_hour::format::ini::object_ini::ini_sabotage::SabotageKind;
 
 /// The class a `Behavior` line of an object names, of those the import reads: the one reader of
 /// the line's token, so a class has one meaning whatever module reads its fields.
@@ -10,16 +12,56 @@ pub(crate) enum ModuleClass {
     Spawn,
     AutoDeposit,
     OclSpecialPower,
-    AutoHeal,
+    BaseRegenerate,
+    StickyBomb,
+    DemoTrap,
+    /// A `MinefieldBehavior`, whose object is a field of mines its touchers set off.
+    Minefield,
+    SquishCollide,
+    Topple,
+    Poisoned,
+    Flammable,
+    FireWeapon,
+    /// A `FireWeaponWhenDeadBehavior`, whose weapon its object fires as it dies.
+    DeathWeapon,
+    /// An `EjectPilotDie`, whose object ejects its pilot as it dies.
+    EjectPilot,
+    /// A `BattlePlanUpdate`, whose object chooses its player's battle plan.
+    BattlePlan,
+    PointDefense,
+    SpecialAbility,
+    /// A module of a class that derives `SpecialPowerModule` but `OCLSpecialPower`, whose power
+    /// may start paused.
+    PowerModule(PowerClass),
+    Assist,
+    Collapse,
     Upgrade(UpgradeClass),
     Physics,
     Lifetime,
     PropagandaTower,
+    Horde,
+    /// A `SlavedUpdate`, whose object follows its master.
+    Slaved,
+    /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
+    UpgradeDie,
     Overcharge,
+    /// A `PowerPlantUpdate`, whose plant's rods its upgrade extends.
+    PowerPlant,
+    RepairDock,
     GrantUpgradeCreate,
+    LockWeaponCreate,
     VeterancyGainCreate,
     Contain(ContainClass),
     Death(DeathClass),
+    /// A crate collide module, whose class says what the crate gives its taker.
+    CrateCollide(CrateClass),
+    /// A `Sabotage*CrateCollide`, whose class says what building it sabotages.
+    Sabotage(SabotageKind),
+    /// A `ConvertToHijackedVehicleCrateCollide` or a `ConvertToCarBombCrateCollide`, whose kind
+    /// says what it does to the vehicle its object walks into.
+    Convert(ConvertKind),
+    CreateCrateDie,
+    DeletionUpdate,
     DumbProjectile,
     /// A `MissileAIUpdate`, which is no AI module of an object that fights.
     Missile,
@@ -27,6 +69,10 @@ pub(crate) enum ModuleClass {
     Production,
     ProductionExit(ExitClass),
     ParkingPlace,
+    Stealth,
+    StealthDetector,
+    ShroudChange,
+    HeightDie,
 }
 
 /// An AI module's class: those whose own fields the import reads, and `Other` for every other
@@ -35,15 +81,19 @@ pub(crate) enum ModuleClass {
 pub(crate) enum AiClass {
     SupplyTruck,
     Worker,
+    Dozer,
     Chinook,
     HackInternet,
     Jet,
+    Delivery,
     AssaultTransport,
+    Deploy,
     Other,
 }
 
-/// An upgrade module's class: those whose effect the import reads, and `Other` for every other
-/// class whose name ends in `Upgrade`.
+/// An upgrade module's class: those whose effect the import reads, `AutoHealBehavior`,
+/// `CountermeasuresBehavior` and `GenerateMinefieldBehavior` among them, and `Other` for every
+/// other class whose name ends in `Upgrade`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UpgradeClass {
     Armor,
@@ -56,7 +106,17 @@ pub(crate) enum UpgradeClass {
     SubObjects,
     ObjectCreation,
     PassengersFire,
+    Stealth,
     CommandSet,
+    LocomotorSet,
+    ExperienceScalar,
+    UnpausePower,
+    GrantScience,
+    CostModifier,
+    ReplaceObject,
+    AutoHeal,
+    Countermeasures,
+    Minefield,
     Other,
 }
 
@@ -67,6 +127,32 @@ pub(crate) enum DeathClass {
     JetSlowDeath,
     HelicopterSlowDeath,
     FxListDie,
+}
+
+/// A crate collide module's class, of those the import reads: a salvage crate's, a money
+/// crate's, a level crate's and a free unit crate's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CrateClass {
+    Salvage,
+    Money,
+    Veterancy,
+    Unit,
+}
+
+/// A class that derives `SpecialPowerModule`, but `OCLSpecialPower`, which the import reads
+/// whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PowerClass {
+    SpecialPowerModule,
+    SpecialAbility,
+    BaikonurLaunch,
+    CashBounty,
+    CashHack,
+    CleanupArea,
+    Defector,
+    Demoralize,
+    FireWeapon,
+    SpyVision,
 }
 
 /// A production exit module's class, of those that name their points.
@@ -86,7 +172,65 @@ impl ModuleClass {
         ("spawnbehavior", Self::Spawn),
         ("autodepositupdate", Self::AutoDeposit),
         ("oclspecialpower", Self::OclSpecialPower),
-        ("autohealbehavior", Self::AutoHeal),
+        ("autohealbehavior", Self::Upgrade(UpgradeClass::AutoHeal)),
+        (
+            "countermeasuresbehavior",
+            Self::Upgrade(UpgradeClass::Countermeasures),
+        ),
+        (
+            "generateminefieldbehavior",
+            Self::Upgrade(UpgradeClass::Minefield),
+        ),
+        ("baseregenerateupdate", Self::BaseRegenerate),
+        ("stickybombupdate", Self::StickyBomb),
+        ("demotrapupdate", Self::DemoTrap),
+        ("minefieldbehavior", Self::Minefield),
+        ("squishcollide", Self::SquishCollide),
+        ("toppleupdate", Self::Topple),
+        ("poisonedbehavior", Self::Poisoned),
+        ("flammableupdate", Self::Flammable),
+        ("fireweaponupdate", Self::FireWeapon),
+        ("fireweaponwhendeadbehavior", Self::DeathWeapon),
+        ("ejectpilotdie", Self::EjectPilot),
+        ("battleplanupdate", Self::BattlePlan),
+        ("pointdefenselaserupdate", Self::PointDefense),
+        ("specialabilityupdate", Self::SpecialAbility),
+        (
+            "specialpowermodule",
+            Self::PowerModule(PowerClass::SpecialPowerModule),
+        ),
+        (
+            "specialability",
+            Self::PowerModule(PowerClass::SpecialAbility),
+        ),
+        (
+            "baikonurlaunchpower",
+            Self::PowerModule(PowerClass::BaikonurLaunch),
+        ),
+        ("cashbountypower", Self::PowerModule(PowerClass::CashBounty)),
+        (
+            "cashhackspecialpower",
+            Self::PowerModule(PowerClass::CashHack),
+        ),
+        (
+            "cleanupareapower",
+            Self::PowerModule(PowerClass::CleanupArea),
+        ),
+        (
+            "defectorspecialpower",
+            Self::PowerModule(PowerClass::Defector),
+        ),
+        (
+            "demoralizespecialpower",
+            Self::PowerModule(PowerClass::Demoralize),
+        ),
+        ("fireweaponpower", Self::PowerModule(PowerClass::FireWeapon)),
+        (
+            "spyvisionspecialpower",
+            Self::PowerModule(PowerClass::SpyVision),
+        ),
+        ("assistedtargetingupdate", Self::Assist),
+        ("structurecollapseupdate", Self::Collapse),
         ("armorupgrade", Self::Upgrade(UpgradeClass::Armor)),
         ("weaponsetupgrade", Self::Upgrade(UpgradeClass::WeaponSet)),
         (
@@ -110,11 +254,46 @@ impl ModuleClass {
             Self::Upgrade(UpgradeClass::PassengersFire),
         ),
         ("commandsetupgrade", Self::Upgrade(UpgradeClass::CommandSet)),
+        (
+            "locomotorsetupgrade",
+            Self::Upgrade(UpgradeClass::LocomotorSet),
+        ),
+        (
+            "experiencescalarupgrade",
+            Self::Upgrade(UpgradeClass::ExperienceScalar),
+        ),
+        (
+            "grantscienceupgrade",
+            Self::Upgrade(UpgradeClass::GrantScience),
+        ),
+        (
+            "unpausespecialpowerupgrade",
+            Self::Upgrade(UpgradeClass::UnpausePower),
+        ),
+        (
+            "costmodifierupgrade",
+            Self::Upgrade(UpgradeClass::CostModifier),
+        ),
+        (
+            "replaceobjectupgrade",
+            Self::Upgrade(UpgradeClass::ReplaceObject),
+        ),
+        ("stealthupgrade", Self::Upgrade(UpgradeClass::Stealth)),
+        ("stealthupdate", Self::Stealth),
+        ("stealthdetectorupdate", Self::StealthDetector),
+        ("dynamicshroudclearingrangeupdate", Self::ShroudChange),
+        ("heightdieupdate", Self::HeightDie),
         ("physicsbehavior", Self::Physics),
         ("lifetimeupdate", Self::Lifetime),
         ("propagandatowerbehavior", Self::PropagandaTower),
+        ("hordeupdate", Self::Horde),
+        ("slavedupdate", Self::Slaved),
+        ("upgradedie", Self::UpgradeDie),
         ("overchargebehavior", Self::Overcharge),
+        ("powerplantupdate", Self::PowerPlant),
+        ("repairdockupdate", Self::RepairDock),
         ("grantupgradecreate", Self::GrantUpgradeCreate),
+        ("lockweaponcreate", Self::LockWeaponCreate),
         ("veterancygaincreate", Self::VeterancyGainCreate),
         ("transportcontain", Self::Contain(ContainClass::Transport)),
         ("garrisoncontain", Self::Contain(ContainClass::Garrison)),
@@ -152,9 +331,12 @@ impl ModuleClass {
         ("missileaiupdate", Self::Missile),
         ("supplytruckaiupdate", Self::Ai(AiClass::SupplyTruck)),
         ("workeraiupdate", Self::Ai(AiClass::Worker)),
+        ("dozeraiupdate", Self::Ai(AiClass::Dozer)),
         ("chinookaiupdate", Self::Ai(AiClass::Chinook)),
         ("hackinternetaiupdate", Self::Ai(AiClass::HackInternet)),
         ("jetaiupdate", Self::Ai(AiClass::Jet)),
+        ("deliverpayloadaiupdate", Self::Ai(AiClass::Delivery)),
+        ("deploystyleaiupdate", Self::Ai(AiClass::Deploy)),
         (
             "assaulttransportaiupdate",
             Self::Ai(AiClass::AssaultTransport),
@@ -173,6 +355,58 @@ impl ModuleClass {
             Self::ProductionExit(ExitClass::SupplyCenter),
         ),
         ("parkingplacebehavior", Self::ParkingPlace),
+        (
+            "salvagecratecollide",
+            Self::CrateCollide(CrateClass::Salvage),
+        ),
+        ("moneycratecollide", Self::CrateCollide(CrateClass::Money)),
+        (
+            "veterancycratecollide",
+            Self::CrateCollide(CrateClass::Veterancy),
+        ),
+        ("unitcratecollide", Self::CrateCollide(CrateClass::Unit)),
+        (
+            "converttohijackedvehiclecratecollide",
+            Self::Convert(ConvertKind::Hijack),
+        ),
+        (
+            "converttocarbombcratecollide",
+            Self::Convert(ConvertKind::CarBomb),
+        ),
+        (
+            "sabotagepowerplantcratecollide",
+            Self::Sabotage(SabotageKind::PowerPlant),
+        ),
+        (
+            "sabotagemilitaryfactorycratecollide",
+            Self::Sabotage(SabotageKind::MilitaryFactory),
+        ),
+        (
+            "sabotagecommandcentercratecollide",
+            Self::Sabotage(SabotageKind::CommandCenter),
+        ),
+        (
+            "sabotagesuperweaponcratecollide",
+            Self::Sabotage(SabotageKind::Superweapon),
+        ),
+        (
+            "sabotagesupplycentercratecollide",
+            Self::Sabotage(SabotageKind::SupplyCenter),
+        ),
+        (
+            "sabotagesupplydropzonecratecollide",
+            Self::Sabotage(SabotageKind::SupplyDropzone),
+        ),
+        (
+            "sabotageinternetcentercratecollide",
+            Self::Sabotage(SabotageKind::InternetCenter),
+        ),
+        (
+            "sabotagefakebuildingcratecollide",
+            Self::Sabotage(SabotageKind::FakeBuilding),
+        ),
+        ("createcratedie", Self::CreateCrateDie),
+        ("deletionupdate", Self::DeletionUpdate),
     ];
 
     /// The class `token` names, of either case: the one of its name, else an AI module of no

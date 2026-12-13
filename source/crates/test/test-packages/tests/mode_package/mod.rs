@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use campfire_actions::{
-    ActionProblem, EffectData, EffectTo, LaunchLists, ListedEffect, PipelineField,
+    ActionProblem, EffectData, EffectRule, EffectTo, LaunchLists, ListHook, ListedEffect,
 };
 use campfire_areas::LandEffectData;
 use campfire_capabilities::Release;
@@ -55,6 +55,7 @@ const STILLNESS: &str = "moba/heroes/rime/scripts/stillness.rhai";
 const SNOW_OWL: &str = "moba/heroes/rime/scripts/snow_owl.rhai";
 const CREEP_AI: &str = "engine/ai/scripts/creep_ai.rhai";
 const MODE: &str = "moba-3v3";
+const SPELLS: &str = "moba/spells/data/loadout.toml";
 /// A package whose manifest does not read has no name, so its directory names it.
 const MODE_DIR: &str = "moba/modes/3v3";
 const MODE_DATA: &str = "moba/modes/3v3/data/mode.toml";
@@ -137,7 +138,7 @@ fn manifest_fails(problem: &LoadProblem, message: &str) -> bool {
 
 /// Whether `problem` is the file at `file` failing to read with a message that starts with
 /// `message`.
-fn read_fails(problem: &LoadProblem, file: &str, message: &str) -> bool {
+pub(crate) fn read_fails(problem: &LoadProblem, file: &str, message: &str) -> bool {
     matches!(problem, LoadProblem::Content(ContentError::Data { path, error })
         if path.to_string() == file && error.message().starts_with(message))
 }
@@ -237,6 +238,33 @@ fn a_weapon_or_an_action_at_a_unit_or_a_point_may_fly_a_curve_or_steer_and_one_a
         )
     };
     assert!(steered(&error.problem), "{error:?}");
+    // The tower's weapon may fall, and the husk's wraps may not; a fall that hits no unit but
+    // its target may not be wide, as its width would meet none.
+    let bomb = r#"{ speed = "5", fall = { gravity = "10", end_height = "1" } }"#;
+    let edit = Edit::Set("units.tower_bolt.projectile", bomb);
+    assert!(load(&edited(&base, [(UNITS, edit)])).is_ok());
+    let wraps = r#"{ speed = "20", width = "1.6", fall = { gravity = "10" } }"#;
+    let edit = Edit::Set("units.grasping_wraps.projectile", wraps);
+    let error = load(&edited(&base, [(HUSK, edit)])).unwrap_err();
+    let falls = |problem: &LoadProblem| {
+        rule_at(
+            problem,
+            &entry("actions", "grasping_wraps"),
+            &ProjectileDeliveryError::Fall,
+        )
+    };
+    assert!(falls(&error.problem), "{error:?}");
+    let wide = r#"{ speed = "5", width = "2", hits = "none", fall = { gravity = "10" } }"#;
+    let edit = Edit::Set("units.tower_bolt.projectile", wide);
+    let error = load(&edited(&base, [(UNITS, edit)])).unwrap_err();
+    let hits_nothing = |problem: &LoadProblem| {
+        rule_at(
+            problem,
+            &unit_type("tower_bolt"),
+            &ProjectileError::HitsNothing,
+        )
+    };
+    assert!(hits_nothing(&error.problem), "{error:?}");
     // A curve takes nothing of a line's or a homing flight's, and its points lie on the way.
     for (projectile, message) in [
         (format!(r#"{{ speed = "5", homing = true, curve = {curve} }}"#), "a curve takes no"),
@@ -333,7 +361,7 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
     );
     assert!(set(&[splash, scatter, pitch, curve]).is_ok());
     assert!(set(&[scatter, steered]).is_ok());
-    // A homing bolt does not scatter, and a weapon of no projectile does not splash.
+    // A homing bolt does not scatter.
     let error = set(&[scatter]).unwrap_err();
     let scatters = |problem: &LoadProblem| {
         rule_at(
@@ -354,16 +382,42 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
         )
     };
     assert!(speeds(&error.problem), "{error:?}");
-    let melee = [("actions.wolf_attack.splash", splash.1)];
-    let error = set(&melee).unwrap_err();
-    let splashes = |problem: &LoadProblem| {
-        rule_at(
-            problem,
-            &entry("actions", "wolf_attack"),
-            &CombatDataError::Splash,
-        )
+    // A weapon of no projectile splashes about its target.
+    assert!(set(&[("actions.wolf_attack.splash", splash.1)]).is_ok());
+    // A weapon of no projectile may splash about its source, spare its kin and spend its unit;
+    // a homing bolt does none, and a suicide deals more than 0.
+    let at_source = r#"{ radius = "2", affects = "all", at_source = true }"#;
+    let kin = r#"{ radius = "2", affects = "all", spares_kin = true }"#;
+    assert!(set(&[("actions.wolf_attack.splash", at_source)]).is_ok());
+    assert!(set(&[("actions.wolf_attack.splash", kin)]).is_ok());
+    assert!(set(&[("actions.wolf_attack.suicide", r#""1000""#)]).is_ok());
+    let refused_at = |action: &str, edit: (&'static str, &'static str), rule: &CombatDataError| {
+        let error = set(&[edit]).unwrap_err();
+        rule_at(&error.problem, &entry("actions", action), rule)
     };
-    assert!(splashes(&error.problem), "{error:?}");
+    let at_attacker = &CombatDataError::AtAttacker;
+    let tower = "tower_attack";
+    assert!(refused_at(
+        tower,
+        ("actions.tower_attack.splash", at_source),
+        at_attacker
+    ));
+    assert!(refused_at(
+        tower,
+        ("actions.tower_attack.splash", kin),
+        at_attacker
+    ));
+    assert!(refused_at(
+        tower,
+        ("actions.tower_attack.suicide", r#""1000""#),
+        at_attacker
+    ));
+    let suicide = &CombatDataError::Suicide;
+    assert!(refused_at(
+        "wolf_attack",
+        ("actions.wolf_attack.suicide", r#""0""#),
+        suicide
+    ));
     // An outer ring deals a number at least 0.
     let negative = (
         "actions.tower_attack.splash",
@@ -469,9 +523,26 @@ fn an_effect_to_the_source_reads_and_any_other_to_does_not_and_a_purge_reads_its
         .iter()
         .find(|dependent| dependent.package.header.name == "hero-rime")
         .unwrap();
-    let purge: Arc<dyn ListedEffect> = Arc::new(PurgeEffectData {
-        tag: DeclaredName::new("slowed").unwrap(),
-    });
+    let purge: Arc<dyn ListedEffect> =
+        Arc::new(PurgeEffectData::Tag(DeclaredName::new("slowed").unwrap()));
+    assert_eq!(
+        rime.content.actions()["fan_of_frost"]
+            .on_hit
+            .last()
+            .map(|effect| &effect.does),
+        Some(&purge)
+    );
+    // Or a modifier of its package, Rime's slow.
+    let purge = Edit::Replace(SLOWS, r#"{ purge = { modifier = "slow" } },"#);
+    let packages = load(&edited(&base, [(RIME, purge)])).unwrap();
+    let rime = packages
+        .dependencies()
+        .iter()
+        .find(|dependent| dependent.package.header.name == "hero-rime")
+        .unwrap();
+    let purge: Arc<dyn ListedEffect> = Arc::new(PurgeEffectData::Modifier(
+        DeclaredName::new("slow").unwrap(),
+    ));
     assert_eq!(
         rime.content.actions()["fan_of_frost"]
             .on_hit
@@ -500,7 +571,7 @@ fn biting(list: &str) -> String {
 }
 
 #[test]
-fn a_weapon_takes_params_and_an_on_hit_list_and_refuses_an_on_end_list() {
+fn a_weapon_takes_params_and_an_on_hit_list_and_an_on_end_list_only_of_a_projectile() {
     let base = moba::tree();
     // A weapon's `on_hit` follows its attack, which reaches its target at once with no delivery.
     let on_hit = biting("on_hit");
@@ -508,15 +579,17 @@ fn a_weapon_takes_params_and_an_on_hit_list_and_refuses_an_on_end_list() {
     let packages = load(&edited(&base, [(MODE_DATA, edit)])).unwrap();
     let weapon = &packages.content().actions()["melee_creep_attack"];
     assert_eq!((weapon.on_hit.len(), weapon.keys.params.len()), (1, 1));
+    // Its `on_end` runs where its projectile ends, so a melee attack's ends nowhere
+    // (04-capabilities/combat.md, A weapon's end may run a list).
     let on_end = biting("on_end");
     let edit = Edit::Replace(MELEE_END, &on_end);
     let error = load(&edited(&base, [(MODE_DATA, edit)])).unwrap_err();
     let refused = |problem: &LoadProblem| {
-        rule_at(
-            problem,
-            &entry("actions", "melee_creep_attack"),
-            &ActionProblem::KindField(PipelineField::OnEnd),
-        )
+        let effect = ActionProblem::Effect {
+            list: ListHook::OnEnd,
+            rule: EffectRule::NoDelivery,
+        };
+        rule_at(problem, &entry("actions", "melee_creep_attack"), &effect)
     };
     assert!(refused(&error.problem), "{error:?}");
     // Cinder's bolt launches an eruption, an area type of her own package, where it hits.
@@ -678,8 +751,8 @@ fn a_mode_script_spawns_its_own_unit_types_and_avatars_by_name() {
 fn the_engines_tags_and_the_modes_fill_the_tags_a_match_holds() {
     let base = moba::tree();
     // The 3v3 names 25 tags: the 10 of its `[tags]`, 6 of its heroes' classes, 8 more of its unit
-    // types', `ward` among them, and `slowed`, which modifiers grant. The engine has 13, so 218
-    // layers, each a tag, fill the 256 a match holds, and 219 are past it.
+    // types', `ward` among them, and `slowed`, which modifiers grant. The engine has 15, so 216
+    // layers, each a tag, fill the 256 a match holds, and 217 are past it.
     let tags = |packages: &ModePackages| packages.tag_names().len();
     let packages = load(&edited(&base, [])).unwrap();
     assert_eq!(tags(&packages), 25);
@@ -716,10 +789,10 @@ fn the_engines_tags_and_the_modes_fill_the_tags_a_match_holds() {
             "ward",
         ]
     );
-    let [(path, layers)] = <[_; 1]>::try_from(layers(218)).unwrap();
+    let [(path, layers)] = <[_; 1]>::try_from(layers(216)).unwrap();
     let edit = Edit::Set(&path, &layers);
     let packages = load(&edited(&base, [(MODE_DATA, edit)])).unwrap();
-    assert_eq!(tags(&packages), 243);
+    assert_eq!(tags(&packages), 241);
     // The mode's `[tags]` may give an engine tag properties, and that names no tag of its own.
     let edit = Edit::Replace(
         "[tags.stunned]",
@@ -758,10 +831,10 @@ struct LimitCase {
 fn a_mode_loads_up_to_each_limit_and_fails_one_past_it() {
     let base = moba::tree();
     let cases = [
-        // The 3v3's 25 tags and the engine's 13 leave 218 of the 256 a match holds for layers.
+        // The 3v3's 25 tags and the engine's 15 leave 216 of the 256 a match holds for layers.
         LimitCase {
             more: layers,
-            allowed: 218,
+            allowed: 216,
             refused: |problem| rule(problem, &TypesError::TooManyTags),
         },
         // `level` and 31 more fill the 32 tracks a unit holds.

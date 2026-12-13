@@ -2,7 +2,8 @@
 //! 04-capabilities/control.md, A retaliation's target is chased to its leash).
 
 use campfire_actions::{
-    ActionProgress, ActionRange, ActionSlots, AttackTarget, ProgressDues, SlotKind, TargetSource,
+    ActionProgress, ActionRange, ActionSlots, AttackAim, AttackTarget, ProgressDues, SlotKind,
+    TargetSource,
 };
 use campfire_capabilities::Match;
 use campfire_codec::{Binary, Toml};
@@ -16,7 +17,7 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, StableId};
 use campfire_units::internals::Spawn;
 use campfire_units::{Destination, Life, UnitTypeCore, Units};
-use campfire_values::{FilterData, Rank, Team, UnitType};
+use campfire_values::{DeathKind, FilterData, Rank, Team, UnitType};
 
 use crate::combatant;
 use crate::orders::{armed, meter, orders_match};
@@ -74,7 +75,10 @@ impl Scene {
     }
 
     fn target(&self, id: StableId) -> Option<StableId> {
-        self.game.part::<ActionProgress>(id).attack_target()
+        self.game
+            .part::<ActionProgress>(id)
+            .attack_target()
+            .and_then(AttackAim::unit)
     }
 }
 
@@ -115,7 +119,9 @@ fn a_damaged_unit_calls_its_idle_allies_within_the_radius_that_may_hit_its_aggre
             Some(source),
             target,
             amount,
-            DamageCause::Effect,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
         );
     }
     scene.game.step_with(&[]);

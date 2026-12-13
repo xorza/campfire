@@ -16,10 +16,12 @@ use campfire_combat::{
     RecentAttack, RecentAttackers,
 };
 use campfire_common::{DeclaredName, PlayerSlot, StateHash, Tick, Ticks};
+use campfire_declarations::ById;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
 use campfire_progression::{
     Experience, Progression, ProgressionRefusal, Thresholds, TrackData, TrackSet, XpEffectData,
+    XpGives,
 };
 use campfire_projectiles::{
     ProjectileData, ProjectileDeliveryData, ProjectileFlightData, Projectiles, StraightData,
@@ -29,13 +31,15 @@ use campfire_script::{ApiError, CapabilityRefusal, FailureKind, ScriptLimits};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, EntityIndex, PredictionStarted, SimTick, SimWorld, Unpredicted};
 use campfire_stats::{
-    Applier, Hold, IntervalRevival, ModifierBook, ModifierClocks, ModifierData, Modifiers, Pools,
-    PurgeEffectData, Stats,
+    Applier, Hold, IntervalActionData, IntervalRevival, ModifierActions, ModifierBook,
+    ModifierClocks, ModifierData, Modifiers, Pools, PurgeEffectData, StartActionData, StatChange,
+    StatOp, Stats,
 };
 use campfire_units::internals::Spawn;
 use campfire_units::{Dead, Life, Owner, TagData, UnitTypeCore, Units};
 use campfire_values::{
-    Block, DamageKind, FilterData, PackageIndex, Rank, Ranked, Team, TrackId, TypeScope, UnitTags,
+    Block, DamageKind, DeathKind, FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, Stat,
+    Team, TrackId, TypeScope, UnitTags,
 };
 
 use crate::abilities::{
@@ -125,7 +129,7 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     claws.keys.cooldown_ms = None;
     claws.keys.cost = BTreeMap::new();
     claws.keys.params = BTreeMap::new();
-    claws.keys.targeting = Targeting::Unit(FilterData::parse("enemies").unwrap());
+    claws.keys.targeting = Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]);
     claws.keys.range = Some(Ranked::One(RangeField::Range(ActionRange::meters(
         Num::int(2),
     ))));
@@ -369,7 +373,7 @@ fn a_stun_a_script_applies_blocks_its_target_alike_in_every_run() {
 }
 
 #[test]
-fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag() {
+fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag_or_of_its_modifier() {
     // Two casters' lists purge `stunned` in tick 0, each from its own target. The first carries
     // a stun from each caster and a slow from the second: both stuns end, whatever their source,
     // and the slow, which grants `slowed`, stays, so its tags no longer stop it moving. The
@@ -400,9 +404,7 @@ fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag() {
     };
     let effects = BTreeMap::from([(DeclaredName::new("stunned").unwrap(), stunned)]);
     Units::seal_tags(&mut game, &effects);
-    let purge = Arc::new(PurgeEffectData {
-        tag: DeclaredName::new("stunned").unwrap(),
-    });
+    let purge = Arc::new(PurgeEffectData::Tag(DeclaredName::new("stunned").unwrap()));
     let data = ActionData {
         keys: ActionKeys {
             script: None,
@@ -414,6 +416,16 @@ fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag() {
     let action = Actions::load(&mut game, PackageIndex::MODE, "cleanse", &data, None, 1).unwrap();
     Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
     let [first, second] = [(); 2].map(|()| Abilities::caster(&mut game, action, 1));
+    let purge = Arc::new(PurgeEffectData::Modifier(
+        DeclaredName::new("slow").unwrap(),
+    ));
+    let data = ActionData {
+        on_resolve: vec![effect(purge, EffectTo::Reached)],
+        ..data
+    };
+    let action = Actions::load(&mut game, PackageIndex::MODE, "unslow", &data, None, 1).unwrap();
+    Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
+    let [third, fourth] = [(); 2].map(|()| Abilities::caster(&mut game, action, 1));
     let freed = Spawn::of(target, (1, 0, 0))
         .team(Team::new(1))
         .place(&mut game);
@@ -450,6 +462,18 @@ fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag() {
     );
     assert_eq!(Stats::carried_modifiers(&game, held), [(stun, Some(first))]);
     assert_eq!([stopped(&game, freed), stopped(&game, held)], [false, true]);
+    // A purge of the modifier `slow` ends the slow, which grants no tag it names, and spares the
+    // held stun's modifier, of another id.
+    Abilities::casts(
+        &mut game,
+        &[
+            (third, ActionTarget::Unit(freed)),
+            (fourth, ActionTarget::Unit(held)),
+        ],
+    );
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+    assert_eq!(Stats::carried_modifiers(&game, freed), []);
+    assert_eq!(Stats::carried_modifiers(&game, held), [(stun, Some(first))]);
 }
 
 #[test]
@@ -490,7 +514,8 @@ fn on_resolve(ctx, caster, target) {
 }
 
 /// A match of stats, combat, abilities, progression and `more`, with the stats the scaling
-/// params name and the track `valor`, a level at 50, which is not the unit's level.
+/// params name and the track `valor`, a level at 50, which is not the unit's level, and whose
+/// gains `ability_power` scales, 0 on a unit no modifier raises.
 fn with_valor(more: &[Capability]) -> (Match, TrackId) {
     let declared = [
         Capability::Stats,
@@ -501,7 +526,10 @@ fn with_valor(more: &[Capability]) -> (Match, TrackId) {
     let declared: Vec<Capability> = declared.into_iter().chain(more.iter().copied()).collect();
     let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
     Abilities::load_stats(&mut game);
-    let valor = TrackData::new(Thresholds::new([Num::int(50)]).unwrap(), false);
+    let valor = TrackData {
+        scale: Some(Stat::named("ability_power").unwrap()),
+        ..TrackData::new(Thresholds::new([Num::int(50)]).unwrap(), false)
+    };
     let tracks = BTreeMap::from([(DeclaredName::new("valor").unwrap(), valor)]);
     Progression::load_tracks(&mut game, &tracks);
     (game, TrackId::new(0))
@@ -511,7 +539,7 @@ fn with_valor(more: &[Capability]) -> (Match, TrackId) {
 fn valor_xp() -> Arc<dyn ListedEffect> {
     Arc::new(XpEffectData {
         track: DeclaredName::new("valor").unwrap(),
-        amount: int(10),
+        gives: XpGives::Amount(int(10)),
     })
 }
 
@@ -520,6 +548,7 @@ fn true_damage() -> Arc<dyn ListedEffect> {
     Arc::new(DamageEffectData {
         amount: param("damage"),
         kind: DeclaredName::new("true").unwrap(),
+        death: None,
     })
 }
 
@@ -576,6 +605,68 @@ fn an_xp_effect_to_a_unit_without_the_track_fails_its_cast_as_add_xp_does() {
         (500, 100)
     );
     assert_eq!(Abilities::time(&game, second).ready_at, Tick::ZERO);
+}
+
+#[test]
+fn a_track_scales_the_experience_its_unit_gains_by_its_stat_but_not_a_gain_of_levels() {
+    // Strike gives the unit it aims at 10 experience on `valor`, and Rise a level on it. Of
+    // `ability_power` 0.5, 10 is 10 × 1.5 = 15; of −2, 10 × max(1 − 2, 0) = 0; Rise on a unit of
+    // 0.5 gives the 50 its level needs, not 75.
+    let (mut game, valor) = with_valor(&[]);
+    let mut power = |by: i64, name| {
+        let data = ModifierData {
+            stats: BTreeMap::from([(
+                Stat::named("ability_power").unwrap(),
+                StatChange {
+                    op: StatOp::Add,
+                    value: Number::from(Num::from_bits(by << (Num::FRAC_BITS - 4))),
+                },
+            )]),
+            ..ModifierData::default()
+        };
+        Stats::load_modifier(&mut game, PackageIndex::MODE, name, &data, None);
+        Stats::modifier(&game, PackageIndex::MODE, name).unwrap()
+    };
+    // Sixteenths: 8 is 0.5, −32 is −2.
+    let [half, less] = [(8, "half"), (-32, "less")].map(|(by, name)| power(by, name));
+    let mut gives = |gives, name| {
+        let xp: Arc<dyn ListedEffect> = Arc::new(XpEffectData {
+            track: DeclaredName::new("valor").unwrap(),
+            gives,
+        });
+        let data = ActionData {
+            keys: ActionKeys {
+                script: None,
+                ..Abilities::strike().keys
+            },
+            on_resolve: vec![effect(xp, EffectTo::Reached)],
+            ..Abilities::strike()
+        };
+        let action = Actions::load(&mut game, PackageIndex::MODE, name, &data, None, 1).unwrap();
+        Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
+        action
+    };
+    let strike = gives(XpGives::Amount(int(10)), "strike");
+    let rise = gives(XpGives::Levels(int(1)), "rise");
+    let [raised, lowered, risen] = [half, less, half].map(|modifier| {
+        let unit = Spawn::named(&game, "combatant", (1, 0, 0))
+            .team(Team::new(1))
+            .parts(Experience::new(TrackSet::from([valor])))
+            .place(&mut game);
+        Stats::apply(&mut game, unit, modifier, None);
+        unit
+    });
+    game.step();
+    let casters = [strike, strike, rise].map(|action| Abilities::caster(&mut game, action, 1));
+    let targets = [raised, lowered, risen].map(ActionTarget::Unit);
+    let casts: Vec<_> = casters.into_iter().zip(targets).collect();
+    Abilities::casts(&mut game, &casts);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+    let xp = |unit| game.part::<Experience>(unit).get(valor).unwrap().xp;
+    assert_eq!(
+        [raised, lowered, risen].map(xp),
+        [Num::int(15), Num::ZERO, Num::int(50)]
+    );
 }
 
 #[test]
@@ -779,6 +870,235 @@ fn an_interval_runs_nothing_while_its_carrier_is_dead_and_comes_back_by_its_poli
 }
 
 #[test]
+fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
+    // A sting of an interval of 500 ms, 15 ticks at 30 a second, held 1000 ms, whose interval
+    // casts `sting`, 2 of `true` damage to the unit it reaches, from the caster at the target.
+    let sting = ModifierData {
+        duration_ms: Some(int(1000)),
+        interval_action: Some(DeclaredName::new("sting").unwrap()),
+        ..scripted(Some(500), &[])
+    };
+    let mut game = abilities_match_with_modifiers("", &[("stung", sting)]);
+    let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let damage = DamageEffectData {
+        amount: int(2),
+        kind: DeclaredName::new("true").unwrap(),
+        death: None,
+    };
+    let data = ActionData {
+        section: Arc::new(IntervalActionData::default()),
+        on_resolve: vec![effect(Arc::new(damage), EffectTo::Reached)],
+        ..ActionData::of(all, CastData::default())
+    };
+    let action = Actions::load(&mut game, PackageIndex::MODE, "sting", &data, None, 1).unwrap();
+    Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
+    let stung = game
+        .resource::<ModifierBook>()
+        .names()
+        .named((PackageIndex::MODE, "stung"))
+        .unwrap();
+    ById::<ModifierId, ModifierActions>::amend(&mut game, |_, book| {
+        let actions = ModifierActions {
+            interval: Some(action),
+            start: None,
+            expire: None,
+        };
+        book.set(stung, actions);
+    });
+    // Applied in tick 0, its interval comes in ticks 15 and 30, each 2 of the target's 500, and
+    // it holds 30 ticks, through tick 30. Applied again in tick 20, it keeps its clock, so it
+    // comes in 45 too, which its renewed hold reaches. A source of no team acts for no one, so
+    // its interval casts nothing.
+    for (again, teamless, expected) in [
+        (None, None, &[(15, 498), (30, 496)][..]),
+        (Some(20), None, &[(15, 498), (30, 496), (45, 494)]),
+        (None, Some(20), &[(15, 498)]),
+    ] {
+        let caster = Spawn::named(&game, "caster", Vec3::ZERO)
+            .team(Team::new(0))
+            .place(&mut game);
+        let target = Spawn::named(&game, "caster", Vec3::from((3, 0, 0)))
+            .team(Team::new(1))
+            .place(&mut game);
+        let start = game.resource::<SimTick>().start().get();
+        let mut last = game.part::<Life>(target).current();
+        Stats::apply(&mut game, target, stung, Some(caster));
+        let mut changes = Vec::new();
+        for tick in 0..60 {
+            if again == Some(tick) {
+                Stats::apply(&mut game, target, stung, Some(caster));
+            }
+            if teamless == Some(tick) {
+                let entity = game.unit_entity(caster);
+                game.entity_mut(entity).remove::<Team>();
+            }
+            game.step();
+            let life = game.part::<Life>(target).current();
+            if life != last {
+                changes.push((game.resource::<SimTick>().start().get() - start - 1, life));
+                last = life;
+            }
+        }
+        let changes: Vec<(u64, Num)> = changes;
+        let expected: Vec<(u64, Num)> = expected
+            .iter()
+            .map(|&(tick, life)| (tick, Num::int(life)))
+            .collect();
+        assert_eq!(changes, expected, "{again:?} {teamless:?}");
+        assert!(Abilities::failed_calls(&mut game).is_empty());
+    }
+}
+
+#[test]
+fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
+    // A mark held 100 ms, 3 ticks at 30 a second, whose start casts `mark`, 2 of `true` damage to
+    // the unit it reaches; beside a modifier of an interval, whose run the starts' comes before.
+    let mark = ModifierData {
+        duration_ms: Some(int(100)),
+        start_action: Some(DeclaredName::new("mark").unwrap()),
+        ..scripted(None, &[])
+    };
+    let ticking = scripted(Some(500), &[]);
+    let mut game = abilities_match_with_modifiers("", &[("marked", mark), ("ticking", ticking)]);
+    let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let damage = DamageEffectData {
+        amount: int(2),
+        kind: DeclaredName::new("true").unwrap(),
+        death: None,
+    };
+    let data = ActionData {
+        section: Arc::new(StartActionData::default()),
+        on_resolve: vec![effect(Arc::new(damage), EffectTo::Reached)],
+        ..ActionData::of(all, CastData::default())
+    };
+    let action = Actions::load(&mut game, PackageIndex::MODE, "mark", &data, None, 1).unwrap();
+    Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
+    let marked = game
+        .resource::<ModifierBook>()
+        .names()
+        .named((PackageIndex::MODE, "marked"))
+        .unwrap();
+    ById::<ModifierId, ModifierActions>::amend(&mut game, |_, book| {
+        let actions = ModifierActions {
+            interval: None,
+            start: Some(action),
+            expire: None,
+        };
+        book.set(marked, actions);
+    });
+    let place = |game: &mut Match, x: i32, team| {
+        Spawn::named(game, "caster", (x, 0, 0))
+            .team(Team::new(team))
+            .place(game)
+    };
+    let caster = place(&mut game, 0, 0);
+    let target = place(&mut game, 3, 1);
+    let life = |game: &Match, id| game.part::<Life>(id).current();
+    // Its start casts it in the tick after its application, from its source at its carrier: 498.
+    // An application that refreshes it starts nothing; once it ended, one starts it again: 496.
+    Stats::apply(&mut game, target, marked, Some(caster));
+    game.step();
+    assert_eq!(life(&game, target), Num::int(498));
+    Stats::apply(&mut game, target, marked, Some(caster));
+    game.step();
+    assert_eq!(life(&game, target), Num::int(498));
+    for _ in 0..4 {
+        game.step();
+    }
+    assert!(
+        game.part::<Modifiers>(target)
+            .get(marked, Some(caster))
+            .is_none()
+    );
+    Stats::apply(&mut game, target, marked, Some(caster));
+    game.step();
+    assert_eq!(life(&game, target), Num::int(496));
+    // An instance of no source is its carrier's to cast, at itself: the caster at 498. One of a
+    // source of no team casts nothing, as it acts for no one.
+    Stats::apply(&mut game, caster, marked, None);
+    game.step();
+    assert_eq!(life(&game, caster), Num::int(498));
+    let teamless = place(&mut game, 6, 0);
+    let entity = game.unit_entity(teamless);
+    game.entity_mut(entity).remove::<Team>();
+    Stats::apply(&mut game, caster, marked, Some(teamless));
+    game.step();
+    assert_eq!(life(&game, caster), Num::int(498));
+    assert!(Abilities::failed_calls(&mut game).is_empty());
+}
+
+#[test]
+fn a_modifier_s_expiry_casts_its_action_as_it_runs_out_and_not_as_it_is_taken() {
+    // A fuse held 100 ms, 3 ticks at 30 a second, whose expiry casts `blast`, 2 of `true` damage
+    // to the unit it reaches.
+    let fuse = ModifierData {
+        duration_ms: Some(int(100)),
+        expire_action: Some(DeclaredName::new("blast").unwrap()),
+        ..scripted(None, &[])
+    };
+    let mut game = abilities_match_with_modifiers("", &[("fused", fuse)]);
+    let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let damage = DamageEffectData {
+        amount: int(2),
+        kind: DeclaredName::new("true").unwrap(),
+        death: None,
+    };
+    let data = ActionData {
+        section: Arc::new(StartActionData::default()),
+        on_resolve: vec![effect(Arc::new(damage), EffectTo::Reached)],
+        ..ActionData::of(all, CastData::default())
+    };
+    let action = Actions::load(&mut game, PackageIndex::MODE, "blast", &data, None, 1).unwrap();
+    Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
+    let fused = game
+        .resource::<ModifierBook>()
+        .names()
+        .named((PackageIndex::MODE, "fused"))
+        .unwrap();
+    ById::<ModifierId, ModifierActions>::amend(&mut game, |_, book| {
+        let actions = ModifierActions {
+            interval: None,
+            start: None,
+            expire: Some(action),
+        };
+        book.set(fused, actions);
+    });
+    let place = |game: &mut Match, x: i32, team| {
+        Spawn::named(game, "caster", (x, 0, 0))
+            .team(Team::new(team))
+            .place(game)
+    };
+    let caster = place(&mut game, 0, 0);
+    let target = place(&mut game, 3, 1);
+    let life = |game: &Match, id| game.part::<Life>(id).current();
+    let carries = |game: &Match| {
+        game.part::<Modifiers>(target)
+            .get(fused, Some(caster))
+            .is_some()
+    };
+    // Applied in tick 0, it holds its 3 ticks past it and ends as tick 4 starts, and its expiry
+    // casts it from its source at its carrier in that tick: 498.
+    Stats::apply(&mut game, target, fused, Some(caster));
+    game.steps(4);
+    assert!(carries(&game));
+    assert_eq!(life(&game, target), Num::int(500));
+    game.step();
+    assert!(!carries(&game));
+    assert_eq!(life(&game, target), Num::int(498));
+    // An instance taken before its end casts nothing.
+    Stats::apply(&mut game, target, fused, Some(caster));
+    game.step();
+    Stats::take_modifier(&mut game, target, fused, Some(caster));
+    game.steps(5);
+    assert_eq!(life(&game, target), Num::int(498));
+    // An instance of no source is its carrier's to cast, at itself.
+    Stats::apply(&mut game, caster, fused, None);
+    game.steps(5);
+    assert_eq!(life(&game, caster), Num::int(498));
+    assert!(Abilities::failed_calls(&mut game).is_empty());
+}
+
+#[test]
 fn a_hook_deals_damage_into_the_pass_and_a_chain_16_deep_fails() {
     // An extra attack on each attack that is not one, and a unit that hurts itself again, by its
     // modifier's `echo`, each time it takes damage. An attack and an extra attack name the
@@ -828,7 +1148,9 @@ fn on_damage_taken(ctx, m, d) {
             target: echoer,
             amount: Num::int(10),
             kind: DamageKind::new(2),
-            cause: DamageCause::Effect,
+            cause: DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
             action: None,
             depth: 0,
             hit: None,
@@ -872,7 +1194,9 @@ fn on_damage_taken(ctx, m, d) {
                 target: carrier,
                 amount: Num::int(amount),
                 kind: DamageKind::new(kind),
-                cause: DamageCause::Effect,
+                cause: DamageCause::Effect {
+                    death: DeathKind::FIRST,
+                },
                 action: None,
                 depth: 0,
                 hit: None,

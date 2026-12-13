@@ -49,7 +49,10 @@ impl ActionParts {
                 clamp: data.keys.clamp_to_range,
             },
             Targeting::Direction => Aim::Direction,
-            Targeting::Unit(filter) => Aim::Unit(names.filter(filter)?),
+            Targeting::Unit(filters) => Aim::Unit {
+                filters: names.filters(filters)?,
+                trips: data.keys.trips,
+            },
         };
         let when = data
             .keys

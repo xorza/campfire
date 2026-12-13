@@ -9,12 +9,17 @@ use derive_more::Display;
 
 use crate::decal_ground::DecalGround;
 use crate::pins::{
-    BotBase, BotMatchEnd, CombatSteps, ContainedCounts, DefenseTicks, DrivenCounts, EffectCounts,
-    EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
-    HelicopterSteps, JetTicks, LookCounts, MapCounts, MissileTicks, PanelCounts, PowerSteps,
-    ProducedCounts, ProductionSteps, RangerLook, RoadCounts, SaleSteps, ScienceSteps, SoundCounts,
-    SuppliedCounts, SupplySteps, TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
+    AvengerSteps, BikeSteps, BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ContainedCounts,
+    CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DrivenCounts, DroneSteps,
+    EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
+    HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts,
+    MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps,
+    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
+    ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts, StealthSteps,
+    SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
+    UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
+use crate::play::Play;
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
 /// map that does not load in the imported mode.
@@ -42,8 +47,8 @@ pub(crate) enum CheckFailure {
     /// Cells it draws have a tile with no texture.
     #[display("{_0} of its drawn cells have a tile with no texture")]
     Untextured(usize),
-    /// The import's varied looks, its empty looks, its states, its sets of untested conditions, its maps
-    /// of night and snow, and its animations converted and dropped by cause differ from the
+    /// The import's varied looks, its empty looks, its states, its sets of untested conditions, its
+    /// maps of night and snow, and its animations converted and dropped by cause differ from the
     /// pinned.
     #[display("it has {_0}")]
     Looks(Box<Differs<LookCounts>>),
@@ -53,7 +58,7 @@ pub(crate) enum CheckFailure {
     /// The import's trains, builds and dropped buttons by cause differ from the pinned.
     #[display("it converted {_0}")]
     Produced(Box<Differs<ProducedCounts>>),
-    /// The import's researches, upgrade modules and dropped modules by cause differ from the
+    /// The import's researches, upgrade entries and dropped modules by cause differ from the
     /// pinned.
     #[display("it upgraded {_0}")]
     Upgraded(Box<Differs<UpgradedCounts>>),
@@ -65,6 +70,18 @@ pub(crate) enum CheckFailure {
     /// from the pinned.
     #[display("it contained {_0}")]
     Contained(Box<Differs<ContainedCounts>>),
+    /// The import's pickups, types of death actions and dropped crates by cause differ from the
+    /// pinned.
+    #[display("it made crates {_0}")]
+    Crates(Box<Differs<CrateCounts>>),
+    /// The import's stealths, camouflages, detectors, their ranges and its dropped stealths by
+    /// cause differ from the golden file's.
+    #[display("it made stealths {_0}")]
+    Stealth(Box<Differs<StealthCounts>>),
+    /// The import's regenerating, healing and rider-healing types and dropped heals by cause
+    /// differ from the pinned.
+    #[display("it healed {_0}")]
+    Heals(Box<Differs<HealCounts>>),
     /// The import's panel: its icons, keys, places, commands and drops by cause.
     #[display("it converted the panel as {_0}")]
     Panel(Box<Differs<PanelCounts>>),
@@ -79,6 +96,9 @@ pub(crate) enum CheckFailure {
     /// The imported mode has no unit type a play reads.
     #[display("the imported mode has no unit type {_0}")]
     NoType(&'static str),
+    /// The imported mode declares no stat a play reads.
+    #[display("the imported mode declares no stat {_0}")]
+    NoStat(&'static str),
     /// The imported mode has no perk the science play learns, or the play's player did not
     /// learn it.
     #[display("the science play's player holds no perk {_0}")]
@@ -86,6 +106,9 @@ pub(crate) enum CheckFailure {
     /// The science play's queue, points or ticks differ from the pinned.
     #[display("it played sciences as {_0}")]
     Science(Box<Differs<ScienceSteps>>),
+    /// The imported mode lacks a modifier a play looks for.
+    #[display("the mode has no modifier {_0}")]
+    NoModifier(&'static str),
     /// A unit type of the imported mode lacks an action a play orders.
     #[display("the unit type {unit} has no action {action}")]
     NoAction {
@@ -159,6 +182,9 @@ pub(crate) enum CheckFailure {
     /// The missile play's ticks differ from the pinned.
     #[display("it fired missiles as {_0}")]
     Missile(Box<Differs<MissileTicks>>),
+    /// The shield play's missiles shot down differ from the pinned.
+    #[display("it shot missiles down as {_0}")]
+    Shield(Box<Differs<ShieldSteps>>),
     /// The bot's dozer took damage before a steered missile flew.
     #[display("the dozer took damage before a steered missile flew")]
     Unsteered,
@@ -201,18 +227,84 @@ pub(crate) enum CheckFailure {
     /// The combat play's ticks, weapons, returns or drive differ from the expected.
     #[display("it played combat as {_0}")]
     Combat(Box<Differs<CombatSteps>>),
+    /// The orders play's ticks, scatter, path, aim, formation or guard differ from the expected.
+    #[display("it played the orders as {_0}")]
+    Orders(Box<Differs<OrdersSteps>>),
     /// The transport play's ticks, shot, fall or flight differ from the expected.
     #[display("it played transports as {_0}")]
     Transport(Box<Differs<TransportSteps>>),
     /// The entry play's ticks, riders or places differ from the expected.
     #[display("it played the entries as {_0}")]
     Entry(Box<Differs<EntrySteps>>),
+    /// The repair play's ticks, repair, dock or ride differ from the expected.
+    #[display("it played the repairs as {_0}")]
+    Repair(Box<Differs<RepairSteps>>),
     /// The map holds no free building whose riders leave it before it dies.
     #[display("the map holds no free building whose riders leave it before it dies")]
     NoGarrison,
     /// The garrison play's ticks, side, fire or leave differ from the expected.
     #[display("it played the garrison as {_0}")]
     Garrison(Box<Differs<GarrisonSteps>>),
+    /// The sets play's periods, lock or shots differ from the expected.
+    #[display("it played the sets as {_0}")]
+    Sets(Box<Differs<SetsSteps>>),
+    /// The salvage play's crates or shots differ from the expected.
+    #[display("it played the salvage as {_0}")]
+    Salvage(Box<Differs<SalvageSteps>>),
+    /// The line play's walk or strike differ from the expected.
+    #[display("it played the line as {_0}")]
+    LinePlay(Box<Differs<LineSteps>>),
+    /// The line play found no place near the middle of the map whose line the ground blocks.
+    #[display("the map has no ridge for the line play")]
+    NoRidge,
+    /// The crush play's crushes differ from the expected.
+    #[display("it played the crush as {_0}")]
+    CrushPlay(Box<Differs<CrushSteps>>),
+    /// The toxin play's poisons, field or kills differ from the expected.
+    #[display("it played the toxin as {_0}")]
+    ToxinPlay(Box<Differs<ToxinSteps>>),
+    /// The capture play's refusal or capture differ from the expected.
+    #[display("it played the capture as {_0}")]
+    CapturePlay(Box<Differs<CaptureSteps>>),
+    /// The Avenger play's lasers differ from the expected.
+    #[display("it played the Avenger as {_0}")]
+    AvengerPlay(Box<Differs<AvengerSteps>>),
+    /// The tunnel play's network or exit differ from the expected.
+    #[display("it played the tunnels as {_0}")]
+    TunnelPlay(Box<Differs<TunnelSteps>>),
+    /// The worker play's shoes, sets or fake differ from the expected.
+    #[display("it played the worker as {_0}")]
+    WorkerPlay(Box<Differs<WorkerSteps>>),
+    /// The combat cycle play's shot, seat or fall differ from the expected.
+    #[display("it played the combat cycles as {_0}")]
+    BikePlay(Box<Differs<BikeSteps>>),
+    /// The steal play's money differs from the expected.
+    #[display("it played the steal as {_0}")]
+    StealPlay(Box<Differs<StealSteps>>),
+    /// The demolitions play's blasts, charge or disguise differ from the expected.
+    #[display("it played the demolitions as {_0}")]
+    DemolitionsPlay(Box<Differs<DemolitionsSteps>>),
+    /// The mines play's field or its mine differ from the expected.
+    #[display("it played the mines as {_0}")]
+    MinesPlay(Box<Differs<MinesSteps>>),
+    /// The hijack play's hijack differs from the expected.
+    #[display("it played the hijack as {_0}")]
+    HijackPlay(Box<Differs<HijackSteps>>),
+    /// The pilot play's levels differ from the expected.
+    #[display("it played the pilot as {_0}")]
+    PilotPlay(Box<Differs<PilotSteps>>),
+    /// The deploy play's unpack, shot or pack differ from the expected.
+    #[display("it played the deploy as {_0}")]
+    DeployPlay(Box<Differs<DeploySteps>>),
+    /// The drone play's launches, follow, weld, fire or fall differ from the expected.
+    #[display("it played the drone as {_0}")]
+    DronePlay(Box<Differs<DroneSteps>>),
+    /// The battle plan play's plans or paralysis differ from the expected.
+    #[display("it played the battle plans as {_0}")]
+    PlanPlay(Box<Differs<PlanSteps>>),
+    /// The stealth play's hiding, detection or strikes differ from the expected.
+    #[display("it played the stealth as {_0}")]
+    StealthPlay(Box<Differs<StealthSteps>>),
     /// The free truck delivered fewer loads than the supply play pins within its limit.
     #[display("the free truck delivered {_0} loads within the limit")]
     NoDelivery(usize),
@@ -291,6 +383,10 @@ pub(crate) enum CheckFailure {
     /// A play's probe whose file does not write, with why.
     #[display("{}", ErrorReport::of(_0))]
     ProbeWrite(ProbeWriteError),
+    /// A failure a play found as it played, as its own display gave it: its type may hold a
+    /// script's values, which stay on the play's thread.
+    #[display("the {play} play: {report}")]
+    Played { play: Play, report: String },
     /// A run that blesses failed before it measured every value the file pins, so it writes none.
     #[display("the run measured not every value it pins, so it writes no golden file")]
     Unmeasured,

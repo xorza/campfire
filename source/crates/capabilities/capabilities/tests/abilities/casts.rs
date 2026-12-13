@@ -5,8 +5,8 @@ use campfire_abilities::internals::{MANA, RAGE};
 use campfire_abilities::*;
 use campfire_actions::{
     ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget, Actions,
-    EffectTo, InProgress, OrderPhase, RangeField, SlotAim, SlotKind, StartedOrder, Targeting,
-    TimedSlots,
+    EffectTo, InProgress, OrderPhase, RangeField, RemoveEffectData, SlotAim, SlotKind, SlotTimes,
+    StartedOrder, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -15,21 +15,23 @@ use campfire_common::{DeclaredName, PlayerSlot, Tick};
 use campfire_declarations::Role;
 use campfire_deliveries::DashDelivering;
 use campfire_math::{Num, Vec3};
-use campfire_navigation::{MoveEffectData, Navigation, NavigationRefusal};
+use campfire_mode::StealEffectData;
+use campfire_navigation::{MoveEffectData, MoveUnit, Navigation, NavigationRefusal};
 use campfire_orders::{AiData, Orders};
 use campfire_players::{Players, PlayersWorld};
+use campfire_production::{EmptyPower, OutageEffectData, PlayerPower, PowerSpeedData, Production};
 use campfire_script::internals::FailedCall;
 use campfire_script::{
     ApiError, BudgetOf, CapabilityRefusal, FailureKind, NumError, ScriptBudgets, ScriptLimits,
 };
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimSystems, SimWorld};
-use campfire_stats::{Pools, Stats};
+use campfire_stats::{Pools, StatRule, Stats};
 use campfire_units::internals::Spawn;
-use campfire_units::{Body, Dead, ForcedMove, Life, MoveStep, Owner, UnitTypeCore, Units};
+use campfire_units::{Body, Dead, ForcedMove, Life, MoveStep, Owner, StatId, UnitTypeCore, Units};
 use campfire_values::{
     ActionStart, Block, DamageKind, FilterData, Named, PackageIndex, PackagePath, Param, Rank,
-    Ranked, ResourceId, ScriptSource, Team, TypeScope,
+    Ranked, ResourceId, ScriptSource, Share, Stat, Team, TypeScope,
 };
 
 use crate::abilities::{
@@ -151,13 +153,13 @@ fn a_knock_back_interrupts_a_windup_and_the_cast_waits_for_its_end() {
                 Num::int(5),
             )))),
             ..ActionData::of(
-                Targeting::Unit(FilterData::parse("enemies").unwrap()),
+                Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
                 CastData::default(),
             )
             .keys
         },
         ..ActionData::of(
-            Targeting::Unit(FilterData::parse("enemies").unwrap()),
+            Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
             CastData::default(),
         )
     };
@@ -254,17 +256,18 @@ fn a_listed_move_knocks_back_and_dashes_as_the_calls_do_and_the_dash_delivers_th
     // dash's target the meters it went and ten times how far from where it began it ended, when
     // no projectile or area delivered it and its last step went somewhere.
     let knock_back = MoveEffectData::KnockBack {
-        from: EffectTo::Source,
+        from: MoveUnit::Source,
         distance: int(3),
         ms: int(100),
     };
     let dash = MoveEffectData::Dash {
-        to: EffectTo::Reached,
+        to: MoveUnit::Reached,
         speed: int(30),
     };
     let damage = Arc::new(DamageEffectData {
         amount: int(1),
         kind: DeclaredName::new("true").unwrap(),
+        death: None,
     });
     let lunge = ActionData {
         keys: ActionKeys {
@@ -273,7 +276,7 @@ fn a_listed_move_knocks_back_and_dashes_as_the_calls_do_and_the_dash_delivers_th
                 Num::int(10),
             )))),
             ..ActionData::of(
-                Targeting::Unit(FilterData::parse("enemies").unwrap()),
+                Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
                 CastData::default(),
             )
             .keys
@@ -284,7 +287,7 @@ fn a_listed_move_knocks_back_and_dashes_as_the_calls_do_and_the_dash_delivers_th
         ],
         on_end: vec![effect(damage, EffectTo::Source)],
         ..ActionData::of(
-            Targeting::Unit(FilterData::parse("enemies").unwrap()),
+            Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
             CastData::default(),
         )
     };
@@ -592,6 +595,153 @@ fn a_cost_in_a_pool_and_a_player_resource_is_checked_and_paid_together() {
     assert_eq!(Stats::health(&game, enemy), 450);
     assert_eq!(held(&game, caster), (90, 10));
     assert_eq!(Abilities::time(&game, caster).ready_at, Tick::new(32));
+}
+
+#[test]
+fn a_steal_takes_its_amount_or_all_its_victim_holds_for_the_casters_player() {
+    // Player 0's caster steals 1000 gold from what player 1's unit's player holds: of 600, all
+    // 600; of 5000 then, 1000, so player 1 holds 4000 and player 0 1600. From a unit of no
+    // player it takes nothing.
+    let mut game = abilities_match();
+    let gold = ResourceId::new(0);
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let steal = Arc::new(StealEffectData {
+        name: DeclaredName::new("gold").unwrap(),
+        amount: int(1000),
+    });
+    let data = ActionData {
+        keys: ActionKeys {
+            range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+                Num::int(10),
+            )))),
+            ..ActionData::of(unit(), CastData::default()).keys
+        },
+        on_resolve: vec![effect(steal, EffectTo::Reached)],
+        ..ActionData::of(unit(), CastData::default())
+    };
+    let steal = Abilities::load_weapon(&mut game, "steal", &data);
+    let caster = Abilities::caster(&mut game, steal, 1);
+    let victim = Spawn::named(&game, "combatant", (2, 0, 0))
+        .team(Team::new(1))
+        .parts(Owner::new(PlayerSlot::new(1)))
+        .place(&mut game);
+    let ownerless = Spawn::named(&game, "combatant", (3, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    let held = |game: &Match| {
+        [0, 1].map(|player| {
+            let resources = game.player_resources(PlayerSlot::new(player)).unwrap();
+            resources.amount(gold)
+        })
+    };
+    let give = |game: &mut Match, amount| {
+        let mut resources = game.player_resources_mut(PlayerSlot::new(1)).unwrap();
+        resources.add(gold, amount).unwrap();
+    };
+    give(&mut game, 600);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(victim));
+    assert_eq!(held(&game), [600, 0]);
+    give(&mut game, 5000);
+    game.run_until(40);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(victim));
+    assert_eq!(held(&game), [1600, 4000]);
+    game.run_until(80);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(ownerless));
+    assert_eq!(held(&game), [1600, 4000]);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+#[test]
+fn a_sabotage_cuts_its_targets_power_restarts_its_casts_and_spends_its_caster() {
+    // Player 1's combatant gives 5 power and holds strike and lunge, ready. Player 0's caster's
+    // sabotage, cast in tick 1, cuts player 1's power for 1000 ms, 30 ticks, to tick 31, restarts
+    // the combatant's strike and lunge, of 1001 ms, 31 ticks, to tick 32, and removes the caster as
+    // tick 1 ends, with no death. An unpause of lunge alone in tick 32 restarts lunge to tick 63
+    // and leaves strike (04-capabilities/actions.md, A recharge may name its actions).
+    let declared = [
+        Capability::Stats,
+        Capability::Combat,
+        Capability::Abilities,
+        Capability::Production,
+    ];
+    let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
+    let power = Stat::named("power").unwrap();
+    Stats::load_rules(&mut game, &BTreeMap::from([(power, StatRule::default())]));
+    let combatant = Units::type_named(&game, "combatant").unwrap();
+    Stats::give_type_stats(&mut game, combatant, &[Num::int(5)]);
+    let speed = PowerSpeedData {
+        penalty: Share::ALL,
+        min: Share::billionths(500_000_000).unwrap(),
+        max: Share::ALL,
+        empty: EmptyPower::None,
+        slows: Vec::new(),
+    };
+    Production::slow_by_power(&mut game, StatId::new(0), &speed);
+    let strike = Abilities::load(&mut game, "strike", &Abilities::strike(), STRIKE);
+    let lunge = Abilities::load(&mut game, "lunge", &Abilities::strike(), STRIKE);
+    let any = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let data = ActionData {
+        on_resolve: vec![
+            effect(
+                Arc::new(OutageEffectData {
+                    duration_ms: int(1000),
+                }),
+                EffectTo::Reached,
+            ),
+            effect(Arc::new(RechargeEffectData::default()), EffectTo::Reached),
+            effect(Arc::new(RemoveEffectData {}), EffectTo::Source),
+        ],
+        ..ActionData::of(any(), CastData::default())
+    };
+    let sabotage = Abilities::load_weapon(&mut game, "sabotage", &data);
+    let saboteur = Abilities::caster(&mut game, sabotage, 1);
+    let lunges = RechargeEffectData {
+        actions: Some(vec![DeclaredName::new("lunge").unwrap()]),
+    };
+    let data = ActionData {
+        on_resolve: vec![effect(Arc::new(lunges), EffectTo::Reached)],
+        ..ActionData::of(any(), CastData::default())
+    };
+    let unpause = Abilities::load_weapon(&mut game, "unpause", &data);
+    let unpauser = Abilities::caster(&mut game, unpause, 1);
+    let slots = TimedSlots::new(ActionSlots::new([
+        (strike, SlotKind::new(0), Rank::new(1)),
+        (lunge, SlotKind::new(0), Rank::new(1)),
+    ]));
+    let victim = Spawn::named(&game, "combatant", (1, 0, 0))
+        .team(Team::new(1))
+        .parts((Owner::new(PlayerSlot::new(1)), slots))
+        .place(&mut game);
+    let given = |game: &Match| {
+        let player = game.player_entity(PlayerSlot::new(1)).unwrap();
+        game.get::<PlayerPower>(player)
+            .unwrap()
+            .given()
+            .to_int()
+            .unwrap()
+    };
+    game.step();
+    assert_eq!(given(&game), 5);
+    let ready = |game: &Match| {
+        let times = game.part::<SlotTimes>(victim);
+        [0, 1].map(|slot| times.slot(slot).unwrap().ready_at.get())
+    };
+    assert_eq!(ready(&game), [0, 0]);
+    Abilities::cast(&mut game, saboteur, ActionTarget::Unit(victim));
+    assert_eq!(given(&game), 0);
+    assert_eq!(ready(&game), [32, 32]);
+    assert_eq!(game.entity_of(saboteur), None);
+    let living = game
+        .entity_of(victim)
+        .filter(|&entity| game.get::<Dead>(entity).is_none());
+    assert!(living.is_some());
+    game.run_until(31);
+    assert_eq!(given(&game), 0);
+    game.step();
+    assert_eq!(given(&game), 5);
+    Abilities::cast(&mut game, unpauser, ActionTarget::Unit(victim));
+    assert_eq!(ready(&game), [32, 63]);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 
 #[test]

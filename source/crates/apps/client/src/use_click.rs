@@ -7,13 +7,12 @@ use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
 use campfire_sim::{EntityIndex, StableId};
 
-use crate::own_player::OwnPlayer;
 use crate::right_click::{ClickSystems, RightClick};
 use crate::selection::Selection;
 
-/// A right click on a unit the own avatar may use, with the avatar selected, orders the avatar
-/// alone to use it; else a right click on a container orders each selected unit that may enter
-/// it in (02-engine-core.md, The client orders entries by the right click); either takes the click.
+/// A right click on a unit that selected units may use orders each of them to use it; else a right
+/// click on a container orders each selected unit that may enter it in (02-engine-core.md, The
+/// client orders entries by the right click); either takes the click.
 #[derive(Debug)]
 pub(crate) struct UseClickPlugin;
 
@@ -25,7 +24,6 @@ impl Plugin for UseClickPlugin {
 
 impl UseClickPlugin {
     fn use_unit(
-        own: OwnPlayer<'_, '_>,
         (selection, index, using): (Res<'_, Selection>, Res<'_, EntityIndex>, Using<'_, '_>),
         mut click: ResMut<'_, RightClick>,
         mut orders: ResMut<'_, PendingOrders>,
@@ -33,39 +31,38 @@ impl UseClickPlugin {
         let Some(under) = click.get().and_then(|at| at.under) else {
             return;
         };
-        let avatar = own
-            .avatar()
-            .filter(|avatar| selection.get().contains(&avatar.id));
-        if let Some(avatar) = avatar.filter(|avatar| using.of(avatar.entity, under.id).is_some()) {
-            click.take();
-            let directive = OrdersDirective::Use { target: under.id };
-            orders.push(Order::one(avatar.id, directive));
-            return;
-        }
+        let target = under.id;
+        let uses = |unit| {
+            index
+                .get(unit)
+                .is_some_and(|unit| using.of(unit, target).is_some())
+        };
         let enters = |unit| {
             let entity = index.get(unit);
-            entity.is_some_and(|entity| using.entry(entity, under.id).is_some())
+            entity.is_some_and(|entity| using.entry(entity, target).is_some())
         };
-        let entries = Self::entries(selection.get(), under.id, enters);
-        if entries.is_empty() {
+        let mut ordered = Self::each(selection.get(), OrdersDirective::Use { target }, uses);
+        if ordered.is_empty() {
+            ordered = Self::each(selection.get(), OrdersDirective::Enter { target }, enters);
+        }
+        if ordered.is_empty() {
             return;
         }
         click.take();
-        for entry in entries {
-            orders.push(entry);
+        for order in ordered {
+            orders.push(order);
         }
     }
 
-    /// The entries of `container` a right click orders of `selection`: each selected unit that
-    /// `enters` says may enter it, ordered in alone, in the selection's order.
-    fn entries(
+    /// The orders of `directive` a right click gives `selection`: each selected unit that `takes`
+    /// says may carry it out, ordered alone, in the selection's order.
+    fn each(
         selection: &[StableId],
-        container: StableId,
-        enters: impl Fn(StableId) -> bool,
+        directive: OrdersDirective,
+        takes: impl Fn(StableId) -> bool,
     ) -> Vec<Order> {
-        let entering = selection.iter().copied().filter(|&unit| enters(unit));
-        let enter = OrdersDirective::Enter { target: container };
-        entering.map(|unit| Order::one(unit, enter)).collect()
+        let taking = selection.iter().copied().filter(|&unit| takes(unit));
+        taking.map(|unit| Order::one(unit, directive)).collect()
     }
 }
 
@@ -84,9 +81,9 @@ mod tests {
         let selection = [ranger, tank, second];
         let enter = OrdersDirective::Enter { target: humvee };
         assert_eq!(
-            UseClickPlugin::entries(&selection, humvee, |unit| unit != tank),
+            UseClickPlugin::each(&selection, enter, |unit| unit != tank),
             [Order::one(ranger, enter), Order::one(second, enter)]
         );
-        assert_eq!(UseClickPlugin::entries(&selection, humvee, |_| false), []);
+        assert_eq!(UseClickPlugin::each(&selection, enter, |_| false), []);
     }
 }

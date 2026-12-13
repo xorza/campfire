@@ -11,11 +11,12 @@ use campfire_math::Num;
 use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
-use campfire_values::{Number, Ranked, RelationSet, Speed, Stat, TagFilterData};
+use campfire_values::{FilterData, Number, Ranked, Speed, Stat, TagFilterData};
 use serde::de::Error;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::assist_data::AssistData;
 use crate::bonus_stats::BonusData;
 
 /// The section of an action of kind `attack`, a weapon: where its rate and its damage come from,
@@ -40,6 +41,9 @@ pub struct AttackData {
     /// container's modifier holds on its riders).
     pub range_bonus: Option<BonusData>,
     pub damage_kind: DeclaredName,
+    /// The kind of the death it deals, the mode's first when none (04-capabilities/combat.md, A
+    /// death has a kind).
+    pub death_kind: Option<DeclaredName>,
     /// The tags of the targets it is chosen for above every weapon that does not prefer them
     /// (04-capabilities/combat.md, An attack may prefer its targets).
     pub prefers: Option<TagFilterData>,
@@ -55,6 +59,13 @@ pub struct AttackData {
     /// The degrees from its target's bearing within which its attacker, turning toward it, starts
     /// it, when no turret carries it (04-capabilities/combat.md, An attacker aims its body).
     pub aim_deg: Option<Num>,
+    /// Its call for help as it fires at a unit (04-capabilities/combat.md, An attack may ask
+    /// for help).
+    pub assist: Option<AssistData>,
+    /// The damage its unit takes, of its kind and its death kind, as its hit lands, a suicide's,
+    /// in place of its hit's own when it has no splash (04-capabilities/combat.md, An attack may
+    /// spend its unit).
+    pub suicide: Option<Num>,
 }
 
 /// Where a value of a weapon comes from, as its data gives it: a stat of its attacker, or its own
@@ -88,6 +99,7 @@ impl<'de> Deserialize<'de> for AttackData {
             damage_bonus: Option<BonusData>,
             range_bonus: Option<BonusData>,
             damage_kind: DeclaredName,
+            death_kind: Option<DeclaredName>,
             prefers: Option<TagFilterData>,
             amount: Option<Ranked<Number>>,
             period_ms: Option<Ranked<Number>>,
@@ -99,6 +111,8 @@ impl<'de> Deserialize<'de> for AttackData {
             streak: Option<StreakData>,
             pre_attack: Option<PreAttackData>,
             aim_deg: Option<Num>,
+            assist: Option<AssistData>,
+            suicide: Option<Num>,
         }
         let fields = Fields::deserialize(deserializer)?;
         if fields
@@ -129,6 +143,7 @@ impl<'de> Deserialize<'de> for AttackData {
             damage_bonus: fields.damage_bonus,
             range_bonus: fields.range_bonus,
             damage_kind: fields.damage_kind,
+            death_kind: fields.death_kind,
             prefers: fields.prefers,
             clip: fields.clip,
             splash: fields.splash,
@@ -138,6 +153,8 @@ impl<'de> Deserialize<'de> for AttackData {
             streak: fields.streak,
             pre_attack: fields.pre_attack,
             aim_deg: fields.aim_deg,
+            assist: fields.assist,
+            suicide: fields.suicide,
         })
     }
 }
@@ -156,6 +173,9 @@ impl Serialize for AttackData {
             map.serialize_entry("damage_bonus", stat)?;
         }
         map.serialize_entry("damage_kind", &self.damage_kind)?;
+        if let Some(death) = &self.death_kind {
+            map.serialize_entry("death_kind", death)?;
+        }
         if let Some(prefers) = &self.prefers {
             map.serialize_entry("prefers", prefers)?;
         }
@@ -193,6 +213,12 @@ impl Serialize for AttackData {
         if let Some(aim) = &self.aim_deg {
             map.serialize_entry("aim_deg", aim)?;
         }
+        if let Some(assist) = &self.assist {
+            map.serialize_entry("assist", assist)?;
+        }
+        if let Some(suicide) = &self.suicide {
+            map.serialize_entry("suicide", suicide)?;
+        }
         map.end()
     }
 }
@@ -220,6 +246,7 @@ impl KindSection for AttackData {
                     PipelineField::Delivery,
                     PipelineField::Params,
                     PipelineField::OnHit,
+                    PipelineField::OnEnd,
                 ],
             )
     }
@@ -344,14 +371,21 @@ pub struct StageData {
 }
 
 /// A weapon's `splash` (04-capabilities/combat.md, An attack may splash): where its projectile
-/// ends, its damage to each living unit of the relations `affects` names whose volume lies
-/// within `radius` meters, and to its source unless `spares_source`; and, with `outer`, its
-/// outer ring's amount to each such unit beyond `radius` and within the ring's.
+/// ends, or about its source with `at_source`, its damage to each living unit of the relations
+/// `affects` names whose volume lies within `radius` meters, but its source's allies of its
+/// source's type with `spares_kin`, and to its source unless `spares_source`; and, with `outer`,
+/// its outer ring's amount to each such unit beyond `radius` and within the ring's
+/// (04-capabilities/combat.md, A splash may go off at its source; 04-capabilities/combat.md, A
+/// splash may spare its kin).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SplashData {
     pub(crate) radius: Num,
-    pub(crate) affects: RelationSet,
+    pub(crate) affects: FilterData,
     pub(crate) spares_source: bool,
+    #[serde(skip_serializing_if = "<&bool as std::ops::Not>::not")]
+    pub(crate) at_source: bool,
+    #[serde(skip_serializing_if = "<&bool as std::ops::Not>::not")]
+    pub(crate) spares_kin: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) outer: Option<OuterData>,
 }
@@ -385,16 +419,37 @@ pub struct PitchData {
 }
 
 impl SplashData {
-    /// A splash of `radius` to the units of `affects`, and to its source unless `spares_source`;
-    /// `None` for a radius below 0 or past `MAX_BOUND`. A radius of 0 reaches the unit whose
-    /// volume holds its point alone, as Zero Hour's rocket buggy's of no primary radius does.
-    pub fn new(radius: Num, affects: RelationSet, spares_source: bool) -> Option<Self> {
+    /// A splash of `radius` to the units `affects` selects, by their relations and their tags, and
+    /// to its source unless `spares_source`; `None` for a radius below 0 or past `MAX_BOUND`. A
+    /// radius of 0 reaches the unit whose volume holds its point alone, as Zero Hour's rocket
+    /// buggy's of no primary radius does.
+    pub fn new(radius: Num, affects: FilterData, spares_source: bool) -> Option<Self> {
         (Num::ZERO..=MAX_BOUND).contains(&radius).then_some(Self {
             radius,
             affects,
             spares_source,
+            at_source: false,
+            spares_kin: false,
             outer: None,
         })
+    }
+
+    /// The same splash about its source's place.
+    #[must_use]
+    pub fn at_source(self) -> Self {
+        Self {
+            at_source: true,
+            ..self
+        }
+    }
+
+    /// The same splash sparing its source's allies of its source's type.
+    #[must_use]
+    pub fn sparing_kin(self) -> Self {
+        Self {
+            spares_kin: true,
+            ..self
+        }
     }
 
     /// The same splash with the outer ring `outer`; `None` for a ring not past its radius or past
@@ -444,14 +499,23 @@ impl<'de> Deserialize<'de> for SplashData {
         #[serde(deny_unknown_fields)]
         struct Fields {
             radius: Num,
-            affects: RelationSet,
+            affects: FilterData,
             spares_source: Option<bool>,
+            #[serde(default)]
+            at_source: bool,
+            #[serde(default)]
+            spares_kin: bool,
             outer: Option<OuterData>,
         }
         let fields = Fields::deserialize(deserializer)?;
         let spares_source = fields.spares_source.unwrap_or(true);
         let splash = Self::new(fields.radius, fields.affects, spares_source)
             .ok_or_else(|| D::Error::custom("a splash's radius is from 0 to 2,048 m"))?;
+        let splash = Self {
+            at_source: fields.at_source,
+            spares_kin: fields.spares_kin,
+            ..splash
+        };
         match fields.outer {
             None => Ok(splash),
             Some(outer) => splash.with_outer(outer).ok_or_else(|| {

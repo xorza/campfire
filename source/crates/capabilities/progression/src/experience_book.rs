@@ -17,6 +17,7 @@ use campfire_values::{Named, PackageIndex, Team, TrackId, UnitTags, UnitType};
 use crate::error::ExperienceError;
 use crate::experience::Experience;
 use crate::experience_data::{ExperienceData, ExperienceTo, Gives, ModeExperienceData};
+use crate::experience_grant::ExperienceGrant;
 use crate::level_ups::LevelUps;
 use crate::tracks::track_book::TrackBook;
 use crate::tracks::track_data::TrackHolder;
@@ -44,15 +45,6 @@ enum To {
     Killer { killer: Filter },
     Player { killer: Filter },
     Near { radius: Distance, filter: Filter },
-}
-
-/// Experience a death gives a unit, on a share's track.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ExperienceGrant {
-    entity: Entity,
-    id: StableId,
-    track: TrackId,
-    amount: Num,
 }
 
 /// Experience a death gives a player, on a share's track.
@@ -324,14 +316,8 @@ impl ExperienceShare {
                 }
             }
         }
-        for &ExperienceGrant {
-            entity,
-            id,
-            track,
-            amount,
-        } in &*grants
-        {
-            LevelUps::grant(world, entity, id, track, amount);
+        for &grant in &*grants {
+            LevelUps::gain(world, grant);
         }
         for &PlayerGrant {
             player,

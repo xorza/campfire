@@ -75,7 +75,7 @@ pub(crate) mod internals {
     use campfire_actions::{ActionRange, ActionSlots, SlotKind};
     use campfire_common::Ticks;
     use campfire_math::{Distance, Num, Rounding};
-    use campfire_names::Filter;
+    use campfire_names::{Filter, Filters};
     use campfire_sim::MatchRate;
     use campfire_stats::{StatBook, Stats};
     use campfire_units::{Life, UnitTypeCore, Units};
@@ -88,12 +88,13 @@ pub(crate) mod internals {
 
     /// A test unit's weapon: it aims at enemies within `range`, winds up `windup`, may attack
     /// again `period` after an attack's start, deals `damage`, fires a projectile of the type
-    /// `projectile` when given, and splashes, scatters, bounds its pitch and flies its hit at a
-    /// speed as given.
+    /// `projectile` when given, and keeps off, needs a clear line, splashes, scatters, bounds its
+    /// pitch, flies its hit at a speed and spends its unit as given.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct Arms {
         range: Num,
         min_range: Option<Num>,
+        clear_line: Option<Num>,
         windup: Ticks,
         period: Ticks,
         damage: Num,
@@ -103,6 +104,8 @@ pub(crate) mod internals {
         pitch: Option<[Num; 2]>,
         speed: Option<Speed>,
         aim: Option<Num>,
+        targets: Option<&'static [&'static str]>,
+        suicide: Option<Num>,
     }
 
     /// A test unit's combat values: the life pool it starts with, whether it stays when it dies,
@@ -120,6 +123,7 @@ pub(crate) mod internals {
             Self {
                 range,
                 min_range: None,
+                clear_line: None,
                 windup: Ticks::new(windup),
                 period: Ticks::new(period),
                 damage,
@@ -129,6 +133,8 @@ pub(crate) mod internals {
                 pitch: None,
                 speed: None,
                 aim: None,
+                targets: None,
+                suicide: None,
             }
         }
 
@@ -153,9 +159,17 @@ pub(crate) mod internals {
                 pitch: self.pitch.map(|[low, high]| Pitch::of(low, high)),
                 speed: self.speed,
                 aim_deg: self.aim,
+                suicide: self.suicide,
                 min_range: self.min_range.map(|meters| Distance::new(meters).unwrap()),
+                clear_line: self.clear_line.map(|meters| Distance::new(meters).unwrap()),
                 ..TestWeapon::new(
-                    Filter::of_match_relations(world, RelationSet::Enemies),
+                    self.targets.map_or_else(
+                        || Filters::from(Filter::of_match_relations(world, RelationSet::Enemies)),
+                        |texts| {
+                            let filter = |text: &&str| Filter::of_match(world, text);
+                            texts.iter().map(filter).collect()
+                        },
+                    ),
                     ActionRange::meters(self.range),
                     self.windup,
                 )
@@ -238,6 +252,20 @@ pub(crate) mod internals {
             }
         }
 
+        /// The same unit, its weapon reaching no target while the ground rises more than
+        /// `slack` above the line to it.
+        #[must_use]
+        pub fn lined(self, slack: Num) -> Self {
+            let arms = self.arms.expect("a unit that needs a clear line is armed");
+            Self {
+                arms: Some(Arms {
+                    clear_line: Some(slack),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
         /// The same unit, its weapon's projectile splashing as `splash` says.
         #[must_use]
         pub fn splashing(self, splash: Splash) -> Self {
@@ -299,6 +327,33 @@ pub(crate) mod internals {
             Self {
                 arms: Some(Arms {
                     speed: Speed::new(speed),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon dealing it `amount` as its hit lands.
+        #[must_use]
+        pub fn suiciding(self, amount: Num) -> Self {
+            let arms = self.arms.expect("a suiciding unit is armed");
+            Self {
+                arms: Some(Arms {
+                    suicide: Some(amount),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon selecting the units any of the filters `texts` selects in
+        /// place of every enemy.
+        #[must_use]
+        pub fn targeting(self, texts: &'static [&'static str]) -> Self {
+            let arms = self.arms.expect("a targeting unit is armed");
+            Self {
+                arms: Some(Arms {
+                    targets: Some(texts),
                     ..arms
                 }),
                 ..self

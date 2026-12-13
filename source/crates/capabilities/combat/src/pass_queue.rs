@@ -145,7 +145,7 @@ pub(crate) mod internals {
     use campfire_math::Num;
     use campfire_names::MatchNames;
     use campfire_sim::StableId;
-    use campfire_values::DamageKind;
+    use campfire_values::{DamageKind, DeathKind};
 
     use crate::Combat;
     use crate::damage::{Damage, DamageCause};
@@ -186,7 +186,9 @@ pub(crate) mod internals {
                     target,
                     amount,
                     kind,
-                    cause: DamageCause::Effect,
+                    cause: DamageCause::Effect {
+                        death: DeathKind::FIRST,
+                    },
                     action: None,
                     depth: 0,
                     hit: None,

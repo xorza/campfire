@@ -22,6 +22,26 @@ Object Burton
   Locomotor = SET_NORMAL TankTreads
   TransportSlotCount = 1
 End
+Object Hacker
+  KindOf = INFANTRY MONEY_HACKER
+  Locomotor = SET_NORMAL TankTreads
+  TransportSlotCount = 1
+End
+Object Nerd
+  KindOf = INFANTRY MONEY_HACKER
+  Locomotor = SET_NORMAL TankTreads
+  TransportSlotCount = 1
+End
+Object InternetCenter
+  KindOf = STRUCTURE
+  Behavior = InternetHackContain ModuleTag_10
+    PassengersAllowedToFire = No
+    Slots = 8
+    DamagePercentToUnits = 50%
+    AllowInsideKindOf = MONEY_HACKER
+    ExitDelay = 500
+  End
+End
 Object Crusader
   KindOf = VEHICLE
   Locomotor = SET_NORMAL TankTreads
@@ -85,6 +105,7 @@ Object Chinook
     AllowInsideKindOf = INFANTRY VEHICLE
     ForbidInsideKindOf = AIRCRAFT HUGE_VEHICLE
     ExitDelay = 100
+    NumberOfExitPaths = 2
   End
 End
 Object Chapel
@@ -112,6 +133,37 @@ End
 Object Hospital
   KindOf = STRUCTURE
   Behavior = HealContain ModuleTag_05
+    ContainMax = 10
+    AllowInsideKindOf = INFANTRY
+    TimeForFullHeal = 2000
+  End
+End
+Object Bike
+  KindOf = VEHICLE
+  Locomotor = SET_NORMAL TankTreads
+  Behavior = RiderChangeContain ModuleTag_16
+    Rider1 = Ranger RIDER1 WEAPON_RIDER1 STATUS_RIDER1 BikeCommandSet SET_NORMAL
+    Rider2 = Guard RIDER3 WEAPON_RIDER2 STATUS_RIDER2 BikeCommandSet SET_NORMAL
+    Rider3 = Chinook RIDER3 WEAPON_RIDER3 STATUS_RIDER3 BikeCommandSet SET_NORMAL
+    Rider4 = Burton RIDER4 WEAPON_RIDER4 STATUS_RIDER4 BikeCommandSet SET_SLUGGISH
+    ScuttleDelay = 1500
+    Slots = 1
+    InitialPayload = Ranger 1
+    AllowInsideKindOf = INFANTRY
+    ExitDelay = 250
+  End
+End
+Object Tunnel
+  KindOf = STRUCTURE
+  Behavior = TunnelContain ModuleTag_05
+    TimeForFullHeal = 5000
+  End
+End
+Object Clinic
+  KindOf = STRUCTURE
+  Behavior = HealContain ModuleTag_05
+    ContainMax = 10
+    AllowInsideKindOf = INFANTRY
   End
 End
 Object Bomber
@@ -139,7 +191,7 @@ End
 Object Odd
   Behavior = TransportContain ModuleTag_06
     Slots = 2
-    AllowInsideKindOf = INFANTRY SALVAGER
+    AllowInsideKindOf = INFANTRY PARACHUTE
   End
 End
 Object Fortress
@@ -167,6 +219,26 @@ Object Tower
   Locomotor = SET_NORMAL TankTreads
   Behavior = OverlordContain ModuleTag_06
     Slots = 1
+  End
+End
+Object Avenger
+  KindOf = VEHICLE
+  Locomotor = SET_NORMAL TankTreads
+  Behavior = OverlordContain ModuleTag_06
+    Slots = 1
+    AllowInsideKindOf = PORTABLE_STRUCTURE
+    PayloadTemplateName = AvengerTurret
+  End
+End
+Object AvengerTurret
+  KindOf = PORTABLE_STRUCTURE
+End
+Object Pod
+  KindOf = VEHICLE
+  Locomotor = SET_NORMAL TankTreads
+  Behavior = OverlordContain ModuleTag_06
+    Slots = 1
+    PayloadTemplateName = Ranger
   End
 End
 Object Helix
@@ -205,7 +277,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     rules
         .game_data
         .read(
-            b"GameData\n UnitReallyDamagedThreshold = 0.35\n WeaponBonus = GARRISONED RANGE 133%\n \
+            b"GameData\n UnitReallyDamagedThreshold = 0.35\n MaxTunnelCapacity = 10\n \
+              WeaponBonus = GARRISONED RANGE 133%\n \
               WeaponBonus = GARRISONED DAMAGE 125%\nEnd\n",
         )
         .unwrap();
@@ -218,7 +291,27 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // The chapel's model gives two fire points, the game's `(10, 5)` and `(−10, 5)`.
     let mut stores = Stores::default();
     stores.additions.type_mut(&type_name("chapel")).fire_points = vec![[10.0, 5.0], [-10.0, 5.0]];
-    ContainImport::of(&rules, &names, &mut stores).unwrap();
+    // The Humvee's and the chapel's models name exit paths, the `n`th from the game's `(n, 1)` to
+    // `(n, −2)`, besides a single one from `(0, 1)` to `(0, −2)`: the Humvee's riders leave by its
+    // first three, its count, and the chapel's, a garrison's, as they do.
+    let path = |x: f32| [[x, 1.0], [x, -2.0]];
+    for container in ["humvee", "chapel"] {
+        stores.additions.type_mut(&type_name(container)).exit_bones = ExitBones {
+            single: Some(path(0.0)),
+            numbered: vec![path(1.0), path(2.0), path(3.0), path(4.0)],
+        };
+    }
+    // The hacker's hack converted; the nerd's did not.
+    let hackers = BTreeMap::from([(
+        type_name("hacker").declared().clone(),
+        DeclaredName::new("hacker_hack").unwrap(),
+    )]);
+    let sources = ContainSources {
+        rules: &rules,
+        names: &names,
+        hackers: &hackers,
+    };
+    ContainImport::of(sources, &mut stores).unwrap();
     let Stores {
         additions,
         modifiers,
@@ -234,7 +327,9 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         ("crusader", 3),
         ("dozer", 1),
         ("guard", 1),
+        ("hacker", 1),
         ("humvee", 3),
+        ("nerd", 1),
         ("overlord", 3),
         ("ranger", 1),
     ]
@@ -277,8 +372,28 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         modifier: None,
         open: None,
         assault: None,
+        heals: false,
+        network: false,
+        changes: Vec::new(),
+        scuttle_ms: None,
+        work: Vec::new(),
+        exit_paths: Vec::new(),
+        lands: false,
     };
-    assert_eq!(enter("humvee"), humvee);
+    // Its exit paths are on the engine's axes, `(x, −y)`.
+    let paths = (1..=3)
+        .map(|x| ExitPathData {
+            start: [Num::int(x), Num::int(-1)],
+            end: [Num::int(x), Num::int(2)],
+        })
+        .collect();
+    assert_eq!(
+        enter("humvee"),
+        EnterData {
+            exit_paths: paths,
+            ..humvee.clone()
+        }
+    );
     // The loader takes 2 of infantry or of dozers, each a tag of the mode, lets them out at once,
     // keeps them as it dies, as its module gives no exit delay and no damage, and lets none fire.
     let loader = EnterData {
@@ -292,8 +407,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     assert_eq!(enter("loader"), loader);
     // The crawler comes with its 8 Guards, deals each 10 % of its life, the game's `f32` of
     // 0.100000001490116… to the nearest billionth, lets none fire, and lets out to fight those
-    // above half their life as it is ordered to attack; its heal is lost. The one of 9 Guards,
-    // past its room and of no assault, comes empty.
+    // above half their life as it is ordered to attack, and holds its heal on its riders. The one
+    // of 9 Guards, past its room and of no assault, comes empty, and heals none.
     let crawler = EnterData {
         capacity: 8,
         damage: share(100_000_001),
@@ -303,6 +418,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         }],
         fire: FireData::None,
         assault: Some(share(500_000_000)),
+        modifier: Some(DeclaredName::new("crawler_riders_heal").unwrap()),
         ..humvee.clone()
     };
     assert_eq!(enter("crawler"), crawler);
@@ -313,6 +429,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             exit_ms: 0,
             payload: Vec::new(),
             assault: None,
+            modifier: None,
             ..crawler
         }
     );
@@ -336,7 +453,9 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // each 100 ms apart, its infantry firing once it holds its passengers' upgrade's tag, the
     // upgrade's name suffixed `fire` (04-capabilities/interaction.md, A bunker is an entry a tag
     // opens; 04-capabilities/interaction.md, A rider's fire follows its container's tags). The
-    // tower of no bunker's upgrade goes.
+    // tower of no bunker's upgrade goes, as does the pod, whose payload is no portable structure,
+    // and the Avenger takes no rider, its payload's turret folded into it (09-zero-hour.md, A
+    // payload's portable structure is a part of its carrier).
     let opened = FilterTag {
         name: DeclaredName::new("upgrade_fortressbunker_created").unwrap(),
         negated: false,
@@ -362,6 +481,101 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             ..humvee.clone()
         }
     );
+    // The hospital takes 10 infantry, one each, of its own player, lets them out at once, and heals
+    // each whole in 2,000 ms, 60 frames, a whole life ÷ 2 s = 0.5 of it a second, by its riders'
+    // heal (04-capabilities/interaction.md, A container may heal its riders whole).
+    assert_eq!(
+        enter("hospital"),
+        EnterData {
+            capacity: 10,
+            counts: RiderCount::One,
+            riders: filters(&["all:infantry"]),
+            exit_ms: 0,
+            damage: Share::NONE,
+            fire: FireData::None,
+            modifier: Some(DeclaredName::new("hospital_riders_heal").unwrap()),
+            heals: true,
+            ..humvee.clone()
+        }
+    );
+    assert_eq!(
+        Toml::write(modifiers.of("hospital_riders_heal")),
+        "[stats]\nlife_regen_share = \"0.5\"\n"
+    );
+    // The tunnel takes any unit of its own player but an aircraft, one each, into its player's
+    // network of the game's 10, lets them out at once, and heals each whole in 5,000 ms, 150
+    // frames, a whole life ÷ 5 s = 0.2 of it a second, 3,355,443 ÷ 2²⁴ the nearest a number
+    // holds, with no exit (04-capabilities/interaction.md, A
+    // container may share its riders with its player's others; 09-zero-hour.md, A tunnel
+    // heals by its riders' modifier).
+    assert_eq!(
+        enter("tunnel"),
+        EnterData {
+            capacity: 10,
+            counts: RiderCount::One,
+            riders: filters(&["all:!aircraft"]),
+            exit_ms: 0,
+            damage: Share::NONE,
+            fire: FireData::None,
+            modifier: Some(DeclaredName::new("tunnel_riders_heal").unwrap()),
+            network: true,
+            ..humvee.clone()
+        }
+    );
+    // The bike takes one infantry, of the Rangers it comes with and the Burtons, each its own
+    // weapon set's tag, the tag a modifier of its name gives, and falls 1,500 ms, 45 frames,
+    // after its rider got off (04-capabilities/interaction.md, A rider may change its container;
+    // 04-capabilities/interaction.md, An empty container may fall). The Guard, of a model condition
+    // of another rider, and the Chinook, which does not ride, go, a loss of the bike's once.
+    let change = |unit: &str, tag: &str| ChangeData {
+        unit: type_name(unit).declared().clone(),
+        modifier: DeclaredName::new(tag).unwrap(),
+    };
+    assert_eq!(
+        enter("bike"),
+        EnterData {
+            capacity: 1,
+            damage: Share::NONE,
+            fire: FireData::None,
+            payload: vec![PayloadData {
+                unit: type_name("ranger").declared().clone(),
+                count: 1,
+            }],
+            changes: vec![
+                change("ranger", "set_rider_1"),
+                change("burton", "set_rider_4")
+            ],
+            scuttle_ms: Some(1500),
+            ..humvee.clone()
+        }
+    );
+    // The Internet Center takes 8 money hackers by their room, each 500 ms, 15 frames, apart,
+    // deals each half its life as it dies, lets none fire, and has the hacker hack inside, by its
+    // hack, where the nerd, of no hack, only rides (04-capabilities/interaction.md, A rider may
+    // work inside).
+    assert_eq!(
+        enter("internetcenter"),
+        EnterData {
+            capacity: 8,
+            riders: filters(&["all:money_hacker"]),
+            exit_ms: 500,
+            damage: share(500_000_000),
+            fire: FireData::None,
+            work: vec![WorkData {
+                unit: type_name("hacker").declared().clone(),
+                action: DeclaredName::new("hacker_hack").unwrap(),
+            }],
+            ..humvee.clone()
+        }
+    );
+    assert_eq!(
+        Toml::write(modifiers.of("set_rider_1")),
+        "tags = [\"set_rider_1\"]\n"
+    );
+    assert_eq!(
+        Toml::write(modifiers.of("tunnel_riders_heal")),
+        "[stats]\nlife_regen_share = \"0.199999988079071044921875\"\n"
+    );
     // The chapel takes 10 infantry of anyone but those of `NO_GARRISON`, one each, all at once,
     // and none at the game's 0.35 of its life, 0.349999994… to the nearest billionth, or below;
     // it takes its first rider's side, holds the garrison's modifier on its riders, lets them see
@@ -383,6 +597,13 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         modifier: Some(DeclaredName::new("garrisoned").unwrap()),
         open: None,
         assault: None,
+        heals: false,
+        network: false,
+        changes: Vec::new(),
+        scuttle_ms: None,
+        work: Vec::new(),
+        exit_paths: Vec::new(),
+        lands: false,
     };
     assert_eq!(enter("chapel"), chapel);
     // The bunker, a faction's, takes its allies alone, lasts until it dies, and lets its riders
@@ -406,10 +627,10 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             ..bunker
         }
     );
-    // Each other module, and each container no tag of the mode can say who rides, goes: the
-    // hospital's; the bomber, which takes no unit that rides; the locked, which takes no ally; the empty, of no room; the odd, of a kind the
-    // import does not read. The crawler's heal, the fire base's station points and the
-    // overfull's payload are lost.
+    // Each other module, and each container no tag of the mode can say who rides, goes: the clinic,
+    // which heals in no time; the bomber, which takes no unit that rides; the locked, which takes
+    // no ally; the empty, of no room; the odd, of a kind the import does not read. The fire base's
+    // station points, the overfull's payload and the Chinook's two exit paths are lost.
     let dropped = losses.dropped(|loss| match loss {
         ImportLoss::Contain(dropped) => Some(dropped),
         _ => None,
@@ -418,14 +639,16 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     assert_eq!(
         dropped,
         [
+            ("Bike", ContainDropCause::RiderChange),
             ("Bomber", ContainDropCause::NoRider),
-            ("Crawler", ContainDropCause::RiderHeal),
+            ("Chinook", ContainDropCause::ExitPaths),
+            ("Clinic", ContainDropCause::BadNumber),
             ("Empty", ContainDropCause::NoRoom),
             ("Firebase", ContainDropCause::StationPoints),
-            ("Hospital", ContainDropCause::Heal),
             ("Locked", ContainDropCause::Relations),
             ("Odd", ContainDropCause::Kinds),
             ("Overfull", ContainDropCause::Payload),
+            ("Pod", ContainDropCause::Overlord),
             ("Tower", ContainDropCause::Overlord),
         ]
     );
@@ -437,6 +660,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     assert_eq!(
         converted,
         [
+            "bike",
             "bunker",
             "chapel",
             "chinook",
@@ -445,9 +669,12 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             "fortress",
             "fortressbunker",
             "helix",
+            "hospital",
             "humvee",
+            "internetcenter",
             "loader",
-            "overfull"
+            "overfull",
+            "tunnel"
         ]
     );
     // The garrison's modifier adds the game's 1.33 less 1 to the range and 0.25 to the damage.
@@ -455,5 +682,12 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     assert_eq!(
         Toml::write(modifiers.of(rules.names.garrisoned.as_str())),
         format!("[stats]\ngarrison_damage = \"0.25\"\ngarrison_range = \"{range}\"\n")
+    );
+    // The crawler's riders regain 10 % of their most life a second, the game's `f32` of 10 ÷ 100
+    // (04-capabilities/stats.md, A rider regenerates).
+    let heal = game_float::to_num(10.0_f32 / 100.0).unwrap();
+    assert_eq!(
+        Toml::write(modifiers.of("crawler_riders_heal")),
+        format!("[stats]\nlife_regen_share = \"{heal}\"\n")
     );
 }

@@ -3,6 +3,7 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 
 use crate::engine_text::EngineText;
 use crate::view::ghost::Ghost;
+use crate::view::guise::Guise;
 use crate::view::match_scene::MatchScene;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::shot_drawings::ShotDrawings;
@@ -16,6 +17,7 @@ pub(crate) mod camera_rig;
 pub(crate) mod client_data;
 pub(crate) mod clip_clock;
 pub(crate) mod drawing;
+pub(crate) mod dying;
 pub(crate) mod effects;
 pub(crate) mod file_material;
 pub(crate) mod fire_seen;
@@ -25,6 +27,7 @@ pub(crate) mod footing;
 pub(crate) mod ghost;
 pub(crate) mod glide;
 pub(crate) mod ground_heights;
+pub(crate) mod guise;
 pub(crate) mod look;
 pub(crate) mod look_clips;
 pub(crate) mod look_states;
@@ -78,6 +81,7 @@ impl Plugin for ViewPlugin {
         app.add_systems(Startup, MatchScene::set);
         app.add_systems(FixedPostUpdate, UnitDrawings::step);
         app.configure_sets(Update, DrawSystems.in_set(ViewSystems));
+        app.add_systems(Update, Guise::wear.before(DrawSystems).in_set(ViewSystems));
         app.add_systems(
             Update,
             (UnitDrawings::draw_new, ShotDrawings::draw_new)

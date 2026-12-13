@@ -1,6 +1,6 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
-use campfire_actions::LaunchId;
+use campfire_actions::{ActionProgress, AttackAim, LaunchId};
 use campfire_capabilities::{Match, Release};
 use campfire_codec::{Binary, BinaryError};
 use campfire_combat::internals::Armed;
@@ -12,6 +12,7 @@ use campfire_deliveries::Delivering;
 use campfire_geometry::{Bounds, Grid};
 use campfire_math::{Distance, Num, Rng, Vec3};
 use campfire_navigation::NavigationEffect;
+use campfire_orders::Orders;
 use campfire_projectiles::*;
 use campfire_script::{Effect, Frame};
 use campfire_sim::internals::SimWorldInternals;
@@ -296,6 +297,148 @@ fn a_projectile_whose_target_dies_or_goes_first_ends_without_a_hit() {
 }
 
 #[test]
+fn a_projectile_of_life_flies_until_a_strike_takes_it_and_ends_with_no_hit() {
+    // A gunner fires a homing shell of life at a target 5 m off in tick 2, as the first test's
+    // bolt; a guard 2 m off, whose weapon names projectiles, attacks the shell from tick 3 and
+    // strikes it for 30 in tick 5, as the shell stands at 1.5 m. A shell of 10 dies there and
+    // flies no more: it stands until its death's decay of 9 ticks despawns it in tick 14, and
+    // strikes nothing, while the gunner's next shell leaves in tick 12. A shell of 40 keeps 10
+    // and flies on, striking the target for 30 in tick 12.
+    let half = |halves: i64| {
+        Vec3::new(
+            Num::from_bits(halves << (Num::FRAC_BITS - 1)),
+            Num::ZERO,
+            Num::ZERO,
+        )
+    };
+    for life in [10, 40] {
+        let mut game = volley_match();
+        let core = UnitTypeCore::default();
+        let shell = Units::load_type(&mut game, TypeScope::Mode, "shell", &core);
+        Projectiles::load_type(&mut game, shell, &projectile(true, Num::ZERO, None, false));
+        Armed::unarmed(Num::int(life)).give(&mut game, shell);
+        let volley = Volley::place(&mut game);
+        let gunner = shooter(shell).load(&mut game);
+        let guard = Armed::melee(Num::int(100), Num::int(8), 2, 10, Num::int(30))
+            .targeting(&["enemies:projectile"])
+            .on_death(OnDeath::Stay)
+            .load(&mut game);
+        let gunner = Spawn::of(gunner, (0, 0, 0)).place(&mut game);
+        let target = Spawn::of(volley.target, (5, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game);
+        let guard = Spawn::of(guard, (2, 0, 1))
+            .team(Team::new(1))
+            .place(&mut game);
+        Combat::attack(&mut game, gunner, target);
+        game.steps(3);
+        let shell_id = *game
+            .query_filtered::<&StableId, With<Projectile>>()
+            .single(&game)
+            .unwrap();
+        Combat::attack(&mut game, guard, shell_id);
+        let mut flights = Vec::new();
+        let mut healths = Vec::new();
+        for _ in 3..=14 {
+            game.step();
+            flights.push(Projectiles::projectiles(&game));
+            healths.push(Stats::health(&game, target));
+        }
+        let (expected, struck): (Vec<_>, _) = if life == 10 {
+            let shot_down = (1..=3)
+                .chain([3; 6])
+                .map(|halves| vec![half(halves)])
+                .chain([
+                    vec![half(3), half(0)],
+                    vec![half(3), half(1)],
+                    vec![half(2)],
+                ]);
+            (shot_down.collect(), 100)
+        } else {
+            let flown = (1..=9).map(|halves| vec![half(halves)]);
+            (
+                flown
+                    .chain((0..=2).map(|halves| vec![half(halves)]))
+                    .collect(),
+                70,
+            )
+        };
+        assert_eq!(flights, expected, "life {life}");
+        let healths_expected = [[100; 9].as_slice(), &[struck; 3]].concat();
+        assert_eq!(healths, healths_expected, "life {life}");
+    }
+}
+
+#[test]
+fn an_idle_scan_finds_a_projectile_of_life_that_its_weapon_names() {
+    // A gunner fires a homing shell of life 10 at a target 5 m off as the third tick ends, which
+    // flies 0.5 m a tick. A guard 2 m off, idle, scans each 3 ticks for enemy projectiles: of a
+    // weapon whose second filter names them, it finds the shell, as the grid holds a unit of
+    // life, and strikes it as the eighth tick ends, at 2.5 m, so it strikes nothing; of a weapon
+    // of the first filter alone, it attacks nothing, and the shell strikes the target for 30 as
+    // the thirteenth ends, as the gunner's next shell leaves.
+    let at = |halves: i64| {
+        Vec3::new(
+            Num::from_bits(halves << (Num::FRAC_BITS - 1)),
+            Num::ZERO,
+            Num::ZERO,
+        )
+    };
+    let named = [
+        &["enemies:air_target", "enemies:projectile"][..],
+        &["enemies:air_target"],
+    ];
+    for targets in named {
+        let mut game = volley_match_of(&[
+            Capability::Stats,
+            Capability::Combat,
+            Capability::Projectiles,
+            Capability::Orders,
+        ]);
+        let core = UnitTypeCore::default();
+        let shell = Units::load_type(&mut game, TypeScope::Mode, "shell", &core);
+        Projectiles::load_type(&mut game, shell, &projectile(true, Num::ZERO, None, false));
+        Armed::unarmed(Num::int(10)).give(&mut game, shell);
+        let volley = Volley::place(&mut game);
+        let gunner = shooter(shell).load(&mut game);
+        let guard = Armed::melee(Num::int(100), Num::int(8), 2, 10, Num::int(30))
+            .targeting(targets)
+            .on_death(OnDeath::Stay)
+            .load(&mut game);
+        Orders::load_acquire(&mut game, guard, 100, &["enemies:projectile"]);
+        let gunner = Spawn::of(gunner, (0, 0, 0)).place(&mut game);
+        let target = Spawn::of(volley.target, (5, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game);
+        Spawn::of(guard, (2, 0, 1))
+            .team(Team::new(1))
+            .place(&mut game);
+        Combat::attack(&mut game, gunner, target);
+        game.steps(2);
+        let mut flights = Vec::new();
+        let mut healths = Vec::new();
+        for _ in 3..=14 {
+            game.step();
+            flights.push(Projectiles::projectiles(&game));
+            healths.push(Stats::health(&game, target));
+        }
+        let (expected, struck): (Vec<Vec<Vec3>>, _) = if targets.len() == 2 {
+            let shot_down = (0..=5)
+                .chain([5; 4])
+                .map(|halves| vec![at(halves)])
+                .chain([vec![at(5), at(0)], vec![at(5), at(1)]]);
+            (shot_down.collect(), [100; 12])
+        } else {
+            let flown = (0..=9).chain(0..=1).map(|halves| vec![at(halves)]);
+            let hit = [[100; 10].as_slice(), &[70; 2]].concat();
+            (flown.collect(), hit.try_into().unwrap())
+        };
+        assert_eq!(flights, expected, "{targets:?}");
+        assert_eq!(healths, struck, "{targets:?}");
+    }
+}
+
+#[test]
 fn a_teleport_ends_the_homing_projectiles_on_its_unit_and_a_dash_does_not() {
     let mut game = volley_match_of(&[
         Capability::Stats,
@@ -477,6 +620,7 @@ fn a_line_projectile_hits_each_enemy_its_path_comes_within_reach_of_once_and_end
             speed: Num::ZERO,
             heading: Binary::decode(&Binary::encode(&ALONG_X)).unwrap(),
             lost: false,
+            fell_from: None,
         }),
     ]
     .map(|state| state.check(&game, entity));
@@ -658,5 +802,7 @@ fn a_line_that_reaches_the_bounds_ends_on_their_edge_and_its_sight_stays_within_
 }
 
 mod curves;
+mod decoys;
 mod deliveries;
+mod falls;
 mod steered;

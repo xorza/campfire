@@ -9,7 +9,8 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 /// A player's power, on its entity, as its kind's audience sees it: what its living, complete units
-/// give and take, each at least 0 (04-capabilities/production.md, A unit's power is a stat). The
+/// give, none while an outage cuts it, and take, each at least 0 (04-capabilities/production.md, A
+/// unit's power is a stat; 04-capabilities/production.md, An outage cuts a player's power). The
 /// server derives it as each tick ends and sends it on each change; no hash or snapshot holds it,
 /// and a client reads its own as the server sent it (04-capabilities/production.md, The count runs
 /// as each tick ends).

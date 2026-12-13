@@ -31,6 +31,8 @@ fn import_of(rules: &ZeroHourRules, stores: &mut Stores) -> Result<ScienceImport
         rules,
         production: &ProductionImport::default(),
         veterancy: &VeterancyImport::default(),
+        crates: &CrateImport::default(),
+        upgraded: &BTreeSet::new(),
     };
     ScienceImport::of(sources, stores)
 }
@@ -143,21 +145,45 @@ fn ranks_rise_from_1_at_no_points_and_a_science_needs_a_rank_the_game_has() {
 
 #[test]
 fn a_perk_s_modifier_is_its_power_s_and_one_of_an_upgrade_s_name_is_refused() {
-    // The power's perk gives what production made of it; the others, nothing.
-    let rules = rules();
+    // The power's perk gives what production made of it; the others, nothing; a perk of a
+    // science a crate tests gives its tag besides, as America's and the paradrop's here; and an
+    // upgrade's grant of the MOAB, which nothing else needs, makes its perk.
+    let mut rules = rules();
+    rules.sciences.read(b"Science SCIENCE_MOAB\nEnd\n").unwrap();
+    let upgraded = BTreeSet::from(["SCIENCE_MOAB".to_owned()]);
     let tagged = ImportedModifier::tagged(&declared("power_drop"));
     let mut production = ProductionImport::default();
-    (production.powers.modifiers).insert(declared("science_paradrop1"), tagged.clone());
+    (production.powers.modifiers).insert(declared("science_paradrop1"), tagged);
+    let crates = CrateImport {
+        sciences: ["SCIENCE_AMERICA", "SCIENCE_Paradrop1"]
+            .map(str::to_owned)
+            .into(),
+        ..CrateImport::default()
+    };
     let sources = ScienceSources {
         rules: &rules,
         production: &production,
         veterancy: &VeterancyImport::default(),
+        crates: &crates,
+        upgraded: &upgraded,
     };
     let mut stores = Stores::default();
     ScienceImport::of(sources, &mut stores).unwrap();
-    assert_eq!(stores.modifiers.of("science_paradrop1"), &tagged);
+    let both = ImportedModifier {
+        tags: vec![declared("power_drop"), declared("science_paradrop1")],
+        ..ImportedModifier::default()
+    };
+    assert_eq!(stores.modifiers.of("science_paradrop1"), &both);
+    assert_eq!(
+        stores.modifiers.of("science_america"),
+        &ImportedModifier::tagged(&declared("science_america"))
+    );
     assert_eq!(
         stores.modifiers.of("science_paradrop2"),
+        &ImportedModifier::default()
+    );
+    assert_eq!(
+        stores.modifiers.of("science_moab"),
         &ImportedModifier::default()
     );
     // An upgrade and a science of one name are legal in the game, and one modifier of the
@@ -203,6 +229,8 @@ End
         rules: &rules,
         production: &production,
         veterancy: &veterancy,
+        crates: &CrateImport::default(),
+        upgraded: &BTreeSet::new(),
     };
     let refused = ScienceImport::of(sources, &mut Stores::default());
     // The sciences wanted are read from the last, so the start's takes the name first.
@@ -222,6 +250,8 @@ End
         rules: &rules,
         production: &production,
         veterancy: &veterancy,
+        crates: &CrateImport::default(),
+        upgraded: &BTreeSet::new(),
     };
     let import = ScienceImport::of(sources, &mut Stores::default()).unwrap();
     assert!(import.perks.contains_key(&declared("science_red_guard")));

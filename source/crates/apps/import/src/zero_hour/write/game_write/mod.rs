@@ -21,7 +21,7 @@ use campfire_values::{FilterTag, PackagePath, Speed, TagFilterData};
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::client::camera_import;
-use crate::zero_hour::client::effects_import::{EffectSources, EffectsImport};
+use crate::zero_hour::client::effects_import::{ActionSources, EffectSources, EffectsImport};
 use crate::zero_hour::client::press_import;
 use crate::zero_hour::client::sound_import::SoundImport;
 use crate::zero_hour::error::ZeroHourError;
@@ -47,14 +47,22 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
-use crate::zero_hour::stages::contain_import::ContainImport;
+use crate::zero_hour::stages::combat_import::ejection::Ejection;
+use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
+use crate::zero_hour::stages::contain_import::{ContainImport, ContainSources};
+use crate::zero_hour::stages::crate_import::CrateImport;
+use crate::zero_hour::stages::decoy_import::DecoyImport;
+use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
+use crate::zero_hour::stages::heal_import::HealImport;
+use crate::zero_hour::stages::horde_import::HordeImport;
 use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, PanelImport};
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::propaganda_import::PropagandaImport;
 use crate::zero_hour::stages::science_import::{ScienceImport, ScienceSources};
 use crate::zero_hour::stages::skirmish_start::SkirmishStart;
+use crate::zero_hour::stages::stealth_import::StealthImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::ImportNames;
@@ -164,26 +172,46 @@ impl<'r> GameWrite<'r> {
             stores: &mut stores,
         };
         let production = ProductionImport::of(cx)?;
+        let crates = CrateImport::plan(game, &mut names, &mut stores.losses)?;
+        WeaponEnd::plan(game, &mut names)?;
+        Ejection::plan(game, &mut names)?;
+        UpgradeImport::plan(game, &mut names)?;
+        DroneImport::plan(game, &mut names)?;
         let panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
         self.write_keys(&panel)?;
         let mut names = names.into_projectiles();
         let combat = CombatImport::of(game, &mut names, &mut stores)?;
+        DecoyImport::convert(game, &mut names, &mut stores)?;
+        let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
         let sources = UpgradeSources {
             rules: game,
             production: &production,
             combat: &combat,
+            veterancy: &veterancy,
         };
-        UpgradeImport::convert(sources, &names, &mut stores)?;
+        let upgrades = UpgradeImport::convert(sources, &names, &mut stores)?;
         PropagandaImport::convert(game, &names, &mut stores)?;
+        HordeImport::convert(game, &names, &mut stores)?;
+        let heals = HealImport::convert(game, &names, &mut stores)?;
+        let drones = DroneImport::convert(game, &names, &mut stores)?;
+        StealthImport::convert(&game.names, &names, &mut stores);
+        (production.plans).members(&names, &game.names, &mut stores.additions);
         let energy = EnergyImport::of(game, &names, &mut stores)?;
-        let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
+        let crates = crates.convert(game, &names, &veterancy, &mut stores)?;
         let sources = ScienceSources {
             rules: game,
             production: &production,
             veterancy: &veterancy,
+            crates: &crates,
+            upgraded: &upgrades.sciences,
         };
         let sciences = ScienceImport::of(sources, &mut stores)?;
-        let contains = ContainImport::of(game, &names, &mut stores)?;
+        let sources = ContainSources {
+            rules: game,
+            names: &names,
+            hackers: &production.supply.hackers,
+        };
+        let contains = ContainImport::of(sources, &mut stores)?;
         // Every unit type is made: the maps', the start's, the command sets' and the projectiles
         // their weapons fire. The stages after read their closed set.
         let types = names.close();
@@ -218,8 +246,10 @@ impl<'r> GameWrite<'r> {
             .chain(panel.textures);
         let files = TextureWrite::files(drawn)?;
         self.textures.write_rest(&mut self.writer, files)?;
-        let retaliation = rules_package::retaliation(game.ai.retaliation, &game.names)?;
-        let type_modifiers = types.modifiers(&game.names, &mut stores.modifiers)?;
+        let retaliation = rules_package::retaliation(game.ai.human, &game.names)?;
+        let guard = rules_package::guard(game.ai.human)?;
+        let type_modifiers =
+            types.modifiers(&game.names, &mut stores.modifiers, &mut stores.additions)?;
         let mode = ModeImport {
             start: &start,
             additions: &stores.additions,
@@ -230,8 +260,14 @@ impl<'r> GameWrite<'r> {
             contains: &contains,
             start_money: &money,
             retaliation: retaliation.as_ref(),
+            guard: &guard,
+            heals: &heals,
             modifiers: &stores.modifiers,
             energy: &energy,
+            crates: &crates,
+            crush: &types.crush(),
+            upgrades: &upgrades,
+            drones: &drones,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
         self.write_mode(mode, &units, &production.texts)?;
@@ -535,7 +571,7 @@ impl<'r> GameWrite<'r> {
     /// The selection's sets of the game's kinds: the army, which select all takes, of no
     /// structure, dozer, harvester or unit select all passes over; the aircraft of those; the
     /// dozers; the heroes; and the bases, a command center, then any structure
-    /// (selection-and-camera.md, The import tags what the keys select).
+    /// (09-zero-hour.md, The import tags what the keys select).
     fn selecting(names: &RulesNames) -> SelectingFile {
         let tags = |tags: &[(&DeclaredName, bool)]| {
             TagFilterData::new(tags.iter().map(|&(name, negated)| FilterTag {
@@ -649,13 +685,14 @@ impl<'r> GameWrite<'r> {
         combat.complete_looks(additions, &mut looks.units);
         let converted = combat.converted_shots();
         let shots_of = |weapon: &str| converted.get(weapon).map_or(&[][..], Vec::as_slice);
-        let actions = effects.action_looks(
-            &game.weapons,
-            shots_of,
-            &mut sounds,
-            &mut looks.units,
-            losses,
-        )?;
+        let action_sources = ActionSources {
+            weapons: &game.weapons,
+            objects: &game.objects,
+            converted: shots_of,
+            texture: |name: &str| art.texture(name),
+        };
+        let actions =
+            effects.action_looks(action_sources, &mut sounds, &mut looks.units, losses)?;
         // A look of no unit type is drawn by nothing, and its models, animations and textures go
         // with it, unless another look draws them (09-zero-hour.md, A look is a unit type's).
         let looked = looks.units.len();

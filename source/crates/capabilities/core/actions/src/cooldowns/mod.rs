@@ -1,11 +1,13 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityMut, World};
-use campfire_common::Tick;
+use campfire_common::{Tick, Ticks};
 use campfire_players::PlayersWorld;
 use campfire_units::Owner;
 use campfire_values::ActionId;
 
+use crate::action_book::ActionBook;
 use crate::action_call::ResolvedCast;
+use crate::action_kind::ActionKind;
 use crate::action_slots::slot_times::SlotTimes;
 use crate::action_slots::{ActionSlot, ActionSlots};
 use crate::cut::Cut;
@@ -38,11 +40,13 @@ pub struct SlotCommit {
     pub player: Option<ActionId>,
 }
 
-/// The slots a cut of cooldowns picks: those of one action, or those of one kind.
+/// The slots a cut or a restart of cooldowns picks: those of one action, those of one kind, or
+/// every slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotSelect {
     Action(ActionId),
     Kind(SlotKind),
+    All,
 }
 
 impl SlotCommit {
@@ -65,6 +69,7 @@ impl SlotSelect {
         match self {
             Self::Action(action) => slot.action == Some(action),
             Self::Kind(kind) => slot.kind == kind,
+            Self::All => true,
         }
     }
 }
@@ -166,6 +171,44 @@ impl<'a> Cooldowns<'a> {
                     .any(|slot| select.picks(slot) && slot.action == Some(action))
             };
             player.cut(picked, cut, now);
+        }
+    }
+
+    /// Starts again at `now` the cooldown of each slot of `slots` that `select` picks whose action
+    /// is a cast of a cooldown at the slot's rank, by `book`, on its player's too for an action
+    /// its player keeps, as a recharge restarts a building's powers (04-capabilities/actions.md,
+    /// A recharge starts each cooldown again); a charge is kept.
+    pub fn restart(
+        &mut self,
+        slots: &ActionSlots,
+        book: &ActionBook,
+        select: SlotSelect,
+        now: Tick,
+    ) {
+        for (held, time) in self.times.paired_mut(slots) {
+            if !select.picks(held) {
+                continue;
+            }
+            let Some(action) = held
+                .action
+                .and_then(|action| Some((action, book.get(action)?)))
+            else {
+                continue;
+            };
+            let (id, action) = action;
+            let values = held.rank.and_then(|rank| action.values_at(rank));
+            let Some(values) = values.filter(|_| action.kind == ActionKind::Cast) else {
+                continue;
+            };
+            if values.cooldown == Ticks::ZERO {
+                continue;
+            }
+            let ready_at = now.after(values.cooldown);
+            time.ready_at = ready_at;
+            if let (Some(kept), Some(player)) = (action.cooldown_holder.kept(id), &mut self.player)
+            {
+                player.cool_down(kept, ready_at);
+            }
         }
     }
 }

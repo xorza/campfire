@@ -14,6 +14,7 @@ use crate::action_book::ActionBook;
 use crate::action_range::ActionRange;
 use crate::action_slots::ActionSlots;
 use crate::action_slots::action_progress::ActionProgress;
+use crate::attack_aim::AttackAim;
 use crate::delivery::Delivery;
 use crate::slot_kind::SlotKind;
 use crate::slot_kind_book::SlotKindBook;
@@ -166,7 +167,9 @@ impl ActionsColumn {
         }));
         let end = u32::try_from(rows.slots.len()).expect("slots fit u32");
         rows.rows.push(ActionsRow {
-            target: progress.and_then(ActionProgress::attack_target),
+            target: progress
+                .and_then(ActionProgress::attack_target)
+                .and_then(AttackAim::unit),
             attack_range,
             slots: start..end,
         });

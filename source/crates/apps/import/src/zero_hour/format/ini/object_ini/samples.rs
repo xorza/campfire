@@ -192,7 +192,7 @@ TriggeredBy = Upgrade_AmericaCompositeArmor\r
 AddMaxHealth = 50.0\r
 ChangeType = PRESERVE_RATIO\r
   End\r
-  Behavior = StealthUpgrade ModuleTag_23\r
+  Behavior = LocomotorSetUpgrade ModuleTag_23\r
 TriggeredBy = Upgrade_AmericaCompositeArmor\r
   End\r
   Locomotor = SET_NORMAL TankTreads\r

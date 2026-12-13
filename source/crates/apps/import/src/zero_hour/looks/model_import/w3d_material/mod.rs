@@ -256,7 +256,7 @@ pub(super) const fn pass_blend(shader: Shader) -> Option<Blend> {
 
 /// Whether the order of the triangles of a pass of `shader` shows: free for one that blends
 /// nothing and writes its depth, as an opaque or alpha-tested one of the game's default depth
-/// write, and given for any other, a shader of no shipped blend among them (model-meshes.md, An
+/// write, and given for any other, a shader of no shipped blend among them (09-zero-hour.md, An
 /// opaque primitive's triangles go in vertex cache order).
 pub(super) const fn triangle_order(shader: Shader) -> TriangleOrder {
     match pass_blend(shader) {

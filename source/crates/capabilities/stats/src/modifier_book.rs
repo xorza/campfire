@@ -62,6 +62,11 @@ pub struct ModifierEntry {
     pub hooks: HookSet,
     /// The tags it grants its carrier.
     pub tags: TagSet,
+    /// Whether it names a start action, which each of its instances runs as it starts.
+    pub(crate) starts: bool,
+    /// Whether it names an expire action, which each of its instances runs as it runs out its
+    /// time.
+    pub(crate) expires: bool,
 }
 
 /// What a package's modifiers load with: the hooks each script defines, the match's tags, which
@@ -156,6 +161,8 @@ impl ModifierBookBuilder {
                 script: modifier.script,
                 hooks: scripts.defines(modifier.script, ScriptRole::Modifier),
                 tags,
+                starts: modifier.data.start_action.is_some(),
+                expires: modifier.data.expire_action.is_some(),
             });
         }
         Ok(())
@@ -201,6 +208,16 @@ impl ModifierBook {
     /// The tags modifier `id` grants its carrier.
     pub fn tags(&self, id: ModifierId) -> TagSet {
         self.get(id).tags
+    }
+
+    /// Whether any of its modifiers names a start action.
+    pub(crate) fn has_starts(&self) -> bool {
+        self.0.entries.iter().any(|entry| entry.starts)
+    }
+
+    /// Whether any of its modifiers names an expire action.
+    pub(crate) fn has_expiries(&self) -> bool {
+        self.0.entries.iter().any(|entry| entry.expires)
     }
 
     /// Whether a modifier has an interval.
@@ -367,6 +384,7 @@ impl ModifierBook {
                 spec.reapply
             },
             max_stacks: spec.max_stacks,
+            starts: entry.starts,
         }
     }
 }
@@ -504,11 +522,14 @@ pub(crate) mod internals {
                     shield: None,
                     aura: None,
                     affects: None,
+                    player: None,
                     state: StateSchema::default(),
                 },
                 script: None,
                 hooks: HookSet::default(),
                 tags,
+                starts: false,
+                expires: false,
             });
             *self = book.build();
             id

@@ -43,7 +43,8 @@ enum ArmorRowError {
 }
 
 impl ArmorBook {
-    /// The armors of the mode by name, and of each unit type that stands with one, each tagged
+    /// The armors of the mode by name, and of each unit type with one, a projectile type's among
+    /// them (04-capabilities/actions.md, A projectile type may have life), each tagged
     /// one by its test of the types' tags; an error for an armor, a damage kind or a tag the mode
     /// does not declare, and for more armors than their ids count.
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
@@ -66,7 +67,7 @@ impl ArmorBook {
         }
         let tags = cx.fact::<UnitTypes>()?.tags();
         let mut types = ByIdBuilder::default();
-        for unit in cx.standing() {
+        for unit in cx.types() {
             let Some(combat) = unit.data.section::<CombatData>() else {
                 continue;
             };

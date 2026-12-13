@@ -56,6 +56,9 @@ fn a_share_is_exactly_the_decimal_data_writes() {
     let seven = share("0.7").unwrap();
     assert!(seven.covers(seven.of_num(Num::ONE), Num::ONE));
     assert!(!seven.covers(seven.of_num(Num::ONE) + Num::EPSILON, Num::ONE));
+    // 0.35 of 100 exceeds the least step below 35, and not 35, which it covers.
+    assert!(much.exceeds(Num::int(35) - Num::EPSILON, Num::int(100)));
+    assert!(!much.exceeds(Num::int(35), Num::int(100)));
     for refused in [
         "1.5",
         "2",

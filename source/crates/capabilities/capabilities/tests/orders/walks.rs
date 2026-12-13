@@ -63,7 +63,7 @@ fn a_walker_goes_back_to_its_path_after_a_chase() {
     game.step_with(&[]);
     assert_eq!(game.part::<Position>(chaser).get(), Vec3::from((1, 0, 0)));
     ProgressDues::change_unit(&mut game, chaser, |progress, dues| {
-        progress.set_attack_target(Some(AttackTarget::ordered(prey)), dues);
+        progress.set_attack_target(Some(AttackTarget::ordered(AttackAim::Enemy(prey))), dues);
     });
     game.run_until(4);
     assert_eq!(game.part::<Position>(chaser).get(), Vec3::from((1, 0, 2)));
@@ -74,7 +74,12 @@ fn a_walker_goes_back_to_its_path_after_a_chase() {
     let entity = game.unit_entity(prey);
     game.despawn(entity);
     game.run_until(6);
-    assert_eq!(game.part::<ActionProgress>(chaser).attack_target(), None);
+    assert_eq!(
+        game.part::<ActionProgress>(chaser)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        None
+    );
     assert_eq!(
         game.part::<Destination>(chaser).get(),
         Some(Vec3::from((4, 0, 0)))

@@ -18,7 +18,7 @@ use campfire_units::{Facing, MapBook};
 use campfire_values::UnitType;
 
 use crate::view::drawing::Drawing;
-use crate::view::fire_seen::{FireSeen, ShotSeen};
+use crate::view::fire_seen::{FireSeen, ShotFrom, ShotSeen};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{Glide, Spot};
 use crate::view::map_metric;
@@ -112,10 +112,14 @@ impl ShotStandIns {
     ) {
         let ShotSeen {
             unit,
-            slot,
             action,
             tick,
+            from,
         } = *seen;
+        // A defense fires no projectile, by its rule.
+        let ShotFrom::Slot(slot) = from else {
+            return;
+        };
         let Ok((&source, &shooter, slots, position, facing, aim, drawing)) = shooters.get(unit)
         else {
             return;

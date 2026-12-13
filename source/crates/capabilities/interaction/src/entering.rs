@@ -5,7 +5,7 @@ use campfire_declarations::ById;
 use campfire_math::Vec3;
 use campfire_script::{CallError, Frame, View};
 use campfire_sim::{Position, StableId};
-use campfire_units::{Dead, Destination, FlightGoal, Life, Owner, UnitsWorld};
+use campfire_units::{Dead, Destination, FlightGoal, Life, Owner, TimedDeath, UnitsWorld};
 use campfire_values::{Share, TagSet, Team, UnitTags, UnitType};
 
 use crate::Interaction;
@@ -13,6 +13,7 @@ use crate::boarding::Boarding;
 use crate::containers::{ContainerFrame, Containers};
 use crate::enter_spec::EnterSpec;
 use crate::interaction_effect::InteractionEffect;
+use crate::network::Network;
 use crate::rider_size::RiderSize;
 use crate::riders::{HeldFrom, Riders};
 use crate::riding::{RiderParts, Riding};
@@ -25,7 +26,7 @@ pub(crate) struct EntryResolve;
 impl ListedSpec for EntryResolve {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         frame.queue(InteractionEffect::Enter {
-            container: at.unit(frame),
+            container: at.unit(),
         });
         Ok(())
     }
@@ -35,12 +36,14 @@ impl Riders {
     /// Puts the rider of `rider` in the container of `container`, when the container takes it;
     /// whether it did. A container takes a living rider of a size, not inside already, that its
     /// filter selects and its room fits, while it lives above its `full` share of life
-    /// (04-capabilities/interaction.md, A container says who rides), of the rider's player, or of a
-    /// free building no other player's rider holds (04-capabilities/interaction.md, A rider may
-    /// enter its own player's container, or a free one). The rider leaves the world with its stable
-    /// id and parts, its team alone sees it, and it walks nowhere; the container holds the
-    /// `holding` tag, and a free building takes its first rider's player and team
-    /// (04-capabilities/interaction.md, A free building takes its riders' side).
+    /// (04-capabilities/interaction.md, A container says who rides), a hurt one alone of a
+    /// container that heals (04-capabilities/interaction.md, A container may heal its riders
+    /// whole), of the rider's player, or of a free building no other player's rider holds
+    /// (04-capabilities/interaction.md, A rider may enter its own player's container, or a free
+    /// one). The rider leaves the world with its stable id and parts, its team alone sees it, and
+    /// it walks nowhere; the container holds the `holding` tag, and a free building takes its first
+    /// rider's player and team (04-capabilities/interaction.md, A free building takes its riders'
+    /// side).
     pub(crate) fn enter(world: &mut World, rider: Entity, container: Entity) -> bool {
         let Some(room) = Self::admits(world, rider, container) else {
             return false;
@@ -56,6 +59,13 @@ impl Riders {
                 .expect("a container holds who comes to it");
             boarding.wait(id);
             return false;
+        }
+        // A container of changes lets its rider out for the one that comes, as Zero Hour's
+        // `RiderChangeContain` kicks its rider out (04-capabilities/interaction.md, A rider may
+        // change its container).
+        let swaps = Self::spec(world, container).is_some_and(|spec| !spec.changes.is_empty());
+        if swaps {
+            Containers::give_way(world, container);
         }
         let rider_unit = world.entity(rider);
         let id = *rider_unit
@@ -85,6 +95,7 @@ impl Riders {
             .map_or(TagSet::NONE, |tags| tags.tags);
         let fires = spec.rider_fires(tags, held_tags);
         let sees = spec.sight;
+        let works = (rider_unit.get::<UnitType>()).and_then(|&unit_type| spec.work_of(unit_type));
         let points = spec.fire.points().len();
         let mut riders = world
             .get_mut::<Self>(container)
@@ -109,6 +120,7 @@ impl Riders {
             team,
             fires,
             sees,
+            works,
         }
         .give(&mut unit);
         if takes_side {
@@ -129,9 +141,13 @@ impl Riders {
         let living = |unit: &EntityRef<'_>| {
             !unit.contains::<Dead>() && unit.get::<Life>().is_none_or(|life| !life.is_empty())
         };
+        // A container its scuttle dooms takes no rider (04-capabilities/interaction.md, An empty
+        // container may fall).
+        let scuttled = spec.scuttle.is_some() && container_unit.contains::<TimedDeath>();
         if rider == container
             || !living(&rider_unit)
             || !living(&container_unit)
+            || scuttled
             || rider_unit.contains::<Riding>()
         {
             return None;
@@ -168,8 +184,26 @@ impl Riders {
             .map(|owner| owner.player_slot());
         let side = spec.sides(held_by, owner);
         let room = spec.counts.room_of(size.get());
-        let fits = riders.room() + u64::from(room) <= u64::from(spec.capacity);
-        (!full && spec.admits(relation, tags) && side && fits).then_some(room)
+        // A network's riders fill the capacity of each of its containers together
+        // (04-capabilities/interaction.md, A container may share its riders with its player's
+        // others), and a container of changes takes a rider of a change in place of the one it
+        // holds (04-capabilities/interaction.md, A rider may change its container).
+        let changes = &spec.changes;
+        let changes_it = changes.is_empty()
+            || (rider_unit.get::<UnitType>())
+                .is_some_and(|&typed| changes.iter().any(|change| change.unit_type == typed));
+        let held = match held_by.filter(|_| spec.network) {
+            _ if !changes.is_empty() => 0,
+            Some(player) => {
+                let mut network = Network::default();
+                network.gather_world(world, player);
+                network.room(world)
+            }
+            None => riders.room(),
+        };
+        let fits = held + u64::from(room) <= u64::from(spec.capacity);
+        let hurt = spec.takes_life(rider_unit.get::<Life>());
+        (!full && spec.admits(relation, tags) && side && fits && hurt && changes_it).then_some(room)
     }
 
     /// Whether the unit of `entity` stands on the ground, as a flier that landed does.

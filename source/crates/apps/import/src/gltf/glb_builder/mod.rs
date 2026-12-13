@@ -19,7 +19,7 @@ pub(crate) struct GlbBuilder {
     /// The document, which only its own pushes write, so each buffer view has its run.
     document: Root,
     /// The buffer, a run of bytes for each kind of data it holds: the run of the document's
-    /// buffer view of the same place, in the order each kind first came (model-meshes.md, One
+    /// buffer view of the same place, in the order each kind first came (09-zero-hour.md, One
     /// buffer view for each kind of data in a file).
     runs: Vec<ViewRun>,
     /// Each texture pushed, by its image's URI and its wrap, so materials of one texture share
@@ -277,7 +277,7 @@ impl GlbBuilder {
     }
 
     /// An accessor of `indices`, in 16 bits when each is below 65,535, the value glTF keeps from
-    /// 16-bit indices, and in 32 otherwise (model-meshes.md, Indices take 16 bits when each is
+    /// 16-bit indices, and in 32 otherwise (09-zero-hour.md, Indices take 16 bits when each is
     /// below 65,535).
     pub(crate) fn indices(&mut self, indices: &[u32]) -> Index<Accessor> {
         if indices.iter().all(|&index| index < u32::from(u16::MAX)) {

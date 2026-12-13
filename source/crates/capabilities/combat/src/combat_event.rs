@@ -8,10 +8,10 @@ use crate::damage_handle::DamageHandle;
 /// A combat event, which the modifiers that hear it answer by their scripts' hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CombatEvent {
-    /// `attacker`'s attack on `target` goes off, as its windup ends.
+    /// `attacker`'s attack on `target` goes off, as its windup ends; one at the ground names none.
     Attack {
         attacker: StableId,
-        target: StableId,
+        target: Option<StableId>,
     },
     /// An attack's damage hit, its amount after `calc_damage`.
     AttackHit(Damage),
@@ -89,7 +89,7 @@ impl CombatEvent {
         let next = |depth: u8| depth.saturating_add(1);
         match self {
             Self::Attack { attacker, target } => {
-                hooks.run::<OnAttack>(batch, attacker, 1, || unit(target));
+                hooks.run::<OnAttack>(batch, attacker, 1, || hooks.view().unit_value(target));
             }
             Self::AttackHit(hit) => {
                 if let Some(attacker) = hit.source {

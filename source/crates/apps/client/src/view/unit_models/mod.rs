@@ -33,7 +33,7 @@ use campfire_declarations::ById;
 use campfire_names::MatchNames;
 use campfire_sim::Unpredicted;
 use campfire_units::{TypeOriginBook, Variations};
-use campfire_values::{PackageIndex, Team, UnitType};
+use campfire_values::{PackageIndex, Team, UnitTags, UnitType};
 use serde::Deserialize;
 use tracing::{error, warn};
 
@@ -42,8 +42,9 @@ use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
 use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
+use crate::view::guise::Guise;
 use crate::view::look_clips::{ClipTiming, HiddenPivot};
-use crate::view::match_colors::{MatchColors, Paint};
+use crate::view::match_colors::{MatchColors, Opacity, Paint};
 use crate::view::model_scenes::ModelScenes;
 use crate::view::node_mask::NodeMask;
 use crate::view::unit_looks::look_model::{LookModel, LookNodes, ModelSource, ModelSpawn};
@@ -103,7 +104,7 @@ impl Plugin for UnitModelsPlugin {
             Update,
             (
                 Self::redress.in_set(DressSystems),
-                (Self::follow_teams, Self::repaint).chain(),
+                (Self::follow_teams, Self::follow_hiding, Self::repaint).chain(),
             ),
         );
     }
@@ -210,22 +211,47 @@ impl UnitModelsPlugin {
     }
 
     /// Paints the models of each unit whose team changed, as a change of owner moves it to
-    /// another team.
+    /// another team, in its guise's team while it holds one.
     fn follow_teams(
         units: Recolored<'_, '_>,
         roots: Query<'_, '_, &Children>,
         mut paints: Query<'_, '_, &mut Paint>,
     ) {
-        for (&team, drawing) in &units {
+        for (worn, drawing) in &units {
             let Ok(models) = roots.get(drawing.root()) else {
                 continue;
             };
+            let team = Guise::team(worn);
             let mut models = paints.iter_many_mut(models);
             while let Some(paint) = models.fetch_next() {
                 if let Ok(paint) = paint {
                     paint
                         .map_unchanged(|paint| &mut paint.team)
                         .set_if_neq(Some(team));
+                }
+            }
+        }
+    }
+
+    /// Draws the models of each unit whose tags changed at half opacity while it hides, and whole
+    /// once it does not (02-engine-core.md, A hiding unit draws translucent); a model spawned for a new
+    /// state takes its unit's opacity as it spawns.
+    fn follow_hiding(
+        units: Retagged<'_, '_>,
+        roots: Query<'_, '_, &Children>,
+        mut paints: Query<'_, '_, &mut Paint>,
+    ) {
+        for (tags, drawing) in &units {
+            let Ok(models) = roots.get(drawing.root()) else {
+                continue;
+            };
+            let opacity = Opacity::of(tags.tags);
+            let mut models = paints.iter_many_mut(models);
+            while let Some(paint) = models.fetch_next() {
+                if let Ok(paint) = paint {
+                    paint
+                        .map_unchanged(|paint| &mut paint.opacity)
+                        .set_if_neq(opacity);
                 }
             }
         }
@@ -596,8 +622,16 @@ impl GltfExtensionHandler for ExtrasHandler {
 }
 
 /// The units whose team changed, each with its drawing.
-type Recolored<'w, 's> =
-    Query<'w, 's, (&'static Team, &'static Drawing), (Changed<Team>, Allow<Unpredicted>)>;
+type Recolored<'w, 's> = Query<
+    'w,
+    's,
+    ((&'static Team, Option<&'static Guise>), &'static Drawing),
+    (Changed<Team>, Allow<Unpredicted>),
+>;
+
+/// The units whose tags changed since the last frame, each with its drawing.
+type Retagged<'w, 's> =
+    Query<'w, 's, (&'static UnitTags, &'static Drawing), (Changed<UnitTags>, Allow<Unpredicted>)>;
 
 /// On a model spawned hidden for a new state: the model of the state before, which goes as this
 /// one is dressed and shown.

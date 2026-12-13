@@ -6,11 +6,11 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_actions::{ActionProgress, ActionSlots, AttackTargets, Targets};
 use campfire_common::Tick;
 use campfire_declarations::ById;
-use campfire_math::{Num, Vec3};
 use campfire_sim::{DueIndex, DueUnit, Position, StableId};
-use campfire_units::{Body, Dead, Facing, MapBook};
+use campfire_units::{Body, Dead, Facing};
 use campfire_values::{Team, UnitType};
 
+use crate::deployment::Deployment;
 use crate::turret::Turret;
 use crate::turret::turret_aim::TurretAim;
 
@@ -37,7 +37,9 @@ impl Aiming {
     /// slot the turret carries, by at most its turns a tick, and else back toward its rest at half
     /// those, as Zero Hour's turret aims only for the weapon slots it controls
     /// (`AIUpdateInterface::getWhichTurretForCurrentWeapon`; 04-capabilities/combat.md, A unit type
-    /// may have a turret; 04-capabilities/combat.md, A turret may pitch). It visits the units with
+    /// may have a turret; 04-capabilities/combat.md, A turret may pitch). A unit that deploys
+    /// turns its turret only while deployed (04-capabilities/combat.md, A type may deploy to
+    /// attack). It visits the units with
     /// an attack target and the turrets not at rest; a dead unit's turret keeps its aim. Its
     /// owner's client turns its own units' turrets as the server does.
     pub(crate) fn aim(
@@ -53,7 +55,7 @@ impl Aiming {
                 &Facing,
                 &ActionProgress,
                 &mut TurretAim,
-                Has<Dead>,
+                (Has<Dead>, Option<&Deployment>),
             ),
         >,
         (mut turning, mut visits): (ResMut<'_, DueIndex<TurretAim>>, Local<'_, Vec<DueUnit>>),
@@ -71,7 +73,7 @@ impl Aiming {
                 &facing,
                 progress,
                 mut aim,
-                dead,
+                (dead, deployment),
             )) = units.get_mut(entity)
             else {
                 turning.forget(entity);
@@ -88,14 +90,15 @@ impl Aiming {
                 .expect("a turret's unit is of a type with one");
             let toward = progress
                 .aimed_at()
-                .and_then(|target| targets.enemy(team, target))
+                .and_then(|aim| targets.aimed(team, aim))
                 .filter(|_| {
                     let slot = progress.weapon();
                     slot.is_some_and(|slot| turret.carries(slots, slot))
                 })
+                .filter(|_| deployment.is_none_or(|held| held.deployed()))
                 .and_then(|target| {
                     let map = targets.map();
-                    let top = Self::top(body, position.get(), map);
+                    let top = Body::volume(body, position.get(), map).top();
                     TurretAim::toward(turret, facing, top, map.point(target.position))
                 });
             let turned = match toward {
@@ -109,12 +112,5 @@ impl Aiming {
                 turning.push(Tick::ZERO, id, entity);
             }
         }
-    }
-
-    /// The top of a unit with `body` at `position`, on the map of `map`: the position's point in
-    /// space raised by its height, which its turret pitches from.
-    pub(crate) fn top(body: Option<&Body>, position: Vec3, map: &MapBook) -> Vec3 {
-        let height = body.map_or(Num::ZERO, |body| body.height());
-        map.point(position) + Vec3::new(Num::ZERO, height, Num::ZERO)
     }
 }

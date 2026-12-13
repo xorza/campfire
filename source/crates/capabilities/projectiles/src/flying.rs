@@ -1,22 +1,47 @@
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::observer::On;
-use bevy_ecs::query::Without;
-use bevy_ecs::system::{Local, Query, Res, ResMut};
+use bevy_ecs::query::{Has, With, Without};
+use bevy_ecs::system::{Local, ParamSet, Query, Res, ResMut};
 use campfire_actions::Targets;
 use campfire_declarations::ById;
 use campfire_deliveries::DeliveryQueue;
 use campfire_math::Num;
 use campfire_sim::{Keyed, Ordered, Position, StableId};
-use campfire_units::{BodyUnit, Died, Life, Owner, Teleported, UnitsNear};
+use campfire_units::{BodyUnit, Dead, Died, Life, Owner, Teleported, UnitsNear};
 use campfire_values::{Team, UnitType};
 
+use crate::decoyed::Decoyed;
 use crate::flight_state::FlightState;
 use crate::flights::{Aloft, TickFlights};
 use crate::homers::Homers;
 use crate::projectile::{Flight, Projectile};
 use crate::projectile_spec::ProjectileSpec;
 use crate::struck_units::StruckUnits;
+
+/// What the flight pass reads: the targets, and each living projectile with its place as the
+/// pass started.
+type FlightReads<'w, 's> = (
+    Targets<'w, 's>,
+    Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static StableId,
+            &'static Position,
+            &'static Projectile,
+            &'static mut FlightState,
+            &'static UnitType,
+            (&'static Team, Option<&'static Owner>, &'static Decoyed),
+            Has<Life>,
+        ),
+        Flown,
+    >,
+);
+
+/// The projectiles the flight pass moves: every one that has not died.
+type Flown = (With<Projectile>, Without<BodyUnit>, Without<Dead>);
 
 /// The flight of the projectiles, a step each tick, and what their hits and ends do.
 #[derive(Debug)]
@@ -50,41 +75,45 @@ impl Flying {
         }
     }
 
-    /// Flies each projectile a step, in the order of their stable ids, as `TickFlights::fly` says.
-    /// Its hits and its end join the tick's deliveries, which combat answers for an attack's and
-    /// whose hooks run for an action's, and an ended projectile despawns after them. A line's hits
-    /// are kept while it flies, and a cast's, for a type that strikes a unit once a cast, while any
-    /// of its projectiles flies.
+    /// Flies each living projectile a step, in the order of their stable ids, as
+    /// `TickFlights::fly` says, each reading its target's place as the pass started, and writes
+    /// their new places after the pass (04-capabilities/actions.md, A projectile of life
+    /// flies by the places its pass started with). Its hits and its end join the tick's
+    /// deliveries, which combat answers for an attack's and whose hooks run for an action's, and
+    /// an ended projectile despawns after them, but for a fall of life, whose end takes its life
+    /// whole, so it dies at the tick's deaths and its death actions run, as Zero Hour's
+    /// `HeightDieUpdate` kills its bomb (strikes-from-the-air.md, A fall's end kills a bomb of
+    /// life). A line's hits are kept while it flies, and a cast's, for a type that strikes a unit
+    /// once a cast, while any of its projectiles flies.
     pub(super) fn fly(
-        targets: Targets<'_, '_>,
-        specs: Res<'_, ById<UnitType, ProjectileSpec>>,
-        (mut deliveries, mut struck): (ResMut<'_, DeliveryQueue>, ResMut<'_, StruckUnits>),
-        mut projectiles: Query<
+        mut set: ParamSet<
             '_,
             '_,
             (
-                Entity,
-                &StableId,
-                &mut Position,
-                &Projectile,
-                &mut FlightState,
-                &UnitType,
-                (&Team, Option<&Owner>),
+                FlightReads<'_, '_>,
+                Query<'_, '_, &mut Position, Flown>,
+                Query<'_, '_, &mut Life, Flown>,
             ),
-            (Without<Life>, Without<BodyUnit>),
         >,
-        (mut order, mut met, mut flying): (
+        specs: Res<'_, ById<UnitType, ProjectileSpec>>,
+        (mut deliveries, mut struck): (ResMut<'_, DeliveryQueue>, ResMut<'_, StruckUnits>),
+        (mut order, mut met, mut flying, mut moved, mut fallen): (
             Local<'_, Ordered>,
             Local<'_, Vec<(Num, StableId)>>,
             Local<'_, Vec<StableId>>,
+            Local<'_, Vec<(Entity, Position)>>,
+            Local<'_, Vec<Entity>>,
         ),
         near: UnitsNear<'_>,
     ) {
         flying.clear();
+        moved.clear();
+        fallen.clear();
+        let (targets, mut projectiles) = set.p0();
         // Only a line and a curve meet the units near.
-        let meet = projectiles
-            .iter()
-            .any(|(.., projectile, _, _, _)| !matches!(projectile.flight(), Flight::Homing { .. }));
+        let meet = projectiles.iter().any(|(.., projectile, _, _, _, _)| {
+            !matches!(projectile.flight(), Flight::Homing { .. })
+        });
         let grid = meet.then(|| near.current());
         let mut flights = TickFlights {
             deliveries: &mut deliveries,
@@ -96,10 +125,12 @@ impl Flying {
             .iter()
             .map(|(entity, &id, ..)| Keyed { id, entity });
         for &Keyed { id, entity } in order.sort(aloft) {
-            let (_, _, mut position, projectile, mut state, &unit_type, (&team, owner)) =
+            let (_, _, &started, projectile, mut state, &unit_type, (&team, owner, decoyed), lives) =
                 projectiles
                     .get_mut(entity)
                     .expect("a projectile in the order");
+            let falls = matches!(projectile.flight(), Flight::Fall { .. });
+            let mut position = started;
             let aloft = Aloft {
                 id,
                 team,
@@ -109,12 +140,20 @@ impl Flying {
                     .expect("a projectile's type has a spec"),
                 position: &mut position,
                 projectile,
+                harmless: decoyed.turned(),
             };
             let by = aloft.strikes_by();
             if flights.fly(&targets, aloft, &mut state) {
-                flights.deliveries.end(entity);
+                if falls && lives {
+                    fallen.push(entity);
+                } else {
+                    flights.deliveries.end(entity);
+                }
             } else {
                 flying.push(by);
+            }
+            if position != started {
+                moved.push((entity, position));
             }
         }
         flying.sort_unstable();
@@ -122,6 +161,20 @@ impl Flying {
         // A tick that forgets no hit leaves the resource as it was, unchanged for the state copy.
         if flights.struck.bypass_change_detection().keep(&flying) {
             flights.struck.set_changed();
+        }
+        let mut positions = set.p1();
+        for &(entity, position) in &*moved {
+            *positions
+                .get_mut(entity)
+                .expect("a projectile that flew keeps its place") = position;
+        }
+        let mut lives = set.p2();
+        for &entity in &*fallen {
+            let mut life = lives
+                .get_mut(entity)
+                .expect("a fall of life keeps its life");
+            let whole = life.current();
+            life.take(whole);
         }
     }
 }

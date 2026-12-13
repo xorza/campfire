@@ -1,4 +1,4 @@
-use campfire_client_files::{Chord, Key, KeysFile, Press};
+use campfire_client_files::{Chord, Key, KeyModifiers, KeysFile, Press};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::ini::command_map_ini::{
@@ -10,17 +10,20 @@ use crate::zero_hour::format::ini::mouse_ini::MouseIni;
 const MILLISECONDS: f32 = 1000.0;
 
 /// The imported package's keys (02-engine-core.md, Keys are the mode's data):
-/// - each act of an event of `map`, its control groups', its saved views', its sets' and its
-///   stop, the event's chord (selection-and-camera.md, The import writes the original's key map);
+/// - each act of an event of `map`, its control groups', its saved views', its sets', its stop,
+///   its scatter and its formation, the event's chord, and the modifiers of a right click that
+///   force an attack and send a waypoint, those that begin the game's modes, none where the map
+///   gives none (09-zero-hour.md, The import writes the original's key map; 09-zero-hour.md, The
+///   import writes the keys of the new events);
 /// - none for an avatar's casts and learning, its items and the shop, which the game lacks;
 /// - the engine's own for its other acts, each with Shift where a chord written above or a key
-///   of `panel`'s buttons takes it (selection-and-camera.md, The engine's acts the game lacks);
+///   of `panel`'s buttons takes it (09-zero-hour.md, The engine's acts the game lacks);
 /// - and its press, `mouse`'s, which drags past its `DragTolerance` pixels and clicks within its
 ///   `DragToleranceMS`, its double click the engine's, as Zero Hour takes Windows'. The game's
 ///   pixels are taken as logical pixels.
 ///
 /// An error for a row of `map` with a slot of no chord before one of a chord, or keys that give
-/// one chord twice (selection-and-camera.md, A map the keys file cannot hold fails the import).
+/// one chord twice (09-zero-hour.md, A map the keys file cannot hold fails the import).
 #[expect(
     clippy::cast_precision_loss,
     reason = "the pixels and the milliseconds `Mouse.ini` sets are far below 2²⁴, exact in f32"
@@ -31,6 +34,10 @@ pub(crate) fn keys_file(
     panel: &[Key],
 ) -> Result<KeysFile, ZeroHourError> {
     let own = |event| map.chord(MetaEvent::Own(event)).into_iter().collect();
+    let held = |event| {
+        map.modifiers(MetaEvent::Own(event))
+            .unwrap_or(KeyModifiers::NONE)
+    };
     let group = |event| row(map, GROUPS.map(|slot| MetaEvent::Group(event, slot)));
     let view = |event| row(map, VIEWS.map(|slot| MetaEvent::View(event, slot)));
     let mut keys = KeysFile {
@@ -49,6 +56,10 @@ pub(crate) fn keys_file(
         idle_worker: own(OwnEvent::SelectNextIdleWorker),
         select_hero: own(OwnEvent::SelectHero),
         view_base: own(OwnEvent::ViewCommandCenter),
+        scatter: own(OwnEvent::Scatter),
+        formation: own(OwnEvent::CreateFormation),
+        force_attack: held(OwnEvent::BeginForceAttack),
+        waypoints: held(OwnEvent::BeginWaypoints),
         group_make: group(GroupEvent::Create)?,
         group_select: group(GroupEvent::Select)?,
         group_add: group(GroupEvent::Add)?,
@@ -114,6 +125,8 @@ fn shift_taken(keys: &mut KeysFile, panel: &[Key]) {
         idle_worker,
         select_hero,
         view_base,
+        scatter,
+        formation,
         group_make,
         group_select,
         group_add,
@@ -132,6 +145,8 @@ fn shift_taken(keys: &mut KeysFile, panel: &[Key]) {
         orbit: _,
         add: _,
         across_map: _,
+        force_attack: _,
+        waypoints: _,
         press: _,
     } = keys;
     let written = [
@@ -150,6 +165,8 @@ fn shift_taken(keys: &mut KeysFile, panel: &[Key]) {
         &*idle_worker,
         &*select_hero,
         &*view_base,
+        &*scatter,
+        &*formation,
         &*group_make,
         &*group_select,
         &*group_add,

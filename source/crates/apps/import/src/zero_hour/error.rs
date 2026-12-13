@@ -114,16 +114,35 @@ pub enum ZeroHourError {
     /// A value of retaliation of `AIData.ini` is no number the engine holds.
     #[error("the AI data's retaliation is no number the engine holds")]
     Retaliation,
+    /// A value of the guard of `AIData.ini` is no number the engine holds.
+    #[error("the AI data's guard is no number the engine holds")]
+    Guard,
     /// A veterancy bonus of `GameData.ini` is no number the engine holds.
     #[error("the game data's veterancy bonus is no number the engine holds")]
     VeterancyBonus,
+    /// The base regeneration of `GameData.ini`, its share a second or its delay, is no number the
+    /// engine holds.
+    #[error("the game data's base regeneration is no number the engine holds")]
+    BaseRegen,
     /// The garrison's bonus of `GameData.ini` is no number the engine holds.
     #[error("the game data's garrison bonus is no number the engine holds")]
     GarrisonBonus,
+    /// A battle plan's weapon bonus of `GameData.ini`, or a scalar of its center's module, is no
+    /// number the engine holds.
+    #[error("a battle plan's bonus is no number the engine holds")]
+    BattlePlan,
     /// The game data's bonus of the rate of fire a propaganda tower gives is no number the
     /// engine holds.
     #[error("the game data's propaganda bonus is no number the engine holds")]
     Propaganda,
+    /// The game data's bonus of the rate of fire a shot at a designated target gives is no number
+    /// the engine holds.
+    #[error("the game data's bonus of a designated target is no number the engine holds")]
+    FaerieFire,
+    /// The game data's bonus of a horde, of Nationalism or of Fanaticism is no number the engine
+    /// holds.
+    #[error("the game data's horde bonus is no number the engine holds")]
+    Morale,
     /// The general's ranks of `Rank.ini` are not numbered from 1 on, rank 1 needs skill points,
     /// or a rank needs no more than the one before.
     #[error("the general's ranks do not rise from rank 1 at no skill points")]
@@ -199,6 +218,13 @@ pub enum ZeroHourError {
         #[source]
         error: TypeError,
     },
+    /// A weapon's projectile object gives no unit type.
+    #[error("projectile {object}")]
+    ProjectileType {
+        object: String,
+        #[source]
+        error: TypeError,
+    },
     /// Two maps' directories give one map name.
     #[error("{first} and {second} give one map name")]
     MapNameClash {
@@ -265,6 +291,16 @@ pub enum TypeError {
     /// engine does not hold.
     #[error("its sortie is none the engine holds")]
     Sortie,
+    /// Its armor sets name more conditions than the import's choice among them takes, or one the
+    /// original chooses for some conditions names no armor where its first names one.
+    #[error("its armor sets are none the engine holds")]
+    ArmorSets,
+    /// It crushes at a level past those the rules package's tags say.
+    #[error("its crusher level is past those the rules package's tags say")]
+    CrushLevel,
+    /// Its deploy's unpack or pack is no time the game holds.
+    #[error("its deploy's unpack or pack is no time the game holds")]
+    Deploy,
 }
 
 /// How an install's archive differs from a version's.

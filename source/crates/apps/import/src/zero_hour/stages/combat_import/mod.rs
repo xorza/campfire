@@ -1,53 +1,94 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::{NonZeroU8, NonZeroU16};
 
-use campfire_client_files::ClientUnit;
-use campfire_combat::{ArmorShare, BarrelData, BarrelsData};
+use campfire_client_files::{ClientUnit, FireBarrel, FireBone, LookDraw};
+use campfire_codec::TomlTable;
+use campfire_combat::{
+    ArmorShare, AssistsData, BarrelData, BarrelsData, ClipRefill, DefenseData, MineData, PulseData,
+    TargetModifierData,
+};
 use campfire_common::DeclaredName;
+use campfire_math::Num;
 use campfire_projectiles::ProjectileDeliveryData;
-use campfire_values::{Number, Stat};
+use campfire_values::{FilterData, FilterTag, Number, RelationSet, Stat, TagFilterData};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::damage_type::DamageType;
-use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
+use crate::zero_hour::format::ini::death_type::DeathTypes;
+use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
+use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
+use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
+use crate::zero_hour::format::ini::object_ini::set_condition::{
+    SetCondition, SetConditions, SetKind,
+};
+use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, WeaponIni};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
-use crate::zero_hour::looks::portable_structure;
+use crate::zero_hour::looks::carried_structure::CarriedStructure;
 use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
 use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
-use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierSource};
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
+use crate::zero_hour::stages::combat_import::death_fire::DeathFire;
+use crate::zero_hour::stages::combat_import::ejection::Ejection;
+use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::carried_look::CarriedLook;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::imported_type::ImportedType;
+use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
+use crate::zero_hour::types::set_choice::SetChoice;
+use crate::zero_hour::types::slot_lock::SlotLock;
 use crate::zero_hour::types::stores::Stores;
+use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
 pub(crate) mod converted_shot;
 pub(crate) mod converted_weapon;
+pub(crate) mod death_fire;
+pub(crate) mod ejection;
 pub(crate) mod imported_weapon;
-mod weapon_gate;
+pub(crate) mod object_fire;
+mod set_weapon;
+pub(crate) mod weapon_designation;
+pub(crate) mod weapon_end;
 mod weapon_key;
+pub(crate) mod weapon_poison;
 
 use crate::zero_hour::stages::combat_import::converted_weapon::{
     ConvertedWeapon, DamageBonus, FiredProjectile,
 };
-use crate::zero_hour::stages::combat_import::imported_weapon::ImportedWeapon;
-use crate::zero_hour::stages::combat_import::weapon_gate::{GatedWeapon, WeaponGate};
+use crate::zero_hour::stages::combat_import::imported_weapon::{ImportedWeapon, WeaponSpawn};
+use crate::zero_hour::stages::combat_import::object_fire::{FireError, ObjectFire};
+use crate::zero_hour::stages::combat_import::set_weapon::SetWeapon;
+use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::combat_import::weapon_key::{CarriedWeapons, WeaponForm, WeaponKey};
 
 /// Zero Hour's combat (04-capabilities/combat.md, Armor by damage kind; 09-zero-hour.md, Life is
 /// the original's; 09-zero-hour.md, A weapon converts when it hits one target at once;
 /// 09-zero-hour.md, The import converts shells, splash, scatter, pitch, turrets and slow weapons;
-/// 09-zero-hour.md, Zero Hour's upgrade flags are tags and stats): the weapons of each unit type's
-/// starting weapon set and of its set of `PLAYER_UPGRADE` that convert, as attack actions, once for
-/// the whole import and its gate between the sets, each in its type's slot kind `weapon`; the stats
+/// 09-zero-hour.md, Zero Hour's upgrade flags are tags and stats; 09-zero-hour.md, The import
+/// compiles the best match into tests): the weapons of each unit type's weapon sets that convert,
+/// as attack actions, once for the whole import and each test of its set conditions under which
+/// the original chooses a set that holds it, each in its type's slot kind `weapon`; the stats
 /// their upgrades' damage bonuses name, each with what a `WeaponBonusUpgrade` adds to it; every
 /// armor, the share of each damage kind it does not take whole; the projectile types of a
 /// weapon's own, each with the object whose look it takes. It gives each type its actions of
@@ -60,13 +101,55 @@ use crate::zero_hour::stages::combat_import::weapon_key::{CarriedWeapons, Weapon
 #[derive(Debug, Default)]
 pub(crate) struct CombatImport {
     pub(crate) actions: BTreeMap<DeclaredName, ImportedWeapon>,
+    /// The actions of the poisons' and the burnings' intervals, by their ids.
+    pub(crate) intervals: BTreeMap<DeclaredName, TomlTable>,
+    /// The death actions of the types' death weapons, by their ids.
+    pub(crate) deaths: BTreeMap<DeclaredName, TomlTable>,
+    /// The upgrades the death weapons' tests name, and the tags their holders hold while they
+    /// hold them.
+    needed: NeededUpgrades,
     /// The game's weapon each action converts, by the action.
     sources: BTreeMap<DeclaredName, String>,
+    /// The bone of its unit's model each defense's beam starts at, its weapon's `LaserBoneName`
+    /// in the case the import names a model's nodes, by the defense's action.
+    laser_bones: BTreeMap<DeclaredName, String>,
     /// The types a weapon of their starting set arms.
     armed: BTreeSet<TypeName>,
+    /// Whether a weapon it converted designates its target.
+    designates: bool,
+    /// The mode's target modifiers: of a designated target, when a weapon designates one and the
+    /// game's bonus of `TARGET_FAERIE_FIRE` changes the rate of fire.
+    pub(crate) target_modifiers: Vec<TargetModifierData>,
     pub(crate) bonuses: BTreeMap<Stat, Number>,
     pub(crate) armors: BTreeMap<DeclaredName, BTreeMap<DeclaredName, ArmorShare>>,
     projectile_looks: Vec<ProjectileLook>,
+}
+
+/// A type whose object fires weapons as it dies: its name, its object, whether it lives, and the
+/// rules its weapons are of.
+#[derive(Debug, Clone, Copy)]
+struct DeathsOf<'a, 'r> {
+    unit: &'a TypeName,
+    object: &'r IniObject,
+    lives: bool,
+    rules: &'r ZeroHourRules,
+}
+
+/// What a weapon its holder fires as it dies does at its place: its attack, none for one that
+/// strikes no unit, and the spawns of the objects it creates.
+#[derive(Debug)]
+struct DeathShot<'r> {
+    attack: Option<ConvertedWeapon<'r>>,
+    spawns: Vec<WeaponSpawn>,
+}
+
+/// A weapon its holder fires at its own place: the game's weapon, how its holder holds it, and the
+/// cause the import drops it for when it would strike no unit there.
+#[derive(Debug, Clone, Copy)]
+struct AtPlace<'a> {
+    weapon: &'a str,
+    form: WeaponForm<'a>,
+    strike: WeaponDropCause,
 }
 
 /// A projectile type named for one of the ways its object is fired, and the object whose look it
@@ -78,8 +161,13 @@ struct ProjectileLook {
 }
 
 impl CombatImport {
-    /// Whether a weapon it converted arms `unit` as it starts, before any upgrade: one of its
-    /// starting set, as a unit armed by its upgrade set alone attacks nothing until its upgrade.
+    /// The least life a minefield that grows its mines back keeps as it spends its last,
+    /// `MinefieldBehavior.cpp`'s `MIN_HEALTH`.
+    const MINE_LEAST_LIFE: f32 = 0.1;
+
+    /// Whether a weapon it converted arms `unit` as it starts, before any upgrade or switch: one of
+    /// its starting set and its starting slot, as a unit armed by its upgrade set alone attacks
+    /// nothing until its upgrade.
     pub(crate) fn arms(&self, unit: &DeclaredName) -> bool {
         self.armed.contains(unit)
     }
@@ -127,11 +215,13 @@ impl CombatImport {
         } in names.types()
         {
             let fight = object.fight();
-            // A type of an armor lives, and its armors are its object's starting and upgrade
-            // ones.
-            let armors = [fight.starting_armor(), fight.upgrade_armor()].into_iter();
+            // A type of an armor lives, and its armors are its object's sets' armors.
+            let armors = fight
+                .armor_sets
+                .iter()
+                .filter_map(|set| set.armor.as_deref());
             if typed.armor().is_some() || !typed.tagged_armors().is_empty() {
-                for armor in armors.flatten() {
+                for armor in armors {
                     if rules.armors.get(armor).is_none() {
                         return Err(ZeroHourError::NoArmor {
                             object: object.name.clone(),
@@ -149,23 +239,124 @@ impl CombatImport {
                 }
                 _ => {}
             }
-            // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
-            // (09-zero-hour.md, The import converts a mob). A portable structure an upgrade makes
-            // inside it adds its starting set, of the slots past its own, armed by the upgrade's
-            // tag (09-zero-hour.md, A portable structure is a part of its carrier).
-            let own = fight.starting_weapons().filter(|_| !typed.leads());
-            let mut sources = Vec::new();
-            if let Some(set) = own {
-                let gated = WeaponGate::of(set, fight.upgrade_weapons());
-                sources.push((gated, None));
+            // A living type's burning (04-capabilities/combat.md, A type answers the damage it
+            // takes).
+            if let Some(flammable) = object.flammable().filter(|_| typed.life().is_some()) {
+                match ObjectFire::of(flammable) {
+                    Ok(Some(fire)) => {
+                        let names = &rules.names;
+                        additions
+                            .type_mut(type_name)
+                            .responses
+                            .push(fire.response(names));
+                        import.burn(fire, names, modifiers)?;
+                    }
+                    Ok(None) => {}
+                    Err(FireError) => losses.drop(ImportLoss::Unflammable(object.name.clone())),
+                }
             }
-            for module in object.upgrades() {
-                let Some(structure) = portable_structure::structure(rules, module) else {
+            // A type's pulses, in its modules' order (04-capabilities/combat.md, A type may fire at
+            // its place). A module of no weapon fires nothing.
+            for module in object.fire_weapons() {
+                let Some(weapon) = module.weapon.as_deref() else {
                     continue;
                 };
-                let set = structure.fight().starting_weapons();
-                let tag = portable_structure::tag(module)?;
-                let (Some(set), Some(tag)) = (set, tag) else {
+                match import.pulse(module, weapon, typed.life().is_some(), rules) {
+                    Ok((converted, delay_ms)) => {
+                        if module.exclusive_ms > 0.0 {
+                            losses.drop(ImportLoss::Exclusive(object.name.clone()));
+                        }
+                        let id = import.insert(
+                            converted,
+                            weapon,
+                            &mut fired,
+                            (modifiers, &rules.names),
+                        )?;
+                        let pulse = PulseData {
+                            weapon: id,
+                            delay_ms,
+                        };
+                        additions.type_mut(type_name).pulses.push(pulse);
+                    }
+                    Err(cause) => losses.drop(Dropped::of(weapon, cause)),
+                }
+            }
+            // A type's defenses, in its modules' order (04-capabilities/combat.md, A type may
+            // defend with a weapon of its own). A module of no weapon fires nothing.
+            for module in object.point_defenses() {
+                let Some(weapon) = module.weapon.as_deref() else {
+                    continue;
+                };
+                match import.defense(module, weapon, typed.life().is_some(), rules) {
+                    Ok((converted, defense)) => {
+                        import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
+                        additions.type_mut(type_name).defenses.push(defense);
+                    }
+                    Err(cause) => losses.drop(Dropped::of(weapon, cause)),
+                }
+            }
+            // A demo trap's proximity mode, a defense that spends its unit
+            // (09-zero-hour.md, A demo trap is a defense that spends its unit).
+            if let Some(trap) = object.demo_trap() {
+                match Self::demo_trap(object, trap, typed.life().is_some(), rules) {
+                    Ok(Some((converted, defense))) => {
+                        let name = &object.name;
+                        import.insert(converted, name, &mut fired, (modifiers, &rules.names))?;
+                        additions.type_mut(type_name).defenses.push(defense);
+                    }
+                    Ok(None) => {}
+                    Err(cause) => losses.drop(Dropped::of(&object.name, cause)),
+                }
+            }
+            // A minefield's mines (04-capabilities/combat.md, A mine is a unit its toucher sets
+            // off).
+            if let Some(field) = object.minefield() {
+                match import.mine(object, field, typed.life().is_some(), rules) {
+                    Ok((converted, mine)) => {
+                        let weapon = field.weapon.as_deref().expect("a converted mine fires one");
+                        import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
+                        additions.type_mut(type_name).mine = Some(mine);
+                    }
+                    Err(cause) => losses.drop(Dropped::of(&object.name, cause)),
+                }
+            }
+            // A type's death weapons, its `FireWeaponWhenDeadBehavior`s' and its slow deaths', each
+            // a death action (09-zero-hour.md, A death weapon is a death action).
+            let holder = DeathsOf {
+                unit: type_name,
+                object,
+                lives: typed.life().is_some(),
+                rules,
+            };
+            import.death_fires(holder, &mut fired, (additions, modifiers, losses))?;
+            // A type's pilot ejections, each a death action of a level (09-zero-hour.md, An
+            // ejection is a death action).
+            import.ejections(holder, additions, losses)?;
+            // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
+            // (09-zero-hour.md, The import converts a mob). A portable structure it carries adds
+            // its starting set, of the slots past its own, armed by its upgrade's tag, or always
+            // as its payload (09-zero-hour.md, A portable structure is a part of its carrier;
+            // 09-zero-hour.md, A payload's portable structure is a part of its carrier).
+            let sets = &fight.weapon_sets;
+            let switch = WeaponSwitch::of(object, rules);
+            let ability = AbilityLock::of(object, rules);
+            // A battle plan's center fires its own weapons only under Bombardment, as
+            // `BattlePlanUpdate::enableTurret` enables its turret (09-zero-hour.md, A plan's
+            // bonuses are its player's modifier).
+            let bombardment = &rules.names.plans[BattlePlan::Bombardment.index()];
+            let armed = object.battle_plan().map(|_| bombardment);
+            let mut sources = Vec::new();
+            if !typed.leads() && !sets.is_empty() {
+                let Some(choice) = SetChoice::of(&fight.weapon_conditions()) else {
+                    losses.drop(Dropped::of(&object.name, UpgradeDropCause::Set));
+                    continue;
+                };
+                sources.push((SetWeapon::of(sets, &choice), None, object));
+            }
+            for CarriedStructure { structure, tag } in CarriedStructure::of(rules, object)? {
+                let carried_sets = &structure.fight().weapon_sets;
+                let choice = SetChoice::of(&structure.fight().weapon_conditions());
+                let Some(set) = choice.map(|choice| &carried_sets[choice.starting()]) else {
                     continue;
                 };
                 let carried = CarriedWeapons {
@@ -175,7 +366,9 @@ impl CombatImport {
                 // A carrier's weapon slots are numbered by a `u8`, so a structure whose slots would
                 // pass them arms none of its weapons.
                 let first_slot = WeaponSlot::ALL.len() * sources.len();
-                let gated = WeaponGate::of(set, None);
+                let held = std::slice::from_ref(set);
+                let gated = SetChoice::of(&[set.conditions])
+                    .map_or_else(Vec::new, |alone| SetWeapon::of(held, &alone));
                 let fits = u8::try_from(first_slot + WeaponSlot::ALL.len() - 1).is_ok();
                 let Some(first_slot) = u8::try_from(first_slot).ok().filter(|_| fits) else {
                     for weapon in &gated {
@@ -186,39 +379,74 @@ impl CombatImport {
                 for look in &mut additions.type_mut(type_name).carried {
                     look.arm(&carried.by, first_slot);
                 }
-                sources.push((gated, Some(carried)));
+                sources.push((gated, Some(carried), structure));
             }
+            // A type that answers calls for help fires its assisting slot alone while it assists,
+            // as a switch's lock (04-capabilities/combat.md, An attack may ask for help).
+            let assist = object
+                .assist()
+                .filter(|_| typed.life().is_some() && !typed.leads());
+            let assist = assist.and_then(|assist| {
+                let shots = u8::try_from(assist.shots).ok().and_then(NonZeroU8::new);
+                // Its slot holds a weapon of its own set, and no switch locks its slots.
+                let armed = sources.first().is_some_and(|(gated, carried, _)| {
+                    carried.is_none() && gated.iter().any(|weapon| weapon.slot == assist.slot)
+                });
+                let shots = shots.filter(|_| switch.is_none() && armed);
+                if shots.is_none() {
+                    losses.drop(ImportLoss::Unassisting(object.name.clone()));
+                }
+                Some((assist.slot, shots?))
+            });
             let gated = sources
                 .iter()
                 .enumerate()
-                .flat_map(|(at, (gated, carried))| {
-                    gated
-                        .iter()
-                        .map(move |gated| (WeaponSlot::ALL.len() * at, gated, carried.as_ref()))
+                .flat_map(|(at, (gated, carried, holder))| {
+                    gated.iter().map(move |gated| {
+                        (WeaponSlot::ALL.len() * at, gated, carried.as_ref(), *holder)
+                    })
                 });
             for (
                 offset,
-                &GatedWeapon {
+                &SetWeapon {
                     slot,
                     weapon,
-                    gate,
-                    set,
+                    preferred,
+                    locked,
+                    test,
                 },
                 carried,
+                holder,
             ) in gated
             {
-                if set.locked[slot.index()] {
+                // A switched type's own weapon fires by its slot's lock, whatever chooses it
+                // (09-zero-hour.md, A lock is a tag of a slot).
+                let lock = carried.is_none().then(|| match (switch, assist, ability) {
+                    (Some(switch), _, _) => Some(switch.lock(slot)),
+                    (None, Some((assisting, _)), _) => Some(SlotLock::assisting(assisting, slot)),
+                    (None, None, Some(ability)) => Some(ability.lock(slot)),
+                    (None, None, None) => None,
+                });
+                let lock = lock.flatten();
+                if locked && lock.is_none() {
                     losses.drop(Dropped::of(weapon, WeaponDropCause::Locked));
                     continue;
                 }
                 let form = match carried {
                     Some(carried) => WeaponForm::Carried(carried),
-                    None => WeaponForm::Gated(gate),
+                    None => WeaponForm::Own { test, lock, armed },
                 };
-                let key = WeaponKey::new(weapon, form, set.preferred[slot.index()]);
-                let converted = rules
-                    .weapons
-                    .get(weapon)
+                let ini = rules.weapons.get(weapon);
+                // The need of a clear line of the object that fires it, the carrier or its
+                // structure, holds for each weapon that tests the line (09-zero-hour.md,
+                // `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line).
+                let key = WeaponKey::new(weapon, form, preferred);
+                let key = if holder.needs_clear_line() && ini.is_some_and(IniWeapon::tests_line) {
+                    key.cleared()
+                } else {
+                    key
+                };
+                let converted = ini
                     .ok_or(WeaponDropCause::NoWeapon)
                     .and_then(|ini| ConvertedWeapon::of(&key, ini, rules))
                     .and_then(|converted| {
@@ -227,39 +455,15 @@ impl CombatImport {
                     });
                 match converted {
                     Ok(converted) => {
-                        let id = converted.id;
-                        if set.preferred[slot.index()].is_some_and(|kinds| kinds.other) {
+                        if preferred.is_some_and(|kinds| kinds.other) {
                             losses.drop(ImportLoss::Unpreferred(weapon.to_owned()));
                         }
-                        // One key converts to one action. Two keys give one id where their names
-                        // differ only in what a name drops, as their case, which the import
-                        // refuses unless they convert alike.
-                        match import.actions.entry(id.clone()) {
-                            Entry::Occupied(held) => {
-                                let alike = match (fired.get(&id), &converted.fired) {
-                                    (Some(held), Some(fired)) => held.alike(fired),
-                                    (held, fired) => held.is_none() && fired.is_none(),
-                                };
-                                if *held.get() != converted.weapon || !alike {
-                                    let clash = NameClash {
-                                        space: NameSpace::Weapon,
-                                        first: import.sources[&id].clone(),
-                                        second: weapon.to_owned(),
-                                    };
-                                    return Err(NameError::from(clash).into());
-                                }
-                            }
-                            Entry::Vacant(new) => {
-                                new.insert(converted.weapon);
-                                import.sources.insert(id.clone(), weapon.to_owned());
-                                if let Some(projectile) = converted.fired {
-                                    fired.insert(id.clone(), projectile);
-                                }
-                                for (name, stage) in converted.modifiers {
-                                    modifiers.insert(ModifierSource::WeaponStage, name, stage)?;
-                                }
-                            }
-                        }
+                        let id = import.insert(
+                            converted,
+                            weapon,
+                            &mut fired,
+                            (modifiers, &rules.names),
+                        )?;
                         let added = additions.type_mut(type_name);
                         let slots = &mut added.weapon_slots;
                         let place = offset + slot.index();
@@ -272,17 +476,657 @@ impl CombatImport {
                         if !added.weapons.contains(&id) {
                             added.weapons.push(id);
                         }
-                        if gate != WeaponGate::Upgraded && carried.is_none() {
+                        let unlocked = lock.is_none_or(SlotLock::holds_at_start);
+                        if test.held == SetConditions::NONE && carried.is_none() && unlocked {
                             import.armed.insert(type_name.clone());
                         }
                     }
                     Err(cause) => losses.drop(Dropped::of(weapon, cause)),
                 }
             }
+            // An assist answers by its slot's weapon, held while its slot's lock is, which none is
+            // of a slot that converted none.
+            if let Some((slot, shots)) = assist {
+                let added = additions.type_mut(type_name);
+                let armed = added.weapon_slots.get(slot.index());
+                if armed.is_some_and(|weapons| !weapons.is_empty()) {
+                    let lock = rules.names.weapon_lock(slot).clone();
+                    let modifier = ImportedModifier::tagged(&lock);
+                    modifiers.insert(ModifierSource::WeaponLock, lock.clone(), modifier)?;
+                    added.assists = Some(AssistsData {
+                        shots,
+                        modifier: Some(lock),
+                    });
+                } else {
+                    losses.drop(ImportLoss::Unassisting(object.name.clone()));
+                }
+            }
+        }
+        for (from, name, modifier) in import.needed.take_modifiers() {
+            modifiers.insert(from, name, modifier)?;
         }
         import.armors = armors;
-        import.name_projectiles(fired, names)?;
+        import.name_projectiles(fired, names, rules)?;
+        import.target_designated(rules, modifiers)?;
         Ok(import)
+    }
+
+    /// Keeps the action of `converted`, of the game's `weapon`, its projectile in `fired`, and
+    /// the modifiers of its stages, of its poison and of its designation, by `names`, in
+    /// `modifiers`: its id. One key converts to
+    /// one action; two keys give one id where their names differ only in what a name drops, as
+    /// their case, which the import refuses unless they convert alike.
+    fn insert<'r>(
+        &mut self,
+        converted: ConvertedWeapon<'r>,
+        weapon: &str,
+        fired: &mut BTreeMap<DeclaredName, FiredProjectile<'r>>,
+        (modifiers, names): (&mut ModeModifiers, &RulesNames),
+    ) -> Result<DeclaredName, ZeroHourError> {
+        let id = converted.id;
+        match self.actions.entry(id.clone()) {
+            Entry::Occupied(held) => {
+                let alike = match (fired.get(&id), &converted.fired) {
+                    (Some(held), Some(fired)) => held.alike(fired),
+                    (held, fired) => held.is_none() && fired.is_none(),
+                };
+                if *held.get() != converted.weapon || !alike {
+                    let clash = NameClash {
+                        space: NameSpace::Weapon,
+                        first: self.sources[&id].clone(),
+                        second: weapon.to_owned(),
+                    };
+                    return Err(NameError::from(clash).into());
+                }
+            }
+            Entry::Vacant(new) => {
+                new.insert(converted.weapon);
+                self.sources.insert(id.clone(), weapon.to_owned());
+                if let Some(projectile) = converted.fired {
+                    fired.insert(id.clone(), projectile);
+                }
+                for (name, stage) in converted.modifiers {
+                    modifiers.insert(ModifierSource::WeaponStage, name, stage)?;
+                }
+                if let Some(poison) = converted.poison {
+                    let name = poison.modifier_id();
+                    modifiers.insert(ModifierSource::Poison, name, poison.modifier())?;
+                    self.intervals.insert(poison.action_id(), poison.action());
+                }
+                if let Some(designation) = converted.designation {
+                    let name = designation.modifier_id();
+                    let modifier = designation.modifier(names);
+                    modifiers.insert(ModifierSource::Designation, name, modifier)?;
+                    self.designates = true;
+                }
+            }
+        }
+        Ok(id)
+    }
+
+    /// Gives the mode, when a weapon designates, the modifier a shot at a designated target gives
+    /// its shooter, of what `GameData.ini`'s bonus of `TARGET_FAERIE_FIRE` adds to its rate of
+    /// fire, and its target modifier, which gives it, as `FiringTracker::shotFired` sets the
+    /// condition (09-zero-hour.md, A designator marks its target); none for a bonus
+    /// of 1, which adds nothing.
+    fn target_designated(
+        &mut self,
+        rules: &ZeroHourRules,
+        modifiers: &mut ModeModifiers,
+    ) -> Result<(), ZeroHourError> {
+        let rate = rules.game_data.faerie_fire_rate;
+        if !self.designates || rate == 1.0 {
+            return Ok(());
+        }
+        let names = &rules.names;
+        let added = game_float::to_num(rate - 1.0).map_err(|_| ZeroHourError::FaerieFire)?;
+        let modifier = ImportedModifier::adding([(names.designated_rate.clone(), added.into())]);
+        let name = names.target_designated.clone();
+        modifiers.insert(ModifierSource::Designation, name.clone(), modifier)?;
+        let designated = FilterTag {
+            name: names.designated.clone(),
+            negated: false,
+        };
+        self.target_modifiers.push(TargetModifierData {
+            when: TagFilterData::new([designated]),
+            modifier: name,
+        });
+        Ok(())
+    }
+
+    /// Keeps the burning of `fire` in `modifiers`, its interval's action among its own, and the
+    /// modifier that burns a unit out once `fire` burns one out; a burning given alike again is the
+    /// one burning.
+    fn burn(
+        &mut self,
+        fire: ObjectFire,
+        names: &RulesNames,
+        modifiers: &mut ModeModifiers,
+    ) -> Result<(), ZeroHourError> {
+        modifiers.insert(ModifierSource::Fire, fire.aflame_id(), fire.aflame(names))?;
+        if fire.burns_out() {
+            let burned = ObjectFire::burned(names);
+            modifiers.insert(ModifierSource::Fire, names.burned.clone(), burned)?;
+        }
+        if let Some((id, table)) = fire.interval_action(names) {
+            self.intervals.insert(id, table);
+        }
+        Ok(())
+    }
+
+    /// The pulse of `module`, a `FireWeaponUpdate` of an object of `rules` whose type `lives`:
+    /// its weapon's attack, converted once for every holder, with its delay; why the import drops
+    /// the weapon, when its holder has no life, it does not convert, or it would strike no unit at
+    /// its holder's place (04-capabilities/combat.md, A type may fire at its place).
+    fn pulse<'r>(
+        &mut self,
+        module: &IniFireWeapon,
+        weapon: &str,
+        lives: bool,
+        rules: &'r ZeroHourRules,
+    ) -> Result<(ConvertedWeapon<'r>, u64), WeaponDropCause> {
+        if !lives {
+            return Err(WeaponDropCause::PulseHolder);
+        }
+        let delay_ms = game_time::of_duration(module.delay_ms)?;
+        let at_place = AtPlace {
+            weapon,
+            form: WeaponForm::Pulse,
+            strike: WeaponDropCause::PulseStrike,
+        };
+        Ok((self.at_place(at_place, rules)?, delay_ms))
+    }
+
+    /// The weapon `at_place` fires at its holder's place, of `rules`, its attack converted once
+    /// for every holder; why the import drops the weapon, when it does not convert, or its
+    /// `strike` when it would strike no unit at its holder's place: a weapon of no splash, of a
+    /// projectile, or whose clip refills at home (04-capabilities/combat.md, A type may fire at its
+    /// place).
+    fn at_place<'r>(
+        &mut self,
+        at_place: AtPlace<'_>,
+        rules: &'r ZeroHourRules,
+    ) -> Result<ConvertedWeapon<'r>, WeaponDropCause> {
+        let AtPlace {
+            weapon,
+            form,
+            strike,
+        } = at_place;
+        let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
+        let key = WeaponKey::new(weapon, form, None);
+        let converted = ConvertedWeapon::of(&key, ini, rules)?;
+        let attack = &converted.weapon.attack;
+        let home = (attack.clip.as_ref()).is_some_and(|clip| clip.refill == ClipRefill::Home);
+        if attack.splash.is_none() || converted.fired.is_some() || home {
+            return Err(strike);
+        }
+        self.take_bonus(converted.bonus.as_ref())?;
+        Ok(converted)
+    }
+
+    /// The attack of `weapon`, of `rules`, its holder fires at its place as it dies, and the spawns
+    /// of the objects it creates there as it fires: no attack for a weapon of no projectile whose
+    /// radii deal nothing, so strike no unit; why the import drops the weapon, when it does not
+    /// convert, or it neither strikes nor creates.
+    fn death_shot<'r>(
+        &mut self,
+        weapon: &str,
+        rules: &'r ZeroHourRules,
+    ) -> Result<DeathShot<'r>, WeaponDropCause> {
+        let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
+        let spawns = WeaponEnd::fired_spawns(ini, rules)?;
+        let primary = ini.radius > 0.0 && ini.damage != 0.0;
+        let secondary = ini.secondary_radius > 0.0 && ini.secondary_damage != 0.0;
+        if ini.projectile.is_none() && !primary && !secondary {
+            return if spawns.is_empty() {
+                Err(WeaponDropCause::DeathStrike)
+            } else {
+                Ok(DeathShot {
+                    attack: None,
+                    spawns,
+                })
+            };
+        }
+        let at_place = AtPlace {
+            weapon,
+            form: WeaponForm::Death,
+            strike: WeaponDropCause::DeathStrike,
+        };
+        Ok(DeathShot {
+            attack: Some(self.at_place(at_place, rules)?),
+            spawns,
+        })
+    }
+
+    /// Gives `holder`'s type a death action of each weapon its object fires as it dies, in
+    /// `additions`, each weapon's attack kept as `insert` keeps it, of its projectile in `fired`
+    /// and its modifiers in `modifiers`: each `FireWeaponWhenDeadBehavior`'s, in its modules'
+    /// order, of its deaths, under a test of the tags of its upgrades, each trigger's held but
+    /// for one that starts active, none of its conflicts', and of a structure no construction, as
+    /// `onDie` tests them; then the weapons of each slow death, the first of each phase, of its
+    /// deaths, but of one a death draws among others; then a booby trap's
+    /// `GeometryBasedDamageWeapon`, of every death, past its host's body. A module that is never
+    /// active, or of no death, fires nothing; `losses` takes each weapon the import drops. An
+    /// error for a name past the most a name holds (09-zero-hour.md, A death weapon is a
+    /// death action; 04-capabilities/actions.md, A booby trap goes off as its building is used).
+    fn death_fires<'r>(
+        &mut self,
+        holder: DeathsOf<'_, 'r>,
+        fired: &mut BTreeMap<DeclaredName, FiredProjectile<'r>>,
+        (additions, modifiers, losses): (&mut Additions, &mut ModeModifiers, &mut LossLog),
+    ) -> Result<(), ZeroHourError> {
+        let DeathsOf {
+            unit,
+            object,
+            lives,
+            rules,
+        } = holder;
+        // Each weapon, the deaths it fires on, and its test, or why the import drops it.
+        let mut planned = Vec::new();
+        for module in object.death_weapons() {
+            let Some(weapon) = module.weapon.as_deref() else {
+                continue;
+            };
+            if !module.starts_active && module.triggers.is_empty() || module.deaths.is_empty() {
+                continue;
+            }
+            let test = if !module.regular || module.status {
+                Err(WeaponDropCause::DeathCondition)
+            } else if module.triggers.len() > 1 && !module.all {
+                Err(WeaponDropCause::DeathTriggers)
+            } else {
+                let triggers = (!module.starts_active).then_some(&module.triggers);
+                let triggers = triggers.into_iter().flatten().map(|name| (name, false));
+                let conflicts = module.conflicts.iter().map(|name| (name, true));
+                let mut tags = Vec::new();
+                for (upgrade, negated) in triggers.chain(conflicts) {
+                    let name = self.needed.held(additions, unit, upgrade)?;
+                    tags.push(FilterTag { name, negated });
+                }
+                // A structure under construction fires none.
+                if object.kinds().holds(ObjectKind::Structure) {
+                    tags.push(FilterTag {
+                        name: rules.names.constructing.clone(),
+                        negated: true,
+                    });
+                }
+                Ok((!tags.is_empty()).then(|| TagFilterData::new(tags)))
+            };
+            planned.push((weapon, module.deaths, test, false));
+        }
+        let slow_deaths = object.slow_deaths();
+        for (at, death) in slow_deaths.clone().enumerate() {
+            if death.deaths.is_empty() {
+                continue;
+            }
+            // `SlowDeathBehavior::onDie` draws one of the slow deaths that apply by their weights.
+            let mut others = slow_deaths
+                .clone()
+                .enumerate()
+                .filter(|&(other, _)| other != at);
+            let drawn = others.any(|(_, other)| {
+                other.applies_unconditioned() && other.deaths.overlaps(death.deaths)
+            });
+            let test = if !death.applies_unconditioned() {
+                Err(WeaponDropCause::DeathCondition)
+            } else if drawn {
+                Err(WeaponDropCause::DeathChoice)
+            } else {
+                Ok(None)
+            };
+            for phase in &death.phases {
+                let Some((first, drawn)) = phase.weapons.split_first() else {
+                    continue;
+                };
+                for weapon in drawn {
+                    losses.drop(Dropped::of(weapon, WeaponDropCause::DeathDraw));
+                }
+                planned.push((first.as_str(), death.deaths, test.clone(), false));
+            }
+        }
+        // A booby trap's weapon goes off past its host's body as it dies, of any death.
+        let geometry = object
+            .sticky()
+            .and_then(|sticky| sticky.geometry_weapon.as_deref());
+        if let Some(weapon) = geometry {
+            planned.push((weapon, DeathTypes::ALL, Ok(None), true));
+        }
+        let mut fires = Vec::new();
+        for (weapon, deaths, test, past_host) in planned {
+            let converted = (if lives {
+                test
+            } else {
+                Err(WeaponDropCause::DeathHolder)
+            })
+            .and_then(|when| Ok((self.death_shot(weapon, rules)?, when)));
+            match converted {
+                Ok((DeathShot { attack, spawns }, when)) => {
+                    let strike = attack
+                        .map(|attack| self.insert(attack, weapon, fired, (modifiers, &rules.names)))
+                        .transpose()?;
+                    fires.push(DeathFire {
+                        strike,
+                        spawns,
+                        deaths,
+                        when,
+                        past_host,
+                    });
+                }
+                Err(cause) => losses.drop(Dropped::of(weapon, cause)),
+            }
+        }
+        for (at, fire) in fires.iter().enumerate() {
+            let id = ImportName::object(object).suffixed(&format!("death_{}", at + 1))?;
+            self.deaths.insert(id.clone(), fire.table());
+            additions.type_mut(unit).deaths.push(id);
+        }
+        Ok(())
+    }
+
+    /// Gives `holder`'s type a death action for each level each `EjectPilotDie` of its object
+    /// ejects at, in `additions`, of the module's deaths, under a test of the level's tag and,
+    /// for a module that exempts `HIJACKED`, none of `hijacked`, which spawns the pilot of its
+    /// ground list at the dead unit's level, as `onDie` creates its list and `InheritsVeterancy`
+    /// sets its level; one that ejects at every level tests no level. `losses` takes each module
+    /// the import drops; an error for a name past the most a name holds (09-zero-hour.md, An
+    /// ejection is a death action).
+    fn ejections(
+        &mut self,
+        holder: DeathsOf<'_, '_>,
+        additions: &mut Additions,
+        losses: &mut LossLog,
+    ) -> Result<(), ZeroHourError> {
+        let DeathsOf {
+            unit,
+            object,
+            lives,
+            rules,
+        } = holder;
+        let names = &rules.names;
+        let levels = [
+            (1, SetCondition::Veteran),
+            (2, SetCondition::Elite),
+            (3, SetCondition::Hero),
+        ];
+        let every = (1 << IniEjectPilot::VETERANCY_LEVELS.len()) - 1;
+        for module in object.eject_pilots() {
+            let pilot = Ejection::pilot(module, rules).and_then(|pilot| {
+                if !lives || module.deaths.is_empty() {
+                    return Err(EjectDropCause::NoDeath);
+                }
+                let regular = module.levels & 1 != 0;
+                if module.status || regular && module.levels != every {
+                    return Err(EjectDropCause::Filtered);
+                }
+                Ok(pilot)
+            });
+            let pilot = match pilot {
+                Ok(pilot) => pilot,
+                Err(cause) => {
+                    losses.drop(Dropped::of(&object.name, cause));
+                    continue;
+                }
+            };
+            let hijacked = module.spares_hijacked.then(|| FilterTag {
+                name: names.hijacked.clone(),
+                negated: true,
+            });
+            let tested: Vec<Option<(SetCondition, &str)>> = if module.levels == every {
+                vec![None]
+            } else {
+                levels
+                    .iter()
+                    .filter(|&&(bit, _)| module.levels & (1 << bit) != 0)
+                    .map(|&(bit, level)| Some((level, IniEjectPilot::VETERANCY_LEVELS[bit])))
+                    .collect()
+            };
+            for test in tested {
+                let level = test.map(|(level, _)| FilterTag {
+                    name: names.set_condition(SetKind::Weapon, level).clone(),
+                    negated: false,
+                });
+                let tags: Vec<FilterTag> = level.into_iter().chain(hijacked.clone()).collect();
+                let ejection = Ejection {
+                    pilot: pilot.name().declared().clone(),
+                    deaths: module.deaths,
+                    when: (!tags.is_empty()).then(|| TagFilterData::new(tags)),
+                };
+                let suffix =
+                    test.map_or_else(|| "eject".to_owned(), |(_, name)| format!("eject_{name}"));
+                let id = ImportName::object(object).suffixed(&suffix)?;
+                self.deaths
+                    .insert(id.clone(), ejection.table(&names.veterancy));
+                additions.type_mut(unit).deaths.push(id);
+            }
+        }
+        Ok(())
+    }
+
+    /// The weapon `weapon` of `module`, a `PointDefenseLaserUpdate` of a type that `lives` or not,
+    /// converted, and its defense of the converted weapon's action: its targets of its primary
+    /// kinds, then of its secondary kinds where it names any, each kind an enemy of its tag, of a
+    /// missile's a projectile too, and its scan. A cause for a type of no life, a weapon that
+    /// cannot strike at once, or kinds of no tag.
+    fn defense<'r>(
+        &mut self,
+        module: &IniPointDefense,
+        weapon: &str,
+        lives: bool,
+        rules: &'r ZeroHourRules,
+    ) -> Result<(ConvertedWeapon<'r>, DefenseData), WeaponDropCause> {
+        if !lives {
+            return Err(WeaponDropCause::PulseHolder);
+        }
+        let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
+        if !ini.anti_ground {
+            return Err(WeaponDropCause::DefenseTargets);
+        }
+        let key = WeaponKey::new(weapon, WeaponForm::Defense, None);
+        let converted = ConvertedWeapon::of(&key, ini, rules)?;
+        let attack = &converted.weapon.attack;
+        let home = (attack.clip.as_ref()).is_some_and(|clip| clip.refill == ClipRefill::Home);
+        if converted.fired.is_some() || attack.speed.is_some() || home {
+            return Err(WeaponDropCause::DefenseStrike);
+        }
+        let mut targets = vec![Self::defense_targets(module.primary, &rules.names)?];
+        if module.secondary != KindMask::NONE {
+            targets.push(Self::defense_targets(module.secondary, &rules.names)?);
+        }
+        let scan_range = game_float::to_num(module.scan_range)
+            .ok()
+            .filter(|range| *range >= Num::ZERO)
+            .ok_or(WeaponDropCause::BadNumber)?;
+        let defense = DefenseData {
+            weapon: converted.id.clone(),
+            targets,
+            scan_ms: game_time::of_duration(module.scan_ms)?,
+            scan_range,
+        };
+        self.take_bonus(converted.bonus.as_ref())?;
+        if let Some(bone) = &ini.laser_bone {
+            let bone = bone.to_ascii_lowercase();
+            self.laser_bones.insert(converted.id.clone(), bone);
+        }
+        Ok((converted, defense))
+    }
+
+    /// The defense of `trap`, the `DemoTrapUpdate` of `object`, a type that `lives` or not, of
+    /// `rules`, and its attack, `<type>_proximity`: its scan every `ScanRate` within its
+    /// `TriggerDetonationRange` for an enemy on the ground, a projectile never, while its unit's
+    /// switch holds its proximity slot's lock, or always for a type of no switch, as
+    /// `DemoTrapUpdate::update` scans while its weapon is its proximity slot's; none for a trap
+    /// that starts in its manual mode and has no switch, which never scans. A cause for a type of
+    /// no life, and for a trap the conversion does not say.
+    fn demo_trap<'r>(
+        object: &IniObject,
+        trap: &IniDemoTrap,
+        lives: bool,
+        rules: &'r ZeroHourRules,
+    ) -> Result<Option<(ConvertedWeapon<'r>, DefenseData)>, WeaponDropCause> {
+        if !lives {
+            return Err(WeaponDropCause::PulseHolder);
+        }
+        let ignored = KindMask::of(ObjectKinds::of(&[
+            ObjectKind::Projectile,
+            ObjectKind::Unattackable,
+        ]));
+        let ignores_others = trap.ignored.unread
+            || trap.ignored.kinds.intersection(ignored.kinds) != trap.ignored.kinds;
+        if trap.weapon.is_some() || !trap.friendly || ignores_others {
+            return Err(WeaponDropCause::DemoTrap);
+        }
+        let switch = WeaponSwitch::of(object, rules);
+        let when = match switch {
+            Some(switch) => {
+                let tags = switch.lock(trap.proximity).tags(&rules.names);
+                Some(TagFilterData::new(tags))
+            }
+            None if trap.first_mode() == trap.proximity => None,
+            None => return Ok(None),
+        };
+        let range = game_float::to_num(trap.range)
+            .ok()
+            .filter(|range| *range >= Num::ZERO)
+            .ok_or(WeaponDropCause::BadNumber)?;
+        let id = ImportName::object(object).suffixed("proximity");
+        let id = id.map_err(|_| WeaponDropCause::LongName)?;
+        let names = &rules.names;
+        let converted = ConvertedWeapon::trap_trigger(id, range, when, names)?;
+        let defense = DefenseData {
+            weapon: converted.id.clone(),
+            targets: vec![vec![names.enemies_on_ground.clone()]],
+            scan_ms: game_time::of_duration(trap.scan_ms)?,
+            scan_range: range,
+        };
+        Ok(Some((converted, defense)))
+    }
+
+    /// The mine of `field`, the `MinefieldBehavior` of `object`, a type that `lives` or not, of
+    /// `rules`, and its weapon's attack, `<weapon>_mine`, of no speed when it crosses the object's
+    /// bounding circle within a frame: set off by a unit of its `DetonatedBy`, but a
+    /// structure, which the original's immobile objects never collide with, and a worker, a unit
+    /// of both `infantry` and `dozer`, but for `WorkersDetonate`, as `onCollide` skips them; its
+    /// mines spent by `unresistable` damage, as `detonateOnce` lowers its health, down to
+    /// `MIN_HEALTH`, 0.1, for a minefield that `Regenerates`, and to none for one that does not,
+    /// which `destroyObject` takes; and one that regenerates and `StopsRegenAfterCreatorDies`
+    /// drains its `DegenPercentPerSecondAfterCreatorDies` once orphaned, as `update` drains it
+    /// (04-capabilities/combat.md, A mine regrows while its maker stands). A cause for a type of no
+    /// life, a weapon that does not convert
+    /// or strikes at once no unit, and a minefield the conversion does not say.
+    fn mine<'r>(
+        &mut self,
+        object: &IniObject,
+        field: &IniMinefield,
+        lives: bool,
+        rules: &'r ZeroHourRules,
+    ) -> Result<(ConvertedWeapon<'r>, MineData), WeaponDropCause> {
+        if !lives {
+            return Err(WeaponDropCause::PulseHolder);
+        }
+        let detonators = field.detonated_by;
+        let relations =
+            ConvertedWeapon::relations(detonators.allies, detonators.enemies, detonators.neutral);
+        let count = u16::try_from(field.count).ok().and_then(NonZeroU16::new);
+        let (Some(weapon), Some(relations), Some(count), None) = (
+            field.weapon.as_deref(),
+            relations,
+            count,
+            &field.creation_list,
+        ) else {
+            return Err(WeaponDropCause::Minefield);
+        };
+        let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
+        let key = WeaponKey::new(weapon, WeaponForm::Mine, None);
+        let mut converted = ConvertedWeapon::of(&key, ini, rules)?;
+        // A mine's shot goes off within its body, whose bound its weapon's speed crosses in less
+        // than a frame for each mine of the game, which `fireWeaponTemplate` deals at once.
+        let instant = object.geometry().bounding_circle() < ini.speed * game_frames::SECONDS;
+        let attack = &mut converted.weapon.attack;
+        if attack.speed.is_some() && instant {
+            attack.speed = None;
+        }
+        if converted.fired.is_some() || converted.weapon.attack.speed.is_some() {
+            return Err(WeaponDropCause::Minefield);
+        }
+        let names = &rules.names;
+        let not = |name: &DeclaredName| FilterTag {
+            name: name.clone(),
+            negated: true,
+        };
+        let toucher = |tags: &[&DeclaredName]| FilterData {
+            relations,
+            tags: [&names.structure]
+                .iter()
+                .chain(tags)
+                .map(|tag| not(tag))
+                .collect(),
+        };
+        let touchers = if field.workers {
+            vec![toucher(&[])]
+        } else {
+            vec![toucher(&[&names.infantry]), toucher(&[&names.dozer])]
+        };
+        let moved = game_float::to_num(field.moved)
+            .ok()
+            .filter(|moved| *moved >= Num::ZERO)
+            .ok_or(WeaponDropCause::BadNumber)?;
+        let least = field
+            .regenerates
+            .then(|| game_float::to_num(Self::MINE_LEAST_LIFE))
+            .transpose()
+            .map_err(|_| WeaponDropCause::BadNumber)?;
+        let drain = (field.regenerates && field.stops_regen)
+            .then(|| {
+                game_float::to_num(field.drain)
+                    .ok()
+                    .filter(|drain| *drain >= Num::ZERO)
+                    .ok_or(WeaponDropCause::BadNumber)
+            })
+            .transpose()?;
+        let mine = MineData {
+            weapon: converted.id.clone(),
+            touchers,
+            count,
+            moved,
+            spend: DamageType::Unresistable.kind(),
+            least,
+            drain,
+        };
+        self.take_bonus(converted.bonus.as_ref())?;
+        Ok((converted, mine))
+    }
+
+    /// The filters of `mask`, a defense's kinds, by the tags of `names`: an enemy of each kind's
+    /// tag, a missile's kind's of the tag `projectile` too, as a filter selects a projectile only
+    /// when it names it. `DefenseTargets` for no kind, or one the import does not read or no tag
+    /// says.
+    fn defense_targets(
+        mask: KindMask,
+        names: &RulesNames,
+    ) -> Result<Vec<FilterData>, WeaponDropCause> {
+        let tags = names.kind_tags();
+        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
+        let read = !mask.unread && mask.kinds.intersection(tagged) == mask.kinds;
+        if !read || mask.kinds == ObjectKinds::default() {
+            return Err(WeaponDropCause::DefenseTargets);
+        }
+        let tag = |name: &DeclaredName| FilterTag {
+            name: name.clone(),
+            negated: false,
+        };
+        let filters = tags.iter().filter(|(kind, _)| mask.kinds.holds(*kind));
+        let filters = filters.map(|&(kind, name)| {
+            let missile = matches!(
+                kind,
+                ObjectKind::SmallMissile | ObjectKind::BallisticMissile
+            );
+            let projectile = missile.then(|| tag(&names.projectile));
+            FilterData {
+                relations: RelationSet::Enemies,
+                tags: projectile.into_iter().chain([tag(name)]).collect(),
+            }
+        });
+        Ok(filters.collect())
     }
 
     /// Keeps the stat of `bonus`, a weapon's, with what an upgrade adds to it; a bad number for a
@@ -301,15 +1145,17 @@ impl CombatImport {
         }
     }
 
-    /// Names the projectile type of each of `fired`, by its action, in `names`, and delivers it
-    /// from its action: an object's own name when every action that fires it fires it alike, else
-    /// the object's name and a number for each way it is fired, from 1 in the order of the
-    /// actions' names, which takes the object's look (09-zero-hour.md, The import converts shells,
-    /// splash, scatter, pitch, turrets and slow weapons).
+    /// Names the projectile type of each of `fired`, by its action, in `names`, of the life its
+    /// object gives in `rules`, and delivers it from its action: an object's own name when every
+    /// action that fires it fires it alike, else the object's name and a number for each way it is
+    /// fired, from 1 in the order of the actions' names, which takes the object's look
+    /// (09-zero-hour.md, The import converts shells, splash, scatter, pitch, turrets and slow
+    /// weapons).
     fn name_projectiles<'r>(
         &mut self,
         fired: BTreeMap<DeclaredName, FiredProjectile<'r>>,
         names: &mut ProjectileNames<'r>,
+        rules: &ZeroHourRules,
     ) -> Result<(), ZeroHourError> {
         // The ways each object is fired, each with the actions that fire it so.
         let mut by_object = BTreeMap::<&str, Vec<(FiredProjectile<'_>, Vec<DeclaredName>)>>::new();
@@ -329,7 +1175,13 @@ impl CombatImport {
                     fx: _,
                 } = fired;
                 let own = TypeName::of(object)?;
-                let imported = ImportedType::Projectile(projectile);
+                let imported =
+                    ImportedType::projectile(projectile, object, rules).map_err(|error| {
+                        ZeroHourError::ProjectileType {
+                            object: object.name.clone(),
+                            error,
+                        }
+                    })?;
                 let unit_type = if one {
                     names.projectile(own, object, imported)?
                 } else {
@@ -358,7 +1210,8 @@ impl CombatImport {
     /// of their slots in `additions`, which its attack conditions test (09-zero-hour.md, A
     /// condition is the game's name for a test), and the barrels and rounds of its carried
     /// structures' models at those slots (02-engine-core.md, A carried model's barrels are its
-    /// carrier's).
+    /// carrier's); then a group of each of its defenses, after its slots', of the barrel at its
+    /// weapon's `LaserBoneName`.
     pub(crate) fn complete_looks(
         &self,
         additions: &Additions,
@@ -380,6 +1233,39 @@ impl CombatImport {
             for carried in &added.carried {
                 carried.carry(look);
             }
+            for defense in &added.defenses {
+                let slot = u8::try_from(look.weapons.len()).expect("a look's weapons fit a u8");
+                look.weapons.push(vec![defense.weapon.clone()]);
+                if let Some(bone) = self.laser_bones.get(&defense.weapon) {
+                    Self::defend_from(look, slot, bone);
+                }
+            }
+        }
+    }
+
+    /// Gives each state of `look`'s draws and its variations' the barrel `bone` of its own model,
+    /// the first it holds at no bone, for the weapons of `slot`, a defense's: its shot's effect
+    /// and its beam start there (02-engine-core.md, A beam is a look of its shot).
+    /// A state of no model of its own holds none, and a model that lacks the bone draws its
+    /// shots from its unit.
+    fn defend_from(look: &mut ClientUnit, slot: u8, bone: &str) {
+        let variations = look.variations.iter_mut();
+        let draws = look
+            .draws
+            .iter_mut()
+            .chain(variations.flat_map(|variation| &mut variation.draws));
+        for state in draws.flat_map(LookDraw::states_mut) {
+            let Some(model) = state.models.iter().position(|model| model.bone.is_none()) else {
+                continue;
+            };
+            state.fire_bones.push(FireBone {
+                slot,
+                model: u8::try_from(model).expect("a state's models fit a u8"),
+                barrels: vec![FireBarrel {
+                    bone: Some(bone.to_owned()),
+                    flash: None,
+                }],
+            });
         }
     }
 

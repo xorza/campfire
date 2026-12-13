@@ -109,6 +109,31 @@ targeting = "point"
 range = "30.0"
 on_resolve = [{ spawn = { unit_type = "ward", duration_ms = 2000 } }]
 
+# A creep that a tower kills drops a coin where it died.
+[actions.drop_coin]
+kind = "death"
+script = "scripts/drop_coin.rhai"
+targeting = "enemies:tower"
+on_resolve = [{ spawn = { unit_type = "coin", team = "camps", duration_ms = 2000, duration_ms_max = 3000 }, to = "source" }]
+
+# A structure that falls, whoever felled it, leaves a coin where it stood; a creep never does.
+[actions.drop_rubble]
+kind = "death"
+targeting = "none"
+when = "all:structure"
+on_resolve = [{ spawn = { unit_type = "coin", team = "camps", duration_ms = 2000, duration_ms_max = 3000 }, to = "source" }]
+
+# A unit that takes a coin: a hero gains a level, and one more by the script; any other unit, half
+# the time, 10 to 20 gold for its player.
+[actions.take_coin]
+kind = "pickup"
+script = "scripts/take_coin.rhai"
+targeting = "all:coin"
+on_resolve = [{ first = [
+    { when = "all:avatar", then = [{ xp = { track = "level", levels = 1 }, to = "source" }] },
+    { chance = "0.5", then = [{ resource = { name = "gold", amount = 10, amount_max = 20 }, to = "source" }] },
+], to = "source" }]
+
 # A barracks trains a guard for 100 gold in 1.5 s.
 [actions.train_guard]
 name = "action-train-guard"

@@ -14,7 +14,8 @@ use crate::listed_effect::{EffectResolveCx, EffectRuleCx, ListedEffect, ListedEf
 use crate::planned_effect::PlannedEffect;
 
 /// One effect of an effect list, as data gives it: what it does, the effect of the key it is
-/// under, and to whom: the unit the list reached, or with `to = "source"`, the acting unit.
+/// under, and to whom: the unit the list reached, with `to = "source"` the acting unit, or with
+/// `to = "maker"` the unit the acting unit is tethered to.
 #[derive(Debug, Clone)]
 pub struct EffectData {
     pub does: Arc<dyn ListedEffect>,
@@ -25,6 +26,7 @@ pub struct EffectData {
 #[serde(rename_all = "snake_case")]
 enum ToName {
     Source,
+    Maker,
 }
 
 impl EffectData {
@@ -36,6 +38,7 @@ impl EffectData {
     fn read(mut table: TomlTable, readers: &SectionReaders) -> Result<Self, TomlError> {
         let to = match table.take::<ToName>(Self::TO)? {
             Some(ToName::Source) => EffectTo::Source,
+            Some(ToName::Maker) => EffectTo::Maker,
             None => EffectTo::Reached,
         };
         if let Some(unknown) = table.keys().find(|key| !Self::takes(key, readers)) {
@@ -99,6 +102,11 @@ impl LaunchLists {
     /// The keys of the lists in an effect's table.
     pub const KEYS: [&'static str; 2] = ["on_hit", "on_end"];
 
+    /// The effects of its lists, `on_hit`'s and then `on_end`'s.
+    pub fn effects(&self) -> impl Iterator<Item = &EffectData> {
+        self.on_hit.iter().chain(&self.on_end)
+    }
+
     /// The lists `table` holds, taken out of it, each read with the release's `readers`: none
     /// for a list it does not hold.
     pub fn take(table: &mut TomlTable, readers: &SectionReaders) -> Result<Self, TomlError> {
@@ -127,16 +135,20 @@ impl ListedEffect for PlannedEffectData {
         Vec::new()
     }
 
-    fn duration(&self) -> Option<&Number> {
-        None
+    fn durations(&self) -> Vec<&Number> {
+        Vec::new()
+    }
+
+    fn counts(&self) -> Vec<&Number> {
+        Vec::new()
     }
 
     fn modifier(&self) -> Option<&DeclaredName> {
         None
     }
 
-    fn lists(&self) -> Option<&LaunchLists> {
-        None
+    fn held(&self) -> Vec<&EffectData> {
+        Vec::new()
     }
 
     fn takes_point(&self) -> bool {

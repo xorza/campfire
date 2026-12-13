@@ -17,24 +17,37 @@ use bevy::pbr::{MeshMaterial3d, StandardMaterial};
 use bevy::shape::{Capsule3d, Cuboid};
 use bevy::time::{Fixed, Time};
 use bevy::transform::components::Transform;
-use campfire_actions::{ActionProgress, SlotTimes};
+use campfire_actions::{ActionProgress, AttackAim, SlotTimes};
+use campfire_combat::DefenseShots;
 use campfire_sim::{EntityIndex, Position, Unpredicted};
 use campfire_units::{Avatar, Body, BodyUnit, Dead, Facing, MoveStep, Variation};
 use campfire_values::{Team, UnitType};
 
 use crate::view::drawing::{Drawing, DrawingOf, Drawn, Undrawn};
+use crate::view::dying::{DyingDrawing, DyingPose};
 use crate::view::effects::chassis_run::Tilts;
 use crate::view::fire_seen::FireSeen;
 use crate::view::float_num::FloatNum;
 use crate::view::footing::Footing;
 use crate::view::ghost::LeavesGhost;
 use crate::view::glide::{Follows, FrameClock, Glide, Spot};
+use crate::view::guise::Guise;
 use crate::view::look::{Condition, Look, Pose, ShapeKind, UnitShape};
 use crate::view::look_states::LookStates;
 use crate::view::map_metric::{self, Lifts};
 use crate::view::match_colors::MatchColors;
 use crate::view::palette::Palette;
 use crate::view::unit_looks::UnitLooks;
+
+/// What a root's glide moves: its glide and its transform, whether it turns as its unit faces,
+/// whether its chassis tilts it, and its dying.
+type GlidedRoot = (
+    &'static Glide,
+    &'static mut Transform,
+    Has<Turns>,
+    Has<Tilts>,
+    Option<&'static DyingDrawing>,
+);
 
 /// Draws each unit: a root on the ground, which glides between the places the sim gives its unit,
 /// and over it its type's models or the figure of its shape, which leans as its unit attacks and
@@ -54,7 +67,8 @@ pub(super) struct Figure;
 /// The units not drawn yet, projectiles, areas and units whose drawings were torn off apart:
 /// where each stands, its team, whether it
 /// walks, whether it is a player's avatar, whether it is dead, whether the client only receives
-/// it, else it is the client's own, which it predicts, its body, its type and the way it faces.
+/// it, else it is the client's own, which it predicts, its body, its type, the way it faces, its
+/// sight of its shots and its guise, which it is drawn as.
 type NewUnits<'w, 's> = Query<
     'w,
     's,
@@ -71,6 +85,8 @@ type NewUnits<'w, 's> = Query<
         Option<&'static Variation>,
         Option<&'static Facing>,
         Option<&'static SlotTimes>,
+        Option<&'static DefenseShots>,
+        Option<&'static Guise>,
     ),
     (
         With<BodyUnit>,
@@ -136,8 +152,14 @@ impl UnitDrawings {
             variation,
             facing,
             times,
+            shots,
+            guise,
         ) in &units
         {
+            let (unit_type, team) = match guise {
+                Some(guise) => (guise.unit_type, guise.team),
+                None => (unit_type, *team),
+            };
             let at = map_metric::ground(position, heights);
             let variation = variation.copied();
             match looks.draws(unit_type, variation) {
@@ -154,7 +176,7 @@ impl UnitDrawings {
                         Visibility::default(),
                         Glide::rest(spot, Follows::of(received), time.elapsed()),
                     );
-                    Self::spawn_root(&mut commands, root, times);
+                    Self::spawn_root(&mut commands, root, (times, shots));
                     continue;
                 }
                 // Its states pick and spawn its models.
@@ -174,7 +196,7 @@ impl UnitDrawings {
                         shape,
                         LookStates::new(unit_type, variation, draws, unit.to_bits()),
                     );
-                    let mut drawing = Self::spawn_root(&mut commands, root, times);
+                    let mut drawing = Self::spawn_root(&mut commands, root, (times, shots));
                     if !walks {
                         drawing.insert(LeavesGhost);
                     }
@@ -197,7 +219,7 @@ impl UnitDrawings {
                 }
             };
             let alive = if received {
-                &palette.teams[colors.place(*team)]
+                &palette.teams[colors.place(team)]
             } else {
                 &palette.own
             };
@@ -226,20 +248,21 @@ impl UnitDrawings {
                 look,
                 shape,
             );
-            Self::spawn_root(&mut commands, root, times).add_child(figure);
+            Self::spawn_root(&mut commands, root, (times, shots)).add_child(figure);
         }
     }
 
     /// Spawns the root of a drawing of `parts`, whole: with its sight of its unit's shots, of a
-    /// unit of slots, at `times`, so nothing gives it one later.
+    /// unit of slots at `times` or of defenses' last shots `shots`, so nothing gives it one later.
     fn spawn_root<'a>(
         commands: &'a mut Commands<'_, '_>,
         parts: impl Bundle,
-        times: Option<&SlotTimes>,
+        (times, shots): (Option<&SlotTimes>, Option<&DefenseShots>),
     ) -> EntityCommands<'a> {
-        match times {
-            Some(times) => commands.spawn((parts, FireSeen::new(times))),
-            None => commands.spawn(parts),
+        if times.is_none() && shots.is_none() {
+            commands.spawn(parts)
+        } else {
+            commands.spawn((parts, FireSeen::new(times, shots)))
         }
     }
 
@@ -275,6 +298,7 @@ impl UnitDrawings {
                 return attacking.is_some();
             };
             let aim = attacking
+                .and_then(AttackAim::unit)
                 .and_then(|target| index.get(target))
                 .and_then(|target| drawn.get(target).ok())
                 .and_then(|target| roots.get(target.root()).ok())
@@ -371,25 +395,35 @@ impl UnitDrawings {
     }
 
     /// Moves each root along its glide, by the fixed clock as it runs now, at any speed of a
-    /// local match.
+    /// local match, and a dying one by its dying's pose from there.
     pub(super) fn glide(
         time: Res<'_, Time>,
         fixed: Res<'_, Time<Fixed>>,
-        mut roots: Query<'_, '_, (&Glide, &mut Transform, Has<Turns>, Has<Tilts>)>,
+        mut roots: Query<'_, '_, GlidedRoot>,
     ) {
+        let now = time.elapsed();
         let clock = FrameClock {
             timestep: fixed.timestep(),
             fraction: fixed.overstep_fraction(),
         };
-        for (glide, mut transform, turns, tilts) in &mut roots {
-            let spot = glide.at(time.elapsed(), clock);
+        for (glide, mut transform, turns, tilts, dying) in &mut roots {
+            let spot = glide.at(now, clock);
+            let pose = dying.map_or(DyingPose::STILL, |dying| dying.pose(now));
+            let point = spot.point + pose.offset;
             // A drawing at rest keeps its transform, unchanged, until it glides again.
-            if transform.translation != spot.point {
-                transform.translation = spot.point;
+            if transform.translation != point {
+                transform.translation = point;
             }
-            let rotation = Quat::from_rotation_y(spot.yaw);
+            // A root that turns none, its figure facing for it, leans by its dying's tilt alone,
+            // as long as it dies; a shot's root its heading turns.
+            let facing = if turns {
+                Quat::from_rotation_y(spot.yaw)
+            } else {
+                Quat::IDENTITY
+            };
+            let rotation = pose.tilt * facing;
             // A root its chassis tilts its chassis turns.
-            if turns && !tilts && transform.rotation != rotation {
+            if (turns || dying.is_some()) && !tilts && transform.rotation != rotation {
                 transform.rotation = rotation;
             }
         }

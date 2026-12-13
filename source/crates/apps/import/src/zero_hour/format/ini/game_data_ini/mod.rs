@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniText};
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
@@ -33,6 +34,8 @@ pub(crate) struct GameDataIni {
     pub(crate) really_damaged_threshold: f32,
     /// `MaxParticleCount`: the most particles alive at once.
     pub(crate) max_particles: u32,
+    /// `MaxTunnelCapacity`: how many riders a player's tunnel network holds, 0 by default.
+    pub(crate) tunnel_capacity: u32,
     /// `Gravity`: the acceleration a falling object takes, in world units a second squared, as
     /// `parseAccelerationReal` reads it; the game's default is −1 a frame squared.
     pub(crate) gravity: f32,
@@ -60,6 +63,23 @@ pub(crate) struct GameDataIni {
     /// lines of `ENTHUSIASTIC` and of `SUBLIMINAL`, each 1 by default.
     pub(crate) enthusiastic_rate: f32,
     pub(crate) subliminal_rate: f32,
+    /// What a shot at a target of the status `FAERIE_FIRE` multiplies its shooter's rate of fire
+    /// by, of the global `WeaponBonus` line of `TARGET_FAERIE_FIRE`, 1 by default.
+    pub(crate) faerie_fire_rate: f32,
+    /// What a horde, Nationalism and Fanaticism multiply a member's rate of fire by, of the
+    /// global `WeaponBonus` lines of `HORDE`, `NATIONALISM` and `FANATICISM`, each 1 by default.
+    pub(crate) morale_rates: MoraleRates,
+    /// What each battle plan multiplies its members' weapons by, of the global `WeaponBonus`
+    /// lines of its `BATTLEPLAN_*` condition, by the plan's place.
+    pub(crate) plan_bonuses: [PlanBonus; BattlePlan::ALL.len()],
+    /// `BaseRegenHealthPercentPerSecond`, as `parsePercentToReal` reads it, the share of its most
+    /// life a base's building regains a second, and `BaseRegenDelay`, the milliseconds it must go
+    /// undamaged first, each 0 by default.
+    pub(crate) base_regen_share: f32,
+    pub(crate) base_regen_ms: f32,
+    /// `StandardMinefieldDistance`: how far from its object's center a minefield's rings reach
+    /// when its module names no `DistanceAroundObject`, 40 by default.
+    pub(crate) minefield_distance: f32,
     /// A short player's production speed: `MinLowEnergyProductionSpeed`,
     /// `MaxLowEnergyProductionSpeed` and `LowEnergyPenaltyModifier` (`calcTimeToBuild`).
     pub(crate) low_energy: LowEnergy,
@@ -90,6 +110,33 @@ pub(crate) struct IniPowerBar {
 pub(crate) struct GarrisonBonus {
     pub(crate) range: f32,
     pub(crate) damage: f32,
+}
+
+/// What a battle plan multiplies its members' weapons' damage, range and rate of fire by, each 1
+/// by default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PlanBonus {
+    pub(crate) damage: f32,
+    pub(crate) range: f32,
+    pub(crate) rate_of_fire: f32,
+}
+
+impl PlanBonus {
+    /// No bonus.
+    const NONE: Self = Self {
+        damage: 1.0,
+        range: 1.0,
+        rate_of_fire: 1.0,
+    };
+}
+
+/// What a horde member's morale multiplies its rate of fire by: its horde's, its player's
+/// Nationalism's and its Fanaticism's, each 1 by default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct MoraleRates {
+    pub(crate) horde: f32,
+    pub(crate) nationalism: f32,
+    pub(crate) fanaticism: f32,
 }
 
 /// What a level of veterancy multiplies: its weapons' damage and rate of fire, and its most
@@ -141,6 +188,7 @@ impl Default for GameDataIni {
             damaged_threshold: 0.5,
             really_damaged_threshold: 0.1,
             max_particles: 0,
+            tunnel_capacity: 0,
             gravity: -(game_frames::PER_SECOND * game_frames::PER_SECOND),
             ground_stiffness: 0.5,
             track_marks: false,
@@ -155,6 +203,16 @@ impl Default for GameDataIni {
             },
             enthusiastic_rate: 1.0,
             subliminal_rate: 1.0,
+            faerie_fire_rate: 1.0,
+            morale_rates: MoraleRates {
+                horde: 1.0,
+                nationalism: 1.0,
+                fanaticism: 1.0,
+            },
+            plan_bonuses: [PlanBonus::NONE; BattlePlan::ALL.len()],
+            base_regen_share: 0.0,
+            base_regen_ms: 0.0,
+            minefield_distance: 40.0,
             low_energy: LowEnergy {
                 min: 0.0,
                 max: 0.0,
@@ -205,11 +263,19 @@ impl GameDataIni {
                         let count = u16::try_from(line.int()?).ok();
                         self.most_tracks = count.ok_or(IniError::Range { line: line.number })?;
                     }
+                    "maxtunnelcapacity" => {
+                        let count = u32::try_from(line.int()?).ok();
+                        self.tunnel_capacity =
+                            count.ok_or(IniError::Range { line: line.number })?;
+                    }
                     "maxparticlecount" => {
                         let count = u32::try_from(line.int()?).ok();
                         self.max_particles = count.ok_or(IniError::Range { line: line.number })?;
                     }
                     "sellpercentage" => self.sell_share = line.real()? / 100.0,
+                    "baseregenhealthpercentpersecond" => {
+                        self.base_regen_share = line.real()? / 100.0;
+                    }
                     "shroudcolor" => {
                         let channels = line.int_coord(["R", "G", "B"])?;
                         for (channel, value) in self.shroud_color.iter_mut().zip(channels) {
@@ -223,6 +289,16 @@ impl GameDataIni {
                             field,
                             value,
                         } = WeaponBonusLine::read(line)?;
+                        let mut planned = BattlePlan::ALL.into_iter();
+                        if let Some(plan) = planned.find(|plan| plan.condition() == condition) {
+                            let bonus = &mut self.plan_bonuses[plan.index()];
+                            match field {
+                                BonusField::Damage => bonus.damage = value,
+                                BonusField::Range => bonus.range = value,
+                                BonusField::RateOfFire => bonus.rate_of_fire = value,
+                                BonusField::Radius | BonusField::PreAttack => {}
+                            }
+                        }
                         let level = match condition {
                             BonusCondition::Veteran => Some(0),
                             BonusCondition::Elite => Some(1),
@@ -241,6 +317,18 @@ impl GameDataIni {
                             }
                             (_, BonusCondition::Subliminal, BonusField::RateOfFire) => {
                                 self.subliminal_rate = value;
+                            }
+                            (_, BonusCondition::TargetFaerieFire, BonusField::RateOfFire) => {
+                                self.faerie_fire_rate = value;
+                            }
+                            (_, BonusCondition::Horde, BonusField::RateOfFire) => {
+                                self.morale_rates.horde = value;
+                            }
+                            (_, BonusCondition::Nationalism, BonusField::RateOfFire) => {
+                                self.morale_rates.nationalism = value;
+                            }
+                            (_, BonusCondition::Fanaticism, BonusField::RateOfFire) => {
+                                self.morale_rates.fanaticism = value;
                             }
                             (_, BonusCondition::Garrisoned, BonusField::Damage) => {
                                 self.garrison.damage = value;
@@ -291,6 +379,8 @@ impl GameDataIni {
                             "maxlowenergyproductionspeed" => &mut self.low_energy.max,
                             "lowenergypenaltymodifier" => &mut self.low_energy.penalty,
                             "powerbarintervals" => &mut self.power_bar.intervals,
+                            "baseregendelay" => &mut self.base_regen_ms,
+                            "standardminefielddistance" => &mut self.minefield_distance,
                             _ => continue,
                         };
                         *field = line.real()?;

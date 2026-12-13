@@ -2,7 +2,7 @@ use bevy::ecs::resource::Resource;
 use campfire_actions::ActionTarget;
 use campfire_capabilities::{Directive, Order};
 use campfire_math::Vec3;
-use campfire_orders::OrdersDirective;
+use campfire_orders::{GuardTargets, OrdersDirective};
 use campfire_production::{ProductionDirective, RallyTarget};
 use campfire_sim::StableId;
 use campfire_units::GroundPoint;
@@ -23,12 +23,13 @@ pub(super) enum AimedCommand {
     Unit { unit: StableId, slot: u8 },
 }
 
-/// A command a point of the ground completes: an attack move or a rally of the selection, or the
-/// cast of a unit's slot.
+/// A command a point of the ground completes: an attack move, a rally or a guard of the selection,
+/// or the cast of a unit's slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PointCommand {
     AttackMove,
     Rally,
+    Guard(GuardTargets),
     Cast { unit: StableId, slot: u8 },
 }
 
@@ -46,10 +47,12 @@ impl AimedCommand {
 
 impl PointCommand {
     /// The order of its command at the point `to` of the ground plane, `at` in the world: to the
-    /// selection for an attack move or a rally, none for an empty one, or to its unit for a cast.
+    /// selection for an attack move, a rally or a guard, none for an empty one, or to its unit for
+    /// a cast.
     pub(super) fn order(self, to: GroundPoint, at: Vec3, selection: &Selection) -> Option<Order> {
         let directive: Directive = match self {
             Self::AttackMove => OrdersDirective::AttackMove { to }.into(),
+            Self::Guard(targets) => OrdersDirective::Guard { at: to, targets }.into(),
             Self::Rally => ProductionDirective::Rally {
                 target: Some(RallyTarget::Point(to)),
             }

@@ -40,7 +40,7 @@ use crate::pointer::Pointer;
 use crate::selection::SelectionSystems;
 use crate::view::drawing::DrawingOf;
 use crate::view::float_num::{self, FloatNum};
-use crate::view::match_colors::{Paint, Tint};
+use crate::view::match_colors::{Opacity, Paint, Tint};
 use crate::view::model_scenes::ModelScenes;
 use crate::view::unit_looks::UnitLooks;
 use crate::view::unit_looks::look_model::ModelSpawn;
@@ -79,6 +79,7 @@ impl Fit {
         Paint {
             team,
             tint: (self == Self::Blocked).then_some(Tint::Blocked),
+            opacity: Opacity::Full,
         }
     }
 }
@@ -478,10 +479,15 @@ mod tests {
         assert_eq!(
             [Fit::Clear.paint(team), Fit::Blocked.paint(team)],
             [
-                Paint { team, tint: None },
                 Paint {
                     team,
-                    tint: Some(Tint::Blocked)
+                    tint: None,
+                    opacity: Opacity::Full
+                },
+                Paint {
+                    team,
+                    tint: Some(Tint::Blocked),
+                    opacity: Opacity::Full
                 }
             ]
         );

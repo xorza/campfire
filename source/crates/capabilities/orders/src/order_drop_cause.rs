@@ -3,10 +3,13 @@
 pub enum OrderDropCause {
     /// None of its units is a living one its player controls that does not reset.
     NoUnit,
-    /// A move or an attack-move to a unit that does not walk.
+    /// A move, an attack-move, a waypoint, a scatter or a formation to a unit that does not walk.
     NoWalker,
-    /// An attack whose target is no living enemy that one of the unit's weapons selects.
+    /// An attack whose target is no living enemy, or of a forced attack no living unit or point of
+    /// the ground, that one of the unit's weapons selects.
     NoWeapon,
+    /// A forced attack on its own unit.
+    Itself,
     /// Its unit target is one its player's vision group does not see.
     Hidden,
     /// A slot's action that is not a cast, a train, or a gather at a unit.
@@ -16,4 +19,13 @@ pub enum OrderDropCause {
     /// A slot's action whose `when` its unit's tags do not pass (04-capabilities/actions.md, An
     /// action may need tags).
     Unusable,
+    /// A waypoint past the most points a path holds (04-capabilities/control.md, A path holds 64
+    /// points).
+    PathFull,
+    /// An order the mode gives no rule for, as a scatter in a mode of no `[scatter]` or a guard in
+    /// one of no `[guard]`.
+    NoRule,
+    /// A guard of a unit with no idle scan or no sight (04-capabilities/control.md, The mode's
+    /// `[guard]` gives its numbers).
+    NoScan,
 }

@@ -3,26 +3,26 @@ use std::cell::LazyCell;
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Has, QueryEntityError, Without};
-use bevy_ecs::system::{Local, Query, Res};
+use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_actions::{
     ActionBook, ActionCheck, ActionProgress, ActionSlots, ActionTarget, Caster, CheckRank,
     InProgress, ProgressIndexes, Purse, RangeBonus, RangeFit, SlotAim, SlotTimes, StartFrom,
     Stretch, Targets,
 };
 use campfire_declarations::ById;
-use campfire_geometry::Placed;
 use campfire_players::{PlayerResources, PlayerRows};
-use campfire_sim::{DueUnit, Position, SimTick, StableId};
+use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_stats::{PoolBook, UnitPoolsReadOnly, UnitStats};
 use campfire_units::{
-    Acting, Body, Dead, Facing, ForcedMove, OnWings, Owner, StatusTags, TurnStep,
+    Acting, Body, Dead, Destination, Facing, ForcedMove, OnWings, Owner, StatusTags, TurnStep,
 };
 use campfire_values::{ActionId, Block, Motion, Team, UnitTags, UnitType};
 
 use crate::attack_data::PreAttackEach;
 use crate::clip_shots::ClipShots;
+use crate::deploy::Deploy;
+use crate::deployment::Deployment;
 use crate::turret::Turret;
-use crate::turret::aiming::Aiming;
 use crate::turret::turret_aim::TurretAim;
 use crate::weapon::Weapon;
 
@@ -38,14 +38,19 @@ impl Starts {
     /// turret's slot kind, the turret lies within its tolerance of the target's bearing and pitch
     /// (04-capabilities/combat.md, A unit type may have a turret; 04-capabilities/combat.md, A
     /// turret may pitch), and the weapon's pre-attack, if it has one, is done
-    /// (04-capabilities/combat.md, A pre-attack). An attack in its windup stops when the unit's
-    /// tags keep it from attacking, or it lives no more, and such a unit starts none. A target that
-    /// is no living enemy any more is dropped, with the attack on it.
+    /// (04-capabilities/combat.md, A pre-attack). A unit that deploys starts none until it stands
+    /// deployed, and unpacks once its weapon reaches the target and it walks nowhere
+    /// (04-capabilities/combat.md, A type may deploy to attack). An attack in its windup stops when
+    /// the unit's tags keep it from attacking, or it lives no more, and such a unit starts none. A
+    /// target that is no living enemy any more is dropped, with the attack on it.
     pub(crate) fn start_attacks(
-        (tick, (book, weapons), turrets, bonuses): (
+        (tick, (book, weapons), (turrets, deploys), bonuses): (
             Res<'_, SimTick>,
             (Res<'_, ActionBook>, Res<'_, ById<ActionId, Weapon>>),
-            Res<'_, ById<UnitType, Turret>>,
+            (
+                Res<'_, ById<UnitType, Turret>>,
+                Res<'_, ById<UnitType, Deploy>>,
+            ),
             Option<Res<'_, ById<ActionId, RangeBonus>>>,
         ),
         (resources, life): (PlayerRows<'_, '_, PlayerResources>, Res<'_, PoolBook>),
@@ -72,10 +77,15 @@ impl Starts {
                     Option<&StatusTags>,
                     Option<&UnitStats>,
                 ),
+                (Option<&mut Deployment>, Option<&Destination>),
             ),
             (Without<Dead>, Acting),
         >,
-        (mut indexes, mut held): (ProgressIndexes<'_>, Local<'_, Vec<DueUnit>>),
+        (mut indexes, mut deploying, mut held): (
+            ProgressIndexes<'_>,
+            ResMut<'_, DueIndex<Deployment>>,
+            Local<'_, Vec<DueUnit>>,
+        ),
     ) {
         let now = tick.start();
         let life = life.life();
@@ -93,6 +103,7 @@ impl Starts {
                 tags,
                 forced,
                 (&unit_type, mut facing, turn, turret_aim, clips, status, stats),
+                (deployment, destination),
             )) = units.get_mut(entity).map_err(|error| {
                 if matches!(error, QueryEntityError::NotSpawned(_)) {
                     indexes.forget_attacker(entity);
@@ -123,16 +134,16 @@ impl Starts {
                         progress.interrupt(&mut indexes.of(id, entity));
                     } else if progress
                         .aimed_at()
-                        .is_none_or(|target| targets.enemy(team, target).is_none())
+                        .is_none_or(|aim| targets.aimed(team, aim).is_none())
                     {
                         progress.drop_aimed(&mut indexes.of(id, entity));
                     }
                 }
                 None => {
-                    let Some(target) = progress.aimed_at() else {
+                    let Some(aim) = progress.aimed_at() else {
                         continue;
                     };
-                    let Some(unit) = targets.enemy(team, target) else {
+                    let Some(unit) = targets.aimed(team, aim) else {
                         progress.drop_aimed(&mut indexes.of(id, entity));
                         continue;
                     };
@@ -146,12 +157,10 @@ impl Starts {
                         let values = stretch
                             .values_of(held_slot, &book)
                             .expect("a held weapon's values");
-                        targets.reach(
-                            Placed::new(position.get(), Body::shape_of(body)),
-                            values.range,
-                            values.min_range,
-                            Placed::new(unit.position, unit.shape),
-                        )
+                        let from = Body::volume(body, position.get(), targets.map());
+                        targets
+                            .aimed_volume(unit)
+                            .map_or(RangeFit::Far, |to| targets.reach(from, &values, to))
                     });
                     let turret = turrets
                         .get(unit_type)
@@ -171,11 +180,38 @@ impl Starts {
                         progress.end_pre_attack();
                         continue;
                     }
+                    let pitch = weapon.and_then(|weapon| weapon.pitch);
+                    // A weapon's bound of pitch is a bound of its reach, which its start tests
+                    // past the range (04-capabilities/combat.md, An attack may bound its pitch).
+                    let pitched = LazyCell::new(|| {
+                        pitch.is_none_or(|pitch| {
+                            let center = Body::center(body, position.get(), targets.map());
+                            let aimed = targets.aimed_volume(unit);
+                            aimed.is_some_and(|aimed| pitch.reaches(center, &aimed))
+                        })
+                    });
+                    // A unit that deploys starts no attack until it stands deployed: one whose
+                    // weapon reaches the target and that walks nowhere unpacks, at once for an
+                    // unpack of no time (04-capabilities/combat.md, A type may deploy to attack).
+                    if let Some(mut deployment) = deployment.filter(|held| !held.deployed()) {
+                        let walks = destination.is_some_and(|walk| walk.get().is_some());
+                        if !walks && *held_fit == RangeFit::Within && *pitched {
+                            let deploy = deploys
+                                .get(unit_type)
+                                .expect("a unit that deploys is of a type of a deploy");
+                            let moved = deployment.unpacked(now, deploy);
+                            Deployment::moved(&mut deployment, moved, &mut deploying, id, entity);
+                        }
+                        if !deployment.deployed() {
+                            progress.end_pre_attack();
+                            continue;
+                        }
+                    }
                     if let (Some(turret), Some(&facing), Some(&aim)) =
                         (turret, facing.as_deref(), turret_aim)
                     {
                         let map = targets.map();
-                        let top = Aiming::top(body, position.get(), map);
+                        let top = Body::volume(body, position.get(), map).top();
                         let toward =
                             TurretAim::toward(turret, facing, top, map.point(unit.position));
                         if !toward.is_some_and(|toward| aim.within(toward, turret.tolerance)) {
@@ -204,12 +240,16 @@ impl Starts {
                             }
                         }
                     }
+                    let regard = unit.relation;
                     let aim = SlotAim {
                         slot,
-                        target: ActionTarget::Unit(target),
+                        target: unit
+                            .unit
+                            .map_or(ActionTarget::Point(unit.position), ActionTarget::Unit),
                     };
                     let purse = Purse::of(pools.of(life), resources.of(owner));
-                    let relation = |other| targets.relation(team, other);
+                    // Its target is the one unit it regards so, a forced one as hostile.
+                    let relation = |_| regard;
                     let from = StartFrom {
                         position: position.get(),
                         body,
@@ -227,14 +267,6 @@ impl Starts {
                         relation,
                         living: |id| targets.target(id),
                     };
-                    let pitch = weapon.and_then(|weapon| weapon.pitch);
-                    // A weapon's bound of pitch is a bound of its reach, which its start tests
-                    // past the range (04-capabilities/combat.md, An attack may bound its pitch).
-                    let pitched = pitch.is_none_or(|pitch| {
-                        let center = Body::center(body, position.get(), targets.map());
-                        let aimed = targets.volume_of(target);
-                        aimed.is_some_and(|aimed| pitch.reaches(center, &aimed))
-                    });
                     let pre_attack = weapon.and_then(|weapon| weapon.pre_attack.as_ref());
                     if let (Some(rule), Some(action), Some(rank)) =
                         (pre_attack, held_slot.action, held_slot.rank)
@@ -243,7 +275,7 @@ impl Starts {
                         // Zero Hour's aim and fire states run through a reload, a clip's loaded as
                         // its reload starts.
                         let fit = *held_fit;
-                        if fit != RangeFit::Within || !pitched {
+                        if fit != RangeFit::Within || !*pitched {
                             progress.end_pre_attack();
                             continue;
                         }
@@ -280,7 +312,7 @@ impl Starts {
                     let reached = *held_fit;
                     let started = times
                         .start(check, Some(from))
-                        .filter(|_| reached == RangeFit::Within && pitched)
+                        .filter(|_| reached == RangeFit::Within && *pitched)
                         .map(|started| now..=now.after(started.checked.values.windup));
                     if let Some(windup) = started {
                         if pre_attack.is_some() {

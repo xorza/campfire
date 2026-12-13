@@ -30,7 +30,10 @@ use crate::action_params::ActionParams;
 use crate::action_passives::ActionPassives;
 use crate::modifier_adds::HeldModifierAdds;
 use crate::modifier_carriers::ModifierCarriers;
+use crate::modifier_expiries::ModifierExpiries;
 use crate::modifier_intervals::{IntervalDue, OnInterval};
+use crate::modifier_starts::ModifierStarts;
+use crate::player_given::PlayerGiven;
 use crate::player_grants::PlayerGrants;
 use crate::stats_column::RowReads;
 use crate::stats_effect::StatsEffect;
@@ -47,9 +50,9 @@ mod grant_pass;
 mod grants;
 mod held_modifiers;
 mod held_pass;
-mod hurt_data;
 mod instance;
 mod interval;
+mod interval_action_data;
 mod interval_revival;
 mod level;
 mod life_pool;
@@ -58,6 +61,7 @@ mod live_carriers;
 mod live_param;
 mod mode_pools_data;
 mod mode_stats_data;
+mod modifier_actions;
 mod modifier_adds;
 mod modifier_appliers;
 mod modifier_book;
@@ -67,12 +71,14 @@ mod modifier_dues;
 mod modifier_effect_data;
 mod modifier_ends;
 mod modifier_events;
+mod modifier_expiries;
 mod modifier_handle;
 mod modifier_hooks;
 mod modifier_intervals;
 mod modifier_param_table;
 mod modifier_params;
 mod modifier_spec;
+mod modifier_starts;
 mod modifier_ways;
 mod modifiers;
 mod modifiers_data;
@@ -82,16 +88,20 @@ mod param_read;
 mod param_source;
 mod param_table;
 mod passive_data;
+mod player_given;
 mod player_grants;
 mod player_modifiers;
+mod player_type_stats;
 mod pool_book;
 mod pool_data;
 mod pools;
 mod projection;
 mod purge_effect_data;
+mod purged;
 mod refresh;
 mod refresh_scratch;
 mod restore_effect_data;
+mod start_action_data;
 mod stat_book;
 mod stat_books;
 mod stat_change;
@@ -119,16 +129,16 @@ pub use crate::applier::Applier;
 pub use crate::applier_param::ApplierParam;
 pub use crate::carried_mut::CarriedMut;
 pub use crate::error::{
-    AppliedError, EdgeError, ModifierDataError, ModifierError, ModifierProblem, SpecError,
-    StatGraphError, StatsRefusal, UnitStartError, Way,
+    AppliedError, EdgeError, ModifierActionError, ModifierDataError, ModifierError,
+    ModifierProblem, SpecError, StatGraphError, StatsRefusal, UnitStartError, Way,
 };
 pub use crate::grant_pass::GrantPass;
 pub use crate::grants::{Grant, GrantChange, GrantFrom, Grants, GrantsIter, UnitGrants, UnitRun};
 pub use crate::held_modifiers::{Held, HeldModifiers};
 pub use crate::held_pass::HeldPass;
-pub use crate::hurt_data::HurtData;
 pub use crate::instance::{Instance, StackEnd, StatShare};
 pub use crate::interval::Interval;
+pub use crate::interval_action_data::IntervalActionData;
 pub use crate::interval_revival::IntervalRevival;
 pub use crate::level::Level;
 pub use crate::life_pool::LifePool;
@@ -137,6 +147,7 @@ pub use crate::live_carriers::LiveCarriers;
 pub use crate::live_param::{LiveParam, ParamOrigin};
 pub use crate::mode_pools_data::ModePoolsData;
 pub use crate::mode_stats_data::ModeStatsData;
+pub use crate::modifier_actions::ModifierActions;
 pub use crate::modifier_appliers::ModifierAppliers;
 pub use crate::modifier_book::{ModifierBook, ModifierEntry, ModifierLoad, PackageModifier};
 pub use crate::modifier_data::{AuraData, HeldSources, ModifierData, Reapply};
@@ -161,6 +172,7 @@ pub use crate::param_source::ParamSource;
 pub use crate::param_table::ParamTable;
 pub use crate::passive_data::PassiveData;
 pub use crate::player_modifiers::PlayerModifiers;
+pub use crate::player_type_stats::PlayerTypeStats;
 pub use crate::pool_book::{PoolBook, PoolStats};
 pub use crate::pool_data::PoolData;
 pub use crate::pools::Pools;
@@ -168,6 +180,7 @@ pub use crate::projection::{Affects, Projection};
 pub use crate::purge_effect_data::PurgeEffectData;
 pub use crate::refresh::Refresh;
 pub use crate::restore_effect_data::RestoreEffectData;
+pub use crate::start_action_data::StartActionData;
 pub use crate::stat_book::StatBook;
 pub use crate::stat_change::StatChange;
 pub use crate::stat_graph::StatGraph;
@@ -182,7 +195,7 @@ pub use crate::stats_world::StatsWorld;
 pub use crate::type_passive::TypePassive;
 pub use crate::type_pools::TypePools;
 pub use crate::type_pools_data::TypePoolsData;
-pub use crate::type_upgrades::{TypeUpgrade, TypeUpgrades, UpgradeTest};
+pub use crate::type_upgrades::{TypeUpgrade, TypeUpgrades, UpgradeLasts, UpgradeTest};
 pub use crate::unit_pools::{PoolMeters, PoolMetersMut, UnitPools, UnitPoolsReadOnly};
 pub use crate::unit_stats::UnitStats;
 pub use crate::upgrades_data::{UpgradeData, UpgradesData};
@@ -283,12 +296,13 @@ impl Module for Stats {
         d.timed::<Modifiers>();
         d.timed::<ModifierClocks>();
         d.scratch::<Due<IntervalDue>>();
+        d.resource::<ModifierStarts>();
+        d.resource::<ModifierExpiries>();
         d.section::<ModifiersData>();
         d.section::<TypePoolsData>();
         d.section::<StatsData>();
         d.section::<PassiveData>();
         d.section::<UpgradesData>();
-        d.section::<HurtData>();
         d.section::<ModeStatsData>();
         d.section::<ModePoolsData>();
         d.removals::<Dead>();
@@ -304,6 +318,7 @@ impl Module for Stats {
         d.scratch::<Grants>();
         d.cache::<ModifierCarriers>();
         d.cache::<LiveCarriers>();
+        d.cache::<PlayerGiven>();
         d.derived::<UnitStats>();
         d.part::<Player, PlayerModifiers>(|_| Some(PlayerModifiers::default()));
         d.non_send::<ModifierEvents>(|world, role| Some(ModifierEvents::install(world, role)));
@@ -315,6 +330,10 @@ impl Module for Stats {
         d.listed::<ModifierEffectData>();
         d.listed::<PurgeEffectData>();
         d.listed::<RestoreEffectData>();
+        d.listed::<IntervalActionData>();
+        d.listed::<StartActionData>();
+        d.book::<ById<ModifierId, ModifierActions>>(ModifierActions::book);
+        d.rule(ModifierActions::rule);
         d.fact::<ModifierAppliers>(ModifierAppliers::build);
         d.fact::<ModifierWays>(ModifierWays::build);
         d.rule(PassiveData::rule);
@@ -353,13 +372,21 @@ impl Module for Stats {
     /// derived again, and the components that hold their effect follow them; as each tick starts,
     /// the living units' pools regenerate. The grants the sources push apply as each tick starts,
     /// before attacks strike, before units die and as the tick ends. With no stat book, as before a
-    /// mode loads one, nothing changes. The regen and the intervals install only in a match whose
-    /// pools and modifiers have them (02-engine-core.md, Books before the install).
+    /// mode loads one, nothing changes. The modifiers' expire and start actions run as the
+    /// intervals come.
+    /// The regen, the starts and the intervals install only in a match whose pools and modifiers
+    /// have them (02-engine-core.md, Books before the install).
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         let regenerates = cx.book::<PoolBook>().is_some_and(PoolBook::regenerates);
         let intervals = cx
             .book::<ModifierBook>()
             .is_some_and(ModifierBook::has_intervals);
+        let starts = cx
+            .book::<ModifierBook>()
+            .is_some_and(ModifierBook::has_starts);
+        let expiries = cx
+            .book::<ModifierBook>()
+            .is_some_and(ModifierBook::has_expiries);
         cx.add(StatsSystems::Expire, ModifierEnds::expire_modifiers);
         if regenerates {
             cx.add(StatsSystems::Regenerate, Refresh::regenerate);
@@ -387,6 +414,33 @@ impl Module for Stats {
                 .chain(),
         );
         cx.add(StatsSystems::ClearDead, ModifierEnds::clear_dead_modifiers);
+        if starts {
+            // A start comes before the intervals, so a start action acts before its instance's
+            // first interval.
+            let counted = ModifierIntervals::count_intervals;
+            cx.scripted(StatsSystems::Interval, ModifierStarts::run.before(counted));
+            cx.unscripted(
+                StatsSystems::Interval,
+                ModifierStarts::clear.before(counted),
+            );
+        }
+        if expiries {
+            // An expiry comes before the starts, so a chain's next instance, which an expire
+            // action applies, starts in the tick its last ends.
+            let counted = ModifierIntervals::count_intervals;
+            cx.scripted(
+                StatsSystems::Interval,
+                ModifierExpiries::run
+                    .before(ModifierStarts::run)
+                    .before(counted),
+            );
+            cx.unscripted(
+                StatsSystems::Interval,
+                ModifierExpiries::clear
+                    .before(ModifierStarts::clear)
+                    .before(counted),
+            );
+        }
         if intervals {
             cx.add(StatsSystems::Interval, ModifierIntervals::count_intervals);
             cx.scripted(
@@ -416,12 +470,14 @@ impl Module for Stats {
 }
 
 impl Stats {
-    /// Applies modifier `id` to unit `target` from `source`, by no action, with no end, as a
-    /// script's `add_modifier` of no duration applies one: what an object research gives its
-    /// producer (04-capabilities/production.md, Research is an action kind of production).
-    pub fn apply_unending(world: &mut World, target: StableId, id: ModifierId, source: StableId) {
+    /// Applies modifier `id` to unit `target` from `source`, by no action, for its own duration, as
+    /// a script's `add_modifier` of no duration applies one: what an object research gives its
+    /// producer (04-capabilities/production.md, Research is an action kind of production), and what
+    /// a damage gives its struck target (04-capabilities/combat.md, A struck unit holds a modifier
+    /// for a time).
+    pub fn apply(world: &mut World, target: StableId, id: ModifierId, source: Option<StableId>) {
         let applier = Applier {
-            source: Some(source),
+            source,
             action: None,
             rank: Rank::FIRST,
             hold: None,
@@ -452,6 +508,32 @@ impl Stats {
         }
     }
 
+    /// Lets go of the modifier unit `id` holds for good by each upgrade of its type that stays
+    /// and that one of `purged` triggers, the modifiers a purge just ended the application of on
+    /// it, so the upgrade runs again once met (04-capabilities/stats.md, A purge of a trigger lets
+    /// its upgrades run again).
+    pub(crate) fn reset_upgrades(world: &mut World, id: StableId, purged: &[ModifierId]) {
+        if purged.is_empty() {
+            return;
+        }
+        let Some(entity) = world.entity_of(id) else {
+            return;
+        };
+        let Some(&unit_type) = world.get::<UnitType>(entity) else {
+            return;
+        };
+        let book = world.resource::<ById<UnitType, TypeUpgrades>>();
+        let Some(upgrades) = book.get(unit_type) else {
+            return;
+        };
+        let reset: Vec<ModifierId> = upgrades.reset_by(purged).collect();
+        CarriedMut::with(world, entity, |carried| {
+            for modifier in reset {
+                carried.release(modifier, None, Hold::Kept);
+            }
+        });
+    }
+
     /// `has_way` of the match's books at its rate.
     pub fn modifier_has_way(
         world: &World,
@@ -480,7 +562,7 @@ pub mod internals {
     use campfire_sim::{MatchRate, SimWorld, StableId};
     use campfire_units::{Life, ScriptBook, StatId, UnitTypeBook, Units};
     use campfire_values::{
-        ActionId, ModifierId, NameId, Names, PackageIndex, Param, Stat, TagSet, UnitType,
+        ActionId, ModifierId, NameId, Names, PackageIndex, Param, Rank, Stat, TagSet, UnitType,
     };
 
     use crate::Stats;
@@ -490,10 +572,12 @@ pub mod internals {
     use crate::modifier_data::ModifierData;
     use crate::modifiers::Modifiers;
     use crate::param_book::ParamBook;
+    use crate::purged::Purged;
     use crate::stat_book::StatBook;
     use crate::stat_op::StatOp;
     use crate::stat_rule::StatRule;
     use crate::stats_effect::StatsEffect;
+    use crate::unit_stats::UnitStats;
 
     impl Stats {
         /// The modifier `name` of `package`, as the match loaded it.
@@ -531,6 +615,22 @@ pub mod internals {
             CarriedMut::with_unit(world, carrier, |carried| carried.remove(id, source));
         }
 
+        /// Purges the modifier `id` from `carrier`, as a listed `purge = { modifier }` in the
+        /// running tick would.
+        pub fn purge_modifier(world: &mut World, carrier: StableId, id: ModifierId) {
+            let purge = StatsEffect::Purge {
+                carrier,
+                ends: Purged::Modifier(id),
+            };
+            let applier = Applier {
+                source: None,
+                action: None,
+                rank: Rank::FIRST,
+                hold: None,
+            };
+            purge.apply_world(world, applier);
+        }
+
         /// The modifiers `id` carries, each with its source, in their order.
         pub fn carried_modifiers(
             world: &World,
@@ -547,6 +647,15 @@ pub mod internals {
     }
 
     impl Stats {
+        /// The value of `stat` of unit `id`, as its modifiers left it; none when the mode
+        /// declares no such stat.
+        pub fn value(world: &World, id: StableId, stat: &Stat) -> Option<Num> {
+            let stat = world.resource::<StatBook>().named(stat)?;
+            let entity = world.entity_of(id).expect("a unit of the match");
+            let stats = world.get::<UnitStats>(entity).expect("a unit's stats");
+            Some(stats.values()[stat.index()])
+        }
+
         /// The life unit `id` has left, a whole amount.
         pub fn health(world: &World, id: StableId) -> i64 {
             world

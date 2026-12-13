@@ -1,17 +1,20 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::slice;
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::world::World;
 use campfire_capabilities::internals::StatsFixtures;
 use campfire_capabilities::{Match, Release};
 use campfire_codec::Binary;
 use campfire_combat::{Combat, DamageCause, InSecondLife, SecondLife};
-use campfire_common::{DeclaredName, Tick, Ticks};
+use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::Scratch;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
+use campfire_players::{Players, PlayersWorld};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{
     Capability, IdAllocator, Position, SimComponent, SimWorld, StableId, Unpredicted,
@@ -19,12 +22,12 @@ use campfire_sim::{
 use campfire_stats::*;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    Body, BodyUnit, Dead, DeliveryEntity, Life, MoveStep, PoolId, TagBook, TagData, TurnStep,
-    UnitTypeCore, Units,
+    Body, BodyUnit, Dead, DeliveryEntity, Life, MoveStep, Owner, PoolId, TagBook, TagData,
+    TurnStep, UnitTypeCore, Units,
 };
 use campfire_values::{
-    Block, DamageKind, ModifierId, NameId, PackageIndex, Share, Tag, TagProperties, TagSet, Team,
-    TypeScope, UnitTags, UnitType,
+    Block, DamageKind, DeathKind, ModifierId, NameId, PackageIndex, Share, Tag, TagProperties,
+    TagSet, Team, TypeScope, UnitTags, UnitType,
 };
 use campfire_values::{
     EngineStat, FilterData, Number, Param, ParamRef, Rank, Ranked, Scalar, Scaling, Stat,
@@ -202,9 +205,11 @@ fn a_units_stats_follow_its_type_and_level_within_their_limits() {
         let health = (Num::int(1592) + regen, Num::int(1672));
         assert_eq!(pools(&game), [health, full(1015)], "{bound}");
 
-        // Over the next 29 ticks the regen adds the rest of the second: 30 ticks gain exactly
-        // 1.5.
+        // Over the next 29 ticks the regen adds the rest of the second, out of the world as a
+        // rider is (04-capabilities/stats.md, A rider regenerates): 30 ticks gain exactly 1.5.
+        game.entity_mut(unit).insert(Disabled);
         game.steps(29);
+        game.entity_mut(unit).remove::<Disabled>();
         let health = (Num::int(1592) + sixteenths(24), Num::int(1672));
         assert_eq!(pools(&game)[0], health, "{bound}");
 
@@ -239,6 +244,7 @@ fn share(id: u16, source: Option<StableId>, value: Num, reapply: Reapply) -> App
         },
         reapply,
         max_stacks: None,
+        starts: false,
     }
 }
 
@@ -430,8 +436,9 @@ fn modifiers_change_a_units_stats_and_tags_hold_them_without_effect() {
 }
 
 #[test]
-fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_above() {
-    // Health 100, its life, move speed 4, and a `hurt` of 0.5 whose modifier adds −2: 4 m/s is
+fn an_upgrade_of_below_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_above() {
+    // Health 100, its life, move speed 4, and an upgrade of no trigger and `below` 0.5 whose
+    // modifier adds −2: 4 m/s is
     // 4 × 2²⁴ ÷ 30 = 2 236 962.13 bits a tick, to 2 236 962; 2 m/s 1 118 481.07, to 1 118 481. A
     // change of life holds or drops it at the next Resolve, and the refresh after it moves the
     // step that tick.
@@ -452,15 +459,20 @@ fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_ab
     Stats::load_modifier(&mut game, PackageIndex::MODE, "hurt", &data, None);
     let hurt = Stats::modifier(&game, PackageIndex::MODE, "hurt").unwrap();
     let upgrade = TypeUpgrade {
-        test: UpgradeTest::LifeAtMost(Share::billionths(500_000_000).unwrap()),
+        test: UpgradeTest::Any {
+            triggers: Box::new([]),
+            sources: NonZeroU32::MIN,
+        },
+        below: Some(Share::billionths(500_000_000).unwrap()),
         conflicts: Box::new([]),
         when: None,
         modifier: hurt,
+        lasts: UpgradeLasts::WhileMet,
     };
-    // A hurt reads its unit's life, so a change of life revisits its units; an upgrade of
-    // triggers alone does not.
+    // An upgrade of `below` reads its unit's life, so a change of life revisits its units; an
+    // upgrade of triggers alone does not.
     let triggered = TypeUpgrade {
-        test: UpgradeTest::All(Box::new([])),
+        below: None,
         ..upgrade.clone()
     };
     assert!(TypeUpgrades(Box::new([upgrade.clone()])).reads_life());
@@ -513,6 +525,194 @@ fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_ab
     );
 }
 
+#[test]
+fn an_upgrade_that_stays_holds_once_met_until_a_purge_of_its_trigger_and_one_of_a_while_does_not() {
+    // Player 0 owns a unit of two upgrades of `armor`, each of a trigger the player holds,
+    // `drill`, or the unit itself, `walls`, the first staying and of `armored`, the second
+    // holding while met and of `plated`; and a third that stays, of `walls`, giving `walled`.
+    let mut game = stat_match(&[stats(&[])]);
+    Players::spawn(&mut game, 1, 0);
+    let player = PlayerSlot::new(0);
+    let entity = game.player_entity(player).unwrap();
+    game.entity_mut(entity).insert(PlayerModifiers::default());
+    let names = ["armored", "drill", "plated", "walled", "walls"];
+    for name in names {
+        Stats::load_modifier(
+            &mut game,
+            PackageIndex::MODE,
+            name,
+            &Stats::modifier_data(None),
+            None,
+        );
+    }
+    let [armored, drill, plated, walled, walls] =
+        names.map(|name| Stats::modifier(&game, PackageIndex::MODE, name).unwrap());
+    let entry = |trigger, modifier, lasts| TypeUpgrade {
+        test: UpgradeTest::Any {
+            triggers: Box::new([trigger]),
+            sources: NonZeroU32::MIN,
+        },
+        below: None,
+        conflicts: Box::new([]),
+        when: None,
+        modifier,
+        lasts,
+    };
+    let upgrades = TypeUpgrades(Box::new([
+        entry(drill, armored, UpgradeLasts::ForGood),
+        entry(drill, plated, UpgradeLasts::WhileMet),
+        entry(walls, walled, UpgradeLasts::ForGood),
+    ]));
+    Units::give_type(&mut game, UnitType::new(0), upgrades);
+    let unit = unit(&mut game, 0);
+    game.entity_mut(unit).insert(Owner::new(player));
+    let id = *game.get::<StableId>(unit).unwrap();
+    let held = |game: &Match| {
+        let modifiers = game.get::<Modifiers>(unit).unwrap();
+        [armored, plated, walled].map(|upgrade| {
+            modifiers
+                .get(upgrade, None)
+                .map(|carried| carried.instance.lifetime)
+        })
+    };
+    let kept = Some(Lifetime::held(Hold::Kept));
+    let while_met = Some(Lifetime::held(Hold::Upgrade));
+    game.step();
+    assert_eq!(held(&game), [None; 3]);
+    // The player's `drill`: `armored` for good, `plated` while met.
+    game.player_modifiers_mut(player).unwrap().add(drill);
+    game.step();
+    assert_eq!(held(&game), [kept, while_met, None]);
+    // Its loss, as a capture by a player of no `drill`: `armored` stays, `plated` goes.
+    game.player_modifiers_mut(player).unwrap().remove(drill);
+    game.step();
+    assert_eq!(held(&game), [kept, None, None]);
+    // The unit's own `walls`: `walled` for good; a purge of `drill`, which the unit holds of no
+    // application of its own, resets nothing.
+    Stats::apply(&mut game, id, walls, None);
+    game.step();
+    assert_eq!(held(&game), [kept, None, kept]);
+    Stats::purge_modifier(&mut game, id, drill);
+    game.step();
+    assert_eq!(held(&game), [kept, None, kept]);
+    // A purge of `walls` resets its upgrade, which `walls` again gives again.
+    Stats::purge_modifier(&mut game, id, walls);
+    assert_eq!(held(&game), [kept, None, None]);
+    game.step();
+    assert_eq!(held(&game), [kept, None, None]);
+    Stats::apply(&mut game, id, walls, None);
+    game.step();
+    assert_eq!(held(&game), [kept, None, kept]);
+    // A death ends it, as every upgrade's hold.
+    game.entity_mut(unit).insert(Dead);
+    game.step();
+    assert_eq!(held(&game), [None; 3]);
+}
+
+#[test]
+fn a_horde_counts_the_sources_of_its_members_presence_and_lends_itself_by_a_true_members_reach() {
+    // A horde of 5 within 4 m as Zero Hour's import writes one (09-zero-hour.md, A horde is
+    // auras): each member's aura of its presence on its allies, sparing itself; a true member by
+    // the presence of 4 others; its aura of its reach on its allies, itself among them; and the
+    // horde by a reach.
+    let mut game = stat_match(&[StatsData::default()]);
+    let aura = |radius: i64, spares_source, modifier: &str| AuraData {
+        radius: Number::Value(Scalar::Int(radius)),
+        affects: FilterData::parse("allies").unwrap(),
+        spares_source,
+        modifier: DeclaredName::new(modifier).unwrap(),
+    };
+    let one = ModifierData {
+        held_sources: HeldSources::One,
+        ..ModifierData::default()
+    };
+    // Modifiers load in the order of their names, an aura after the modifier it holds: a member's
+    // presence by `presence_aura`, a true member's reach by `reach_aura`.
+    for (name, data) in [
+        ("horde", ModifierData::default()),
+        ("presence", ModifierData::default()),
+        (
+            "presence_aura",
+            Stats::modifier_data(Some(aura(4, true, "presence"))),
+        ),
+        ("reach", one),
+        (
+            "reach_aura",
+            Stats::modifier_data(Some(aura(4, false, "reach"))),
+        ),
+    ] {
+        Stats::load_modifier(&mut game, PackageIndex::MODE, name, &data, None);
+    }
+    let [horde, presence, member, reach, true_member] =
+        ["horde", "presence", "presence_aura", "reach", "reach_aura"]
+            .map(|name| Stats::modifier(&game, PackageIndex::MODE, name).unwrap());
+    let entry = |triggers: &[ModifierId], sources: u32, modifier| TypeUpgrade {
+        test: UpgradeTest::Any {
+            triggers: triggers.into(),
+            sources: NonZeroU32::new(sources).unwrap(),
+        },
+        below: None,
+        conflicts: Box::new([]),
+        when: None,
+        modifier,
+        lasts: UpgradeLasts::WhileMet,
+    };
+    let upgrades = TypeUpgrades(Box::new([
+        entry(&[], 1, member),
+        entry(&[presence], 4, true_member),
+        entry(&[reach], 1, horde),
+    ]));
+    let member_type = UnitType::new(0);
+    Units::give_type(&mut game, member_type, upgrades);
+    let at = |x: i64| Vec3::new(Num::int(x), Num::ZERO, Num::ZERO);
+    let spawn = |game: &mut Match, x: i64, team: u8| {
+        let id = Spawn::of(member_type, at(x))
+            .team(Team::new(team))
+            .place(game);
+        game.unit_entity(id)
+    };
+    let move_to = |game: &mut Match, unit: Entity, x: i64| {
+        *game.get_mut::<Position>(unit).unwrap() = Position::from(at(x));
+    };
+    let held = |game: &Match, unit: Entity, modifier: ModifierId| {
+        let modifiers = game.get::<Modifiers>(unit).unwrap();
+        modifiers
+            .iter()
+            .any(|carried| carried.instance.id == modifier)
+    };
+    // The aura of a presence, the true membership its count holds, the aura of a reach and the
+    // horde its reach holds: each a Resolve after the one before.
+    let settle = |game: &mut Match| {
+        for _ in 0..4 {
+            game.step();
+        }
+    };
+    // Five at 0 to 4 m: each within 4 m of the other four, its edge's included, holds the horde.
+    let five = [0, 1, 2, 3, 4].map(|x| spawn(&mut game, x, 0));
+    settle(&mut game);
+    assert_eq!(five.map(|unit| held(&game, unit, true_member)), [true; 5]);
+    assert_eq!(five.map(|unit| held(&game, unit, horde)), [true; 5]);
+    // The fifth walks off, and an enemy stands among the four: three allies each, none a true
+    // member, and no horde, the fifth's alone neither.
+    move_to(&mut game, five[4], 100);
+    let enemy = spawn(&mut game, 1, 1);
+    settle(&mut game);
+    assert_eq!(five.map(|unit| held(&game, unit, horde)), [false; 5]);
+    assert!(!held(&game, enemy, horde));
+    // The fifth back, and a sixth at 7 m, of two allies within 4 m, a true member among them, 3 m
+    // off: it holds the horde by the true member's reach, not its own count; a seventh at 12 m,
+    // 5 m off the sixth, holds nothing.
+    move_to(&mut game, five[4], 4);
+    let sixth = spawn(&mut game, 7, 0);
+    let seventh = spawn(&mut game, 12, 0);
+    settle(&mut game);
+    assert_eq!(five.map(|unit| held(&game, unit, horde)), [true; 5]);
+    assert_eq!(
+        [sixth, seventh].map(|unit| (held(&game, unit, true_member), held(&game, unit, horde))),
+        [(false, true), (false, false)]
+    );
+}
+
 /// A match of two types of health 100, its life, of a second life whose modifier adds 50 to it,
 /// the second's killed through it by the damage kind the tests deal; and a unit of each.
 fn second_life_match() -> (Match, [Entity; 2]) {
@@ -556,7 +756,15 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
     // refresh; the second, whose kind kills through, dies.
     for unit in [twice, once] {
         let target = id(&game, unit);
-        Combat::damage(&mut game, None, target, 150, DamageCause::Effect);
+        Combat::damage(
+            &mut game,
+            None,
+            target,
+            150,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
+        );
     }
     game.step();
     assert_eq!(life(&game, twice), (Num::int(150), Num::int(150)));
@@ -569,7 +777,15 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
     Release::restore_into(&game, &mut restored);
     // Its second life ends as any life does: 150 kills it.
     let target = id(&game, twice);
-    Combat::damage(&mut game, None, target, 150, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        None,
+        target,
+        150,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.step();
     assert!(game.get::<Dead>(twice).is_some());
     // A unit already at no life dies, and no damage starts its second life.
@@ -577,7 +793,15 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
     game.step();
     game.get_mut::<Life>(twice).unwrap().take(Num::int(100));
     let target = id(&game, twice);
-    Combat::damage(&mut game, None, target, 10, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        None,
+        target,
+        10,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.step();
     assert!(game.get::<Dead>(twice).is_some());
     assert!(game.get::<InSecondLife>(twice).is_none());
@@ -586,8 +810,24 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
     let (mut game, [twice, _]) = second_life_match();
     game.step();
     let target = id(&game, twice);
-    Combat::damage(&mut game, None, target, 150, DamageCause::Effect);
-    Combat::damage(&mut game, None, target, 100, DamageCause::Effect);
+    Combat::damage(
+        &mut game,
+        None,
+        target,
+        150,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
+    Combat::damage(
+        &mut game,
+        None,
+        target,
+        100,
+        DamageCause::Effect {
+            death: DeathKind::FIRST,
+        },
+    );
     game.step();
     assert!(game.get::<Dead>(twice).is_some());
 }
@@ -658,6 +898,7 @@ fn warding_match() -> (Match, ModifierId) {
         ..Stats::modifier_data(Some(AuraData {
             radius: param("reach"),
             affects: FilterData::parse("allies").unwrap(),
+            spares_source: false,
             modifier: DeclaredName::new("heartened").unwrap(),
         }))
     };
@@ -735,6 +976,7 @@ fn an_aura_holds_its_modifier_on_the_units_it_selects_within_its_radius() {
     let presence = AuraData {
         radius: Number::Value(Scalar::Int(2)),
         affects: FilterData::parse("allies").unwrap(),
+        spares_source: false,
         modifier: DeclaredName::new("inspired").unwrap(),
     };
     let inspired = ModifierData {
@@ -916,6 +1158,71 @@ fn a_modifier_another_capability_holds_lasts_only_its_tick() {
     assert!(game.resource::<HeldModifiers>().is_clear());
     game.step();
     assert!(!holds(&game));
+}
+
+#[test]
+fn a_modifier_gives_its_living_carriers_player_its_player_modifier_once() {
+    // `rally` gives its carrier's player `inspired`, which holds on every unit of the player.
+    // Player 0 holds two units that may carry it and a member, player 1 a foe.
+    let mut game = Match::builder(&[Capability::Stats]).build();
+    let book = StatBook::new(&Stats::rules(), Num::int(6));
+    book.load_into(&mut game);
+    Players::spawn(&mut game, 2, 0);
+    Stats::load_modifier(
+        &mut game,
+        PackageIndex::MODE,
+        "inspired",
+        &Stats::modifier_data(None),
+        None,
+    );
+    let rally = ModifierData {
+        player: Some(DeclaredName::new("inspired").unwrap()),
+        ..Stats::modifier_data(None)
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "rally", &rally, None);
+    let [inspired, rally] =
+        ["inspired", "rally"].map(|name| Stats::modifier(&game, PackageIndex::MODE, name).unwrap());
+    let plain = Units::load_next_type(&mut game, &UnitTypeCore::default());
+    let [first, second, member, foe] = [0, 0, 0, 1].map(|player| {
+        Spawn::of(plain, Vec3::ZERO)
+            .owner(PlayerSlot::new(player))
+            .place(&mut game)
+    });
+    let inspired_of = |game: &Match| {
+        [first, second, member, foe].map(|unit| {
+            let carried = Stats::carried_modifiers(game, unit);
+            carried.iter().filter(|&&(id, _)| id == inspired).count()
+        })
+    };
+    // A rally on the first gives player 0 `inspired`, from no source, on each of its units, the
+    // first's own among them, from the tick after the rally's: the carriers are read as the
+    // tick's holds come, after the player's grants.
+    Stats::apply(&mut game, first, rally, None);
+    game.step();
+    assert_eq!(inspired_of(&game), [0; 4]);
+    game.step();
+    assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
+    // A second rally gives it once.
+    Stats::apply(&mut game, second, rally, None);
+    game.steps(2);
+    assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
+    // It holds while a living carrier holds a rally: the first's taken, the second's dead, and
+    // it is gone, a dead unit's own as each player modifier.
+    Stats::take_modifier(&mut game, first, rally, None);
+    game.steps(2);
+    assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
+    let second_entity = game.unit_entity(second);
+    game.entity_mut(second_entity).insert(Dead);
+    game.steps(2);
+    assert_eq!(inspired_of(&game), [0; 4]);
+    // Its death took the second's rally; back to life under player 1, a rally again gives
+    // player 1 `inspired`.
+    game.entity_mut(second_entity).remove::<Dead>();
+    game.entity_mut(second_entity)
+        .insert(Owner::new(PlayerSlot::new(1)));
+    Stats::apply(&mut game, second, rally, None);
+    game.steps(2);
+    assert_eq!(inspired_of(&game), [0, 1, 0, 1]);
 }
 
 #[test]
@@ -1136,7 +1443,9 @@ fn a_held_modifier_of_one_source_holds_from_the_lowest_source_alone() {
     // Two carriers, at 0 and 2, of an aura of 2 m on allies that holds `rallied`, which an ally at
     // 1 takes from both, and `heartened` of one source, which it takes from the first alone, the
     // lower id; the first gone, it takes `heartened` from the second
-    // (04-capabilities/stats.md, A held modifier may hold from one source).
+    // (04-capabilities/stats.md, A held modifier may hold from one source). The aura of `rallied`
+    // spares its source, so each carrier takes it from the other alone, 2 m away, on the edge
+    // (04-capabilities/stats.md, An aura may spare its source).
     let mut game = Match::builder(&[Capability::Stats]).build();
     let book = StatBook::new(&Stats::rules(), Num::int(6));
     book.load_into(&mut game);
@@ -1148,6 +1457,7 @@ fn a_held_modifier_of_one_source_holds_from_the_lowest_source_alone() {
         Stats::modifier_data(Some(AuraData {
             radius: Number::Value(Scalar::Int(2)),
             affects: FilterData::parse("allies").unwrap(),
+            spares_source: modifier == "rallied",
             modifier: DeclaredName::new(modifier).unwrap(),
         }))
     };
@@ -1174,15 +1484,18 @@ fn a_held_modifier_of_one_source_holds_from_the_lowest_source_alone() {
             CarriedMut::with(&mut game, entity, |carried| carried.apply(aura)).unwrap();
         }
     }
-    let sources = |game: &Match, name| {
+    let sources_on = |game: &Match, unit, name| {
         let modifier = named(game, name);
         let modifiers = game
-            .get::<Modifiers>(game.entity_of(ally).unwrap())
+            .get::<Modifiers>(game.entity_of(unit).unwrap())
             .unwrap();
         [first, second].map(|source| modifiers.get(modifier, Some(source)).is_some())
     };
+    let sources = |game: &Match, name| sources_on(game, ally, name);
     game.step();
     assert_eq!(sources(&game, "rallied"), [true, true]);
+    assert_eq!(sources_on(&game, first, "rallied"), [false, true]);
+    assert_eq!(sources_on(&game, second, "rallied"), [true, false]);
     assert_eq!(sources(&game, "heartened"), [true, false]);
     let entity = game.entity_of(first).unwrap();
     game.entity_mut(entity).insert(Dead);
@@ -1209,6 +1522,7 @@ fn a_client_holds_a_modifier_of_one_source_from_an_unseen_source_alone() {
     let uplift = Stats::modifier_data(Some(AuraData {
         radius: Number::Value(Scalar::Int(2)),
         affects: FilterData::parse("allies").unwrap(),
+        spares_source: false,
         modifier: DeclaredName::new("heartened").unwrap(),
     }));
     for (name, data) in [("heartened", heartened), ("uplift", uplift)] {

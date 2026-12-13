@@ -2,44 +2,61 @@ use campfire_common::DeclaredName;
 use campfire_values::{FilterTag, TagFilterData};
 
 use crate::zero_hour::format::ini::object_ini::fight_data::PreferredKinds;
+use crate::zero_hour::format::ini::object_ini::set_condition::SetKind;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
-use crate::zero_hour::stages::combat_import::weapon_gate::WeaponGate;
+use crate::zero_hour::types::set_choice::SetTest;
+use crate::zero_hour::types::slot_lock::SlotLock;
 
 /// All that decides a weapon's action but the weapon's own numbers (09-zero-hour.md, A weapon
-/// action's id holds all that decides it): the weapon's name, the form its holder holds it in, and
-/// the kinds its holder's slot prefers it against, so two holders of one weapon share an action
-/// only when they hold it alike.
+/// action's id holds all that decides it): the weapon's name, the form its holder holds it in,
+/// whether its holder needs a clear line for it, and the kinds its holder's slot prefers it
+/// against, so two holders of one weapon share an action only when they hold it alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct WeaponKey<'a> {
     weapon: &'a str,
     form: WeaponForm<'a>,
+    clear: bool,
     /// The kinds of the slot's `PreferredAgainst` that have a tag, at least one.
     prefers: Option<PreferredKinds>,
 }
 
-/// How a unit type holds a weapon: in its own sets, by the gate between them, or by a portable
-/// structure it carries.
+/// How a unit type holds a weapon: in its own sets, under a test of its set conditions, for a
+/// type that switches its weapons, of its slot's lock, and, for one whose turret a tag enables, of
+/// that tag, `armed`, as a battle plan enables its center's turret; by a portable structure it carries; as a
+/// pulse, which it fires at its own place, a `FireWeaponUpdate`'s; as a death's, which it fires at
+/// its own place as it dies, a `FireWeaponWhenDeadBehavior`'s or a slow death's; or as a defense,
+/// which it fires at what its scan tracks, a `PointDefenseLaserUpdate`'s.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WeaponForm<'a> {
-    Gated(WeaponGate),
+    Own {
+        test: SetTest,
+        lock: Option<SlotLock>,
+        armed: Option<&'a DeclaredName>,
+    },
     Carried(&'a CarriedWeapons),
+    Pulse,
+    Death,
+    Defense,
+    Mine,
 }
 
 /// The weapons of a portable structure its carrier holds: the structure's name, which each of its
-/// actions takes after the weapon's, and the tag of the upgrade that makes it, which arms them.
+/// actions takes after the weapon's, and the tag of the upgrade that makes it, which arms them,
+/// none for its carrier's payload, armed always.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CarriedWeapons {
     pub(super) by: DeclaredName,
-    pub(super) tag: DeclaredName,
+    pub(super) tag: Option<DeclaredName>,
 }
 
 impl<'a> WeaponKey<'a> {
-    /// The key of `weapon` held as `form` in a slot whose `PreferredAgainst` is `preferred`: it
-    /// prefers no target for no line, for a line of no kind, as `KINDOFMASK_ANY_SET` gates the
-    /// preference (`WeaponSet::chooseBestWeaponForTarget`), and for a kind of no tag, as
-    /// `BALLISTIC_MISSILE`, which no unit of the engine's is, so no target is of all its kinds.
+    /// The key of `weapon` held as `form` in a slot whose `PreferredAgainst` is `preferred`, with
+    /// no need of a clear line: it prefers no target for no line, for a line of no kind, as
+    /// `KINDOFMASK_ANY_SET` gates the preference (`WeaponSet::chooseBestWeaponForTarget`), and for
+    /// a kind of no tag, as `BALLISTIC_MISSILE`, which no unit of the engine's is, so no target is
+    /// of all its kinds.
     pub(super) fn new(
         weapon: &'a str,
         form: WeaponForm<'a>,
@@ -58,6 +75,7 @@ impl<'a> WeaponKey<'a> {
         Self {
             weapon,
             form,
+            clear: false,
             prefers: preferred.filter(tagged),
         }
     }
@@ -70,13 +88,30 @@ impl<'a> WeaponKey<'a> {
             .map_err(|_| WeaponDropCause::LongName)
     }
 
-    /// The action's name: `base`; then `_starting` or `_upgraded` for a weapon of one set alone, or
-    /// its structure's name for a carried one; then `_vs_` and a letter for each kind it prefers,
-    /// of `i`, `v`, `s` and `a`, in that order. A long name past the bytes a name holds.
+    /// The action's name: `base`; then for a weapon of its own sets that tests anything, `if` and
+    /// the codes of its set test and of its lock, as `if_u_ls`, then its arming tag's name, a carried one's structure's name,
+    /// `pulse` for a pulse's or `defense` for a defense's; then `_clear` for one that needs a clear
+    /// line; then `_vs_` and a letter for each kind it prefers, of `i`, `v`, `s` and `a`, in that
+    /// order. A long name past the bytes a name holds.
     pub(super) fn id(&self) -> Result<DeclaredName, WeaponDropCause> {
         let form = match self.form {
-            WeaponForm::Gated(gate) => gate.suffix(),
-            WeaponForm::Carried(carried) => Some(carried.by.as_str()),
+            WeaponForm::Own { test, lock, armed } => {
+                let mut suffix = "if".to_owned();
+                test.push_codes(&mut suffix);
+                if let Some(lock) = lock {
+                    lock.push_codes(&mut suffix);
+                }
+                if let Some(armed) = armed {
+                    suffix.push('_');
+                    suffix.push_str(armed.as_str());
+                }
+                (suffix.len() > "if".len()).then_some(suffix)
+            }
+            WeaponForm::Carried(carried) => Some(carried.by.as_str().to_owned()),
+            WeaponForm::Pulse => Some("pulse".to_owned()),
+            WeaponForm::Death => Some("death".to_owned()),
+            WeaponForm::Defense => Some("defense".to_owned()),
+            WeaponForm::Mine => Some("mine".to_owned()),
         };
         let versus = self.prefers.map(|kinds| {
             let letters = [
@@ -91,7 +126,8 @@ impl<'a> WeaponKey<'a> {
             versus
         });
         let mut id = self.base()?;
-        for suffix in form.into_iter().chain(versus.as_deref()) {
+        let clear = self.clear.then(|| "clear".to_owned());
+        for suffix in form.iter().chain(&clear).chain(&versus) {
             id = ImportName::of(id.as_str().as_bytes())
                 .suffixed(suffix)
                 .map_err(|_| WeaponDropCause::LongName)?;
@@ -99,16 +135,60 @@ impl<'a> WeaponKey<'a> {
         Ok(id)
     }
 
-    /// The test of its holder's tags the action takes: of `names`' tag of the weapon set's
-    /// `PLAYER_UPGRADE` for a weapon of one set alone, and of the upgrade that makes its structure
-    /// for a carried one.
+    /// The same key, its holder needing a clear line for it.
+    #[must_use]
+    pub(super) const fn cleared(self) -> Self {
+        Self {
+            clear: true,
+            ..self
+        }
+    }
+
+    /// Whether its holder fires it at its own place, as a pulse or as it dies.
+    pub(super) const fn fires_at_place(&self) -> bool {
+        matches!(self.form, WeaponForm::Pulse | WeaponForm::Death)
+    }
+
+    /// Whether its holder fires it as it dies.
+    pub(super) const fn fires_at_death(&self) -> bool {
+        matches!(self.form, WeaponForm::Death)
+    }
+
+    /// Whether its holder fires it once at each time it goes off, whatever its period, as
+    /// `createAndFireTempWeapon` fires a weapon: as it dies, or as a mine of it goes off.
+    pub(super) const fn fires_once(&self) -> bool {
+        matches!(self.form, WeaponForm::Death | WeaponForm::Mine)
+    }
+
+    /// Whether its holder needs a clear line for it.
+    pub(super) const fn needs_clear_line(&self) -> bool {
+        self.clear
+    }
+
+    /// The test of its holder's tags the action takes: its set test's of `names`' tags of the set
+    /// conditions, then its lock's, then its arming tag, for a weapon of its own sets, none when
+    /// they test nothing; the tag of the upgrade that makes its structure for a carried one, none
+    /// for its carrier's payload; and none for a pulse, a death's, a defense or a mine, which no
+    /// slot holds.
     pub(super) fn when(&self, names: &RulesNames) -> Option<TagFilterData> {
         match self.form {
-            WeaponForm::Gated(gate) => gate.when(names),
-            WeaponForm::Carried(carried) => Some(TagFilterData::new([FilterTag {
-                name: carried.tag.clone(),
-                negated: false,
-            }])),
+            WeaponForm::Own { test, lock, armed } => {
+                let locks = lock.into_iter().flat_map(|lock| lock.tags(names));
+                let armed = armed.map(|armed| FilterTag {
+                    name: armed.clone(),
+                    negated: false,
+                });
+                let tags = test.tags(SetKind::Weapon, names).chain(locks).chain(armed);
+                let mut tags = tags.peekable();
+                tags.peek().is_some().then(|| TagFilterData::new(tags))
+            }
+            WeaponForm::Carried(carried) => carried.tag.as_ref().map(|tag| {
+                TagFilterData::new([FilterTag {
+                    name: tag.clone(),
+                    negated: false,
+                }])
+            }),
+            WeaponForm::Pulse | WeaponForm::Death | WeaponForm::Defense | WeaponForm::Mine => None,
         }
     }
 

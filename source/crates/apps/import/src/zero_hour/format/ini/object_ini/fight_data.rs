@@ -2,6 +2,10 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniLine};
 use crate::zero_hour::format::ini::object_ini::module_class::AiClass;
+use crate::zero_hour::format::ini::object_ini::object_kinds::KindMask;
+use crate::zero_hour::format::ini::object_ini::set_condition::{
+    SetConditions, SetConditionsReader, SetKind,
+};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// What an object gives combat, as `ThingTemplate` and its modules read it: its body, none with
@@ -22,6 +26,12 @@ pub(crate) struct FightData {
     pub(crate) ai: bool,
     pub(crate) scan: IniScan,
     pub(crate) jet: Option<IniJet>,
+    /// A `DeliverPayloadAIUpdate`'s `DoorDelay`, in milliseconds, 0 by default; none of no such
+    /// module.
+    pub(crate) delivery: Option<f32>,
+    /// A `DeployStyleAIUpdate`'s `UnpackTime` and `PackTime`, in milliseconds, 0 by default;
+    /// none of no such module.
+    pub(crate) deploy: Option<IniDeploy>,
     /// An `AssaultTransportAIUpdate`'s `MembersGetHealedAtLifeRatio`, the share of its riders'
     /// life above which they leave to fight, 0 by default; none of no such module.
     pub(crate) assault: Option<f32>,
@@ -37,20 +47,30 @@ pub(crate) struct IniJet {
     pub(crate) out_of_ammo_damage: f32,
 }
 
+/// A `DeployStyleAIUpdate`'s times, as `DeployStyleAIUpdateModuleData` reads them: its
+/// `UnpackTime` and its `PackTime`, in milliseconds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct IniDeploy {
+    pub(crate) unpack_ms: i32,
+    pub(crate) pack_ms: i32,
+}
+
 /// An AI module's idle scan, as `AIUpdateModuleData` reads it: whether `AutoAcquireEnemiesWhenIdle`
-/// holds `YES` and `ATTACK_BUILDINGS`, neither by default, and its `MoodAttackCheckRate` in
-/// milliseconds, 2,000 by default, the 60 frames of `LOGICFRAMES_PER_SECOND * 2`.
+/// holds `YES`, `ATTACK_BUILDINGS` and `Stealthed`, which lets it scan while stealthed, none by
+/// default, and its `MoodAttackCheckRate` in milliseconds, 2,000 by default, the 60 frames of
+/// `LOGICFRAMES_PER_SECOND * 2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct IniScan {
     pub(crate) idle: bool,
     pub(crate) attack_buildings: bool,
+    pub(crate) stealthed: bool,
     pub(crate) check_rate_ms: i32,
 }
 
 /// A projectile object's `DumbProjectileBehavior`, as `DumbProjectileBehaviorModuleData` reads it,
 /// each its default when absent: its curve's inner points, their heights above the way's highest
-/// and their fractions of the way, how far its end follows its victim a second, and its life in
-/// milliseconds, 10 seconds by default.
+/// and their fractions of the way, how far its end follows its victim a second, its life in
+/// milliseconds, 10 seconds by default, and the riders it kills in a garrison it strikes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniShell {
     pub(crate) first_height: f32,
@@ -59,27 +79,39 @@ pub(crate) struct IniShell {
     pub(crate) second_indent: f32,
     pub(crate) follow: f32,
     pub(crate) lifespan_ms: i32,
+    pub(crate) garrison_kill: IniGarrisonKill,
 }
 
 /// A projectile object's `MissileAIUpdate`, as `MissileAIUpdateModuleData` reads it, each its
 /// default when absent: whether it follows its victim, `TryToFollowTarget`, yes by default; its
-/// `FuelLifetime` in milliseconds, 0 by default, a fuel of 0 lasting for ever; its
-/// `InitialVelocity` in units a second; its `DistanceToTravelBeforeTurning`, its
-/// `DistanceToTargetBeforeDiving` and its `DistanceToTargetForLock`, 75 by default; whether it
-/// flies at its weapon's `WeaponSpeed`, `UseWeaponSpeed`; whether it detonates as its fuel runs
-/// out, `DetonateOnNoFuel`; and whether it kills units garrisoned in what it strikes, a
-/// `GarrisonHitKillCount` above 0.
+/// `IgnitionDelay` in milliseconds, 0 by default; its `FuelLifetime` in milliseconds, 0 by
+/// default, a fuel of 0 lasting for ever; whether it detonates as its fuel runs out,
+/// `DetonateOnNoFuel`, no by default; its `InitialVelocity` in units a second; its
+/// `DistanceToTravelBeforeTurning`, its `DistanceToTargetBeforeDiving` and its
+/// `DistanceToTargetForLock`, 75 by default; whether it flies at its weapon's `WeaponSpeed`,
+/// `UseWeaponSpeed`; and the riders it kills in a garrison it strikes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniMissile {
     pub(crate) follow: bool,
+    pub(crate) ignition_ms: i32,
     pub(crate) fuel_ms: i32,
+    pub(crate) detonates_on_no_fuel: bool,
     pub(crate) initial_velocity: f32,
     pub(crate) straight: f32,
     pub(crate) dive: f32,
     pub(crate) lock: f32,
     pub(crate) use_weapon_speed: bool,
-    pub(crate) detonate_on_no_fuel: bool,
-    pub(crate) garrison_kill: bool,
+    pub(crate) garrison_kill: IniGarrisonKill,
+}
+
+/// The riders a missile kills in a garrison it strikes: `GarrisonHitKillCount` of them, none by
+/// default, of every kind of `GarrisonHitKillRequiredKindOf` and none of
+/// `GarrisonHitKillForbiddenKindOf`, as `isKindOfMulti` tests them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct IniGarrisonKill {
+    pub(crate) count: i32,
+    pub(crate) required: KindMask,
+    pub(crate) forbidden: KindMask,
 }
 
 /// An AI module's `Turret`, as `TurretAIData` reads it: its `TurretTurnRate` in degrees a second,
@@ -118,14 +150,15 @@ pub(crate) struct IniBody {
 /// A body module, of those the import reads as life: `ActiveBody`, `StructureBody` and
 /// `HiveStructureBody`, a structure body whose damage to its spawns is a loss
 /// (09-zero-hour.md, A hive is a structure), and `UndeadBody`, which lives twice
-/// (04-capabilities/combat.md, A type may live twice); the others, `ImmortalBody`,
-/// `HighlanderBody` and `InactiveBody`, keep a unit alive by rules of their own (09-zero-hour.md,
-/// Life is the original's).
+/// (04-capabilities/combat.md, A type may live twice), and a charge's `HighlanderBody`; the
+/// others, `ImmortalBody`, another `HighlanderBody` and `InactiveBody`, keep a unit alive by
+/// rules of their own (09-zero-hour.md, Life is the original's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BodyKind {
     Active,
     Structure,
     Undead,
+    Highlander,
     Other,
 }
 
@@ -161,16 +194,6 @@ pub(crate) struct ArmorSet {
     pub(crate) armor: Option<String>,
 }
 
-/// The conditions a set is for, as its `Conditions` names them, `NONE` none: whether they hold
-/// `PLAYER_UPGRADE`, which an upgrade module sets, and `SECOND_LIFE`, which an undead body sets
-/// in its second life, and how many others they hold.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct SetConditions {
-    pub(crate) upgrade: bool,
-    pub(crate) second_life: bool,
-    pub(crate) others: usize,
-}
-
 /// A block of combat an object's reader is inside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FightBlock {
@@ -190,6 +213,7 @@ impl Default for IniScan {
         Self {
             idle: false,
             attack_buildings: false,
+            stealthed: false,
             check_rate_ms: 2000,
         }
     }
@@ -201,44 +225,18 @@ impl FlagSet for IniScan {
     fn clear(&mut self) {
         self.idle = false;
         self.attack_buildings = false;
+        self.stealthed = false;
     }
 
     fn set(&mut self, name: &str, on: bool) -> bool {
         match name.to_ascii_lowercase().as_str() {
             "yes" => self.idle = on,
             "attack_buildings" => self.attack_buildings = on,
-            "stealthed" | "no" | "notwhileattacking" => {}
+            "stealthed" => self.stealthed = on,
+            "no" | "notwhileattacking" => {}
             _ => return false,
         }
         true
-    }
-}
-
-impl SetConditions {
-    /// How many conditions it holds.
-    pub(crate) const fn count(self) -> usize {
-        self.others + if self.upgrade { 1 } else { 0 } + if self.second_life { 1 } else { 0 }
-    }
-
-    /// Whether it holds `SECOND_LIFE` and no other condition.
-    const fn second_life_alone(self) -> bool {
-        self.second_life && !self.upgrade && self.others == 0
-    }
-
-    /// Whether it holds `PLAYER_UPGRADE` and no other condition.
-    const fn upgrade_alone(self) -> bool {
-        self.upgrade && self.others == 0
-    }
-
-    /// Of sets of `conditions`, in their order, the place of the one an object starts with, of
-    /// the fewest conditions, the first on a tie, and of the one it takes by `PLAYER_UPGRADE`, the
-    /// first other of that condition alone.
-    fn chosen(conditions: impl Iterator<Item = Self>) -> [Option<usize>; 2] {
-        let conditions: Vec<Self> = conditions.collect();
-        let starting = (0..conditions.len()).min_by_key(|&at| conditions[at].count());
-        let upgrade = (0..conditions.len())
-            .find(|&at| Some(at) != starting && conditions[at].upgrade_alone());
-        [starting, upgrade]
     }
 }
 
@@ -272,20 +270,41 @@ impl IniShell {
         second_indent: 0.0,
         follow: 0.0,
         lifespan_ms: Self::LIFESPAN_MS,
+        garrison_kill: IniGarrisonKill::NONE,
     };
+}
+
+impl IniGarrisonKill {
+    const NONE: Self = Self {
+        count: 0,
+        required: KindMask::NONE,
+        forbidden: KindMask::NONE,
+    };
+
+    /// Takes the projectile module's line of `word`, a field it reads or another.
+    fn field(&mut self, word: &str, at: &IniLine<'_>) -> Result<(), IniError> {
+        match word {
+            "garrisonhitkillcount" => self.count = at.int()?,
+            "garrisonhitkillrequiredkindof" => self.required.set_by(at)?,
+            "garrisonhitkillforbiddenkindof" => self.forbidden.set_by(at)?,
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
 impl IniMissile {
     pub(super) const DEFAULT: Self = Self {
         follow: true,
+        ignition_ms: 0,
         fuel_ms: 0,
+        detonates_on_no_fuel: false,
         initial_velocity: 0.0,
         straight: 0.0,
         dive: 0.0,
         lock: 75.0,
         use_weapon_speed: false,
-        detonate_on_no_fuel: false,
-        garrison_kill: false,
+        garrison_kill: IniGarrisonKill::NONE,
     };
 }
 
@@ -297,12 +316,25 @@ impl IniTurret {
     }
 }
 
-/// `percent`, as `parsePercentToReal` reads `50%`: a fraction of 1.
-const fn percent(percent: f32) -> f32 {
-    percent / 100.0
-}
-
 impl FightData {
+    /// Its body of life: an active, a structure or an undead one of more than 0 health; none
+    /// of another kind, which keeps its object alive by rules of its own (09-zero-hour.md, Life
+    /// is the original's).
+    pub(super) fn living_body(&self) -> Option<&IniBody> {
+        let body = self.body.as_ref()?;
+        let kind = matches!(
+            body.kind,
+            BodyKind::Active | BodyKind::Structure | BodyKind::Undead
+        );
+        (kind && body.max > 0.0).then_some(body)
+    }
+
+    /// Its highlander body of more than 0 health, none for another.
+    pub(super) fn highlander_body(&self) -> Option<&IniBody> {
+        let body = self.body.as_ref()?;
+        (body.kind == BodyKind::Highlander && body.max > 0.0).then_some(body)
+    }
+
     /// The block a line of an object's own block of `word` and `tokens` opens, of those combat
     /// reads that are no behavior module's, once it began it; none for another line. `Body` opens
     /// with its module's name, `WeaponSet` and `ArmorSet` alone on their line.
@@ -317,6 +349,7 @@ impl FightData {
                     Some("activebody") => BodyKind::Active,
                     Some("structurebody" | "hivestructurebody") => BodyKind::Structure,
                     Some("undeadbody") => BodyKind::Undead,
+                    Some("highlanderbody") => BodyKind::Highlander,
                     _ => BodyKind::Other,
                 };
                 // `UndeadBodyModuleData` starts its second life's most at 1.
@@ -341,14 +374,18 @@ impl FightData {
     }
 
     /// Starts its AI module of `class`, as the game starts it: an object of one answers by
-    /// itself, a jet's holds its sortie, and an assault transport's its riders' share of life.
+    /// itself, a jet's holds its sortie, a delivery's its doors' delay, and an assault
+    /// transport's its riders' share of life.
     pub(crate) fn open_ai(&mut self, class: AiClass) {
         self.ai = true;
         match class {
             AiClass::Jet => self.jet = Some(IniJet::default()),
+            AiClass::Delivery => self.delivery = Some(0.0),
             AiClass::AssaultTransport => self.assault = Some(0.0),
+            AiClass::Deploy => self.deploy = Some(IniDeploy::default()),
             AiClass::SupplyTruck
             | AiClass::Worker
+            | AiClass::Dozer
             | AiClass::Chinook
             | AiClass::HackInternet
             | AiClass::Other => {}
@@ -364,26 +401,16 @@ impl FightData {
         at: &IniLine<'_>,
     ) -> Result<Option<FightBlock>, IniError> {
         let named = |value: &str| (!value.eq_ignore_ascii_case("none")).then(|| value.to_owned());
-        let conditions = || {
-            let mut conditions = SetConditions::default();
-            for flag in &at.tokens[1..] {
-                if flag.eq_ignore_ascii_case("player_upgrade") {
-                    conditions.upgrade = true;
-                } else if flag.eq_ignore_ascii_case("second_life") {
-                    conditions.second_life = true;
-                } else if !flag.eq_ignore_ascii_case("none") {
-                    conditions.others += 1;
-                }
-            }
-            conditions
-        };
         match (block, word) {
             (FightBlock::Body, "maxhealth") => self.body_mut().max = at.real()?,
             (FightBlock::Body, "initialhealth") => self.body_mut().initial = at.real()?,
             (FightBlock::Body, "secondlifemaxhealth") => {
                 self.body_mut().second_life = at.real()?;
             }
-            (FightBlock::WeaponSet, "conditions") => self.last_weapons().conditions = conditions(),
+            (FightBlock::WeaponSet, "conditions") => at.set_flags(&mut SetConditionsReader {
+                kind: SetKind::Weapon,
+                conditions: &mut self.last_weapons().conditions,
+            })?,
             (FightBlock::WeaponSet, "weapon") => {
                 let slot = Self::slot(at)?;
                 let name = at
@@ -411,18 +438,21 @@ impl FightData {
                     .all(|source| source.eq_ignore_ascii_case("none"));
                 self.last_weapons().locked[slot.index()] = none;
             }
-            (FightBlock::ArmorSet, "conditions") => self.last_armor().conditions = conditions(),
+            (FightBlock::ArmorSet, "conditions") => at.set_flags(&mut SetConditionsReader {
+                kind: SetKind::Armor,
+                conditions: &mut self.last_armor().conditions,
+            })?,
             (FightBlock::ArmorSet, "armor") => self.last_armor().armor = named(at.value()?),
             (FightBlock::Shell, field) => {
                 let shell = self.shell.as_mut().expect("a shell block opened its shell");
                 match field {
                     "firstheight" => shell.first_height = at.real()?,
                     "secondheight" => shell.second_height = at.real()?,
-                    "firstpercentindent" => shell.first_indent = percent(at.real()?),
-                    "secondpercentindent" => shell.second_indent = percent(at.real()?),
+                    "firstpercentindent" => shell.first_indent = at.percent()?,
+                    "secondpercentindent" => shell.second_indent = at.percent()?,
                     "flightpathadjustdistpersecond" => shell.follow = at.real()?,
                     "maxlifespan" => shell.lifespan_ms = at.int()?,
-                    _ => {}
+                    field => shell.garrison_kill.field(field, at)?,
                 }
             }
             (FightBlock::Missile, field) => {
@@ -432,15 +462,15 @@ impl FightData {
                     .expect("a missile block opened its missile");
                 match field {
                     "trytofollowtarget" => missile.follow = at.yes()?,
+                    "ignitiondelay" => missile.ignition_ms = at.int()?,
                     "fuellifetime" => missile.fuel_ms = at.int()?,
+                    "detonateonnofuel" => missile.detonates_on_no_fuel = at.yes()?,
                     "initialvelocity" => missile.initial_velocity = at.real()?,
                     "distancetotravelbeforeturning" => missile.straight = at.real()?,
                     "distancetotargetbeforediving" => missile.dive = at.real()?,
                     "distancetotargetforlock" => missile.lock = at.real()?,
                     "useweaponspeed" => missile.use_weapon_speed = at.yes()?,
-                    "detonateonnofuel" => missile.detonate_on_no_fuel = at.yes()?,
-                    "garrisonhitkillcount" => missile.garrison_kill = at.int()? > 0,
-                    _ => {}
+                    field => missile.garrison_kill.field(field, at)?,
                 }
             }
             (FightBlock::Ai, "autoacquireenemieswhenidle") => at.set_flags(&mut self.scan)?,
@@ -454,8 +484,17 @@ impl FightData {
             (FightBlock::Ai, "returntobaseidletime") if self.jet.is_some() => {
                 self.jet_mut().idle_ms = at.int()?;
             }
+            (FightBlock::Ai, "doordelay") if self.delivery.is_some() => {
+                self.delivery = Some(at.real()?);
+            }
+            (FightBlock::Ai, "unpacktime") if self.deploy.is_some() => {
+                self.deploy_mut().unpack_ms = at.int()?;
+            }
+            (FightBlock::Ai, "packtime") if self.deploy.is_some() => {
+                self.deploy_mut().pack_ms = at.int()?;
+            }
             (FightBlock::Ai, "outofammodamagepersecond") if self.jet.is_some() => {
-                self.jet_mut().out_of_ammo_damage = percent(at.real()?);
+                self.jet_mut().out_of_ammo_damage = at.percent()?;
             }
             // `parseTurret` reads the first turret; an `AltTurret` is a second, which the import
             // leaves.
@@ -507,66 +546,26 @@ impl FightData {
         self.jet.as_mut().expect("a jet's field follows its module")
     }
 
+    const fn deploy_mut(&mut self) -> &mut IniDeploy {
+        self.deploy
+            .as_mut()
+            .expect("a deploy's field follows its module")
+    }
+
     const fn turret_mut(&mut self) -> &mut IniTurret {
         self.turret
             .as_mut()
             .expect("a turret block opened its turret")
     }
 
-    /// The weapon set it starts with, of no condition set: the one of the fewest conditions,
-    /// the first on a tie, as the game's sparse match finds it for no flag; none with none.
-    pub(crate) fn starting_weapons(&self) -> Option<&WeaponSet> {
-        let [starting, _] =
-            SetConditions::chosen(self.weapon_sets.iter().map(|set| set.conditions));
-        Some(&self.weapon_sets[starting?])
+    /// The conditions of each of its weapon sets, in their order.
+    pub(crate) fn weapon_conditions(&self) -> Vec<SetConditions> {
+        self.weapon_sets.iter().map(|set| set.conditions).collect()
     }
 
-    /// The weapon set it takes once an upgrade sets `PLAYER_UPGRADE`: the first set of that
-    /// condition alone it does not start with, as the game's sparse match finds it for that flag;
-    /// none with none.
-    pub(crate) fn upgrade_weapons(&self) -> Option<&WeaponSet> {
-        let [_, upgrade] = SetConditions::chosen(self.weapon_sets.iter().map(|set| set.conditions));
-        Some(&self.weapon_sets[upgrade?])
-    }
-
-    /// The armor it starts with, found as its weapon set is; none with no set or none named.
-    pub(crate) fn starting_armor(&self) -> Option<&str> {
-        let [starting, _] = SetConditions::chosen(self.armor_sets.iter().map(|set| set.conditions));
-        self.armor_sets[starting?].armor.as_deref()
-    }
-
-    /// The armor it takes once an upgrade sets `PLAYER_UPGRADE`, found as its weapon set is; none
-    /// with no such set or none named.
-    pub(crate) fn upgrade_armor(&self) -> Option<&str> {
-        let [_, upgrade] = SetConditions::chosen(self.armor_sets.iter().map(|set| set.conditions));
-        self.armor_sets[upgrade?].armor.as_deref()
-    }
-
-    /// The armor it takes in its second life, of the set of `SECOND_LIFE` alone; none with no such
-    /// set or none named.
-    pub(crate) fn second_life_armor(&self) -> Option<&str> {
-        let set = self
-            .armor_sets
-            .iter()
-            .find(|set| set.conditions.second_life_alone());
-        set?.armor.as_deref()
-    }
-
-    /// How many of its weapon sets and armor sets it neither starts with nor takes by an upgrade,
-    /// nor, of an armor set, in its second life, as each is of a condition the import does not
-    /// convert. A set is counted once whatever takes it: an armor set of `SECOND_LIFE` alone that
-    /// the object also starts with is converted once.
-    pub(crate) fn unconverted_sets(&self) -> usize {
-        fn count(sets: impl Iterator<Item = (SetConditions, bool)> + Clone) -> usize {
-            let chosen = SetConditions::chosen(sets.clone().map(|(conditions, _)| conditions));
-            sets.enumerate()
-                .filter(|&(at, (_, converted))| !converted && !chosen.contains(&Some(at)))
-                .count()
-        }
-        let weapons = self.weapon_sets.iter().map(|set| (set.conditions, false));
-        let armors = self.armor_sets.iter();
-        count(weapons)
-            + count(armors.map(|set| (set.conditions, set.conditions.second_life_alone())))
+    /// The conditions of each of its armor sets, in their order.
+    pub(crate) fn armor_conditions(&self) -> Vec<SetConditions> {
+        self.armor_sets.iter().map(|set| set.conditions).collect()
     }
 
     const fn body_mut(&mut self) -> &mut IniBody {

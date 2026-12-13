@@ -5,9 +5,9 @@ use campfire_bots::OrderUnsent;
 use campfire_client_files::{ClientUnits, StateAnimation};
 use campfire_common::{DeclaredName, PackageFingerprint};
 use campfire_import::{
-    AnimationDropCause, ButtonDropCause, ContainDropCause, EffectDropCause, PanelDropCause,
-    PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause, SupplyDropCause,
-    UpgradeDropCause, WeaponDropCause,
+    AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, DecoyDropCause,
+    EffectDropCause, HealDropCause, PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause,
+    StateDropCause, StealthDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause,
 };
 use campfire_math::Num;
 use campfire_mode::MatchResult;
@@ -17,6 +17,8 @@ use campfire_progression::ProgressionDropCause;
 use campfire_runner::BotInputDrop;
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
+
+use crate::cause_counts::CauseCounts;
 
 /// The map the check plays.
 pub(crate) const MAP: &str = "tournament_desert";
@@ -50,8 +52,9 @@ const SALE_REFUND: i64 = 800 / 2;
 /// What `CRUSADERS` crusaders' trains cost, 900 each.
 const CRUSADERS_COST: i64 = CRUSADERS as i64 * 900;
 
-/// How many crusaders the war factory trains and sends to fight, as the money left pays for.
-pub(crate) const CRUSADERS: u16 = 3;
+/// How many crusaders the war factory trains and sends to fight: enough to kill the bot's dozers
+/// that repair its command center, and then the center, before the bot's army kills them.
+pub(crate) const CRUSADERS: u16 = 6;
 
 /// The unit types of the bot's base, which the play counts as player 1's attack starts.
 pub(crate) const BOT_TYPES: [&str; 10] = [
@@ -126,7 +129,7 @@ pub(crate) struct RoadCounts {
     pub(crate) ys: usize,
     pub(crate) hs: usize,
     pub(crate) joins: usize,
-    pub(crate) dropped: [usize; RoadDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ RoadDropCause::ALL.len() }>,
 }
 
 /// How many unit types' looks have a draw of more than one state, and client objects' looks night
@@ -153,8 +156,8 @@ pub(crate) struct LookCounts {
     pub(crate) night: usize,
     pub(crate) snowy: usize,
     pub(crate) animations: usize,
-    pub(crate) dropped_animations: [usize; AnimationDropCause::ALL.len()],
-    pub(crate) dropped_states: [usize; StateDropCause::ALL.len()],
+    pub(crate) dropped_animations: CauseCounts<{ AnimationDropCause::ALL.len() }>,
+    pub(crate) dropped_states: CauseCounts<{ StateDropCause::ALL.len() }>,
 }
 
 /// The animations the Ranger's look plays, by their files' names: as it stands, holding no
@@ -346,10 +349,14 @@ pub(crate) struct DroppedCounts {
     pub(crate) no_unit: u64,
     pub(crate) no_walker: u64,
     pub(crate) no_weapon: u64,
+    pub(crate) itself: u64,
     pub(crate) hidden: u64,
     pub(crate) slot_kind: u64,
     pub(crate) no_build: u64,
     pub(crate) unusable: u64,
+    pub(crate) path_full: u64,
+    pub(crate) no_rule: u64,
+    pub(crate) no_scan: u64,
 }
 
 impl UnsentCounts {
@@ -385,10 +392,14 @@ impl DropCause for OrderDropCause {
             Self::NoUnit => &mut counts.no_unit,
             Self::NoWalker => &mut counts.no_walker,
             Self::NoWeapon => &mut counts.no_weapon,
+            Self::Itself => &mut counts.itself,
             Self::Hidden => &mut counts.hidden,
             Self::SlotKind => &mut counts.slot_kind,
             Self::NoBuild => &mut counts.no_build,
             Self::Unusable => &mut counts.unusable,
+            Self::PathFull => &mut counts.path_full,
+            Self::NoRule => &mut counts.no_rule,
+            Self::NoScan => &mut counts.no_scan,
         };
         *counted += 1;
     }
@@ -459,17 +470,23 @@ const TRUCK_LOAD: i64 = 4 * 75;
 /// What a delivery of a Chinook pays: its `MaxBoxes` of 8 boxes of `ValuePerSupplyBox`, 75.
 const CHINOOK_LOAD: i64 = 8 * 75;
 
+/// What a delivery of a Chinook pays beside its boxes once Supply Lines comes, its
+/// `UpgradedSupplyBoost`.
+const SUPPLY_LINES: i64 = 60;
+
 /// The riders a Troop Crawler comes with, its `InitialPayload` of 8 Red Guards.
 const CRAWLER_LOAD: usize = 8;
 
 /// The places of a Helix of Red Guards, one each.
 const HELIX_PLACES: usize = 5;
 
-/// The helicopter play's steps: its ticks, and what the Chinook's first load paid.
+/// The helicopter play's steps: its ticks, what the Chinook's first load paid, and what its first
+/// load once Supply Lines came paid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct HelicopterSteps {
     pub(crate) ticks: HelicopterTicks,
     pub(crate) load: i64,
+    pub(crate) lined: i64,
 }
 
 /// The ticks of the helicopter play's steps no closed form gives: the Comanche's from its start
@@ -499,7 +516,7 @@ pub(crate) struct CombatSteps {
 }
 
 /// The ticks of the combat play's steps no closed form gives: the Comanche's first shot at the
-/// Rebel and at the Scorpion, each from its order; the first Crusader's, from the buggy's order;
+/// Rebel and at the Scorpion, each from its order; the first Crusader's, from the buggy's walk;
 /// each Crusader's walk back, from that hit until it stands with no target; and the driven
 /// Crusader's first hit on the Rebel and its stop, each from the order of its drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -511,6 +528,46 @@ pub(crate) struct CombatTicks {
     pub(crate) back: [u64; 2],
     pub(crate) turret: u64,
     pub(crate) arrived: u64,
+}
+
+/// The orders play's steps (04-capabilities/control.md, Scatter steps each unit away from the
+/// group's center; 04-capabilities/control.md, A waypoint appends a move;
+/// 04-capabilities/combat.md, An aim at the ground holds until another order;
+/// 04-capabilities/control.md, A formation keeps its offsets at its slowest pace;
+/// 04-capabilities/control.md, The guard's scan replaces the idle scan): its ticks; how much
+/// farther apart the two Crusaders stood after their scatter, and the radius of a Crusader's body;
+/// whether the first walked its move's and its waypoints' points in their order, and how far from
+/// the last it stood; whether the second still aimed at the ground after its second shot, standing;
+/// whether the formation's two units each took a place in it, each walked at the slower one's step,
+/// kept their offset to the goal, and left it on its second order; and whether the first Crusader
+/// still guarded its post, back at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OrdersSteps {
+    pub(crate) ticks: OrdersTicks,
+    pub(crate) spread: Num,
+    pub(crate) radius: Num,
+    pub(crate) walked: bool,
+    pub(crate) left: Num,
+    pub(crate) aimed: bool,
+    pub(crate) formed: bool,
+    pub(crate) paced: bool,
+    pub(crate) kept: bool,
+    pub(crate) broke: bool,
+    pub(crate) guarding: bool,
+}
+
+/// The ticks of the orders play's steps no closed form gives: the scatter's, from its order until
+/// both Crusaders stand; the path's, from its move's order until its unit stands; each shot at the
+/// ground's, from its order; each formation member's walk, from the move's order; and the guard's
+/// target, the rush's death and its return to its post, from the rush's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OrdersTicks {
+    pub(crate) scatter: u64,
+    pub(crate) waypoints: u64,
+    pub(crate) shots: [u64; 2],
+    pub(crate) formation: [u64; 2],
+    pub(crate) guard: [u64; 3],
 }
 
 /// The transport play's steps (04-capabilities/interaction.md, A container says who rides;
@@ -568,6 +625,286 @@ pub(crate) struct EntryTicks {
     pub(crate) bunker: u64,
 }
 
+/// The repair play's steps (04-capabilities/production.md, Repair is a builder's own;
+/// 04-capabilities/production.md, A dock mends one unit at a time; 04-capabilities/stats.md, A heal
+/// over time is regen): its ticks; whether the dozer held its repair of the barracks, whether the
+/// Crusader docked at the war factory, and whether the Ranger rode in the barracks as it came
+/// whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RepairSteps {
+    pub(crate) ticks: RepairTicks,
+    pub(crate) held: bool,
+    pub(crate) docked: bool,
+    pub(crate) rode: bool,
+}
+
+/// The ticks of the repair play's heals no closed form gives, each to whole from its order or
+/// from its stopped shot: the barracks' repair, the plant's regeneration, the Crusader's dock,
+/// the Ranger's heal in the barracks and the other's beside the ambulance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RepairTicks {
+    pub(crate) repaired: u64,
+    pub(crate) regenerated: u64,
+    pub(crate) docked: u64,
+    pub(crate) healed_inside: u64,
+    pub(crate) healed_beside: u64,
+}
+
+/// The sets play's steps (09-zero-hour.md, A horde is auras; 09-zero-hour.md, A lock is a tag of a
+/// slot; 09-zero-hour.md, A button needs its upgrade by a tag): the ticks between two shots of a
+/// Red Guard in its horde and of one alone; whether the Ranger's switch to its flash bang, ordered
+/// before its upgrade, locked it; and the weapon the Ranger fired once upgraded, then after its
+/// switch to its flash bang, then after its switch back, none for a slot of neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SetsSteps {
+    pub(crate) periods: [u64; 2],
+    pub(crate) early: bool,
+    pub(crate) fired: [Option<RangerWeapon>; 3],
+}
+
+/// A weapon of the Ranger the sets play tells apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RangerWeapon {
+    Rifle,
+    FlashBang,
+}
+
+/// The salvage play's steps (09-zero-hour.md, A crate template is a death action; 09-zero-hour.md,
+/// A crate object is a pickup; 09-zero-hour.md, The salvage crate is a list): whether each crate
+/// stood where its ambulance died, of no player; and the weapon the Technical fired before any
+/// crate, then after each, none for a slot of none of its weapons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SalvageSteps {
+    pub(crate) dropped: [bool; 2],
+    pub(crate) fired: [Option<TechnicalWeapon>; 3],
+}
+
+/// The line play's steps (04-capabilities/combat.md, A blocked target is out of reach): whether the
+/// ground blocked the Crusader's line to the worker where it stood; whether it walked toward the
+/// worker by more than a turn on its place moves it before it struck; whether its line was clear
+/// where it struck; and whether it struck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LineSteps {
+    pub(crate) blocked: bool,
+    pub(crate) walked: bool,
+    pub(crate) clear: bool,
+    pub(crate) struck: bool,
+}
+
+/// The crush play's steps (04-capabilities/navigation.md, A crush is the crusher's action): for
+/// each Rebel, whether it died with its center within the Crusader's body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CrushSteps {
+    pub(crate) crushed: [bool; 2],
+}
+
+/// The toxin play's steps (09-zero-hour.md, A poison is its hit's modifier;
+/// 04-capabilities/combat.md, A weapon's end may run a list; 04-capabilities/combat.md, A type
+/// may fire at its place): the Tractor's strike of the first Ranger; the fields the Scud's warhead
+/// left; the second Ranger's life in the tick its field came; and the field's strike of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ToxinSteps {
+    pub(crate) stream: PoisonStrike,
+    pub(crate) fields: usize,
+    pub(crate) life: Option<i64>,
+    pub(crate) field: PoisonStrike,
+}
+
+/// A strike of poison at a Ranger: whether it held the poison's modifier, and whether it died.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PoisonStrike {
+    pub(crate) poisoned: bool,
+    pub(crate) killed: bool,
+}
+
+/// The stealth play's steps (09-zero-hour.md, A `StealthUpdate` is a stealth; 09-zero-hour.md, A
+/// `StealthDetectorUpdate` detects): whether Kell hid from the Ranger beside him; whether the
+/// Ranger struck him while he hid; whether America saw him once its drone stood near, as he still
+/// hid; and whether the Ranger then struck him.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StealthSteps {
+    pub(crate) hidden: bool,
+    pub(crate) struck_hidden: bool,
+    pub(crate) detected: bool,
+    pub(crate) struck: bool,
+}
+
+/// The capture play's steps (09-zero-hour.md, A special ability is a cast;
+/// 04-capabilities/interaction.md, A capture is an effect): whether the Ranger refused its capture
+/// before its player held the research, the milliseconds from the research to the capture's
+/// readiness, and whether it took the derrick for America after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CaptureSteps {
+    pub(crate) refused: bool,
+    pub(crate) recharge_ms: u64,
+    pub(crate) captured: bool,
+}
+
+/// The steal play's steps (04-capabilities/actions.md, A steal moves money between players): the
+/// money the Black Lotus's steal took from America and gave China.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StealSteps {
+    pub(crate) lost: i64,
+    pub(crate) stolen: i64,
+}
+
+/// The Avenger play's steps (09-zero-hour.md, A payload's portable structure is a part of its
+/// carrier): whether a laser of the Avenger's turret fired by the time the Comanche it was ordered
+/// to attack was hurt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AvengerSteps {
+    pub(crate) lasers: bool,
+}
+
+/// The tunnel play's steps (04-capabilities/interaction.md, A container may share its riders with
+/// its player's others): whether the worker that entered the first tunnel came out nearer the
+/// second, which let it out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TunnelSteps {
+    pub(crate) out_by_second: bool,
+}
+
+/// The worker play's steps (09-zero-hour.md, An upgraded locomotor is a modifier;
+/// 04-capabilities/production.md, A gatherer's delivery may take a bonus; 09-zero-hour.md, An
+/// upgrade's set builds what it shows; 04-capabilities/actions.md, A replace is an effect): the
+/// worker's speed before and after its shoes, and its delivery's bonus after; whether it held its
+/// fake set's tag after taking its fake set, its own and its fake again; and whether the one new
+/// real barracks stood in the fake's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WorkerSteps {
+    pub(crate) speeds: [Num; 2],
+    pub(crate) bonus: Num,
+    pub(crate) sets: [bool; 3],
+    pub(crate) real: bool,
+}
+
+/// The combat cycle play's steps (04-capabilities/interaction.md, A rider may change its
+/// container): whether the first cycle fired its Rebel's gun; whether Kell alone rode the second
+/// once he took its seat, its Rebel off; and whether the first's Rebel stood off it as it fell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BikeSteps {
+    pub(crate) rebel_fired: bool,
+    pub(crate) changed: bool,
+    pub(crate) rebel_off: bool,
+}
+
+/// The hijack play's steps (09-zero-hour.md, A hijack captures and spends its unit;
+/// 04-capabilities/stats.md, An upgrade may stay): whether the Hijacker took the Crusader for GLA,
+/// and whether it was gone after; and the Crusader's experience scale before America's Advanced
+/// Training, after it, and once GLA's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HijackSteps {
+    pub(crate) hijacked: bool,
+    pub(crate) spent: bool,
+    pub(crate) scales: [Num; 3],
+}
+
+/// The pilot play's steps (09-zero-hour.md, An ejection is a death action;
+/// 09-zero-hour.md, A pilot's entry is a use): the Humvee's level once it killed both ambulances,
+/// its ejected pilot's level, and the Crusader's once the pilot entered it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PilotSteps {
+    pub(crate) humvee_level: u32,
+    pub(crate) pilot_level: u32,
+    pub(crate) crusader_level: u32,
+}
+
+/// The drone play's steps (04-capabilities/production.md, A tied unit may follow its maker;
+/// 04-capabilities/production.md, A follower mends its maker; 09-zero-hour.md, A drone's death
+/// frees its upgrade; 04-capabilities/actions.md, A tie may die with its maker): its ticks; whether
+/// the drone held its repair of its Crusader, and whether it fired at the Ranger; the ticks the
+/// next drone's launch took from its research's order; and those from the Crusader's death to that
+/// drone's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DroneSteps {
+    pub(crate) ticks: DroneTicks,
+    pub(crate) welded: bool,
+    pub(crate) fired: bool,
+    pub(crate) relaunched: u64,
+    pub(crate) fell: u64,
+}
+
+/// The ticks of the drone play's steps no closed form gives: the drone's launch from its
+/// research's order, its guard once its Crusader stood in the middle, the weld that made the
+/// Crusader whole, the Ranger's death from the Crusader's attack, and the Missile Defender's shot
+/// that downed the drone from its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DroneTicks {
+    pub(crate) launched: u64,
+    pub(crate) followed: u64,
+    pub(crate) mended: u64,
+    pub(crate) fought: u64,
+    pub(crate) downed: u64,
+}
+
+/// The deploy play's steps (04-capabilities/combat.md, A type may deploy to attack): the ticks the
+/// Nuke Cannon took to stand deployed from its order to fire, then to fire, then to stand packed
+/// from its order to walk, and whether it packed where it stood.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DeploySteps {
+    pub(crate) unpacked: u64,
+    pub(crate) fired: u64,
+    pub(crate) packed: u64,
+    pub(crate) packed_where_it_stood: bool,
+}
+
+/// The battle plan play's steps (09-zero-hour.md, A battle plan is a cast and a chain of
+/// modifiers): the ticks from Bombardment's order until the Crusader carried its player modifier,
+/// which of Bombardment's and Hold the Line's player modifiers it then carried, whether the change
+/// paralyzed it in the change's tick, the ticks its paralysis and Hold the Line's player modifier
+/// took from the change's order, and which of the two player modifiers it then carried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlanSteps {
+    pub(crate) bombardment: u64,
+    pub(crate) bombarding: [bool; 2],
+    pub(crate) paralyzed: bool,
+    pub(crate) paralysis: u64,
+    pub(crate) hold: u64,
+    pub(crate) holding: [bool; 2],
+}
+
+/// The demolitions play's steps (04-capabilities/combat.md, A death action may test the kind;
+/// 04-capabilities/actions.md, A timed charge is a spawn's life; 04-capabilities/vision.md, A
+/// disguise is a look and a pass): whether the Terrorist was spent and the Ranger killed, whether
+/// Burton's charge was planted and the Radar Van killed, and whether the Bomb Truck was disguised,
+/// spared beside the Crusader, revealed as it neared it, and struck it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each of the play's steps holds or does not"
+)]
+pub(crate) struct DemolitionsSteps {
+    pub(crate) terrorist_spent: bool,
+    pub(crate) ranger_killed: bool,
+    pub(crate) planted: bool,
+    pub(crate) van_killed: bool,
+    pub(crate) disguised: bool,
+    pub(crate) spared: bool,
+    pub(crate) revealed: bool,
+    pub(crate) crusader_struck: bool,
+}
+
+/// The mines play's steps (09-zero-hour.md, A mine's weapon strikes at once): the mines the
+/// command center's research laid, of every mine of its field, and whether the Crusader set one
+/// off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MinesSteps {
+    pub(crate) laid: u32,
+    pub(crate) set_off: bool,
+}
+
+/// A weapon of the Technical the salvage play tells apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TechnicalWeapon {
+    MachineGun,
+    Cannon,
+    Rockets,
+}
+
 /// The garrison play's steps (04-capabilities/interaction.md, A free building takes its riders'
 /// side; 04-capabilities/combat.md, A container's modifier holds on its riders;
 /// 04-capabilities/interaction.md, A container's fall hurts its riders): its ticks; whether the
@@ -608,7 +945,8 @@ pub(crate) struct ScienceSteps {
 /// The ticks of the jet play's steps no closed form gives, each from the one before: the Raptor's
 /// train, from its order; its takeoff, from its order to fly over the target; its flight there;
 /// its first hit, from its attack's order; its way home;
-/// its landing, at its place; and its reload; and the target's life after them.
+/// its landing, at its place; and its reload; and the target's lowest life through them, as a
+/// worker repairs it after the strikes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct JetTicks {
@@ -668,6 +1006,23 @@ pub(crate) struct PowerSteps {
     pub(crate) disabled: [bool; 4],
 }
 
+/// The shield play's steps (04-capabilities/combat.md, A type may defend with a weapon of
+/// its own): the Tank Hunter's missiles the Avenger faced, and those the Paladin faced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ShieldSteps {
+    pub(crate) avenger: ShotDown,
+    pub(crate) paladin: ShotDown,
+}
+
+/// How many steered missiles a defender faced, and how many of them it shot down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ShotDown {
+    pub(crate) launched: usize,
+    pub(crate) downed: usize,
+}
+
 /// The ticks of the missile play's steps no closed form gives: the barracks' and the Tank
 /// Hunter's, and from the bot dozer's order to the first steered missile, which the hunter fires
 /// ordered nothing, to the dozer's first damage, and to its death.
@@ -702,21 +1057,28 @@ pub(crate) struct SkirmishTicks {
 /// cause, in the order of `WeaponDropCause::ALL`, how many armors and damage kinds it writes, and
 /// how many unit types' objects it gives no life, or a life that starts below its most, how many
 /// live twice (04-capabilities/combat.md, A type may live twice), how many weapons prefer a
-/// target, how many lose the preference of a kind of no tag, and how many unit
-/// types answer an ally's call (09-zero-hour.md, The import converts what the choice and the
-/// answer read; 09-zero-hour.md,
-/// Life is the original's; 09-zero-hour.md, A weapon converts when it hits one
-/// target at once; 09-zero-hour.md, The import converts shells, splash, scatter, pitch, turrets and
-/// slow weapons).
+/// target, how many lose the preference of a kind of no tag, how many unit
+/// types answer an ally's call, how many fire pulses at their place and how many of those
+/// pulses fire on while their object attacks, how many flame sets aflame and how many burn by no
+/// number the engine holds, how many answer calls for help and how many lose their answer, and
+/// how many throw decoys and how many countermeasures it drops for each cause, in the order of
+/// `DecoyDropCause::ALL` (04-capabilities/combat.md, An attack may ask for help;
+/// 04-capabilities/actions.md, A type may throw decoys; 04-capabilities/combat.md, A
+/// type may fire at its place;
+/// 04-capabilities/combat.md, A type answers the damage it takes; 09-zero-hour.md, The import
+/// converts what the choice and the answer read; 09-zero-hour.md, Life is the original's;
+/// 09-zero-hour.md, A weapon converts when it hits one target at once; 09-zero-hour.md, The import
+/// converts shells, splash, scatter, pitch, turrets and slow weapons).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{weapons} weapons, dropped {:?}, {armors} armors, {kinds} damage kinds, {unliving} unliving, {wounded} wounded, {second_lives} of a second life, {preferring} preferring, {unpreferred} unpreferred, {retaliating} retaliating",
-    dropped
+    "{weapons} weapons, dropped {:?}, {armors} armors, {kinds} damage kinds, {unliving} unliving, {wounded} wounded, {second_lives} of a second life, {preferring} preferring, {unpreferred} unpreferred, {retaliating} retaliating, {pulsing} pulsing, {exclusive} exclusive, {flammable} flammable, {unflammable} unflammable, {assisting} assisting, {unassisting} unassisting, {decoying} decoying, undecoyed {:?}",
+    dropped,
+    undecoyed
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FoughtCounts {
     pub(crate) weapons: usize,
-    pub(crate) dropped: [usize; WeaponDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ WeaponDropCause::ALL.len() }>,
     pub(crate) armors: usize,
     pub(crate) kinds: usize,
     pub(crate) unliving: usize,
@@ -725,6 +1087,14 @@ pub(crate) struct FoughtCounts {
     pub(crate) preferring: usize,
     pub(crate) unpreferred: usize,
     pub(crate) retaliating: usize,
+    pub(crate) pulsing: usize,
+    pub(crate) exclusive: usize,
+    pub(crate) flammable: usize,
+    pub(crate) unflammable: usize,
+    pub(crate) assisting: usize,
+    pub(crate) unassisting: usize,
+    pub(crate) decoying: usize,
+    pub(crate) undecoyed: CauseCounts<{ DecoyDropCause::ALL.len() }>,
 }
 
 /// How many unit types the import makes movers of each appearance, treads, two legs, four wheels
@@ -761,7 +1131,7 @@ pub(crate) struct SuppliedCounts {
     pub(crate) drop_offs: usize,
     pub(crate) gathers: usize,
     pub(crate) hacks: usize,
-    pub(crate) dropped: [usize; SupplyDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ SupplyDropCause::ALL.len() }>,
 }
 
 /// How many unit types the import makes transports, of an `enter` that counts its riders' sizes,
@@ -780,7 +1150,63 @@ pub(crate) struct ContainedCounts {
     pub(crate) garrisons: usize,
     pub(crate) fire_points: usize,
     pub(crate) riders: usize,
-    pub(crate) dropped: [usize; ContainDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ ContainDropCause::ALL.len() }>,
+}
+
+/// How many unit types are pickups and how many run death actions; and how many crates, crate
+/// templates or parts of one it drops for each cause, in the order of `CrateDropCause::ALL`
+/// (09-zero-hour.md, A crate object is a pickup).
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[display("{pickups} pickups, {dying} dying, dropped {:?}", dropped)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CrateCounts {
+    pub(crate) pickups: usize,
+    pub(crate) dying: usize,
+    pub(crate) dropped: CauseCounts<{ CrateDropCause::ALL.len() }>,
+}
+
+/// How many unit types hide, how many of those once camouflaged, how many detect, and how many of
+/// those within a range of their own; and how many stealths or detectors it drops for each cause,
+/// in the order of `StealthDropCause::ALL` (09-zero-hour.md, A `StealthUpdate` is a stealth).
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[display(
+    "{stealthy} stealthy, {camouflaged} camouflaged, {detectors} detectors, {ranged} ranged, \
+     dropped {:?}",
+    dropped
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StealthCounts {
+    pub(crate) stealthy: usize,
+    pub(crate) camouflaged: usize,
+    pub(crate) detectors: usize,
+    pub(crate) ranged: usize,
+    pub(crate) dropped: CauseCounts<{ StealthDropCause::ALL.len() }>,
+}
+
+/// How many unit types regenerate as a base's building, while not struck, how many heal
+/// themselves or the units round them by a heal of the life pool's regen, how many heal their
+/// riders by a share of their most life, how many of those heal them whole, how many repair, how
+/// many of those search as they stand idle, and how many dock units to mend them, and of those
+/// how many at a point of their own; and how many heals it drops for each cause, in the order of
+/// `HealDropCause::ALL` (09-zero-hour.md, The import converts every heal of a unit).
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[display(
+    "{regenerating} regenerating, {healing} healing, {rider_healing} healing riders, \
+     {whole_healing} whole, {repairing} repairing, {searching} searching, {docking} docking, \
+     {pointed} at a point, dropped {:?}",
+    dropped
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HealCounts {
+    pub(crate) regenerating: usize,
+    pub(crate) healing: usize,
+    pub(crate) rider_healing: usize,
+    pub(crate) whole_healing: usize,
+    pub(crate) repairing: usize,
+    pub(crate) searching: usize,
+    pub(crate) docking: usize,
+    pub(crate) pointed: usize,
+    pub(crate) dropped: CauseCounts<{ HealDropCause::ALL.len() }>,
 }
 
 /// How many particle systems and effect lists the import converts, how many textures the systems
@@ -805,7 +1231,7 @@ pub(crate) struct EffectCounts {
     pub(crate) ends: usize,
     pub(crate) deaths: usize,
     pub(crate) bones: usize,
-    pub(crate) dropped: [usize; EffectDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ EffectDropCause::ALL.len() }>,
 }
 
 /// How many actions the import gives an icon and a key, how many unit looks place buttons on
@@ -825,7 +1251,7 @@ pub(crate) struct PanelCounts {
     pub(crate) panels: usize,
     pub(crate) places: usize,
     pub(crate) commands: usize,
-    pub(crate) dropped: [usize; PanelDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ PanelDropCause::ALL.len() }>,
 }
 
 /// How many sounds the import converts, how many effect lists, actions' fires and looks name
@@ -847,7 +1273,7 @@ pub(crate) struct SoundCounts {
     pub(crate) files: usize,
     pub(crate) tracks: usize,
     pub(crate) playlists: usize,
-    pub(crate) dropped: [usize; SoundDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ SoundDropCause::ALL.len() }>,
 }
 
 /// How many trains and builds the import converts from every command set, how many unit types it
@@ -866,21 +1292,21 @@ pub(crate) struct ProducedCounts {
     pub(crate) trains: usize,
     pub(crate) builds: usize,
     pub(crate) sells: usize,
-    pub(crate) dropped: [usize; ButtonDropCause::ALL.len()],
+    pub(crate) dropped: CauseCounts<{ ButtonDropCause::ALL.len() }>,
     pub(crate) casts: usize,
-    pub(crate) powers_dropped: [usize; PowerDropCause::ALL.len()],
+    pub(crate) powers_dropped: CauseCounts<{ PowerDropCause::ALL.len() }>,
 }
 
-/// How many researches the import converts from every command set, how many upgrade modules its
-/// unit types take, and how many modules and objects of sets it drops for each cause, in the order
+/// How many researches the import converts from every command set, how many upgrade entries its
+/// unit types hold, and how many modules and objects of sets it drops for each cause, in the order
 /// of `UpgradeDropCause::ALL` (09-zero-hour.md, Zero Hour's upgrade flags are tags and stats).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[display("{researches} researches, {modules} modules, dropped {:?}", dropped)]
+#[display("{researches} researches, {entries} entries, dropped {:?}", dropped)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpgradedCounts {
     pub(crate) researches: usize,
-    pub(crate) modules: usize,
-    pub(crate) dropped: [usize; UpgradeDropCause::ALL.len()],
+    pub(crate) entries: usize,
+    pub(crate) dropped: CauseCounts<{ UpgradeDropCause::ALL.len() }>,
 }
 
 /// How many ground quads, overlays, decal triangles, texture copies and border wraps a terrain
@@ -956,6 +1382,30 @@ impl CombatSteps {
     }
 }
 
+impl OrdersSteps {
+    /// The radii of its body each unit steps on a scatter, the rules package's `[scatter]`.
+    const SCATTER_RADII: i64 = 4;
+
+    /// The steps of `ticks` when two Crusaders of bodies of `radius` scatter along their line, each
+    /// by its radii, so they stand twice that farther apart; a path ends at its last point; a
+    /// shot at the ground keeps its aim; and a formation and a guard hold.
+    pub(crate) fn expected(ticks: OrdersTicks, radius: Num) -> Self {
+        Self {
+            ticks,
+            spread: radius * Num::int(2 * Self::SCATTER_RADII),
+            radius,
+            walked: true,
+            left: Num::ZERO,
+            aimed: true,
+            formed: true,
+            paced: true,
+            kept: true,
+            broke: true,
+            guarding: true,
+        }
+    }
+}
+
 impl TransportSteps {
     /// The steps of `ticks` when a rider fires from inside the Humvee, the Troop Crawler's 8
     /// riders stand out of it as it falls, each hurt by its share, and the Chinook's riders stand
@@ -984,6 +1434,238 @@ impl EntrySteps {
     }
 }
 
+impl RepairSteps {
+    /// The steps of `ticks` when the dozer repairs the barracks, the Crusader docks and the Ranger
+    /// rides in the barracks.
+    pub(crate) const fn expected(ticks: RepairTicks) -> Self {
+        Self {
+            ticks,
+            held: true,
+            docked: true,
+            rode: true,
+        }
+    }
+}
+
+impl SetsSteps {
+    /// The play's measures: a Red Guard's machine gun's 1000 ms between shots, 30 ticks alone and
+    /// 30 / 1.5 = 20 in its horde, whose bonus is 150 % of its rate; no lock before the upgrade;
+    /// and the rifle, the flash bang, then the rifle.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            periods: [20, 30],
+            early: false,
+            fired: [
+                Some(RangerWeapon::Rifle),
+                Some(RangerWeapon::FlashBang),
+                Some(RangerWeapon::Rifle),
+            ],
+        }
+    }
+}
+
+impl LineSteps {
+    /// The play's measures: blocked where it stood, so walked on, and struck once its line
+    /// cleared.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            blocked: true,
+            walked: true,
+            clear: true,
+            struck: true,
+        }
+    }
+}
+
+impl CrushSteps {
+    /// The play's measures: each Rebel crushed.
+    pub(crate) const fn expected() -> Self {
+        Self { crushed: [true; 2] }
+    }
+}
+
+impl ToxinSteps {
+    /// The play's measures: each Ranger poisoned and killed, and one field, in whose tick the
+    /// second Ranger, 70 from the warhead past its splash's outer ring of 60, took only the
+    /// field's first pulse, 2 of its 180.
+    pub(crate) const fn expected() -> Self {
+        let struck = PoisonStrike {
+            poisoned: true,
+            killed: true,
+        };
+        Self {
+            stream: struck,
+            fields: 1,
+            life: Some(178),
+            field: struck,
+        }
+    }
+}
+
+impl StealthSteps {
+    /// The play's measures: Kell hidden, and so not struck, until the drone detects him, then
+    /// seen though he hides, and struck.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            hidden: true,
+            struck_hidden: false,
+            detected: true,
+            struck: true,
+        }
+    }
+}
+
+impl CaptureSteps {
+    /// The play's measures: the capture refused until the research, ready its power's
+    /// `ReloadTime` of 15000 ms after the tick after it, 15033 ms at 30 ticks a second, as a
+    /// modifier's start runs in the tick after the one it starts in, then the derrick America's.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            refused: true,
+            recharge_ms: 15_033,
+            captured: true,
+        }
+    }
+}
+
+impl AvengerSteps {
+    /// The play's measures: a laser fired.
+    pub(crate) const fn expected() -> Self {
+        Self { lasers: true }
+    }
+}
+
+impl WorkerSteps {
+    /// The play's measures: the worker's `FastHumanLocomotor` speed of 25, then its
+    /// `WorkerShoesLocomotor`'s 30, and its `UpgradedSupplyBoost` of 8; its fake set's tag held,
+    /// purged by its own set, and held again, as each set's `RemovesUpgrades` names the other; and
+    /// the real barracks in the fake's place.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            speeds: [Num::int(25), Num::int(30)],
+            bonus: Num::int(8),
+            sets: [true, false, true],
+            real: true,
+        }
+    }
+}
+
+impl TunnelSteps {
+    /// The play's measures: the worker came out by the second.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            out_by_second: true,
+        }
+    }
+}
+
+impl BikeSteps {
+    /// The play's measures: every step held.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            rebel_fired: true,
+            changed: true,
+            rebel_off: true,
+        }
+    }
+}
+
+impl StealSteps {
+    /// The play's measures: the steal's 1000, of the 50000 each player starts with, from America
+    /// to China.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            lost: 1000,
+            stolen: 1000,
+        }
+    }
+}
+
+impl DemolitionsSteps {
+    /// The play's measures: every step held.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            terrorist_spent: true,
+            ranger_killed: true,
+            planted: true,
+            van_killed: true,
+            disguised: true,
+            spared: true,
+            revealed: true,
+            crusader_struck: true,
+        }
+    }
+}
+
+impl MinesSteps {
+    /// The play's measures: the mines laid, 8 in each of the 13 mine objects of the ring about
+    /// the center's body, and one set off.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            laid: 104,
+            set_off: true,
+        }
+    }
+}
+
+impl HijackSteps {
+    /// The play's measures: the Crusader GLA's, and the Hijacker gone; its experience scale 0,
+    /// then Advanced Training's `AddXPScalar` of 1, which it keeps under GLA, which lacks the
+    /// research, as an upgrade's module runs once.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            hijacked: true,
+            spent: true,
+            scales: [Num::ZERO, Num::ONE, Num::ONE],
+        }
+    }
+}
+
+impl DroneSteps {
+    /// The steps of `ticks` when the drone welds its Crusader and fires at the Ranger; its fall
+    /// frees the research, so the next launches as long after its order as the first; and the next
+    /// dies in the tick after its Crusader's death, as a tie that dies with its maker dies in the
+    /// next tick's Resolve stage.
+    pub(crate) const fn expected(ticks: DroneTicks) -> Self {
+        Self {
+            ticks,
+            welded: true,
+            fired: true,
+            relaunched: ticks.launched,
+            fell: 1,
+        }
+    }
+}
+
+impl PilotSteps {
+    /// The play's measures: the Humvee veteran, level 2, as its 100 experience of the
+    /// ambulances' 50 each reaches its threshold of 100; its pilot ejected at its level; and the
+    /// Crusader raised from level 1 by the pilot's one level past the first.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            humvee_level: 2,
+            pilot_level: 2,
+            crusader_level: 2,
+        }
+    }
+}
+
+impl SalvageSteps {
+    /// The play's measures: each crate where its ambulance died, on the neutral team; and the
+    /// machine gun, then the cannon of the first crate level, then the rockets of the second, as
+    /// the salvage crate's weapon case draws at its `WeaponChance` of 100 %.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            dropped: [true; 2],
+            fired: [
+                Some(TechnicalWeapon::MachineGun),
+                Some(TechnicalWeapon::Cannon),
+                Some(TechnicalWeapon::Rockets),
+            ],
+        }
+    }
+}
+
 impl GarrisonSteps {
     /// The steps of `ticks` when the building turns its Rebels' player's, they outrange the
     /// Ranger, and they leave it at its share of leaving, free again.
@@ -999,11 +1681,13 @@ impl GarrisonSteps {
 }
 
 impl HelicopterSteps {
-    /// The steps of `ticks`, a full load paying a Chinook's boxes.
+    /// The steps of `ticks`, a full load paying a Chinook's boxes, and one once Supply Lines came
+    /// its boost beside.
     pub(crate) const fn expected(ticks: HelicopterTicks) -> Self {
         Self {
             ticks,
             load: CHINOOK_LOAD,
+            lined: CHINOOK_LOAD + SUPPLY_LINES,
         }
     }
 }
@@ -1051,15 +1735,16 @@ impl UpgradeSteps {
     /// queue, the second ordered a tick after the first, and the barracks' and the power plant's of
     /// 30 s beside them, so the last ends in 120 s, the first order's tick among them; the money
     /// after them; the crusader's 480 life and 680 after Composite Armor's two modules of 100, a
-    /// tick after the last; the ranger's tags of neither flag and then of both; its rifle alone and
-    /// then its rifle and its flash bang; and the rods held.
+    /// tick after the last; the ranger's tags of neither flag and then of both; its rifle alone
+    /// before and after, as its flash bang fires only after its switch (09-zero-hour.md, A lock is
+    /// a tag of a slot); and the rods held.
     pub(crate) const fn expected() -> Self {
         Self {
             research_ticks: 120 * HZ,
             money: UPGRADES_MONEY,
             crusader_life: [480, 680],
             ranger_tags: [false, true],
-            ranger_weapons: [1, 2],
+            ranger_weapons: [1, 1],
             rods: true,
         }
     }

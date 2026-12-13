@@ -8,17 +8,83 @@ pub enum PowerDropCause {
     /// No file defines its power, or its building holds no `OCLSpecialPower` of it.
     NoPower,
     /// Its power is of another module than an `OCLSpecialPower`'s list made where its player
-    /// aims, as a delivery by a transport, a unit's or a bounty.
+    /// aims or at the play area's edge nearest its building, as a unit's or a bounty.
     NotAtLocation,
-    /// A list of its power makes other than one object of a single-burst `AutoHealBehavior`.
-    NoBurst,
+    /// Its power's list at the play area's edge is other than one `DeliverPayload` nugget.
+    NoDelivery,
+    /// Its power's module upgrades its strike by a science's `UpgradeOCL`, whose levels no cast
+    /// holds yet.
+    StrikeLevels,
+    /// Its delivery's `Transport` is of no file, holds no `DeliverPayloadAIUpdate`, or flies on
+    /// no wings.
+    Transport,
+    /// Its delivery drops other than one payload of objects that fall by themselves: in a
+    /// `PutInContainer`, as visible items, in a dive, or of the transport's velocity.
+    Payload,
+    /// Its delivery's payload is of no file, or no bomb the engine drops: of a locomotor, of no
+    /// `HeightDieUpdate`, of no `AerodynamicFriction`, of a fall the engine does not hold, of no
+    /// death weapon, as a `CreateObjectDie`'s list makes none yet, or of no unit type.
+    Bomb,
+    /// Its delivery's number is one the engine does not hold: a formation of no transport or of
+    /// more than 255, a payload of none, a negative distance or count of tries, or a time of no
+    /// count of frames.
+    StrikeNumber,
+    /// Its delivery's `DropOffset` or `DropVariance`, which no run's drop holds: each bomb
+    /// leaves from its transport's center.
+    DropScatter,
+    /// Its bomb's `TargetHeightIncludesStructures`: it falls to its height over the ground
+    /// alone.
+    StructureHeight,
+    /// A list of its power makes other than one object of a single-burst `AutoHealBehavior`, or,
+    /// alone, of a `DynamicShroudClearingRangeUpdate` and a clearing range above 0.
+    NoMarker,
+    /// Its marker's clearing range does not grow whole before it shrinks, shrinks to above 0, or
+    /// its object is deleted before it shrinks, which no scan's area holds.
+    Scan,
     /// Its burst heals objects of another `KindOf` than `VEHICLE`, which no tag of the mode marks.
     Kind,
-    /// Its power needs no science, whose perk gives its building its tag.
+    /// Its power heals and needs no science, whose perk gives its building its tag.
     NoScience,
     /// Its name, as the package names it, passes the bytes a name holds.
     LongName,
     /// Its building's module of the power holds other lists than the module the power was made
     /// of, its first producer's, whose one action and shared cooldown it would cast.
     OtherLists,
+    /// Its producer runs its power by a `SpecialAbilityUpdate` whose effect, of the power's
+    /// `Enum`, the import does not convert.
+    Ability,
+    /// Its producer's `SpecialAbilityUpdate` of it starts below 0 meters off, or takes a time
+    /// below 0 or past what the game counts.
+    AbilityNumber,
+    /// Its unit packs after its ability triggers once, a wait its cast does not hold
+    /// (09-zero-hour.md, The pack is the channel's wind-down).
+    AbilityPack,
+    /// Its `SABOTAGE_BUILDING` producer holds no `Sabotage*CrateCollide`, or one that takes a
+    /// time below 0 or past what the game counts, or cash below 0.
+    Sabotage,
+    /// Its unit sabotages a supply drop zone, whose drop's timer it does not restart, or an
+    /// internet center, whose hackers inside it does not disable
+    /// (09-zero-hour.md, A sabotage's leftovers).
+    SabotageLeftover,
+    /// Its `HIJACK_VEHICLE` producer holds no `ConvertToHijackedVehicleCrateCollide`, or one of a
+    /// kind the import does not read or of no tag.
+    Hijack,
+    /// Its `CONVERT_TO_CARBOMB` producer holds no `ConvertToCarBombCrateCollide`, or one of a
+    /// kind the import does not read or of no tag.
+    CarBomb,
+    /// Its charge's `SpecialAbilityUpdate` names no `SpecialObject` a file defines, or one of no
+    /// unit type, or its button targets no object for a power that only places its charges.
+    Charge,
+    /// Its `FIRE_WEAPON` producer's weapon of its slot is not one weapon in every set that fills
+    /// the slot, one a source chooses, or one that does not kill a vehicle's pilot in a clip of one
+    /// shot from no least range: the weapon an order fires once, which only a pilot's shot
+    /// converts (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
+    FireWeapon,
+    /// Its laser lock's producer has a switch or an assist, or no weapon set of its own fills the
+    /// slot its lock holds (09-zero-hour.md, A laser lock is an assist of the unit's
+    /// own).
+    LaserLock,
+    /// Its disguise's producer holds no `StealthUpdate` that `DisguisesAsTeam`, which the game
+    /// disguises by, or one that reveals below 0 meters from its target.
+    Disguise,
 }

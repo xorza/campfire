@@ -52,6 +52,9 @@ pub struct ActionData {
     pub on_hit: Vec<EffectData>,
     /// The effects of its delivery's end, which queue before `on_end`.
     pub on_end: Vec<EffectData>,
+    /// The effects of each tick of its channel, which queue before `on_channel_tick`
+    /// (04-capabilities/actions.md, A channel's tick has its list).
+    pub on_channel_tick: Vec<EffectData>,
 }
 
 // By hand, as a derive compares the trait objects by a move.
@@ -64,6 +67,7 @@ impl PartialEq for ActionData {
             on_resolve,
             on_hit,
             on_end,
+            on_channel_tick,
         } = self;
         *keys == other.keys
             && *delivery == other.delivery
@@ -71,6 +75,7 @@ impl PartialEq for ActionData {
             && *on_resolve == other.on_resolve
             && *on_hit == other.on_hit
             && *on_end == other.on_end
+            && *on_channel_tick == other.on_channel_tick
     }
 }
 
@@ -90,10 +95,11 @@ impl ActionData {
     }
 
     /// Each of the pipeline's fields it gives that is a number at each rank, which may read a
-    /// param: its minimum range, cooldown, windup, channel, charges and charge.
+    /// param: its minimum range, clear line, cooldown, windup, channel, charges and charge.
     fn ranked_numbers(&self) -> impl Iterator<Item = &Ranked<Number>> {
         [
             self.keys.min_range.as_ref(),
+            self.keys.clear_line.as_ref(),
             self.keys.cooldown_ms.as_ref(),
             self.keys.windup_ms.as_ref(),
             self.keys
@@ -171,10 +177,10 @@ impl ActionData {
         Ok(())
     }
 
-    /// Whether `duration`, a duration of one of its effects, is whole milliseconds within a
-    /// `u32` at every rank, and reads no scaling param, whose value only a call knows.
-    pub(crate) fn whole_ms(&self, duration: &Number) -> bool {
-        let values = match duration {
+    /// Whether `number`, a duration or a count of one of its effects, is whole within a `u32` at
+    /// every rank, and reads no scaling param, whose value only a call knows.
+    pub(crate) fn is_whole(&self, number: &Number) -> bool {
+        let values = match number {
             Number::Value(value) => slice::from_ref(value),
             Number::Param(reference) => match self.keys.params.get(&reference.param) {
                 Some(Param::Ranked(ranked)) => ranked.values(),
@@ -182,7 +188,8 @@ impl ActionData {
                 None => &[],
             },
         };
-        let whole = |value: &Scalar| matches!(value, Scalar::Int(ms) if u32::try_from(*ms).is_ok());
+        let whole =
+            |value: &Scalar| matches!(value, Scalar::Int(int) if u32::try_from(*int).is_ok());
         values.iter().all(whole)
     }
 
@@ -271,13 +278,18 @@ impl ActionData {
                 }
             }
         }
-        let min_range = self.keys.min_range.as_ref().map(|ranked| {
-            let meters = self.value_at(rank, ranked).and_then(Scalar::to_num);
-            meters.and_then(Distance::new).ok_or(ActionField::MinRange)
-        });
+        let meters = |field, ranked: Option<&Ranked<Number>>| {
+            ranked
+                .map(|ranked| {
+                    let meters = self.value_at(rank, ranked).and_then(Scalar::to_num);
+                    meters.and_then(Distance::new).ok_or(field)
+                })
+                .transpose()
+        };
         Ok(RankValues {
             range,
-            min_range: min_range.transpose()?,
+            min_range: meters(ActionField::MinRange, self.keys.min_range.as_ref())?,
+            clear_line: meters(ActionField::ClearLine, self.keys.clear_line.as_ref())?,
             cooldown: ticks(ActionField::Cooldown, self.keys.cooldown_ms.as_ref())?,
             cost: PoolCost::new(cost),
             windup: ticks(ActionField::Windup, self.keys.windup_ms.as_ref())?,
@@ -480,12 +492,14 @@ impl ActionData {
             .chain(effects)
     }
 
-    /// Its effect lists, each with the hook it runs before: `on_resolve`, `on_hit`, `on_end`.
-    pub const fn effect_lists(&self) -> [(ListHook, &[EffectData]); 3] {
+    /// Its effect lists, each with the hook it runs before: `on_resolve`, `on_hit`, `on_end`,
+    /// `on_channel_tick`.
+    pub const fn effect_lists(&self) -> [(ListHook, &[EffectData]); 4] {
         [
             (ListHook::OnResolve, self.on_resolve.as_slice()),
             (ListHook::OnHit, self.on_hit.as_slice()),
             (ListHook::OnEnd, self.on_end.as_slice()),
+            (ListHook::OnChannelTick, self.on_channel_tick.as_slice()),
         ]
     }
 
@@ -497,11 +511,10 @@ impl ActionData {
             .iter()
             .chain(&self.on_hit)
             .chain(&self.on_end)
+            .chain(&self.on_channel_tick)
             .collect();
         while let Some(effect) = open.pop() {
-            if let Some(lists) = effect.does.lists() {
-                open.extend(lists.on_hit.iter().chain(&lists.on_end));
-            }
+            open.extend(effect.does.held());
             found.push(effect);
         }
         found.into_iter()
@@ -516,7 +529,7 @@ impl ActionData {
                 .take_value(key)
                 .map_or(Ok(Vec::new()), |list| EffectData::read_list(list, readers))
         };
-        let [on_resolve, on_hit, on_end] = ActionKeys::LISTS.map(&mut list);
+        let [on_resolve, on_hit, on_end, on_channel_tick] = ActionKeys::LISTS.map(&mut list);
         let delivery = table.take_value(ActionKeys::DELIVERY);
         let delivery = delivery.map(|delivery| Self::read_delivery(delivery, readers));
         let kind = table
@@ -545,6 +558,7 @@ impl ActionData {
             on_resolve: on_resolve?,
             on_hit: on_hit?,
             on_end: on_end?,
+            on_channel_tick: on_channel_tick?,
         })
     }
 
@@ -585,10 +599,12 @@ impl ActionData {
             PipelineField::Script => keys.script.is_some(),
             PipelineField::Range => keys.range.is_some(),
             PipelineField::MinRange => keys.min_range.is_some(),
+            PipelineField::ClearLine => keys.clear_line.is_some(),
             PipelineField::CooldownMs => keys.cooldown_ms.is_some(),
             PipelineField::Cost => !keys.cost.is_empty(),
             PipelineField::WindupMs => keys.windup_ms.is_some(),
             PipelineField::ClampToRange => keys.clamp_to_range,
+            PipelineField::Trips => keys.trips,
             PipelineField::Toggle => keys.toggle.is_some(),
             PipelineField::Channel => keys.channel.is_some(),
             PipelineField::Hold => keys.hold.is_some(),
@@ -601,6 +617,7 @@ impl ActionData {
             PipelineField::OnResolve => !self.on_resolve.is_empty(),
             PipelineField::OnHit => !self.on_hit.is_empty(),
             PipelineField::OnEnd => !self.on_end.is_empty(),
+            PipelineField::OnChannelTick => !self.on_channel_tick.is_empty(),
         }
     }
 
@@ -628,13 +645,13 @@ impl ActionData {
         (&*self.section as &dyn Any).downcast_ref::<S>()
     }
 
-    /// The filter its data names: its targeting's.
+    /// The filters its data names: its targeting's.
     pub fn filters(&self) -> impl Iterator<Item = &FilterData> + '_ {
         match &self.keys.targeting {
-            Targeting::Unit(filter) => Some(filter),
-            Targeting::None | Targeting::Point | Targeting::Direction => None,
+            Targeting::Unit(filters) => filters.as_slice(),
+            Targeting::None | Targeting::Point | Targeting::Direction => &[],
         }
-        .into_iter()
+        .iter()
     }
 }
 
@@ -658,6 +675,7 @@ pub(crate) mod internals {
                 on_resolve: Vec::new(),
                 on_hit: Vec::new(),
                 on_end: Vec::new(),
+                on_channel_tick: Vec::new(),
             }
         }
     }

@@ -22,7 +22,7 @@ use campfire_sim::IdAllocator;
 use campfire_units::{
     BodyForm, BodyShape, HeightGrid, Layer, TypeOrigin, TypeOriginBook, Variations,
 };
-use campfire_values::{ActionId, PackageIndex, PackagePath, Rank};
+use campfire_values::{ActionId, PackageIndex, PackagePath, Rank, TagSet};
 
 use super::*;
 use crate::test_app;
@@ -463,7 +463,10 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
     let transform = model.get::<Transform>().unwrap();
     assert_eq!(transform.rotation, Quat::IDENTITY);
     assert_eq!(transform.scale, Vec3::splat(1.25));
-    assert_eq!(model.get::<Paint>(), Some(&Paint::of(Team::new(0))));
+    assert_eq!(
+        model.get::<Paint>(),
+        Some(&Paint::of(Team::new(0), TagSet::default()))
+    );
 
     // A drawing of models stands as tall as their top as the file gives it, from its first
     // frame: the tank 2.5 m; the pit, drawn under its origin, 0; the shed, of no top, as a

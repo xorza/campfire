@@ -5,19 +5,23 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::{Added, Allow, Changed, Has, Or, QueryState, With, Without};
 use bevy_ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut};
 use bevy_ecs::world::World;
-use campfire_actions::{ActionProgress, ActionSlots, ActionTarget, InProgress, ProgressIndexes};
+use campfire_actions::{
+    ActionProgress, ActionSlots, ActionTarget, AttackAim, InProgress, ProgressDues, ProgressIndexes,
+};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
 use campfire_math::{Num, SinCos, Vec3};
+use campfire_names::Filter;
 use campfire_sim::{
     DueIndex, DueUnit, EntityIndex, IdAllocator, PassesResumed, Position, SimTick, SimWorld,
     StableId, UnitDues,
 };
 use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
-    Body, Dead, Facing, FiringRider, FlightGoal, LeaveCause, Leaving, Life, MapBook, OpenCellAsk,
-    OpenCellRun, OrderKind, Owner, RidersCalledOut, SeeingRider, SpawnAt, StatusTags, TagBook,
-    UnitOrdered, UnitsWorld, Walk,
+    Body, BreakTicks, Cargoes, Dead, Facing, FiringRider, FiringRiders, FlightGoal, LeaveCause,
+    Leaving, Life, MapBook, OpenCellAsk, OpenCellRun, OrderKind, Owner, RidersCalledOut,
+    SeeingRider, SpawnAt, StatusTags, StealthRider, TagBook, TimedDeath, UnitOrdered, UnitsWorld,
+    Walk, WorkingRider,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -25,8 +29,9 @@ use crate::Interaction;
 use crate::boarding::Boarding;
 use crate::enter_spec::EnterSpec;
 use crate::fire_point::FirePoint;
+use crate::network::Network;
 use crate::rider_size::RiderSize;
-use crate::riders::Riders;
+use crate::riders::{Rider, Riders};
 use crate::riding::{RiderParts, Riding, SpawnsInside};
 
 /// The containers' passes: the exits their orders and their falls ask for, the riders they carry,
@@ -55,6 +60,14 @@ type Moved<'w, 's> = Query<
         &'static UnitType,
     ),
     Or<(Changed<Position>, Changed<Facing>, Changed<Riders>)>,
+>;
+
+/// The riders whose lives changed this tick, with their stable ids and their containers.
+type Healed<'w, 's> = Query<
+    'w,
+    's,
+    (&'static StableId, &'static Life, &'static Riding),
+    (Changed<Life>, Allow<Disabled>),
 >;
 
 /// The firing riders whose targets changed this tick.
@@ -114,6 +127,22 @@ type Landers<'w, 's> = Query<
     Without<Dead>,
 >;
 
+/// The living containers that moved this tick, with their stable ids, types and places, whether
+/// they fly, and their riders.
+type Alighting<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static StableId,
+        &'static UnitType,
+        &'static Position,
+        Has<FlightGoal>,
+        &'static mut Riders,
+    ),
+    (Changed<Position>, Without<Dead>),
+>;
+
 /// A container's place and facing, which its fire points turn with.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ContainerFrame {
@@ -153,6 +182,17 @@ impl ContainerFrame {
     }
 }
 
+/// The living containers a network gathers from: each one's entity, stable id, owner and type.
+type NetworkUnits<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static StableId, &'static Owner, &'static UnitType),
+    (With<Riders>, Without<Dead>),
+>;
+
+/// The riders' types, out of the world.
+type RiderTypes<'w, 's> = Query<'w, 's, &'static UnitType, (With<Riding>, Allow<Disabled>)>;
+
 /// The riders' places, out of the world.
 type RiderPlaces<'w, 's> = Query<'w, 's, &'static mut Position, (With<Riding>, Allow<Disabled>)>;
 
@@ -160,56 +200,177 @@ type RiderPlaces<'w, 's> = Query<'w, 's, &'static mut Position, (With<Riding>, A
 #[derive(Debug, Default)]
 pub(crate) struct CarriedRiders(Vec<(Vec3, StableId)>);
 
-/// What an assault reads: the containers' specs, the riders' lives, out of the world as they ride,
-/// and the index of the units.
-type AssaultReads<'w, 's> = (
-    Res<'w, ById<UnitType, EnterSpec>>,
-    Query<'w, 's, &'static Life, Allow<Disabled>>,
-    Res<'w, EntityIndex>,
-);
-
 impl Containers {
-    /// The observer of an exit, an evacuation or an attack ordered to a container, on the server:
-    /// its rider, or each, or each of an assault transport whose life lies above its share, leaves
-    /// after the riders that leave before it, as its exits come due; an exit of a unit that does
-    /// not ride in it does nothing (04-capabilities/interaction.md, A transport may assault).
+    /// The observer of an order to a container, on the server, which keeps the exits' index: an
+    /// exit, an evacuation or an attack runs as the observers' commands apply.
     pub(crate) fn ordered(
         ordered: On<'_, '_, UnitOrdered>,
-        mut containers: Query<'_, '_, (&StableId, &UnitType, &mut Riders), Without<Dead>>,
-        (specs, lives, units): AssaultReads<'_, '_>,
-        index: Option<ResMut<'_, DueIndex<Riders>>>,
+        containers: Query<'_, '_, (), (With<Riders>, Without<Dead>)>,
+        index: Option<Res<'_, DueIndex<Riders>>>,
+        mut commands: Commands<'_, '_>,
     ) {
         // The exits are the server's, whose riders come back by replication.
-        let (Some(mut index), Ok((&id, &unit_type, mut riders))) =
-            (index, containers.get_mut(ordered.entity))
-        else {
+        let (entity, order) = (ordered.entity, ordered.order);
+        let exits = matches!(
+            order,
+            OrderKind::Exit { .. } | OrderKind::Evacuate | OrderKind::Attack
+        );
+        if exits && index.is_some() && containers.contains(entity) {
+            commands.queue(move |world: &mut World| Self::order(world, entity, order));
+        }
+    }
+
+    /// Runs `order` on the container of `entity`, while it lives: its rider, or each, or each of an
+    /// assault transport whose life lies above its share, leaves after the riders that leave
+    /// before it, as its exits come due; an exit of a unit that does not ride in it does nothing
+    /// (04-capabilities/interaction.md, A transport may assault). A network container gathers the
+    /// riders it lets out from its player's network first, as a rider of a network leaves by the
+    /// container ordered to let it out (04-capabilities/interaction.md, A container may share its
+    /// riders with its player's others).
+    fn order(world: &mut World, entity: Entity, order: OrderKind) {
+        let living = world
+            .get_entity(entity)
+            .is_ok_and(|unit| !unit.contains::<Dead>());
+        let Some(spec) = Self::spec(world, entity).filter(|_| living) else {
             return;
         };
-        match ordered.order {
-            OrderKind::Exit { rider } => {
-                if !riders.let_out(rider) {
-                    return;
-                }
-            }
-            OrderKind::Evacuate if !riders.is_empty() => riders.evacuate(),
-            OrderKind::Attack => {
-                let Some(share) = specs.get(unit_type).and_then(|spec| spec.assault) else {
-                    return;
-                };
-                let fit = |rider: StableId| {
-                    let life = units.get(rider).and_then(|rider| lives.get(rider).ok());
+        let (network, assault) = (spec.network, spec.assault);
+        let gathers = matches!(order, OrderKind::Exit { .. } | OrderKind::Evacuate);
+        if network && gathers {
+            Self::gather(world, entity, order);
+        }
+        let riders = world.get::<Riders>(entity).expect("a container");
+        let fit: Vec<StableId> = match (order, assault) {
+            (OrderKind::Attack, Some(share)) => {
+                let index = world.resource::<EntityIndex>();
+                let fits = |id: StableId| {
+                    let life = index.get(id).and_then(|rider| world.get::<Life>(rider));
                     life.is_some_and(|life| !Riders::at_most(life, share))
                 };
-                // The part is marked changed only as a rider is let out, so an order that lets
-                // none out sends nothing.
-                if !riders.bypass_change_detection().let_out_each(fit) {
-                    return;
-                }
-                riders.set_changed();
+                riders
+                    .iter()
+                    .map(|rider| rider.id)
+                    .filter(|&id| fits(id))
+                    .collect()
             }
-            _ => return,
+            _ => Vec::new(),
+        };
+        let id = *world
+            .get::<StableId>(entity)
+            .expect("a container has a stable id");
+        UnitDues::<Riders>::with(world, id, entity, |world, dues| {
+            let mut riders = world.get_mut::<Riders>(entity).expect("a container");
+            // The part is marked changed only as a rider is let out, so an order that lets none
+            // out sends nothing.
+            let held = riders.bypass_change_detection();
+            let any = match order {
+                OrderKind::Exit { rider } => held.let_out(rider),
+                OrderKind::Evacuate => held.let_out_each(|_| true),
+                _ => held.let_out_each(|rider| fit.contains(&rider)),
+            };
+            if any {
+                riders.set_changed();
+                dues.push(riders.exit_due());
+            }
+        });
+    }
+
+    /// Gathers into the network container of `entity` the riders of its player's network that
+    /// `order`, an exit or an evacuation, lets out: the rider an exit names, or every rider of an
+    /// evacuation, each from the container it rides in.
+    fn gather(world: &mut World, entity: Entity, order: OrderKind) {
+        debug_assert!(
+            matches!(order, OrderKind::Exit { .. } | OrderKind::Evacuate),
+            "an exit or an evacuation gathers"
+        );
+        let Some(player) = world.get::<Owner>(entity).map(|owner| owner.player_slot()) else {
+            return;
+        };
+        let mut network = Network::default();
+        network.gather_world(world, player);
+        let mut passed = Vec::new();
+        for from in network.entities().filter(|&from| from != entity) {
+            passed.clear();
+            let riders = world.get::<Riders>(from).expect("a network container");
+            passed.extend(
+                riders
+                    .iter()
+                    .map(|rider| rider.id)
+                    .filter(|&rider| match order {
+                        OrderKind::Exit { rider: named } => rider == named,
+                        _ => true,
+                    }),
+            );
+            for &rider in &passed {
+                Self::pass(world, rider, from, entity);
+            }
         }
-        UnitDues::new(&mut index, id, ordered.entity).push(riders.exit_due());
+    }
+
+    /// Passes the riders of the network container of `container` to the first other container
+    /// of its player's network but those of `but`, as Zero Hour's `TunnelTracker` counts a fallen
+    /// tunnel's riders in the first tunnel left; whether one took them, none of its player's last
+    /// (04-capabilities/interaction.md, A network's fallen container passes its riders on).
+    fn pass_on(world: &mut World, container: Entity, but: &[Entity]) -> bool {
+        let Some(player) = world
+            .get::<Owner>(container)
+            .map(|owner| owner.player_slot())
+        else {
+            return false;
+        };
+        let mut network = Network::default();
+        network.gather_world(world, player);
+        let Some(heir) = network.first_but(but) else {
+            return false;
+        };
+        let riders = world.get::<Riders>(container).expect("a container");
+        let passed: Vec<StableId> = riders.iter().map(|rider| rider.id).collect();
+        for rider in passed {
+            Self::pass(world, rider, container, heir);
+        }
+        true
+    }
+
+    /// Passes `rider` from the container of `from` to that of `to`, after its riders: it takes
+    /// the room its size takes of `to`, rides in `to` with the marks `to` gives a rider, and
+    /// `from` gives back what its riders took once empty (04-capabilities/interaction.md, A
+    /// container may share its riders with its player's others).
+    fn pass(world: &mut World, rider: StableId, from: Entity, to: Entity) {
+        let dropped = world
+            .get_mut::<Riders>(from)
+            .expect("a container")
+            .drop_rider(rider);
+        debug_assert!(dropped, "a rider passes from the container it rides in");
+        let unit = (world.resource::<EntityIndex>().get(rider)).expect("a rider the match holds");
+        let rider_unit = world.entity(unit);
+        let rider_type = rider_unit.get::<UnitType>().copied();
+        let size = rider_type
+            .and_then(|unit_type| world.resource::<ById<UnitType, RiderSize>>().get(unit_type));
+        let tags = (rider_unit.get::<UnitTags>()).map_or(TagSet::NONE, |tags| tags.tags);
+        let team = *rider_unit.get::<Team>().expect("a rider has a team");
+        let held = world
+            .get::<UnitTags>(to)
+            .map_or(TagSet::NONE, |tags| tags.tags);
+        let id = *world
+            .get::<StableId>(to)
+            .expect("a container has a stable id");
+        let spec = Self::spec(world, to).expect("a container takes riders by its spec");
+        let room = spec.counts.room_of(size.map_or(1, |size| size.get()));
+        let points = spec.fire.points().len();
+        let parts = RiderParts {
+            riding: Riding::new(id),
+            team,
+            fires: spec.rider_fires(tags, held),
+            sees: spec.sight,
+            works: rider_type.and_then(|rider_type| spec.work_of(rider_type)),
+        };
+        let mut riders = world.get_mut::<Riders>(to).expect("a container");
+        riders.take(rider, room, points);
+        let mut out = world.entity_mut(unit);
+        out.remove::<(FiringRider, SeeingRider, WorkingRider)>();
+        parts.give(&mut out);
+        Self::holding(world, to, true);
+        Self::emptied(world, from);
     }
 
     /// Lets out each rider whose exit came, of the containers the index holds due, by their stable
@@ -222,7 +383,9 @@ impl Containers {
             .resource_mut::<DueIndex<Riders>>()
             .take_due(now, &mut taken);
         for &DueUnit { id, entity } in &*taken {
-            let Some(exit) = Self::spec(world, entity).map(|spec| spec.exit) else {
+            let Some((exit, scuttle)) =
+                Self::spec(world, entity).map(|spec| (spec.exit, spec.scuttle))
+            else {
                 continue;
             };
             if world.entity(entity).contains::<Dead>() {
@@ -239,6 +402,7 @@ impl Containers {
                 });
                 continue;
             }
+            let mut left = false;
             while let Some(rider) = world
                 .get_mut::<Riders>(entity)
                 .and_then(|mut riders| riders.leave(now, exit))
@@ -249,6 +413,20 @@ impl Containers {
                     .iter()
                     .len();
                 Self::put_out(world, entity, LeftRider { id: rider, inside });
+                left = true;
+            }
+            // A container its last rider left alive dies its scuttle's time after, as Zero Hour's
+            // `RiderChangeContain` topples the bike its rider got off
+            // (04-capabilities/interaction.md, An empty container may fall).
+            let empty = world.get::<Riders>(entity).expect("a container").is_empty();
+            if let Some(scuttle) = scuttle.filter(|_| left && empty) {
+                let at = now.after(scuttle);
+                let sooner = world
+                    .get::<TimedDeath>(entity)
+                    .is_none_or(|due| due.tick() > at);
+                if sooner {
+                    world.entity_mut(entity).insert(TimedDeath::at(at));
+                }
             }
             Self::emptied(world, entity);
             UnitDues::<Riders>::with(world, id, entity, |world, dues| {
@@ -257,6 +435,25 @@ impl Containers {
                     .expect("a container holds riders");
                 dues.push(riders.exit_due());
             });
+        }
+    }
+
+    /// Starts the exit of every rider of each container that lands its riders and stood on the
+    /// ground this tick, as Zero Hour's parachute lets its rider out as it touches the ground
+    /// (`ParachuteContain::onCollide`) (strikes-from-the-air.md, A parachute is a flying
+    /// container).
+    pub(crate) fn alight(
+        mut containers: Alighting<'_, '_>,
+        specs: Res<'_, ById<UnitType, EnterSpec>>,
+        mut index: ResMut<'_, DueIndex<Riders>>,
+    ) {
+        for (entity, &id, &unit_type, position, flies, mut riders) in &mut containers {
+            let lands = specs.get(unit_type).is_some_and(|spec| spec.lands);
+            let stays = !riders.is_empty() && !riders.any_leaves();
+            if lands && stays && Riders::stands(position.get(), flies) {
+                riders.evacuate();
+                UnitDues::new(&mut index, id, entity).push(riders.exit_due());
+            }
         }
     }
 
@@ -275,9 +472,19 @@ impl Containers {
         fallen.extend(dead.iter(world).map(|(entity, &id)| (id, entity)));
         fallen.sort_unstable();
         for &(_, container) in &*fallen {
-            let Some(damage) = Self::spec(world, container).map(|spec| spec.damage) else {
+            let Some(spec) = Self::spec(world, container) else {
                 continue;
             };
+            let (damage, network) = (spec.damage, spec.network);
+            // A network's container passes its riders on, its player's last takes them out of the
+            // match with no death (04-capabilities/interaction.md, A network's fallen container
+            // passes its riders on).
+            if network {
+                if !Self::pass_on(world, container, &[container]) {
+                    Self::remove_riders(world, &[container]);
+                }
+                continue;
+            }
             let riders = world
                 .get_mut::<Riders>(container)
                 .expect("a container holds riders")
@@ -315,6 +522,34 @@ impl Containers {
                     dues.push(riders.exit_due());
                 }
             });
+        }
+    }
+
+    /// Lets out each rider of a container that heals whose life came whole this tick, after the
+    /// riders that leave before it, as Zero Hour's `HealContain::update` lets a healed rider out
+    /// (04-capabilities/interaction.md, A container may heal its riders whole).
+    pub(crate) fn heal_out(
+        healed: Healed<'_, '_>,
+        mut containers: Query<'_, '_, (Entity, &StableId, &UnitType, &mut Riders), Without<Dead>>,
+        (units, specs): (Res<'_, EntityIndex>, Res<'_, ById<UnitType, EnterSpec>>),
+        mut index: ResMut<'_, DueIndex<Riders>>,
+    ) {
+        for (&rider, life, riding) in &healed {
+            if !life.is_whole() {
+                continue;
+            }
+            let container = units.get(riding.container());
+            let Some(Ok((entity, &id, &unit_type, mut riders))) =
+                container.map(|container| containers.get_mut(container))
+            else {
+                continue;
+            };
+            let heals = specs.get(unit_type).is_some_and(|spec| spec.heals);
+            let stays = riders.iter().any(|held| held.id == rider && !held.leaves);
+            if heals && stays {
+                riders.let_out(rider);
+                UnitDues::new(&mut index, id, entity).push(riders.exit_due());
+            }
         }
     }
 
@@ -363,7 +598,7 @@ impl Containers {
         mut placed: Local<'_, Vec<Vec3>>,
     ) {
         for (&id, riding, progress, mut position) in &mut firing {
-            let Some(target) = progress.aimed_at().and_then(|target| index.get(target)) else {
+            let Some(aim) = progress.aimed_at() else {
                 continue;
             };
             let Some(container) = index.get(riding.container()) else {
@@ -375,18 +610,25 @@ impl Containers {
             let points = specs
                 .get(unit_type)
                 .map_or(&[][..], |spec| spec.fire.points());
-            let (Ok(target), false) = (targets.get(target), points.is_empty()) else {
-                continue;
+            let target = match aim {
+                AttackAim::Ground(at) => at,
+                AttackAim::Enemy(unit) | AttackAim::Forced(unit) => {
+                    let at = index.get(unit).and_then(|unit| targets.get(unit).ok());
+                    let Some(at) = at else {
+                        continue;
+                    };
+                    at.get()
+                }
             };
+            if points.is_empty() {
+                continue;
+            }
             let frame = ContainerFrame::of(at.get(), facing);
             placed.clear();
             placed.extend(points.iter().map(|&point| frame.place(point)));
             // The part is marked changed only as a point moves, so a retarget that keeps it is
             // not sent and hashed again, nor its riders placed again.
-            if riders
-                .bypass_change_detection()
-                .aim(id, &placed, target.get())
-            {
+            if riders.bypass_change_detection().aim(id, &placed, target) {
                 riders.set_changed();
                 let point = riders
                     .iter()
@@ -468,9 +710,12 @@ impl Containers {
     }
 
     /// Holds each container's modifier on each of its riders this tick, from the container, in a
-    /// match with stats (04-capabilities/combat.md, A container's modifier holds on its riders).
+    /// match with stats (04-capabilities/combat.md, A container's modifier holds on its riders),
+    /// and on a container of changes the modifier of its first rider's type, from the rider
+    /// (04-capabilities/interaction.md, A rider may change its container).
     pub(crate) fn hold(
         containers: Query<'_, '_, (&StableId, &Riders, &UnitType), Without<Dead>>,
+        (index, rider_types): (Res<'_, EntityIndex>, RiderTypes<'_, '_>),
         specs: Res<'_, ById<UnitType, EnterSpec>>,
         held: Option<ResMut<'_, HeldModifiers>>,
     ) {
@@ -478,14 +723,34 @@ impl Containers {
             return;
         };
         for (&id, riders, &unit_type) in &containers {
-            let Some(modifier) = specs.get(unit_type).and_then(|spec| spec.modifier) else {
+            let Some(spec) = specs.get(unit_type) else {
                 continue;
             };
-            for rider in riders.iter() {
+            if let Some(modifier) = spec.modifier {
+                for rider in riders.iter() {
+                    held.hold(Held {
+                        target: rider.id,
+                        modifier,
+                        source: Some(id),
+                        action: None,
+                        rank: Rank::FIRST,
+                    });
+                }
+            }
+            let first = riders.iter().next().filter(|_| !spec.changes.is_empty());
+            let Some(first) = first else {
+                continue;
+            };
+            let typed = index
+                .get(first.id)
+                .and_then(|rider| rider_types.get(rider).ok());
+            let change = typed
+                .and_then(|&typed| spec.changes.iter().find(|change| change.unit_type == typed));
+            if let Some(change) = change {
                 held.hold(Held {
-                    target: rider.id,
-                    modifier,
-                    source: Some(id),
+                    target: id,
+                    modifier: change.modifier,
+                    source: Some(first.id),
                     action: None,
                     rank: Rank::FIRST,
                 });
@@ -493,18 +758,91 @@ impl Containers {
         }
     }
 
-    /// Spawns the riders of the payload of the container of `entity`, which the spawner spawned,
-    /// inside it, in their order, each of its team and its player, as it comes full
-    /// (04-capabilities/interaction.md, A container may come full).
+    /// Records on each container of a stealth, which holds its break ticks, the tick a rider that
+    /// fires from it aims at a target, as Zero Hour's `RIDERS_ATTACKING` asks of its riders
+    /// (04-capabilities/vision.md, A break comes by a contract).
+    pub(crate) fn expose(
+        tick: Res<'_, SimTick>,
+        index: Res<'_, EntityIndex>,
+        mut containers: Query<'_, '_, (&Riders, &mut BreakTicks), Without<Dead>>,
+        riders: Query<'_, '_, &ActionProgress, (With<FiringRider>, Allow<Disabled>)>,
+    ) {
+        let now = tick.start();
+        for (riders_of, mut ticks) in &mut containers {
+            let attacks = |rider: &Rider| {
+                let progress = index.get(rider.id).and_then(|rider| riders.get(rider).ok());
+                progress.is_some_and(|progress| progress.aimed_at().is_some())
+            };
+            if riders_of.iter().any(attacks) {
+                ticks.rider_attacks(now);
+            }
+        }
+    }
+
+    /// Records on each container that hides by its rider's stealth its first rider, as this tick's
+    /// entries and exits left it (04-capabilities/vision.md, A container may hide as its rider
+    /// does).
+    pub(crate) fn lead(mut containers: Query<'_, '_, (&Riders, &mut StealthRider), Without<Dead>>) {
+        for (riders, mut lead) in &mut containers {
+            let first = riders.iter().next().map(|rider| rider.id);
+            lead.set_if_neq(StealthRider::new(first));
+        }
+    }
+
+    /// Records on each container whose riders may fire its riders that fire, as this tick's entries
+    /// and exits left them and the last tick's arming marked them, for orders to pass the
+    /// container's attack to (04-capabilities/interaction.md, A container's attack is its riders').
+    pub(crate) fn muster(
+        index: Res<'_, EntityIndex>,
+        mut containers: Query<'_, '_, (&Riders, &mut FiringRiders), Without<Dead>>,
+        firing: Query<'_, '_, (), (With<FiringRider>, Allow<Disabled>)>,
+    ) {
+        for (riders, mut held) in &mut containers {
+            let fires = |rider: &&Rider| index.get(rider.id).is_some_and(|at| firing.contains(at));
+            let ids = || riders.iter().filter(fires).map(|rider| rider.id);
+            if !held.iter().eq(ids()) {
+                held.set(ids());
+            }
+        }
+    }
+
+    /// Orders each rider that works inside its work, of no target, while nothing is under way, as
+    /// Zero Hour's `InternetHackContain` orders its rider to hack as it enters and the hack runs
+    /// until told otherwise; the entry's own cast ends after the effect that put the rider inside,
+    /// so the order waits for this pass (04-capabilities/interaction.md, A rider may work inside).
+    pub(crate) fn work(mut riders: WorkingRiders<'_, '_>, mut indexes: ProgressIndexes<'_>) {
+        for (entity, &id, work, slots, mut progress) in &mut riders {
+            if progress.in_progress().is_some() {
+                continue;
+            }
+            let slot = slots
+                .indexed()
+                .find(|(_, slot)| slot.action == Some(work.action()))
+                .map(|(at, _)| at);
+            if let Some(slot) = slot {
+                progress.order(slot, ActionTarget::None, &mut indexes.of(id, entity));
+            }
+        }
+    }
+
+    /// Spawns the rider a spawn put inside the container of `entity`, which the spawner spawned,
+    /// then the riders of its payload, inside it, in their order, each of its team and its
+    /// player, as it comes full (04-capabilities/interaction.md, A container may come full;
+    /// strikes-from-the-air.md, A parachute is a flying container).
     pub(crate) fn fill(world: &mut World, entities: &[Entity]) {
         for &entity in entities {
-            let Some(spec) = Self::spec(world, entity).filter(|spec| !spec.payload.is_empty())
+            let Some(container_id) = world.get::<StableId>(entity).copied() else {
+                continue;
+            };
+            let cargo = world.resource_mut::<Cargoes>().take(container_id);
+            let Some(spec) = Self::spec(world, entity)
+                .filter(|spec| cargo.is_some() || !spec.payload.is_empty())
             else {
+                assert!(cargo.is_none(), "a spawn's rider rides a container");
                 continue;
             };
             let spec = spec.clone();
             let container = world.entity(entity);
-            let container_id = *container.get::<StableId>().expect("a container has an id");
             let position = container
                 .get::<Position>()
                 .expect("a container stands")
@@ -516,31 +854,33 @@ impl Containers {
                 .get::<UnitTags>()
                 .map_or(TagSet::NONE, |held| held.tags);
             let points = spec.fire.points().len();
-            for each in &spec.payload {
-                let size = world
-                    .resource::<ById<UnitType, RiderSize>>()
-                    .get(each.unit_type);
+            let cargo = cargo.map(|cargo| (cargo.unit_type, Some(cargo.rider)));
+            let payload = spec
+                .payload
+                .iter()
+                .flat_map(|each| (0..each.count).map(|_| (each.unit_type, None)));
+            for (unit_type, id) in cargo.into_iter().chain(payload) {
+                let size = world.resource::<ById<UnitType, RiderSize>>().get(unit_type);
                 let room = spec.counts.room_of(size.map_or(1, |size| size.get()));
-                let tags = world.resource::<TagBook>().own(each.unit_type);
+                let tags = world.resource::<TagBook>().own(unit_type);
                 let parts = RiderParts {
                     riding: Riding::new(container_id),
                     team,
                     fires: spec.rider_fires(tags, held),
                     sees: spec.sight,
+                    works: spec.work_of(unit_type),
                 };
-                for _ in 0..each.count {
-                    let at = SpawnAt {
-                        id: world.resource_mut::<IdAllocator>().allocate(),
-                        unit_type: each.unit_type,
-                        side: Allegiance { team, owner },
-                        position,
-                        angle: Num::ZERO,
-                        variation: None,
-                    };
-                    parts.give(SpawnsInside(world, at));
-                    let mut riders = world.get_mut::<Riders>(entity).expect("a container");
-                    riders.take(at.id, room, points);
-                }
+                let at = SpawnAt {
+                    id: id.unwrap_or_else(|| world.resource_mut::<IdAllocator>().allocate()),
+                    unit_type,
+                    side: Allegiance { team, owner },
+                    position,
+                    angle: Num::ZERO,
+                    variation: None,
+                };
+                parts.give(SpawnsInside(world, at));
+                let mut riders = world.get_mut::<Riders>(entity).expect("a container");
+                riders.take(at.id, room, points);
             }
             Self::holding(world, entity, true);
         }
@@ -549,8 +889,13 @@ impl Containers {
     /// Puts `left`, a rider that left the container of `entity`, out at the center of the free
     /// cell nearest the container that its walker may stand in, else where the container stands,
     /// leaving through its team's units, and walking out of the container's body to its place of
-    /// the container's `ExitBlock`, where it comes out in the body; its entity, of a rider the
-    /// match holds.
+    /// the container's `ExitBlock`, where it comes out in the body; or, of a container of exit
+    /// paths, at the free cell nearest the start of the next one in turn, faced as the container,
+    /// walking to its end, as Zero Hour's `OpenContain::exitObjectViaDoor` puts it at `ExitStart`
+    /// and walks it to `ExitEnd` (04-capabilities/interaction.md, A rider leaves by its container's
+    /// exit path). Its entity, of a rider the match holds. A rider that worked inside ends its work
+    /// at once, as Zero Hour's hacker packs nothing as it leaves a building
+    /// (04-capabilities/interaction.md, A rider may work inside).
     fn put_out(world: &mut World, entity: Entity, left: LeftRider) -> Option<Entity> {
         let LeftRider { id: rider, inside } = left;
         let at = world
@@ -559,20 +904,39 @@ impl Containers {
             .get();
         let unit = world.resource::<EntityIndex>().get(rider)?;
         let unit_type = *world.get::<UnitType>(unit).expect("a rider has a type");
-        let position = Self::open_cell(world, unit_type, at).unwrap_or(at);
-        let bound = world.get::<Body>(unit).map(|body| body.shape().bound());
-        let way_out = bound
-            .zip(ExitBlock::of(world, entity))
-            .and_then(|(bound, block)| {
-                let place = block.place(position, bound, inside)?;
-                Some(
-                    world
-                        .resource::<MapBook>()
-                        .bounds
-                        .ground_point(place, block.stands),
-                )
-            });
+        let facing = world.get::<Facing>(entity).copied();
+        let paths = Self::spec(world, entity).map_or(0, |spec| spec.exit_paths.len());
+        let path = (paths > 0).then(|| {
+            let mut riders = world.get_mut::<Riders>(entity).expect("a container");
+            let at = riders.take_path(paths);
+            Self::spec(world, entity)
+                .expect("a container of paths")
+                .exit_paths[at]
+        });
+        let bounds = world.resource::<MapBook>().bounds;
+        let (position, way_out) = if let Some(path) = path {
+            let frame = ContainerFrame::of(at, facing.as_ref());
+            let [start, end] = [path.start, path.end].map(|point| frame.place(point));
+            let position = Self::open_cell(world, unit_type, start).unwrap_or(start);
+            (position, Some(bounds.ground_point([end.x, end.z], end)))
+        } else {
+            let position = Self::open_cell(world, unit_type, at).unwrap_or(at);
+            let bound = world.get::<Body>(unit).map(|body| body.shape().bound());
+            let way_out = bound
+                .zip(ExitBlock::of(world, entity))
+                .and_then(|(bound, block)| {
+                    let place = block.place(position, bound, inside)?;
+                    Some(bounds.ground_point(place, block.stands))
+                });
+            (position, way_out)
+        };
         let mut out = world.entity_mut(unit);
+        if let (Some(facing), Some(mut faces)) =
+            (facing.filter(|_| path.is_some()), out.get_mut::<Facing>())
+        {
+            *faces = facing;
+        }
+        let worked = out.take::<WorkingRider>().is_some();
         out.remove::<(Riding, FiringRider, SeeingRider)>();
         *out.get_mut::<Position>().expect("a rider stands") = Position::from(position);
         // The deaths read no rider, so one whose life a drain took while it rode dies as it comes
@@ -583,10 +947,30 @@ impl Containers {
         if let Some(mut leaving) = out.get_mut::<Leaving>() {
             Leaving::set(&mut leaving, true);
         }
+        if worked {
+            ProgressDues::change(world, rider, unit, ActionProgress::end);
+        }
         if let Some(to) = way_out {
             Walk::go_to(world, unit, Some(to));
         }
         Some(unit)
+    }
+
+    /// Lets every rider of the container of `entity` out at once, in their order, as a rider that
+    /// comes takes their place (04-capabilities/interaction.md, A rider may change its container).
+    pub(crate) fn give_way(world: &mut World, entity: Entity) {
+        let riders = world
+            .get_mut::<Riders>(entity)
+            .expect("a container")
+            .empty();
+        let count = riders.len();
+        for (at, rider) in riders.into_iter().enumerate() {
+            let left = LeftRider {
+                id: rider.id,
+                inside: count - 1 - at,
+            };
+            Self::put_out(world, entity, left);
+        }
     }
 
     /// The center of the cell nearest `near` that a walker of `unit_type` may stand in, as a
@@ -595,6 +979,39 @@ impl Containers {
         let &OpenCellRun(run) = world.get_resource::<OpenCellRun>()?;
         let ask = OpenCellAsk { unit_type, near };
         world.run_system_with(run, ask).expect("the search runs")
+    }
+
+    /// Lets out up to `count` of the riders of the container of `entity` that `riders` selects by
+    /// their tags, in the order they entered, each at once and its life taken whole, so it dies as
+    /// it comes out, as Zero Hour's `GarrisonHitKillCount` kills a garrison's riders
+    /// (04-capabilities/interaction.md, A hit may clear a container).
+    pub(crate) fn clear(world: &mut World, entity: Entity, count: u32, riders: Filter) {
+        let mut cleared = 0;
+        while cleared < count {
+            let index = world.resource::<EntityIndex>();
+            let Some(held) = world.get::<Riders>(entity) else {
+                return;
+            };
+            let selected = held.iter().map(|rider| rider.id).find(|&rider| {
+                let tags = index
+                    .get(rider)
+                    .and_then(|rider| world.get::<UnitTags>(rider));
+                riders.selects_tags(tags.map_or(TagSet::NONE, |tags| tags.tags))
+            });
+            let Some(rider) = selected else {
+                break;
+            };
+            let mut held = world.get_mut::<Riders>(entity).expect("a container");
+            held.drop_rider(rider);
+            let inside = held.iter().len();
+            if Self::put_out(world, entity, LeftRider { id: rider, inside }).is_some() {
+                world.drain_life(rider);
+            }
+            cleared += 1;
+        }
+        if cleared > 0 {
+            Self::emptied(world, entity);
+        }
     }
 
     /// Takes the `holding` tag from the container of `entity` once its riders left, and gives a
@@ -613,18 +1030,46 @@ impl Containers {
         world.change_side(entity, from.owner.map(Owner::new), from.team);
     }
 
+    /// Gives the unit of `entity` the side of `side`, unless it holds it or is a container of
+    /// `capture`, which takes its riders' side alone, as Zero Hour's capture of a garrison lets
+    /// its riders out and leaves its side (04-capabilities/interaction.md, A capture is an effect).
+    pub(crate) fn capture(world: &mut World, entity: Entity, side: Allegiance) {
+        let unit = world.entity(entity);
+        let held = Allegiance {
+            team: *unit.get::<Team>().expect("a unit has a team"),
+            owner: unit.get::<Owner>().map(|owner| owner.player_slot()),
+        };
+        let frees = Self::spec(world, entity).is_some_and(|spec| spec.capture);
+        if held == side || frees {
+            return;
+        }
+        world.change_side(entity, side.owner.map(Owner::new), side.team);
+    }
+
     /// The observer of a container's riders called out as its sale starts, on the server, which
     /// keeps the exits' index: each leaves at its exit time (04-capabilities/interaction.md, A sold
-    /// container lets its riders out).
+    /// container lets its riders out), but a network container's while another of its player's
+    /// network holds them, as Zero Hour's `TunnelContain::onSelling` lets them out of the last
+    /// tunnel alone (04-capabilities/interaction.md, A network's fallen container passes its riders
+    /// on).
     pub(crate) fn called_out(
         called: On<'_, '_, RidersCalledOut>,
-        mut containers: Query<'_, '_, (&StableId, &mut Riders)>,
+        mut containers: Query<'_, '_, (&StableId, &UnitType, Option<&Owner>, &mut Riders)>,
+        (members, specs): (NetworkUnits<'_, '_>, Res<'_, ById<UnitType, EnterSpec>>),
         dues: Option<ResMut<'_, DueIndex<Riders>>>,
+        mut network: Local<'_, Network>,
     ) {
         let entity = called.entity;
-        let Ok((&id, mut riders)) = containers.get_mut(entity) else {
+        let Ok((&id, &unit_type, owner, mut riders)) = containers.get_mut(entity) else {
             return;
         };
+        let networked = specs.get(unit_type).is_some_and(|spec| spec.network);
+        if let Some(owner) = owner.filter(|_| networked) {
+            network.gather(members, &specs, owner.player_slot());
+            if network.first_but(&[entity]).is_some() {
+                return;
+            }
+        }
         if let Some(mut dues) = dues.filter(|_| !riders.is_empty()) {
             riders.evacuate();
             UnitDues::new(&mut dues, id, entity).push(riders.exit_due());
@@ -634,10 +1079,22 @@ impl Containers {
     /// Interaction's leave callback, for the units of `entities` that leave the match, by a death
     /// or with none: a rider leaves its container's riders, and the riders still inside a container
     /// go with it, theirs with them, as Zero Hour's `OpenContain::onDelete` destroys them
-    /// (04-capabilities/interaction.md, A sold container lets its riders out). A change of owner
-    /// moves no rider.
+    /// (04-capabilities/interaction.md, A sold container lets its riders out), but those a network
+    /// container passes on. A change of owner moves no rider but a network container's, which
+    /// it passes to its old player's network, or takes out with it as their last, as Zero Hour's
+    /// capture of a tunnel takes it out of its old player's network
+    /// (04-capabilities/interaction.md, A network's fallen container passes its riders on).
     pub(crate) fn leave(world: &mut World, entities: &[Entity], cause: LeaveCause) {
+        let networks = |world: &World, entity: Entity| {
+            world.get_entity(entity).is_ok()
+                && Self::spec(world, entity).is_some_and(|spec| spec.network)
+        };
         if cause != LeaveCause::Match {
+            for &entity in entities {
+                if networks(world, entity) && !Self::pass_on(world, entity, entities) {
+                    Self::remove_riders(world, &[entity]);
+                }
+            }
             return;
         }
         for &entity in entities {
@@ -660,11 +1117,22 @@ impl Containers {
                 });
             }
         }
-        // The riders of each container that leaves, then those of each rider among them that
-        // holds riders of its own: a unit rides in one container, so the list ends within the
-        // match's units, and it takes no memory where no container holds a rider.
-        let mut gone: Vec<Entity> = Vec::new();
         for &container in entities {
+            if networks(world, container) {
+                Self::pass_on(world, container, entities);
+            }
+        }
+        Self::remove_riders(world, entities);
+    }
+
+    /// Takes out of the match the riders of the containers of `containers`, then those of each
+    /// rider among them that holds riders of its own, as Zero Hour's `OpenContain::onDelete`
+    /// destroys them.
+    fn remove_riders(world: &mut World, containers: &[Entity]) {
+        // A unit rides in one container, so the list ends within the match's units, and it takes
+        // no memory where no container holds a rider.
+        let mut gone: Vec<Entity> = Vec::new();
+        for &container in containers {
             Self::take_riders(world, container, &mut gone);
         }
         let mut walked = 0;
@@ -740,6 +1208,20 @@ impl Containers {
             .get(*unit_type)
     }
 }
+
+/// The riders that work inside, with what `Containers::work` orders them by.
+type WorkingRiders<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static StableId,
+        &'static WorkingRider,
+        &'static ActionSlots,
+        &'static mut ActionProgress,
+    ),
+    (Allow<Disabled>, Without<Dead>),
+>;
 
 /// A rider that left its container, by its id, and the count of riders still inside as it left.
 #[derive(Debug, Clone, Copy)]

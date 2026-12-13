@@ -12,8 +12,8 @@ use campfire_progression::TrackError;
 use campfire_projectiles::{ProjectileDeliveryError, ProjectileError};
 use campfire_sim::Capability;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_units::{StatId, UnitTypeError};
-use campfire_values::{ActionId, ModifierId, Named, Tag, TrackId, UnitType};
+use campfire_units::{PlayAreaError, StatId, UnitTypeError};
+use campfire_values::{ActionId, ModifierId, Named, Tag, Team, TrackId, UnitType};
 
 use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
@@ -374,7 +374,7 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         UNITS,
         Edit::Replace(
             "[units.tower_bolt]\n",
-            "[units.tower_bolt]\npools = [\"health\"]\n",
+            "[units.tower_bolt]\ncollision = { radius = \"0.5\" }\n",
         ),
         MODE,
         |problem| {
@@ -500,6 +500,16 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
                 &ModeError::UnknownUnitType(DeclaredName::new("tower_bolt").unwrap()),
             )
         },
+    ),
+    // A play area a meter past the bounds' east.
+    Flaw::of(
+        MAP,
+        Edit::Replace(
+            "[grid]\n",
+            "[play]\nmin = [-48, -68]\nmax = [49, 68]\n\n[grid]\n",
+        ),
+        MODE,
+        |problem| rule_at(problem, &Place::MapSection("play"), &PlayAreaError),
     ),
     // Snow Owl hits nothing: a width, a stop on hit, a hit once a cast or homing would use hits,
     // and so would an `on_hit` list or hook of its action.
@@ -676,6 +686,16 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         MODE,
         |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, name, .. } if name == "caster_creep_bolt"),
     ),
+    // A replace spawns a unit type of its own package that stands, as a spawn does.
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ replace = { unit_type = "caster_creep_bolt" } }]"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, name, .. } if name == "caster_creep_bolt"),
+    ),
     Flaw::of(
         MODE_DATA,
         Edit::Set(
@@ -693,6 +713,266 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
                 },
             )
         },
+    ),
+    // A spawn's drawn life runs from its least, `duration_ms` (04-capabilities/actions.md, A
+    // spawn's life may be drawn).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", duration_ms_max = 3000 } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnMaxAlone,
+                },
+            )
+        },
+    ),
+    // A spawn dies at its life's end, which it needs, stands stuck on a unit alone, and a kill of
+    // the tethered names a type of its package (04-capabilities/actions.md, A timed charge is a
+    // spawn's life; 04-capabilities/actions.md, A charge is a unit stuck to its target;
+    // 04-capabilities/actions.md, A remote charge waits for its maker).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", dies = true } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnDiesAlone,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        CINDER,
+        Edit::Set(
+            "actions.attack.on_hit",
+            r#"[{ land = { area = "eruption", on_end = [{ spawn = { unit_type = "melee_creep", stick = "rider" } }] } }]"#,
+        ),
+        "hero-cinder",
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnEnd,
+                    rule: EffectRule::NoUnit,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ end_tethered = { unit_type = "caster_creep_bolt", end = "dies" } }]"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, name, .. } if name == "caster_creep_bolt"),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", team = "greens" } }]"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: Team::NAMES, name, .. } if name == "greens"),
+    ),
+    // A border stands about its place, not stuck to a unit, its rings part, and a clearance
+    // reaches from 0 out, of the match's tags (04-capabilities/actions.md, A minefield is a border
+    // of spawns).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", stick = "rider", border = { spacing = "2", reach = "4" } } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnBorderStuck,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", border = { spacing = "0", reach = "4" } } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnSpacing,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", clear = { radius = "-1", of = "enemies" } } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnClearRadius,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", clear = { radius = "1", of = "enemies:unheard" } } }]"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { name, .. } if name == "enemies:unheard"),
+    ),
+    // A resource's amounts and the levels an `xp` gives are whole counts, from 0, of an int
+    // param or none, and the lists of a `first`'s cases keep each rule their effects hold; an
+    // `xp` gives an amount or levels, one, and a case of a `first` has its `then`
+    // (04-capabilities/actions.md, A resource is an effect; 04-capabilities/progression.md, A level
+    // is an effect; 04-capabilities/actions.md, The first case that holds).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ resource = { name = "gold", amount = "1.5" } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::Count,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ resource = { name = "gold", amount = 10, amount_max = -1 } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::Count,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ xp = { track = "level", levels = "0.5" } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::Count,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ first = [{ chance = "0.5", then = [{ resource = { name = "gold", amount = -1 } }] }] }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::Count,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ xp = { track = "level", amount = 10, levels = 1 } }]"#,
+        ),
+        MODE,
+        |problem| {
+            read_fails(
+                problem,
+                "data/mode.toml",
+                "an `xp` gives an `amount` or `levels`",
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ xp = { track = "level" } }]"#,
+        ),
+        MODE,
+        |problem| {
+            read_fails(
+                problem,
+                "data/mode.toml",
+                "an `xp` gives an `amount` or `levels`",
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ first = [{ chance = "0.5" }] }]"#,
+        ),
+        MODE,
+        |problem| read_fails(problem, "data/mode.toml", "missing field `then`"),
     ),
     // A move is a dash's `to` and `speed`, or a knock back's `from`, `distance` and whole `ms`;
     // its other unit, as its own, is one its list reaches.
@@ -743,6 +1023,21 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         Edit::Replace(SLOWS, r#"{ purge = { tag = "frozen" } },"#),
         "hero-rime",
         |problem| matches!(problem, LoadProblem::Unknown { of: Tag::NAMES, at: Place::Entry { table: "actions", name: action }, name } if action == "fan_of_frost" && name == "frozen"),
+    ),
+    Flaw::of(
+        RIME,
+        Edit::Replace(SLOWS, r#"{ purge = { modifier = "frost" } },"#),
+        "hero-rime",
+        |problem| matches!(problem, LoadProblem::Unknown { of: ModifierId::NAMES, at: Place::Entry { table: "actions", name: action }, name } if action == "fan_of_frost" && name == "frost"),
+    ),
+    Flaw::of(
+        RIME,
+        Edit::Replace(
+            SLOWS,
+            r#"{ purge = { tag = "slowed", modifier = "slow" } },"#,
+        ),
+        "hero-rime",
+        |problem| read_fails(problem, "data/avatar.toml", "wanted exactly 1 element"),
     ),
     Flaw::of(
         RIME,
@@ -801,6 +1096,22 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
             let effect = ActionProblem::Effect {
                 list: ListHook::OnHit,
                 rule: broken,
+            };
+            rule(problem, &effect)
+        },
+    ),
+    // A channel's tick's list on an action that channels nothing, which never runs.
+    Flaw::of(
+        MODE_DATA,
+        Edit::Replace(
+            "on_resolve = [{ modifier = { id = \"health_potion\"",
+            "on_channel_tick = [{ modifier = { id = \"health_potion\"",
+        ),
+        MODE,
+        |problem| {
+            let effect = ActionProblem::Effect {
+                list: ListHook::OnChannelTick,
+                rule: EffectRule::NoChannel,
             };
             rule(problem, &effect)
         },

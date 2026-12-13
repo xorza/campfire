@@ -7,7 +7,7 @@ use campfire_measure::{Allocations, Kind, Scale};
 use campfire_script::{Budget, CallStart, Ctx, ListPlace, ScriptArgs, ScriptHost, ScriptId};
 use campfire_sim::{SimTick, StableId};
 use campfire_units::Units;
-use campfire_values::{DamageKind, UnitType};
+use campfire_values::{DamageKind, DeathKind, UnitType};
 use criterion::Criterion;
 
 use crate::fixed_session::fixed_match::FixedMatch;
@@ -104,7 +104,9 @@ impl CallScene {
                     target: unit,
                     amount: Num::from_int(40).unwrap(),
                     kind: DamageKind::new(0),
-                    cause: DamageCause::Effect,
+                    cause: DamageCause::Effect {
+                        death: DeathKind::FIRST,
+                    },
                     action: None,
                     depth: 0,
                     hit: None,

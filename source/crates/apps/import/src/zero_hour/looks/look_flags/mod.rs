@@ -11,6 +11,7 @@ use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::types::upgrade_tag;
 
@@ -27,8 +28,12 @@ use crate::zero_hour::types::upgrade_tag;
 /// the slot `A`, `B` or `C`, the look's group at that slot's place, and `USING_WEAPON_<slot>` any
 /// of them; `WEAPONSET_PLAYER_UPGRADE` the tag of a `WeaponSetUpgrade`; `CONTINUOUS_FIRE_MEAN`,
 /// `CONTINUOUS_FIRE_FAST` and `CONTINUOUS_FIRE_SLOW` the tags of a streak's stages and of its fall,
-/// which their modifiers give; a flag an upgrade module of an object sets the tag of its name,
-/// which the module's modifier gives (09-zero-hour.md, An upgrade's look is a tag); and any other
+/// which their modifiers give; `AFLAME` and `SMOLDERING` the tags of a burning and of a unit
+/// burned out, as `FlammableUpdate` sets them (09-zero-hour.md, Aflame is a modifier,
+/// burned a tag); a flag an upgrade module of an object sets the tag of its name,
+/// which the module's modifier gives, and `POWER_PLANT_UPGRADING`, which a plant's rods hold before
+/// its `PowerPlantUpgrade`'s (09-zero-hour.md, An upgrade's look is a tag; 09-zero-hour.md, The
+/// rods extend for a time); and any other
 /// flag none, a condition no test says, which a set counts (02-engine-core.md, A set counts the
 /// conditions no test says).
 #[derive(Debug)]
@@ -37,6 +42,9 @@ pub(crate) struct LookFlags {
     really_damaged: LifeShare,
     weapon_upgrade: DeclaredName,
     continuous_fire: [DeclaredName; 3],
+    aflame: DeclaredName,
+    burned: DeclaredName,
+    riders: [DeclaredName; 8],
     upgraded: BTreeSet<DeclaredName>,
 }
 
@@ -75,9 +83,14 @@ impl LookFlags {
                 UpgradeEffect::PowerPlant | UpgradeEffect::ModelCondition { .. }
             )
         });
-        let upgraded = flags
+        let mut upgraded: BTreeSet<DeclaredName> = flags
             .filter_map(|module| upgrade_tag::of(module).ok().flatten())
             .collect();
+        // A plant's rods extend under their own condition before its upgrade's (09-zero-hour.md,
+        // The rods extend for a time).
+        if upgraded.contains(&upgrade_tag::extended()) {
+            upgraded.insert(upgrade_tag::extending());
+        }
         Ok(Self {
             damaged,
             really_damaged,
@@ -87,6 +100,19 @@ impl LookFlags {
                 names.continuous_fire[1].clone(),
                 names.continuous_fire_slow.clone(),
             ],
+            aflame: names.aflame.clone(),
+            burned: names.burned.clone(),
+            riders: [
+                SetCondition::Rider1,
+                SetCondition::Rider2,
+                SetCondition::Rider3,
+                SetCondition::Rider4,
+                SetCondition::Rider5,
+                SetCondition::Rider6,
+                SetCondition::Rider7,
+                SetCondition::Rider8,
+            ]
+            .map(|rider| names.set_condition(SetKind::Weapon, rider).clone()),
             upgraded,
         })
     }
@@ -134,6 +160,15 @@ impl LookFlags {
         Some(ConditionTest::Door { door, stage })
     }
 
+    /// The test of `flag` when it is a rider change's rider, `rider<n>` of the riders 1 to 8: the
+    /// tag of its weapon set's `WEAPON_RIDER<n>`, which the change holds beside it
+    /// (04-capabilities/interaction.md, A rider may change its container).
+    fn rider(&self, flag: &str) -> Option<ConditionTest> {
+        let number = flag.strip_prefix("rider")?.parse::<usize>().ok()?;
+        let tag = self.riders.get(number.checked_sub(1)?)?;
+        Some(ConditionTest::Tag { tag: tag.clone() })
+    }
+
     /// The condition of `flag`, a flag of a state in lowercase, and its test; an error for a
     /// flag that is no declared name.
     pub(crate) fn condition(&self, flag: &str) -> Result<FlagCondition, ZeroHourError> {
@@ -142,6 +177,7 @@ impl LookFlags {
         let test = match flag {
             attack if let Some(test) = Self::attack(attack) => test,
             door if let Some(test) = Self::door(door) => test,
+            rider if let Some(test) = self.rider(rider) => test,
             "night" | "snow" => ConditionTest::Map,
             "damaged" => ConditionTest::Life(self.damaged),
             "reallydamaged" => ConditionTest::Life(self.really_damaged),
@@ -171,6 +207,12 @@ impl LookFlags {
             },
             "continuous_fire_slow" => ConditionTest::Tag {
                 tag: self.continuous_fire[2].clone(),
+            },
+            "aflame" => ConditionTest::Tag {
+                tag: self.aflame.clone(),
+            },
+            "smoldering" => ConditionTest::Tag {
+                tag: self.burned.clone(),
             },
             _ if self.upgraded.contains(&name) => ConditionTest::Tag { tag: name.clone() },
             _ => return Ok(FlagCondition { name, test: None }),

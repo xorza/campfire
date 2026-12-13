@@ -7,7 +7,7 @@ use std::num::NonZeroU32;
 use std::ops::Range;
 use std::path::Path;
 
-use campfire_actions::{ActionProgress, ActionSlots};
+use campfire_actions::{ActionProgress, ActionSlots, AttackAim};
 use campfire_capabilities::{Match, Order, Release};
 use campfire_common::ErrorReport;
 use campfire_common::{
@@ -654,7 +654,10 @@ impl Seen {
         let entity = |id: u64| index.iter().find(|(unit, _)| unit.get() == id).unwrap().1;
         let targets = [0, 1, 3, 4, 5, 6].map(|id| {
             let progress = game.entity(entity(id)).get::<ActionProgress>().unwrap();
-            progress.attack_target().map(StableId::get)
+            progress
+                .attack_target()
+                .and_then(AttackAim::unit)
+                .map(StableId::get)
         });
         let hero = game.entity(entity(2)).get::<Life>().unwrap();
         let projectiles = index
