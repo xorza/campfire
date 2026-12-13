@@ -415,11 +415,12 @@ impl Modifiers {
     }
 
     /// Ends the applications of the instances whose modifier `grants` says grants a purged tag,
-    /// with their clocks: each ends unless a hold keeps it.
+    /// with their clocks: each ends unless a hold keeps it, its modifier passed to `purged`.
     pub(crate) fn purge(
         &mut self,
         clocks: &mut ModifierClocks,
         grants: impl Fn(ModifierId) -> bool,
+        mut purged: impl FnMut(ModifierId),
     ) -> Touched {
         let mut changed = false;
         let removed = self.remove_where(clocks, |instance| {
@@ -427,6 +428,7 @@ impl Modifiers {
                 return false;
             }
             changed = true;
+            purged(instance.id);
             instance.lifetime.applied = None;
             instance.lifetime.holds.is_empty()
         });

@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use campfire_common::DeclaredName;
 use campfire_declarations::{Section, SectionTable};
 use campfire_script::{ApiVersion, Status};
-use campfire_values::TagFilterData;
+use campfire_values::{Share, TagFilterData};
 use serde::{Deserialize, Serialize};
 
 /// A unit type's `upgrades`: the modifiers of its package its units hold while their player's
@@ -15,8 +15,10 @@ pub struct UpgradesData(pub Vec<UpgradeData>);
 
 /// One entry of `upgrades`: its `triggers`, any one of which, or with `all` every one, must be
 /// held, each from `sources` sources at the least, 1 by default, none for an entry always met,
-/// its `conflicts`, none of which may be, the tags its unit must pass, `when`, and the `modifier`
-/// it then holds.
+/// its `conflicts`, none of which may be, the tags its unit must pass, `when`, the share of its
+/// unit's most life its life must be at most, `below`, and the `modifier` it then holds, while it
+/// is met, or for good once met under `stays` (upgrades-left.md, An upgrade may stay;
+/// upgrades-left.md, A hurt is an upgrade entry).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpgradeData {
@@ -32,6 +34,10 @@ pub struct UpgradeData {
     pub conflicts: Vec<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub when: Option<TagFilterData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub below: Option<Share>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stays: bool,
     pub modifier: DeclaredName,
 }
 

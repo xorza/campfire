@@ -1014,6 +1014,8 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
         sources: NonZeroU32::MIN,
         conflicts: all_declared(conflicts),
         when: None,
+        below: None,
+        stays: true,
         modifier: declared(modifier),
     };
     let [armor, flash, walls] = [
@@ -1248,7 +1250,7 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
     ContainImport::of(sources, &mut stores).unwrap();
     let types = names.close();
     let modifiers = types
-        .modifiers(&rules.names, &mut stores.modifiers)
+        .modifiers(&rules.names, &mut stores.modifiers, &mut stores.additions)
         .unwrap();
     let units = types.units_file(&stores.additions, &modifiers, &rules.names);
     assert_eq!(test_dir.read_text("one/game/data/units.toml"), units.text);

@@ -63,6 +63,8 @@ impl NeededUpgrades {
                 sources: NonZeroU32::MIN,
                 conflicts: Vec::new(),
                 when: None,
+                below: None,
+                stays: false,
                 modifier: held.clone(),
             });
         }

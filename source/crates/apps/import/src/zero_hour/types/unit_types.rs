@@ -28,12 +28,10 @@ pub(crate) struct ImportedTypes {
     types: BTreeMap<TypeName, ImportedType>,
 }
 
-/// The modifiers the units' file names of the types' movers' hurts and second lives
-/// (04-capabilities/stats.md, A hurt type may hold a modifier; 04-capabilities/combat.md, A type
-/// may live twice).
+/// The modifiers the units' file names of the types' second lives (04-capabilities/combat.md, A
+/// type may live twice).
 #[derive(Debug, Default)]
 pub(crate) struct TypeModifiers {
-    movers: MoverImport,
     second_lives: SecondLifeImport,
 }
 
@@ -64,12 +62,15 @@ impl ImportedTypes {
     }
 
     /// The second lives of its types and the hurts of its movers, their modifiers, of `names`'
-    /// life stat and tag, and the deploy's modifier of a type that deploys, given to `modifiers`;
-    /// an error for a modifier's name another stage gave.
+    /// life stat and tag, and the deploy's modifier of a type that deploys, given to `modifiers`,
+    /// and the upgrade entry of each mover's hurt to its type's `additions`
+    /// (upgrades-left.md, A hurt is an upgrade entry); an error for a modifier's name
+    /// another stage gave.
     pub(crate) fn modifiers(
         &self,
         names: &RulesNames,
         modifiers: &mut ModeModifiers,
+        additions: &mut Additions,
     ) -> Result<TypeModifiers, ModifierClash> {
         let types = self.types.values();
         let movers = types.clone().filter_map(ImportedType::mover);
@@ -78,15 +79,20 @@ impl ImportedTypes {
             let deployed = ImportedModifier::tagged(&names.deployed);
             modifiers.insert(ModifierSource::Deploy, names.deployed.clone(), deployed)?;
         }
+        let movers = MoverImport::of(movers, modifiers)?;
+        for (name, imported) in &self.types {
+            if let Some(hurt) = imported.mover().and_then(|mover| movers.hurt(mover)) {
+                additions.type_mut(name).upgrades_mut().push(hurt);
+            }
+        }
         Ok(TypeModifiers {
-            movers: MoverImport::of(movers, modifiers)?,
             second_lives: SecondLifeImport::of(raises, names, modifiers)?,
         })
     }
 
     /// The package's `data/units.toml`: each unit type in the order of their names, of the
     /// fields its object gives, what `additions` gives it, its slots of the kinds `names` gives,
-    /// and the `modifiers` of its hurt and its second life.
+    /// and the `modifiers` of its second life.
     pub(crate) fn units_file(
         &self,
         additions: &Additions,
@@ -101,12 +107,6 @@ impl ImportedTypes {
                 let added = additions.get(name).unwrap_or(&none);
                 let mut writer = SectionWriter::default();
                 imported.write(&mut writer, added);
-                let hurt = imported
-                    .mover()
-                    .and_then(|mover| modifiers.movers.hurt(mover));
-                if let Some(hurt) = hurt {
-                    writer.section(&hurt);
-                }
                 if let Some(raise) = imported.second_life() {
                     writer.section(&modifiers.second_lives.data(raise));
                 }

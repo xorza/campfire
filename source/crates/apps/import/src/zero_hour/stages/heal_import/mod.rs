@@ -182,6 +182,8 @@ impl HealImport {
                 sources: NonZeroU32::MIN,
                 conflicts: vec![names.struck.clone()],
                 when: Some(names.built.clone()),
+                below: None,
+                stays: false,
                 modifier: names.base_regen.clone(),
             },
             modifiers: vec![
@@ -394,6 +396,8 @@ impl HealImport {
                 sources: NonZeroU32::MIN,
                 conflicts: conflicts.into_iter().chain(struck.clone()).collect(),
                 when: when.cloned(),
+                below: None,
+                stays: false,
                 modifier,
             },
             modifiers,

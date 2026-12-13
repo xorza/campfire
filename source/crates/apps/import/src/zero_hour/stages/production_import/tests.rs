@@ -1105,6 +1105,8 @@ fn a_switch_is_a_cast_of_its_unit_that_locks_its_slot_and_tests_the_upgrade_it_n
         sources: NonZeroU32::MIN,
         conflicts: Vec::new(),
         when: None,
+        below: None,
+        stays: false,
         modifier: declared("upgrade_flash_held"),
     };
     for unit in ["ranger", "cannon"] {

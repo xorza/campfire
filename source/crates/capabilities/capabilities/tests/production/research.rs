@@ -6,7 +6,8 @@ use campfire_actions::{ActionData, Actions, Targeting};
 use campfire_common::DeclaredName;
 use campfire_names::Filter;
 use campfire_stats::{
-    ModifierData, PlayerModifiers, Stats, StatsWorld, TypeUpgrade, TypeUpgrades, UpgradeTest,
+    ModifierData, PlayerModifiers, Stats, StatsWorld, TypeUpgrade, TypeUpgrades, UpgradeLasts,
+    UpgradeTest,
 };
 use campfire_values::{ModifierId, PackageIndex, RelationSet};
 
@@ -191,9 +192,11 @@ fn a_types_upgrades_hold_while_its_players_and_its_own_modifiers_meet_them() {
                 sources: NonZeroU32::MIN,
             }
         },
+        below: None,
         conflicts: conflicts.into(),
         when: None,
         modifier,
+        lasts: UpgradeLasts::WhileMet,
     };
     let upgrades = TypeUpgrades(Box::new([
         upgrade(&[drill, walls], false, &[], tough),
@@ -315,9 +318,11 @@ fn a_research_is_refused_while_its_player_holds_or_queues_one_its_upgrade_confli
             triggers: Box::new([gun]),
             sources: NonZeroU32::MIN,
         },
+        below: None,
         conflicts: Box::new([tower]),
         when: None,
         modifier: gunned,
+        lasts: UpgradeLasts::WhileMet,
     };
     let upgrades = TypeUpgrades(Box::new([upgrade]));
     Shop::give(&mut game, shop.barracks, upgrades.clone());

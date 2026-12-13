@@ -100,6 +100,8 @@ impl PropagandaImport {
                         sources: NonZeroU32::MIN,
                         conflicts: Vec::new(),
                         when: Some(rules.names.built.clone()),
+                        below: None,
+                        stays: false,
                         modifier: modifier.clone(),
                     };
                     let mut entries = vec![built(Vec::new(), &names.aura)];
@@ -195,6 +197,8 @@ impl PropagandaImport {
             sources: NonZeroU32::MIN,
             conflicts: conflicts.clone(),
             when: None,
+            below: None,
+            stays: false,
             modifier: names.aura.clone(),
         }];
         if let Some(required) = &tower.upgrade {
@@ -205,6 +209,8 @@ impl PropagandaImport {
                 sources: NonZeroU32::MIN,
                 conflicts,
                 when: None,
+                below: None,
+                stays: false,
                 modifier: names.upgraded.clone(),
             });
         }

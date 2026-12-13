@@ -1272,15 +1272,15 @@ pub(crate) struct ProducedCounts {
     pub(crate) powers_dropped: CauseCounts<{ PowerDropCause::ALL.len() }>,
 }
 
-/// How many researches the import converts from every command set, how many upgrade modules its
-/// unit types take, and how many modules and objects of sets it drops for each cause, in the order
+/// How many researches the import converts from every command set, how many upgrade entries its
+/// unit types hold, and how many modules and objects of sets it drops for each cause, in the order
 /// of `UpgradeDropCause::ALL` (09-zero-hour.md, Zero Hour's upgrade flags are tags and stats).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[display("{researches} researches, {modules} modules, dropped {:?}", dropped)]
+#[display("{researches} researches, {entries} entries, dropped {:?}", dropped)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpgradedCounts {
     pub(crate) researches: usize,
-    pub(crate) modules: usize,
+    pub(crate) entries: usize,
     pub(crate) dropped: CauseCounts<{ UpgradeDropCause::ALL.len() }>,
 }
 

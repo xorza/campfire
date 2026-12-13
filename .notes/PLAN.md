@@ -26,7 +26,15 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R15. The remaining upgrades**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R15. The remaining upgrades**, as [its proposal](../docs/design/upgrades-left.md) ends it, in 9 batches:
+  - [ ] **Batch 2: locomotor sets and veterancy upgrades.** The import converts `LocomotorSetUpgrade` to stat changes and its hurt, and resolves `Upgrade_Veterancy_<LEVEL>` to the level's modifier. The import alone, on batch 1's `below`.
+  - [ ] **Batch 3: the experience scalar and the science grant.** Progression's track `scale` and the listed `perk`; the import's `ExperienceScalarUpgrade` and `GrantScienceUpgrade`.
+  - [ ] **Batch 4: the unpause.** Abilities' `recharge` names its actions; the import's `UnpauseSpecialPowerUpgrade`.
+  - [ ] **Batch 5: prices.** Production pays its cost by the engine stat `cost_scale` of its player's modifiers; the import's `CostModifierUpgrade`.
+  - [ ] **Batch 6: supply boosts.** Production's gather `bonus`; the import's `UpgradedSupplyBoost` of the worker and the Chinook.
+  - [ ] **Batch 7: fake buildings.** The import converts an upgraded set's buttons and `RemovesUpgrades`; the actions' `replace`; the import's `ReplaceObjectUpgrade`.
+  - [ ] **Batch 8: the rods.** The import's power plant upgrade holds `power_plant_upgrading` for `RodsExtendTime` before `power_plant_upgraded`.
+  - [ ] **Batch 9: the end.** The Zero Hour check plays the worker's shoes, Advanced Training, Supply Lines, a fake building made real and an upgrade kept through a capture; the slice's decisions fold.
 - [ ] **R16. Strikes from the air**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R17. Superweapons**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R18. The other powers**, as [the roadmap](ROADMAP.md) ends it.

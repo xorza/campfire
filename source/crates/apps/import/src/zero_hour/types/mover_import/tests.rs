@@ -185,8 +185,14 @@ fn a_mover_takes_its_locomotors_numbers_and_its_hurt_shares_a_modifier_by_its_ch
     let named = |imported: &ImportedType| movers.hurt(imported.mover().unwrap()).unwrap();
     assert_eq!(
         named(&humvee),
-        HurtData {
-            below,
+        UpgradeData {
+            triggers: Vec::new(),
+            all: false,
+            sources: NonZeroU32::MIN,
+            conflicts: Vec::new(),
+            when: None,
+            below: Some(below),
+            stays: false,
             modifier: name(1),
         }
     );

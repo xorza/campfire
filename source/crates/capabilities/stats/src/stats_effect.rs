@@ -95,12 +95,16 @@ impl StatsEffect {
                 CarriedMut::with_unit(world, carrier, |carried| carried.remove(id, source));
             }
             // An instance no hold keeps ends, and one a passive, an aura, an area or a player
-            // holds stays, as its holder would apply it again.
+            // holds stays, as its holder would apply it again; each upgrade that stays of a
+            // modifier whose application ended lets go of its modifier
+            // (upgrades-left.md, A purge of a trigger lets its upgrades run again).
             Self::Purge { carrier, ends } => {
                 let book = world.resource::<ModifierBook>().clone();
+                let mut purged = Vec::new();
                 CarriedMut::with_unit(world, carrier, |carried| {
-                    carried.purge(|id| ends.ends(id, book.tags(id)));
+                    carried.purge(|id| ends.ends(id, book.tags(id)), |id| purged.push(id));
                 });
+                Stats::reset_upgrades(world, carrier, &purged);
             }
             Self::Restore { unit, pool, amount } => Stats::restore(world, unit, pool, amount),
         }

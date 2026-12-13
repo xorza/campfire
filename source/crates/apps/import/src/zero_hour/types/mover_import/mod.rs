@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{LocomotorAppearance, LocomotorData, ZeroHourLocomotor};
-use campfire_stats::HurtData;
+use campfire_stats::UpgradeData;
 use campfire_values::{EngineStat, Number, Share, Stat};
 
 use crate::zero_hour::error::TypeError;
@@ -153,11 +154,18 @@ impl MoverImport {
         Ok(import)
     }
 
-    /// The `hurt` of `mover`, of the modifier of its change; none for a mover of no hurt.
-    pub(crate) fn hurt(&self, mover: &ImportedMover) -> Option<HurtData> {
+    /// The upgrade entry of the hurt of `mover`, of no trigger, its share and the modifier of its
+    /// change; none for a mover of no hurt (upgrades-left.md, A hurt is an upgrade entry).
+    pub(crate) fn hurt(&self, mover: &ImportedMover) -> Option<UpgradeData> {
         let hurt = mover.hurt?;
-        Some(HurtData {
-            below: hurt.below,
+        Some(UpgradeData {
+            triggers: Vec::new(),
+            all: false,
+            sources: NonZeroU32::MIN,
+            conflicts: Vec::new(),
+            when: None,
+            below: Some(hurt.below),
+            stays: false,
             modifier: self.names[&hurt.change].clone(),
         })
     }

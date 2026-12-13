@@ -126,6 +126,8 @@ fn entry(triggers: &[&str], all: bool, sources: u32, modifier: &str) -> UpgradeD
         sources: NonZeroU32::new(sources).unwrap(),
         conflicts: Vec::new(),
         when: None,
+        below: None,
+        stays: false,
         modifier: declared(modifier),
     }
 }

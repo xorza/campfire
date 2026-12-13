@@ -1,0 +1,59 @@
+# Upgrades left
+
+A slice's proposal, R15 of [the roadmap](../../.notes/ROADMAP.md). At its end, a player of a Zero Hour skirmish sees every upgrade of the install do what the original's does:
+
+- GLA's workers run faster once they have their shoes, and China's Battlemasters and Overlords once its tanks are nuclear;
+- America's units gain experience twice as fast once Advanced Training is researched, and the MOAB upgrade grants its science;
+- a captured oil refinery takes 10 % off its player's vehicles;
+- a GLA worker that has its shoes, and a Chinook once Supply Lines is researched, deliver more;
+- a GLA worker builds fake buildings, and a fake building becomes its real one;
+- a Ranger's, a Rebel's and a Red Guard's capture, the Radar Van's scan, the booby trap and the Helix's bombs come ready their reload after their upgrade;
+- an American power plant's rods extend as the Control Rods come;
+- an upgrade a unit holds stays when its player changes.
+
+No object of the data holds a `StatusBitsUpgrade`, so the roadmap's status bits ask nothing. An oil derrick's and a money crate's `UpgradedBoost` wait for R20, which converts the derrick and the supply drop.
+
+Its plan is `.notes/PLAN.md`'s R15. Its facts are [Zero Hour's upgrades left](../research/zero-hour-upgrades-left.md). When the slice ends, its lasting decisions fold into `04-capabilities/stats.md`, `04-capabilities/progression.md`, `04-capabilities/actions.md`, `04-capabilities/production.md` and `09-zero-hour.md`, and this document goes.
+
+## Decisions
+
+### Upgrades that stay
+
+- **An upgrade may stay.** An upgrade entry of `stays = true`, once met, holds its modifier on its unit for good, by a hold of its own, whatever its triggers, its conflicts and its `when` do after, as `UpgradeMux` runs a module once and nothing undoes it; the import writes it on each entry of an upgrade module of the original. Refused: every entry staying, which the hordes', the auras' and the radar's entries, held while their test holds, contradict; a part of the entries each unit met, a second record of what its modifiers already hold.
+- **A purge of a trigger lets its upgrades run again.** A purge of a modifier from a unit releases each modifier the unit holds for good by an entry that the modifier triggers, as `Object::removeUpgrade` resets each module the upgrade triggers, so a drone's death lets its upgrade be bought and run again, and the worker's toggles of its set swap it back and forth. The original's reset undoes nothing, where the release ends the modifier: every module the data resets this way is one whose effect its next run gives again.
+- **A hurt is an upgrade entry.** An upgrade entry's `below` holds it while its unit's life is at most that share of its maximum, beside its triggers, and the type's `hurt` goes, an entry of no trigger and its `below`, so a locomotor set's hurt numbers are an entry of the set's trigger and the hurt's share. Refused: `hurt` beside `upgrades`, two ways to one test, under which no hurt could test a trigger.
+
+### Locomotor sets and veterancy
+
+- **An upgraded locomotor is a modifier.** The import converts a `LocomotorSetUpgrade` to an entry of its triggers whose modifier adds the upgraded set's speed, turn rate and acceleration less the normal set's, and a second of its triggers and the hurt's share that adds the difference of the two sets' hurt changes, so a hurt upgraded unit moves at the upgraded set's damaged numbers exactly. Each change is a modifier shared by the types of that change, as the hurts' are (04-capabilities/stats.md, A hurt type may hold a modifier).
+- **A veterancy upgrade is its level's modifier.** The import resolves the trigger or conflict `Upgrade_Veterancy_<LEVEL>` to the modifier the veterancy track gives at that level, as `onVeterancyLevelChanged` gives the object that level's upgrade, so the American pilot's heroic locomotor and the Toxin Tractor's anthrax beta come.
+
+### Progression
+
+- **A track may scale its gains.** A track's `scale` names a stat of the mode, and each amount of experience a unit gains on the track is times one plus the unit's stat, as `addExperiencePoints` multiplies by the scalar; a gain of levels reaches its levels whatever the stat. The import converts `ExperienceScalarUpgrade` to a modifier of that stat, `AddXPScalar`, on the veterancy track. Refused: a gain of levels scaled, under which a pilot's levels, which the original leaves unscaled, would double.
+- **A perk is an effect.** `perk = "<name>"` grants the player of the unit it applies to the mode's perk, as `ctx.grant_perk` does, with no point and no requirement. The import converts `GrantScienceUpgrade` to its entry's modifier's start action of that effect.
+
+### Powers
+
+- **A recharge may name its actions.** `recharge = { actions = [...] }` starts again the cooldowns of those actions alone, as `UnpauseSpecialPowerUpgrade` unpauses the power of its template alone. The import converts an unpause to its entry's modifier's start action of that recharge, so the power is ready its whole reload after its upgrade, as the original's countdown paused since its object was made moves on by the pause.
+
+### Production
+
+- **A player's modifiers may change its prices.** A train or a build pays its cost times one plus the engine stat `cost_scale` that its player's modifiers that select its type give, rounded down, as `calcCostToBuild` truncates. The import converts `CostModifierUpgrade` to its entry's modifier's player modifier, which selects its `EffectKindOf` and changes `cost_scale` by its `Percentage`, held while the refinery stands its player's, as `onCapture` and `onDelete` move it, and once however many give it, as `addKindOfProductionCostChange` counts an identical change once.
+- **A gatherer's delivery may take a bonus.** A gather's `bonus` names a stat of the mode, which its worker's player gains with each delivery beside its load, whatever the load, as the retail `SupplyCenterDockUpdate::action` adds the boost whole. The import converts `UpgradedSupplyBoost` to an entry of the upgrade the code names, `Upgrade_GLAWorkerShoes` for a worker and `Upgrade_AmericaSupplyLines` for a Chinook. Refused: TheSuperHackers' boost by the boxes delivered, a change of the retail game's rules.
+
+### Fake buildings
+
+- **An upgrade's set builds what it shows.** The import converts the buttons of a `CommandSetUpgrade`'s set as it converts its object's own, so a GLA worker under its fake set builds the fake buildings and toggles back; `RemovesUpgrades` converts to a purge of those upgrades by its entry's modifier's start action.
+- **A replace is an effect.** `replace = { unit_type }` removes the unit it applies to with no death and spawns a unit of the type in its place, its facing and its owner's, whole, a box body in the place the old one left with no placement's checks, as `ReplaceObjectUpgrade` makes its replacement at its matrix and adds it to the pathfinding map unchecked. The import converts `ReplaceObjectUpgrade` to its entry's modifier's start action of that effect.
+
+### The rods
+
+- **The rods extend for a time.** The import's modifier of a `PowerPlantUpgrade` gives the power and a start action that holds `power_plant_upgrading` for `RodsExtendTime`, whose expiry gives `power_plant_upgraded` for good, as `PowerPlantUpdate::extendRods` sets one and then swaps it for the other, so the plant draws its rods' animation once before its upgraded states.
+
+## Losses
+
+- **The workers' braking.** An upgraded locomotor changes the speed, the turn rate and the acceleration, where the worker's shoes also brake at 150 in place of 100, as the engine's braking is its type's locomotor's.
+- **A crate's levels by the scalar.** A veterancy crate gives its levels to a unit of Advanced Training, where the original's scales the experience they need, so a level may give two.
+- **A replacement's selection.** A fake building that becomes real leaves its player's selection and control groups, where the original selects the real one and gives it the fake's squad.
+- **A power ready as its unit is made.** A power of no upgrade is ready as its unit is made, where the original's recharges from its object's creation, as the issue log holds.

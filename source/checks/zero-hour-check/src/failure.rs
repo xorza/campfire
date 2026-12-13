@@ -57,7 +57,7 @@ pub(crate) enum CheckFailure {
     /// The import's trains, builds and dropped buttons by cause differ from the pinned.
     #[display("it converted {_0}")]
     Produced(Box<Differs<ProducedCounts>>),
-    /// The import's researches, upgrade modules and dropped modules by cause differ from the
+    /// The import's researches, upgrade entries and dropped modules by cause differ from the
     /// pinned.
     #[display("it upgraded {_0}")]
     Upgraded(Box<Differs<UpgradedCounts>>),

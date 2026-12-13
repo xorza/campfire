@@ -14,7 +14,7 @@ use campfire_declarations::Role;
 use campfire_declarations::Scratch;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
-use campfire_players::Players;
+use campfire_players::{Players, PlayersWorld};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{
     Capability, IdAllocator, Position, SimComponent, SimWorld, StableId, Unpredicted,
@@ -436,8 +436,9 @@ fn modifiers_change_a_units_stats_and_tags_hold_them_without_effect() {
 }
 
 #[test]
-fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_above() {
-    // Health 100, its life, move speed 4, and a `hurt` of 0.5 whose modifier adds −2: 4 m/s is
+fn an_upgrade_of_below_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_above() {
+    // Health 100, its life, move speed 4, and an upgrade of no trigger and `below` 0.5 whose
+    // modifier adds −2: 4 m/s is
     // 4 × 2²⁴ ÷ 30 = 2 236 962.13 bits a tick, to 2 236 962; 2 m/s 1 118 481.07, to 1 118 481. A
     // change of life holds or drops it at the next Resolve, and the refresh after it moves the
     // step that tick.
@@ -458,18 +459,20 @@ fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_ab
     Stats::load_modifier(&mut game, PackageIndex::MODE, "hurt", &data, None);
     let hurt = Stats::modifier(&game, PackageIndex::MODE, "hurt").unwrap();
     let upgrade = TypeUpgrade {
-        test: UpgradeTest::LifeAtMost(Share::billionths(500_000_000).unwrap()),
-        conflicts: Box::new([]),
-        when: None,
-        modifier: hurt,
-    };
-    // A hurt reads its unit's life, so a change of life revisits its units; an upgrade of
-    // triggers alone does not.
-    let triggered = TypeUpgrade {
-        test: UpgradeTest::All {
+        test: UpgradeTest::Any {
             triggers: Box::new([]),
             sources: NonZeroU32::MIN,
         },
+        below: Some(Share::billionths(500_000_000).unwrap()),
+        conflicts: Box::new([]),
+        when: None,
+        modifier: hurt,
+        lasts: UpgradeLasts::WhileMet,
+    };
+    // An upgrade of `below` reads its unit's life, so a change of life revisits its units; an
+    // upgrade of triggers alone does not.
+    let triggered = TypeUpgrade {
+        below: None,
         ..upgrade.clone()
     };
     assert!(TypeUpgrades(Box::new([upgrade.clone()])).reads_life());
@@ -523,6 +526,90 @@ fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_ab
 }
 
 #[test]
+fn an_upgrade_that_stays_holds_once_met_until_a_purge_of_its_trigger_and_one_of_a_while_does_not() {
+    // Player 0 owns a unit of two upgrades of `armor`, each of a trigger the player holds,
+    // `drill`, or the unit itself, `walls`, the first staying and of `armored`, the second
+    // holding while met and of `plated`; and a third that stays, of `walls`, giving `walled`.
+    let mut game = stat_match(&[stats(&[])]);
+    Players::spawn(&mut game, 1, 0);
+    let player = PlayerSlot::new(0);
+    let entity = game.player_entity(player).unwrap();
+    game.entity_mut(entity).insert(PlayerModifiers::default());
+    let names = ["armored", "drill", "plated", "walled", "walls"];
+    for name in names {
+        Stats::load_modifier(
+            &mut game,
+            PackageIndex::MODE,
+            name,
+            &Stats::modifier_data(None),
+            None,
+        );
+    }
+    let [armored, drill, plated, walled, walls] =
+        names.map(|name| Stats::modifier(&game, PackageIndex::MODE, name).unwrap());
+    let entry = |trigger, modifier, lasts| TypeUpgrade {
+        test: UpgradeTest::Any {
+            triggers: Box::new([trigger]),
+            sources: NonZeroU32::MIN,
+        },
+        below: None,
+        conflicts: Box::new([]),
+        when: None,
+        modifier,
+        lasts,
+    };
+    let upgrades = TypeUpgrades(Box::new([
+        entry(drill, armored, UpgradeLasts::ForGood),
+        entry(drill, plated, UpgradeLasts::WhileMet),
+        entry(walls, walled, UpgradeLasts::ForGood),
+    ]));
+    Units::give_type(&mut game, UnitType::new(0), upgrades);
+    let unit = unit(&mut game, 0);
+    game.entity_mut(unit).insert(Owner::new(player));
+    let id = *game.get::<StableId>(unit).unwrap();
+    let held = |game: &Match| {
+        let modifiers = game.get::<Modifiers>(unit).unwrap();
+        [armored, plated, walled].map(|upgrade| {
+            modifiers
+                .get(upgrade, None)
+                .map(|carried| carried.instance.lifetime)
+        })
+    };
+    let kept = Some(Lifetime::held(Hold::Kept));
+    let while_met = Some(Lifetime::held(Hold::Upgrade));
+    game.step();
+    assert_eq!(held(&game), [None; 3]);
+    // The player's `drill`: `armored` for good, `plated` while met.
+    game.player_modifiers_mut(player).unwrap().add(drill);
+    game.step();
+    assert_eq!(held(&game), [kept, while_met, None]);
+    // Its loss, as a capture by a player of no `drill`: `armored` stays, `plated` goes.
+    game.player_modifiers_mut(player).unwrap().remove(drill);
+    game.step();
+    assert_eq!(held(&game), [kept, None, None]);
+    // The unit's own `walls`: `walled` for good; a purge of `drill`, which the unit holds of no
+    // application of its own, resets nothing.
+    Stats::apply(&mut game, id, walls, None);
+    game.step();
+    assert_eq!(held(&game), [kept, None, kept]);
+    Stats::purge_modifier(&mut game, id, drill);
+    game.step();
+    assert_eq!(held(&game), [kept, None, kept]);
+    // A purge of `walls` resets its upgrade, which `walls` again gives again.
+    Stats::purge_modifier(&mut game, id, walls);
+    assert_eq!(held(&game), [kept, None, None]);
+    game.step();
+    assert_eq!(held(&game), [kept, None, None]);
+    Stats::apply(&mut game, id, walls, None);
+    game.step();
+    assert_eq!(held(&game), [kept, None, kept]);
+    // A death ends it, as every upgrade's hold.
+    game.entity_mut(unit).insert(Dead);
+    game.step();
+    assert_eq!(held(&game), [None; 3]);
+}
+
+#[test]
 fn a_horde_counts_the_sources_of_its_members_presence_and_lends_itself_by_a_true_members_reach() {
     // A horde of 5 within 4 m as Zero Hour's import writes one (09-zero-hour.md, A horde is
     // auras): each member's aura of its presence on its allies, sparing itself; a true member by
@@ -564,9 +651,11 @@ fn a_horde_counts_the_sources_of_its_members_presence_and_lends_itself_by_a_true
             triggers: triggers.into(),
             sources: NonZeroU32::new(sources).unwrap(),
         },
+        below: None,
         conflicts: Box::new([]),
         when: None,
         modifier,
+        lasts: UpgradeLasts::WhileMet,
     };
     let upgrades = TypeUpgrades(Box::new([
         entry(&[], 1, member),

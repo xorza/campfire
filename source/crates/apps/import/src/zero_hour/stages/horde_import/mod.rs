@@ -133,6 +133,8 @@ impl HordeImport {
             sources,
             conflicts: Vec::new(),
             when: None,
+            below: None,
+            stays: false,
             modifier: modifier.clone(),
         };
         let one = NonZeroU32::MIN;

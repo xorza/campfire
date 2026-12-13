@@ -6,60 +6,77 @@ use campfire_names::{Filter, UnknownName};
 use campfire_units::{Life, UnitTypes};
 use campfire_values::{ModifierId, Named, PackageIndex, Share, TagSet, UnitType};
 
-use crate::hurt_data::HurtData;
+use crate::lifetime::Hold;
 use crate::modifier_book::ModifierBook;
 use crate::upgrades_data::UpgradesData;
 
-/// A unit type's upgrades, as its `upgrades` names them, and its `hurt` as one more
-/// (04-capabilities/stats.md, A unit type takes modifiers by upgrades; 04-capabilities/stats.md, A
-/// hurt type may hold a modifier).
+/// A unit type's upgrades, as its `upgrades` names them (04-capabilities/stats.md, A unit type
+/// takes modifiers by upgrades).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeUpgrades(pub Box<[TypeUpgrade]>);
 
-/// One upgrade of a type: its test, its conflicts, the tags its unit must pass, and the modifier
-/// it gives.
+/// One upgrade of a type: its test of triggers, the share of its unit's most life its life must
+/// be at most, its conflicts, the tags its unit must pass, the modifier it gives and how long it
+/// gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeUpgrade {
     pub test: UpgradeTest,
+    pub below: Option<Share>,
     pub conflicts: Box<[ModifierId]>,
     pub when: Option<Filter>,
     pub modifier: ModifierId,
+    pub lasts: UpgradeLasts,
 }
 
-/// What a unit must hold or be for an upgrade of its type.
+/// Which modifiers a unit must hold for an upgrade of its type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpgradeTest {
-    /// It holds one of `triggers` from `sources` sources at the least; of no trigger, always met,
-    /// as a test of nothing asks nothing (04-capabilities/stats.md, An upgrade of no trigger holds
+    /// One of `triggers` from `sources` sources at the least; of no trigger, always met, as a
+    /// test of nothing asks nothing (04-capabilities/stats.md, An upgrade of no trigger holds
     /// always).
     Any {
         triggers: Box<[ModifierId]>,
         sources: NonZeroU32,
     },
-    /// It holds each of `triggers` from `sources` sources at the least.
+    /// Each of `triggers` from `sources` sources at the least.
     All {
         triggers: Box<[ModifierId]>,
         sources: NonZeroU32,
     },
-    /// Its life is at most this share of its maximum, a unit of no life never: a type's `hurt`.
-    LifeAtMost(Share),
+}
+
+/// How long an upgrade holds its modifier: while it is met, or for good once met, by the hold
+/// `Kept` (upgrades-left.md, An upgrade may stay).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpgradeLasts {
+    WhileMet,
+    ForGood,
 }
 
 impl UpgradeTest {
-    /// The modifiers it tests its unit for; none for a test of its life.
+    /// The modifiers it tests its unit for.
     pub fn triggers(&self) -> &[ModifierId] {
         match self {
             Self::Any { triggers, .. } | Self::All { triggers, .. } => triggers,
-            Self::LifeAtMost(_) => &[],
+        }
+    }
+}
+
+impl UpgradeLasts {
+    /// The hold its modifier takes.
+    pub const fn hold(self) -> Hold {
+        match self {
+            Self::WhileMet => Hold::Upgrade,
+            Self::ForGood => Hold::Kept,
         }
     }
 }
 
 impl TypeUpgrade {
     /// Whether a unit of `tags` and `life`, which holds each modifier from as many sources as
-    /// `sources` says, a player's as one, meets it: its tags pass `when`, it passes its test, and
-    /// it holds none of its conflicts (04-capabilities/stats.md, A trigger may need several
-    /// sources).
+    /// `sources` says, a player's as one, meets it: its tags pass `when`, it passes its test, its
+    /// life is at most its share, a unit of no life never, and it holds none of its conflicts
+    /// (04-capabilities/stats.md, A trigger may need several sources).
     pub fn met(
         &self,
         tags: TagSet,
@@ -82,22 +99,22 @@ impl TypeUpgrade {
             } => triggers
                 .iter()
                 .all(|&trigger| sources(trigger) >= least.get()),
-            UpgradeTest::LifeAtMost(share) => {
-                life.is_some_and(|life| share.covers(life.current(), life.max()))
-            }
         };
+        let hurt = self
+            .below
+            .is_none_or(|share| life.is_some_and(|life| share.covers(life.current(), life.max())));
         self.when.is_none_or(|when| when.selects_tags(tags))
             && passed
+            && hurt
             && !self.conflicts.iter().any(|&conflict| sources(conflict) > 0)
     }
 }
 
 impl TypeUpgrades {
-    /// Whether an upgrade reads its unit's life, as a `hurt` does, so a change of the unit's life
-    /// alone changes what it wants.
+    /// Whether an upgrade reads its unit's life, as one of a `below` does, so a change of the
+    /// unit's life alone changes what it wants.
     pub fn reads_life(&self) -> bool {
-        let reads = |upgrade: &TypeUpgrade| matches!(upgrade.test, UpgradeTest::LifeAtMost(_));
-        self.0.iter().any(reads)
+        self.0.iter().any(|upgrade| upgrade.below.is_some())
     }
 
     /// Each conflict of an upgrade `modifier` triggers: what withholds the upgrade it buys, which
@@ -118,25 +135,39 @@ impl TypeUpgrades {
             .flat_map(|upgrade| upgrade.test.triggers().iter().copied())
     }
 
-    /// The upgrades of each unit type that stands with some, or with a `hurt`, its last, of
-    /// modifiers and tags of its package; an error for a name the package does not have.
+    /// The modifier of each upgrade that stays and that one of `purged` triggers, which a purge
+    /// of it from the unit lets go of, as Zero Hour's `Object::removeUpgrade` resets each module
+    /// the upgrade triggers (upgrades-left.md, A purge of a trigger lets its upgrades run
+    /// again).
+    pub fn reset_by<'a>(
+        &'a self,
+        purged: &'a [ModifierId],
+    ) -> impl Iterator<Item = ModifierId> + 'a {
+        self.0
+            .iter()
+            .filter(|upgrade| upgrade.lasts == UpgradeLasts::ForGood)
+            .filter(|upgrade| {
+                (upgrade.test.triggers().iter()).any(|trigger| purged.contains(trigger))
+            })
+            .map(|upgrade| upgrade.modifier)
+    }
+
+    /// The upgrades of each unit type that stands with some, of modifiers and tags of its
+    /// package; an error for a name the package does not have.
     pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let modifiers = cx.book::<ModifierBook>()?;
         let tags = cx.fact::<UnitTypes>()?.tags();
         let mut upgrades = ByIdBuilder::default();
         for unit in cx.standing() {
-            let data = unit.data.section::<UpgradesData>();
-            let hurt = unit.data.section::<HurtData>();
-            if data.is_none() && hurt.is_none() {
+            let Some(data) = unit.data.section::<UpgradesData>() else {
                 continue;
-            }
-            let data = data.map_or(&[][..], |data| &data.0);
+            };
             let at = || BookPlace::UnitType(unit.place());
             let fail = |unknown| BookError::unknown(unit.package, at(), unknown);
             let named =
                 |name: &DeclaredName| Self::modifier(modifiers, unit.package, name).map_err(fail);
-            let mut entries = Vec::with_capacity(data.len() + usize::from(hurt.is_some()));
-            for entry in data {
+            let mut entries = Vec::with_capacity(data.0.len());
+            for entry in &data.0 {
                 let when = entry
                     .when
                     .as_ref()
@@ -150,6 +181,7 @@ impl TypeUpgrades {
                 };
                 entries.push(TypeUpgrade {
                     test,
+                    below: entry.below,
                     conflicts: entry
                         .conflicts
                         .iter()
@@ -157,14 +189,11 @@ impl TypeUpgrades {
                         .collect::<Result<_, _>>()?,
                     when: when.transpose().map_err(fail)?,
                     modifier: named(&entry.modifier)?,
-                });
-            }
-            if let Some(hurt) = hurt {
-                entries.push(TypeUpgrade {
-                    test: UpgradeTest::LifeAtMost(hurt.below),
-                    conflicts: Box::new([]),
-                    when: None,
-                    modifier: named(&hurt.modifier)?,
+                    lasts: if entry.stays {
+                        UpgradeLasts::ForGood
+                    } else {
+                        UpgradeLasts::WhileMet
+                    },
                 });
             }
             upgrades.set(unit.unit_type, Self(entries.into()));
@@ -202,9 +231,11 @@ mod tests {
         let [drill, walls, mines] = [0, 1, 2].map(ModifierId::new);
         let entry = |test: UpgradeTest, conflicts: &[ModifierId], when: Option<&str>| TypeUpgrade {
             test,
+            below: None,
             conflicts: conflicts.into(),
             when: when.map(|text| Filter::parse(text, &names).unwrap()),
             modifier: ModifierId::new(9),
+            lasts: UpgradeLasts::WhileMet,
         };
         let one = NonZeroU32::MIN;
         let any = |triggers: &[ModifierId]| UpgradeTest::Any {
@@ -270,21 +301,52 @@ mod tests {
         assert!(
             built.met(none, None, holding(&[drill])) && !built.met(site, None, holding(&[drill]))
         );
-        // A hurt entry, a test of its unit's life: met at 35 of 100 life, at most 0.35, not at 36,
-        // nor by a unit of no life.
+        // An entry of `below`, a test of its unit's life: of no trigger, met at 35 of 100 life,
+        // at most 0.35, not at 36, nor by a unit of no life; of a trigger, met at 35 only while
+        // it holds the trigger too.
         let share = Share::billionths(350_000_000).unwrap();
-        let hurt = entry(UpgradeTest::LifeAtMost(share), &[], None);
+        let hurt = TypeUpgrade {
+            below: Some(share),
+            ..entry(any(&[]), &[], None)
+        };
         let life = |current: i64| Some(Life::full(Num::int(100)).spent(Num::int(100 - current)));
         assert!(hurt.met(none, life(35), holding(&[])));
         assert!(!hurt.met(none, life(36), holding(&[])));
         assert!(!hurt.met(none, None, holding(&[])));
-        // Its conflicts withhold what its triggers buy, and a test of life has no trigger.
-        let upgrades = TypeUpgrades([unmined, both, hurt].into());
+        let hurt_drilled = TypeUpgrade {
+            below: Some(share),
+            ..entry(any(&[drill]), &[], None)
+        };
+        assert!(hurt_drilled.met(none, life(35), holding(&[drill])));
+        assert!(!hurt_drilled.met(none, life(35), holding(&[])));
+        assert!(!hurt_drilled.met(none, life(36), holding(&[drill])));
+        // Its conflicts withhold what its triggers buy, and an entry of `below` reads life.
+        let upgrades = TypeUpgrades([unmined.clone(), both.clone(), hurt].into());
         assert!(upgrades.reads_life());
         assert!(!TypeUpgrades([either].into()).reads_life());
         assert_eq!(upgrades.withholding(drill).collect::<Vec<_>>(), [mines]);
         assert_eq!(upgrades.withholding(walls).count(), 0);
         assert_eq!(upgrades.withheld(mines).collect::<Vec<_>>(), [drill]);
         assert_eq!(upgrades.withheld(drill).count(), 0);
+        // A purge of a trigger resets the upgrades that stay of it alone: the walls or the drill
+        // reset the staying entry of both, modifier 7, not the unmined entry, which holds while
+        // met, and the mines, a conflict, nothing.
+        let kept = TypeUpgrade {
+            modifier: ModifierId::new(7),
+            lasts: UpgradeLasts::ForGood,
+            ..both
+        };
+        let upgrades = TypeUpgrades([unmined, kept].into());
+        assert_eq!(
+            upgrades.reset_by(&[walls]).collect::<Vec<_>>(),
+            [ModifierId::new(7)]
+        );
+        assert_eq!(
+            upgrades.reset_by(&[mines, drill]).collect::<Vec<_>>(),
+            [ModifierId::new(7)]
+        );
+        assert_eq!(upgrades.reset_by(&[mines]).count(), 0);
+        assert_eq!(UpgradeLasts::ForGood.hold(), Hold::Kept);
+        assert_eq!(UpgradeLasts::WhileMet.hold(), Hold::Upgrade);
     }
 }

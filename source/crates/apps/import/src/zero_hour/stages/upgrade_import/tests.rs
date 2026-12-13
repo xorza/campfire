@@ -76,6 +76,8 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
             sources: NonZeroU32::MIN,
             conflicts: vec![declared("upgrade_b")],
             when: None,
+            below: None,
+            stays: true,
             modifier: declared("upgrade_a_life_50"),
         }
     );
@@ -466,6 +468,8 @@ fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifi
             sources: NonZeroU32::MIN,
             conflicts: Vec::new(),
             when: Some(rules.names.built.clone()),
+            below: None,
+            stays: true,
             modifier: id.clone(),
         }]
     );
@@ -509,6 +513,8 @@ fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifi
                 sources: NonZeroU32::MIN,
                 conflicts: Vec::new(),
                 when: Some(rules.names.built.clone()),
+                below: None,
+                stays: true,
                 modifier: id.clone(),
             }],
             "{object}"
@@ -526,6 +532,8 @@ fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifi
                 sources: NonZeroU32::MIN,
                 conflicts: vec![declared("upgrade_emp")],
                 when: Some(rules.names.built.clone()),
+                below: None,
+                stays: true,
                 modifier: wall_id.clone(),
             },
             UpgradeData {
@@ -534,6 +542,8 @@ fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifi
                 sources: NonZeroU32::MIN,
                 conflicts: Vec::new(),
                 when: Some(rules.names.built.clone()),
+                below: None,
+                stays: true,
                 modifier: emp_id.clone(),
             }
         ]

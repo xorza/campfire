@@ -246,7 +246,8 @@ impl<'r> GameWrite<'r> {
         self.textures.write_rest(&mut self.writer, files)?;
         let retaliation = rules_package::retaliation(game.ai.human, &game.names)?;
         let guard = rules_package::guard(game.ai.human)?;
-        let type_modifiers = types.modifiers(&game.names, &mut stores.modifiers)?;
+        let type_modifiers =
+            types.modifiers(&game.names, &mut stores.modifiers, &mut stores.additions)?;
         let mode = ModeImport {
             start: &start,
             additions: &stores.additions,

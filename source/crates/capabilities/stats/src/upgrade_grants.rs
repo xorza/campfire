@@ -7,19 +7,20 @@ use campfire_declarations::ById;
 use campfire_players::PlayerRows;
 use campfire_sim::StableId;
 use campfire_units::{Dead, Life, Owner};
-use campfire_values::{ModifierId, TagSet, UnitTags, UnitType};
+use campfire_values::{ModifierId, Rank, TagSet, UnitTags, UnitType};
 
-use crate::grants::{GrantFrom, Grants};
+use crate::grants::{Grant, GrantFrom, Grants};
 use crate::lifetime::Hold;
 use crate::modifiers::Modifiers;
 use crate::player_grants::Revisits;
 use crate::player_modifiers::PlayerModifiers;
-use crate::type_upgrades::TypeUpgrades;
+use crate::type_upgrades::{TypeUpgrades, UpgradeLasts};
 
 /// The grants of the modifiers each unit holds by its type's upgrades: each entry's modifier
-/// while its player's modifiers and its own, each counted by its sources, meet the entry, from no
-/// source, at rank 1, while the unit lives (04-capabilities/stats.md, A unit type takes modifiers
-/// by upgrades).
+/// while its player's modifiers and its own, each counted by its sources, meet the entry, or for
+/// good from the first time they do for an entry that stays, from no source, at rank 1, while
+/// the unit lives (04-capabilities/stats.md, A unit type takes modifiers by upgrades;
+/// upgrades-left.md, An upgrade may stay).
 #[derive(Debug)]
 pub(crate) struct UpgradeGrants;
 
@@ -38,20 +39,22 @@ type UpgradedUnit = (
 impl UpgradeGrants {
     /// Pushes the grants of each unit's upgrades: each entry of its type that its player's
     /// modifiers and its own, those no player's or upgrade's hold gives it, and its life meet,
-    /// while it lives, and none of each other it holds by an upgrade. What a unit wants follows
-    /// from its type, its owner, its tags, its death, its modifiers, its life, its player's
-    /// modifiers and the book, so a run visits only the units of which one changed since its last,
-    /// its life only for a type whose upgrades read it, unless the book changed, and of those only
-    /// the units of a type with upgrades or that hold an upgrade's modifier.
+    /// while it lives, and none of each other it holds by an upgrade while met; one that stays it
+    /// holds already is kept, met or not. What a unit wants follows from its type, its owner, its
+    /// tags, its death, its modifiers, its life, its player's modifiers and the book, so a run
+    /// visits only the units of which one changed since its last, its life only for a type whose
+    /// upgrades read it, unless the book changed, and of those only the units of a type with
+    /// upgrades or that hold an upgrade's modifier.
     pub(crate) fn want(
         book: Res<'_, ById<UnitType, TypeUpgrades>>,
         players: PlayerRows<'_, '_, PlayerModifiers>,
         mut revisits: Revisits<'_, '_>,
         mut grants: ResMut<'_, Grants>,
         units: Query<'_, '_, UpgradedUnit>,
-        (mut changed, mut again, mut wanted): (
+        (mut changed, mut again, mut wanted, mut kept): (
             Local<'_, Vec<PlayerSlot>>,
             Local<'_, Vec<Entity>>,
+            Local<'_, Vec<ModifierId>>,
             Local<'_, Vec<ModifierId>>,
         ),
     ) {
@@ -73,18 +76,26 @@ impl UpgradeGrants {
                 let instance = carried.instance;
                 instance.source.is_none() && instance.lifetime.held_by(Hold::Upgrade)
             });
+            let held_for_good = |modifier| {
+                modifiers
+                    .get(modifier, None)
+                    .is_some_and(|carried| carried.instance.lifetime.held_by(Hold::Kept))
+            };
             if !visits || (upgrades.is_none() && held.clone().next().is_none()) {
                 continue;
             }
             wanted.clear();
+            kept.clear();
             let player = players.of(owner.as_deref());
             // Its own: what neither its player's hold nor an upgrade's gives it, as the player's
             // are read from the player, and an upgrade's modifier triggers no upgrade.
             let own = modifiers.iter().filter(|carried| {
                 let instance = carried.instance;
+                let lifetime = instance.lifetime;
                 instance.source.is_some()
-                    || !(instance.lifetime.held_by(Hold::Player)
-                        || instance.lifetime.held_by(Hold::Upgrade))
+                    || !(lifetime.held_by(Hold::Player)
+                        || lifetime.held_by(Hold::Upgrade)
+                        || lifetime.held_by(Hold::Kept))
             });
             // A unit carries one instance of a modifier from each source, and its player's
             // counts as one more (04-capabilities/stats.md, A trigger may need several sources).
@@ -101,18 +112,32 @@ impl UpgradeGrants {
                 let life = life.as_deref().copied();
                 let met = entries.filter(|entry| entry.met(tags, life, sources));
                 for entry in met {
-                    if !wanted.contains(&entry.modifier) {
-                        wanted.push(entry.modifier);
+                    match entry.lasts {
+                        UpgradeLasts::WhileMet if !wanted.contains(&entry.modifier) => {
+                            wanted.push(entry.modifier);
+                        }
+                        UpgradeLasts::ForGood
+                            if !held_for_good(entry.modifier)
+                                && !kept.contains(&entry.modifier) =>
+                        {
+                            kept.push(entry.modifier);
+                        }
+                        UpgradeLasts::WhileMet | UpgradeLasts::ForGood => {}
                     }
                 }
             }
             wanted.sort_unstable();
-            grants.of(entity, id).hold_exactly(
-                Hold::Upgrade,
-                GrantFrom::Nobody,
-                &wanted,
-                Some(&modifiers),
-            );
+            let mut run = grants.of(entity, id);
+            run.hold_exactly(Hold::Upgrade, GrantFrom::Nobody, &wanted, Some(&modifiers));
+            for &modifier in &*kept {
+                run.push(Grant {
+                    modifier,
+                    from: GrantFrom::Nobody,
+                    hold: Hold::Kept,
+                    action: None,
+                    rank: Some(Rank::FIRST),
+                });
+            }
         }
     }
 }

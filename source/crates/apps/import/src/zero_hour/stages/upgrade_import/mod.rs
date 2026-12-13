@@ -487,6 +487,10 @@ impl UpgradeImport {
             }
             _ => (effect, None, None, None),
         };
+        // An entry stays once met, as `UpgradeMux` runs a module once, but a radar's, which falls
+        // while its player is short of power (upgrades-left.md, An upgrade may stay;
+        // 09-zero-hour.md, The radar falls by an upgrade's conflict).
+        let stays = !matches!(module.effect, UpgradeEffect::Radar { .. });
         let (triggers, all, conflicts) = match module.effect {
             UpgradeEffect::Radar { disable_proof } => {
                 let short = (!disable_proof).then(|| names.underpowered.clone());
@@ -511,6 +515,8 @@ impl UpgradeImport {
                     sources: NonZeroU32::MIN,
                     conflicts,
                     when,
+                    below: None,
+                    stays,
                     modifier: name,
                 },
                 effect,
@@ -532,6 +538,8 @@ impl UpgradeImport {
                 sources: NonZeroU32::MIN,
                 conflicts: conflicts.clone(),
                 when: when.clone(),
+                below: None,
+                stays,
                 modifier: replacing.clone(),
             },
             effect: ImportedModifier {
@@ -548,6 +556,8 @@ impl UpgradeImport {
                 sources: NonZeroU32::MIN,
                 conflicts: conflicts.into_iter().chain([upgrade.clone()]).collect(),
                 when,
+                below: None,
+                stays,
                 modifier: name,
             },
             effect,

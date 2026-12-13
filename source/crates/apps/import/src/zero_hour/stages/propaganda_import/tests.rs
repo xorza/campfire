@@ -133,6 +133,8 @@ fn a_tower_is_an_aura_of_its_heal_an_upgrade_of_its_own_type_while_built_or_of_i
         sources: NonZeroU32::MIN,
         conflicts: conflicts.iter().map(|name| declared(name)).collect(),
         when: None,
+        below: None,
+        stays: false,
         modifier: declared(modifier),
     };
     let built = |triggers, modifier| UpgradeData {

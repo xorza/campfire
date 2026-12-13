@@ -1,4 +1,4 @@
-data_version 152
+data_version 153
 actions.player_cooldowns e392c93f37f118db
 actions.progress faf2b4e83eecdf70
 actions.slot_times 64ae3f2de79539cf
@@ -112,7 +112,7 @@ stats.level ad5ac71447c2fd50
 stats.modifier_clocks 5af3c8c15034127c
 stats.modifier_expiries 0b4f8706c97b2e3a
 stats.modifier_starts 1660e34130547468
-stats.modifiers e95bd8efa4670cb2
+stats.modifiers fc8bbe7dcf322fe7
 stats.player_modifiers a8df3177805e52f3
 stats.pools 7afa89e615deaaca
 units.accel_step 963d57f3ef8c2a5e

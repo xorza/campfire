@@ -30,8 +30,10 @@ pub enum Ends {
 /// streak, which its stage keeps; an item its carrier carries; its carrier's type's upgrade,
 /// which keeps it while its triggers are met; its carrier's level on a track, which keeps it
 /// while the carrier is at that level; the target its carrier fired at last, whose tags keep it;
-/// or its carrier's assist, which keeps it while the carrier assists. Every hold from one source
-/// of one modifier is one hold: which of them holds it changes nothing.
+/// its carrier's assist, which keeps it while the carrier assists; or an upgrade that stays,
+/// which keeps it from the first time its entry is met until its carrier dies or a purge of a
+/// trigger of the entry (upgrades-left.md, An upgrade may stay). Every hold from one
+/// source of one modifier is one hold: which of them holds it changes nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll)]
 pub enum Hold {
     Passive,
@@ -45,6 +47,7 @@ pub enum Hold {
     Level,
     Target,
     Assist,
+    Kept,
 }
 
 impl Hold {
@@ -156,7 +159,7 @@ impl Lifetime {
 
 /// A hold set holds one bit of its `u16` for each hold.
 const _: () = assert!(
-    (Hold::Level as u32) < u16::BITS,
+    (Hold::Kept as u32) < u16::BITS,
     "each hold has a bit of the set"
 );
 
@@ -253,13 +256,15 @@ mod tests {
             .union(HoldSet::of(Hold::Upgrade))
             .union(HoldSet::of(Hold::Level))
             .union(HoldSet::of(Hold::Target))
-            .union(HoldSet::of(Hold::Assist));
-        // Eleven holds, bits 0 to 10; a bit past them, 11, decodes to nothing.
-        assert_eq!(all.0, 0b111_1111_1111);
+            .union(HoldSet::of(Hold::Assist))
+            .union(HoldSet::of(Hold::Kept));
+        // Twelve holds, bits 0 to 11; a bit past them, 12, decodes to nothing.
+        assert_eq!(all.0, 0b1111_1111_1111);
         let decode = |bits: u16| Binary::decode::<HoldSet>(&Binary::encode(&bits)).ok();
-        assert_eq!(decode(0b111_1111_1111), Some(all));
+        assert_eq!(decode(0b1111_1111_1111), Some(all));
         assert_eq!(decode(0b10_0000_0000), Some(HoldSet::of(Hold::Target)));
         assert_eq!(decode(0b100_0000_0000), Some(HoldSet::of(Hold::Assist)));
-        assert_eq!(decode(0b1000_0000_0000), None);
+        assert_eq!(decode(0b1000_0000_0000), Some(HoldSet::of(Hold::Kept)));
+        assert_eq!(decode(0b1_0000_0000_0000), None);
     }
 }

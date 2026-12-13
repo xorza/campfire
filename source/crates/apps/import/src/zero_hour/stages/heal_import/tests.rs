@@ -314,6 +314,8 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         sources: NonZeroU32::MIN,
         conflicts: Vec::new(),
         when: None,
+        below: None,
+        stays: false,
         modifier: declared(modifier),
     };
     let base = UpgradeData {

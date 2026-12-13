@@ -90,9 +90,13 @@ impl<'w> CarriedMut<'w> {
     }
 
     /// See `Modifiers::purge`.
-    pub(crate) fn purge(&mut self, grants: impl Fn(ModifierId) -> bool) {
+    pub(crate) fn purge(
+        &mut self,
+        grants: impl Fn(ModifierId) -> bool,
+        purged: impl FnMut(ModifierId),
+    ) {
         let Parts { modifiers, clocks } = self.parts();
-        let touched = modifiers.purge(clocks, grants);
+        let touched = modifiers.purge(clocks, grants, purged);
         self.mark(touched);
     }
 

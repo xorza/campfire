@@ -50,7 +50,6 @@ mod grant_pass;
 mod grants;
 mod held_modifiers;
 mod held_pass;
-mod hurt_data;
 mod instance;
 mod interval;
 mod interval_action_data;
@@ -136,7 +135,6 @@ pub use crate::grant_pass::GrantPass;
 pub use crate::grants::{Grant, GrantChange, GrantFrom, Grants, GrantsIter, UnitGrants, UnitRun};
 pub use crate::held_modifiers::{Held, HeldModifiers};
 pub use crate::held_pass::HeldPass;
-pub use crate::hurt_data::HurtData;
 pub use crate::instance::{Instance, StackEnd, StatShare};
 pub use crate::interval::Interval;
 pub use crate::interval_action_data::IntervalActionData;
@@ -195,7 +193,7 @@ pub use crate::stats_world::StatsWorld;
 pub use crate::type_passive::TypePassive;
 pub use crate::type_pools::TypePools;
 pub use crate::type_pools_data::TypePoolsData;
-pub use crate::type_upgrades::{TypeUpgrade, TypeUpgrades, UpgradeTest};
+pub use crate::type_upgrades::{TypeUpgrade, TypeUpgrades, UpgradeLasts, UpgradeTest};
 pub use crate::unit_pools::{PoolMeters, PoolMetersMut, UnitPools, UnitPoolsReadOnly};
 pub use crate::unit_stats::UnitStats;
 pub use crate::upgrades_data::{UpgradeData, UpgradesData};
@@ -303,7 +301,6 @@ impl Module for Stats {
         d.section::<StatsData>();
         d.section::<PassiveData>();
         d.section::<UpgradesData>();
-        d.section::<HurtData>();
         d.section::<ModeStatsData>();
         d.section::<ModePoolsData>();
         d.removals::<Dead>();
@@ -509,6 +506,32 @@ impl Stats {
         }
     }
 
+    /// Lets go of the modifier unit `id` holds for good by each upgrade of its type that stays
+    /// and that one of `purged` triggers, the modifiers a purge just ended the application of on
+    /// it, so the upgrade runs again once met (upgrades-left.md, A purge of a trigger lets
+    /// its upgrades run again).
+    pub(crate) fn reset_upgrades(world: &mut World, id: StableId, purged: &[ModifierId]) {
+        if purged.is_empty() {
+            return;
+        }
+        let Some(entity) = world.entity_of(id) else {
+            return;
+        };
+        let Some(&unit_type) = world.get::<UnitType>(entity) else {
+            return;
+        };
+        let book = world.resource::<ById<UnitType, TypeUpgrades>>();
+        let Some(upgrades) = book.get(unit_type) else {
+            return;
+        };
+        let reset: Vec<ModifierId> = upgrades.reset_by(purged).collect();
+        CarriedMut::with(world, entity, |carried| {
+            for modifier in reset {
+                carried.release(modifier, None, Hold::Kept);
+            }
+        });
+    }
+
     /// `has_way` of the match's books at its rate.
     pub fn modifier_has_way(
         world: &World,
@@ -537,7 +560,7 @@ pub mod internals {
     use campfire_sim::{MatchRate, SimWorld, StableId};
     use campfire_units::{Life, ScriptBook, StatId, UnitTypeBook, Units};
     use campfire_values::{
-        ActionId, ModifierId, NameId, Names, PackageIndex, Param, Stat, TagSet, UnitType,
+        ActionId, ModifierId, NameId, Names, PackageIndex, Param, Rank, Stat, TagSet, UnitType,
     };
 
     use crate::Stats;
@@ -547,6 +570,7 @@ pub mod internals {
     use crate::modifier_data::ModifierData;
     use crate::modifiers::Modifiers;
     use crate::param_book::ParamBook;
+    use crate::purged::Purged;
     use crate::stat_book::StatBook;
     use crate::stat_op::StatOp;
     use crate::stat_rule::StatRule;
@@ -586,6 +610,22 @@ pub mod internals {
             source: Option<StableId>,
         ) {
             CarriedMut::with_unit(world, carrier, |carried| carried.remove(id, source));
+        }
+
+        /// Purges the modifier `id` from `carrier`, as a listed `purge = { modifier }` in the
+        /// running tick would.
+        pub fn purge_modifier(world: &mut World, carrier: StableId, id: ModifierId) {
+            let purge = StatsEffect::Purge {
+                carrier,
+                ends: Purged::Modifier(id),
+            };
+            let applier = Applier {
+                source: None,
+                action: None,
+                rank: Rank::FIRST,
+                hold: None,
+            };
+            purge.apply_world(world, applier);
         }
 
         /// The modifiers `id` carries, each with its source, in their order.

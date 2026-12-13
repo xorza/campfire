@@ -25,7 +25,7 @@ use campfire_package_format::PackageReader;
 use campfire_production::{DockData, DropOffData, NodeData, RepairData, SellData};
 use campfire_progression::{ModePerksData, TypeTracksData};
 use campfire_projectiles::DecoysData;
-use campfire_stats::{HurtData, ModePoolsData, ModifiersData, UpgradeData, UpgradesData};
+use campfire_stats::{ModePoolsData, ModifiersData, UpgradeData, UpgradesData};
 use campfire_units::{BoundsData, TypeTagsData};
 use campfire_values::{PackagePath, Stat};
 use campfire_vision::{GridData, StealthData, VisionData};
@@ -400,17 +400,17 @@ impl ImportCheck<'_> {
         );
     }
 
-    /// The researches of every command set, the upgrade modules the unit types take, and the
+    /// The researches of every command set, the upgrade entries the unit types hold, and the
     /// modules and objects of sets dropped, by cause.
     pub(crate) fn upgrades(&mut self) {
         let units = self.packages.content().units.values();
-        let modules = units
+        let entries = units
             .filter_map(|unit| unit.section::<UpgradesData>())
             .map(|upgrades| upgrades.0.len())
             .sum();
         let upgraded = UpgradedCounts {
             researches: self.kind_count(ActionKind::Research),
-            modules,
+            entries,
             dropped: self.dropped(UpgradeDropCause::ALL, |loss| match loss {
                 ImportLoss::Upgrade(object) => Some(object.cause),
                 ImportLoss::UpgradeModule { cause, .. } => Some(*cause),
@@ -421,7 +421,7 @@ impl ImportCheck<'_> {
         self.failures
             .extend(Differs::of(upgraded, expected).map(CheckFailure::Upgraded));
         self.measured.upgraded = Some(upgraded);
-        info!(%upgraded, "the researches and the upgrade modules");
+        info!(%upgraded, "the researches and the upgrade entries");
     }
 
     /// The docks' nodes, the supply centers' drop-offs, the gatherers' gathers, the hackers'
@@ -810,7 +810,12 @@ impl ImportCheck<'_> {
             if !locomotor.corrects {
                 driven.uncorrected += 1;
             }
-            if let Some(hurt) = unit.section::<HurtData>() {
+            let upgrades = unit
+                .section::<UpgradesData>()
+                .into_iter()
+                .flat_map(|data| &data.0);
+            let hurts = upgrades.filter(|entry| entry.below.is_some() && entry.triggers.is_empty());
+            for hurt in hurts {
                 driven.hurt += 1;
                 modifiers.insert(hurt.modifier.clone());
             }
