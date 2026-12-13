@@ -13,7 +13,7 @@ use crate::files::script_list::ScriptOrder;
 /// The mode's `data/mode.toml`: its scripts, its bots, the defaults of its unit types' sections,
 /// the mode's own data, and its actions and modifiers, which its content holds beside the unit
 /// types of `data/units.toml`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub struct ModeFile {
     pub(crate) scripts: ScriptOrder,
     pub(crate) bots: BotList,

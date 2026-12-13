@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_actions::{
     ActionKind, KindSection, KindSections, KindTakes, ListedSpec, PipelineField, Takes,
 };
@@ -61,8 +59,8 @@ impl Listed for DropActionData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn KindSection> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn KindSection> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}

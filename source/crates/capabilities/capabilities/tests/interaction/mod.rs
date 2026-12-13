@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{
     ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget, Actions,
@@ -174,7 +172,7 @@ fn use_data(channel: Option<bool>) -> ActionData {
             )
             .keys
         },
-        section: Arc::new(UseActionData::default()),
+        section: Box::new(UseActionData::default()),
         ..ActionData::of(
             Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
             CastData::default(),

@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_actions::{
     EffectData, EffectError, EffectResolveCx, EffectRuleCx, ListedAt, ListedEffect, ListedEffects,
     ListedSpec, SlotSelect,
@@ -38,8 +36,8 @@ impl Listed for RechargeEffectData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn ListedEffect> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn ListedEffect> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}

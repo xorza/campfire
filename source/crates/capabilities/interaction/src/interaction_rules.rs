@@ -1,5 +1,3 @@
-use std::any::Any;
-
 use campfire_actions::{
     ActionData, ActionKind, ActionsData, SlotClaim, SlotClaims, SpawnEffectData, Targeting,
     TypeSlotsData,
@@ -153,7 +151,7 @@ impl Interaction {
             };
             for (id, action) in &actions.0 {
                 for effect in action.effects() {
-                    let spawn = (&*effect.does as &dyn Any).downcast_ref::<SpawnEffectData>();
+                    let spawn = effect.does::<SpawnEffectData>();
                     let Some((spawn, inside)) =
                         spawn.and_then(|spawn| Some((spawn, spawn.inside.as_ref()?)))
                     else {

@@ -16,7 +16,7 @@ use crate::books::units_seed::UnitsSeed;
 /// What a package holds for a match: its unit types by name, and the sections of the modules that
 /// read the rest, its actions, modifiers and item types by id. The mode, an avatar and a loadout
 /// hold the same shape, and the load lets only the mode hold item types.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Default)]
 pub struct PackageContent {
     pub units: BTreeMap<DeclaredName, UnitTypeData>,
     pub sections: Sections,

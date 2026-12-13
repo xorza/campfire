@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
-use std::sync::Arc;
 
 use campfire_abilities::Abilities;
 use campfire_actions::{ActionData, ActionKeys, ActionTarget, Targeting};
@@ -119,7 +118,7 @@ impl Casts {
                         targeting: Targeting::Point,
                         ..free.keys
                     },
-                    delivery: Some(Arc::new(AreaDeliveryData {
+                    delivery: Some(Box::new(AreaDeliveryData {
                         area: DeclaredName::new("field").unwrap(),
                     })),
                     ..free

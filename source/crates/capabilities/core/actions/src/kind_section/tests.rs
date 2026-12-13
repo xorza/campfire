@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_declarations::{Listed, SectionReaders};
 use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
@@ -49,8 +47,8 @@ impl Listed for TestKind {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn KindSection> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn KindSection> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}

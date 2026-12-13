@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use campfire_abilities::internals::{MANA, RAGE};
 use campfire_abilities::*;
@@ -264,7 +263,7 @@ fn a_listed_move_knocks_back_and_dashes_as_the_calls_do_and_the_dash_delivers_th
         to: MoveUnit::Reached,
         speed: int(30),
     };
-    let damage = Arc::new(DamageEffectData {
+    let damage = Box::new(DamageEffectData {
         amount: int(1),
         kind: DeclaredName::new("true").unwrap(),
         death: None,
@@ -282,8 +281,8 @@ fn a_listed_move_knocks_back_and_dashes_as_the_calls_do_and_the_dash_delivers_th
             .keys
         },
         on_resolve: vec![
-            effect(Arc::new(knock_back), EffectTo::Reached),
-            effect(Arc::new(dash), EffectTo::Source),
+            effect(Box::new(knock_back), EffectTo::Reached),
+            effect(Box::new(dash), EffectTo::Source),
         ],
         on_end: vec![effect(damage, EffectTo::Source)],
         ..ActionData::of(
@@ -605,7 +604,7 @@ fn a_steal_takes_its_amount_or_all_its_victim_holds_for_the_casters_player() {
     let mut game = abilities_match();
     let gold = ResourceId::new(0);
     let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
-    let steal = Arc::new(StealEffectData {
+    let steal = Box::new(StealEffectData {
         name: DeclaredName::new("gold").unwrap(),
         amount: int(1000),
     });
@@ -683,13 +682,13 @@ fn a_sabotage_cuts_its_targets_power_restarts_its_casts_and_spends_its_caster() 
     let data = ActionData {
         on_resolve: vec![
             effect(
-                Arc::new(OutageEffectData {
+                Box::new(OutageEffectData {
                     duration_ms: int(1000),
                 }),
                 EffectTo::Reached,
             ),
-            effect(Arc::new(RechargeEffectData::default()), EffectTo::Reached),
-            effect(Arc::new(RemoveEffectData {}), EffectTo::Source),
+            effect(Box::new(RechargeEffectData::default()), EffectTo::Reached),
+            effect(Box::new(RemoveEffectData {}), EffectTo::Source),
         ],
         ..ActionData::of(any(), CastData::default())
     };
@@ -699,7 +698,7 @@ fn a_sabotage_cuts_its_targets_power_restarts_its_casts_and_spends_its_caster() 
         actions: Some(vec![DeclaredName::new("lunge").unwrap()]),
     };
     let data = ActionData {
-        on_resolve: vec![effect(Arc::new(lunges), EffectTo::Reached)],
+        on_resolve: vec![effect(Box::new(lunges), EffectTo::Reached)],
         ..ActionData::of(any(), CastData::default())
     };
     let unpause = Abilities::load_weapon(&mut game, "unpause", &data);

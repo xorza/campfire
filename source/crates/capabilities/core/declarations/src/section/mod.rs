@@ -1,5 +1,4 @@
 use std::fmt::Debug;
-use std::sync::Arc;
 
 use campfire_codec::{StructFields, TomlError, TomlValue};
 use campfire_script::{ApiBuilder, DataTable, Status};
@@ -15,7 +14,7 @@ pub(crate) mod sections;
 /// A key of a data table that a module reads as its own type, which it registers by that key, so
 /// no table lists the sections of every module (02-engine-core.md, A table's sections are its
 /// modules').
-pub trait Section: ReadValue + Clone + Eq + Debug + Send + Sync + 'static {
+pub trait Section: ReadValue + Debug + Send + Sync + 'static {
     /// The table it is a key of.
     const TABLE: SectionTable;
 
@@ -113,7 +112,7 @@ pub trait Listed: ReadValue + 'static {
     const STATUS: Status;
 
     /// The member as its set holds it.
-    fn into_listed(self) -> Arc<<Self::Set as ListedSet>::Value>;
+    fn into_listed(self) -> Box<<Self::Set as ListedSet>::Value>;
 
     /// Binds what a script gives of the member beside its key: an effect's call of `ctx`, which
     /// queues the effect value its data queues; nothing for a member no call gives, as an action's

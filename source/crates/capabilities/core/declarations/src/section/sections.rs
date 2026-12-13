@@ -14,10 +14,6 @@ pub(crate) trait SectionValue: Any + Send + Sync {
 
     fn table(&self) -> SectionTable;
 
-    fn clone_box(&self) -> Box<dyn SectionValue>;
-
-    fn eq_dyn(&self, other: &dyn SectionValue) -> bool;
-
     fn fmt_value(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result;
 }
 
@@ -28,15 +24,6 @@ impl<S: Section> SectionValue for S {
 
     fn table(&self) -> SectionTable {
         S::TABLE
-    }
-
-    fn clone_box(&self) -> Box<dyn SectionValue> {
-        Box::new(self.clone())
-    }
-
-    fn eq_dyn(&self, other: &dyn SectionValue) -> bool {
-        let other: &dyn Any = other;
-        other.downcast_ref::<S>() == Some(self)
     }
 
     fn fmt_value(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -53,7 +40,7 @@ impl Sections {
     }
 
     /// Its section `S`, or the value a table that does not give it reads as.
-    pub fn get_or_default<S: Section + Default>(&self) -> Cow<'_, S> {
+    pub fn get_or_default<S: Section + Default + Clone>(&self) -> Cow<'_, S> {
         self.get()
             .map_or_else(|| Cow::Owned(S::default()), Cow::Borrowed)
     }
@@ -90,25 +77,6 @@ impl Sections {
         self.0.is_empty()
     }
 }
-
-impl Clone for Sections {
-    fn clone(&self) -> Self {
-        Self(self.0.iter().map(|section| section.clone_box()).collect())
-    }
-}
-
-/// Two give the same sections, each equal, in any order.
-impl PartialEq for Sections {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.len() == other.0.len()
-            && self
-                .0
-                .iter()
-                .all(|section| (other.0.iter()).any(|held| section.eq_dyn(&**held)))
-    }
-}
-
-impl Eq for Sections {}
 
 /// Each section by its key.
 impl fmt::Debug for Sections {

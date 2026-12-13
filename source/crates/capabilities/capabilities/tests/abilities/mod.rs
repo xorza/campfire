@@ -1,10 +1,9 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use campfire_abilities::*;
 use campfire_actions::{
     ActionData, ActionKeys, ActionRange, CooldownHolder, DeliverySection, EffectData, EffectTo,
-    KindSection, ListedEffect, PipelineField, RangeField, Targeting,
+    ListedEffect, PipelineField, RangeField, Targeting,
 };
 use campfire_capabilities::Match;
 use campfire_capabilities::internals::*;
@@ -122,60 +121,76 @@ fn stat_attack() -> AttackData {
 #[test]
 fn a_kinds_section_names_the_first_pipeline_field_it_misuses() {
     // Strike is a cast: its script, cooldown, cost and params are a cast's to take.
-    let mut action = Abilities::strike();
-    assert_eq!(action.misused(), None);
+    assert_eq!(Abilities::strike().misused(), None);
     let attack = stat_attack();
     let train = TrainData {
         unit_type: DeclaredName::new("grunt").unwrap(),
         requires: None,
         at_place: false,
     };
-    let of = |action: &ActionData, section: Arc<dyn KindSection>| ActionData {
-        section,
-        ..action.clone()
-    };
     // As an attack, its script comes first of what an attack never takes; as a train, also its
     // script, before the range a train never takes.
-    let attacking = |action: &ActionData| of(action, Arc::new(attack.clone()));
-    let training = |action: &ActionData| of(action, Arc::new(train.clone()));
-    assert_eq!(attacking(&action).misused(), Some(PipelineField::Script));
-    assert_eq!(training(&action).misused(), Some(PipelineField::Script));
+    let attacking = |action: ActionData| ActionData {
+        section: Box::new(attack.clone()),
+        ..action
+    };
+    let training = |action: ActionData| ActionData {
+        section: Box::new(train.clone()),
+        ..action
+    };
+    assert_eq!(
+        attacking(Abilities::strike()).misused(),
+        Some(PipelineField::Script)
+    );
+    assert_eq!(
+        training(Abilities::strike()).misused(),
+        Some(PipelineField::Script)
+    );
     // With no script or cooldown, an attack takes the rest, its `on_hit` and `on_end` lists among
     // them, as its kind sees it: the rules refuse an end of an attack of no projectile.
-    action.keys.script = None;
-    action.keys.cooldown_ms = None;
-    action.on_hit = sapper(false).on_hit;
-    assert_eq!(attacking(&action).misused(), None);
-    let ending = ActionData {
-        on_end: action.on_hit.clone(),
-        ..action.clone()
+    let bare = || ActionData {
+        keys: ActionKeys {
+            script: None,
+            cooldown_ms: None,
+            ..Abilities::strike().keys
+        },
+        on_hit: sapper(false).on_hit,
+        ..Abilities::strike()
     };
-    assert_eq!(attacking(&ending).misused(), None);
+    assert_eq!(attacking(bare()).misused(), None);
+    let ending = ActionData {
+        on_end: sapper(false).on_hit,
+        ..bare()
+    };
+    assert_eq!(attacking(ending).misused(), None);
     // A cast alone keeps its cooldown on its player (04-capabilities/actions.md, A power's cooldown
     // may be its player's).
+    let action = bare();
     let shared = ActionData {
         keys: ActionKeys {
             cooldown_holder: CooldownHolder::Player,
-            ..action.clone().keys
+            ..action.keys
         },
-        ..action.clone()
+        ..action
     };
     assert_eq!(
-        attacking(&shared).misused(),
+        attacking(shared).misused(),
         Some(PipelineField::CooldownHolder)
     );
     // An attack must have a range.
+    let action = bare();
     let unranged = ActionData {
         keys: ActionKeys {
             range: None,
-            ..action.clone().keys
+            ..action.keys
         },
-        ..action.clone()
+        ..action
     };
-    assert_eq!(attacking(&unranged).misused(), Some(PipelineField::Range));
+    assert_eq!(attacking(unranged).misused(), Some(PipelineField::Range));
     // A train never takes a range, params or a hit list; with none, it takes the rest.
-    assert_eq!(training(&action).misused(), Some(PipelineField::Range));
-    let trained = ActionData {
+    assert_eq!(training(bare()).misused(), Some(PipelineField::Range));
+    let action = bare();
+    let trained = training(ActionData {
         keys: ActionKeys {
             targeting: Targeting::None,
             range: None,
@@ -184,14 +199,14 @@ fn a_kinds_section_names_the_first_pipeline_field_it_misuses() {
         },
         on_hit: Vec::new(),
         ..action
-    };
-    assert_eq!(training(&trained).misused(), None);
+    });
+    assert_eq!(trained.misused(), None);
     assert_eq!(
-        training(&trained).section::<TrainData>(),
+        trained.section::<TrainData>(),
         Some(&train),
         "a train's section is its capability's own type"
     );
-    assert_eq!(training(&trained).section::<AttackData>(), None);
+    assert_eq!(trained.section::<AttackData>(), None);
 }
 
 const STRIKE: &str =
@@ -220,7 +235,7 @@ fn abilities_match_with_modifiers(source: &str, modifiers: &[(&str, ModifierData
 }
 
 /// `effecting` to `to`.
-pub(crate) const fn effect(effecting: Arc<dyn ListedEffect>, to: EffectTo) -> EffectData {
+pub(crate) const fn effect(effecting: Box<dyn ListedEffect>, to: EffectTo) -> EffectData {
     EffectData {
         does: effecting,
         to,
@@ -273,8 +288,8 @@ fn scaling(
 /// damage.
 fn sapper(ranged: bool) -> ActionData {
     let meters = if ranged { 6 } else { 2 };
-    let delivery = ranged.then(|| -> Arc<dyn DeliverySection> {
-        Arc::new(ProjectileDeliveryData::one(
+    let delivery = ranged.then(|| -> Box<dyn DeliverySection> {
+        Box::new(ProjectileDeliveryData::one(
             DeclaredName::new("bolt").unwrap(),
         ))
     });
@@ -303,18 +318,18 @@ fn sapper(ranged: bool) -> ActionData {
             )
             .keys
         },
-        section: Arc::new(stat_attack()),
+        section: Box::new(stat_attack()),
         delivery,
         on_hit: vec![
             effect(
-                Arc::new(ModifierEffectData {
+                Box::new(ModifierEffectData {
                     id: DeclaredName::new("mark").unwrap(),
                     duration_ms: None,
                 }),
                 EffectTo::Reached,
             ),
             effect(
-                Arc::new(DamageEffectData {
+                Box::new(DamageEffectData {
                     amount: param("bite"),
                     kind: DeclaredName::new("true").unwrap(),
                     death: None,

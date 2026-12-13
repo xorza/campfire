@@ -25,7 +25,7 @@ use crate::team_data::TeamData;
 /// actions, modifiers and item types, which its package's content holds: its name, its teams'
 /// names, its player inputs, its state, its params and its options, the mode's own, and the
 /// sections of the modules that read the rest. It reads through its patch.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct ModeData {
     /// The message of the name players see.
     pub name: TextId,
@@ -152,7 +152,7 @@ impl ModeData {
     }
 
     /// Its section `S`, or the value a mode that does not give it reads as.
-    pub fn section_or_default<S: Section + Default>(&self) -> Cow<'_, S> {
+    pub fn section_or_default<S: Section + Default + Clone>(&self) -> Cow<'_, S> {
         debug_assert_eq!(S::TABLE, SectionTable::Mode, "{}", S::KEY);
         self.sections.get_or_default()
     }

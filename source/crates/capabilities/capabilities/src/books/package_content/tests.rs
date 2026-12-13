@@ -1,6 +1,4 @@
-use std::sync::Arc;
-
-use campfire_actions::{EffectData, EffectTo, LaunchLists, ListedEffect};
+use campfire_actions::EffectTo;
 use campfire_areas::LandEffectData;
 use campfire_codec::{Toml, TomlTable};
 use campfire_combat::HealEffectData;
@@ -21,8 +19,10 @@ fn a_package_reads_its_unit_types_and_its_sections_and_no_other_key() {
     let units: Vec<&str> = content.units.keys().map(DeclaredName::as_str).collect();
     assert_eq!(units, ["scout"]);
     assert_eq!(
-        content.section::<ActionsData>(),
-        Some(&ActionsData::default())
+        content
+            .section::<ActionsData>()
+            .map(|actions| actions.0.len()),
+        Some(0)
     );
     assert_eq!(
         PackageContent::keys(readers).collect::<Vec<_>>(),
@@ -35,45 +35,41 @@ fn a_package_reads_its_unit_types_and_its_sections_and_no_other_key() {
     // An action's lists read each effect as the module of its key registers it, a launch's
     // own lists among them, and `to` beside it.
     let bolt = |list: &str| {
-        let text = format!("[actions.bolt]\ntargeting = \"none\"\non_resolve = {list}");
-        read(&text).map(|content| {
-            let actions = content.section::<ActionsData>().unwrap();
-            actions.0[&DeclaredName::new("bolt").unwrap()]
-                .on_resolve
-                .clone()
-        })
+        read(&format!(
+            "[actions.bolt]\ntargeting = \"none\"\non_resolve = {list}"
+        ))
     };
     let name = |name: &str| DeclaredName::new(name).unwrap();
     let one = || Number::Value(Scalar::Int(1));
-    let heal: Arc<dyn ListedEffect> = Arc::new(HealEffectData { amount: one() });
-    let xp: Arc<dyn ListedEffect> = Arc::new(XpEffectData {
+    let list = r#"[{ heal = { amount = 1 }, to = "source" }, { land = { area = "blast", on_end = [{ xp = { track = "valor", amount = 1 } }] } }]"#;
+    let content = bolt(list).unwrap();
+    let actions = content.section::<ActionsData>().unwrap();
+    let [heal, land] = actions.0[&name("bolt")].on_resolve.as_slice() else {
+        panic!("two effects");
+    };
+    assert_eq!(heal.to, EffectTo::Source);
+    assert_eq!(
+        heal.does::<HealEffectData>(),
+        Some(&HealEffectData { amount: one() })
+    );
+    assert_eq!(
+        heal.does::<XpEffectData>(),
+        None,
+        "an effect of another type"
+    );
+    assert_eq!(land.to, EffectTo::Reached);
+    let land = land.does::<LandEffectData>().unwrap();
+    assert_eq!(land.area, name("blast"));
+    assert!(land.lists.on_hit.is_empty());
+    let [xp] = land.lists.on_end.as_slice() else {
+        panic!("one effect at the end");
+    };
+    assert_eq!(xp.to, EffectTo::Reached);
+    let valor = XpEffectData {
         track: name("valor"),
         gives: XpGives::Amount(one()),
-    });
-    let launch: Arc<dyn ListedEffect> = Arc::new(LandEffectData {
-        area: name("blast"),
-        lists: LaunchLists {
-            on_hit: Vec::new(),
-            on_end: vec![EffectData {
-                does: xp,
-                to: EffectTo::Reached,
-            }],
-        },
-    });
-    let list = r#"[{ heal = { amount = 1 }, to = "source" }, { land = { area = "blast", on_end = [{ xp = { track = "valor", amount = 1 } }] } }]"#;
-    assert_eq!(
-        bolt(list).unwrap(),
-        [
-            EffectData {
-                does: heal,
-                to: EffectTo::Source,
-            },
-            EffectData {
-                does: launch,
-                to: EffectTo::Reached,
-            },
-        ]
-    );
+    };
+    assert_eq!(xp.does::<XpEffectData>(), Some(&valor));
     // Exactly one effect's key, of a module or planned, at every depth.
     let unknown = "unknown field `bogus`, expected one of `spawn`, `remove`, `replace`, `end_tethered`, `first`, `modifier`, `purge`, `restore`, `xp`, `perk`, `damage`, `attack`, `detonate`, `disarm`, `heal`, `move`, `disguise`, `land`, `recharge`, `outage`, `run`, `clear`, `capture`, `resource`, `steal`, `loot`, `noise`, `to`";
     for (list, message) in [

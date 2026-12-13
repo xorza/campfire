@@ -2,11 +2,8 @@
 
 use std::fmt::Write;
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
-use campfire_actions::{
-    ActionProblem, EffectData, EffectRule, EffectTo, LaunchLists, ListHook, ListedEffect,
-};
+use campfire_actions::{ActionProblem, EffectData, EffectRule, EffectTo, ListHook};
 use campfire_areas::LandEffectData;
 use campfire_capabilities::Release;
 use campfire_codec::Binary;
@@ -505,15 +502,16 @@ fn an_effect_to_the_source_reads_and_any_other_to_does_not_and_a_purge_reads_its
         .iter()
         .find(|dependent| dependent.package.header.name == "hero-rime")
         .unwrap();
-    let heal = EffectData {
-        does: Arc::new(HealEffectData {
-            amount: Number::Value(Scalar::Int(1)),
-        }),
-        to: EffectTo::Source,
-    };
+    let heal = rime.content.actions()["fan_of_frost"]
+        .on_hit
+        .last()
+        .unwrap();
+    assert_eq!(heal.to, EffectTo::Source);
     assert_eq!(
-        rime.content.actions()["fan_of_frost"].on_hit.last(),
-        Some(&heal)
+        heal.does::<HealEffectData>(),
+        Some(&HealEffectData {
+            amount: Number::Value(Scalar::Int(1)),
+        })
     );
     // A purge names a tag the match declares, which Rime's slow grants.
     let purge = Edit::Replace(SLOWS, r#"{ purge = { tag = "slowed" } },"#);
@@ -523,13 +521,12 @@ fn an_effect_to_the_source_reads_and_any_other_to_does_not_and_a_purge_reads_its
         .iter()
         .find(|dependent| dependent.package.header.name == "hero-rime")
         .unwrap();
-    let purge: Arc<dyn ListedEffect> =
-        Arc::new(PurgeEffectData::Tag(DeclaredName::new("slowed").unwrap()));
+    let purge = PurgeEffectData::Tag(DeclaredName::new("slowed").unwrap());
     assert_eq!(
         rime.content.actions()["fan_of_frost"]
             .on_hit
             .last()
-            .map(|effect| &effect.does),
+            .and_then(EffectData::does::<PurgeEffectData>),
         Some(&purge)
     );
     // Or a modifier of its package, Rime's slow.
@@ -540,14 +537,12 @@ fn an_effect_to_the_source_reads_and_any_other_to_does_not_and_a_purge_reads_its
         .iter()
         .find(|dependent| dependent.package.header.name == "hero-rime")
         .unwrap();
-    let purge: Arc<dyn ListedEffect> = Arc::new(PurgeEffectData::Modifier(
-        DeclaredName::new("slow").unwrap(),
-    ));
+    let purge = PurgeEffectData::Modifier(DeclaredName::new("slow").unwrap());
     assert_eq!(
         rime.content.actions()["fan_of_frost"]
             .on_hit
             .last()
-            .map(|effect| &effect.does),
+            .and_then(EffectData::does::<PurgeEffectData>),
         Some(&purge)
     );
     // `to` names the source alone.
@@ -603,15 +598,14 @@ fn a_weapon_takes_params_and_an_on_hit_list_and_an_on_end_list_only_of_a_project
         .iter()
         .find(|dependent| dependent.package.header.name == "hero-cinder")
         .unwrap();
-    let launch: Arc<dyn ListedEffect> = Arc::new(LandEffectData {
-        area: DeclaredName::new("eruption").unwrap(),
-        lists: LaunchLists::default(),
-    });
-    let on_hit = &cinder.content.actions()["attack"].on_hit;
-    assert_eq!(
-        on_hit.iter().map(|effect| &effect.does).collect::<Vec<_>>(),
-        [&launch]
-    );
+    let [launch] = cinder.content.actions()["attack"].on_hit.as_slice() else {
+        panic!("one effect on a hit");
+    };
+    assert_eq!(launch.to, EffectTo::Reached);
+    let launch = launch.does::<LandEffectData>().unwrap();
+    assert_eq!(launch.area, DeclaredName::new("eruption").unwrap());
+    assert!(launch.lists.on_hit.is_empty());
+    assert!(launch.lists.on_end.is_empty());
 }
 
 /// The 3v3 as its packages hold it.

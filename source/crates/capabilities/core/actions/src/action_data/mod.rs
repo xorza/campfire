@@ -2,7 +2,6 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::num::NonZeroU8;
 use std::slice;
-use std::sync::Arc;
 
 use campfire_codec::{StructFields, TomlError, TomlTable, TomlValue};
 use campfire_common::{DeclaredName, Ticks};
@@ -37,15 +36,15 @@ use crate::targeting::Targeting;
 /// keys, each capability field one value or one per rank, its delivery, its kind's section, which
 /// reads the rest of its table (04-capabilities/actions.md, Each kind owns its section), and its
 /// effect lists.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ActionData {
     pub keys: ActionKeys,
     /// How it reaches what it affects, other than at once, as the module that registers the
     /// delivery's form reads it.
-    pub delivery: Option<Arc<dyn DeliverySection>>,
+    pub delivery: Option<Box<dyn DeliverySection>>,
     /// Its kind, and the fields of its kind's own, as the module that registers its kind reads
     /// them.
-    pub section: Arc<dyn KindSection>,
+    pub section: Box<dyn KindSection>,
     /// The effects of its resolve, which queue before its script's `on_resolve`.
     pub on_resolve: Vec<EffectData>,
     /// The effects of each hit of its delivery, which queue before `on_hit`.
@@ -56,30 +55,6 @@ pub struct ActionData {
     /// (04-capabilities/actions.md, A channel's tick has its list).
     pub on_channel_tick: Vec<EffectData>,
 }
-
-// By hand, as a derive compares the trait objects by a move.
-impl PartialEq for ActionData {
-    fn eq(&self, other: &Self) -> bool {
-        let Self {
-            keys,
-            delivery,
-            section,
-            on_resolve,
-            on_hit,
-            on_end,
-            on_channel_tick,
-        } = self;
-        *keys == other.keys
-            && *delivery == other.delivery
-            && **section == *other.section
-            && *on_resolve == other.on_resolve
-            && *on_hit == other.on_hit
-            && *on_end == other.on_end
-            && *on_channel_tick == other.on_channel_tick
-    }
-}
-
-impl Eq for ActionData {}
 
 impl ActionData {
     /// The table of an action's fields, which the pipeline and each kind's module give.
@@ -567,7 +542,7 @@ impl ActionData {
     fn read_delivery(
         value: TomlValue,
         readers: &SectionReaders,
-    ) -> Result<Arc<dyn DeliverySection>, TomlError> {
+    ) -> Result<Box<dyn DeliverySection>, TomlError> {
         let table: TomlTable = value.clone().read()?;
         let mut named = readers
             .listed_keys::<DeliverySections>()
@@ -657,8 +632,6 @@ impl ActionData {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
-    use std::sync::Arc;
-
     use crate::action_data::ActionData;
     use crate::action_keys::ActionKeys;
     use crate::kind_section::KindSection;
@@ -671,7 +644,7 @@ pub(crate) mod internals {
             Self {
                 keys: ActionKeys::new(targeting),
                 delivery: None,
-                section: Arc::new(section),
+                section: Box::new(section),
                 on_resolve: Vec::new(),
                 on_hit: Vec::new(),
                 on_end: Vec::new(),

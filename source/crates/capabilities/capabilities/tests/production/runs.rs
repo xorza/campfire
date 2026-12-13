@@ -1,5 +1,4 @@
 use std::num::NonZeroI64;
-use std::sync::Arc;
 
 use bevy_ecs::query::{With, Without};
 use campfire_abilities::{Abilities, CastData};
@@ -103,8 +102,8 @@ fn cast_run(run: RunEffectData) -> Match {
         inside: None,
     };
     let bomb = ActionData {
-        section: Arc::new(DropActionData::default()),
-        on_resolve: vec![effect(Arc::new(crater.clone()), EffectTo::Reached)],
+        section: Box::new(DropActionData::default()),
+        on_resolve: vec![effect(Box::new(crater.clone()), EffectTo::Reached)],
         ..ActionData::of(Targeting::Point, CastData::default())
     };
     Abilities::load_weapon(&mut game, "bomb", &bomb);
@@ -122,16 +121,16 @@ fn cast_run(run: RunEffectData) -> Match {
         &shell_data.hitting(ProjectileHits::Nothing),
     );
     let falling = ActionData {
-        section: Arc::new(DropActionData::default()),
-        delivery: Some(Arc::new(ProjectileDeliveryData::one(
+        section: Box::new(DropActionData::default()),
+        delivery: Some(Box::new(ProjectileDeliveryData::one(
             DeclaredName::new("shell").unwrap(),
         ))),
-        on_end: vec![effect(Arc::new(crater), EffectTo::Reached)],
+        on_end: vec![effect(Box::new(crater), EffectTo::Reached)],
         ..ActionData::of(Targeting::Point, CastData::default())
     };
     Abilities::load_weapon(&mut game, "falling_bomb", &falling);
     let data = ActionData {
-        on_resolve: vec![effect(Arc::new(run), EffectTo::Reached)],
+        on_resolve: vec![effect(Box::new(run), EffectTo::Reached)],
         ..ActionData::of(Targeting::Point, CastData::default())
     };
     let strike = Abilities::load_weapon(&mut game, "strike", &data);

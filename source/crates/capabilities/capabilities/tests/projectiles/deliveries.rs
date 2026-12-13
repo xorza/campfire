@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU8;
-use std::sync::Arc;
 
 use campfire_abilities::*;
 use campfire_actions::{
@@ -49,7 +48,7 @@ fn a_delivery_hook_reads_its_projectile_and_the_unit_its_cast_aimed_at() {
     let data = ProjectileData::flying_as(Num::int(15), ProjectileFlightData::Line(stopping));
     Projectiles::load_type(&mut game, bolt, &data);
     let shot = ActionData {
-        delivery: Some(Arc::new(ProjectileDeliveryData {
+        delivery: Some(Box::new(ProjectileDeliveryData {
             projectile: DeclaredName::new("bolt").unwrap(),
             count: NonZeroU8::MIN,
             spread_deg: Num::ZERO,
@@ -162,7 +161,7 @@ fn a_script_launches_a_projectile_only_in_the_form_its_type_flies() {
             Projectiles::load_type(&mut game, bolt, data);
             let mut shot = Abilities::strike();
             let bolt_name = DeclaredName::new("bolt").unwrap();
-            shot.delivery = Some(Arc::new(ProjectileDeliveryData::one(bolt_name)));
+            shot.delivery = Some(Box::new(ProjectileDeliveryData::one(bolt_name)));
             let source = format!("fn on_resolve(ctx, caster, target) {{ {call}; }}");
             let action = Abilities::load(&mut game, "shot", &shot, &source);
             let caster = Abilities::caster(&mut game, action, 1);
@@ -231,15 +230,15 @@ fn a_delivery_a_script_creates_spawns_with_the_id_its_call_took_and_the_state_it
                 };
                 Areas::load_type(&mut game, bolt, PackageIndex::MODE, &data);
                 let area = DeclaredName::new("bolt").unwrap();
-                let delivery: Arc<dyn DeliverySection> = Arc::new(AreaDeliveryData { area });
+                let delivery: Box<dyn DeliverySection> = Box::new(AreaDeliveryData { area });
                 (delivery, "ctx.land(target.position)")
             } else {
                 let homing = ProjectileFlightData::Homing(StraightData::default());
                 let data = ProjectileData::flying_as(Num::int(15), homing);
                 Projectiles::load_type(&mut game, bolt, &data);
                 let bolt = DeclaredName::new("bolt").unwrap();
-                let delivery: Arc<dyn DeliverySection> =
-                    Arc::new(ProjectileDeliveryData::one(bolt));
+                let delivery: Box<dyn DeliverySection> =
+                    Box::new(ProjectileDeliveryData::one(bolt));
                 (delivery, "ctx.launch(caster.position, target)")
             };
             let shot = ActionData {
@@ -304,14 +303,14 @@ fn fan_of_frost() -> ActionData {
             )]),
             ..Abilities::strike().keys
         },
-        delivery: Some(Arc::new(ProjectileDeliveryData {
+        delivery: Some(Box::new(ProjectileDeliveryData {
             projectile: DeclaredName::new("frost_arrow").unwrap(),
             count: NonZeroU8::new(5).unwrap(),
             spread_deg: Num::int(30),
         })),
         on_hit: vec![
             effect(
-                Arc::new(DamageEffectData {
+                Box::new(DamageEffectData {
                     amount: param("damage"),
                     kind: DeclaredName::new("physical").unwrap(),
                     death: None,
@@ -319,14 +318,14 @@ fn fan_of_frost() -> ActionData {
                 EffectTo::Reached,
             ),
             effect(
-                Arc::new(ModifierEffectData {
+                Box::new(ModifierEffectData {
                     id: DeclaredName::new("chilled").unwrap(),
                     duration_ms: None,
                 }),
                 EffectTo::Reached,
             ),
             effect(
-                Arc::new(RestoreEffectData {
+                Box::new(RestoreEffectData {
                     pool: DeclaredName::new("mana").unwrap(),
                     amount: int(2),
                 }),

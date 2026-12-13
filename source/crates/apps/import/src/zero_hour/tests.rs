@@ -1,5 +1,4 @@
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
 use std::num::NonZeroU8;
 
@@ -518,7 +517,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     let names = RulesNames::default();
     let fixed_damage = BonusData::of([names.veterancy_damage, names.garrison_damage]).unwrap();
     let garrison_range = BonusData::from(names.garrison_range);
-    let rifle = AttackData {
+    let rifle_attack = AttackData {
         rate: WeaponValue::Own(one(100)),
         rate_bonus: Some(every_rate()),
         damage: damage(5),
@@ -542,11 +541,14 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         assist: None,
         suicide: None,
     };
-    let mut rifle = ActionData::of(enemies.clone(), rifle);
-    rifle.keys.range = meters(100);
+    let rifle = || {
+        let mut rifle = ActionData::of(enemies.clone(), rifle_attack.clone());
+        rifle.keys.range = meters(100);
+        rifle
+    };
     // The crusader's rifle, of its set of no condition alone, holds while it holds no crate's
     // first level, as its set of that level holds no rifle.
-    let mut crusader_rifle = rifle.clone();
+    let mut crusader_rifle = rifle();
     crusader_rifle.keys.when = Some(TagFilterData::new(
         FilterData::parse("all:!set_crate_upgrade_one")
             .unwrap()
@@ -580,7 +582,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     };
     let mut cannon = ActionData::of(enemies.clone(), cannon);
     cannon.keys.range = meters(150);
-    cannon.delivery = Some(Arc::new(ProjectileDeliveryData::one(declared("tankshell"))));
+    cannon.delivery = Some(Box::new(ProjectileDeliveryData::one(declared("tankshell"))));
     // The bolt of the ranger's upgraded set alone, while it holds the weapon set's tag: 30
     // explosive damage within 100 m at 2,400 m/s, a shot each 1,000 ms, 30 frames; its upgrade's
     // 125 % names the stat of that percent.
@@ -629,7 +631,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         speed: None,
         ..bolt_attack
     };
-    let mut flamer = ActionData::of(enemies, flamer);
+    let mut flamer = ActionData::of(enemies.clone(), flamer);
     flamer.keys.range = meters(60);
     flamer.keys.when = bolt.keys.when.clone();
     // The center's and the barracks' researches, each of its upgrade's cost and time, 30 s, 15.5
@@ -644,44 +646,44 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         ActionData::of(Targeting::None, research)
     };
     let actions = &mode.content().section::<ActionsData>().unwrap().0;
-    assert_eq!(
-        *actions,
-        BTreeMap::from([
-            made("build_americabarracks", 600, 10000, barracks),
-            (declared("build_americapowerplant"), power_plant),
-            made("train_americainfantrypathfinder", 300, 6000, pathfinder),
-            made("train_americainfantryranger", 225, 5000, ranger),
-            made(
-                "train_americavehicledozer",
-                1000,
-                5000,
-                train("americavehicledozer", None)
-            ),
-            made(
-                "research_upgrade_americabarrackswalls",
-                400,
-                10000,
-                research("upgrade_americabarrackswalls", ResearchHolder::Producer)
-            ),
-            made(
-                "research_upgrade_americacompositearmor",
-                1000,
-                30000,
-                research("upgrade_americacompositearmor", ResearchHolder::Player)
-            ),
-            made(
-                "research_upgrade_americarangerflashbang",
-                500,
-                15500,
-                research("upgrade_americarangerflashbang", ResearchHolder::Player)
-            ),
-            (declared("weapon_bolt_if_u"), bolt),
-            (declared("weapon_flamer_if_u"), flamer),
-            (declared("weapon_rangerrifle"), rifle),
-            (declared("weapon_rangerrifle_if_nc1"), crusader_rifle),
-            (declared("weapon_tankcannon"), cannon),
-        ])
-    );
+    let expected = BTreeMap::from([
+        made("build_americabarracks", 600, 10000, barracks),
+        (declared("build_americapowerplant"), power_plant),
+        made("train_americainfantrypathfinder", 300, 6000, pathfinder),
+        made("train_americainfantryranger", 225, 5000, ranger),
+        made(
+            "train_americavehicledozer",
+            1000,
+            5000,
+            train("americavehicledozer", None),
+        ),
+        made(
+            "research_upgrade_americabarrackswalls",
+            400,
+            10000,
+            research("upgrade_americabarrackswalls", ResearchHolder::Producer),
+        ),
+        made(
+            "research_upgrade_americacompositearmor",
+            1000,
+            30000,
+            research("upgrade_americacompositearmor", ResearchHolder::Player),
+        ),
+        made(
+            "research_upgrade_americarangerflashbang",
+            500,
+            15500,
+            research("upgrade_americarangerflashbang", ResearchHolder::Player),
+        ),
+        (declared("weapon_bolt_if_u"), bolt),
+        (declared("weapon_flamer_if_u"), flamer),
+        (declared("weapon_rangerrifle"), rifle()),
+        (declared("weapon_rangerrifle_if_nc1"), crusader_rifle),
+        (declared("weapon_tankcannon"), cannon),
+    ]);
+    // Compared by their dumps, which print every field, a `Num` to its bits: an action's section,
+    // delivery and effects are of open sets, which hold no equality.
+    assert_eq!(format!("{actions:#?}"), format!("{expected:#?}"));
     // The names, of the string table's labels, their hotkeys' markers dropped and `&&` an
     // `&`, braces escaped as Fluent reads them; the power plant's, the ranger's and the
     // pathfinder's labels the table lacks, so their objects' names.

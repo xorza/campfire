@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookError, Listed};
 use campfire_script::{ApiBuilder, ApiVersion, CallError, Frame, Status, View};
@@ -38,8 +36,8 @@ impl Listed for EndTetheredEffectData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn ListedEffect> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn ListedEffect> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}

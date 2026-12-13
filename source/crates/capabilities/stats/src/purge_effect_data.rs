@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_actions::{
     EffectData, EffectError, EffectResolveCx, EffectRule, EffectRuleCx, ListedAt, ListedEffect,
     ListedEffects, ListedSpec,
@@ -36,8 +34,8 @@ impl Listed for PurgeEffectData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn ListedEffect> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn ListedEffect> {
+        Box::new(self)
     }
 
     fn api(api: &mut ApiBuilder<'_>) {

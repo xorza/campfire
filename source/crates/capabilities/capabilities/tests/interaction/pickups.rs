@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{
     ActionData, ActionKeys, Actions, EffectData, EffectTo, FirstCaseData, FirstEffectData,
@@ -127,13 +125,13 @@ impl Pickups {
 fn take_data() -> ActionData {
     let number = |value| Number::Value(Scalar::Int(value));
     let name = |name| DeclaredName::new(name).unwrap();
-    let levels = |levels| -> Arc<dyn ListedEffect> {
-        Arc::new(XpEffectData {
+    let levels = |levels| -> Box<dyn ListedEffect> {
+        Box::new(XpEffectData {
             track: name("level"),
             gives: XpGives::Levels(number(levels)),
         })
     };
-    let gold = Arc::new(ResourceEffectData {
+    let gold = Box::new(ResourceEffectData {
         name: name("gold"),
         amount: number(10),
         amount_max: Some(number(20)),
@@ -151,7 +149,7 @@ fn take_data() -> ActionData {
         chance: chance.map(number),
         then,
     };
-    let first = Arc::new(FirstEffectData(vec![
+    let first = Box::new(FirstEffectData(vec![
         case(Some(avatar), None, vec![to_taker(levels(1))]),
         case(None, Some(0), vec![to_taker(levels(1))]),
         case(None, Some(1), vec![to_taker(gold), to_taker(levels(1))]),
@@ -163,7 +161,7 @@ fn take_data() -> ActionData {
             script: Some(PackagePath::parse("take.rhai").unwrap()),
             ..ActionData::of(unit(), CastData::default()).keys
         },
-        section: Arc::new(PickupActionData::default()),
+        section: Box::new(PickupActionData::default()),
         on_resolve: vec![to_taker(first)],
         ..ActionData::of(unit(), CastData::default())
     }

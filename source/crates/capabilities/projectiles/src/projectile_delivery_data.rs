@@ -1,5 +1,4 @@
 use std::num::NonZeroU8;
-use std::sync::Arc;
 
 use campfire_actions::{DeliverySection, DeliverySections, Fan};
 use campfire_common::DeclaredName;
@@ -97,8 +96,8 @@ impl Listed for ProjectileDeliveryData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn DeliverySection> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn DeliverySection> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}

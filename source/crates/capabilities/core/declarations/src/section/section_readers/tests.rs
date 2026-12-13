@@ -92,8 +92,8 @@ impl Listed for Two {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn fmt::Debug + Send + Sync> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn fmt::Debug + Send + Sync> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}
@@ -111,8 +111,8 @@ impl Listed for OtherTwo {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn fmt::Debug + Send + Sync> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn fmt::Debug + Send + Sync> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}
@@ -283,16 +283,13 @@ fn two_members_of_one_set_take_no_key_twice() {
 }
 
 #[test]
-fn sections_compare_in_any_order_and_a_section_replaces_its_own_type() {
+fn a_section_replaces_its_own_type_and_a_default_stands_for_one_not_given() {
     let speed = |value| Speed { value };
-    let held = Sections::default().with(speed(1)).with(Bolt { reach: 2 });
-    let other = Sections::default().with(Bolt { reach: 2 }).with(speed(1));
-    assert_eq!(held, other);
-    assert_ne!(held, Sections::default().with(speed(1)));
-    let replaced = held.clone().with(speed(4));
-    assert_eq!(replaced.get::<Speed>(), Some(&speed(4)));
-    assert_eq!(replaced.keys().collect::<Vec<_>>(), ["bolt", "speed"]);
-    assert_ne!(replaced, held);
+    let bolt = Bolt { reach: 2 };
+    let held = Sections::default().with(speed(1)).with(bolt.clone());
+    assert_eq!(held.get::<Speed>(), Some(&speed(1)));
+    assert_eq!(held.get::<Bolt>(), Some(&bolt));
+    assert_eq!(held.keys().collect::<Vec<_>>(), ["speed", "bolt"]);
     // The default stands for a section the table does not give.
     assert!(matches!(
         held.get_or_default::<Speed>(),
@@ -303,4 +300,9 @@ fn sections_compare_in_any_order_and_a_section_replaces_its_own_type() {
         none.get_or_default::<Speed>(),
         Cow::Owned(Speed { value: 0 })
     ));
+    // A section of a type it holds takes that one's place, and the other stays.
+    let replaced = held.with(speed(4));
+    assert_eq!(replaced.get::<Speed>(), Some(&speed(4)));
+    assert_eq!(replaced.get::<Bolt>(), Some(&bolt));
+    assert_eq!(replaced.keys().collect::<Vec<_>>(), ["bolt", "speed"]);
 }

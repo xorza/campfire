@@ -23,10 +23,14 @@ fn a_table_reads_its_pipeline_keys_and_gives_the_rest_to_its_kind() {
         targeting: Targeting,
     }
 
+    let none = read(r#"targeting = "none""#).unwrap();
     assert_eq!(
-        read(r#"targeting = "none""#),
-        Ok(ActionData::of(Targeting::None, TestKind::default()))
+        none.keys,
+        ActionData::of(Targeting::None, TestKind::default()).keys
     );
+    assert_eq!(none.section::<TestKind>(), Some(&TestKind::default()));
+    assert!(none.delivery.is_none());
+    assert_eq!(none.effects().count(), 0);
     let read_most = read("targeting = \"point\"\ncooldown_ms = 5\nmost = [1, 2]").unwrap();
     assert_eq!(
         read_most.keys.cooldown_ms,

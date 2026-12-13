@@ -271,7 +271,7 @@ fn board_data() -> ActionData {
             windup_ms: Some(Ranked::One(Number::Value(Scalar::Int(100)))),
             ..ActionData::of(unit(), CastData::default()).keys
         },
-        section: Arc::new(EnterActionData::default()),
+        section: Box::new(EnterActionData::default()),
         ..ActionData::of(unit(), CastData::default())
     }
 }
@@ -1565,7 +1565,7 @@ fn a_clear_kills_up_to_its_count_of_the_riders_it_selects_in_their_order() {
             ..ActionData::of(unit(), CastData::default()).keys
         },
         on_resolve: vec![EffectData {
-            does: Arc::new(clear),
+            does: Box::new(clear),
             to: EffectTo::Reached,
         }],
         ..ActionData::of(unit(), CastData::default())
@@ -1622,7 +1622,7 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
     let listed = ActionData {
         keys: keys.clone(),
         on_resolve: vec![EffectData {
-            does: Arc::new(CaptureEffectData::default()),
+            does: Box::new(CaptureEffectData::default()),
             to: EffectTo::Reached,
         }],
         ..ActionData::of(unit(), CastData::default())
@@ -1645,7 +1645,7 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
     game.resource_mut::<MatchNames>().set_teams(Arc::new(teams));
     let release = ActionData {
         on_resolve: vec![EffectData {
-            does: Arc::new(CaptureEffectData {
+            does: Box::new(CaptureEffectData {
                 team: Some(DeclaredName::new("free").unwrap()),
             }),
             to: EffectTo::Reached,
@@ -1804,7 +1804,7 @@ fn a_spawn_inside_a_parachute_sinks_to_its_point_and_lets_its_rider_out_as_it_la
         };
         let data = ActionData {
             on_resolve: vec![EffectData {
-                does: Arc::new(rider),
+                does: Box::new(rider),
                 to: EffectTo::Source,
             }],
             ..ActionData::of(Targeting::Point, CastData::default())

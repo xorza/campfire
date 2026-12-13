@@ -1,5 +1,4 @@
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 
 use campfire_actions::{
     ActionKind, ActionTarget, Amount, EffectData, EffectError, EffectResolveCx, EffectRuleCx,
@@ -73,8 +72,8 @@ impl Listed for RunEffectData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn ListedEffect> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn ListedEffect> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}

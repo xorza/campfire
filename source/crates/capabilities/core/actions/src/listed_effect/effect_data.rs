@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::any::Any;
 
 use campfire_codec::{TomlError, TomlTable, TomlValue};
 use campfire_common::{DeclaredName, NamedEnum};
@@ -16,9 +16,9 @@ use crate::planned_effect::PlannedEffect;
 /// One effect of an effect list, as data gives it: what it does, the effect of the key it is
 /// under, and to whom: the unit the list reached, with `to = "source"` the acting unit, or with
 /// `to = "maker"` the unit the acting unit is tethered to.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct EffectData {
-    pub does: Arc<dyn ListedEffect>,
+    pub does: Box<dyn ListedEffect>,
     pub to: EffectTo,
 }
 
@@ -61,9 +61,14 @@ impl EffectData {
             read(value, readers)?
         } else {
             let planned = PlannedEffect::named(&key).expect("a key an effect takes");
-            Arc::new(PlannedEffectData(planned))
+            Box::new(PlannedEffectData(planned))
         };
         Ok(Self { does, to })
+    }
+
+    /// Its effect, when it is an `E`.
+    pub fn does<E: ListedEffect>(&self) -> Option<&E> {
+        (&*self.does as &dyn Any).downcast_ref::<E>()
     }
 
     /// Whether a listed effect or a planned one takes `key`.
@@ -81,18 +86,9 @@ impl EffectData {
     }
 }
 
-// By hand, as a derive compares the trait objects by a move.
-impl PartialEq for EffectData {
-    fn eq(&self, other: &Self) -> bool {
-        *self.does == *other.does && self.to == other.to
-    }
-}
-
-impl Eq for EffectData {}
-
 /// The lists an effect holds, which its own capability runs: those of each hit of what it
 /// launches, `on_hit`, and those of its end, `on_end`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct LaunchLists {
     pub on_hit: Vec<EffectData>,
     pub on_end: Vec<EffectData>,

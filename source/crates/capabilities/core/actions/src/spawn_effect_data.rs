@@ -1,5 +1,4 @@
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookError, Listed, UnitTypeData};
@@ -219,8 +218,8 @@ impl Listed for SpawnEffectData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn ListedEffect> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn ListedEffect> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}

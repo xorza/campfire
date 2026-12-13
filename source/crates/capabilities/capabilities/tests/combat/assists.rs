@@ -1,7 +1,6 @@
 //! A call for help and its answer (04-capabilities/combat.md, An attack may ask for help).
 
 use std::num::NonZeroU8;
-use std::sync::Arc;
 
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{
@@ -184,7 +183,7 @@ fn an_abilitys_attack_gives_its_caster_its_target_under_its_modifier_until_an_or
             ..ActionData::of(unit(), CastData::default()).keys
         },
         on_resolve: vec![EffectData {
-            does: Arc::new(AttackEffectData {
+            does: Box::new(AttackEffectData {
                 modifier: DeclaredName::new("lock").unwrap(),
             }),
             to: EffectTo::Reached,

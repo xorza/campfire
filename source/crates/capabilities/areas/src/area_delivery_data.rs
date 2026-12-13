@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_actions::{DeliverySection, DeliverySections, Fan};
 use campfire_common::DeclaredName;
 use campfire_declarations::{Listed, ListedSet};
@@ -41,8 +39,8 @@ impl Listed for AreaDeliveryData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn DeliverySection> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn DeliverySection> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}

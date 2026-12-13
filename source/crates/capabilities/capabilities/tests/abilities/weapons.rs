@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use campfire_abilities::internals::scaling_stats;
 use campfire_abilities::*;
@@ -184,8 +183,8 @@ fn a_weapons_on_hit_list_follows_each_attack_that_reaches_its_target() {
 }
 
 /// `damage` true damage of `amount`.
-fn true_of(amount: Number) -> Arc<dyn ListedEffect> {
-    Arc::new(DamageEffectData {
+fn true_of(amount: Number) -> Box<dyn ListedEffect> {
+    Box::new(DamageEffectData {
         amount,
         kind: DeclaredName::new("true").unwrap(),
         death: None,
@@ -193,8 +192,8 @@ fn true_of(amount: Number) -> Arc<dyn ListedEffect> {
 }
 
 /// A launch of `area` with its lists `on_hit` and `on_end`.
-fn launch(area: &str, on_hit: Vec<EffectData>, on_end: Vec<EffectData>) -> Arc<dyn ListedEffect> {
-    Arc::new(LandEffectData {
+fn launch(area: &str, on_hit: Vec<EffectData>, on_end: Vec<EffectData>) -> Box<dyn ListedEffect> {
+    Box::new(LandEffectData {
         area: DeclaredName::new(area).unwrap(),
         lists: LaunchLists { on_hit, on_end },
     })
@@ -313,7 +312,7 @@ fn a_launch_lands_its_area_where_it_reaches_and_runs_the_lists_it_holds_once_eac
 #[test]
 fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
     let (mut game, fighter) = weapon_match();
-    let spawn: Arc<dyn ListedEffect> = Arc::new(SpawnEffectData {
+    let spawn: Box<dyn ListedEffect> = Box::new(SpawnEffectData {
         unit_type: DeclaredName::new("fighter").unwrap(),
         team: None,
         duration_ms: None,
@@ -369,7 +368,7 @@ fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
 #[test]
 fn a_weapons_end_spawns_where_its_projectile_ends() {
     let (mut game, fighter) = weapon_match();
-    let spawn: Arc<dyn ListedEffect> = Arc::new(SpawnEffectData {
+    let spawn: Box<dyn ListedEffect> = Box::new(SpawnEffectData {
         unit_type: DeclaredName::new("fighter").unwrap(),
         team: None,
         duration_ms: None,

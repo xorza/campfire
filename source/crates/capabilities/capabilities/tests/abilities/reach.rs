@@ -156,7 +156,7 @@ impl Reaching {
 
     /// Loads Hop and Jab into `game`, a match of `CAPABILITIES`.
     fn place(game: &mut Match) -> Self {
-        let hop = ActionData {
+        let hop = || ActionData {
             keys: ActionKeys {
                 script: Some(PackagePath::parse("hop.rhai").unwrap()),
                 range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
@@ -166,13 +166,13 @@ impl Reaching {
             },
             ..ActionData::of(Targeting::Point, CastData::default())
         };
-        let jab = ActionData {
+        let jab = || ActionData {
             keys: ActionKeys {
                 script: Some(PackagePath::parse("jab.rhai").unwrap()),
                 targeting: Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
-                ..hop.clone().keys
+                ..hop().keys
             },
-            ..hop.clone()
+            ..hop()
         };
         let hop_script = r#"
     fn on_resolve(ctx, caster, target) {
@@ -186,13 +186,13 @@ impl Reaching {
         let lob = ActionData {
             keys: ActionKeys {
                 min_range: Some(Ranked::One(Number::Value(Scalar::Int(2)))),
-                ..jab.clone().keys
+                ..jab().keys
             },
-            ..jab.clone()
+            ..jab()
         };
-        let hop = Abilities::load(game, "hop", &hop, hop_script);
+        let hop = Abilities::load(game, "hop", &hop(), hop_script);
         let lob = Abilities::load(game, "lob", &lob, jab_script);
-        let jab = Abilities::load(game, "jab", &jab, jab_script);
+        let jab = Abilities::load(game, "jab", &jab(), jab_script);
         Self { hop, jab, lob }
     }
 }

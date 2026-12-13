@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use campfire_abilities::*;
 use campfire_actions::{
@@ -277,12 +276,12 @@ fn an_area_reaches_the_bodies_within_its_radius_once_at_its_delay_and_ends() {
             inside: AreaInsideData::default(),
         };
         Areas::load_type(&mut game, blast, PackageIndex::MODE, &data);
-        let shot = ActionData {
+        let shot = || ActionData {
             keys: ActionKeys {
                 targeting: Targeting::Point,
                 ..Abilities::strike().keys
             },
-            delivery: Some(Arc::new(AreaDeliveryData {
+            delivery: Some(Box::new(AreaDeliveryData {
                 area: DeclaredName::new("blast").unwrap(),
             })),
             ..Abilities::strike()
@@ -304,10 +303,10 @@ fn an_area_reaches_the_bodies_within_its_radius_once_at_its_delay_and_ends() {
         // A delivery's type has the section its capability launches by, whose module gives its
         // aim: an area delivery of `combatant`, a type of no area, makes no action.
         let stray = ActionData {
-            delivery: Some(Arc::new(AreaDeliveryData {
+            delivery: Some(Box::new(AreaDeliveryData {
                 area: DeclaredName::new("combatant").unwrap(),
             })),
-            ..shot.clone()
+            ..shot()
         };
         let lacks = ActionProblem::NoDeliveryAim {
             unit_type: DeclaredName::new("combatant").unwrap(),
@@ -321,7 +320,7 @@ fn an_area_reaches_the_bodies_within_its_radius_once_at_its_delay_and_ends() {
             Actions::load(&mut game, PackageIndex::MODE, "stray", &stray, None, 1),
             Err(ActionError::Problem(lacks))
         );
-        let action = Abilities::load(&mut game, "shot", &shot, source);
+        let action = Abilities::load(&mut game, "shot", &shot(), source);
         let caster = Abilities::caster(&mut game, action, 1);
         // The area lands on (4, 0, 0), of radius 2: a body of no radius 2 m away is inside it and
         // one a bit farther is not; a body of radius 0.5 2.5 m away touches it; an enemy whose
@@ -431,7 +430,7 @@ fn an_area_holds_its_inside_modifiers_by_attitude_and_hits_what_its_filter_selec
             targeting: Targeting::Point,
             ..Abilities::strike().keys
         },
-        delivery: Some(Arc::new(AreaDeliveryData {
+        delivery: Some(Box::new(AreaDeliveryData {
             area: DeclaredName::new("field").unwrap(),
         })),
         ..Abilities::strike()

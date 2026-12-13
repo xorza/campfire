@@ -11,7 +11,7 @@ use crate::unit_defaults::UnitDefaults;
 
 /// A unit type as its data file gives it: each key a section of the module that reads it, and
 /// whether a section makes it a delivery type.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct UnitTypeData {
     sections: Sections,
     delivers: bool,
@@ -35,7 +35,7 @@ impl UnitTypeData {
     }
 
     /// Its section `S`, or the value a type that does not give it reads as.
-    pub fn section_or_default<S: Section + Default>(&self) -> Cow<'_, S> {
+    pub fn section_or_default<S: Section + Default + Clone>(&self) -> Cow<'_, S> {
         debug_assert_eq!(S::TABLE.read_in(), SectionTable::UnitType, "{}", S::KEY);
         self.sections.get_or_default()
     }

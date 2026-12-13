@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::num::{NonZeroU8, NonZeroU32};
-use std::sync::Arc;
 
 use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::system::{Query, RunSystemOnce};
@@ -93,7 +92,7 @@ impl Carrier {
         Stats::load_modifier(game, PackageIndex::MODE, "might", &might, None);
         let might = Stats::modifier(game, PackageIndex::MODE, "might").unwrap();
         let heal = EffectData {
-            does: Arc::new(HealEffectData {
+            does: Box::new(HealEffectData {
                 amount: Number::Value(Scalar::Int(50)),
             }),
             to: EffectTo::Source,

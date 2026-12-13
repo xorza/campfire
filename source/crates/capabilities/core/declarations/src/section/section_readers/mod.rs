@@ -1,6 +1,5 @@
 use std::any::{Any, TypeId};
 use std::fmt;
-use std::sync::Arc;
 
 use campfire_codec::{TomlError, TomlTable, TomlValue};
 use campfire_sim::Capability;
@@ -32,7 +31,7 @@ struct SectionReader {
 
 /// How a member of an open set reads: its value as its set holds it.
 pub(crate) type ListedRead<S> =
-    fn(TomlValue, &SectionReaders) -> Result<Arc<<S as ListedSet>::Value>, TomlError>;
+    fn(TomlValue, &SectionReaders) -> Result<Box<<S as ListedSet>::Value>, TomlError>;
 
 /// How one member of an open set reads: its set, its key, and its `ListedRead` of that set.
 #[derive(Debug)]

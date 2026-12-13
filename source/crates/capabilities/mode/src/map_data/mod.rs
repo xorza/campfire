@@ -19,7 +19,7 @@ use crate::region_data::RegionData;
 /// One of the mode's maps, `map/<name>/map.toml`: the units placed on it from the start and its
 /// markers, the mode's own, and the sections of the modules that read the rest: its metric, its
 /// bounds, which every map gives, how the sim reads its ground, its grids and its paths.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct MapData {
     /// The units that stand on the map from the start.
     pub units: Vec<PlacedUnitData>,

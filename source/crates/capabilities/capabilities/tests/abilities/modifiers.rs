@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU8;
-use std::sync::Arc;
 
 use bevy_ecs::world::Mut;
 use campfire_abilities::internals::MANA;
@@ -133,7 +132,7 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     claws.keys.range = Some(Ranked::One(RangeField::Range(ActionRange::meters(
         Num::int(2),
     ))));
-    claws.section = Arc::new(stat_attack());
+    claws.section = Box::new(stat_attack());
     claws.keys.passive = Some(ActionPassiveData {
         modifier: DeclaredName::new("ward").unwrap(),
         while_ready: false,
@@ -404,7 +403,7 @@ fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag_or_of_its_m
     };
     let effects = BTreeMap::from([(DeclaredName::new("stunned").unwrap(), stunned)]);
     Units::seal_tags(&mut game, &effects);
-    let purge = Arc::new(PurgeEffectData::Tag(DeclaredName::new("stunned").unwrap()));
+    let purge = Box::new(PurgeEffectData::Tag(DeclaredName::new("stunned").unwrap()));
     let data = ActionData {
         keys: ActionKeys {
             script: None,
@@ -416,7 +415,7 @@ fn a_purge_ends_the_applications_of_the_modifiers_that_grant_its_tag_or_of_its_m
     let action = Actions::load(&mut game, PackageIndex::MODE, "cleanse", &data, None, 1).unwrap();
     Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
     let [first, second] = [(); 2].map(|()| Abilities::caster(&mut game, action, 1));
-    let purge = Arc::new(PurgeEffectData::Modifier(
+    let purge = Box::new(PurgeEffectData::Modifier(
         DeclaredName::new("slow").unwrap(),
     ));
     let data = ActionData {
@@ -536,16 +535,16 @@ fn with_valor(more: &[Capability]) -> (Match, TrackId) {
 }
 
 /// 10 experience on `valor`.
-fn valor_xp() -> Arc<dyn ListedEffect> {
-    Arc::new(XpEffectData {
+fn valor_xp() -> Box<dyn ListedEffect> {
+    Box::new(XpEffectData {
         track: DeclaredName::new("valor").unwrap(),
         gives: XpGives::Amount(int(10)),
     })
 }
 
 /// The `damage` param as true damage.
-fn true_damage() -> Arc<dyn ListedEffect> {
-    Arc::new(DamageEffectData {
+fn true_damage() -> Box<dyn ListedEffect> {
+    Box::new(DamageEffectData {
         amount: param("damage"),
         kind: DeclaredName::new("true").unwrap(),
         death: None,
@@ -630,7 +629,7 @@ fn a_track_scales_the_experience_its_unit_gains_by_its_stat_but_not_a_gain_of_le
     // Sixteenths: 8 is 0.5, −32 is −2.
     let [half, less] = [(8, "half"), (-32, "less")].map(|(by, name)| power(by, name));
     let mut gives = |gives, name| {
-        let xp: Arc<dyn ListedEffect> = Arc::new(XpEffectData {
+        let xp: Box<dyn ListedEffect> = Box::new(XpEffectData {
             track: DeclaredName::new("valor").unwrap(),
             gives,
         });
@@ -690,7 +689,7 @@ fn an_xp_effect_to_a_source_that_despawned_fails_its_hit() {
             range: None,
             ..Abilities::strike().keys
         },
-        delivery: Some(Arc::new(ProjectileDeliveryData {
+        delivery: Some(Box::new(ProjectileDeliveryData {
             projectile: DeclaredName::new("bolt").unwrap(),
             count: NonZeroU8::new(1).unwrap(),
             spread_deg: Num::ZERO,
@@ -886,8 +885,8 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
         death: None,
     };
     let data = ActionData {
-        section: Arc::new(IntervalActionData::default()),
-        on_resolve: vec![effect(Arc::new(damage), EffectTo::Reached)],
+        section: Box::new(IntervalActionData::default()),
+        on_resolve: vec![effect(Box::new(damage), EffectTo::Reached)],
         ..ActionData::of(all, CastData::default())
     };
     let action = Actions::load(&mut game, PackageIndex::MODE, "sting", &data, None, 1).unwrap();
@@ -967,8 +966,8 @@ fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
         death: None,
     };
     let data = ActionData {
-        section: Arc::new(StartActionData::default()),
-        on_resolve: vec![effect(Arc::new(damage), EffectTo::Reached)],
+        section: Box::new(StartActionData::default()),
+        on_resolve: vec![effect(Box::new(damage), EffectTo::Reached)],
         ..ActionData::of(all, CastData::default())
     };
     let action = Actions::load(&mut game, PackageIndex::MODE, "mark", &data, None, 1).unwrap();
@@ -1044,8 +1043,8 @@ fn a_modifier_s_expiry_casts_its_action_as_it_runs_out_and_not_as_it_is_taken() 
         death: None,
     };
     let data = ActionData {
-        section: Arc::new(StartActionData::default()),
-        on_resolve: vec![effect(Arc::new(damage), EffectTo::Reached)],
+        section: Box::new(StartActionData::default()),
+        on_resolve: vec![effect(Box::new(damage), EffectTo::Reached)],
         ..ActionData::of(all, CastData::default())
     };
     let action = Actions::load(&mut game, PackageIndex::MODE, "blast", &data, None, 1).unwrap();

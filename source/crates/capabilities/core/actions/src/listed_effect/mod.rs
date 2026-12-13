@@ -10,7 +10,6 @@ use campfire_values::{NameKind, Number, PackageIndex};
 
 use crate::action_kind::ActionKind;
 use crate::amount::Amount;
-use crate::dyn_eq::DynEq;
 use crate::effect_names::EffectNames;
 use crate::launch_id::LaunchId;
 use crate::list_hook::ListHook;
@@ -28,7 +27,7 @@ pub(crate) mod listed_spec;
 /// An effect of an action's list, as its data gives it, the type of the module that registers its
 /// key: what the core reads of it to check its action, and its resolve. No type of the core lists
 /// the effects (04-capabilities/actions.md, Each capability registers its effects).
-pub trait ListedEffect: DynEq + Any + Debug + Send + Sync {
+pub trait ListedEffect: Any + Debug + Send + Sync {
     /// The capability the mode declares for the effect to run; none for an effect of a module
     /// every match runs, the core's or the mode's.
     fn needs(&self) -> Option<Capability>;
@@ -58,14 +57,6 @@ pub trait ListedEffect: DynEq + Any + Debug + Send + Sync {
     /// What it does, its names resolved as `cx` resolves them.
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError>;
 }
-
-impl PartialEq for dyn ListedEffect {
-    fn eq(&self, other: &Self) -> bool {
-        self.eq_dyn(other)
-    }
-}
-
-impl Eq for dyn ListedEffect {}
 
 /// The open set of the effects of actions' lists.
 #[derive(Debug)]

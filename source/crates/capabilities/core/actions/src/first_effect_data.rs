@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_codec::{TomlError, TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookError, Listed, ReadValue, SectionReaders};
@@ -22,11 +20,11 @@ use crate::listed_effect::{EffectResolveCx, EffectRuleCx, ListedEffect, ListedEf
 /// the unit it applies to, by that unit's tags, and whose `chance` draws, from the acting unit's
 /// sequence; a case of no chance always draws, and one of a chance of 1 or more too
 /// (04-capabilities/actions.md, The first case that holds).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct FirstEffectData(pub Vec<FirstCaseData>);
 
 /// A case of a `first`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct FirstCaseData {
     pub when: Option<TagFilterData>,
     pub chance: Option<Number>,
@@ -86,8 +84,8 @@ impl Listed for FirstEffectData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn ListedEffect> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn ListedEffect> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}

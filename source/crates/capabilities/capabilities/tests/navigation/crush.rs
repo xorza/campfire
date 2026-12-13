@@ -3,7 +3,6 @@
 //! crusher's action).
 
 use std::num::NonZeroU64;
-use std::sync::Arc;
 
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{ActionData, ActionKeys, Actions, Targeting};
@@ -49,7 +48,7 @@ fn crush_match() -> Match {
             script: Some(PackagePath::parse("crush.rhai").unwrap()),
             ..ActionData::of(unit(), CastData::default()).keys
         },
-        section: Arc::new(CrushActionData::default()),
+        section: Box::new(CrushActionData::default()),
         ..ActionData::of(unit(), CastData::default())
     };
     let crush = Actions::load(

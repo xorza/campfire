@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_actions::{
     EffectData, EffectError, EffectResolveCx, EffectRuleCx, LaunchId, LaunchLists, ListedAt,
     ListedEffect, ListedEffects, ListedSpec,
@@ -21,7 +19,7 @@ use crate::error::AreaDeliveryError;
 /// `land = { area, on_hit, on_end }`: an area of the type `area` of the action's package, a
 /// type of the area section, which runs its own lists: `on_hit` on each unit it hits, which it
 /// reaches, and `on_end` as it ends, which reaches none.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct LandEffectData {
     pub area: DeclaredName,
     pub lists: LaunchLists,
@@ -63,8 +61,8 @@ impl Listed for LandEffectData {
 
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
 
-    fn into_listed(self) -> Arc<dyn ListedEffect> {
-        Arc::new(self)
+    fn into_listed(self) -> Box<dyn ListedEffect> {
+        Box::new(self)
     }
 
     fn api(_: &mut ApiBuilder<'_>) {}

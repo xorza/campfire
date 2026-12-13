@@ -10,7 +10,7 @@ use campfire_combat::{
     Damage, DamageCause, DamagePass, Heal, HealCause, PassEntry, RecentAttackers, Respawn,
 };
 use campfire_common::{PlayerSlot, Ticks};
-use campfire_geometry::{Grid, Metric};
+use campfire_geometry::{Bounds, Grid, Metric};
 use campfire_math::{Num, Vec3};
 use campfire_mode::internals::SpawnedUnit;
 use campfire_mode::{
@@ -311,9 +311,9 @@ fn mode_packages(script: &str) -> PackageTree {
     packages(&[script], 0)
 }
 
-/// The test map, as the load reads it.
-fn map() -> MapData {
-    TestMode::Hooks.packages().map().clone()
+/// The test map's bounds, as the load reads them.
+fn bounds() -> Bounds {
+    TestMode::Hooks.packages().map().bounds()
 }
 
 /// The match of `tree` for 3 players, two on team `a` and one on `b`, its scripts within

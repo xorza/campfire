@@ -1,5 +1,4 @@
 use std::num::NonZeroU16;
-use std::sync::Arc;
 
 use bevy_ecs::query::Without;
 use bevy_ecs::system::RunSystemOnce;
@@ -42,8 +41,8 @@ fn spawn(
     stick: Option<Stick>,
     tethered: Option<Tether>,
     timed: bool,
-) -> Arc<SpawnEffectData> {
-    Arc::new(SpawnEffectData {
+) -> Box<SpawnEffectData> {
+    Box::new(SpawnEffectData {
         unit_type: DeclaredName::new(unit_type).unwrap(),
         team: None,
         duration_ms: timed.then(|| int(100)),
@@ -73,7 +72,7 @@ fn plant(stick: Stick, tethered: Option<Tether>, timed: bool) -> ActionData {
 }
 
 /// A cast of no target whose resolve spawns `spawned` to `to`.
-fn spawn_at(spawned: Arc<SpawnEffectData>, to: EffectTo) -> ActionData {
+fn spawn_at(spawned: Box<SpawnEffectData>, to: EffectTo) -> ActionData {
     ActionData {
         on_resolve: vec![effect(spawned, to)],
         ..ActionData::of(Targeting::None, CastData::default())
@@ -87,7 +86,7 @@ fn end_tethered(end: TetheredEnd) -> ActionData {
         end,
     };
     ActionData {
-        on_resolve: vec![effect(Arc::new(kill), EffectTo::Source)],
+        on_resolve: vec![effect(Box::new(kill), EffectTo::Source)],
         ..ActionData::of(Targeting::None, CastData::default())
     }
 }
@@ -442,7 +441,7 @@ fn a_replace_takes_its_unit_out_with_no_death_and_spawns_its_type_whole_in_its_p
         unit_type: DeclaredName::new("bunker").unwrap(),
     };
     let data = ActionData {
-        on_resolve: vec![effect(Arc::new(replace), EffectTo::Reached)],
+        on_resolve: vec![effect(Box::new(replace), EffectTo::Reached)],
         ..ActionData::of(
             Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
             CastData::default(),
@@ -526,7 +525,7 @@ fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit
         inside: None,
     };
     let border = ActionData {
-        on_resolve: vec![effect(Arc::new(spawn), EffectTo::Reached)],
+        on_resolve: vec![effect(Box::new(spawn), EffectTo::Reached)],
         ..ActionData::of(
             Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
             CastData::default(),
@@ -578,7 +577,7 @@ fn a_disarm_empties_a_mine_down_to_its_least_and_takes_any_other_unit_out_with_n
     for least in [Some(Num::ONE), None] {
         let mut game = abilities_match();
         let disarm = ActionData {
-            on_resolve: vec![effect(Arc::new(DisarmEffectData {}), EffectTo::Reached)],
+            on_resolve: vec![effect(Box::new(DisarmEffectData {}), EffectTo::Reached)],
             ..ActionData::of(
                 Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
                 CastData::default(),
@@ -652,7 +651,7 @@ fn a_disguise_takes_its_targets_look_passes_its_team_and_ends_near_its_attack_ta
         reveal_range: Some(range),
     };
     let disguise = ActionData {
-        on_resolve: vec![effect(Arc::new(data), EffectTo::Reached)],
+        on_resolve: vec![effect(Box::new(data), EffectTo::Reached)],
         ..ActionData::of(
             Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
             CastData::default(),

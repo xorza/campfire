@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::num::{NonZeroU8, NonZeroUsize};
-use std::sync::Arc;
 
 use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
@@ -52,7 +51,7 @@ fn charges_come_back(declared: &[Capability]) {
     // 15 ticks, off the time to its next; Dud has no charges to give.
     let mut game = Abilities::match_of(ScriptLimits::ROOMY, declared);
     Abilities::load_stats(&mut game);
-    let plain = ActionData {
+    let plain = || ActionData {
         keys: ActionKeys {
             script: Some(PackagePath::parse("cast.rhai").unwrap()),
             ..ActionData::of(Targeting::None, CastData::default()).keys
@@ -67,9 +66,9 @@ fn charges_come_back(declared: &[Capability]) {
             }),
             cooldown_ms: Some(Ranked::One(int(100))),
             cost: cost("mana", int(10)),
-            ..plain.clone().keys
+            ..plain().keys
         },
-        ..plain.clone()
+        ..plain()
     };
     let idle = "fn on_resolve(ctx, caster, target) {}";
     let step = Abilities::load(&mut game, "step", &step, idle);
@@ -77,9 +76,9 @@ fn charges_come_back(declared: &[Capability]) {
         ctx.add_charge(caster, "step");
         ctx.cut_cooldown(caster, "step", 500);
     }"#;
-    let refill = Abilities::load(&mut game, "refill", &plain, refill);
+    let refill = Abilities::load(&mut game, "refill", &plain(), refill);
     let dud = r#"fn on_resolve(ctx, caster, target) { ctx.add_charge(caster, "dud"); }"#;
-    let dud = Abilities::load(&mut game, "dud", &plain, dud);
+    let dud = Abilities::load(&mut game, "dud", &plain(), dud);
     let caster = Spawn::named(&game, "caster", Vec3::ZERO)
         .parts((
             Owner::new(PlayerSlot::new(0)),
@@ -296,7 +295,7 @@ fn on_interrupt(ctx, caster, target) {
             .keys
         },
         on_channel_tick: vec![EffectData {
-            does: Arc::new(DamageEffectData {
+            does: Box::new(DamageEffectData {
                 amount: int(1),
                 kind: DeclaredName::new("true").unwrap(),
                 death: None,
@@ -577,7 +576,7 @@ fn on_resolve(ctx, caster, target) {
 "#;
     let mut game = abilities_match();
     Abilities::load_stats(&mut game);
-    let draw = ActionData {
+    let draw = || ActionData {
         keys: ActionKeys {
             script: Some(PackagePath::parse("draw.rhai").unwrap()),
             range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
@@ -601,11 +600,11 @@ fn on_resolve(ctx, caster, target) {
     let plain = ActionData {
         keys: ActionKeys {
             charging: None,
-            ..draw.clone().keys
+            ..draw().keys
         },
-        ..draw.clone()
+        ..draw()
     };
-    let draw = Abilities::load(&mut game, "draw", &draw, script);
+    let draw = Abilities::load(&mut game, "draw", &draw(), script);
     let plain = Abilities::load(&mut game, "plain", &plain, script);
     let other = Abilities::load(&mut game, "other", &lash_out(), LASH_OUT);
     let caster = |game: &mut Match, x: i16| {
@@ -1160,7 +1159,7 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
             toggle: Some(Toggle::CostPerSecond(BTreeMap::new())),
             cooldown_ms: Some(Ranked::One(int(1000))),
             cooldown_holder: CooldownHolder::Player,
-            ..plain.clone().keys
+            ..plain.keys
         },
         ..plain
     };

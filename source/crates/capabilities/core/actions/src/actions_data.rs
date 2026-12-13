@@ -8,7 +8,7 @@ use campfire_script::{ApiVersion, Status};
 use crate::action_data::ActionData;
 
 /// A package's `[actions]`: its actions, by id.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct ActionsData(pub BTreeMap<DeclaredName, ActionData>);
 
 impl Section for ActionsData {

@@ -7,7 +7,6 @@ use campfire_sim::Capability;
 use campfire_values::{Number, Ranked};
 
 use crate::action_kind::ActionKind;
-use crate::dyn_eq::DynEq;
 use crate::kind_takes::KindTakes;
 use crate::listed_effect::listed_spec::ListedSpec;
 
@@ -15,7 +14,7 @@ use crate::listed_effect::listed_spec::ListedSpec;
 /// that registers the kind by its name, which reads the fields of the kind's own and builds what
 /// the kind runs from them. No type of the core lists a kind's fields
 /// (04-capabilities/actions.md, Each kind owns its section).
-pub trait KindSection: DynEq + Any + Debug + Send + Sync {
+pub trait KindSection: Any + Debug + Send + Sync {
     /// Its kind, whose name its module registers it by.
     fn kind(&self) -> ActionKind;
 
@@ -33,14 +32,6 @@ pub trait KindSection: DynEq + Any + Debug + Send + Sync {
     /// lists' alone.
     fn resolves(&self) -> Option<Box<dyn ListedSpec>>;
 }
-
-impl PartialEq for dyn KindSection {
-    fn eq(&self, other: &Self) -> bool {
-        self.eq_dyn(other)
-    }
-}
-
-impl Eq for dyn KindSection {}
 
 /// The open set of the kinds' sections, each by its kind's name.
 #[derive(Debug)]

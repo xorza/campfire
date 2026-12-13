@@ -9,7 +9,7 @@ use crate::files::content_table::ContentTable;
 
 /// An avatar package's `data/avatar.toml`: the name players see, its one unit type, whose
 /// fields sit at the top of the table, and its content.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct AvatarFile {
     /// The message of the name players see.
     pub(crate) name: TextId,
