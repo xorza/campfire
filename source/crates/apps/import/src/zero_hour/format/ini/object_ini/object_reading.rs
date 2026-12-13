@@ -257,10 +257,7 @@ impl OpenObject {
                 self.object.supply.center = true;
                 return None;
             }
-            ModuleClass::OclUpdate => {
-                self.object.supply.creates_over_time = true;
-                return None;
-            }
+            ModuleClass::OclUpdate => self.supply(SupplyModule::OverTime),
             ModuleClass::Spawn => self.supply(SupplyModule::Spawn),
             ModuleClass::AutoDeposit => self.supply(SupplyModule::Deposit),
             ModuleClass::OclSpecialPower => {
@@ -1141,7 +1138,10 @@ impl Reading {
                     SupplyModule::Gatherer(_) | SupplyModule::Hacker => {
                         open.object.fight.field(FightBlock::Ai, word, at)?
                     }
-                    SupplyModule::Dock | SupplyModule::Spawn | SupplyModule::Deposit => None,
+                    SupplyModule::Dock
+                    | SupplyModule::Spawn
+                    | SupplyModule::Deposit
+                    | SupplyModule::OverTime => None,
                 };
                 match inner {
                     Some(inner) => self.stack.push(ReadBlock::Fight(inner)),

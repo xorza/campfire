@@ -22,7 +22,7 @@ use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{
-    GathererClass, IniSpawn, SupplyBoost, SupplyDock, SupplyGatherer,
+    GathererClass, IniSpawn, OverTime, SupplyBoost, SupplyDock, SupplyGatherer,
 };
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
@@ -602,7 +602,9 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
                 Object Factory\n Behavior = RepairDockUpdate M1\n  TimeForFullHeal = 5000\n\
                   NumberApproachPositions = 5\n End\nEnd\n\
                 Object Pad\n Behavior = RepairDockUpdate M1\n End\nEnd\n\
-                Object Zone\n Behavior = OCLUpdate M1\n  OCL = OCL_CargoPlane\n End\nEnd\n\
+                Object Zone\n Behavior = OCLUpdate M1\n  OCL = OCL_CargoPlane\n  MinDelay = 120000\n\
+                  MaxDelay = 90000\n  CreateAtEdge = Yes\n End\n Behavior = OCLUpdate M2\n\
+                  FactionOCL = Faction:America OCL:OCL_Pad\n  FactionTriggered = Yes\n End\nEnd\n\
                 Object Mob\n Behavior = SpawnBehavior M1\n  SpawnNumber = 10\n\
                   SpawnReplaceDelay = 30000\n  SpawnTemplateName = Guard\n\
                   AggregateHealth = Yes\n End\nEnd\n\
@@ -681,9 +683,21 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     };
     assert_eq!(worker.and_then(SupplyGatherer::boost), Some(shoes));
     assert_eq!(supply("Truck").one_shots().count(), 0);
-    // An `OCLUpdate`'s objects come over time; no other object has one.
-    assert!(supply("Zone").creates_over_time);
-    assert!(!supply("Center").creates_over_time);
+    // Each `OCLUpdate` reads its list, its delays and where it makes them, of a faction or not;
+    // no other object has one.
+    let over_time = OverTime {
+        list: Some("OCL_CargoPlane".to_owned()),
+        delay_ms: [120_000.0, 90_000.0],
+        at_edge: true,
+        ..OverTime::default()
+    };
+    let faction = OverTime {
+        faction_lists: true,
+        faction_triggered: true,
+        ..OverTime::default()
+    };
+    assert_eq!(supply("Zone").over_time, [over_time, faction]);
+    assert_eq!(supply("Center").over_time, []);
     // A gatherer's module is an AI module, whose turret combat reads too.
     let turret = ini.named("Truck").unwrap().fight().turret;
     assert_eq!(turret.map(|turret| turret.turn_rate), Some(60.0));

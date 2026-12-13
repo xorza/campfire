@@ -286,8 +286,7 @@ impl SupplyImport {
 
 /// Gives `producer` its node when it is a dock, and its drop-off when it is a supply center,
 /// by the box value of `cx`'s rules, each docked at `dock`, its model's `DockAction`, or at
-/// its body for none (04-capabilities/production.md, A dock has its point); drops what it
-/// creates over time.
+/// its body for none (04-capabilities/production.md, A dock has its point).
 pub(crate) fn dock(
     cx: &mut ProductionCx<'_, '_>,
     producer: &NamedObject<'_>,
@@ -296,11 +295,6 @@ pub(crate) fn dock(
     let rules = cx.rules;
     let object = producer.object;
     let supply = object.supply();
-    if supply.creates_over_time {
-        cx.stores
-            .losses
-            .drop(Dropped::of(&object.name, SupplyDropCause::ObjectsOverTime));
-    }
     if supply.center {
         let money = rules.names.money.clone();
         let drop_off = DropOffData {

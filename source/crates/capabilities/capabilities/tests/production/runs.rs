@@ -59,13 +59,21 @@ fn hawks(converge: Num, drops: Option<DropsData>) -> RunEffectData {
 }
 
 /// The point the runs' casts aim at, unless a test says otherwise.
-const AIM: (i32, i32, i32) = (0, 0, -20);
+const AIM: RunAim = RunAim::Point((0, 0, -20));
+
+/// What a run's cast aims at: a point, or a unit placed there.
+#[derive(Debug, Clone, Copy)]
+enum RunAim {
+    Point((i32, i32, i32)),
+    Unit((i32, i32, i32)),
+}
 
 /// A match of bounds 100 m and a play area 50 m each way from the origin, whose caster at
-/// (0, 0, 40) casts `run` at `aim` as it returns; hawks step 4 m a tick at 8 m on wings, a
-/// bomb, a drop, spawns a crater where it is cast, and a falling bomb, a drop, delivers a shell
-/// that falls a meter a tick, of no hit, which spawns a crater where it ends.
-fn cast_run(run: RunEffectData, aim: (i32, i32, i32)) -> Match {
+/// (0, 0, 40) casts `run` at `aim`, its point or a unit there, as it returns; hawks step 4 m a
+/// tick at 8 m on wings, a bomb, a drop, spawns a crater where it is cast, and a falling bomb, a
+/// drop, delivers a shell that falls a meter a tick, of no hit, which spawns a crater where it
+/// ends.
+fn cast_run(run: RunEffectData, aim: RunAim) -> Match {
     let mut game = Abilities::match_of(
         ScriptLimits::ROOMY,
         &[
@@ -135,17 +143,24 @@ fn cast_run(run: RunEffectData, aim: (i32, i32, i32)) -> Match {
         ..ActionData::of(Targeting::Point, CastData::default())
     };
     Abilities::load_weapon(&mut game, "falling_bomb", &falling);
+    let targeting = match aim {
+        RunAim::Point(_) => Targeting::Point,
+        RunAim::Unit(_) => Targeting::Unit(vec![FilterData::all()]),
+    };
     let data = ActionData {
         on_resolve: vec![effect(Box::new(run), EffectTo::Reached)],
-        ..ActionData::of(Targeting::Point, CastData::default())
+        ..ActionData::of(targeting, CastData::default())
     };
     let strike = Abilities::load_weapon(&mut game, "strike", &data);
     let caster = Spawn::named(&game, "caster", (0, 0, 40))
         .parts(Abilities::caster_parts(strike, 1))
         .place(&mut game);
+    let target = match aim {
+        RunAim::Point(at) => ActionTarget::Point(Vec3::from(at)),
+        RunAim::Unit(at) => ActionTarget::Unit(Spawn::named(&game, "caster", at).place(&mut game)),
+    };
     game.step();
-    let point = ActionTarget::Point(Vec3::from(aim));
-    Abilities::cast(&mut game, caster, point);
+    Abilities::cast(&mut game, caster, target);
     game
 }
 
@@ -214,10 +229,19 @@ fn a_run_flies_in_from_the_edge_nearest_its_caster_in_its_v_and_leaves_past_the_
         formation: FormationData::default(),
         ..hawks(Num::ZERO, None)
     };
-    let mut game = cast_run(far, (20, 0, -20));
-    game.step();
-    let entered = aircraft(&mut game).into_iter().map(|(at, _)| at);
-    assert_eq!(entered.collect::<Vec<_>>(), [Vec3::from((-50, 8, 50))]);
+    // A run cast at a unit aims at its place: at (−20, 0, 20), it enters at the corner of most x
+    // and least z, (50, −50), as a drop zone's interval casts its run at the zone
+    // (strikes-from-the-air.md, A drop zone's run is an interval).
+    for (aim, corner) in [
+        (RunAim::Point((20, 0, -20)), (-50, 8, 50)),
+        (RunAim::Unit((-20, 0, 20)), (50, 8, -50)),
+    ] {
+        let mut game = cast_run(far.clone(), aim);
+        game.step();
+        let entered = aircraft(&mut game).into_iter().map(|(at, _)| at);
+        assert_eq!(entered.collect::<Vec<_>>(), [Vec3::from(corner)], "{aim:?}");
+        assert_eq!(Abilities::failed_calls(&mut game), []);
+    }
 }
 
 #[test]

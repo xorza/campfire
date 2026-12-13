@@ -16,12 +16,14 @@ use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
 use crate::zero_hour::format::ini::object_ini::ini_build::IniParking;
+use crate::zero_hour::format::ini::object_ini::ini_supply::OverTime;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeKind;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
+use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
@@ -42,6 +44,7 @@ use crate::zero_hour::stages::production_import::power_strike::{
 };
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
+use crate::zero_hour::stages::production_import::zone_drop::{ZoneDrop, ZoneDropCause};
 use crate::zero_hour::stages::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
 use crate::zero_hour::types::import_names::NamedObject;
@@ -127,6 +130,7 @@ enum MadeSection {
     Paradrop(StrikeParadrop),
     Missile(StrikeMissile),
     Gas(StrikeGas),
+    Zone(ZoneDrop),
     Toggle,
     Switch(SwitchCast),
     Ability(AbilityCast),
@@ -149,6 +153,7 @@ impl ImportedAction {
             MadeSection::Paradrop(drop) => drop.table(&self.keys),
             MadeSection::Missile(drop) => drop.table(&self.keys),
             MadeSection::Gas(gas) => gas.table(&self.keys),
+            MadeSection::Zone(zone) => zone.table(&self.keys),
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
             MadeSection::Switch(switch) => switch.table(&self.keys),
             MadeSection::Ability(ability) => ability.table(&self.keys),
@@ -192,6 +197,7 @@ impl ImportedAction {
             | MadeSection::Paradrop(_)
             | MadeSection::Missile(_)
             | MadeSection::Gas(_)
+            | MadeSection::Zone(_)
             | MadeSection::Toggle
             | MadeSection::Switch(_)
             | MadeSection::Ability(_)
@@ -287,6 +293,42 @@ impl ProductionImport {
         Ok(import)
     }
 
+    /// Converts `over_time`, an `OCLUpdate` of `zone` by its index, as `ZoneDrop::convert` does:
+    /// its actions made, its modifier given the mode and its entry its type, or what drops it,
+    /// and what it loses, under its object's name.
+    fn zone<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        zone: &NamedObject<'r>,
+        over_time: (usize, &OverTime),
+    ) {
+        let name = &zone.object.name;
+        let converted = match ZoneDrop::convert(cx, zone, over_time) {
+            Ok(converted) => converted,
+            Err(ZoneDropCause::Module(cause)) => {
+                return cx.stores.losses.drop(Dropped::of(name, cause));
+            }
+            Err(ZoneDropCause::Delivery(cause)) => {
+                return cx.stores.losses.drop(Dropped::of(name, cause));
+            }
+        };
+        let modifier = converted.entry.modifier.clone();
+        let given =
+            (cx.stores.modifiers).insert(ModifierSource::DropZone, modifier, converted.modifier);
+        given.expect("a drop zone's modifier is named for its object alone");
+        self.actions.extend(converted.actions);
+        cx.stores
+            .additions
+            .type_mut(&zone.name)
+            .upgrades_mut()
+            .push(converted.entry);
+        for cause in converted.losses {
+            cx.stores.losses.drop(Dropped::of(name, cause));
+        }
+        let disabled = SupplyDropCause::OverTimeDisabled;
+        cx.stores.losses.drop(Dropped::of(name, disabled));
+    }
+
     /// Places the panel of each `CommandSetUpgrade` of `producer` that names its set, which the
     /// upgrade's tag swaps in for its own (02-engine-core.md, An upgrade swaps a look's panel), its
     /// buttons its own set does not hold converted as its own set's are, once each, so it builds
@@ -378,10 +420,10 @@ impl ProductionImport {
     }
 
     /// Converts the supply of `producer`, a unit type of `names`, its buttons converted: its
-    /// node, its drop-off, its gather and its hack, the last of its command slots, and the units it
-    /// frees and keeps as its production's, a building that spawns and trains nothing taking the
-    /// production of its `ProductionUpdate` (09-zero-hour.md, A spawner takes its production
-    /// update); the names of the objects it frees and keeps.
+    /// node, its drop-off, its gather and its hack, the last of its command slots, its deliveries
+    /// over time, and the units it frees and keeps as its production's, a building that spawns and
+    /// trains nothing taking the production of its `ProductionUpdate` (09-zero-hour.md, A spawner
+    /// takes its production update); the names of the objects it frees and keeps.
     fn supply_of<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
@@ -393,6 +435,9 @@ impl ProductionImport {
             name,
             object: producer,
         } = named;
+        for over_time in producer.supply().over_time.iter().enumerate() {
+            self.zone(cx, named, over_time);
+        }
         let gather = self.supply.gather(cx, producer);
         let hack = self.supply.hack(cx, producer);
         for command in [gather, hack].into_iter().flatten() {
@@ -856,6 +901,7 @@ mod power_strike;
 mod strike_list;
 mod switch_cast;
 mod switch_import;
+mod zone_drop;
 
 /// The id of the message that names the action `id`, as the engine's action names look one up:
 /// `action-` and the id, its `_` as `-`.

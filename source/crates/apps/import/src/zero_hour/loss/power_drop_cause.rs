@@ -2,7 +2,8 @@ use campfire_common::EnumAll;
 use serde::{Deserialize, Serialize};
 
 /// Why the import drops a special power's button, which converts to no cast (09-zero-hour.md, A
-/// power is a cast of its building).
+/// power is a cast of its building), or a drop zone's delivery, or what either loses
+/// (strikes-from-the-air.md, A drop zone's run is an interval).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum PowerDropCause {
     /// No file defines its power, or its building holds no `OCLSpecialPower` of it.

@@ -23,7 +23,6 @@ use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
-use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
@@ -578,7 +577,7 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
     let free = burrow.production.unwrap().free;
     assert_eq!(free, [declared("guard"), declared("guard")]);
     assert_eq!(burrow.spawns, None);
-    // The drop zone, whose objects come over time, the dock of no box, the helicopter, which
+    // The drop zone, whose list is made where it stands, the dock of no box, the helicopter, which
     // flies, the guard of a tunnel and of a shelter, of no production, once for its cause, the
     // guard a crowd keeps none of, the ghoul a crypt keeps, whose locomotor no file defines, so
     // it gives no type, and the wisp a haunt keeps, of no life, are dropped, in the order the
@@ -2283,8 +2282,24 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     // dive lost. A dud of no death weapon, a payload in a container of no parachute, a power
     // above its point, a level of a list that makes more than its delivery, a list that does, a
     // transport of no delivery, a formation of no aircraft, a shell whose gas is thrown, rockets
-    // that do not divide their bones and rockets of no weapon drop.
+    // that do not divide their bones and rockets of no weapon drop. The zone sends Para's run at
+    // itself each 120000 ms once built, and Drift's each 3000 ms, its interval run on while it is
+    // disabled; its list of no delivery, its delays that spread, its list made where it stands, its
+    // faction's list that waits for a player and its delay of no frame drop, each cause once.
     const OBJECTS: &str = "\
+        Object Zone\n\
+         Behavior = OCLUpdate M1\n  OCL = Para\n  MinDelay = 120000\n  MaxDelay = 120000\n\
+          CreateAtEdge = Yes\n End\n\
+         Behavior = OCLUpdate M2\n  OCL = Drift\n  MinDelay = 3000\n  MaxDelay = 3000\n\
+          CreateAtEdge = Yes\n End\n\
+         Behavior = OCLUpdate M3\n  OCL = Grounded\n  MinDelay = 1000\n  MaxDelay = 1000\n\
+          CreateAtEdge = Yes\n End\n\
+         Behavior = OCLUpdate M4\n  OCL = Para\n  MinDelay = 1000\n  MaxDelay = 2000\n\
+          CreateAtEdge = Yes\n End\n\
+         Behavior = OCLUpdate M5\n  OCL = Para\n  MinDelay = 1000\n  MaxDelay = 1000\n End\n\
+         Behavior = OCLUpdate M6\n  FactionOCL = Faction:America OCL:Para\n\
+          FactionTriggered = Yes\n  CreateAtEdge = Yes\n End\n\
+         Behavior = OCLUpdate M7\n  OCL = Para\n  CreateAtEdge = Yes\n End\nEnd\n\
         Object Center\n CommandSet = CenterSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Carpet\n  OCL = Carpet\n End\n\
          Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Cutter\n  OCL = Cutter\n End\n\
@@ -2451,8 +2466,10 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    let center = rules.objects.named("Center").unwrap();
-    names.unit_type(center, &rules).unwrap();
+    for object in ["Center", "Zone"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
     let mut names = names.into_production();
     let mut stores = Stores::default();
     let cx = ProductionCx {
@@ -2700,6 +2717,58 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     ] {
         assert!(table.contains(line), "{line} of {table}");
     }
+    // The zone holds, once built, a modifier of each list it converts, which casts its interval
+    // action at it each 120000 ms, 3600 frames, or 3000 ms, 90 frames: Para's or Drift's run,
+    // from the edge nearest it to it.
+    let built = Some(rules.names.built.clone());
+    let entry = |modifier: &str| UpgradeData {
+        triggers: Vec::new(),
+        all: false,
+        sources: NonZeroU32::MIN,
+        conflicts: Vec::new(),
+        when: built.clone(),
+        below: None,
+        stays: false,
+        modifier: declared(modifier),
+    };
+    let zone = stores.additions.get(&TypeName::named("zone")).unwrap();
+    let entries = zone.upgrades.clone().unwrap().0;
+    assert_eq!(entries, [entry("deliver_zone"), entry("deliver2_zone")]);
+    let modifiers = stores.modifiers.iter();
+    let modifiers: Vec<_> = modifiers
+        .filter(|(name, _)| name.as_str().starts_with("deliver"))
+        .map(|(name, modifier)| (name.as_str(), modifier.clone()))
+        .collect();
+    let every = |ms: i64, action: &str| ImportedModifier {
+        interval_ms: Some(Number::from(ms)),
+        interval_action: Some(declared(action)),
+        ..ImportedModifier::default()
+    };
+    assert_eq!(
+        modifiers,
+        [
+            ("deliver2_zone", every(3000, "deliver_drift")),
+            ("deliver_zone", every(120_000, "deliver_para")),
+        ]
+    );
+    for (action, drop, count) in [
+        ("deliver_para", "drop_para", 5),
+        ("deliver_drift", "drop_drift", 2),
+    ] {
+        let runs = vec![lone(drop, count)];
+        let made = MadeSection::Zone(ZoneDrop { runs });
+        assert_eq!(import.actions[&declared(action)].made, made);
+    }
+    let table = Toml::write(&import.actions[&declared("deliver_para")].table());
+    for line in [
+        "kind = \"interval\"",
+        "targeting = \"all\"",
+        "[[on_resolve]]\n\n[on_resolve.run]\nlead = \"0\"\nunit_type = \"bomber\"",
+        "action = \"drop_para\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    assert!(!table.contains("edge"), "{table}");
     // The science's perk gives the power's tag; the bomber flies, the bomb falls, and the dud of
     // the dropped power is no type.
     assert_eq!(
@@ -2716,7 +2785,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         types,
         [
             "bomb", "bomber", "canopy", "center", "chute", "gas", "rocket", "shell", "smart",
-            "trooper"
+            "trooper", "zone"
         ]
     );
     let dropped = stores.losses.dropped(|loss| match loss {
@@ -2749,6 +2818,22 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             ("Command_Hog", PowerDropCause::Dive),
             ("Command_Uneven", PowerDropCause::StrikeNumber),
             ("Command_Blank", PowerDropCause::Missile),
+            ("Zone", PowerDropCause::FreeFall),
+            ("Zone", PowerDropCause::Drift),
+            ("Zone", PowerDropCause::Transport),
+        ]
+    );
+    let dropped = stores.losses.dropped(|loss| match loss {
+        ImportLoss::Supply(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Zone", SupplyDropCause::OverTimeDisabled),
+            ("Zone", SupplyDropCause::OverTimeSpread),
+            ("Zone", SupplyDropCause::ObjectsOverTime),
+            ("Zone", SupplyDropCause::BadNumber),
         ]
     );
 }

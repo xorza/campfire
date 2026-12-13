@@ -96,13 +96,24 @@ impl ContainImport {
         let mut import = Self::default();
         let mut kinds = Vec::new();
         for typed in &types {
-            let room = u32::try_from(typed.object.transport_slots()).ok();
-            let Some(size) = room.and_then(NonZeroU32::new) else {
-                continue;
-            };
-            if typed.imported.is_projectile() || !typed.imported.walks() {
+            if typed.imported.is_projectile() {
                 continue;
             }
+            let room = u32::try_from(typed.object.transport_slots()).ok();
+            let room = room.and_then(NonZeroU32::new);
+            // A unit a parachute takes rides it though it does not walk, as `ParachuteContain`
+            // takes its rider by its kinds alone, the supply drop zone's crate one of a room
+            // (strikes-from-the-air.md, A parachute is a flying container).
+            let size = if typed.imported.walks() {
+                room
+            } else if typed.object.kinds().holds(ObjectKind::Parachutable) {
+                Some(room.unwrap_or(NonZeroU32::MIN))
+            } else {
+                None
+            };
+            let Some(size) = size else {
+                continue;
+            };
             additions.type_mut(typed.name).rides = Some(RidesData { size });
             kinds.push(typed.object.kinds());
         }

@@ -61,6 +61,12 @@ Object Bomb
   KindOf = PROJECTILE
   TransportSlotCount = 10
 End
+Object Crate
+  KindOf = PARACHUTABLE CRATE
+End
+Object Box
+  KindOf = CRATE
+End
 Object Humvee
   KindOf = VEHICLE
   Locomotor = SET_NORMAL TankTreads
@@ -328,12 +334,14 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         losses,
     } = stores;
     // Each type that walks and takes room of a transport rides, of that room: not the bomb,
-    // which does not walk, nor the Chinook, of none.
+    // which does not walk, nor the Chinook, of none. The crate, which a parachute takes, rides
+    // though it does not walk, of a room; the box, which none takes, does not.
     let size = |size| RidesData {
         size: NonZeroU32::new(size).unwrap(),
     };
     let rides = [
         ("burton", 1),
+        ("crate", 1),
         ("crusader", 3),
         ("dozer", 1),
         ("guard", 1),
@@ -586,14 +594,14 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         Toml::write(modifiers.of("tunnel_riders_heal")),
         "[stats]\nlife_regen_share = \"0.199999988079071044921875\"\n"
     );
-    // The parachute holds one infantry, past its `ContainMax`, lets it out at once by no exit
-    // path, as it lands, and goes once empty.
+    // The parachute holds one infantry or one unit of its kind `PARACHUTABLE`, past its
+    // `ContainMax`, lets it out at once by no exit path, as it lands, and goes once empty.
     assert_eq!(
         enter("parachute"),
         EnterData {
             capacity: 1,
             counts: RiderCount::One,
-            riders: filters(&["all:infantry"]),
+            riders: filters(&["all:infantry", "all:parachutable"]),
             exit_ms: 0,
             damage: Share::NONE,
             fire: FireData::None,

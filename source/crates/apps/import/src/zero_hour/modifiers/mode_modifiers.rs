@@ -65,6 +65,8 @@ pub enum ModifierSource {
     Designation,
     #[display("a hack")]
     Hack,
+    #[display("a drop zone")]
+    DropZone,
     #[display("a pilot's death")]
     Pilot,
     #[display("a car bomb")]

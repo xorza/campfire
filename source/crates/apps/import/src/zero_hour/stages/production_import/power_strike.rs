@@ -204,7 +204,7 @@ impl PowerStrike {
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         let mut table = keys.table(&CastData {});
         let on_resolve = if self.levels.is_empty() {
-            TomlValue::of(&Run::listed(&self.runs))
+            StrikeRun::list(&self.runs)
         } else {
             let levels = self.levels.iter().map(|level| Case {
                 when: Some(TagFilterData::new([FilterTag {
@@ -298,6 +298,12 @@ impl StrikeRun {
             drops,
             delay_ms_max: Some(ms(deliver.delay_max_ms)?).filter(|most| *most != Number::from(0)),
         })
+    }
+
+    /// `runs` as a list writes them, `[{ run = … }, …]`, each at the point or the unit its list
+    /// reached.
+    pub(crate) fn list(runs: &[Self]) -> TomlValue {
+        TomlValue::of(&Run::listed(runs))
     }
 
     /// Whether `edge` is the side nearest the source, which data leaves out.

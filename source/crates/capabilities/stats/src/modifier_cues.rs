@@ -128,7 +128,12 @@ impl<C: ModifierCue> ModifierCues<C> {
 
 /// The cast of `action` by `caster` at `rank`, for its allegiance; none for a caster the match no
 /// longer holds or of no team.
-fn cast(world: &World, action: ActionId, caster: StableId, rank: Rank) -> Option<ActionCast> {
+pub(crate) fn cast(
+    world: &World,
+    action: ActionId,
+    caster: StableId,
+    rank: Rank,
+) -> Option<ActionCast> {
     let allegiance = world.allegiance_of(caster)?;
     let package = world
         .resource::<ActionBook>()

@@ -147,7 +147,7 @@ Object Owners
 End
 Object Odd
   Behavior = MoneyCrateCollide M
-    RequiredKindOf = PARACHUTABLE
+    RequiredKindOf = CRATE
   End
 End
 Object Twice

@@ -81,7 +81,7 @@ const MISSILES: &str = "Object PoisonField\n  Body = ActiveBody ModuleTag_01\n  
     GarrisonHitKillRequiredKindOf = INFANTRY\n    GarrisonHitKillForbiddenKindOf = HERO\n    \
     GarrisonHitKillCount = 3\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
     Object Blinder\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n    \
-    GarrisonHitKillRequiredKindOf = PARACHUTABLE\n    GarrisonHitKillCount = 1\n  End\n  \
+    GarrisonHitKillRequiredKindOf = CRATE\n    GarrisonHitKillCount = 1\n  End\n  \
     Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
     Object Walker\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n  End\n  \
     Locomotor = SET_NORMAL Feet\nEnd\n";

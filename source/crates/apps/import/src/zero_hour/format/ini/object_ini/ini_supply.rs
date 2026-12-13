@@ -3,9 +3,9 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 
 /// What an object gives supply, as its modules read it: the boxes of its
 /// `SupplyWarehouseDockUpdate`, whether it has a `SupplyCenterDockUpdate`, which takes a
-/// gatherer's boxes, the numbers of its gatherer's AI module, its `SpawnBehavior`s, and whether it
-/// has an `OCLUpdate`, which creates objects over time, as America's supply drop zone sends a
-/// cargo plane of crates; its `AutoDepositUpdate`, which pays its player over time; and its
+/// gatherer's boxes, the numbers of its gatherer's AI module, its `SpawnBehavior`s, and its
+/// `OCLUpdate`s, which create objects over time, as America's supply drop zone sends a cargo plane
+/// of crates; its `AutoDepositUpdate`, which pays its player over time; and its
 /// `HackInternetAIUpdate`, whose hack pays its player while it stands.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct IniSupply {
@@ -13,7 +13,7 @@ pub(crate) struct IniSupply {
     pub(crate) center: bool,
     pub(crate) gatherer: Option<SupplyGatherer>,
     pub(crate) spawns: Vec<IniSpawn>,
-    pub(crate) creates_over_time: bool,
+    pub(crate) over_time: Vec<OverTime>,
     pub(crate) deposit: Option<AutoDeposit>,
     pub(crate) hacker: Option<InternetHack>,
 }
@@ -42,6 +42,19 @@ pub(crate) struct AutoDeposit {
     pub(crate) amount: i32,
     pub(crate) capture: i32,
     pub(crate) actual_money: bool,
+}
+
+/// An `OCLUpdate`, as `OCLUpdateModuleData` reads it: its list, `OCL`, whether it names a list of a
+/// faction, `FactionOCL`, its `MinDelay` and `MaxDelay` in milliseconds, 0 by default, whether it
+/// makes its list at the play area's edge nearest it, `CreateAtEdge`, and whether it waits for a
+/// player to take it, `FactionTriggered`, neither by default.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct OverTime {
+    pub(crate) list: Option<String>,
+    pub(crate) faction_lists: bool,
+    pub(crate) delay_ms: [f32; 2],
+    pub(crate) at_edge: bool,
+    pub(crate) faction_triggered: bool,
 }
 
 /// A `SupplyWarehouseDockUpdate`: its `StartingBoxes`, and whether its object goes as its last
@@ -135,6 +148,7 @@ pub(crate) enum SupplyModule {
     Spawn,
     Deposit,
     Hacker,
+    OverTime,
 }
 
 impl IniSupply {
@@ -167,6 +181,7 @@ impl IniSupply {
                 });
             }
             SupplyModule::Hacker => self.hacker = Some(InternetHack::default()),
+            SupplyModule::OverTime => self.over_time.push(OverTime::default()),
         }
     }
 
@@ -220,6 +235,19 @@ impl IniSupply {
                     "elitecashamount" => hacker.cash[2] = at.int()?,
                     "heroiccashamount" => hacker.cash[3] = at.int()?,
                     "xppercashupdate" => hacker.xp_per_cash = at.int()?,
+                    _ => {}
+                }
+            }
+            SupplyModule::OverTime => {
+                let over_time = self.over_time.last_mut();
+                let over_time = over_time.expect("an `OCLUpdate`'s module is open");
+                match word {
+                    "ocl" => over_time.list = Some(at.value()?.to_owned()),
+                    "factionocl" => over_time.faction_lists = true,
+                    "mindelay" => over_time.delay_ms[0] = at.real()?,
+                    "maxdelay" => over_time.delay_ms[1] = at.real()?,
+                    "createatedge" => over_time.at_edge = at.yes()?,
+                    "factiontriggered" => over_time.faction_triggered = at.yes()?,
                     _ => {}
                 }
             }
