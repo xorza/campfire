@@ -4,9 +4,10 @@ use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// A `DeliverPayload` nugget of a creation list, as `DeliverPayloadNugget::parse` reads it with
 /// its `DeliverPayloadData`, each field its default when absent: its transport, `Transport`;
-/// `FormationSize`, 1, `FormationSpacing`, 25, `WeaponConvergenceFactor` and `WeaponErrorRadius`,
-/// 0; `DelayDeliveryMax` in milliseconds, 0; its payloads, each `Payload = <object> <count>`, and
-/// the object each rides down in, `PutInContainer`; `DeliveryDistance` and `PreOpenDistance`, 0;
+/// whether it starts at its locomotor's height, `StartAtPreferredHeight`, yes, and speed,
+/// `StartAtMaxSpeed`, no; `FormationSize`, 1, `FormationSpacing`, 25, `WeaponConvergenceFactor`
+/// and `WeaponErrorRadius`, 0; `DelayDeliveryMax` in milliseconds, 0; its payloads, each
+/// `Payload = <object> <count>`, and the object each rides down in, `PutInContainer`; `DeliveryDistance` and `PreOpenDistance`, 0;
 /// `MaxAttempts`, 1; `DropDelay` in milliseconds, 0; `DropOffset` and `DropVariance` on the game's
 /// axes, `z` up, 0; whether its items take its velocity, `InheritTransportVelocity`, and its
 /// parachutes aim at the target, `ParachuteDirectly`, no; its visible items,
@@ -17,6 +18,8 @@ use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniDeliverPayload {
     pub(crate) transport: Option<String>,
+    pub(crate) starts_at_height: bool,
+    pub(crate) starts_at_speed: bool,
     pub(crate) formation_size: u32,
     pub(crate) formation_spacing: f32,
     pub(crate) convergence: f32,
@@ -54,6 +57,8 @@ impl IniDeliverPayload {
     pub(crate) const fn new() -> Self {
         Self {
             transport: None,
+            starts_at_height: true,
+            starts_at_speed: false,
             formation_size: 1,
             formation_spacing: 25.0,
             convergence: 0.0,
@@ -84,6 +89,8 @@ impl IniDeliverPayload {
         let name = || line.value().map(str::to_owned);
         match line.word() {
             "transport" => self.transport = Some(name()?),
+            "startatpreferredheight" => self.starts_at_height = line.yes()?,
+            "startatmaxspeed" => self.starts_at_speed = line.yes()?,
             "formationsize" => {
                 let size = line.int()?;
                 self.formation_size =

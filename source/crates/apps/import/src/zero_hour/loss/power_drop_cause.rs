@@ -10,11 +10,9 @@ pub enum PowerDropCause {
     /// Its power is of another module than an `OCLSpecialPower`'s list made where its player
     /// aims or at the play area's edge nearest its building, as a unit's or a bounty.
     NotAtLocation,
-    /// Its power's list at the play area's edge is other than one `DeliverPayload` nugget.
+    /// A list of its power at the play area's edge holds other than `DeliverPayload` nuggets, or
+    /// none.
     NoDelivery,
-    /// Its power's module upgrades its strike by a science's `UpgradeOCL`, whose levels no cast
-    /// holds yet.
-    StrikeLevels,
     /// Its delivery's `Transport` is of no file, holds no `DeliverPayloadAIUpdate`, or flies on
     /// no wings.
     Transport,
@@ -32,6 +30,12 @@ pub enum PowerDropCause {
     /// Its delivery's `DropOffset` or `DropVariance`, which no run's drop holds: each bomb
     /// leaves from its transport's center.
     DropScatter,
+    /// Its delivery's transport starts below its locomotor's height or speed, of
+    /// `StartAtPreferredHeight` or `StartAtMaxSpeed` of no: every run's aircraft starts at both.
+    Start,
+    /// Its bomb's `SmartBombTargetHomingUpdate`, which steers it toward its target: it falls
+    /// straight down.
+    BombHoming,
     /// Its bomb's `TargetHeightIncludesStructures`: it falls to its height over the ground
     /// alone.
     StructureHeight,

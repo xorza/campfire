@@ -212,6 +212,7 @@ impl ObjectFiles {
                 lateral_friction: None,
                 aerodynamic_friction: None,
                 height_die: None,
+                homes: false,
                 lifetime_ms: None,
                 deletion_ms: None,
                 crate_collides: Vec::new(),

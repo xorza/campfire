@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::num::NonZeroU8;
 
 use campfire_abilities::CastData;
@@ -9,21 +10,34 @@ use campfire_math::Num;
 use campfire_projectiles::{
     FreeFallData, ProjectileData, ProjectileDeliveryData, ProjectileFlightData, ProjectileHits,
 };
-use campfire_values::Number;
+use campfire_values::{FilterTag, Number, TagFilterData};
 use serde::Serialize;
 
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::deliver_payload_ini::{IniDeliverPayload, IniDeliveryPayload};
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::game_time;
 
 /// The section of a special power the import converts to a strike from the air
 /// (strikes-from-the-air.md, A strike power is a cast of a run): a cast at a point anywhere whose
-/// list sends its run there, as `DeliverPayloadNugget` sends its transports.
+/// list sends its runs there, as `DeliverPayloadNugget` sends its transports, those of the first
+/// of its levels whose tag its caster holds, else its own, as `OCLSpecialPower::findOCL` takes
+/// the first `UpgradeOCL` whose science its player has (strikes-from-the-air.md, A strike's level
+/// is the first case its caster's tags hold).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PowerStrike {
-    run: StrikeRun,
+    runs: Vec<StrikeRun>,
+    levels: Vec<StrikeLevel>,
+}
+
+/// A level of a strike: the tag its caster holds while its player has the level's science, and
+/// the runs it sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrikeLevel {
+    pub(crate) tag: DeclaredName,
+    pub(crate) runs: Vec<StrikeRun>,
 }
 
 /// A strike's run as data writes it, `run = { unit_type, lead, formation, drops, delay_ms_max }`:
@@ -88,18 +102,78 @@ struct Run<'a> {
     run: &'a StrikeRun,
 }
 
+/// The listed `first` of a strike's levels, `{ first = [ … ], to = "source" }`, which tests its
+/// caster's tags.
+#[derive(Debug, Serialize)]
+struct First<'a> {
+    first: Vec<Case<'a>>,
+    to: &'static str,
+}
+
+/// A case of a strike's levels: the runs it sends while its caster's tags pass `when`, or always
+/// for none.
+#[derive(Debug, Serialize)]
+struct Case<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    when: Option<TagFilterData>,
+    then: Vec<Run<'a>>,
+}
+
+impl<'a> Run<'a> {
+    /// Each of `runs` listed.
+    fn listed(runs: &'a [StrikeRun]) -> Vec<Self> {
+        runs.iter().map(|run| Self { run }).collect()
+    }
+}
+
+impl StrikeLevel {
+    /// Has the perk of the level's science, among `perks`, the modifiers of the sciences' perks by
+    /// the perks' names, give the level's tag, the perk's own name, as a science a crate tests
+    /// gives it (09-zero-hour.md, A science a crate tests is a tag), once.
+    pub(crate) fn grant(&self, perks: &mut BTreeMap<DeclaredName, ImportedModifier>) {
+        let tags = &mut perks.entry(self.tag.clone()).or_default().tags;
+        if !tags.contains(&self.tag) {
+            tags.push(self.tag.clone());
+        }
+    }
+}
+
 impl PowerStrike {
-    /// The strike that sends `run`.
-    pub(crate) const fn new(run: StrikeRun) -> Self {
-        Self { run }
+    /// The strike that sends `runs`, or those of the first of `levels` whose tag its caster holds.
+    pub(crate) fn new(runs: Vec<StrikeRun>, levels: Vec<StrikeLevel>) -> Self {
+        assert!(!runs.is_empty(), "a strike sends a run");
+        assert!(
+            levels.iter().all(|level| !level.runs.is_empty()),
+            "a level sends a run"
+        );
+        Self { runs, levels }
     }
 
-    /// Its table under `[actions]`: `keys`, a cast's section, and its run at the point it
-    /// reached.
+    /// Its table under `[actions]`: `keys`, a cast's section, and its runs at the point it
+    /// reached, or the first case of its levels that holds.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         let mut table = keys.table(&CastData {});
-        let on_resolve = [Run { run: &self.run }];
-        table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+        let on_resolve = if self.levels.is_empty() {
+            TomlValue::of(&Run::listed(&self.runs))
+        } else {
+            let levels = self.levels.iter().map(|level| Case {
+                when: Some(TagFilterData::new([FilterTag {
+                    name: level.tag.clone(),
+                    negated: false,
+                }])),
+                then: Run::listed(&level.runs),
+            });
+            let own = Case {
+                when: None,
+                then: Run::listed(&self.runs),
+            };
+            let first = First {
+                first: levels.chain([own]).collect(),
+                to: "source",
+            };
+            TomlValue::of(&[first])
+        };
+        table.insert("on_resolve".to_owned(), on_resolve);
         table
     }
 }

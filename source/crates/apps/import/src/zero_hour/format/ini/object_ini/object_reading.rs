@@ -402,6 +402,10 @@ impl OpenObject {
                 self.object.height_die = Some(IniHeightDie::default());
                 ReadBlock::HeightDie
             }
+            ModuleClass::SmartBombHoming => {
+                self.object.homes = true;
+                ReadBlock::Other
+            }
             ModuleClass::GrantUpgradeCreate => ReadBlock::GrantUpgrade,
             ModuleClass::LockWeaponCreate => {
                 self.object.locked_slot = Some(WeaponSlot::Primary);

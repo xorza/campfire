@@ -38,7 +38,7 @@ use crate::zero_hour::stages::production_import::power_cast::{
     PowerEffect, PowerNames, PowerReload,
 };
 use crate::zero_hour::stages::production_import::power_strike::{
-    StrikeDrops, StrikeFormation, StrikeRun,
+    StrikeDrops, StrikeFormation, StrikeLevel, StrikeRun,
 };
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::stages::supply_import::ImportedGather;
@@ -2273,9 +2273,11 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     // each drop but the lead's within 100 m, each waiting up to 3000 ms, dropping 15 bombs every
     // 300 ms within 400 m, or 450 m as they close in, trying twice, then gone at once; every time
     // a whole count of frames: 300 ms is 9 frames, 300 ms again. Its drop's offset and variance,
-    // and its bomb's height over structures, are lost. A dud of no death weapon, a payload in a
-    // parachute, a power above its point, a power of levels, a list that makes more than its
-    // delivery, a transport of no delivery and a formation of no aircraft drop.
+    // and its bomb's height over structures, are lost. Levels sends Carpet's run, or at
+    // `SCIENCE_Carpet3` Heavy's two, whose first bomb homes and whose second bomber starts at
+    // rest, each lost. A dud of no death weapon, a payload in a parachute, a power above its
+    // point, a level of a list that makes more than its delivery, a list that does, a transport of
+    // no delivery and a formation of no aircraft drop.
     const OBJECTS: &str = "\
         Object Center\n CommandSet = CenterSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Carpet\n  OCL = Carpet\n End\n\
@@ -2284,7 +2286,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
          Behavior = OCLSpecialPower M4\n  SpecialPowerTemplate = Above\n  OCL = Carpet\n\
           CreateLocation = CREATE_ABOVE_LOCATION\n End\n\
          Behavior = OCLSpecialPower M5\n  SpecialPowerTemplate = Levels\n  OCL = Carpet\n\
-          UpgradeOCL = SCIENCE_Carpet2 Cutter\n End\n\
+          UpgradeOCL = SCIENCE_Carpet3 Heavy\n End\n\
+         Behavior = OCLSpecialPower M9\n  SpecialPowerTemplate = Leveled\n  OCL = Carpet\n\
+          UpgradeOCL = SCIENCE_Carpet2 Mixed\n End\n\
          Behavior = OCLSpecialPower M6\n  SpecialPowerTemplate = Mixed\n  OCL = Mixed\n End\n\
          Behavior = OCLSpecialPower M7\n  SpecialPowerTemplate = Grounded\n  OCL = Grounded\n\
           End\n\
@@ -2299,6 +2303,13 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
           StartsActive = Yes\n End\n\
          Behavior = HeightDieUpdate M4\n  TargetHeight = 1.0\n\
           TargetHeightIncludesStructures = Yes\n End\nEnd\n\
+        Object Smart\n KindOf = PROJECTILE\n Locomotor = SET_NORMAL None\n\
+         Body = ActiveBody M1\n  MaxHealth = 100.0\n  InitialHealth = 100.0\n End\n\
+         Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 2\n End\n\
+         Behavior = FireWeaponWhenDeadBehavior M3\n  DeathWeapon = BombWeapon\n\
+          StartsActive = Yes\n End\n\
+         Behavior = HeightDieUpdate M4\n  TargetHeight = 5.0\n End\n\
+         Behavior = SmartBombTargetHomingUpdate M5\n End\nEnd\n\
         Object Dud\n Behavior = PhysicsBehavior M1\n  AerodynamicFriction = 1\n End\n\
          Behavior = HeightDieUpdate M2\n  TargetHeight = 50.0\n End\nEnd\n";
     const LISTS: &str = "\
@@ -2307,7 +2318,10 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
           DelayDeliveryMax = 3000\n  Payload = Bomb 15\n  DeliveryDistance = 400\n\
           PreOpenDistance = 50\n  MaxAttempts = 2\n  DropDelay = 300\n\
           DropOffset = X:0 Y:0 Z:-2\n  DropVariance = X:30 Y:40 Z:0\n\
-          SelfDestructObject = Yes\n End\nEnd\n\
+          SelfDestructObject = Yes\n  StartAtMaxSpeed = Yes\n End\nEnd\n\
+        ObjectCreationList Heavy\n DeliverPayload\n  Transport = Bomber\n  Payload = Smart 2\n\
+          StartAtMaxSpeed = Yes\n End\n DeliverPayload\n  Transport = Bomber\n\
+          Payload = Bomb 4\n End\nEnd\n\
         ObjectCreationList Cutter\n DeliverPayload\n  Transport = Bomber\n  Payload = Dud\n End\n\
          End\n\
         ObjectCreationList Para\n DeliverPayload\n  Transport = Bomber\n  Payload = Bomb 5\n\
@@ -2325,18 +2339,20 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         SpecialPower Para\n ReloadTime = 1000\nEnd\n\
         SpecialPower Above\n ReloadTime = 1000\nEnd\n\
         SpecialPower Levels\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Leveled\n ReloadTime = 1000\nEnd\n\
         SpecialPower Mixed\n ReloadTime = 1000\nEnd\n\
         SpecialPower Grounded\n ReloadTime = 1000\nEnd\n\
         SpecialPower Lone\n ReloadTime = 1000\nEnd\n";
     const SETS: &str = "CommandSet CenterSet\n 1 = Command_Carpet\n 2 = Command_Cutter\n\
          3 = Command_Para\n 4 = Command_Above\n 5 = Command_Levels\n 6 = Command_Mixed\n\
-         7 = Command_Grounded\n 8 = Command_Lone\nEnd\n";
+         7 = Command_Grounded\n 8 = Command_Lone\n 9 = Command_Leveled\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Carpet\n Command = SPECIAL_POWER\n SpecialPower = Carpet\nEnd\n\
         CommandButton Command_Cutter\n Command = SPECIAL_POWER\n SpecialPower = Cutter\nEnd\n\
         CommandButton Command_Para\n Command = SPECIAL_POWER\n SpecialPower = Para\nEnd\n\
         CommandButton Command_Above\n Command = SPECIAL_POWER\n SpecialPower = Above\nEnd\n\
         CommandButton Command_Levels\n Command = SPECIAL_POWER\n SpecialPower = Levels\nEnd\n\
+        CommandButton Command_Leveled\n Command = SPECIAL_POWER\n SpecialPower = Leveled\nEnd\n\
         CommandButton Command_Mixed\n Command = SPECIAL_POWER\n SpecialPower = Mixed\nEnd\n\
         CommandButton Command_Grounded\n Command = SPECIAL_POWER\n SpecialPower = Grounded\nEnd\n\
         CommandButton Command_Lone\n Command = SPECIAL_POWER\n SpecialPower = Lone\nEnd\n";
@@ -2361,10 +2377,11 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     };
     let import = ProductionImport::of(cx).unwrap();
     let carpet = PowerNames::of("Carpet").unwrap();
+    let levels = PowerNames::of("Levels").unwrap();
     let drop = ImportName::latin("Carpet").id("drop").unwrap();
     assert_eq!(
         stores.additions.commands(&TypeName::named("center")),
-        std::slice::from_ref(&carpet.id)
+        [carpet.id.clone(), levels.id.clone()]
     );
     let ms = |ms: i64| Number::from(ms);
     let run = StrikeRun {
@@ -2394,9 +2411,60 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     };
     let expected = ImportedAction {
         keys: shared.keys(Some(carpet.when()), "action-power-carpet"),
-        made: MadeSection::Strike(PowerStrike::new(run)),
+        made: MadeSection::Strike(PowerStrike::new(vec![run.clone()], Vec::new())),
     };
     assert_eq!(import.actions[&carpet.id], expected);
+    // Levels sends Carpet's run, or, while its caster holds the tag of `SCIENCE_Carpet3`, Heavy's
+    // lone bombers, each in from the edge of a delivery distance of 0, of no door delay, its
+    // drop of its own: 2 bombs every 0 ms and 4 alike, within 0 m, trying once, then flying off.
+    let lone = |drop: &str, count: i64| StrikeRun {
+        unit_type: declared("bomber"),
+        lead: Num::ZERO,
+        formation: StrikeFormation {
+            count: NonZeroU8::MIN,
+            spacing: Num::int(25),
+            converge: Num::ZERO,
+            scatter: Num::ZERO,
+        },
+        drops: StrikeDrops {
+            action: declared(drop),
+            count: Number::from(count),
+            every_ms: ms(0),
+            door_ms: Some(ms(500)),
+            reach: Num::ZERO,
+            early: Num::ZERO,
+            tries: Number::from(1),
+            ends: RunEnd::FliesOff,
+        },
+        delay_ms_max: None,
+    };
+    let heavy = StrikeLevel {
+        tag: declared("science_carpet3"),
+        runs: vec![lone("drop_heavy", 2), lone("drop2_heavy", 4)],
+    };
+    let strike = PowerStrike::new(vec![run], vec![heavy]);
+    assert_eq!(import.actions[&levels.id].made, MadeSection::Strike(strike));
+    let table = Toml::write(&import.actions[&levels.id].table());
+    for line in [
+        "[[on_resolve]]\nto = \"source\"",
+        "[[on_resolve.first]]\nwhen = \"all:science_carpet3\"",
+        "action = \"drop2_heavy\"",
+        "[on_resolve.first.then.run]\ndelay_ms_max = 3000",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    assert_eq!(
+        import.powers.modifiers[&declared("science_carpet3")].tags,
+        [declared("science_carpet3")]
+    );
+    assert!(import.sciences.contains("SCIENCE_Carpet3"));
+    assert!(!import.sciences.contains("SCIENCE_Carpet2"));
+    for (drop, bomb) in [("drop_heavy", "smart"), ("drop2_heavy", "bomb")] {
+        let made = MadeSection::Drop(StrikeDrop {
+            bomb: declared(bomb),
+        });
+        assert_eq!(import.actions[&declared(drop)].made, made);
+    }
     let table = Toml::write(&import.actions[&carpet.id].table());
     for line in [
         "targeting = \"point\"",
@@ -2452,7 +2520,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         .into_iter()
         .map(|named| named.name.to_string())
         .collect();
-    assert_eq!(types, ["bomb", "bomber", "center"]);
+    assert_eq!(types, ["bomb", "bomber", "center", "smart"]);
     let dropped = stores.losses.dropped(|loss| match loss {
         ImportLoss::Power(dropped) => Some(dropped),
         _ => None,
@@ -2465,10 +2533,14 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             ("Command_Cutter", PowerDropCause::Bomb),
             ("Command_Para", PowerDropCause::Payload),
             ("Command_Above", PowerDropCause::NotAtLocation),
-            ("Command_Levels", PowerDropCause::StrikeLevels),
+            ("Command_Levels", PowerDropCause::DropScatter),
+            ("Command_Levels", PowerDropCause::Start),
+            ("Command_Levels", PowerDropCause::BombHoming),
+            ("Command_Levels", PowerDropCause::StructureHeight),
             ("Command_Mixed", PowerDropCause::NoDelivery),
             ("Command_Grounded", PowerDropCause::Transport),
             ("Command_Lone", PowerDropCause::StrikeNumber),
+            ("Command_Leveled", PowerDropCause::NoDelivery),
         ]
     );
 }

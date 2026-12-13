@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use campfire_actions::{ActionRange, Targeting};
@@ -309,7 +309,7 @@ impl AbilityImport {
             message,
             text,
             action,
-            drop: None,
+            drops: BTreeMap::new(),
             sciences: Vec::new(),
             unit: None,
         }

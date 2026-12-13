@@ -91,6 +91,9 @@ pub(crate) struct IniObject {
     pub(super) aerodynamic_friction: Option<f32>,
     /// Its last `HeightDieUpdate`, none when it has none.
     pub(super) height_die: Option<IniHeightDie>,
+    /// Whether it holds a `SmartBombTargetHomingUpdate`, which steers it toward its target as it
+    /// falls.
+    pub(super) homes: bool,
     /// Its `LifetimeUpdate`'s `MinLifetime` and `MaxLifetime`, in milliseconds.
     pub(super) lifetime_ms: Option<[f32; 2]>,
     /// Its `DeletionUpdate`'s `MinLifetime` and `MaxLifetime`, in milliseconds, which destroy it
@@ -695,6 +698,12 @@ impl IniObject {
     /// Its last `HeightDieUpdate`, none when it has none.
     pub(crate) const fn height_die(&self) -> Option<IniHeightDie> {
         self.height_die
+    }
+
+    /// Whether it holds a `SmartBombTargetHomingUpdate`, which steers it toward its target as it
+    /// falls.
+    pub(crate) const fn homes(&self) -> bool {
+        self.homes
     }
 
     /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.

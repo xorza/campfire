@@ -650,7 +650,7 @@ impl ProductionImport {
             message,
             text,
             action,
-            drop,
+            drops,
             sciences,
             unit,
         } = made;
@@ -658,9 +658,7 @@ impl ProductionImport {
         if let Some(action) = action {
             self.actions.insert(id.clone(), action);
         }
-        if let Some((drop, action)) = drop {
-            self.actions.insert(drop, action);
-        }
+        self.actions.extend(drops);
         self.sciences.extend(sciences);
         ButtonMade {
             action: Self::command(cx.stores.additions.type_mut(&producer.name), id),
@@ -833,6 +831,7 @@ mod plan_names;
 pub(crate) mod power_cast;
 mod power_import;
 mod power_strike;
+mod strike_list;
 mod switch_cast;
 mod switch_import;
 

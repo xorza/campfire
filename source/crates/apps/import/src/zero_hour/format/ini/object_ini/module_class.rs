@@ -73,6 +73,8 @@ pub(crate) enum ModuleClass {
     StealthDetector,
     ShroudChange,
     HeightDie,
+    /// A `SmartBombTargetHomingUpdate`, which steers its bomb toward its target.
+    SmartBombHoming,
 }
 
 /// An AI module's class: those whose own fields the import reads, and `Other` for every other
@@ -283,6 +285,7 @@ impl ModuleClass {
         ("stealthdetectorupdate", Self::StealthDetector),
         ("dynamicshroudclearingrangeupdate", Self::ShroudChange),
         ("heightdieupdate", Self::HeightDie),
+        ("smartbombtargethomingupdate", Self::SmartBombHoming),
         ("physicsbehavior", Self::Physics),
         ("lifetimeupdate", Self::Lifetime),
         ("propagandatowerbehavior", Self::PropagandaTower),
