@@ -7,9 +7,9 @@ use campfire_actions::internals::LooseDues;
 use campfire_actions::{
     ActionBook, ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget,
     Actions, ChannelData, ChannelPaysData, ChargeRule, ChargeUpData, ChargesData, CooldownHolder,
-    EffectData, EffectTo, InProgress, OrderPhase, PlayerCooldowns, ProgressDues, RangeField,
-    SecondCost, ShareCost, SlotKind, SlotTimes, SlotsMut, StartedOrder, Targeting, TimedSlots,
-    Toggle,
+    EffectData, EffectTo, InProgress, OrderPhase, PlayerCooldowns, ProgressDues, PublicTimer,
+    PublicTimers, RangeField, SecondCost, ShareCost, SlotKind, SlotTime, SlotTimes, SlotsMut,
+    StartedOrder, Targeting, TimedSlots, Toggle,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
@@ -29,7 +29,9 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, DueIndex, Position, SimComponent, SimRng, SimWorld, StableId};
 use campfire_stats::{ModifierData, Modifiers, Pools, Stats};
 use campfire_units::internals::Spawn;
-use campfire_units::{Dead, GroundPoint, Life, MoveStep, Owner, UnitTypeCore, Units};
+use campfire_units::{
+    Dead, GroundPoint, Life, MoveStep, Owner, Unfinished, UnitTypeCore, Units, UnitsWorld,
+};
 use campfire_values::{
     ActionStart, Block, FilterData, Number, PackageIndex, PackagePath, Param, Rank, Ranked,
     ResourceId, Scalar, Team, TrackId,
@@ -1116,6 +1118,164 @@ fn a_reset_held_through_a_wind_down_marks_its_unit_as_it_is_given() {
     assert_eq!(state(&game), (None, None, true, x(0), 440));
     after(&mut game, 17);
     assert_eq!(state(&game), (None, None, false, x(0), 500));
+}
+
+#[test]
+fn a_starting_cooldown_runs_from_its_units_start_and_a_waiting_one_stands_still_while_blocked() {
+    // Power: a cast of a cooldown of 1000 ms, 30 ticks, that starts cooling and waits while
+    // blocked; Plain the same of neither. A caster of both comes in tick 0: its start puts Power
+    // on cooldown to tick 30, and leaves Plain ready.
+    let mut game = Abilities::match_of(ScriptLimits::ROOMY, &[Capability::Abilities]);
+    let data = |cools: bool| {
+        let cast = ActionData::of(Targeting::None, CastData::default());
+        ActionData {
+            keys: ActionKeys {
+                script: Some(PackagePath::parse("cast.rhai").unwrap()),
+                cooldown_ms: Some(Ranked::One(int(1000))),
+                starts_cooling: cools,
+                cooldown_waits: cools,
+                ..cast.keys
+            },
+            ..cast
+        }
+    };
+    let idle = "fn on_resolve(ctx, caster, target) {}";
+    let power = Abilities::load(&mut game, "power", &data(true), idle);
+    let plain = Abilities::load(&mut game, "plain", &data(false), idle);
+    let book = game.resource::<ActionBook>().clone();
+    let slots =
+        ActionSlots::new([power, plain].map(|action| (action, SlotKind::new(0), Rank::new(1))));
+    let caster = Spawn::named(&game, "caster", Vec3::ZERO)
+        .parts((
+            Owner::new(PlayerSlot::new(0)),
+            TimedSlots::spawned(slots, &book, Tick::ZERO),
+        ))
+        .place(&mut game);
+    let time = |game: &Match, slot| game.part::<SlotTimes>(caster).slot(slot).unwrap();
+    assert_eq!(time(&game, 0).ready_at, Tick::new(30));
+    assert_eq!(time(&game, 1).ready_at, Tick::ZERO);
+    // Blocked from casting in ticks 10 to 19, Power waits from tick 10: in tick 15 it is ready by
+    // tick 35, and as the block ends in tick 20 its ready tick moves back by the 10 ticks it
+    // waited, to 40; Plain, ready, waits for nothing.
+    game.run_until(10);
+    Units::set_blocks(&mut game, caster, &[Block::Cast]);
+    game.step();
+    assert_eq!(time(&game, 0).waits_from, Some(Tick::new(10)));
+    assert_eq!(time(&game, 1).waits_from, None);
+    game.run_until(15);
+    assert_eq!(time(&game, 0).ready_by(Tick::new(15)), Tick::new(35));
+    game.run_until(20);
+    Units::set_blocks(&mut game, caster, &[]);
+    game.step();
+    assert_eq!(time(&game, 0).ready_at, Tick::new(40));
+    assert_eq!(time(&game, 0).waits_from, None);
+    // A cast of it in tick 39 fails; in tick 40 it goes, to tick 70.
+    game.run_until(39);
+    let cast = |game: &mut Match| {
+        ProgressDues::change_unit(game, caster, |progress, dues| {
+            progress.order(0, ActionTarget::None, dues);
+        });
+        game.step();
+    };
+    cast(&mut game);
+    assert_eq!(time(&game, 0).ready_at, Tick::new(40));
+    cast(&mut game);
+    assert_eq!(time(&game, 0).ready_at, Tick::new(70));
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+#[test]
+fn a_public_cooldown_lists_on_its_owners_timers_once_its_unit_is_no_site_and_lives_and_leaves_as_it_goes()
+ {
+    // Power: a public cast of a cooldown of 30 ticks that starts cooling; Plain, beside it, is
+    // not public. Player 0's caster spawns whole in tick 0, and its second as a site.
+    let mut game = Abilities::match_of(ScriptLimits::ROOMY, &[Capability::Abilities]);
+    let data = |public: bool| {
+        let cast = ActionData::of(Targeting::None, CastData::default());
+        ActionData {
+            keys: ActionKeys {
+                script: Some(PackagePath::parse("cast.rhai").unwrap()),
+                cooldown_ms: Some(Ranked::One(int(1000))),
+                starts_cooling: true,
+                public,
+                ..cast.keys
+            },
+            ..cast
+        }
+    };
+    let idle = "fn on_resolve(ctx, caster, target) {}";
+    let plain = Abilities::load(&mut game, "plain", &data(false), idle);
+    let power = Abilities::load(&mut game, "power", &data(true), idle);
+    let players = [0, 1].map(|slot| game.player_entity(PlayerSlot::new(slot)).unwrap());
+    for player in players {
+        game.entity_mut(player).insert(PublicTimers::default());
+    }
+    let book = game.resource::<ActionBook>().clone();
+    let spawn = |game: &mut Match, x: i16| {
+        let slots = [plain, power].map(|action| (action, SlotKind::new(0), Rank::new(1)));
+        let slots = TimedSlots::spawned(ActionSlots::new(slots), &book, Tick::ZERO);
+        Spawn::named(game, "caster", (x, 0, 0))
+            .parts((Owner::new(PlayerSlot::new(0)), slots))
+            .place(game)
+    };
+    let first = spawn(&mut game, 0);
+    let site = spawn(&mut game, 5);
+    game.insert_parts(site, Unfinished);
+    let timers = |game: &Match| {
+        players.map(|player| {
+            let timers = game.get::<PublicTimers>(player).unwrap();
+            timers
+                .iter()
+                .map(|timer| (timer.unit, timer.slot))
+                .collect::<Vec<_>>()
+        })
+    };
+    game.step();
+    assert_eq!(timers(&game), [vec![(first, 1)], vec![]]);
+    let listed = *game
+        .get::<PublicTimers>(players[0])
+        .unwrap()
+        .iter()
+        .next()
+        .unwrap();
+    let ready = SlotTime {
+        ready_at: Tick::new(30),
+        charges: None,
+        toggle: false,
+        waits_from: None,
+    };
+    let expected = PublicTimer {
+        unit: first,
+        slot: 1,
+        action: power,
+        time: ready,
+    };
+    assert_eq!(listed, expected);
+    // The site completes: listed after the first, by its id. The first goes to player 1.
+    let entity = game.unit_entity(site);
+    game.entity_mut(entity).remove::<Unfinished>();
+    game.step();
+    assert_eq!(timers(&game), [vec![(first, 1), (site, 1)], vec![]]);
+    game.insert_parts(first, Owner::new(PlayerSlot::new(1)));
+    game.step();
+    assert_eq!(timers(&game), [vec![(site, 1)], vec![(first, 1)]]);
+    // A unit that loses its owner leaves its timers, and so do a dead one, until it lives
+    // again, and one removed.
+    let entity = game.unit_entity(site);
+    let team = *game.get::<Team>(entity).unwrap();
+    game.change_side(entity, None, team);
+    game.step();
+    assert_eq!(timers(&game), [vec![], vec![(first, 1)]]);
+    let entity = game.unit_entity(first);
+    game.insert_parts(first, Dead);
+    game.step();
+    assert_eq!(timers(&game), [vec![], vec![]]);
+    game.entity_mut(entity).remove::<Dead>();
+    game.step();
+    assert_eq!(timers(&game), [vec![], vec![(first, 1)]]);
+    game.remove_units(&[entity]);
+    game.step();
+    assert_eq!(timers(&game), [vec![], vec![]]);
 }
 
 #[test]

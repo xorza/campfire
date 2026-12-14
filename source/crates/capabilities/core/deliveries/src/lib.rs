@@ -7,11 +7,11 @@
 
 use bevy_ecs::schedule::SystemSet;
 use bevy_ecs::world::World;
-use campfire_actions::{ActionBook, ActionsSystems, OnEnd, OnHit};
+use campfire_actions::{ActionBook, ActionsSystems, OnEnd, OnHit, UnslottedCast};
 use campfire_common::EnumAll;
 use campfire_declarations::{Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_script::{ApiVersion, Status};
-use campfire_sim::{Breach, Capability};
+use campfire_sim::{Breach, Capability, Position, SimSystems, SimWorld};
 use campfire_units::{BodyUnit, ForcedMove};
 
 use crate::deliveries_api::DeliveriesApi;
@@ -43,6 +43,8 @@ pub enum DeliverySystems {
     /// What the deliveries reached runs their actions' hooks, and the deliveries that ended
     /// run theirs.
     Deliver,
+    /// Once the tick's deaths ran their actions: the deliveries those set out take off.
+    AfterDeaths,
 }
 
 impl ModuleSystems for DeliverySystems {
@@ -51,6 +53,9 @@ impl ModuleSystems for DeliverySystems {
     fn place(self) -> SetPlace {
         match self {
             Self::Deliver => SetPlace::at(ActionsSystems::Deliver),
+            Self::AfterDeaths => {
+                SetPlace::stage(SimSystems::Resolve).after(ActionsSystems::Resolve)
+            }
         }
     }
 }
@@ -84,6 +89,36 @@ impl Module for Deliveries {
 }
 
 impl Deliveries {
+    /// Sets out the delivery of each of `casts`, in their order, of an action that has one: from
+    /// its caster's place at what it reached, as a slotted cast's sets out from its caster; none
+    /// for a caster that is gone. The casts ran their `on_resolve` before.
+    pub fn set_out(world: &mut World, casts: &[UnslottedCast]) {
+        for &UnslottedCast { cast, reached, .. } in casts {
+            let book = world.resource::<ActionBook>();
+            let Some(delivery) = book.get(cast.action).and_then(|action| action.delivery) else {
+                continue;
+            };
+            let from = world.entity_of(cast.caster).map(|entity| {
+                world
+                    .get::<Position>(entity)
+                    .expect("a unit stands at a position")
+                    .get()
+            });
+            let Some(from) = from else {
+                continue;
+            };
+            let by = Delivering {
+                source: cast.caster,
+                action: cast.action,
+                rank: cast.rank,
+                start: None,
+                launch: None,
+            };
+            let deliver = world.resource::<Deliverers>().of(delivery.capability);
+            deliver(world, Launcher { by, delivery }, from, reached);
+        }
+    }
+
     /// The restore check of each dash that delivers an action: its unit dashes, and its action
     /// at its rank is in the book, whose hooks the dash's end runs.
     fn dashes_known(world: &World) -> Result<(), Breach> {

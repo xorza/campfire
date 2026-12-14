@@ -13,14 +13,16 @@ pub(crate) struct SpecialPowerIni {
 
 /// What the import reads of a power: what it does, its `Enum`; the milliseconds it takes to be
 /// ready again, `ReloadTime`, 0 by default; the science its player needs for it,
-/// `RequiredScience`, none by default or of `NONE`; and whether its player keeps one timer for
-/// it, `SharedSyncedTimer`, no by default.
+/// `RequiredScience`, none by default or of `NONE`; whether its player keeps one timer for
+/// it, `SharedSyncedTimer`, no by default; and whether every player sees its timer,
+/// `PublicTimer`, no by default.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct IniSpecialPower {
     pub(crate) kind: SpecialPowerKind,
     pub(crate) reload_ms: u32,
     pub(crate) science: Option<String>,
     pub(crate) shared: bool,
+    pub(crate) public: bool,
 }
 
 /// A power's `Enum`, of those whose effect a `SpecialAbilityUpdate` triggers that the import
@@ -124,6 +126,7 @@ impl SpecialPowerIni {
                         power.science = line.named()?.map(str::to_owned);
                     }
                     "sharedsyncedtimer" => power.shared = line.yes()?,
+                    "publictimer" => power.public = line.yes()?,
                     _ => {}
                 }
             }
@@ -145,6 +148,7 @@ pub(crate) mod samples {
   ReloadTime = 240000 ; in milliseconds\r
   RequiredScience = SCIENCE_EmergencyRepair1\r
   SharedSyncedTimer = Yes\r
+  PublicTimer = No\r
 End\r
 ";
 }
@@ -155,7 +159,7 @@ mod tests {
     use crate::zero_hour::format::ini::special_power_ini::samples::SPECIAL_POWERS;
 
     #[test]
-    fn a_power_takes_its_kind_its_reload_its_science_and_its_shared_timer() {
+    fn a_power_takes_its_kind_its_reload_its_science_and_its_shared_and_public_timer() {
         let mut ini = SpecialPowerIni::default();
         ini.read(SPECIAL_POWERS.as_bytes()).unwrap();
         assert_eq!(
@@ -165,8 +169,12 @@ mod tests {
                 reload_ms: 240_000,
                 science: Some("SCIENCE_EmergencyRepair1".to_owned()),
                 shared: true,
+                public: false,
             })
         );
+        ini.read(b"SpecialPower SuperweaponEmergencyRepair\n PublicTimer = Yes\nEnd\n")
+            .unwrap();
+        assert!(ini.named("SuperweaponEmergencyRepair").unwrap().public);
         ini.read(b"SpecialPower SuperweaponEmergencyRepair\n RequiredScience = NONE\nEnd\n")
             .unwrap();
         let power = ini.named("SuperweaponEmergencyRepair").unwrap();

@@ -9,7 +9,7 @@ use campfire_actions::{ActionBook, Targets};
 use campfire_common::{Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
-use campfire_math::{Num, RngStream};
+use campfire_math::RngStream;
 use campfire_sim::{
     DueIndex, DueUnit, Position, SimComponent, SimRng, StableId, TickClock, TimedKept,
     TimedProcess, TimedRuns,
@@ -26,9 +26,12 @@ use crate::defense_scan::{DefenseScan, Track};
 use crate::defense_shots::{DefenseShot, DefenseShots};
 use crate::own_shot::{OwnShot, ShotAt};
 use crate::pass_queue::PassQueue;
+use crate::pulse_spread::PulseSpread;
 use crate::pulses::{Pulse, PulseAim, Pulses};
 use crate::splash_shot::SplashShot;
-use crate::weapon::Weapon;
+use crate::swell::SwellShare;
+use crate::swelling::Swelling;
+use crate::weapon::{ClipRule, PeriodAsk, Weapon};
 
 /// The random stream a pulse's roll draws from, for its unit in its tick, apart from its attacks'
 /// rolls, so a unit that attacks and pulses in one tick draws two.
@@ -45,47 +48,53 @@ const PULSE_STREAM: RngStream = RngStream::new("combat.pulse");
 #[serde(transparent)]
 pub struct PulseTimes(Vec<PulseTime>);
 
-/// A pulse's next shot, its shots since its clip was last full, 0 for a weapon of no clip, and,
-/// for a defense alone, its scans and the unit it tracks.
+/// A pulse's first shot, from which its shots spread, its next shot, none once a spread fired its
+/// count, its shots since its clip was last full, 0 for a weapon of no clip, or a spread's shots,
+/// and, for a defense alone, its scans and the unit it tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct PulseTime {
-    next: Tick,
+    start: Tick,
+    next: Option<Tick>,
     fired: u16,
     track: Option<Track>,
 }
 
 impl PulseTime {
-    /// The tick it is due at: its next shot, or a defense's next scan, or its next shot when that
-    /// comes first and it tracks a unit, which may be past, as it waits for its unit within range.
-    fn due(&self) -> Tick {
+    /// The tick it is due at: its next shot, none once its spread is spent, or a defense's next
+    /// scan, or its next shot when that comes first and it tracks a unit, which may be past, as it
+    /// waits for its unit within range.
+    fn due(&self) -> Option<Tick> {
         match self.track {
             None => self.next,
             Some(Track {
                 scan,
                 target: Some(_),
-            }) => scan.min(self.next),
-            Some(Track { scan, target: None }) => scan,
+            }) => Some(self.next.map_or(scan, |next| scan.min(next))),
+            Some(Track { scan, target: None }) => Some(scan),
         }
     }
 
-    /// Counts a shot of `weapon` at `now`, of a unit of stats `stats`, at `hz` ticks a second: it
-    /// is ready again a period later, its reload when the shot empties its clip, which is then
-    /// full again.
-    fn shot(&mut self, weapon: &Weapon, stats: &[Num], hz: u32, now: Tick) {
-        let rank = Rank::FIRST;
-        let period = weapon.period(stats, rank, Ticks::ZERO, hz);
-        let ready = match weapon.clip(stats, rank) {
+    /// Counts a shot at `now` of a weapon of `clip`: it is ready again its `period` later, its
+    /// reload when the shot empties its clip, which is then full again.
+    fn shot(&mut self, clip: Option<ClipRule>, now: Tick, period: impl FnOnce() -> Ticks) {
+        let ready = match clip {
             Some(clip) if self.fired + 1 >= clip.shots.get() => {
                 self.fired = 0;
                 clip.reload
             }
             Some(_) => {
                 self.fired += 1;
-                period
+                period()
             }
-            None => period,
+            None => period(),
         };
-        self.next = now.after(ready);
+        self.next = Some(now.after(ready));
+    }
+
+    /// Counts a shot of `spread`: its next is the spread's next, none past its count.
+    fn spread_shot(&mut self, spread: PulseSpread) {
+        self.fired += 1;
+        self.next = spread.at(self.start, self.fired);
     }
 }
 
@@ -94,7 +103,8 @@ impl PulseTimes {
     /// later, and each defense's first scan now.
     pub fn start(pulses: &Pulses, now: Tick) -> Self {
         let times = pulses.iter().map(|pulse| PulseTime {
-            next: now.after(pulse.delay),
+            start: now.after(pulse.delay),
+            next: Some(now.after(pulse.delay)),
             fired: 0,
             track: match pulse.aim {
                 PulseAim::Place => None,
@@ -107,9 +117,9 @@ impl PulseTimes {
         Self(times.collect())
     }
 
-    /// The tick its first pulse is due at.
+    /// The tick its first pulse is due at, none once each is spent.
     fn next(&self) -> Option<Tick> {
-        self.0.iter().map(PulseTime::due).min()
+        self.0.iter().filter_map(PulseTime::due).min()
     }
 
     /// Fires each pulse of each unit due, by stable id, then each of its pulses in its type's
@@ -119,10 +129,12 @@ impl PulseTimes {
     /// (04-capabilities/combat.md, A pulse fires under its attack's when). A shot is the weapon's
     /// splash about where it strikes, as a hit of no projectile struck there, or a defense's weapon
     /// of no splash's damage to its target, its damage for its unit's stats at the first rank with
-    /// the roll it draws; then the pulse is ready again (`PulseTime::shot`), and a defense's shot
-    /// is its unit's last of it. A unit that died, is unfinished or is out of the world leaves the
-    /// index, which its life, its completion or its return pushes it into again; one of no team
-    /// leaves it for good, as it acts for no allegiance.
+    /// the roll it draws, a swelling pulse's rings the share its swell reaches by its unit's
+    /// swell's clock (04-capabilities/combat.md, A pulse may swell); then the pulse is ready again
+    /// (`PulseTime::shot`), or its spread's next shot comes, and a defense's shot is its unit's
+    /// last of it. A unit that died, is unfinished or is out of the world leaves the index, which
+    /// its life, its completion or its return pushes it into again; one of no team leaves it for
+    /// good, as it acts for no allegiance.
     pub(crate) fn fire(
         (clock, rng, (actions, weapons), pulses): (
             TickClock<'_>,
@@ -145,7 +157,12 @@ impl PulseTimes {
             '_,
             '_,
             (
-                (&Position, Option<&Body>, Option<&UnitTags>),
+                (
+                    &Position,
+                    Option<&Body>,
+                    Option<&UnitTags>,
+                    Option<&Swelling>,
+                ),
                 &UnitType,
                 &Team,
                 Option<&Owner>,
@@ -161,8 +178,15 @@ impl PulseTimes {
         due.clear();
         index.take_due(now, &mut due);
         for &DueUnit { id, entity } in &*due {
-            let Ok(((position, body, tags), &unit_type, &team, owner, stats, mut times, mut shots)) =
-                units.get_mut(entity)
+            let Ok((
+                (position, body, tags, swelling),
+                &unit_type,
+                &team,
+                owner,
+                stats,
+                mut times,
+                mut shots,
+            )) = units.get_mut(entity)
             else {
                 continue;
             };
@@ -185,7 +209,14 @@ impl PulseTimes {
             };
             let mut rolls = rng.open(PULSE_STREAM, id);
             let mut defense = 0;
-            for (Pulse { action, aim, .. }, time) in pulses.iter().zip(&mut times.0) {
+            for (pulse, time) in pulses.iter().zip(&mut times.0) {
+                let Pulse {
+                    action,
+                    aim,
+                    swell,
+                    spread,
+                    ..
+                } = pulse;
                 let attack = actions
                     .get(*action)
                     .expect("a pulse's attack is in the book");
@@ -193,7 +224,7 @@ impl PulseTimes {
                     defense += usize::from(matches!(aim, PulseAim::Defense(_)));
                     continue;
                 }
-                let ready = time.next <= now;
+                let ready = time.next.is_some_and(|next| next <= now);
                 let struck = match aim {
                     PulseAim::Place => ready.then(|| ShotAt::Place(position.get())),
                     PulseAim::Defense(defense_of) => {
@@ -227,12 +258,30 @@ impl PulseTimes {
                     weapon: weapons.get(*action).expect("a pulse's attack has a weapon"),
                     stats,
                     roll: rolls.fraction(),
+                    swell: swell.map_or(SwellShare::WHOLE, |swell| {
+                        let swelling = swelling.expect("a unit of a swelling pulse swells");
+                        swelling.share(swell, now)
+                    }),
                 };
                 shot.fire(struck, &mut splashes, &mut queue, now);
-                time.shot(shot.weapon, stats, hz, now);
+                if let Some(spread) = spread {
+                    time.spread_shot(*spread);
+                    continue;
+                }
+                let ask = PeriodAsk {
+                    stats,
+                    rank: Rank::FIRST,
+                    windup: Ticks::ZERO,
+                    hz,
+                };
+                let clip = shot.weapon.clip(stats, Rank::FIRST);
+                time.shot(clip, now, || {
+                    shot.weapon.period(ask, |count| rolls.below(count))
+                });
             }
-            let next = times.next().expect("a unit of pulse times has a pulse");
-            index.push(next, id, entity);
+            if let Some(next) = times.next() {
+                index.push(next, id, entity);
+            }
         }
     }
 
@@ -266,8 +315,9 @@ impl PulseTimes {
         unit: Option<(&StableId, &Self, bool)>,
         index: Option<ResMut<'_, DueIndex<Self>>>,
     ) {
-        if let (Some((&id, times, false)), Some(mut index)) = (unit, index) {
-            let next = times.next().expect("a unit of pulse times has a pulse");
+        if let (Some((&id, times, false)), Some(mut index)) = (unit, index)
+            && let Some(next) = times.next()
+        {
             index.push(next, id, entity);
         }
     }
@@ -290,8 +340,9 @@ impl SimComponent for PulseTimes {
     type Host = UnitEntity;
 
     // A unit's times are its type's pulses', one each, each clip's shots stay below its clip's
-    // at the first rank, and a defense's alone tracks; its decode keeps each tick within the
-    // limit.
+    // at the first rank, a spread's within its count and its next none at its count alone, a
+    // defense's alone tracks and is never spent, and none is next before it started; its decode
+    // keeps each tick within the limit.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let pulses = world.get::<UnitType>(entity).and_then(|&unit_type| {
             world
@@ -307,8 +358,16 @@ impl SimComponent for PulseTimes {
                 .and_then(|weapons| weapons.get(pulse.action))
                 .and_then(|weapon| weapon.clip_shots(Rank::FIRST));
             let defends = matches!(pulse.aim, PulseAim::Defense(_));
-            let fired = shots.map_or(time.fired == 0, |shots| time.fired < shots.get());
-            fired && defends == time.track.is_some()
+            let fired = match (pulse.spread, shots) {
+                (Some(spread), _) => {
+                    let count = spread.count.get();
+                    time.fired <= count && time.next.is_none() == (time.fired == count)
+                }
+                (None, Some(shots)) => time.fired < shots.get() && time.next.is_some(),
+                (None, None) => time.fired == 0 && time.next.is_some(),
+            };
+            let started = time.next.is_none_or(|next| time.start <= next);
+            fired && defends == time.track.is_some() && started
         };
         pulses.len() == self.0.len() && pulses.iter().zip(&self.0).all(holds)
     }

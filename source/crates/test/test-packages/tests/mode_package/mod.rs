@@ -10,13 +10,14 @@ use campfire_codec::Binary;
 use campfire_codec::internals::{TomlDocument, TomlNode};
 use campfire_combat::{Armor, ArmorBook, CombatDataError, HealEffectData};
 use campfire_common::{DeclaredName, MapName};
-use campfire_declarations::{BookPlace, NamesListError};
+use campfire_declarations::{BookPlace, NamesListError, Section};
 use campfire_geometry::Metric;
 use campfire_math::Num;
 use campfire_mode::{ModeData, ModeDataError, ModeError, PlayerControl};
 use campfire_package::{LoadProblem, ModePackages, ModeRead, PackageRef, Place, ScriptProblem};
 use campfire_package_disk::PackageDir;
 use campfire_package_format::ContentError;
+use campfire_production::{ModeLimitsData, ProductionDataError};
 use campfire_progression::TrackError;
 use campfire_projectiles::{ProjectileDeliveryError, ProjectileError};
 use campfire_script::internals::Undefined;
@@ -219,11 +220,30 @@ fn a_weapon_or_an_action_at_a_unit_or_a_point_may_fly_a_curve_or_steer_and_one_a
         )
     };
     assert!(along(&error.problem), "{error:?}");
-    // The tower's weapon may be steered, and the husk's wraps may not.
+    // The tower's weapon may be steered, two of no spread flying together, though not spread,
+    // and the husk's wraps may not.
     let steer = r#"steer = { launch_speed = "2", acceleration = "10", turn_rate = "90", lock = "3", fuel_ms = 3000 }"#;
     let missile = format!(r#"{{ speed = "5", {steer} }}"#);
     let edit = Edit::Set("units.tower_bolt.projectile", &missile);
     assert!(load(&edited(&base, [(UNITS, edit)])).is_ok());
+    let volley = |delivery| {
+        let edits = [
+            (UNITS, Edit::Set("units.tower_bolt.projectile", &missile)),
+            (
+                MODE_DATA,
+                Edit::Set("actions.tower_attack.delivery", delivery),
+            ),
+        ];
+        load(&edited(&base, edits))
+    };
+    assert!(volley(r#"{ projectile = "tower_bolt", count = 2 }"#).is_ok());
+    let error = volley(r#"{ projectile = "tower_bolt", count = 2, spread_deg = "10" }"#);
+    let spread = rule_at(
+        &error.unwrap_err().problem,
+        &entry("actions", "tower_attack"),
+        &ProjectileDeliveryError::Steered,
+    );
+    assert!(spread);
     let wraps = format!(r#"{{ speed = "20", width = "1.6", {steer} }}"#);
     let edit = Edit::Set("units.grasping_wraps.projectile", &wraps);
     let error = load(&edited(&base, [(HUSK, edit)])).unwrap_err();
@@ -316,13 +336,14 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
         load(&edited(&base, files))
     };
     // A homing bolt splashes and bounds its pitch; a curve and a steered bolt, which fly to a
-    // point, scatter too. A splash of 0 m with an outer ring past it loads on a weapon of its own
-    // amount, under a damage bonus or not; beside the stat `damage`, the ring and the bonus are
-    // each refused, as no bonus would scale the ring as the weapon's damage.
+    // point, scatter too. A splash of 0 m with an outer ring past it, falling to 0 at 4 m, loads
+    // on a weapon of its own amount, under a damage bonus or not; beside the stat `damage`, the
+    // ring and the bonus are each refused, as no bonus would scale the ring as the weapon's
+    // damage.
     assert!(set(&[splash, pitch]).is_ok());
     let ringed = (
         "actions.tower_attack.splash",
-        r#"{ radius = "0", affects = "enemies", outer = { radius = "3", amount = "5" } }"#,
+        r#"{ radius = "0", affects = "enemies", outer = { radius = "3", amount = "5", fall_radius = "4" } }"#,
     );
     let own = |ring: (&'static str, &'static str), bonus: bool| {
         let mut files = vec![
@@ -368,6 +389,53 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
         )
     };
     assert!(scatters(&error.problem), "{error:?}");
+    // A pattern aims a curve's shots of a clip; of a homing bolt it is refused as a scatter, and
+    // of no clip, which keeps the places its shots used (09-zero-hour.md, The Scud Storm is an
+    // attack its power orders).
+    let pattern = (
+        "actions.tower_attack.pattern",
+        r#"{ points = [["0", "1"], ["-0.5", "0"]], scale = "120" }"#,
+    );
+    let clip = (
+        "actions.tower_attack.clip",
+        "{ shots = 9, reload_ms = 10000 }",
+    );
+    assert!(set(&[pattern, clip, curve]).is_ok());
+    let error = set(&[pattern, clip]).unwrap_err();
+    assert!(scatters(&error.problem), "{error:?}");
+    let error = set(&[pattern, curve]).unwrap_err();
+    let unclipped = rule_at(
+        &error.problem,
+        &entry("actions", "tower_attack"),
+        &CombatDataError::PatternClip,
+    );
+    assert!(unclipped, "{error:?}");
+    // A most period of at least the weapon's own loads, one below it by its ticks is refused.
+    let own_period = |most: &'static str| {
+        load(&edited(
+            &base,
+            [
+                (MODE_DATA, Edit::Remove("actions.tower_attack.rate")),
+                (
+                    MODE_DATA,
+                    Edit::Set("actions.tower_attack.period_ms", "1000"),
+                ),
+                (
+                    MODE_DATA,
+                    Edit::Set("actions.tower_attack.period_ms_max", most),
+                ),
+            ],
+        ))
+    };
+    assert!(own_period("1000").is_ok());
+    assert!(own_period("3000").is_ok());
+    let error = own_period("500").unwrap_err();
+    let below = rule_at(
+        &error.problem,
+        &entry("actions", "tower_attack"),
+        &CombatDataError::PeriodMax,
+    );
+    assert!(below, "{error:?}");
     // A melee weapon may be slow; a homing bolt flies at its own speed.
     assert!(set(&[("actions.wolf_attack.speed", r#""40""#)]).is_ok());
     let error = set(&[("actions.tower_attack.speed", r#""40""#)]).unwrap_err();
@@ -447,6 +515,13 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
             "a splash's outer ring",
         ),
         (
+            (
+                "actions.tower_attack.splash",
+                r#"{ radius = "3", affects = "enemies", outer = { radius = "4", amount = "5", fall_radius = "3" } }"#,
+            ),
+            "a splash's outer ring and its fall's radius",
+        ),
+        (
             ("actions.tower_attack.scatter", r#"{ radius = "-1" }"#),
             "a scatter's radius",
         ),
@@ -461,6 +536,24 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
         (
             ("actions.wolf_attack.speed", r#""0""#),
             "a speed is a positive number",
+        ),
+        (
+            ("actions.tower_attack.period_ms_max", "3000"),
+            "a weapon's `period_ms_max` goes with its own `period_ms`",
+        ),
+        (
+            (
+                "actions.tower_attack.pattern",
+                r#"{ points = [], scale = "1" }"#,
+            ),
+            "a pattern holds 1 to 64 points",
+        ),
+        (
+            (
+                "actions.tower_attack.pattern",
+                r#"{ points = [["1", "0"]], scale = "-1" }"#,
+            ),
+            "a pattern holds 1 to 64 points",
         ),
     ] {
         let error = set(&[edit]).unwrap_err();
@@ -1194,6 +1287,54 @@ fn a_type_of_variations_holds_no_collision_of_its_own_one_to_256_of_them_on_one_
         let at = rule_at(&error.problem, &unit_type("tower"), &refused);
         assert!(at, "{text}: {error:?}");
     }
+}
+
+#[test]
+fn a_limit_names_an_option_of_whole_counts_and_a_type_one_of_the_modes_limits() {
+    // The hooks mode's option `bounty` is of 3 and 40; `debt` of -1 and 1, past a count; `share`
+    // of a decimal. A limit of `bounty`, or of a count, loads, and its types may name it.
+    let base = PackageTree::of(TestMode::Hooks);
+    let hooks = |mode: &str, units: &str| {
+        let mut tree = base.clone();
+        tree.edit("modes/hooks/data/mode.toml", Edit::Append(mode));
+        tree.edit("modes/hooks/data/units.toml", Edit::Append(units));
+        tree.load()
+    };
+    let options = "\n[options.debt]\nvalues = [-1, 1]\ndefault = 1\n\n\
+                   [options.share]\nvalues = [\"0.5\", 1]\ndefault = 1\n";
+    let limit = |option: &str| format!("{options}\n[limits.big]\noption = \"{option}\"\n");
+    let keep = |key: &str| format!("\n[units.keep]\nlimit = \"{key}\"\n");
+    assert!(hooks(&limit("bounty"), &keep("big")).is_ok());
+    assert!(hooks("\n[limits.big]\ncount = 2\n", &keep("big")).is_ok());
+    // An option the mode lacks, or of a value past a count, is refused.
+    let limits = Place::Section(ModeLimitsData::KEY);
+    for option in ["none", "debt", "share"] {
+        let refused = hooks(&limit(option), "").unwrap_err();
+        let error = ModeDataError::LimitOption(name(option));
+        assert!(rule_at(&refused.problem, &limits, &error), "{option}");
+    }
+    // A type's limit the mode lacks is refused, a mode of no limit among them.
+    for mode in [limit("bounty"), String::new()] {
+        let refused = hooks(&mode, &keep("small")).unwrap_err();
+        assert!(
+            matches!(&*refused.problem, LoadProblem::Unknown { at, name, .. } if *at == unit_type("keep") && name == "small"),
+            "{refused:?}"
+        );
+    }
+    // 256 keys load, as a key's place is a byte; 257 do not.
+    let keys = |count: usize| {
+        (0..count).fold(String::new(), |mut text, at| {
+            writeln!(text, "\n[limits.k{at}]\ncount = 1").unwrap();
+            text
+        })
+    };
+    assert!(hooks(&keys(256), "").is_ok());
+    let refused = hooks(&keys(257), "").unwrap_err();
+    let error = ProductionDataError::Limits {
+        count: 257,
+        most: 256,
+    };
+    assert!(rule_at(&refused.problem, &limits, &error), "{refused:?}");
 }
 
 #[test]

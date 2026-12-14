@@ -5,7 +5,7 @@ use campfire_actions::ActionKind;
 use campfire_actions::SlotKindData;
 use campfire_math::Num;
 use campfire_navigation::ModeNavigationData;
-use campfire_production::{EmptyPower, PowerSpeedData};
+use campfire_production::{EmptyPower, LimitData, PowerSpeedData};
 use campfire_stats::StatOp;
 use campfire_values::{Number, Share, Stat};
 
@@ -45,6 +45,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             heals: &HealImport::default(),
             modifiers,
             energy: &EnergyImport::default(),
+            limits: &LimitImport::default(),
             crates: &CrateImport::default(),
             crush: &CrushImport::default(),
             upgrades: &UpgradeImport::default(),
@@ -112,6 +113,16 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         },
         ..EnergyImport::default()
     };
+    // A key of the option and one of a count of 1.
+    let limits = LimitImport {
+        limits: BTreeMap::from([
+            (name("jarmen"), LimitData::Count(NonZeroU32::MIN)),
+            (
+                name("superweapon"),
+                LimitData::Option(name("superweapon_limit")),
+            ),
+        ]),
+    };
     let written = ModeImport {
         start: &start,
         additions: &Additions::default(),
@@ -128,6 +139,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         },
         modifiers: &ModeModifiers::default(),
         energy: &energy,
+        limits: &limits,
         crates: &CrateImport::default(),
         crush: &CrushImport::default(),
         upgrades: &UpgradeImport::default(),
@@ -167,6 +179,19 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         "{written}"
     );
     assert!(!none.contains("[power"), "{none}");
+    // The limits, and the option of the restriction, of 0 and 1, 0 first; a mode of no limit
+    // writes neither.
+    assert!(
+        written.contains(
+            "[limits.jarmen]\ncount = 1\n\n[limits.superweapon]\noption = \"superweapon_limit\"\n"
+        ),
+        "{written}"
+    );
+    assert!(
+        written.contains("[options.superweapon_limit]\ndefault = 0\nvalues = [0, 1]\n"),
+        "{written}"
+    );
+    assert!(!none.contains("limit"), "{none}");
 
     // The modifiers the stages gave, each as the engine's modifier reads it.
     let rate = names.rate_of_fire.clone();

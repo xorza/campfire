@@ -12,7 +12,7 @@ use bevy_ecs::world::World;
 use campfire_actions::internals::LooseDues;
 use campfire_actions::{
     ActionProgress, ActionRange, ActionSlot, ActionSlots, Actions, AttackAim, AttackTarget,
-    Cooldowns, InProgress, ProgressDues, SlotKind, SlotTimes, Targets, TimedSlots,
+    Cooldowns, InProgress, ProgressDues, SlotCommit, SlotKind, SlotTimes, Targets, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -1100,7 +1100,11 @@ fn every_combat_type_is_state_and_restores() {
         let windup = Tick::ZERO..=Tick::new(resolves_at);
         progress.schedule_attack(0, windup, &mut loose.dues());
         let mut times = restored.part::<SlotTimes>(fighter).clone();
-        Cooldowns::of(&mut times, None).cool_down(0, None, Tick::new(ready_at));
+        Cooldowns::of(&mut times, None).commit(SlotCommit::cooling(
+            0,
+            Tick::ZERO,
+            Tick::new(ready_at),
+        ));
         let checked = slots.check(&restored, entity) && progress.check_against(&slots, &restored);
         Binary::decodes_again(&progress) && checked && Binary::decodes_again(&times)
     };

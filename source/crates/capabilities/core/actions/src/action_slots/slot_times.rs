@@ -12,15 +12,16 @@ use campfire_states::{Replication, SentPredicted};
 use campfire_visibility::DataKind;
 
 use campfire_units::{Body, PoolCost, PoolPayer, PoolPurse, UnitEntity};
-use campfire_values::{ActionId, Rank, Relation, Team};
+use campfire_values::{ActionId, Rank, Relation, Team, UnitTags};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::action_book::ActionBook;
+use crate::action_cooldown::ActionCooldown;
 use crate::action_slots::caster::Caster;
+use crate::action_slots::use_group::UseGroup;
 use crate::action_slots::{ActionSlot, ActionSlots};
 use crate::checked_action::CheckedAction;
-use crate::cooldown_holder::CooldownHolder;
 use crate::player_cooldowns::PlayerCooldowns;
 use crate::purse::Purse;
 use crate::range_fit::RangeFit;
@@ -37,12 +38,14 @@ use crate::targets::Targets;
 pub struct SlotTimes(Vec<SlotTime>);
 
 /// A slot's times: the first tick it may start again, its charges, for an action with charges
-/// once it has a rank, and whether its toggle is on.
+/// once it has a rank, whether its toggle is on, and the tick its cooldown began to wait, while it
+/// waits (04-capabilities/actions.md, A cooldown may wait while its action is blocked).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlotTime {
     pub ready_at: Tick,
     pub charges: Option<SlotCharges>,
     pub toggle: bool,
+    pub waits_from: Option<Tick>,
 }
 
 /// A slot's charges: how many it holds, and the tick the next comes back while it holds fewer
@@ -90,11 +93,51 @@ impl SlotCharges {
 
 impl SlotTime {
     /// Ready at once, with no charges and no toggle on.
-    const READY: Self = Self {
+    pub(crate) const READY: Self = Self {
         ready_at: Tick::ZERO,
         charges: None,
         toggle: false,
+        waits_from: None,
     };
+
+    /// The first tick it may start again, as `now` stands: its ready tick, later by the ticks
+    /// its cooldown has waited since it began to.
+    pub const fn ready_by(&self, now: Tick) -> Tick {
+        match self.waits_from {
+            Some(from) => {
+                let waited = now.since(from).expect("a wait began by now");
+                self.ready_at.after(waited)
+            }
+            None => self.ready_at,
+        }
+    }
+
+    /// Puts it on cooldown at `now` until `ready_at`: a wait under way waits from `now` on, as
+    /// the ticks it waited before count no more.
+    pub(crate) const fn cool_to(&mut self, ready_at: Tick, now: Tick) {
+        self.ready_at = ready_at;
+        if self.waits_from.is_some() {
+            self.waits_from = Some(now);
+        }
+    }
+
+    /// Its cooldown, waiting while `blocked` at `now` or not: it begins to wait at `now` as it
+    /// becomes blocked while cooling, and as the block ends its ready tick moves back by the ticks
+    /// it waited. Whether it changed.
+    fn wait(&mut self, blocked: bool, now: Tick) -> bool {
+        match (blocked, self.waits_from) {
+            (true, None) if self.ready_at > now => {
+                self.waits_from = Some(now);
+                true
+            }
+            (false, Some(_)) => {
+                self.ready_at = self.ready_by(now);
+                self.waits_from = None;
+                true
+            }
+            (true, _) | (false, None) => false,
+        }
+    }
 
     /// Its charges at `now` under `rule`, its action's at its rank: none without a rule; full at
     /// first; then each charge that came back by `now`, and no more than the most.
@@ -201,11 +244,11 @@ impl SlotTimes {
         let affords = purse.affords(&values.cost, action.resource_cost(rank));
         let charged =
             values.charges.is_none() || time.charges.is_some_and(|charges| charges.count > 0);
-        let cooled = match (action.cooldown_holder, player) {
-            (CooldownHolder::Player, Some(player)) => now >= player.ready_at(id),
-            (CooldownHolder::Player, None) | (CooldownHolder::Unit, _) => true,
+        let cooled = match (action.cooldown, player) {
+            (ActionCooldown::Player, Some(player)) => now >= player.ready_at(id),
+            (ActionCooldown::Player, None) | (ActionCooldown::Unit(_), _) => true,
         };
-        if now < time.ready_at || !cooled || !affords || !charged {
+        if now < time.ready_by(now) || !cooled || !affords || !charged {
             return None;
         }
         let target = action.start_target(aim.target, |target| {
@@ -223,6 +266,55 @@ impl SlotTimes {
     /// The times of `slots`, each ready at once, with no charges and no toggle on.
     pub fn ready(slots: &ActionSlots) -> Self {
         Self(vec![SlotTime::READY; slots.len()])
+    }
+
+    /// The times of `slots` as their unit spawns at `now`: each ready at once, but each whose
+    /// action, by `book`, starts cooling, ready its cooldown after `now`
+    /// (04-capabilities/actions.md, An action may start cooling).
+    pub fn spawned(slots: &ActionSlots, book: &ActionBook, now: Tick) -> Self {
+        let mut times = Self::ready(slots);
+        times.start_cooling(slots, book, now);
+        times
+    }
+
+    /// Starts at `now` the cooldown of each slot of `slots` whose action, by `book`, starts
+    /// cooling, at the slot's rank, as its unit comes (04-capabilities/actions.md, An action may
+    /// start cooling); a slot that waits waits from `now`, as its cooldown begins anew.
+    pub(crate) fn start_cooling(&mut self, slots: &ActionSlots, book: &ActionBook, now: Tick) {
+        for (held, time) in self.paired_mut(slots) {
+            let action = held.action.and_then(|action| book.get(action));
+            let Some(action) = action.filter(|action| action.cooldown.starts()) else {
+                continue;
+            };
+            let Some(values) = held.rank.and_then(|rank| action.values_at(rank)) else {
+                continue;
+            };
+            time.cool_to(now.after(values.cooldown), now);
+        }
+    }
+
+    /// Holds the wait of each slot of `slots` whose action, by `book`, waits while blocked, as
+    /// the unit's `tags` block it at `now` or not, `used` its use group
+    /// (04-capabilities/actions.md, A cooldown may wait while its action is blocked). Whether a
+    /// time changed.
+    pub(crate) fn hold_waits(
+        &mut self,
+        slots: &ActionSlots,
+        book: &ActionBook,
+        tags: &UnitTags,
+        used: Option<&UseGroup>,
+        now: Tick,
+    ) -> bool {
+        let mut changed = false;
+        for (held, time) in self.paired_mut(slots) {
+            let waits = held.action.and_then(|action| book.get(action));
+            if !waits.is_some_and(|action| action.cooldown.waits()) {
+                continue;
+            }
+            let blocked = tags.properties.blocks(UseGroup::group(used, held, book));
+            changed |= time.wait(blocked, now);
+        }
+        changed
     }
 
     pub fn slot(&self, slot: u8) -> Option<SlotTime> {
@@ -407,7 +499,11 @@ impl SimComponent for SlotTimes {
                 let rule = values.and_then(|values| values.charges);
                 rule.is_some_and(|rule| charges.count <= rule.max.get())
             });
-            toggle && charges
+            let waits = time.waits_from.is_none_or(|_| {
+                let action = held.action.and_then(|action| book.get(action));
+                action.is_some_and(|action| action.cooldown.waits())
+            });
+            toggle && charges && waits
         })
     }
 }
@@ -432,6 +528,30 @@ pub(crate) mod internals {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_begins_only_while_cooling_and_moves_the_ready_tick_back_by_the_ticks_it_waited() {
+        // Ready by tick 30, blocked in tick 10: it waits from 10, so in tick 15 it is ready by
+        // 35; as the block ends in tick 20, its ready tick moves back by 10, to 40.
+        let mut time = SlotTime {
+            ready_at: Tick::new(30),
+            ..SlotTime::READY
+        };
+        assert!(!time.wait(false, Tick::new(5)));
+        assert!(time.wait(true, Tick::new(10)));
+        assert_eq!(time.waits_from, Some(Tick::new(10)));
+        assert!(!time.wait(true, Tick::new(12)));
+        assert_eq!(time.ready_by(Tick::new(15)), Tick::new(35));
+        assert!(time.wait(false, Tick::new(20)));
+        let freed = SlotTime {
+            ready_at: Tick::new(40),
+            ..SlotTime::READY
+        };
+        assert_eq!(time, freed);
+        // Blocked once ready, from tick 40 on, it does not wait.
+        assert!(!time.wait(true, Tick::new(40)));
+        assert_eq!(time, freed);
+    }
 
     #[test]
     fn a_charge_gained_stops_at_the_most_even_at_255() {

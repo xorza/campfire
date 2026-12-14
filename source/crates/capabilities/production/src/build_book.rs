@@ -161,6 +161,11 @@ impl BuildBook {
         })
     }
 
+    /// Each build's action and the unit type it places.
+    pub(crate) fn made(&self) -> impl Iterator<Item = (ActionId, UnitType)> {
+        self.specs.iter().map(|spec| (spec.action, spec.unit_type))
+    }
+
     /// The build of `action`; `None` for an action that builds nothing.
     pub fn of(&self, action: ActionId) -> Option<BuildSpec<'_>> {
         let at = self

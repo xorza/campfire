@@ -329,8 +329,11 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `supply` | production | since 1.0 |
 | `node` | production | since 1.0 |
 | `drop_off` | production | since 1.0 |
+| `limit` | production | since 1.0 |
 | `sell` | production | since 1.0 |
 | `repair` | production | since 1.0 |
+| `drive` | production | since 1.0 |
+| `driven` | production | since 1.0 |
 | `follow` | production | since 1.0 |
 | `dock` | production | since 1.0 |
 | `airfield` | airfields | since 1.0 |
@@ -366,6 +369,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `navigation` | navigation | since 1.0 |
 | `supply` | production | since 1.0 |
 | `power` | production | since 1.0 |
+| `limits` | production | since 1.0 |
 | `items` | items | since 1.0 |
 | `guard` | orders | since 1.0 |
 | `retaliation` | orders | since 1.0 |
@@ -427,6 +431,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `attack` | combat | since 1.0 |
 | `detonate` | combat | since 1.0 |
 | `disarm` | combat | since 1.0 |
+| `kill` | combat | since 1.0 |
 | `heal` | combat | since 1.0 |
 | `move` | navigation | since 1.0 |
 | `disguise` | vision | since 1.0 |
@@ -462,6 +467,9 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `charging` | core | since 1.0 |
 | `passive` | core | since 1.0 |
 | `cooldown_holder` | core | since 1.0 |
+| `starts_cooling` | core | since 1.0 |
+| `cooldown_waits` | core | since 1.0 |
+| `public` | core | since 1.0 |
 | `params` | core | since 1.0 |
 | `on_resolve` | core | since 1.0 |
 | `on_hit` | core | since 1.0 |
@@ -479,9 +487,11 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `prefers` | combat | since 1.0 |
 | `amount` | combat | since 1.0 |
 | `period_ms` | combat | since 1.0 |
+| `period_ms_max` | combat | since 1.0 |
 | `clip` | combat | since 1.0 |
 | `splash` | combat | since 1.0 |
 | `scatter` | combat | since 1.0 |
+| `pattern` | combat | since 1.0 |
 | `pitch_deg` | combat | since 1.0 |
 | `speed` | combat | since 1.0 |
 | `streak` | combat | since 1.0 |

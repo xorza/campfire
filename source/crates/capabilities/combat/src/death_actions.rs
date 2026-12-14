@@ -5,6 +5,7 @@ use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionTarget, Aim, LoadedAction, UnslottedCast};
 use campfire_common::{DeclaredName, Tick};
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
+use campfire_deliveries::Deliveries;
 use campfire_script::{ActionCast, Ctx, ScriptBatch, ScriptsWorld};
 use campfire_sim::{EntityIndex, SimTick, StableId};
 use campfire_units::{Deaths, Fallen};
@@ -106,8 +107,12 @@ impl DeathActions {
     /// runs only at a killer its filter selects, by how the dead unit's team regards the
     /// killer's, alive or not, and reaches it; one that aims at nothing reaches nothing. A unit of
     /// no team runs none, as it has no allegiance to act for. A call that fails applies nothing
-    /// and is recorded.
-    pub(crate) fn run(world: &mut World, mut runs: Local<'_, Vec<DeathRun>>) {
+    /// and is recorded. Then the delivery of each action that has one sets out from the dead
+    /// unit's place, in the calls' order, as a drop's does from its aircraft.
+    pub(crate) fn run(
+        world: &mut World,
+        (mut runs, mut casts): (Local<'_, Vec<DeathRun>>, Local<'_, Vec<UnslottedCast>>),
+    ) {
         runs.clear();
         runs.extend(world.resource::<Deaths>().iter().map(|death| DeathRun {
             fallen: death.fallen,
@@ -118,16 +123,24 @@ impl DeathActions {
             return;
         }
         let now = world.resource::<SimTick>().start();
+        casts.clear();
         world.script_batch(|batch| {
             let ctx = &batch.ctx().clone();
             for &run in &*runs {
-                Self::die(batch, ctx, now, run);
+                Self::die(batch, ctx, now, run, &mut casts);
             }
         });
+        Deliveries::set_out(world, &casts);
     }
 
-    /// Runs the death actions of `run`'s unit.
-    fn die(batch: &mut ScriptBatch<'_>, ctx: &Ctx, now: Tick, run: DeathRun) {
+    /// Runs the death actions of `run`'s unit, each cast pushed to `casts`.
+    fn die(
+        batch: &mut ScriptBatch<'_>,
+        ctx: &Ctx,
+        now: Tick,
+        run: DeathRun,
+        casts: &mut Vec<UnslottedCast>,
+    ) {
         let DeathRun {
             fallen,
             killer,
@@ -189,7 +202,32 @@ impl DeathActions {
                 allegiance,
                 package: data.package,
             };
-            UnslottedCast { cast, reached, now }.run(batch, ctx);
+            let cast = UnslottedCast { cast, reached, now };
+            cast.run(batch, ctx);
+            casts.push(cast);
+        }
+    }
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use bevy_ecs::world::World;
+    use campfire_declarations::ById;
+    use campfire_declarations::internals::BookLoad;
+    use campfire_values::{ActionId, Bits256, UnitType};
+
+    use crate::death_actions::{DeathAction, DeathActions};
+
+    impl DeathActions {
+        /// Gives `unit_type` the death actions `actions`, in their order, each of every death
+        /// kind, as a `combat.deaths` that names them does.
+        pub fn give(world: &mut World, unit_type: UnitType, actions: &[ActionId]) {
+            let deaths = actions.iter().map(|&action| DeathAction {
+                action,
+                deaths: Bits256::ALL,
+            });
+            let deaths = Self(deaths.collect());
+            ById::<UnitType, Self>::amend(world, |_, book| book.set(unit_type, deaths));
         }
     }
 }

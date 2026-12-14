@@ -25,7 +25,7 @@ fn missile(steer: SteerData) -> ProjectileData {
 /// A steer of `turn_rate` degrees a second that flies for 10 s and leaves at its missile's speed,
 /// straight at once, with no lock and no cruise, tracking its target.
 const fn steer(turn_rate: i64) -> SteerDataBuilder {
-    SteerData::builder(Num::int(turn_rate), 10_000)
+    SteerData::builder(Num::int(turn_rate)).fuel_ms(10_000)
 }
 
 /// The unit types of a steering: a shooter of missiles of `data`, and targets of a body of 1 m,
@@ -196,20 +196,20 @@ fn a_missile_coasts_inert_until_its_ignition_and_falls_by_its_gravity_as_its_fue
     // which a tick squared is ¼ m: k ticks into its fall it stands at
     // (3.4 + 0.8k, 2.55 + 0.6k − ¼k², 0), at (4.2, 2.9), (5, 2.75), (5.8, 2.1), and in its fourth
     // tick its point, (6.6, 0.95, 0), meets an enemy 2 m tall at (6.6, 0, 0), which takes its 30.
-    let steer = |fall: bool| {
-        let steer = SteerData::builder(Num::ZERO, 100)
+    let steer = |fuel: Fuel| {
+        let steer = SteerData::builder(Num::ZERO)
             .launch_speed(Num::int(15))
             .acceleration(Num::int(225))
             .ignition_ms(100);
-        let steer = if fall {
-            steer.fall_gravity(Num::int(450))
-        } else {
-            steer
+        let steer = match fuel {
+            Fuel::Falls => steer.fuel_ms(100).fall_gravity(Num::int(450)),
+            Fuel::Ends => steer.fuel_ms(100),
+            Fuel::None => steer,
         };
         missile(steer.build().unwrap())
     };
-    let flight = |fall: bool| {
-        let data = steer(fall);
+    let flight = |fuel: Fuel| {
+        let data = steer(fuel);
         let mut game = volley_match();
         let steering = Steering::place(&mut game, &data);
         let enemies = ["0.6", "6.6"].map(|x| {
@@ -221,7 +221,7 @@ fn a_missile_coasts_inert_until_its_ignition_and_falls_by_its_gravity_as_its_fue
         steering.launch(&mut game, (8, 3, 0));
         (game, enemies)
     };
-    let (mut game, enemies) = flight(true);
+    let (mut game, enemies) = flight(Fuel::Falls);
     let flown = [
         ["0.4", "0.3", "0"],
         ["0.8", "0.6", "0"],
@@ -260,7 +260,7 @@ fn a_missile_coasts_inert_until_its_ignition_and_falls_by_its_gravity_as_its_fue
 
     // With no fall, it ends where it stands as its fuel runs out, at (3.4, 2.55, 0), striking
     // nothing; and a restored state of its holds no fall.
-    let (mut game, enemies) = flight(false);
+    let (mut game, enemies) = flight(Fuel::Ends);
     game.steps(6);
     assert!(standing(&game).is_some());
     assert_eq!(
@@ -273,6 +273,22 @@ fn a_missile_coasts_inert_until_its_ignition_and_falls_by_its_gravity_as_its_fue
     game.step();
     assert_eq!(standing(&game), None);
     assert_eq!(enemies.map(|id| Stats::health(&game, id)), [100, 100]);
+
+    // With no fuel, it flies on past where its fuel would run out, 1 m a tick toward its point,
+    // to (4.2, 3.15, 0) one tick on, as Zero Hour's missile of a `FuelLifetime` of 0 does.
+    let (mut game, _) = flight(Fuel::None);
+    game.steps(7);
+    let at = standing(&game).unwrap();
+    assert!(near(at, ["4.2", "3.15", "0"], 64), "{at:?}");
+}
+
+/// The fuel of the missile of a test of its fuel: one that falls as it runs out, one that ends
+/// there, or none.
+#[derive(Debug, Clone, Copy)]
+enum Fuel {
+    Falls,
+    Ends,
+    None,
 }
 
 #[test]
@@ -315,7 +331,8 @@ fn a_lock_flies_straight_onto_its_target_where_a_steer_of_no_turn_flies_by() {
     // of 100 ms, 3 ticks, runs out, standing at (3, 0, 0), striking nothing.
     let flight = |lock: i64| {
         let data = missile(
-            SteerData::builder(Num::ZERO, 100)
+            SteerData::builder(Num::ZERO)
+                .fuel_ms(100)
                 .lock(Num::int(lock))
                 .build()
                 .unwrap(),

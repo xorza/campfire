@@ -61,6 +61,12 @@ Object Bomb
   KindOf = PROJECTILE
   TransportSlotCount = 10
 End
+Object Crate
+  KindOf = PARACHUTABLE CRATE
+End
+Object Box
+  KindOf = CRATE
+End
 Object Humvee
   KindOf = VEHICLE
   Locomotor = SET_NORMAL TankTreads
@@ -166,6 +172,16 @@ Object Clinic
     AllowInsideKindOf = INFANTRY
   End
 End
+Object Parachute
+  KindOf = PARACHUTE UNATTACKABLE
+  Locomotor = SET_NORMAL ChuteCanopy
+  Behavior = ParachuteContain ModuleTag_05
+    ParachuteOpenDist = 25.0
+    AllowInsideKindOf = INFANTRY PARACHUTABLE
+    ContainMax = 5
+    NumberOfExitPaths = 2
+  End
+End
 Object Bomber
   Behavior = TransportContain ModuleTag_06
     Slots = 10
@@ -188,10 +204,15 @@ Object Empty
   Behavior = TransportContain ModuleTag_06
   End
 End
+Object Wreck
+  KindOf = HULK
+  Locomotor = SET_NORMAL TankTreads
+  TransportSlotCount = 1
+End
 Object Odd
   Behavior = TransportContain ModuleTag_06
     Slots = 2
-    AllowInsideKindOf = INFANTRY PARACHUTE
+    AllowInsideKindOf = INFANTRY HULK
   End
 End
 Object Fortress
@@ -318,12 +339,14 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         losses,
     } = stores;
     // Each type that walks and takes room of a transport rides, of that room: not the bomb,
-    // which does not walk, nor the Chinook, of none.
+    // which does not walk, nor the Chinook, of none. The crate, which a parachute takes, rides
+    // though it does not walk, of a room; the box, which none takes, does not.
     let size = |size| RidesData {
         size: NonZeroU32::new(size).unwrap(),
     };
     let rides = [
         ("burton", 1),
+        ("crate", 1),
         ("crusader", 3),
         ("dozer", 1),
         ("guard", 1),
@@ -332,6 +355,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         ("nerd", 1),
         ("overlord", 3),
         ("ranger", 1),
+        ("wreck", 1),
     ]
     .map(|(name, room)| (type_name(name), size(room)));
     let riders: Vec<(TypeName, RidesData)> = additions
@@ -576,6 +600,22 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         Toml::write(modifiers.of("tunnel_riders_heal")),
         "[stats]\nlife_regen_share = \"0.199999988079071044921875\"\n"
     );
+    // The parachute holds one infantry or one unit of its kind `PARACHUTABLE`, past its
+    // `ContainMax`, lets it out at once by no exit path, as it lands, and goes once empty.
+    assert_eq!(
+        enter("parachute"),
+        EnterData {
+            capacity: 1,
+            counts: RiderCount::One,
+            riders: filters(&["all:infantry", "all:parachutable"]),
+            exit_ms: 0,
+            damage: Share::NONE,
+            fire: FireData::None,
+            scuttle_ms: Some(0),
+            lands: true,
+            ..humvee.clone()
+        }
+    );
     // The chapel takes 10 infantry of anyone but those of `NO_GARRISON`, one each, all at once,
     // and none at the game's 0.35 of its life, 0.349999994… to the nearest billionth, or below;
     // it takes its first rider's side, holds the garrison's modifier on its riders, lets them see
@@ -629,8 +669,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     );
     // Each other module, and each container no tag of the mode can say who rides, goes: the clinic,
     // which heals in no time; the bomber, which takes no unit that rides; the locked, which takes
-    // no ally; the empty, of no room; the odd, of a kind the import does not read. The fire base's
-    // station points, the overfull's payload and the Chinook's two exit paths are lost.
+    // no ally; the empty, of no room; the odd, of a rider kind no tag says, the wreck's. The fire
+    // base's station points, the overfull's payload and the Chinook's two exit paths are lost.
     let dropped = losses.dropped(|loss| match loss {
         ImportLoss::Contain(dropped) => Some(dropped),
         _ => None,
@@ -674,6 +714,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             "internetcenter",
             "loader",
             "overfull",
+            "parachute",
             "tunnel"
         ]
     );

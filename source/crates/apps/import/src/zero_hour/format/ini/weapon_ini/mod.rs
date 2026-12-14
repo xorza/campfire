@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 
 use crate::zero_hour::format::ini::damage_type::DamageType;
-use crate::zero_hour::format::ini::death_type::DeathType;
+use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniLine, IniText};
+use crate::zero_hour::format::ini::object_ini::neutron_blast::{BlastShot, NeutronBlast};
+use crate::zero_hour::format::ini::object_ini::uplink_beam::{BeamPulse, UplinkBeam};
+use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
 
 /// The weapons of Zero Hour's `Weapon.ini` files, as `WeaponStore` reads them, by their names, of
@@ -65,6 +68,10 @@ pub(crate) struct IniWeapon {
     /// The death its damage kills by, its `DeathType`, `NORMAL` by default.
     pub(crate) death_type: DeathType,
     pub(crate) delay: ShotDelay,
+    /// Its `ScatterTarget`s, each `X:` and `Y:`, in order.
+    pub(crate) pattern: Vec<[f32; 2]>,
+    /// Its `ScatterTargetScalar`, 0 by default.
+    pub(crate) pattern_scale: f32,
     pub(crate) clip_size: i32,
     pub(crate) clip_reload_ms: i32,
     /// Whether its `AutoReloadsClip` is `RETURN_TO_BASE`: its clip reloads at its unit's home
@@ -92,6 +99,10 @@ pub(crate) struct IniWeapon {
     /// none.
     pub(crate) fire_sound: Option<String>,
     pub(crate) fire_sound_loop_ms: i32,
+    /// Whether its primary damage falls to 0 past its primary radius at its secondary radius,
+    /// its secondary damage the least it deals there, as a neutron missile's blast deals it,
+    /// which no weapon's line writes (04-capabilities/combat.md, A ring may fall off).
+    pub(crate) falls_off: bool,
 }
 
 /// How a weapon fires faster as it keeps firing, as `FiringTracker` reads its template: the shots
@@ -186,7 +197,7 @@ impl PrefireType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShotDelay {
     Fixed(i32),
-    Random,
+    Random { min: i32, max: i32 },
 }
 
 impl Default for IniWeapon {
@@ -219,6 +230,8 @@ impl Default for IniWeapon {
             damage_type: DamageType::Explosion,
             death_type: DeathType::Normal,
             delay: ShotDelay::default(),
+            pattern: Vec::new(),
+            pattern_scale: 0.0,
             clip_size: 0,
             clip_reload_ms: 0,
             reloads_at_home: false,
@@ -232,6 +245,7 @@ impl Default for IniWeapon {
             detonation_fx: None,
             fire_sound: None,
             fire_sound_loop_ms: 0,
+            falls_off: false,
             exhaust: None,
         }
     }
@@ -262,13 +276,126 @@ impl WeaponIni {
         self.weapons.get(name)
     }
 
+    /// Adds to `objects` the blast object of each object of a neutron missile's death, and its
+    /// weapons to these, unless an object or a weapon of the name is read, which no install
+    /// holds.
+    pub(crate) fn add_neutron_blasts(&mut self, objects: &mut ObjectFiles) {
+        for blast in NeutronBlast::of_all(objects) {
+            let free = objects.named(&blast.object.name).is_none()
+                && (blast.weapons.iter()).all(|weapon| !self.weapons.contains_key(&weapon.name));
+            if free {
+                let weapons = blast.weapons.iter();
+                let made =
+                    weapons.map(|weapon| (weapon.name.clone(), IniWeapon::of_blast(&weapon.shot)));
+                self.weapons.extend(made);
+                objects.add(blast.object);
+            }
+        }
+    }
+
+    /// Adds to `objects` the beam object of each object of a cannon, and its weapon to these,
+    /// unless an object or a weapon of the name is read, which no install holds
+    /// (09-zero-hour.md, The Particle Cannon's beam is a unit its building drives).
+    pub(crate) fn add_uplink_beams(&mut self, objects: &mut ObjectFiles) {
+        for beam in UplinkBeam::of_all(objects) {
+            let free = objects.named(&beam.object.name).is_none()
+                && !self.weapons.contains_key(&beam.weapon);
+            if free {
+                self.weapons
+                    .insert(beam.weapon, IniWeapon::of_beam(beam.pulse));
+                objects.add(beam.object);
+            }
+        }
+    }
+
     /// Its weapons, by their names.
     pub(crate) const fn weapons(&self) -> &BTreeMap<String, IniWeapon> {
         &self.weapons
     }
+
+    /// Gives each weapon that deals nothing of its own, by neither damage nor a detonation's
+    /// list, and fires a projectile whose object, of `objects`, fires one weapon as it dies, of
+    /// every death and from its creation, that death weapon's blast as its own detonation's
+    /// (09-zero-hour.md, A missile of no damage detonates its death weapon).
+    pub(crate) fn take_death_weapons(&mut self, objects: &ObjectIni) {
+        let mut taken = Vec::new();
+        for (name, weapon) in &self.weapons {
+            let own = weapon.damage != 0.0
+                || weapon.secondary_damage != 0.0
+                || weapon.detonation_list.is_some();
+            let object = weapon
+                .projectile
+                .as_deref()
+                .and_then(|name| objects.named(name));
+            let Some(object) = object.filter(|_| !own) else {
+                continue;
+            };
+            let mut deaths = object.death_weapons().iter().filter(|module| {
+                module.starts_active
+                    && module.regular
+                    && !module.status
+                    && module.deaths == DeathTypes::ALL
+            });
+            let death = deaths.next().and_then(|module| module.weapon.as_deref());
+            let death = death.filter(|_| deaths.next().is_none());
+            if let Some(death) = death.and_then(|death| self.get(death)) {
+                taken.push((name.clone(), death.clone()));
+            }
+        }
+        for (name, death) in taken {
+            let weapon = self.weapons.get_mut(&name).expect("a weapon taken is held");
+            weapon.damage = death.damage;
+            weapon.radius = death.radius;
+            weapon.secondary_damage = death.secondary_damage;
+            weapon.secondary_radius = death.secondary_radius;
+            weapon.damage_type = death.damage_type;
+            weapon.death_type = death.death_type;
+            weapon.faerie_fire = death.faerie_fire;
+            weapon.affects = death.affects;
+            weapon.detonation_list = death.fire_list;
+            weapon.detonation_fx = weapon.detonation_fx.take().or(death.fire_fx);
+        }
+    }
 }
 
 impl IniWeapon {
+    /// The weapon of a neutron blast object's `shot`: a blast deals its most within its inner
+    /// radius and falls off to 0 a hundredth past its outer, at least its least, as an explosion
+    /// (04-capabilities/combat.md, A ring may fall off); the midpoint makes its list.
+    fn of_blast(shot: &BlastShot) -> Self {
+        match shot {
+            BlastShot::Blast { blast, wait_ms } => Self {
+                damage: blast.max_damage,
+                radius: blast.inner,
+                secondary_damage: blast.min_damage,
+                secondary_radius: blast.outer,
+                falls_off: true,
+                damage_type: DamageType::Explosion,
+                death_type: DeathType::Exploded,
+                delay: ShotDelay::Fixed(wait_ms.ceil() as i32),
+                ..Self::default()
+            },
+            BlastShot::Midpoint { list } => Self {
+                fire_list: Some(list.clone()),
+                ..Self::default()
+            },
+        }
+    }
+
+    /// The weapon of a beam's `pulse`, its radius its range (09-zero-hour.md, The Particle
+    /// Cannon's beam is a unit its building drives).
+    fn of_beam(pulse: BeamPulse) -> Self {
+        Self {
+            damage: pulse.damage,
+            radius: pulse.radius,
+            range: pulse.radius,
+            damage_type: pulse.damage_type,
+            death_type: pulse.death_type,
+            delay: ShotDelay::Fixed(pulse.wait_ms.ceil() as i32),
+            ..Self::default()
+        }
+    }
+
     /// A template's default `WeaponSpeed`, 999,999 units a second, which the game holds
     /// "effectively instant".
     pub(crate) const INSTANT: f32 = 999_999.0;
@@ -324,11 +451,14 @@ impl IniWeapon {
             "delaybetweenshots" => {
                 let value = at.value()?;
                 self.delay = if value.to_ascii_lowercase().starts_with("min") {
-                    ShotDelay::Random
+                    let [min, max] = at.int_coord(["min", "max"])?;
+                    ShotDelay::Random { min, max }
                 } else {
                     ShotDelay::Fixed(at.int()?)
                 };
             }
+            "scattertarget" => self.pattern.push(at.coord(["x", "y"])?),
+            "scattertargetscalar" => self.pattern_scale = at.real()?,
             "clipsize" => self.clip_size = at.int()?,
             "clipreloadtime" => self.clip_reload_ms = at.int()?,
             "autoreloadsclip" => {

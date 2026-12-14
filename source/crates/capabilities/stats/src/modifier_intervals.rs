@@ -1,16 +1,17 @@
 use bevy_ecs::query::Has;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
-use campfire_actions::{ActionBook, ActionTarget, UnslottedCast};
+use campfire_actions::{ActionTarget, UnslottedCast};
 use campfire_declarations::ById;
 use campfire_script::{ActionCast, Ctx, HookDecl, ScriptRole, ScriptsWorld};
 use campfire_sim::{DueUnit, Removals, SimTick, SimWorld, StableId};
-use campfire_units::{Dead, Due, TagBook, TagEffect, UnitsWorld};
+use campfire_units::{Dead, Due, TagBook, TagEffect};
 use campfire_values::{ActionId, ModifierId, TagSet, UnitTags};
 
 use crate::carried_mut::CarriedMut;
 use crate::modifier_actions::ModifierActions;
 use crate::modifier_book::ModifierBook;
+use crate::modifier_cues;
 use crate::modifier_dues::ModifierIndexes;
 use crate::modifier_events::ModifierEvents;
 use crate::modifier_handle::ModifierHandle;
@@ -114,9 +115,10 @@ impl ModifierIntervals {
     }
 
     /// Runs, of each instance `count_intervals` collected, in its order, its modifier's interval
-    /// action, from its source at its rank at its carrier, then its `on_interval`. A source the
-    /// match no longer holds, or of no team, runs no action, as it has no allegiance to act for
-    /// (04-capabilities/stats.md, A modifier's interval may cast an action).
+    /// action, from its source, or its carrier for an instance of no source, at its rank at its
+    /// carrier, then its `on_interval`. A caster the match no longer holds, or of no team, runs no
+    /// action, as it has no allegiance to act for (04-capabilities/stats.md, A modifier's interval
+    /// may cast an action).
     pub(crate) fn run_intervals(world: &mut World) {
         let due = world.resource_mut::<Due<IntervalDue>>().take();
         if let Some(hooks) = ModifierEvents::of(world).filter(|_| !due.is_empty()) {
@@ -146,26 +148,14 @@ impl ModifierIntervals {
         world.resource_mut::<Due<IntervalDue>>().give_back(due);
     }
 
-    /// The cast of `action` by the source of `due` at the rank of its instance, for its
-    /// allegiance; none for a mode's instance, a source the match no longer holds or of no team,
-    /// or an instance an earlier call of the tick ended.
+    /// The cast of `action` by the source of `due`, or its carrier for an instance of no source,
+    /// at the rank of its instance, for its allegiance; none for a caster the match no longer
+    /// holds or of no team, or an instance an earlier call of the tick ended.
     fn cast(world: &World, action: ActionId, due: IntervalDue) -> Option<ActionCast> {
-        let source = due.source?;
-        let allegiance = world.allegiance_of(source)?;
         let carrier = world.entity_of(due.carrier)?;
         let modifiers = world.get::<Modifiers>(carrier)?;
-        let rank = modifiers.get(due.id, Some(source))?.instance.rank;
-        let package = world
-            .resource::<ActionBook>()
-            .get(action)
-            .expect("an interval action is in the book")
-            .package;
-        Some(ActionCast {
-            action,
-            rank,
-            caster: source,
-            allegiance,
-            package,
-        })
+        let rank = modifiers.get(due.id, due.source)?.instance.rank;
+        let caster = due.source.unwrap_or(due.carrier);
+        modifier_cues::cast(world, action, caster, rank)
     }
 }

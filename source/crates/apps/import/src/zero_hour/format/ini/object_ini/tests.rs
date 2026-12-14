@@ -10,25 +10,28 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_animation::{AnimationFlag, IniClip, IniMode};
 use crate::zero_hour::format::ini::object_ini::ini_build::{
-    IniDoors, IniParking, Prerequisite, ProductionExit,
+    IniBuild, IniDoors, IniParking, Prerequisite, ProductionExit,
 };
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::{CrateGift, IniCrateCollide};
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::CrateChoice;
-use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
+use crate::zero_hour::format::ini::object_ini::ini_experience::{IniExperience, IniStart};
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
-use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
+use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
+use crate::zero_hour::format::ini::object_ini::ini_object::{PlacedAs, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{
-    GathererClass, IniSpawn, SupplyBoost, SupplyDock, SupplyGatherer,
+    GathererClass, IniSpawn, OverTime, SupplyBoost, SupplyDock, SupplyGatherer,
 };
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
+use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::ini::object_ini::module_class::CrateClass;
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKinds;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind};
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetConditions};
@@ -602,7 +605,9 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
                 Object Factory\n Behavior = RepairDockUpdate M1\n  TimeForFullHeal = 5000\n\
                   NumberApproachPositions = 5\n End\nEnd\n\
                 Object Pad\n Behavior = RepairDockUpdate M1\n End\nEnd\n\
-                Object Zone\n Behavior = OCLUpdate M1\n  OCL = OCL_CargoPlane\n End\nEnd\n\
+                Object Zone\n Behavior = OCLUpdate M1\n  OCL = OCL_CargoPlane\n  MinDelay = 120000\n\
+                  MaxDelay = 90000\n  CreateAtEdge = Yes\n End\n Behavior = OCLUpdate M2\n\
+                  FactionOCL = Faction:America OCL:OCL_Pad\n  FactionTriggered = Yes\n End\nEnd\n\
                 Object Mob\n Behavior = SpawnBehavior M1\n  SpawnNumber = 10\n\
                   SpawnReplaceDelay = 30000\n  SpawnTemplateName = Guard\n\
                   AggregateHealth = Yes\n End\nEnd\n\
@@ -681,9 +686,21 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     };
     assert_eq!(worker.and_then(SupplyGatherer::boost), Some(shoes));
     assert_eq!(supply("Truck").one_shots().count(), 0);
-    // An `OCLUpdate`'s objects come over time; no other object has one.
-    assert!(supply("Zone").creates_over_time);
-    assert!(!supply("Center").creates_over_time);
+    // Each `OCLUpdate` reads its list, its delays and where it makes them, of a faction or not;
+    // no other object has one.
+    let over_time = OverTime {
+        list: Some("OCL_CargoPlane".to_owned()),
+        delay_ms: [120_000.0, 90_000.0],
+        at_edge: true,
+        ..OverTime::default()
+    };
+    let faction = OverTime {
+        faction_lists: true,
+        faction_triggered: true,
+        ..OverTime::default()
+    };
+    assert_eq!(supply("Zone").over_time, [over_time, faction]);
+    assert_eq!(supply("Center").over_time, []);
     // A gatherer's module is an AI module, whose turret combat reads too.
     let turret = ini.named("Truck").unwrap().fight().turret;
     assert_eq!(turret.map(|turret| turret.turn_rate), Some(60.0));
@@ -742,6 +759,8 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
             doors: IniDoors::default(),
             placement_angle: Some(Num::int(-135)),
             variations: Vec::new(),
+            limit: None,
+            link_key: None,
         }
     );
     // The barracks' queue of 5, its door, and its points, of a `QueueProductionExitUpdate`, which
@@ -784,7 +803,8 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
     // An airfield's parking, its rows, columns, hangars, heal a second and approach height; a jet's
     // AI, its pause, its idle time and its stranded loss of 10%, a fraction of 1; a transport's
     // delivery AI and its doors' delay, 0 of none; a bomb's air friction, 0 of none, and its
-    // height death, its height 0 and not counting structures of none.
+    // height death, its height 0, not counting structures, dying as it rises and of no delay of
+    // none.
     ini.read(
         b"Object Field\n Behavior = ParkingPlaceBehavior M\n  NumRows = 2\n  NumCols = 3\n  \
           ParkInHangars = Yes\n  HealAmountPerSecond = 10\n  ApproachHeight = 50\n End\nEnd\n\
@@ -794,7 +814,8 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
           Object Glider\n Behavior = DeliverPayloadAIUpdate M\n End\nEnd\n\
           Object Bomb\n Behavior = PhysicsBehavior P\n  AerodynamicFriction = 1\n End\n\
            Behavior = HeightDieUpdate H\n  TargetHeight = 50.0\n  \
-          TargetHeightIncludesStructures = Yes\n End\nEnd\n\
+          TargetHeightIncludesStructures = Yes\n  OnlyWhenMovingDown = Yes\n  \
+          InitialDelay = 1000\n End\nEnd\n\
           Object Dud\n Behavior = HeightDieUpdate H\n End\nEnd\n",
     )
     .unwrap();
@@ -809,9 +830,11 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
         ],
         [1.0, 0.0]
     );
-    let dies = |target_height, counts_structures| IniHeightDie {
+    let dies = |target_height, counts_structures, falling_only, delay_ms| IniHeightDie {
         target_height,
         counts_structures,
+        falling_only,
+        delay_ms,
     };
     assert_eq!(
         [
@@ -819,7 +842,11 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
             named("Dud").height_die(),
             named("Jet").height_die()
         ],
-        [Some(dies(50.0, true)), Some(dies(0.0, false)), None]
+        [
+            Some(dies(50.0, true, true, 1000.0)),
+            Some(dies(0.0, false, false, 0.0)),
+            None
+        ]
     );
     assert_eq!(
         build(&ini, "Field").parking,
@@ -867,7 +894,7 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
         build(&ini, "AmericaCommandCenter")
     );
     assert_eq!(build(&ini, "Twice").prerequisites, [line(&["B"])]);
-    // A cost or a refund past an unsigned short, a laser's color of a channel past 255, and a
+    // A cost, a refund or a limit past an unsigned short, a laser's color of a channel past 255, and a
     // point that lacks a label, are refused.
     let fails = |text: &str| ObjectFiles::default().read(text.as_bytes()).unwrap_err();
     assert_eq!(
@@ -878,7 +905,7 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
         fails("Object A\n PlacementViewAngle = 1e40\nEnd\n"),
         IniError::Range { line: 2 }
     );
-    for field in ["BuildCost", "RefundValue"] {
+    for field in ["BuildCost", "RefundValue", "MaxSimultaneousOfType"] {
         assert_eq!(
             fails(&format!("Object A\n {field} = 65536\nEnd\n")),
             IniError::Range { line: 2 }
@@ -892,7 +919,8 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
     );
 }
 
-/// A shell, of its curve's fields, a life of its own and a field the import does not read, and a
+/// A shell, of its curve's fields, a life of its own, a death at its detonation, a neutron blast
+/// and a field the import does not read, and a
 /// tank whose AI module holds a turret and a second one, its `AltTurret`, after a module of a
 /// block named `Turret` that is no AI's.
 const FIGHTERS: &str = "Object Shell
@@ -903,10 +931,15 @@ const FIGHTERS: &str = "Object Shell
     SecondPercentIndent = 90%
     FlightPathAdjustDistPerSecond = 100
     MaxLifespan = 5000
+    DetonateCallsKill = Yes
     TumbleRandomly = Yes
     GarrisonHitKillRequiredKindOf = INFANTRY HERO
     GarrisonHitKillForbiddenKindOf = NONE
     GarrisonHitKillCount = 10
+  End
+  Behavior = NeutronBlastBehavior ModuleTag_02
+    BlastRadius = 70
+    AffectAirborne = No
   End
 End
 Object Gun
@@ -957,6 +990,7 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
             second_indent: 90.0 / 100.0,
             follow: 100.0,
             lifespan_ms: 5000,
+            detonation_kills: true,
             garrison_kill: IniGarrisonKill {
                 count: 10,
                 required: KindMask::of(ObjectKinds::of(&[ObjectKind::Infantry, ObjectKind::Hero])),
@@ -964,6 +998,18 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
             },
         })
     );
+    // Its blast reaches 70 m, no airborne unit, and its allies, by default; the plain shell's
+    // detonation destroys it, by default, and it sets off no blast.
+    assert_eq!(
+        ini.named("Shell").unwrap().neutron_blast(),
+        Some(IniNeutronBlast {
+            radius: 70.0,
+            airborne: false,
+            allies: true,
+        })
+    );
+    assert!(!fight("Plain").shell.unwrap().detonation_kills);
+    assert_eq!(ini.named("Plain").unwrap().neutron_blast(), None);
     // The AI module's first turret, of its slots and its pitch; the death module's block and
     // the second turret are none of it.
     assert_eq!(

@@ -7,14 +7,16 @@ use campfire_values::{Allegiance, Hit, UnitType};
 use serde::{Deserialize, Serialize};
 
 use crate::damage::{Damage, DamageCause};
+use crate::swell::SwellShare;
 
 /// A splash that goes off: its attacker, the attacker's allegiance as it struck, the damage its
 /// shot carries, the position it goes off about, a projectile's end, the place a hit of no
 /// projectile struck or its attacker's, the shape there whose edge its rings count from, a point
 /// but for a detonation past its host's body, and the attacker's type, whose allies of it a
-/// splash that spares its kin spares, none for one that spares none (04-capabilities/combat.md,
-/// An attack may splash; 04-capabilities/combat.md, A splash may spare its kin;
-/// 04-capabilities/actions.md, A booby trap goes off as its building is used).
+/// splash that spares its kin spares, none for one that spares none, and the share of its rings it
+/// reaches, a swelling pulse's (04-capabilities/combat.md, An attack may splash;
+/// 04-capabilities/combat.md, A splash may spare its kin; 04-capabilities/actions.md, A booby trap
+/// goes off as its building is used; 04-capabilities/combat.md, A pulse may swell).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SplashShot {
     pub(crate) source: StableId,
@@ -23,6 +25,7 @@ pub(crate) struct SplashShot {
     pub(crate) position: Vec3,
     pub(crate) shape: Shape,
     pub(crate) kin: Option<UnitType>,
+    pub(crate) swell: SwellShare,
 }
 
 impl SplashShot {
@@ -45,9 +48,10 @@ impl SplashShot {
         }
     }
 
-    /// Whether a restored splash holds what its damage needs, as `Damage::is_known` checks it.
+    /// Whether a restored splash holds what its damage needs, as `Damage::is_known` checks it,
+    /// and a share a swell reaches.
     pub(crate) fn is_known(&self, world: &World) -> bool {
         let shot = self.damage;
-        self.damage(self.source, shot.amount, None).is_known(world)
+        self.swell.is_known() && self.damage(self.source, shot.amount, None).is_known(world)
     }
 }

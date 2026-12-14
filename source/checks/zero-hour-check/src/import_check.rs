@@ -39,13 +39,14 @@ use crate::failure::{CheckFailure, Differs};
 use crate::golden::{Golden, Measured};
 use crate::pins::{
     AvengerSteps, BikeSteps, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
-    DemolitionsSteps, DrivenCounts, DroneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps,
-    Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps,
-    LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps,
-    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
-    SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts, StealthSteps, SuppliedCounts,
-    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
-    UpgradeSteps, UpgradedCounts, WorkerSteps,
+    DemolitionsSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps,
+    FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
+    HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps,
+    PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
+    SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts,
+    StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps,
+    TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps,
+    UpgradedCounts, WorkerSteps,
 };
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
@@ -432,12 +433,13 @@ impl ImportCheck<'_> {
         );
     }
 
-    /// The transports and the garrisons, the garrisons of fire points, the riders, and the
-    /// contain modules dropped, by cause.
+    /// The transports, the garrisons and the parachutes, the garrisons of fire points, the riders,
+    /// and the contain modules dropped, by cause.
     pub(crate) fn contains(&mut self) {
         let mut contained = ContainedCounts {
             transports: 0,
             garrisons: 0,
+            parachutes: 0,
             fire_points: 0,
             riders: 0,
             dropped: self.dropped(ContainDropCause::ALL, |loss| match loss {
@@ -450,11 +452,13 @@ impl ImportCheck<'_> {
             let Some(enter) = unit.section::<EnterData>() else {
                 continue;
             };
-            // A heal container is neither, and the heals count it.
-            match (enter.counts, enter.heals) {
-                (_, true) => {}
-                (RiderCount::Size, false) => contained.transports += 1,
-                (RiderCount::One, false) => contained.garrisons += 1,
+            // A heal container is none of them, and the heals count it; a container that lands
+            // is a parachute.
+            match (enter.counts, enter.heals, enter.lands) {
+                (_, true, _) => {}
+                (_, false, true) => contained.parachutes += 1,
+                (RiderCount::Size, false, false) => contained.transports += 1,
+                (RiderCount::One, false, false) => contained.garrisons += 1,
             }
             contained.fire_points += usize::from(matches!(enter.fire, FireData::Points(_)));
         }
@@ -462,7 +466,7 @@ impl ImportCheck<'_> {
         self.failures
             .extend(Differs::of(contained, expected).map(CheckFailure::Contained));
         self.measured.contained = Some(contained);
-        info!(%contained, "the transports, garrisons and riders");
+        info!(%contained, "the transports, garrisons, parachutes and riders");
     }
 
     /// The pickups, the types of death actions, and the crates dropped, by cause.
@@ -826,6 +830,19 @@ impl ImportCheck<'_> {
             }
         }
         Ok(self.failures)
+    }
+
+    /// A superweapon play's `steps`, against the measures the golden file pins, `measures`, and
+    /// the timer of its power's `ReloadTime`, `timer_ms`.
+    fn superweapon(
+        &mut self,
+        steps: SuperweaponSteps,
+        measures: SuperweaponMeasures,
+        timer_ms: u64,
+    ) {
+        let expected = SuperweaponSteps::expected(measures, timer_ms);
+        self.failures
+            .extend(Differs::of(steps, expected).map(CheckFailure::SuperweaponPlay));
     }
 
     /// What a play measured, against what the golden file pins of it or the play expects.
@@ -1271,6 +1288,19 @@ impl ImportCheck<'_> {
                     "player 1's strategy center unpacked Bombardment, then changed to Hold the Line"
                 );
             }
+            PlayOutcome::DropZone(zone) => {
+                let ticks = zone.ticks;
+                let expected =
+                    DropZoneSteps::expected(self.pinned(|golden| golden.drop_zone, ticks));
+                self.failures
+                    .extend(Differs::of(zone, expected).map(CheckFailure::DropZonePlay));
+                self.measured.drop_zone = Some(ticks);
+                info!(
+                    steps = ?zone,
+                    "player 1's supply drop zone took a cargo plane's crates, and another plane an \
+                     interval later"
+                );
+            }
             PlayOutcome::Drone(drone) => {
                 let ticks = drone.ticks;
                 let expected = DroneSteps::expected(self.pinned(|golden| golden.drone, ticks));
@@ -1337,6 +1367,24 @@ impl ImportCheck<'_> {
                     "player 2's Toxin Tractor sprayed player 1's Ranger, and its Scud's toxin warhead \
                      left a field beside another"
                 );
+            }
+            PlayOutcome::Cannon(steps) => {
+                let expected = self.pinned(|golden| golden.cannon, steps.measures);
+                self.measured.cannon = Some(steps.measures);
+                self.superweapon(steps, expected, 240_000);
+                info!(steps = ?steps, "player 1's Particle Cannon waited its timer and fired");
+            }
+            PlayOutcome::Nuke(steps) => {
+                let expected = self.pinned(|golden| golden.nuke, steps.measures);
+                self.measured.nuke = Some(steps.measures);
+                self.superweapon(steps, expected, 360_000);
+                info!(steps = ?steps, "player 1's Nuclear Missile waited its timer and fired");
+            }
+            PlayOutcome::ScudStorm(steps) => {
+                let expected = self.pinned(|golden| golden.scud_storm, steps.measures);
+                self.measured.scud_storm = Some(steps.measures);
+                self.superweapon(steps, expected, 300_000);
+                info!(steps = ?steps, "player 1's Scud Storm waited its timer and fired");
             }
             PlayOutcome::Base(base) => {
                 let expected = self.pinned(|golden| golden.base, base);

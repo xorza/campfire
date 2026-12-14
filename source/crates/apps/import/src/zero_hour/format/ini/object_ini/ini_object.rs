@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniCo
 use crate::zero_hour::format::ini::object_ini::ini_convert::{ConvertKind, IniConvert};
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
+use crate::zero_hour::format::ini::object_ini::ini_create_die::IniCreateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
@@ -26,8 +27,10 @@ use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
+use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
+use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
@@ -49,6 +52,7 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
+use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::SetCondition;
@@ -91,6 +95,9 @@ pub(crate) struct IniObject {
     pub(super) aerodynamic_friction: Option<f32>,
     /// Its last `HeightDieUpdate`, none when it has none.
     pub(super) height_die: Option<IniHeightDie>,
+    /// Whether it holds a `SmartBombTargetHomingUpdate`, which steers it toward its target as it
+    /// falls.
+    pub(super) homes: bool,
     /// Its `LifetimeUpdate`'s `MinLifetime` and `MaxLifetime`, in milliseconds.
     pub(super) lifetime_ms: Option<[f32; 2]>,
     /// Its `DeletionUpdate`'s `MinLifetime` and `MaxLifetime`, in milliseconds, which destroy it
@@ -107,8 +114,20 @@ pub(crate) struct IniObject {
     pub(super) slaved: Option<IniSlaved>,
     /// Its `UpgradeDie`s, in the order it gives them.
     pub(super) upgrade_dies: Vec<IniUpgradeDie>,
+    /// Its `CreateObjectDie`s, in the order it gives them.
+    pub(super) create_dies: Vec<IniCreateDie>,
     /// Its `OverchargeBehavior`, none when it has none.
     pub(super) overcharge: Option<IniOvercharge>,
+    /// Its `MissileLauncherBuildingUpdate`, none when it has none.
+    pub(super) launcher_door: Option<IniLauncherDoor>,
+    /// Its last `NeutronBlastBehavior`, none when it has none.
+    pub(super) neutron_blast: Option<IniNeutronBlast>,
+    /// Its `ParticleUplinkCannonUpdate`, none when it has none.
+    pub(super) uplink_cannon: Option<IniUplinkCannon>,
+    /// Of the object the import makes of a cannon's beam, the cannon it is the beam of; none for
+    /// an object the game defines (09-zero-hour.md, The Particle Cannon's beam is a unit its
+    /// building drives).
+    pub(crate) beam_of: Option<IniUplinkCannon>,
     /// Its `RepairDockUpdate`, none when it has none.
     pub(super) repair_dock: Option<IniRepairDock>,
     /// Its last `StealthUpdate` and its last `StealthDetectorUpdate`, none when it has none, as
@@ -215,6 +234,87 @@ pub(crate) enum PlacedAs {
 }
 
 impl IniObject {
+    /// The object `name` of the id `id`, of `file`, as an `Object` line opens it: each field the
+    /// game's default, none named yet.
+    pub(super) fn new(id: ObjectId, name: String, file: IniFile) -> Self {
+        Self {
+            id,
+            name,
+            file,
+            draws: Vec::new(),
+            kinds: ObjectKinds::default(),
+            fence_width: 0.0,
+            scale: ModelScale::ONE,
+            is_bridge: false,
+            geometry: Geometry::DEFAULT,
+            locomotors: Vec::new(),
+            upgraded_locomotors: Vec::new(),
+            taxi_locomotors: Vec::new(),
+            build: IniBuild::default(),
+            supply: IniSupply::default(),
+            fight: FightData::default(),
+            upgrades: Vec::new(),
+            deaths: Vec::new(),
+            mass: 1.0,
+            lateral_friction: None,
+            aerodynamic_friction: None,
+            height_die: None,
+            homes: false,
+            lifetime_ms: None,
+            deletion_ms: None,
+            crate_collides: Vec::new(),
+            crate_dies: Vec::new(),
+            propaganda: None,
+            horde: None,
+            slaved: None,
+            upgrade_dies: Vec::new(),
+            create_dies: Vec::new(),
+            overcharge: None,
+            launcher_door: None,
+            neutron_blast: None,
+            uplink_cannon: None,
+            beam_of: None,
+            repair_dock: None,
+            stealth: None,
+            detector: None,
+            shroud_change: None,
+            repair: None,
+            voices: IniVoices::default(),
+            vision_range: 0.0,
+            shroud_clearing_range: -1.0,
+            reveal_to_all_range: -1.0,
+            granted: Vec::new(),
+            locked_slot: None,
+            radar_priority: RadarPriority::Unset,
+            contain: None,
+            transport_slots: 0,
+            energy: 0,
+            energy_bonus: 0,
+            button_image: None,
+            experience: IniExperience::default(),
+            powers: IniPowers::default(),
+            regenerates: false,
+            rods_ms: None,
+            sticky: None,
+            demo_trap: None,
+            minefield: None,
+            crush: IniCrush::default(),
+            topple: None,
+            collapse: None,
+            poisoned: None,
+            flammable: None,
+            fire_weapons: Vec::new(),
+            death_weapons: Vec::new(),
+            eject_pilots: Vec::new(),
+            battle_plan: None,
+            point_defenses: Vec::new(),
+            special_abilities: Vec::new(),
+            power_modules: Vec::new(),
+            sabotages: Vec::new(),
+            converts: Vec::new(),
+            assist: None,
+        }
+    }
     pub(crate) fn draws(&self) -> &[DrawModule] {
         &self.draws
     }
@@ -659,9 +759,29 @@ impl IniObject {
         &self.upgrade_dies
     }
 
+    /// Its `CreateObjectDie`s, in the order it gives them.
+    pub(crate) fn create_dies(&self) -> &[IniCreateDie] {
+        &self.create_dies
+    }
+
     /// Its `OverchargeBehavior`, none when it has none.
     pub(crate) const fn overcharge(&self) -> Option<&IniOvercharge> {
         self.overcharge.as_ref()
+    }
+
+    /// Its `MissileLauncherBuildingUpdate`, none for an object of none.
+    pub(crate) const fn launcher_door(&self) -> Option<&IniLauncherDoor> {
+        self.launcher_door.as_ref()
+    }
+
+    /// Its last `NeutronBlastBehavior`, none for an object of none.
+    pub(crate) const fn neutron_blast(&self) -> Option<IniNeutronBlast> {
+        self.neutron_blast
+    }
+
+    /// Its `ParticleUplinkCannonUpdate`, none for an object of none.
+    pub(crate) const fn uplink_cannon(&self) -> Option<&IniUplinkCannon> {
+        self.uplink_cannon.as_ref()
     }
 
     /// Its `RepairDockUpdate`, none when it has none.
@@ -695,6 +815,12 @@ impl IniObject {
     /// Its last `HeightDieUpdate`, none when it has none.
     pub(crate) const fn height_die(&self) -> Option<IniHeightDie> {
         self.height_die
+    }
+
+    /// Whether it holds a `SmartBombTargetHomingUpdate`, which steers it toward its target as it
+    /// falls.
+    pub(crate) const fn homes(&self) -> bool {
+        self.homes
     }
 
     /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.

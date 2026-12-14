@@ -92,6 +92,7 @@ pub use crate::kind::firing_rider::FiringRider;
 pub use crate::kind::leader::Leader;
 pub use crate::kind::owner::Owner;
 pub use crate::kind::seeing_rider::SeeingRider;
+pub use crate::kind::tie_driver::TieDriver;
 pub use crate::kind::unit_entity::UnitEntity;
 pub use crate::kind::unit_entity::body_unit::BodyUnit;
 pub use crate::kind::unit_entity::delivery_entity::DeliveryEntity;

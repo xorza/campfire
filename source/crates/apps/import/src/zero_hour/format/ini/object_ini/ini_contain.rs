@@ -16,8 +16,9 @@ use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, Set
 /// container takes to heal a rider whole, `TimeForFullHeal`, 0 by default; the objects an
 /// Overlord's is made with, `PayloadTemplateName`, each line one more; and a rider change's
 /// riders, `Rider1` to `Rider8`, and the milliseconds after its rider got off that it falls,
-/// `ScuttleDelay`, 0 by default; and how many exit paths of its model's bones its riders leave
-/// by, `NumberOfExitPaths`, 1 by default.
+/// `ScuttleDelay`, 0 by default; how many exit paths of its model's bones its riders leave by,
+/// `NumberOfExitPaths`, 1 by default; and how far a parachute falls before it opens,
+/// `ParachuteOpenDist`, 0 by default.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniContain {
     pub(crate) class: ContainClass,
@@ -39,6 +40,7 @@ pub(crate) struct IniContain {
     pub(crate) changes: Vec<IniRiderChange>,
     pub(crate) scuttle_ms: f32,
     pub(crate) exit_paths: i32,
+    pub(crate) open_dist: f32,
 }
 
 /// A rider a rider change takes, as `parseRiderInfo` reads it: its object, the model condition
@@ -114,6 +116,7 @@ impl IniContain {
             changes: Vec::new(),
             scuttle_ms: 0.0,
             exit_paths: 1,
+            open_dist: 0.0,
         }
     }
 
@@ -184,6 +187,9 @@ impl IniContain {
                 self.full_heal_ms = at.real()?;
             }
             "numberofexitpaths" => self.exit_paths = at.int()?,
+            "parachuteopendist" if self.class == ContainClass::Parachute => {
+                self.open_dist = at.real()?;
+            }
             _ => {}
         }
         Ok(())

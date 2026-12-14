@@ -10,7 +10,7 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::action_book::ActionBook;
-use crate::cooldown_holder::CooldownHolder;
+use crate::action_cooldown::ActionCooldown;
 use crate::cut::Cut;
 
 /// The first tick each action of a player's cooldown may start again, on its entity, by action,
@@ -56,7 +56,7 @@ impl PlayerCooldowns {
     /// these.
     pub(crate) fn any(book: &ActionBook) -> bool {
         book.iter()
-            .any(|action| action.cooldown_holder == CooldownHolder::Player)
+            .any(|action| action.cooldown == ActionCooldown::Player)
     }
 }
 
@@ -70,7 +70,7 @@ impl SimComponent for PlayerCooldowns {
         self.0.is_sorted_by(|a, b| a.action < b.action)
             && self.0.iter().all(|held| {
                 book.get(held.action)
-                    .is_some_and(|action| action.cooldown_holder == CooldownHolder::Player)
+                    .is_some_and(|action| action.cooldown == ActionCooldown::Player)
             })
     }
 }

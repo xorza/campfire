@@ -1,4 +1,5 @@
 use std::hint::black_box;
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use bevy::animation::graph::AnimationGraph;
@@ -17,7 +18,7 @@ use campfire_codec::Toml;
 use campfire_common::Tick;
 use campfire_measure::{Kind, Scale};
 use campfire_names::MatchNames;
-use campfire_sim::{Position, SimTick};
+use campfire_sim::{MatchRate, Position, SimTick};
 use campfire_units::{TypeOrigin, TypeOriginBook};
 use campfire_values::{PackageIndex, Team, UnitTags, UnitType};
 use criterion::Criterion;
@@ -136,6 +137,7 @@ pub(crate) fn pick_play(c: &mut Criterion) {
         })
         .collect();
     world.insert_resource(looks);
+    world.insert_resource(MatchRate::new(NonZeroU32::new(30).unwrap()));
     let pick = world.register_system(LookStatesPlugin::pick);
     let play = world.register_system(LookStatesPlugin::play);
     let frame = |world: &mut World| {

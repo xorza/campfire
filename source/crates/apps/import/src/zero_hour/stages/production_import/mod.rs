@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
+use campfire_client_files::{ActionDoor, DoorDrive};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
@@ -16,16 +17,20 @@ use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
 use crate::zero_hour::format::ini::object_ini::ini_build::IniParking;
+use crate::zero_hour::format::ini::object_ini::ini_supply::OverTime;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeKind;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
+use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
+use crate::zero_hour::rules::uplink_frames::UplinkFrames;
+use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
 use crate::zero_hour::stages::panel_import::PanelButtons;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ability_cast::AbilityCast;
@@ -37,9 +42,12 @@ use crate::zero_hour::stages::production_import::plan_cast::PlanCast;
 use crate::zero_hour::stages::production_import::plan_import::PlanImport;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
-use crate::zero_hour::stages::production_import::power_strike::{PowerStrike, StrikeDrop};
+use crate::zero_hour::stages::production_import::power_strike::{
+    PowerStrike, StrafeShot, StrikeDrop, StrikeGas, StrikeMissile, StrikeParadrop,
+};
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
+use crate::zero_hour::stages::production_import::zone_drop::{ZoneDrop, ZoneDropCause};
 use crate::zero_hour::stages::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
 use crate::zero_hour::types::import_names::NamedObject;
@@ -75,6 +83,9 @@ pub(crate) struct ProductionImport {
     /// The action of each power of a special power button, by its producer and the power's name
     /// in the game, which an unpause names.
     powered: BTreeMap<(TypeName, String), DeclaredName>,
+    /// The door of each producer whose `MissileLauncherBuildingUpdate` a power it converts drives
+    /// (02-engine-core.md, A door may follow its action's cooldown).
+    pub(crate) doors: BTreeMap<TypeName, ActionDoor>,
     /// The switches it converts to casts.
     switches: SwitchImport,
     /// The special abilities it converts to casts.
@@ -122,6 +133,11 @@ enum MadeSection {
     Cast(PowerCast),
     Strike(PowerStrike),
     Drop(StrikeDrop),
+    Paradrop(StrikeParadrop),
+    Missile(StrikeMissile),
+    Strafe(StrafeShot),
+    Gas(StrikeGas),
+    Zone(ZoneDrop),
     Toggle,
     Switch(SwitchCast),
     Ability(AbilityCast),
@@ -141,6 +157,11 @@ impl ImportedAction {
             MadeSection::Cast(cast) => cast.table(&self.keys),
             MadeSection::Strike(strike) => strike.table(&self.keys),
             MadeSection::Drop(drop) => drop.table(&self.keys),
+            MadeSection::Paradrop(drop) => drop.table(&self.keys),
+            MadeSection::Missile(drop) => drop.table(&self.keys),
+            MadeSection::Strafe(shot) => shot.table(&self.keys),
+            MadeSection::Gas(gas) => gas.table(&self.keys),
+            MadeSection::Zone(zone) => zone.table(&self.keys),
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
             MadeSection::Switch(switch) => switch.table(&self.keys),
             MadeSection::Ability(ability) => ability.table(&self.keys),
@@ -181,6 +202,11 @@ impl ImportedAction {
             | MadeSection::Cast(_)
             | MadeSection::Strike(_)
             | MadeSection::Drop(_)
+            | MadeSection::Paradrop(_)
+            | MadeSection::Missile(_)
+            | MadeSection::Strafe(_)
+            | MadeSection::Gas(_)
+            | MadeSection::Zone(_)
             | MadeSection::Toggle
             | MadeSection::Switch(_)
             | MadeSection::Ability(_)
@@ -251,6 +277,7 @@ impl ProductionImport {
                 }
             }
         }
+        import.abilities.unman_by_blasts(rules);
         let crew = import
             .abilities
             .crew(&rules.names, &vehicles, &mut cx.stores.additions);
@@ -269,11 +296,48 @@ impl ProductionImport {
         }
         let switched = import.switches.take_modifiers(&rules.names);
         let hacked = import.abilities.take_modifiers(&rules.names);
+        let attacks = import.powers.take_locks(&rules.names);
         let needed = import.needed.take_modifiers();
-        for (from, name, modifier) in switched.chain(hacked).chain(needed) {
+        for (from, name, modifier) in switched.chain(hacked).chain(attacks).chain(needed) {
             (cx.stores.modifiers).insert(from, name, modifier)?;
         }
         Ok(import)
+    }
+
+    /// Converts `over_time`, an `OCLUpdate` of `zone` by its index, as `ZoneDrop::convert` does:
+    /// its actions made, its modifier given the mode and its entry its type, or what drops it,
+    /// and what it loses, under its object's name.
+    fn zone<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        zone: &NamedObject<'r>,
+        over_time: (usize, &OverTime),
+    ) {
+        let name = &zone.object.name;
+        let converted = match ZoneDrop::convert(cx, zone, over_time) {
+            Ok(converted) => converted,
+            Err(ZoneDropCause::Module(cause)) => {
+                return cx.stores.losses.drop(Dropped::of(name, cause));
+            }
+            Err(ZoneDropCause::Delivery(cause)) => {
+                return cx.stores.losses.drop(Dropped::of(name, cause));
+            }
+        };
+        let modifier = converted.entry.modifier.clone();
+        let given =
+            (cx.stores.modifiers).insert(ModifierSource::DropZone, modifier, converted.modifier);
+        given.expect("a drop zone's modifier is named for its object alone");
+        self.actions.extend(converted.actions);
+        cx.stores
+            .additions
+            .type_mut(&zone.name)
+            .upgrades_mut()
+            .push(converted.entry);
+        for cause in converted.losses {
+            cx.stores.losses.drop(Dropped::of(name, cause));
+        }
+        let disabled = SupplyDropCause::OverTimeDisabled;
+        cx.stores.losses.drop(Dropped::of(name, disabled));
     }
 
     /// Places the panel of each `CommandSetUpgrade` of `producer` that names its set, which the
@@ -367,10 +431,10 @@ impl ProductionImport {
     }
 
     /// Converts the supply of `producer`, a unit type of `names`, its buttons converted: its
-    /// node, its drop-off, its gather and its hack, the last of its command slots, and the units it
-    /// frees and keeps as its production's, a building that spawns and trains nothing taking the
-    /// production of its `ProductionUpdate` (09-zero-hour.md, A spawner takes its production
-    /// update); the names of the objects it frees and keeps.
+    /// node, its drop-off, its gather and its hack, the last of its command slots, its deliveries
+    /// over time, and the units it frees and keeps as its production's, a building that spawns and
+    /// trains nothing taking the production of its `ProductionUpdate` (09-zero-hour.md, A spawner
+    /// takes its production update); the names of the objects it frees and keeps.
     fn supply_of<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
@@ -382,6 +446,9 @@ impl ProductionImport {
             name,
             object: producer,
         } = named;
+        for over_time in producer.supply().over_time.iter().enumerate() {
+            self.zone(cx, named, over_time);
+        }
         let gather = self.supply.gather(cx, producer);
         let hack = self.supply.hack(cx, producer);
         for command in [gather, hack].into_iter().flatten() {
@@ -475,6 +542,9 @@ impl ProductionImport {
                 if let (Some(made), Some(power)) = (&made, power) {
                     let at = (producer.name.clone(), power.to_owned());
                     self.powered.insert(at, made.id.clone());
+                    if let Some(door) = Self::door(producer, power, &made.id) {
+                        self.doors.insert(producer.name.clone(), door);
+                    }
                 }
                 return Ok(
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
@@ -637,6 +707,41 @@ impl ProductionImport {
         })
     }
 
+    /// What the power `power` of `producer`, converted to `action`, drives of its look: a
+    /// `MissileLauncherBuildingUpdate`'s door of the power, or a `ParticleUplinkCannonUpdate`'s
+    /// antenna, its deploy, which rises over its `RaiseAntennaTime` up to its `ReadyDelayTime`
+    /// before the power is ready, stands deployed through its beam's firing and shrink from the
+    /// fire, and packs over its beam's travel, as `setLogicalStatus` sets `UNPACKING`, `DEPLOYED`
+    /// and `PACKING` (02-engine-core.md, A door may follow its action's cooldown); none for a
+    /// producer of neither, or an antenna of times past what a door holds.
+    fn door(producer: &NamedObject<'_>, power: &str, action: &DeclaredName) -> Option<ActionDoor> {
+        let of_power = |of: Option<&str>| of == Some(power);
+        if let Some(door) =
+            (producer.object.launcher_door()).filter(|door| of_power(door.power.as_deref()))
+        {
+            return Some(ActionDoor {
+                action: action.clone(),
+                drives: DoorDrive::FirstDoor,
+                lead_ms: 0,
+                opening_ms: door.opening_ms,
+                open_ms: door.open_ms,
+                closing_ms: door.closing_ms,
+            });
+        }
+        let cannon =
+            (producer.object.uplink_cannon()).filter(|cannon| of_power(cannon.power.as_deref()))?;
+        let frames = UplinkFrames::of(cannon).ok()?;
+        let ms = |frames: u64| u32::try_from(UplinkFrames::ms(frames)).ok();
+        Some(ActionDoor {
+            action: action.clone(),
+            drives: DoorDrive::Deploy,
+            lead_ms: ms(frames.ready_delay)?,
+            opening_ms: ms(frames.raise)?,
+            open_ms: ms(frames.beam())?,
+            closing_ms: ms(frames.travel)?,
+        })
+    }
+
     /// Takes what a power's or an overcharge's button `made` of the set of `producer`: its text,
     /// its action, made once, the sciences it needs, and the producer's slot; what it made.
     fn take<'r>(
@@ -650,7 +755,7 @@ impl ProductionImport {
             message,
             text,
             action,
-            drop,
+            run_actions,
             sciences,
             unit,
         } = made;
@@ -658,9 +763,7 @@ impl ProductionImport {
         if let Some(action) = action {
             self.actions.insert(id.clone(), action);
         }
-        if let Some((drop, action)) = drop {
-            self.actions.insert(drop, action);
-        }
+        self.actions.extend(run_actions);
         self.sciences.extend(sciences);
         ButtonMade {
             action: Self::command(cx.stores.additions.type_mut(&producer.name), id),
@@ -671,6 +774,37 @@ impl ProductionImport {
     /// Whether `action` of `producer`'s command slots comes of its upgraded command sets alone.
     pub(crate) fn upgraded_only(&self, producer: &DeclaredName, action: &DeclaredName) -> bool {
         (self.upgraded_actions.get(producer)).is_some_and(|actions| actions.contains(action))
+    }
+
+    /// The action of each power whose list fires a game's weapon, by the weapon's name, and the
+    /// projectile type it fires (09-zero-hour.md, The Nuclear Missile is a cast of its missile).
+    pub(crate) fn fired_shots(&self) -> impl Iterator<Item = (&str, ConvertedShot<'_>)> {
+        self.actions
+            .iter()
+            .filter_map(|(action, imported)| match &imported.made {
+                MadeSection::Cast(PowerCast::Missile {
+                    weapon, missile, ..
+                }) => Some((
+                    weapon.as_str(),
+                    ConvertedShot {
+                        action,
+                        shot: WeaponShot::Projectile(missile),
+                    },
+                )),
+                _ => None,
+            })
+    }
+
+    /// The game's weapons its strikes' missiles set off where they end, each once
+    /// (04-capabilities/combat.md, A detonation may go off at a point).
+    pub(crate) fn payloads(&self) -> BTreeSet<&str> {
+        let made = self.actions.values().map(|action| &action.made);
+        let payloads = made.filter_map(|made| match made {
+            MadeSection::Missile(drop) => Some(drop.payload.as_str()),
+            MadeSection::Strafe(shot) => Some(shot.payload.as_str()),
+            _ => None,
+        });
+        payloads.collect()
     }
 
     /// The action of the power `power` of the producer `producer` made, as the game names the
@@ -833,8 +967,10 @@ mod plan_names;
 pub(crate) mod power_cast;
 mod power_import;
 mod power_strike;
+mod strike_list;
 mod switch_cast;
 mod switch_import;
+mod zone_drop;
 
 /// The id of the message that names the action `id`, as the engine's action names look one up:
 /// `action-` and the id, its `_` as `-`.

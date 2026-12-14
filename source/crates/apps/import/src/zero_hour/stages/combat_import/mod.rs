@@ -6,7 +6,7 @@ use campfire_client_files::{ClientUnit, FireBarrel, FireBone, LookDraw};
 use campfire_codec::TomlTable;
 use campfire_combat::{
     ArmorShare, AssistsData, BarrelData, BarrelsData, ClipRefill, DefenseData, MineData, PulseData,
-    TargetModifierData,
+    SpreadData, SwellData, TargetModifierData,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -30,7 +30,7 @@ use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKi
 use crate::zero_hour::format::ini::object_ini::set_condition::{
     SetCondition, SetConditions, SetKind,
 };
-use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, WeaponIni};
+use crate::zero_hour::format::ini::weapon_ini::IniWeapon;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::looks::carried_structure::CarriedStructure;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -46,8 +46,10 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
+use crate::zero_hour::rules::uplink_frames::UplinkFrames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
+use crate::zero_hour::stages::combat_import::converted_shots::ConvertedShots;
 use crate::zero_hour::stages::combat_import::death_fire::DeathFire;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
 use crate::zero_hour::types::ability_lock::AbilityLock;
@@ -62,6 +64,7 @@ use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
 pub(crate) mod converted_shot;
+pub(crate) mod converted_shots;
 pub(crate) mod converted_weapon;
 pub(crate) mod death_fire;
 pub(crate) mod ejection;
@@ -173,7 +176,9 @@ impl CombatImport {
     }
 
     /// The combat of `rules`, of the unit types `names` made, each type's weapons given it in the
-    /// additions of `stores`; the projectile types its weapons fire join `names`. An error for a
+    /// additions of `stores`, and the weapons the strikes' missiles set off, `payloads`, each a
+    /// weapon `CombatImport::payload_id` converts; the projectile types its weapons fire join
+    /// `names`. An error for a
     /// type whose armor no file defines by the name of its case, which the game's debug build
     /// stops at as wrong data and its release build takes as no armor
     /// (`INI::parseArmorTemplate`), and for a projectile type's name another object took.
@@ -181,6 +186,7 @@ impl CombatImport {
         rules: &'r ZeroHourRules,
         names: &mut ProjectileNames<'r>,
         stores: &mut Stores,
+        payloads: &BTreeSet<&str>,
     ) -> Result<Self, ZeroHourError> {
         let Stores {
             additions,
@@ -256,12 +262,33 @@ impl CombatImport {
                 }
             }
             // A type's pulses, in its modules' order (04-capabilities/combat.md, A type may fire at
-            // its place). A module of no weapon fires nothing.
+            // its place). A module of no weapon fires nothing. A cannon's beam widens over its
+            // grow from its first pulse and narrows over as long before it dies, as
+            // `LaserRadiusUpdate` scales it, and spreads its pulses over its firing and shrink
+            // (04-capabilities/combat.md, A pulse may swell; 04-capabilities/combat.md, A pulse may
+            // spread its shots).
+            let beam = object.beam_of.as_ref().map(|cannon| {
+                let frames = UplinkFrames::of(cannon)
+                    .expect("a beam is typed by its power alone, whose conversion its times pass");
+                let grow_ms = UplinkFrames::ms(frames.grow);
+                let swell = SwellData {
+                    grow_ms,
+                    shrink_ms: grow_ms,
+                };
+                let spread = SpreadData {
+                    count: u16::try_from(cannon.pulses)
+                        .ok()
+                        .and_then(NonZeroU16::new)
+                        .expect("a beam is made of a cannon of pulses a spread counts"),
+                    over_ms: UplinkFrames::ms(frames.beam()),
+                };
+                (swell, spread)
+            });
             for module in object.fire_weapons() {
                 let Some(weapon) = module.weapon.as_deref() else {
                     continue;
                 };
-                match import.pulse(module, weapon, typed.life().is_some(), rules) {
+                match import.pulse(module, weapon, rules) {
                     Ok((converted, delay_ms)) => {
                         if module.exclusive_ms > 0.0 {
                             losses.drop(ImportLoss::Exclusive(object.name.clone()));
@@ -275,6 +302,8 @@ impl CombatImport {
                         let pulse = PulseData {
                             weapon: id,
                             delay_ms,
+                            swell: beam.map(|(swell, _)| swell),
+                            spread: beam.map(|(_, spread)| spread),
                         };
                         additions.type_mut(type_name).pulses.push(pulse);
                     }
@@ -502,6 +531,13 @@ impl CombatImport {
                 }
             }
         }
+        // The weapons the strikes' missiles set off where they end (04-capabilities/combat.md, A
+        // detonation may go off at a point).
+        for &weapon in payloads {
+            let converted = Self::payload(weapon, rules);
+            let converted = converted.expect("a strike's payload converts, as its strike checks");
+            import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
+        }
         for (from, name, modifier) in import.needed.take_modifiers() {
             modifiers.insert(from, name, modifier)?;
         }
@@ -524,6 +560,11 @@ impl CombatImport {
         (modifiers, names): (&mut ModeModifiers, &RulesNames),
     ) -> Result<DeclaredName, ZeroHourError> {
         let id = converted.id;
+        // A blast is its object's alone, so each weapon that sets it off holds the same.
+        if let Some(blast) = converted.blast {
+            let held = (self.actions.entry(blast.id)).or_insert_with(|| blast.weapon.clone());
+            debug_assert_eq!(*held, blast.weapon, "one object's blast is one attack");
+        }
         match self.actions.entry(id.clone()) {
             Entry::Occupied(held) => {
                 let alike = match (fired.get(&id), &converted.fired) {
@@ -531,9 +572,11 @@ impl CombatImport {
                     (held, fired) => held.is_none() && fired.is_none(),
                 };
                 if *held.get() != converted.weapon || !alike {
+                    // A blast set off at a projectile's end converts no weapon of the game.
+                    let first = self.sources.get(&id).map_or(id.as_str(), String::as_str);
                     let clash = NameClash {
                         space: NameSpace::Weapon,
-                        first: self.sources[&id].clone(),
+                        first: first.to_owned(),
                         second: weapon.to_owned(),
                     };
                     return Err(NameError::from(clash).into());
@@ -614,20 +657,17 @@ impl CombatImport {
         Ok(())
     }
 
-    /// The pulse of `module`, a `FireWeaponUpdate` of an object of `rules` whose type `lives`:
-    /// its weapon's attack, converted once for every holder, with its delay; why the import drops
-    /// the weapon, when its holder has no life, it does not convert, or it would strike no unit at
-    /// its holder's place (04-capabilities/combat.md, A type may fire at its place).
+    /// The pulse of `module`, a `FireWeaponUpdate` of an object of `rules`, of life or none: its
+    /// weapon's attack, converted once for every holder, with its delay; why the import drops the
+    /// weapon, when it does not convert, or it would strike no unit at its holder's place
+    /// (04-capabilities/combat.md, A type may fire at its place; 04-capabilities/combat.md, A type
+    /// of no life may pulse).
     fn pulse<'r>(
         &mut self,
         module: &IniFireWeapon,
         weapon: &str,
-        lives: bool,
         rules: &'r ZeroHourRules,
     ) -> Result<(ConvertedWeapon<'r>, u64), WeaponDropCause> {
-        if !lives {
-            return Err(WeaponDropCause::PulseHolder);
-        }
         let delay_ms = game_time::of_duration(module.delay_ms)?;
         let at_place = AtPlace {
             weapon,
@@ -662,6 +702,25 @@ impl CombatImport {
         }
         self.take_bonus(converted.bonus.as_ref())?;
         Ok(converted)
+    }
+
+    /// The id of the attack of `weapon`, of `rules`, that a strike's missile sets off where it
+    /// ends, as `MissileAIUpdate` detonates its `VisiblePayloadWeaponTemplate`; none for a weapon
+    /// that does not convert, or of no splash, of a projectile or of an upgrade's bonus, which a
+    /// detonation does not hold (04-capabilities/combat.md, A detonation may go off at a point).
+    pub(crate) fn payload_id(weapon: &str, rules: &ZeroHourRules) -> Option<DeclaredName> {
+        Self::payload(weapon, rules).map(|converted| converted.id)
+    }
+
+    /// The attack `CombatImport::payload_id` names.
+    fn payload<'r>(weapon: &str, rules: &'r ZeroHourRules) -> Option<ConvertedWeapon<'r>> {
+        let ini = rules.weapons.get(weapon)?;
+        let key = WeaponKey::new(weapon, WeaponForm::Payload, None);
+        let converted = ConvertedWeapon::of(&key, ini, rules).ok()?;
+        let detonates = converted.weapon.attack.splash.is_some()
+            && converted.fired.is_none()
+            && converted.bonus.is_none();
+        detonates.then_some(converted)
     }
 
     /// The attack of `weapon`, of `rules`, its holder fires at its place as it dies, and the spawns
@@ -1003,7 +1062,7 @@ impl CombatImport {
 
     /// The mine of `field`, the `MinefieldBehavior` of `object`, a type that `lives` or not, of
     /// `rules`, and its weapon's attack, `<weapon>_mine`, of no speed when it crosses the object's
-    /// bounding circle within a frame: set off by a unit of its `DetonatedBy`, but a
+    /// bounding circle within a frame, or the neutron blast its weapon places: set off by a unit of its `DetonatedBy`, but a
     /// structure, which the original's immobile objects never collide with, and a worker, a unit
     /// of both `infantry` and `dozer`, but for `WorkersDetonate`, as `onCollide` skips them; its
     /// mines spent by `unresistable` damage, as `detonateOnce` lowers its health, down to
@@ -1036,8 +1095,12 @@ impl CombatImport {
             return Err(WeaponDropCause::Minefield);
         };
         let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
-        let key = WeaponKey::new(weapon, WeaponForm::Mine, None);
-        let mut converted = ConvertedWeapon::of(&key, ini, rules)?;
+        let mut converted = if let Some(blast) = ConvertedWeapon::placed_blast(ini, rules)? {
+            blast
+        } else {
+            let key = WeaponKey::new(weapon, WeaponForm::Mine, None);
+            ConvertedWeapon::of(&key, ini, rules)?
+        };
         // A mine's shot goes off within its body, whose bound its weapon's speed crosses in less
         // than a frame for each mine of the game, which `fireWeaponTemplate` deals at once.
         let instant = object.geometry().bounding_circle() < ini.speed * game_frames::SECONDS;
@@ -1272,38 +1335,15 @@ impl CombatImport {
     /// Each action it converts, and how it shoots, by the game's weapon it converts, one weapon to
     /// an action of each set it serves (09-zero-hour.md, A look follows its converted
     /// action).
-    pub(crate) fn converted_shots(&self) -> BTreeMap<&str, Vec<ConvertedShot<'_>>> {
-        let mut shots: BTreeMap<&str, Vec<ConvertedShot<'_>>> = BTreeMap::new();
-        for (action, weapon) in &self.sources {
+    pub(crate) fn converted_shots(&self) -> ConvertedShots<'_> {
+        let shots = self.sources.iter().map(|(action, weapon)| {
             let shot = match &self.actions[action].delivery {
                 Some(delivery) => WeaponShot::Projectile(&delivery.projectile),
                 None => WeaponShot::Shot,
             };
-            shots
-                .entry(weapon.as_str())
-                .or_default()
-                .push(ConvertedShot { action, shot });
-        }
-        shots
-    }
-
-    /// The particle systems the projectiles of `weapons` carry, of each weapon that some action
-    /// it converts to fires a projectile, its gated and carried ones among them
-    /// (09-zero-hour.md, A look follows its converted action).
-    pub(crate) fn exhausts<'w>(&self, weapons: &'w WeaponIni) -> Vec<&'w str> {
-        let converted = self.converted_shots();
-        weapons
-            .weapons()
-            .iter()
-            .filter(|(name, _)| {
-                converted.get(name.as_str()).is_some_and(|shots| {
-                    shots
-                        .iter()
-                        .any(|shot| matches!(shot.shot, WeaponShot::Projectile(_)))
-                })
-            })
-            .filter_map(|(_, weapon)| weapon.exhaust.as_deref())
-            .collect()
+            (weapon.as_str(), ConvertedShot { action, shot })
+        });
+        shots.collect()
     }
 
     /// Gives each type of `additions` the barrels of its weapons that fire a projectile: of each

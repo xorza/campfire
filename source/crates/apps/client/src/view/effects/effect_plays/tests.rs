@@ -81,16 +81,17 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
         [units.truck]
         draws = []
         tread = { track = { texture = "client/tracks/tire.ktx2", width = "8" } }
+        orbit = { strips = { texture = "client/textures/orbit.ktx2", layers = [{ width = "2", color = ["1", "1", "1"] }], tiles = { by_width = "0.25" }, scroll = "0.5" }, height = "50" }
         [units.shell]
         draws = []
         end = "blast"
         trail = "smoke"
         stream = { texture = "client/textures/spray.ktx2", width = "1.5", tiles = "2", scroll = "6", shots = 14 }
         [actions.zap]
-        beam = { texture = "client/textures/laser.ktx2", layers = [{ width = "0.5", color = ["1", "0.25", "0"] }, { width = "4", color = ["0.5", "0", "0.75"] }], tiles = "3", scroll = "-2.5", ms = 95 }
+        beam = { strips = { texture = "client/textures/laser.ktx2", layers = [{ width = "0.5", color = ["1", "0.25", "0"] }, { width = "4", color = ["0.5", "0", "0.75"] }], tiles = { along = "3" }, scroll = "-2.5" }, ms = 95 }
         [actions.lance]
         fire = "blast"
-        beam = { texture = "client/textures/laser.ktx2", layers = [], tiles = "0", scroll = "0", ms = 205 }
+        beam = { strips = { texture = "client/textures/laser.ktx2", layers = [], tiles = { along = "0" }, scroll = "0" }, ms = 205 }
         [conditions]
         damaged = { test = "map" }
         "#,
@@ -158,30 +159,39 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
         ..TypePlays::default()
     };
     assert_eq!(plays.of_type(shell), Some(&of_shell));
-    // The lance, first of the looks' actions by name, draws the first beam, of no layer, and
-    // the zap the second, its numbers in floats, each exact in binary, of one texture with the
-    // lance's, so of one group.
+    // The truck's beam from orbit, of the types' looks read before the actions', is the first
+    // strips, of its own texture, tiled by its widths. The lance, first of the looks' actions by
+    // name, draws the second, of no layer, and the zap the third, its numbers in floats, each
+    // exact in binary, of one texture with the lance's, so of one group.
     let lance_plays = plays.of_action(lance).unwrap();
-    assert_eq!(lance_plays.beam, Some(0));
+    let shot = |strips, ms| ShotBeamPlay {
+        strips,
+        time: Duration::from_millis(ms),
+    };
+    assert_eq!(lance_plays.beam, Some(shot(1, 205)));
     assert_eq!(lance_plays.fire, Some(blast));
     let zap_plays = plays.of_action(zap).unwrap();
-    assert_eq!(zap_plays.beam, Some(1));
+    assert_eq!(zap_plays.beam, Some(shot(2, 95)));
     assert_eq!(zap_plays.fire, None);
     let layer = |width, color| BeamLayerPlay { width, color };
     let beams = [
         BeamPlay {
             group: 0,
-            layers: [].into(),
-            tiles: 0.0,
-            scroll: 0.0,
-            time: Duration::from_millis(205),
+            layers: [layer(2.0, [1.0; 3])].into(),
+            tiles: TilesPlay::ByWidth(0.25),
+            scroll: 0.5,
         },
         BeamPlay {
-            group: 0,
+            group: 1,
+            layers: [].into(),
+            tiles: TilesPlay::Along(0.0),
+            scroll: 0.0,
+        },
+        BeamPlay {
+            group: 1,
             layers: [layer(0.5, [1.0, 0.25, 0.0]), layer(4.0, [0.5, 0.0, 0.75])].into(),
-            tiles: 3.0,
+            tiles: TilesPlay::Along(3.0),
             scroll: -2.5,
-            time: Duration::from_millis(95),
         },
     ];
     assert_eq!(plays.beams(), beams);
@@ -200,7 +210,14 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
         ..TypePlays::default()
     };
     assert_eq!(plays.of_type(jeep), Some(&treads(laid(1, 6.0))));
-    assert_eq!(plays.of_type(truck), Some(&treads(laid(1, 8.0))));
+    let of_truck = TypePlays {
+        orbit: Some(OrbitPlay {
+            strips: 0,
+            height: 50.0,
+        }),
+        ..treads(laid(1, 8.0))
+    };
+    assert_eq!(plays.of_type(truck), Some(&of_truck));
     // The tank's chassis alone, its springs in floats, each exact in binary.
     let of_tank = TypePlays {
         chassis: Some(ChassisPlay {
@@ -234,6 +251,9 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
     );
     assert_eq!(
         plays.beam_textures(),
-        [texture("client/textures/laser.ktx2")]
+        [
+            texture("client/textures/orbit.ktx2"),
+            texture("client/textures/laser.ktx2")
+        ]
     );
 }

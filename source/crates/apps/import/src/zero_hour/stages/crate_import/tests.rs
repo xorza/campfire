@@ -147,7 +147,7 @@ Object Owners
 End
 Object Odd
   Behavior = MoneyCrateCollide M
-    RequiredKindOf = PARACHUTABLE
+    RequiredKindOf = CRATE
   End
 End
 Object Twice
@@ -311,7 +311,7 @@ fn a_crate_object_is_a_pickup_and_a_crate_template_a_death_action() {
         pickup("salvagecrate"),
         (
             "pickup_salvagecrate".to_owned(),
-            "takers = \"all:!structure:science_gla:salvager\"\n".to_owned(),
+            "takers = \"all:!structure:!parachute:science_gla:salvager\"\n".to_owned(),
             Num::int(12)
         )
     );
@@ -319,15 +319,18 @@ fn a_crate_object_is_a_pickup_and_a_crate_template_a_death_action() {
         pickup("money"),
         (
             "pickup_money".to_owned(),
-            "takers = \"all\"\n".to_owned(),
+            "takers = \"all:!parachute\"\n".to_owned(),
             Num::int(4)
         )
     );
     assert_eq!(
         pickup("levelhere").1,
-        "takers = \"all:!structure:trainable:!set_hero\"\n"
+        "takers = \"all:!structure:!parachute:trainable:!set_hero\"\n"
     );
-    assert_eq!(pickup("units").1, "takers = \"all:infantry:!structure\"\n");
+    assert_eq!(
+        pickup("units").1,
+        "takers = \"all:infantry:!structure:!parachute\"\n"
+    );
     // The pilot holds the tag `pilot`; of the trainable vehicles, the crusader alone takes the
     // pilots' use of its allies' pilots, as the dozer is forbidden and the jet flies; the
     // technical gains no level.

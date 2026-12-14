@@ -12,13 +12,16 @@ use bevy_ecs::world::World;
 use campfire_actions::{ActionSlots, ActionsSystems};
 use campfire_combat::{Weigh, Weighers};
 use campfire_common::{EnumAll, PlayerSlot};
-use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
+use campfire_declarations::{
+    BookAt, BookCx, BookError, BookPlace, ById, Declarations, InstallCx, Module, ModuleSystems,
+    Section, SetPlace,
+};
 use campfire_names::MatchNames;
 use campfire_navigation::{NavigationBook, OnPath, WalkerOnPath};
 use campfire_players::{
     MatchEntity, Player, PlayerSlotHolder, Players, PlayersWorld, StartingPlayerSlot,
 };
-use campfire_production::ProductionSystems;
+use campfire_production::{LimitBook, LimitData, ModeLimitsData, ProductionSystems, TypeLimits};
 use campfire_script::{
     ApiVersion, CallError, Ctx, Hook, HookSet, ModeEvents, PlannedCapability, ScriptRole,
     ScriptText, Status,
@@ -28,7 +31,7 @@ use campfire_units::{
     AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, Owner, ScriptBook, SpawnAt,
     Spawner, UnitEntity, UnitsSystems,
 };
-use campfire_values::{Allegiance, Relations, UnitType};
+use campfire_values::{Allegiance, Relations, Scalar, UnitType};
 use campfire_vision::VisionSystems;
 
 use crate::bounty_book::Bounty;
@@ -253,6 +256,14 @@ impl Module for Mode {
         d.resource::<UnansweredPlayerSlotEvents>();
         d.report::<SaveAsked>();
         d.loaded::<MatchMode>();
+        d.rule(Self::limits_picked);
+        // The mode registers production's limits, as only its load knows the picks they take, and
+        // production may be out of the match.
+        d.component::<TypeLimits>();
+        d.part::<MatchEntity, TypeLimits>(|at| {
+            let limits = &at.world().resource::<MatchMode>().limits;
+            Some(limits.clone()).filter(|limits| *limits != TypeLimits::default())
+        });
         d.check::<Player>(Self::players_spawned);
         d.part::<MatchEntity, Relations>(|at| {
             Some(at.world().resource::<MatchMode>().relations.clone())
@@ -397,6 +408,7 @@ impl Mode {
             bodies: world.resource::<ById<UnitType, BodyForm>>(),
             slots: world.resource::<ById<UnitType, ActionSlots>>(),
             bounty: world.resource::<BountyBook>().bounty().is_some(),
+            limits: Self::limits(world, &setup),
         };
         let book = ModeSpec::new(setup, load);
         world.insert_resource(names.with_teams(Arc::clone(&book.teams)));
@@ -415,6 +427,53 @@ impl Mode {
         ctx.frame()
             .add_params(ModeCall::new(Arc::clone(&book), script));
         world.insert_resource(MatchMode(Arc::clone(&book)));
+    }
+
+    /// The most units of each key of the limits a player holds, each option's of its pick in
+    /// `setup`, as `limits_picked` checked it; none in a match with no production.
+    fn limits(world: &World, setup: &ModeSetup<'_>) -> TypeLimits {
+        let Some(book) = world.get_resource::<LimitBook>() else {
+            return TypeLimits::default();
+        };
+        let picks = setup.picks.options.values(&setup.data.options);
+        let picks: Vec<_> = picks.collect();
+        TypeLimits::of(book, |option| {
+            let picked = picks.iter().find(|(name, _)| *name == option);
+            let value = picked.expect("the load checked each limit's option").1;
+            Self::limit_count(value).expect("the load checked each limit's values")
+        })
+    }
+
+    /// The count a value of a limit's option gives: a whole one, of a `u32`.
+    fn limit_count(value: Scalar) -> Option<u32> {
+        match value {
+            Scalar::Int(value) => u32::try_from(value).ok(),
+            Scalar::Decimal(_) => None,
+        }
+    }
+
+    /// The rule of the limits of options: each names an option of the mode, each of whose values
+    /// is a whole count (04-capabilities/production.md, A type may be limited).
+    fn limits_picked(cx: &BookCx<'_>) -> Result<(), BookError> {
+        let (Some(data), Some(book)) = (cx.given::<ModeData>(), cx.book_if::<LimitBook>()?) else {
+            return Ok(());
+        };
+        for limit in book.keys() {
+            let LimitData::Option(option) = limit else {
+                continue;
+            };
+            let values = data.options.get(option).map(OptionData::values);
+            let counts = values.is_some_and(|values| {
+                values
+                    .iter()
+                    .all(|&value| Self::limit_count(value).is_some())
+            });
+            if !counts {
+                let at = BookAt::mode(BookPlace::Section(ModeLimitsData::KEY));
+                return Err(at.rule(ModeDataError::LimitOption(option.clone())));
+            }
+        }
+        Ok(())
     }
 
     /// Whether each player slot of the session has its entity, as the mode's start spawns them, so

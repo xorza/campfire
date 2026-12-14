@@ -49,6 +49,9 @@ pub enum ActionProblem {
     /// It trips the traps on its target, and aims at other than a unit.
     #[error("only a unit aim trips a trap")]
     TripAims,
+    /// It starts cooling, waits while blocked or is public, of a cooldown its player keeps.
+    #[error("only a unit's cooldown starts cooling, waits or is public")]
+    PlayerCools,
     /// It holds a modifier, and has no toggle or channel to hold it while.
     #[error("a hold needs a toggle or a channel")]
     HoldAlone,

@@ -16,12 +16,12 @@ use bevy::ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut};
 use bevy::time::{Fixed, Time};
 use bevy::transform::components::Transform;
 use campfire_actions::{ActionProgress, ActionSlots, SlotTimes};
-use campfire_client_files::{DoorStage, SiteStage};
+use campfire_client_files::{DoorDrive, DoorStage, SiteStage};
 use campfire_combat::ClipShots;
 use campfire_common::{Tick, Ticks};
 use campfire_math::Num;
 use campfire_production::{DoorPhase, DoorTimes, Doors, Site, SiteProgress, Sold};
-use campfire_sim::{Position, SimTick, Unpredicted};
+use campfire_sim::{MatchRate, Position, SimTick, Unpredicted};
 use campfire_units::{Dead, Destination, Life, Variation};
 use campfire_values::{ActionId, Team, UnitTags, UnitType};
 
@@ -176,11 +176,12 @@ type AttackQuery<'w, 's> = Query<
 >;
 
 /// What a pick reads beside the units: the app's time, the looks, the sim's tick, which an
-/// attack's phase and a door's stage read, and the weapons' clips.
+/// attack's phase and a door's stage read, and its rate, at which an action's door counts its
+/// times, and the weapons' clips.
 type PickReads<'w> = (
     Res<'w, Time>,
     Res<'w, UnitLooks>,
-    Res<'w, SimTick>,
+    (Res<'w, SimTick>, Res<'w, MatchRate>),
     Res<'w, WeaponClips>,
 );
 
@@ -309,7 +310,7 @@ impl LookStatesPlugin {
     /// moved, or that came back from its death, and of each that held a condition time ends, of its
     /// walk or its attack, as it may hold another now; and asks each draw to show its state anew.
     fn pick(
-        (time, looks, tick, weapons): PickReads<'_>,
+        (time, looks, (tick, rate), weapons): PickReads<'_>,
         (mut loaded, scenes, mut clips, (timings, animations), mut graphs, assets): ShowAssets<'_>,
         (retested, moved, mut revived, drawn): (
             Retested<'_, '_>,
@@ -396,10 +397,38 @@ impl LookStatesPlugin {
                 .ok()
                 .and_then(|(doors, &unit_type)| Some((doors, producers.of(unit_type)?)));
             let at = tick.start();
-            let doors = door_times.map_or(0, |(doors, times)| Self::doors(doors, times, at));
+            let mut doors = door_times.map_or(0, |(doors, times)| Self::doors(doors, times, at));
             // A door's stage that time ends: its opening, its open time and its closing.
             if door_times.is_some_and(|(doors, times)| !Self::doors_settled(doors, times, at)) {
                 timed.push(root);
+            }
+            // A site's door is closed, as `MissileLauncherBuildingUpdate` decides nothing under
+            // construction.
+            let door = looks
+                .door(states.unit_type)
+                .zip(arms)
+                .filter(|_| site.is_none());
+            let door_at = door.and_then(|(door, (_, slots, times, _))| {
+                let mut held = (0..=u8::MAX).zip(slots.iter());
+                let (slot, _) = held.find(|(_, held)| held.action == Some(door.action))?;
+                let time = times?.slot(slot)?;
+                let used = seen.and_then(|seen| seen.fired(slot));
+                Some((door.drives, door.at(time, used, at, *rate)))
+            });
+            let mut deploy = None;
+            if let Some((drives, door_at)) = door_at {
+                match drives {
+                    DoorDrive::FirstDoor => {
+                        let stage = door_at
+                            .stage
+                            .and_then(|stage| UnitFacts::door_bit(0, stage));
+                        doors |= stage.unwrap_or(0);
+                    }
+                    DoorDrive::Deploy => deploy = door_at.stage,
+                }
+                if !door_at.settled {
+                    timed.push(root);
+                }
             }
             let facts = UnitFacts {
                 tags: tags.tags,
@@ -417,6 +446,7 @@ impl LookStatesPlugin {
                 attacking,
                 attacks,
                 doors,
+                deploy,
             };
             let held = tests.held(facts);
             if held & tests.timed() != 0 {

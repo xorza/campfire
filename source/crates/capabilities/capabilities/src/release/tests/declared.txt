@@ -12,6 +12,7 @@ part BodyUnit WalkPace
 part Player PlayerResources
 part Player CommandedUnits
 part Player PlayerCooldowns
+part Player PublicTimers
 part BodyUnit ActionSlots
 part BodyUnit SlotTimes
 part BodyUnit ActionProgress
@@ -28,6 +29,7 @@ part BodyUnit Points
 part BodyUnit TurretAim
 part UnitEntity Life
 part BodyUnit PulseTimes
+part BodyUnit Swelling
 part BodyUnit DefenseShots
 part BodyUnit Mines
 part BodyUnit Deployment
@@ -60,6 +62,8 @@ part BodyUnit Gatherer
 part BodyUnit Repairer
 part BodyUnit RepairWait
 part BodyUnit Follower
+part BodyUnit TieDriver
+part BodyUnit Driving
 part BodyUnit Docker
 part BodyUnit Leader
 part BodyUnit Runways
@@ -76,6 +80,7 @@ part BodyUnit Guard
 part BodyUnit NextTurn<Ai>
 part BodyUnit Waypoints
 part BodyUnit Formation
+part MatchEntity TypeLimits
 part MatchEntity Relations
 part MatchEntity ModeState<AudienceNone>
 part MatchEntity ModeState<AudienceAll>
@@ -163,6 +168,7 @@ book production ById<UnitType, SpawnSpec>
 book production ById<ActionId, QueuedSpec>
 book production ById<ActionId, GatherSpec>
 book production RequirementBook
+book production LimitBook
 book production SupplyCostBook
 book production BuildBook
 book production NodeBook
@@ -172,6 +178,8 @@ book production ById<UnitType, Builder>
 book production ById<UnitType, Node>
 book production ById<UnitType, Gatherer>
 book production ById<UnitType, RepairSpec>
+book production ById<UnitType, DriveSpec>
+book production ById<UnitType, DrivenSpec>
 book production ById<UnitType, FollowSpec>
 book production ById<UnitType, DockSpec>
 book production ById<UnitType, Docker>
@@ -207,6 +215,7 @@ observer Aiming::revived
 observer HeldHits::drop_died
 observer PulseTimes::revived
 observer PulseTimes::finished
+observer Swelling::lived
 observer UnitTracker<StaticBodies>::aged
 observer UnitTracker<StaticBodies>::disabled
 observer UnitTracker<StaticBodies>::enabled
@@ -221,6 +230,7 @@ observer TrainQueue::revived
 observer Holdings::inserted
 observer Holdings::removed
 observer Holdings::aged
+observer Drives::ordered
 observer ShopIndex::typed
 observer ShopIndex::untyped
 observer Containers::ordered
@@ -228,6 +238,10 @@ observer Containers::called_out
 observer UseOrders::ordered
 observer NextTurn<Acquire>::revived
 observer NextTurn<Ai>::revived
+removals Owner
+removals Unfinished
+removals Dead
+removals SlotTimes
 removals Dead
 removals Modifiers
 removals Owner

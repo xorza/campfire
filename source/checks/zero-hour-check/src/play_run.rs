@@ -18,6 +18,7 @@ use crate::defense_play::DefensePlay;
 use crate::demolitions_play::DemolitionsPlay;
 use crate::deploy_play::DeployPlay;
 use crate::drone_play::DronePlay;
+use crate::drop_zone_play::DropZonePlay;
 use crate::entry_play::EntryPlay;
 use crate::error::CheckError;
 use crate::failure::CheckFailure;
@@ -33,10 +34,11 @@ use crate::orders_play::OrdersPlay;
 use crate::pilot_play::PilotPlay;
 use crate::pins::{
     AvengerSteps, BikeSteps, BotMatchEnd, CaptureSteps, CombatSteps, CrushSteps, DefenseTicks,
-    DemolitionsSteps, DeploySteps, DroneSteps, EntrySteps, GarrisonSteps, HelicopterSteps,
-    HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks, OrdersSteps, PilotSteps, PlanSteps,
-    PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, SetsSteps, ShieldSteps, StealSteps,
-    StealthSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelSteps, WorkerSteps,
+    DemolitionsSteps, DeploySteps, DroneSteps, DropZoneSteps, EntrySteps, GarrisonSteps,
+    HelicopterSteps, HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks, OrdersSteps,
+    PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, SetsSteps,
+    ShieldSteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps,
+    TransportSteps, TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -51,6 +53,7 @@ use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::start_drive::StartDrive;
 use crate::steal_play::StealPlay;
 use crate::stealth_play::StealthPlay;
+use crate::superweapon_play::SuperweaponPlay;
 use crate::supply_play::SupplyPlay;
 use crate::toxin_play::ToxinPlay;
 use crate::transport_play::TransportPlay;
@@ -113,12 +116,16 @@ pub(crate) enum PlayOutcome {
     Pilot(PilotSteps),
     Deploy(DeploySteps),
     Plan(PlanSteps),
+    DropZone(DropZoneSteps),
     Drone(DroneSteps),
     Demolitions(DemolitionsSteps),
     Mines(MinesSteps),
     Line(LineSteps),
     Crush(CrushSteps),
     Toxin(ToxinSteps),
+    Cannon(SuperweaponSteps),
+    Nuke(SuperweaponSteps),
+    ScudStorm(SuperweaponSteps),
     Base(BotMatchEnd),
     Attack(BotMatchEnd),
     Drive(StartDrive),
@@ -247,6 +254,9 @@ impl PlayRunner<'_> {
             Play::Pilot => PlayOutcome::Pilot(PilotPlay::run(packages, rate, tools, failures)?),
             Play::Deploy => PlayOutcome::Deploy(DeployPlay::run(packages, rate, tools, failures)?),
             Play::Plan => PlayOutcome::Plan(PlanPlay::run(packages, rate, tools, failures)?),
+            Play::DropZone => {
+                PlayOutcome::DropZone(DropZonePlay::run(packages, rate, tools, failures)?)
+            }
             Play::Drone => PlayOutcome::Drone(DronePlay::run(packages, rate, tools, failures)?),
             Play::Demolitions => {
                 PlayOutcome::Demolitions(DemolitionsPlay::run(packages, rate, tools, failures)?)
@@ -255,6 +265,15 @@ impl PlayRunner<'_> {
             Play::Line => PlayOutcome::Line(LinePlay::run(packages, rate, tools, failures)?),
             Play::Crush => PlayOutcome::Crush(CrushPlay::run(packages, rate, tools, failures)?),
             Play::Toxin => PlayOutcome::Toxin(ToxinPlay::run(packages, rate, tools, failures)?),
+            Play::Cannon => {
+                PlayOutcome::Cannon(SuperweaponPlay::CANNON.run(packages, rate, tools, failures)?)
+            }
+            Play::Nuke => {
+                PlayOutcome::Nuke(SuperweaponPlay::NUKE.run(packages, rate, tools, failures)?)
+            }
+            Play::ScudStorm => PlayOutcome::ScudStorm(
+                SuperweaponPlay::SCUD_STORM.run(packages, rate, tools, failures)?,
+            ),
             Play::Base => PlayOutcome::Base(BasePlay::run(packages, rate, tools, failures)?),
             Play::Attack => PlayOutcome::Attack(AttackPlay::run(packages, rate, tools, failures)?),
             Play::Drive => PlayOutcome::Drive(StartDrive::run(packages, rate, tools, failures)?),

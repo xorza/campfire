@@ -4,16 +4,15 @@ use campfire_units::Facing;
 
 use crate::formation_data::FormationData;
 
-/// Where a run's aircraft fly, on the ground plane: from the edge of the map's `play` area
-/// nearest `source`, `lead` meters back, in their `formation`, toward `target`, `step` meters a
-/// tick within the map's `bounds`.
+/// Where a run's aircraft fly, on the ground plane: from `edge`, a point of the edge of the map's
+/// play area, `lead` meters back, in their `formation`, toward `target`, `step` meters a tick
+/// within the map's `bounds`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RunCourse {
     pub(crate) lead: Num,
     pub(crate) formation: FormationData,
-    pub(crate) source: [Num; 2],
+    pub(crate) edge: [Num; 2],
     pub(crate) target: [Num; 2],
-    pub(crate) play: Bounds,
     pub(crate) bounds: Bounds,
     pub(crate) step: Num,
 }
@@ -32,19 +31,18 @@ pub(crate) struct Laid {
 
 impl RunCourse {
     /// Lays each aircraft of the run, the lead first, then the V's arms by turns. Each starts at
-    /// the play area's edge nearest the source, the nearest side by its one coordinate, plus its
-    /// offset in the V, `lead` back along their heading toward the target, as
-    /// `DeliverPayloadNugget` starts its transports `1.5 × DeliveryDistance` back of
-    /// `findClosestEdgePoint`; with `d` the unit vector from the target to the edge, aircraft `i`
-    /// stands `(d + n) × ⌊(i + 1) / 2⌋ × spacing` off, `n` the quarter turn of `d` that Zero Hour's
-    /// counterclockwise turn is, under its `y = −z`, for odd `i`, and its clockwise one for even. A
-    /// start outside the bounds enters them as its flight would, at the first whole tick past their
-    /// near edge, held to them, and one whose flight never does, beside them, away or with no step,
-    /// is laid at none. An edge at the target faces the facing of angle 0, as Zero Hour's
-    /// orientation of no length is (strikes-from-the-air.md, A run enters at the play area's edge
-    /// nearest its source; strikes-from-the-air.md, A formation is a V behind its lead).
+    /// the edge plus its offset in the V, `lead` back along their heading toward the target, as
+    /// `DeliverPayloadNugget` starts its transports `1.5 × DeliveryDistance` back of its list's
+    /// point; with `d` the unit vector from the target to the edge, aircraft `i` stands `(d + n) ×
+    /// ⌊(i + 1) / 2⌋ × spacing` off, `n` the quarter turn of `d` that Zero Hour's counterclockwise
+    /// turn is, under its `y = −z`, for odd `i`, and its clockwise one for even. A start outside
+    /// the bounds enters them as its flight would, at the first whole tick past their near edge,
+    /// held to them, and one whose flight never does, beside them, away or with no step, is laid at
+    /// none. An edge at the target faces the facing of angle 0, as Zero Hour's orientation of no
+    /// length is (04-capabilities/airfields.md, A run enters at the play area's edge nearest its
+    /// source; 04-capabilities/airfields.md, A formation is a V behind its lead).
     pub(crate) fn lay(self, mut visit: impl FnMut(Laid)) {
-        let edge = self.play.nearest_side(self.source);
+        let edge = self.edge;
         let back = [edge[0] - self.target[0], edge[1] - self.target[1]];
         let facing = Facing::along(back.map(|axis| -axis)).unwrap_or(Facing::of(Num::ZERO));
         let way = facing.way();

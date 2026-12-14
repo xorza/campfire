@@ -18,10 +18,12 @@ use tracing::error;
 use crate::view::client_data::ClientLoad;
 use crate::view::float_num::FloatNum;
 use crate::view::package_source::PackageAssets;
+use crate::view::unit_looks::look_door::LookDoor;
 use crate::view::unit_looks::look_model::{LookModel, ModelSource, TurretNames};
 use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::state_barrels::StateBarrels;
 
+pub(crate) mod look_door;
 pub(crate) mod look_model;
 pub(crate) mod look_scenes;
 pub(crate) mod state_barrels;
@@ -45,8 +47,8 @@ pub(crate) struct LookTypes<'a> {
 }
 
 /// A type's look: its package, its own draws, those of each of its variations, none for a look
-/// that does not vary, the angle in degrees a build preview places it at, and the groups of its
-/// type's weapons its attack conditions test.
+/// that does not vary, the angle in degrees a build preview places it at, the groups of its
+/// type's weapons its attack conditions test, and the door its action drives.
 #[derive(Debug)]
 struct TypeLook {
     package: PackageIndex,
@@ -54,6 +56,7 @@ struct TypeLook {
     variations: Box<[LookDraws]>,
     placement_angle: Num,
     weapons: Box<[Box<[ActionId]>]>,
+    door: Option<LookDoor>,
 }
 
 /// The draws a unit of a look draws, each of its states: none for a look drawn as nothing; the
@@ -174,6 +177,8 @@ enum UnitTest {
     Attack(u64),
     /// A door of its producer at a stage, by its bit in `UnitFacts::doors`.
     Door(u32),
+    /// Its deploy at a stage.
+    Deploy(DoorStage),
 }
 
 /// A package's tests, and what each of its conditions is to a look.
@@ -195,8 +200,9 @@ enum Known {
 /// What a unit holds that its look's tests read: its tags, whether it walks to a destination, how
 /// long since it last moved, its life and its most life, none for a unit of no life, its site's
 /// stage, none for a unit that is no site, whether it is dead, whether it has an attack target,
-/// the phases of its look's weapon groups, by their bits, as `attack_bit` places them, and the
-/// stages of its doors, by their bits, as `door_bit` places them.
+/// the phases of its look's weapon groups, by their bits, as `attack_bit` places them, the
+/// stages of its doors, by their bits, as `door_bit` places them, and its deploy's stage, none
+/// while it is packed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct UnitFacts {
     pub(crate) tags: TagSet,
@@ -208,6 +214,7 @@ pub(crate) struct UnitFacts {
     pub(crate) attacking: bool,
     pub(crate) attacks: u64,
     pub(crate) doors: u32,
+    pub(crate) deploy: Option<DoorStage>,
 }
 
 impl UnitLooks {
@@ -289,6 +296,23 @@ impl UnitLooks {
                             named.collect()
                         })
                         .collect(),
+                    door: unit.door.as_ref().and_then(|door| {
+                        let found = types
+                            .names
+                            .named::<ActionId>((package, door.action.as_str()));
+                        if found.is_none() {
+                            let (look, action) = (&*origin.name, door.action.as_str());
+                            error!(look, action, "a look's door names no action");
+                        }
+                        Some(LookDoor {
+                            action: found?,
+                            drives: door.drives,
+                            lead_ms: door.lead_ms,
+                            opening_ms: door.opening_ms,
+                            open_ms: door.open_ms,
+                            closing_ms: door.closing_ms,
+                        })
+                    }),
                 })
             })
             .collect();
@@ -341,6 +365,11 @@ impl UnitLooks {
     pub(crate) fn weapons(&self, unit_type: UnitType) -> &[Box<[ActionId]>] {
         let look = self.looks.get(unit_type.index()).and_then(Option::as_ref);
         look.map_or(&[], |look| &look.weapons)
+    }
+
+    /// The door `unit_type`'s action drives; none for a type of none or of no look.
+    pub(crate) fn door(&self, unit_type: UnitType) -> Option<LookDoor> {
+        self.looks.get(unit_type.index())?.as_ref()?.door
     }
 
     /// The angle in degrees a build preview places `unit_type` at: its look's, 0 for a look that
@@ -605,6 +634,7 @@ impl UnitTests {
                     }
                     bit.map(UnitTest::Door)
                 }
+                ConditionTest::Deploy { stage } => Some(UnitTest::Deploy(*stage)),
                 ConditionTest::Attacking => Some(UnitTest::Attacking),
                 ConditionTest::Attack { group, phase } => {
                     let bits = match phase {
@@ -652,6 +682,7 @@ impl UnitTests {
                 UnitTest::Attacking => facts.attacking,
                 UnitTest::Attack(bit) => facts.attacks & bit != 0,
                 UnitTest::Door(bit) => facts.doors & bit != 0,
+                UnitTest::Deploy(stage) => facts.deploy == Some(stage),
             };
             if holds {
                 held |= 1 << bit;

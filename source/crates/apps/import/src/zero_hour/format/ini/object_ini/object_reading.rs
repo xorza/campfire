@@ -6,7 +6,9 @@ use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     ConditionSet, DrawKind, DrawModule, DrawState, DrawTransition, StateLook, state_field,
 };
-use crate::zero_hour::format::ini::object_ini::fight_data::{FightBlock, IniMissile, IniShell};
+use crate::zero_hour::format::ini::object_ini::fight_data::{
+    FightBlock, IniMissile, IniNeutronMissile, IniShell,
+};
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
@@ -16,6 +18,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
 use crate::zero_hour::format::ini::object_ini::ini_convert::IniConvert;
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
+use crate::zero_hour::format::ini::object_ini::ini_create_die::IniCreateDie;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
@@ -27,7 +30,9 @@ use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
+use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
+use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
@@ -47,6 +52,7 @@ use crate::zero_hour::format::ini::object_ini::ini_supply::{GathererClass, Suppl
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
+use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
@@ -162,8 +168,16 @@ pub(super) enum ReadBlock {
     Slaved,
     /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
     UpgradeDie,
+    /// A `CreateObjectDie`, whose object makes a creation list as it dies.
+    CreateDie,
     /// An `OverchargeBehavior`, which its plant toggles.
     Overcharge,
+    /// A `MissileLauncherBuildingUpdate`, whose door its power drives.
+    LauncherDoor,
+    /// A `NeutronBlastBehavior`, whose object's death sets off a neutron blast.
+    NeutronBlast,
+    /// A `ParticleUplinkCannonUpdate`, whose object fires its power's beam.
+    UplinkCannon,
     /// A `PowerPlantUpdate`, whose rods' time its upgrade reads.
     PowerPlant,
     /// A `RepairDockUpdate`, whose dock mends.
@@ -254,10 +268,7 @@ impl OpenObject {
                 self.object.supply.center = true;
                 return None;
             }
-            ModuleClass::OclUpdate => {
-                self.object.supply.creates_over_time = true;
-                return None;
-            }
+            ModuleClass::OclUpdate => self.supply(SupplyModule::OverTime),
             ModuleClass::Spawn => self.supply(SupplyModule::Spawn),
             ModuleClass::AutoDeposit => self.supply(SupplyModule::Deposit),
             ModuleClass::OclSpecialPower => {
@@ -373,9 +384,25 @@ impl OpenObject {
                 self.object.upgrade_dies.push(IniUpgradeDie::default());
                 ReadBlock::UpgradeDie
             }
+            ModuleClass::CreateDie => {
+                self.object.create_dies.push(IniCreateDie::default());
+                ReadBlock::CreateDie
+            }
             ModuleClass::Overcharge => {
                 self.object.overcharge = Some(IniOvercharge::default());
                 ReadBlock::Overcharge
+            }
+            ModuleClass::LauncherDoor => {
+                self.object.launcher_door = Some(IniLauncherDoor::default());
+                ReadBlock::LauncherDoor
+            }
+            ModuleClass::NeutronBlast => {
+                self.object.neutron_blast = Some(IniNeutronBlast::default());
+                ReadBlock::NeutronBlast
+            }
+            ModuleClass::UplinkCannon => {
+                self.object.uplink_cannon = Some(IniUplinkCannon::default());
+                ReadBlock::UplinkCannon
             }
             // `PowerPlantUpdateModuleData` starts its `RodsExtendTime` at 0.
             ModuleClass::PowerPlant => {
@@ -402,6 +429,10 @@ impl OpenObject {
                 self.object.height_die = Some(IniHeightDie::default());
                 ReadBlock::HeightDie
             }
+            ModuleClass::SmartBombHoming => {
+                self.object.homes = true;
+                ReadBlock::Other
+            }
             ModuleClass::GrantUpgradeCreate => ReadBlock::GrantUpgrade,
             ModuleClass::LockWeaponCreate => {
                 self.object.locked_slot = Some(WeaponSlot::Primary);
@@ -426,6 +457,10 @@ impl OpenObject {
             ModuleClass::Missile => {
                 self.object.fight.missile = Some(IniMissile::DEFAULT);
                 ReadBlock::Fight(FightBlock::Missile)
+            }
+            ModuleClass::NeutronMissile => {
+                self.object.fight.neutron = Some(IniNeutronMissile::DEFAULT);
+                ReadBlock::Fight(FightBlock::NeutronMissile)
             }
             ModuleClass::Ai(class) => {
                 self.object.fight.open_ai(class);
@@ -537,7 +572,11 @@ impl Reading {
             | ReadBlock::Horde
             | ReadBlock::Slaved
             | ReadBlock::UpgradeDie
+            | ReadBlock::CreateDie
             | ReadBlock::Overcharge
+            | ReadBlock::LauncherDoor
+            | ReadBlock::NeutronBlast
+            | ReadBlock::UplinkCannon
             | ReadBlock::PowerPlant
             | ReadBlock::RepairDock
             | ReadBlock::Stealth
@@ -864,11 +903,43 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
+            ReadBlock::CreateDie => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.create_dies.last_mut();
+                let module = module.expect("a creation death's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
             ReadBlock::Overcharge => {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let overcharge = open.object.overcharge.as_mut();
                 let overcharge = overcharge.expect("an overcharge block opened its module");
                 if !overcharge.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::LauncherDoor => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let door = open.object.launcher_door.as_mut();
+                let door = door.expect("a launcher's door block opened its module");
+                if !door.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::NeutronBlast => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let blast = open.object.neutron_blast.as_mut();
+                let blast = blast.expect("a neutron blast's block opened its module");
+                if !blast.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::UplinkCannon => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let cannon = open.object.uplink_cannon.as_mut();
+                let cannon = cannon.expect("a cannon's block opened its module");
+                if !cannon.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }
@@ -1121,7 +1192,10 @@ impl Reading {
                     SupplyModule::Gatherer(_) | SupplyModule::Hacker => {
                         open.object.fight.field(FightBlock::Ai, word, at)?
                     }
-                    SupplyModule::Dock | SupplyModule::Spawn | SupplyModule::Deposit => None,
+                    SupplyModule::Dock
+                    | SupplyModule::Spawn
+                    | SupplyModule::Deposit
+                    | SupplyModule::OverTime => None,
                 };
                 match inner {
                     Some(inner) => self.stack.push(ReadBlock::Fight(inner)),

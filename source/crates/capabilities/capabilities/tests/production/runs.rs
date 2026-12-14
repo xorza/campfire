@@ -3,7 +3,10 @@ use std::num::NonZeroI64;
 use bevy_ecs::query::{With, Without};
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{ActionData, ActionTarget, EffectTo, SpawnEffectData, Targeting};
-use campfire_airfields::{DropActionData, DropsData, FormationData, Run, RunEffectData, RunEnd};
+use campfire_airfields::{
+    DiveData, DropActionData, DropsData, FormationData, Run, RunEdge, RunEffectData, RunEnd,
+    StrafeData,
+};
 use campfire_geometry::Bounds;
 use campfire_names::MatchNames;
 use campfire_navigation::{FlightData, Navigation, WingsData};
@@ -43,6 +46,7 @@ fn aircraft(game: &mut Match) -> Vec<(Vec3, Num)> {
 fn hawks(converge: Num, drops: Option<DropsData>) -> RunEffectData {
     RunEffectData {
         unit_type: DeclaredName::new("hawk").unwrap(),
+        edge: RunEdge::NearSource,
         lead: Num::int(46),
         formation: FormationData {
             count: NonZeroU8::new(3).unwrap(),
@@ -51,15 +55,27 @@ fn hawks(converge: Num, drops: Option<DropsData>) -> RunEffectData {
             scatter: Num::ZERO,
         },
         drops,
+        dive: None,
         delay_ms_max: None,
     }
 }
 
+/// The point the runs' casts aim at, unless a test says otherwise.
+const AIM: RunAim = RunAim::Point((0, 0, -20));
+
+/// What a run's cast aims at: a point, or a unit placed there.
+#[derive(Debug, Clone, Copy)]
+enum RunAim {
+    Point((i32, i32, i32)),
+    Unit((i32, i32, i32)),
+}
+
 /// A match of bounds 100 m and a play area 50 m each way from the origin, whose caster at
-/// (0, 0, 40) casts `run` at (0, 0, −20) as it returns; hawks step 4 m a tick at 8 m on wings, a
-/// bomb, a drop, spawns a crater where it is cast, and a falling bomb, a drop, delivers a shell
-/// that falls a meter a tick, of no hit, which spawns a crater where it ends.
-fn cast_run(run: RunEffectData) -> Match {
+/// (0, 0, 40) casts `run` at `aim`, its point or a unit there, as it returns; hawks step 4 m a
+/// tick at 8 m on wings, a bomb, a drop, spawns a crater where it is cast, and a falling bomb, a
+/// drop, delivers a shell that falls a meter a tick, of no hit, which spawns a crater where it
+/// ends.
+fn cast_run(run: RunEffectData, aim: RunAim) -> Match {
     let mut game = Abilities::match_of(
         ScriptLimits::ROOMY,
         &[
@@ -129,17 +145,24 @@ fn cast_run(run: RunEffectData) -> Match {
         ..ActionData::of(Targeting::Point, CastData::default())
     };
     Abilities::load_weapon(&mut game, "falling_bomb", &falling);
+    let targeting = match aim {
+        RunAim::Point(_) => Targeting::Point,
+        RunAim::Unit(_) => Targeting::Unit(vec![FilterData::all()]),
+    };
     let data = ActionData {
         on_resolve: vec![effect(Box::new(run), EffectTo::Reached)],
-        ..ActionData::of(Targeting::Point, CastData::default())
+        ..ActionData::of(targeting, CastData::default())
     };
     let strike = Abilities::load_weapon(&mut game, "strike", &data);
     let caster = Spawn::named(&game, "caster", (0, 0, 40))
         .parts(Abilities::caster_parts(strike, 1))
         .place(&mut game);
+    let target = match aim {
+        RunAim::Point(at) => ActionTarget::Point(Vec3::from(at)),
+        RunAim::Unit(at) => ActionTarget::Unit(Spawn::named(&game, "caster", at).place(&mut game)),
+    };
     game.step();
-    let point = ActionTarget::Point(Vec3::from((0, 0, -20)));
-    Abilities::cast(&mut game, caster, point);
+    Abilities::cast(&mut game, caster, target);
     game
 }
 
@@ -169,7 +192,7 @@ const fn at(x: i64, z: i64) -> (Vec3, Num) {
 
 #[test]
 fn a_run_flies_in_from_the_edge_nearest_its_caster_in_its_v_and_leaves_past_the_bounds() {
-    let mut game = cast_run(hawks(Num::ZERO, None));
+    let mut game = cast_run(hawks(Num::ZERO, None), AIM);
     // From (0, 40) toward (0, −20), the run comes from the play area's most z, at (0, 50): the
     // lead 46 back at (0, 96), within the bounds, enters the tick after the cast, at its flight's
     // 8 m; each arm starts 6 past the bounds' most z, at (±10, 106), and enters 2 ticks later, at
@@ -198,6 +221,71 @@ fn a_run_flies_in_from_the_edge_nearest_its_caster_in_its_v_and_leaves_past_the_
     game.step();
     assert_eq!(aircraft(&mut game), []);
     assert_eq!(game.resource::<Deaths>().iter().count(), 0);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+    // A run of the edge farthest from its target at (20, 0, −20), of more x and less z than the
+    // play area's middle, enters at the corner of least x and most z, (−50, 50), whatever its
+    // caster's place.
+    let far = RunEffectData {
+        edge: RunEdge::FarFromTarget,
+        lead: Num::ZERO,
+        formation: FormationData::default(),
+        ..hawks(Num::ZERO, None)
+    };
+    // A run cast at a unit aims at its place: at (−20, 0, 20), it enters at the corner of most x
+    // and least z, (50, −50), as a drop zone's interval casts its run at the zone
+    // (09-zero-hour.md, A drop zone's run is an interval).
+    for (aim, corner) in [
+        (RunAim::Point((20, 0, -20)), (-50, 8, 50)),
+        (RunAim::Unit((-20, 0, 20)), (50, 8, -50)),
+    ] {
+        let mut game = cast_run(far.clone(), aim);
+        game.step();
+        let entered = aircraft(&mut game).into_iter().map(|(at, _)| at);
+        assert_eq!(entered.collect::<Vec<_>>(), [Vec3::from(corner)], "{aim:?}");
+        assert_eq!(Abilities::failed_calls(&mut game), []);
+    }
+}
+
+#[test]
+fn a_run_dives_toward_the_ground_within_its_start_and_strafes_ahead_of_its_target() {
+    // A lone hawk of no drops dives from 30 m of its target to 10, strafing a bomb every 166 ms,
+    // 5 ticks, up to 40 m along its heading. Entered in tick 1 at z = 96, it flies from tick 2,
+    // at 104 − 4t in tick t, 124 − 4t off its target at (0, −20) on the ground plane: within 30
+    // in tick 24, 28 off, it starts, sinking a meter a tick from its 8 m. In tick 25, 24 off and
+    // 7 up, 25 off in the world, it strafes 40 × (30 − 25) ÷ (30 − 10) = 10 m past its target,
+    // at (0, −30); its next is due in tick 30, but in tick 29, 8 off and 3 up, √73 off in the
+    // world, it ends, and climbs back to its height.
+    let dive = DiveData {
+        start: Num::int(30),
+        end: Num::int(10),
+        strafe: Some(StrafeData {
+            action: DeclaredName::new("bomb").unwrap(),
+            every_ms: Number::Value(Scalar::Int(166)),
+            length: Num::int(40),
+        }),
+    };
+    let lone = RunEffectData {
+        formation: FormationData::default(),
+        dive: Some(dive),
+        ..hawks(Num::ZERO, None)
+    };
+    let mut game = cast_run(lone, AIM);
+    let mut heights = Vec::new();
+    let mut strafed = Vec::new();
+    for tick in 1..=31 {
+        let before = craters(&mut game).len();
+        game.step();
+        let after = craters(&mut game);
+        if after.len() > before {
+            strafed.push((tick, after[before..].to_vec()));
+        }
+        if tick >= 23 {
+            heights.push(aircraft(&mut game)[0].0.y);
+        }
+    }
+    assert_eq!(strafed, [(25, vec![[Num::ZERO, Num::int(-30)]])]);
+    let heights_expected = [8, 7, 6, 5, 4, 3, 4, 5, 6].map(Num::int);
+    assert_eq!(heights, heights_expected);
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 
@@ -239,7 +327,7 @@ fn a_run_drops_within_reach_after_its_doors_every_interval_at_its_targets_then_v
         (Num::ONE, converged, [(36, 2), (37, 0)]),
     ];
     for (converge, expected, flying) in cases {
-        let mut game = cast_run(hawks(converge, Some(drops.clone())));
+        let mut game = cast_run(hawks(converge, Some(drops.clone())), AIM);
         let mut dropped = Vec::new();
         let mut alive = Vec::new();
         for tick in 1..=40 {
@@ -289,7 +377,7 @@ fn a_run_out_of_reach_with_drops_left_approaches_again_up_to_its_tries() {
         (1, vec![(25, vec![at]), (45, vec![at])], Some(81)),
     ];
     for (tries, expected, leaves) in cases {
-        let mut game = cast_run(lone(tries));
+        let mut game = cast_run(lone(tries), AIM);
         let mut dropped = Vec::new();
         let mut gone = None;
         for tick in 1..=300 {
@@ -328,7 +416,7 @@ fn a_drops_delivery_sets_out_from_its_aircraft_and_its_end_runs_where_it_lands()
         tries: None,
         ends: RunEnd::FliesOff,
     });
-    let mut game = cast_run(run);
+    let mut game = cast_run(run, AIM);
     let mut shells = Vec::new();
     let mut dropped = Vec::new();
     for tick in 1..=40 {

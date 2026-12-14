@@ -169,6 +169,8 @@ impl ImportedTypes {
             sell,
             repair,
             follow,
+            drive,
+            driven,
             repair_dock,
             airfield,
             node,
@@ -182,6 +184,7 @@ impl ImportedTypes {
             enter,
             rides,
             pickup,
+            limit,
             uses,
             stealth,
             decoys,
@@ -200,6 +203,12 @@ impl ImportedTypes {
         }
         if let Some(follow) = follow {
             writer.section(follow);
+        }
+        if let Some(drive) = drive {
+            writer.section(drive);
+        }
+        if let Some(driven) = driven {
+            writer.section(driven);
         }
         if let Some(dock) = repair_dock {
             writer.section(dock);
@@ -251,6 +260,9 @@ impl ImportedTypes {
         }
         if let Some(decoys) = decoys {
             writer.section(decoys);
+        }
+        if let Some(limit) = limit {
+            writer.section(limit);
         }
     }
 }

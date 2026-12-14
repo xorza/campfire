@@ -1,6 +1,9 @@
+use std::num::{NonZeroU16, NonZeroU64};
+
 use campfire_actions::ShotDamage;
 use campfire_capabilities::internals::FilterFixtures;
-use campfire_combat::{SCATTER_STREAM, Splash};
+use campfire_combat::{ClipRefill, ClipRule, PATTERN_STREAM, SCATTER_STREAM, Splash};
+use campfire_common::Ticks;
 use campfire_math::SinCos;
 use campfire_names::Filter;
 use campfire_units::{CellSplit, Ground, HeightGrid, MapSpace};
@@ -468,8 +471,11 @@ fn a_shells_splash_damages_the_units_of_its_relations_within_its_radius_once_eac
     // An outer ring of 4 m past a splash of 2 m, dealing 10: an enemy whose edge lies 1.5 m from
     // the end takes the 30, one 3 m away and one exactly 4 m away the ring's 10, once each, and
     // one a bit past 4 m nothing. Of a splash of 0 m in the same ring, the target, whose volume
-    // holds the end, takes the 30, and the others within the ring its 10.
-    let ringed = |radius: Num| {
+    // holds the end, takes the 30, and the others within the ring its 10. A ring of a splash of
+    // 2 m that falls to 0 at 6 m deals 30 × (6 − d) ÷ 4 at a center d m away on the ground, at
+    // least its 10: 15 at 4 m, and 7.5 at 5 m, so 10 (04-capabilities/combat.md, A ring may fall
+    // off).
+    let ringed = |radius: Num, fall: Option<Num>| {
         let splash = Splash::new(
             radius,
             Filter::of_release_relations(RelationSet::Enemies),
@@ -479,6 +485,10 @@ fn a_shells_splash_damages_the_units_of_its_relations_within_its_radius_once_eac
         let splash = splash
             .with_outer(Num::int(4), Box::new([Num::int(10)]))
             .unwrap();
+        let splash = match fall {
+            Some(fall) => splash.falling(fall),
+            None => splash,
+        };
         let mut near = Vec::new();
         let mut shot = Shot::new(
             |armed| armed.splashing(splash),
@@ -501,8 +511,12 @@ fn a_shells_splash_damages_the_units_of_its_relations_within_its_radius_once_eac
         };
         [shot.target, inside, between, at_ring, past_ring].map(|id| Stats::health(&shot.game, id))
     };
-    assert_eq!(ringed(Num::int(2)), [70, 70, 90, 90, 100]);
-    assert_eq!(ringed(Num::ZERO), [70, 90, 90, 90, 100]);
+    assert_eq!(ringed(Num::int(2), None), [70, 70, 90, 90, 100]);
+    assert_eq!(ringed(Num::ZERO, None), [70, 90, 90, 90, 100]);
+    assert_eq!(
+        ringed(Num::int(2), Some(Num::int(6))),
+        [70, 70, 85, 90, 100]
+    );
 }
 
 #[test]
@@ -601,6 +615,43 @@ fn a_shell_scatters_to_the_point_its_two_draws_give_and_follows_no_unit() {
         panic!("a curve");
     };
     assert_eq!(aimed, Some(shot.target));
+}
+
+#[test]
+fn a_patterns_shots_aim_at_the_places_their_clip_has_not_used_then_at_the_target() {
+    // Places (0, 3) and (0, −3) about the target, (8, 0, 0), and a clip of 3 that reloads in 20
+    // ticks: shots in ticks 2, 12 and 22, and after the reload from tick 20, in 42. Tick 2's
+    // draw on its own stream picks below 2, tick 12's takes the place left, tick 22's aims at
+    // the target, as the clip used both; the reload frees them, and tick 42 picks below 2 again
+    // (09-zero-hour.md, The Scud Storm is an attack its power orders).
+    let offsets = [[Num::ZERO, Num::int(3)], [Num::ZERO, Num::int(-3)]];
+    let clip = ClipRule {
+        shots: NonZeroU16::new(3).unwrap(),
+        reload: Ticks::new(20),
+        refill: ClipRefill::Time,
+    };
+    let mut shot = Shot::new(|armed| armed.patterned(&offsets, clip), |_, _| {});
+    let (shooter, target) = (shot.shooter.get(), shot.target);
+    let pick = |tick| {
+        let mut draws = Rng::new(&SegmentSeed::ZERO, PATTERN_STREAM, shooter, Tick::new(tick));
+        usize::try_from(draws.below(NonZeroU64::new(2).unwrap())).unwrap()
+    };
+    let point = |place: usize| {
+        let [x, z] = offsets[place];
+        Vec3::new(Num::int(8) + x, Num::ZERO, z)
+    };
+    let mut aim = |steps| {
+        shot.game.steps(steps);
+        let Flight::Curve { to, aimed, .. } = flight(&mut shot.game) else {
+            panic!("a curve");
+        };
+        (to, aimed)
+    };
+    let first = pick(2);
+    assert_eq!(aim(4), (point(first), None));
+    assert_eq!(aim(10), (point(1 - first), None));
+    assert_eq!(aim(10).1, Some(target));
+    assert_eq!(aim(20), (point(pick(42)), None));
 }
 
 #[test]

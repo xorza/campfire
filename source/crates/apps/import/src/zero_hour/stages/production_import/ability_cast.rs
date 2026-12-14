@@ -319,11 +319,16 @@ impl AbilityCast {
             wind_down_ms: ms(persists.pack_ms),
             pays: None,
         });
+        // A unit's power charges as it comes and waits while it is disabled
+        // (04-capabilities/actions.md, An action may start cooling).
+        let charges = self.reload_ms > 0 && self.kind == AbilityKind::Cast;
         ActionKeys {
             name: message.and_then(TextId::new),
             range: Some(Ranked::One(RangeField::Range(self.range))),
             windup_ms: ms(self.windup_ms),
             cooldown_ms: ms(u64::from(self.reload_ms)),
+            starts_cooling: charges,
+            cooldown_waits: charges,
             channel,
             when,
             trips: self.effect.trips(),

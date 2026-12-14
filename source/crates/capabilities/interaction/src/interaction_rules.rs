@@ -129,7 +129,7 @@ impl Interaction {
 
     /// The rule of every spawn's `inside`: a unit type of its package with an `enter` section,
     /// whose room holds the spawn's unit, which rides, beside its payload
-    /// (strikes-from-the-air.md, A parachute is a flying container).
+    /// (04-capabilities/interaction.md, A parachute is a flying container).
     pub(crate) fn insides_rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         for (package, source) in cx.packages() {
             let Some(actions) = source.content.get::<ActionsData>() else {

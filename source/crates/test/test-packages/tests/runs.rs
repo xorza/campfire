@@ -1,5 +1,5 @@
 //! A run in the 3v3: hawks that fly in from the map's edge at a point, which loads, and each flaw
-//! of a run, which fails the load with its own problem (strikes-from-the-air.md, A run is an
+//! of a run, which fails the load with its own problem (04-capabilities/airfields.md, A run is an
 //! effect of airfields).
 use campfire_actions::{ActionProblem, SlotError};
 use campfire_airfields::RunError;
@@ -18,9 +18,13 @@ const UNITS: &str = "moba/modes/3v3/data/units.toml";
 const MODE: &str = "moba-3v3";
 
 /// The 3v3 with airfields and the production it needs, a hawk that flies on wings at 8 m, a bomb
-/// it drops, and a strike of the mode at a point, of three hawks 40 m back, 10 m apart, which
-/// converge halfway and scatter 5 m, each dropping two bombs a second apart within 30 m.
-const HAWKS: [(&str, Edit<'static>); 4] = [
+/// it drops, and a strike of the mode at a point, of three hawks 40 m back of the play area's
+/// corner farthest from its aim, 10 m apart, which
+/// converge halfway and scatter 5 m, each dropping two bombs a second apart within 30 m and
+/// diving from 60 m to 20, strafing a bomb every 100 ms up to 40 m ahead; and a
+/// death that aims at nothing and lets a gas fall from where its unit died
+/// (09-zero-hour.md, A bomb's gas is its death's delivery).
+const HAWKS: [(&str, Edit<'static>); 6] = [
     (
         MANIFEST,
         Edit::Replace(r#""items"]"#, r#""items", "production", "airfields"]"#),
@@ -36,12 +40,26 @@ const HAWKS: [(&str, Edit<'static>); 4] = [
         MODE_DATA,
         Edit::Set(
             "actions.air_strike",
-            r#"{ targeting = "point", on_resolve = [{ run = { unit_type = "hawk", lead = "40", formation = { count = 3, spacing = "10", converge = "0.5", scatter = "5" }, drops = { action = "bomb", count = 2, every_ms = 1000, reach = "30" }, delay_ms_max = 500 } }] }"#,
+            r#"{ targeting = "point", on_resolve = [{ run = { unit_type = "hawk", edge = "far_from_target", lead = "40", formation = { count = 3, spacing = "10", converge = "0.5", scatter = "5" }, drops = { action = "bomb", count = 2, every_ms = 1000, reach = "30" }, dive = { start = "60", end = "20", strafe = { action = "bomb", every_ms = 100, length = "40" } }, delay_ms_max = 500 } }] }"#,
         ),
     ),
     (
         MODE_DATA,
         Edit::Set("actions.bomb", r#"{ kind = "drop", targeting = "point" }"#),
+    ),
+    (
+        UNITS,
+        Edit::Set(
+            "units.gas",
+            r#"{ projectile = { speed = "5", fall = { gravity = "10" } } }"#,
+        ),
+    ),
+    (
+        MODE_DATA,
+        Edit::Set(
+            "actions.burst",
+            r#"{ kind = "death", targeting = "none", delivery = { projectile = "gas" } }"#,
+        ),
     ),
 ];
 
@@ -50,11 +68,11 @@ const fn run(written: &'static str) -> Edit<'static> {
     Edit::Set("actions.air_strike.on_resolve", written)
 }
 
-const FLAWS: [Flaw; 11] = [
+const FLAWS: [Flaw; 13] = [
     // A run's type is one of its package that flies on wings; its lead, spacing, scatter and
-    // reaches lie from 0 to the world's bound, its convergence from 0 to 1; and it drops an
-    // action of its package of the `drop` kind (strikes-from-the-air.md, A drop is an action cast
-    // at the run's target).
+    // reaches lie from 0 to the world's bound, its convergence from 0 to 1; and it drops an action
+    // of its package of the `drop` kind (04-capabilities/airfields.md, A drop is an action cast at
+    // the run's target).
     Flaw::of(
         MODE_DATA,
         run(r#"[{ run = { unit_type = "kraken" } }]"#),
@@ -122,6 +140,25 @@ const FLAWS: [Flaw; 11] = [
         MODE_DATA,
         run(
             r#"[{ run = { unit_type = "hawk", drops = { action = "air_strike", count = 1, every_ms = 1, reach = "1" } } }]"#,
+        ),
+        MODE,
+        |problem| {
+            let error = RunError::NotDrop(name("air_strike"));
+            rule_at(problem, &entry("actions", "air_strike"), &error)
+        },
+    ),
+    // A dive ends within its start, and strafes an action of the `drop` kind
+    // (04-capabilities/airfields.md, A run may dive and strafe).
+    Flaw::of(
+        MODE_DATA,
+        run(r#"[{ run = { unit_type = "hawk", dive = { start = "10", end = "10" } } }]"#),
+        MODE,
+        |problem| rule_at(problem, &entry("actions", "air_strike"), &RunError::Dive),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        run(
+            r#"[{ run = { unit_type = "hawk", dive = { start = "10", end = "1", strafe = { action = "air_strike", every_ms = 1, length = "1" } } } }]"#,
         ),
         MODE,
         |problem| {

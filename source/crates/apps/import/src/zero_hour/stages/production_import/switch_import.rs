@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use campfire_common::DeclaredName;
@@ -70,7 +70,7 @@ impl SwitchImport {
             message,
             text,
             action,
-            drop: None,
+            run_actions: BTreeMap::new(),
             sciences: Vec::new(),
             unit: None,
         })

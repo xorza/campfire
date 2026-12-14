@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::system::SystemState;
 use campfire_stats::StatsWorld;
@@ -199,6 +201,70 @@ fn a_train_needs_the_units_and_the_player_modifiers_its_requires_names() {
     // the next joins.
     game.insert_parts(depot, Disabled);
     step(&mut game, 3, 6);
+}
+
+#[test]
+fn a_limit_counts_its_players_living_units_and_queued_trains_and_a_reserve_of_its_tick() {
+    // Grunts of the limit 0: a count of 1, or an option picked at `picked`. Player 0's barracks
+    // trains them in its queue of 3; a tick runs before each read. With no grunt of player 0's it
+    // may start one; each case holds one, or the option holds none.
+    let option = LimitData::Option(DeclaredName::new("superweapon_limit").unwrap());
+    let setup = |picked: Option<u32>| {
+        let mut game = shop_match();
+        let shop = Shop::place(&mut game);
+        let train = Production::add_train(&mut game, shop.grunt, Ticks::new(9), None);
+        Players::spawn(&mut game, 2, 0);
+        let limit = picked.map_or(LimitData::Count(NonZeroU32::MIN), |_| option.clone());
+        let grunts = [(shop.grunt, 0)];
+        Production::limit(&mut game, vec![limit], &grunts, picked.unwrap_or(0));
+        (game, shop, train)
+    };
+    let scene = |grunt: Option<(u32, bool)>, queued: &[u64], picked: Option<u32>| {
+        let (mut game, shop, train) = setup(picked);
+        if let Some((owner, dead)) = grunt {
+            let grunt = Production::owned(&mut game, shop.grunt, PlayerSlot::new(owner));
+            if dead {
+                game.insert_parts(grunt, Dead);
+            }
+        }
+        let producer = Production::allocate_id(&mut game);
+        let queue = queue(train, queued);
+        let player = Some(PlayerSlot::new(0));
+        shop.producer(&mut game, producer, 10, Team::new(0), player, train, queue);
+        game.step();
+        let now = game.resource::<SimTick>().end();
+        let mut checks = SystemState::<StartChecks<'_, '_>>::new(&mut game);
+        checks.get(&game).unwrap().may_start(producer, 0, now)
+    };
+    for (case, grunt, queued, picked, starts) in [
+        ("none", None, &[][..], None, true),
+        ("a living one", Some((0, false)), &[], None, false),
+        ("a dead one", Some((0, true)), &[], None, true),
+        ("another player's", Some((1, false)), &[], None, true),
+        ("a queued one", None, &[9], None, false),
+        ("an option of 0", Some((0, false)), &[], Some(0), true),
+        ("an option of 1", Some((0, false)), &[], Some(1), false),
+    ] {
+        assert_eq!(scene(grunt, queued, picked), starts, "{case}");
+    }
+    // Two barracks ordered in one tick: the lower id's train joins and counts at once, so the
+    // other's is refused; in the next, both are.
+    let (mut game, shop, train) = setup(None);
+    let player = Some(PlayerSlot::new(0));
+    let producers = [10, 20].map(|x| {
+        let producer = Production::allocate_id(&mut game);
+        let queue = TrainQueue::default();
+        shop.producer(&mut game, producer, x, Team::new(0), player, train, queue);
+        producer
+    });
+    for queued in [[1, 0], [1, 0]] {
+        for producer in producers {
+            Production::order_train(&mut game, producer);
+        }
+        game.step();
+        let held = producers.map(|producer| game.part::<TrainQueue>(producer).entries().len());
+        assert_eq!(held, queued);
+    }
 }
 
 #[test]

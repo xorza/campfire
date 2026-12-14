@@ -4,11 +4,12 @@ use std::num::NonZeroU8;
 
 use bevy_math::{Quat, Vec3};
 use campfire_client_files::{
-    ActionLook, AlphaKey, BeamLayer, BeamLook, Blend, ClientUnit, ColorKey, EffectList,
-    EffectsFields, EmissionVelocity, EmissionVolume, ListedSystem, ParticleSystem, SlaveSystem,
-    SoundEvent, Spread, StreamLook, TrackLook, TreadLook,
+    ActionLook, AlphaKey, BeamLayer, BeamLook, BeamStrips, BeamTiles, Blend, ClientUnit, ColorKey,
+    EffectList, EffectsFields, EmissionVelocity, EmissionVolume, ListedSystem, OrbitLook,
+    ParticleSystem, SlaveSystem, SoundEvent, Spread, StreamLook, TrackLook, TreadLook,
 };
 use campfire_common::DeclaredName;
+use campfire_math::Num;
 use campfire_values::PackagePath;
 
 use crate::quaternion::Quaternion;
@@ -22,6 +23,7 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_death::DeathPhase;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::neutron_blast::NeutronBlast;
 use crate::zero_hour::format::ini::particle_system_ini::{
     IniKey, IniParticleSystem, KEYS, ParticleKind, ParticlePriority, ParticleShader,
     ParticleSystemIni, VelocityKind, VolumeKind, WindMotion,
@@ -395,7 +397,20 @@ impl EffectsImport {
                             Some(stream) => self.stream(stream, objects, &texture, losses)?,
                             None => None,
                         };
-                        let flight = (hit.clone(), trail, stream);
+                        // A neutron missile's weapon detonates nothing: it ends with its slow
+                        // death's effect (09-zero-hour.md, The Nuclear Missile is a cast of its
+                        // missile).
+                        let end = if let Some(hit) = &hit {
+                            Some(hit.clone())
+                        } else {
+                            let object = weapon.projectile.as_deref();
+                            let object = object.and_then(|name| objects.named(name));
+                            let death = object.and_then(NeutronBlast::death);
+                            let neutron = death.and_then(|death| death.neutron.as_ref());
+                            let effect = neutron.and_then(|neutron| neutron.effect.as_deref());
+                            effect.map(|name| self.list(name)).transpose()?.flatten()
+                        };
+                        let flight = (end, trail, stream);
                         match flights.entry(projectile) {
                             Entry::Occupied(held) => assert_eq!(
                                 *held.get(),
@@ -470,17 +485,9 @@ impl EffectsImport {
     }
 
     /// The beam the object `name` of `objects` draws, as `Weapon::createLaser` makes it for its
-    /// weapon's shot: of its first `W3DLaserDraw`, its texture, which `texture` finds and the
-    /// import converts, its layers, its tiles and its scroll, for its `LifetimeUpdate`'s time. Of
-    /// `NumBeams` layers, as `W3DLaserDraw`'s constructor sets its lines, each from the inner
-    /// beam's width out to the outer's, the last outer, its color the inner color moved towards
-    /// the outer by the layer's share times the inner alpha, the game's own sum; one layer the
-    /// inner beam, its color times its alpha; each channel of 255. Its texture once along it,
-    /// the tile factor its lines keep, or none for a draw that tiles by a scalar of 0 or below,
-    /// whose factor `SegLineRendererClass::Set_Texture_Tile_Factor` clamps to 0. None for an
-    /// object of no such draw, whose texture no archive holds, of a number past what the engine
-    /// holds, of no lifetime or of one drawn at random, that curves its beam or tiles it by its
-    /// length, each counted.
+    /// weapon's shot: its strips (`strips`), for its `LifetimeUpdate`'s time. None for an object
+    /// of no such draw, of no lifetime, of one drawn at random or past what the engine holds, or
+    /// whose strips are none, each counted.
     fn beam(
         &mut self,
         name: &str,
@@ -505,38 +512,93 @@ impl EffectsImport {
             losses.drop(Dropped::of(name, EffectDropCause::BeamLife));
             return Ok(None);
         };
+        let Ok(ms) = u32::try_from(ms) else {
+            losses.drop(Dropped::of(name, EffectDropCause::Number));
+            return Ok(None);
+        };
+        let strips = self.strips(name, draw, texture, losses)?;
+        Ok(strips.map(|strips| BeamLook { strips, ms }))
+    }
+
+    /// The beam each cannon's beam object of `objects` draws from orbit, `ORBITAL_BEAM_Z_OFFSET`
+    /// above it, of its laser's strips, set in `units`, the looks by their types' names
+    /// (02-engine-core.md, A beam may fall from orbit).
+    pub(crate) fn orbit_looks(
+        &mut self,
+        objects: &ObjectIni,
+        texture: &impl Fn(&str) -> Option<ArchivePath>,
+        units: &mut BTreeMap<DeclaredName, ClientUnit>,
+        losses: &mut LossLog,
+    ) -> Result<(), ZeroHourError> {
+        /// The original's height of the beam's top over its target, in units.
+        const HEIGHT: i64 = 3500;
+        let beams = objects.objects().filter(|object| object.beam_of.is_some());
+        for object in beams {
+            let draw = object
+                .laser_draw()
+                .expect("a cannon's beam draws its laser");
+            let Some(strips) = self.strips(&object.name, draw, texture, losses)? else {
+                continue;
+            };
+            let name = TypeName::of(object)?;
+            let look = units
+                .entry(name.declared().clone())
+                .or_insert_with(|| ClientUnit::new(Vec::new()));
+            look.orbit = Some(OrbitLook {
+                strips,
+                height: Num::int(HEIGHT),
+            });
+        }
+        Ok(())
+    }
+
+    /// The strips of `draw`, the first `W3DLaserDraw` of the object `name`: its texture, which
+    /// `texture` finds and the import converts, its layers, its tiles and its scroll. Of
+    /// `NumBeams` layers, as `W3DLaserDraw`'s constructor sets its lines, each from the inner
+    /// beam's width out to the outer's, the last outer, its color the inner color moved towards
+    /// the outer by the layer's share times the inner alpha, the game's own sum; one layer the
+    /// inner beam, its color times its alpha; each channel of 255. Its texture once along it,
+    /// the tile factor its lines keep, or by its strips' widths for a draw that tiles by a scalar
+    /// above 0, or none for one of 0 or below, whose factor
+    /// `SegLineRendererClass::Set_Texture_Tile_Factor` clamps to 0. None for a draw whose texture
+    /// no archive holds, of a number past what the engine holds, or that curves its beam, each
+    /// counted.
+    fn strips(
+        &mut self,
+        name: &str,
+        draw: &IniLaserDraw,
+        texture: &impl Fn(&str) -> Option<ArchivePath>,
+        losses: &mut LossLog,
+    ) -> Result<Option<BeamStrips>, ZeroHourError> {
         if draw.segments > 1 && draw.arc_height > 0.0 {
             losses.drop(Dropped::of(name, EffectDropCause::BeamArc));
             return Ok(None);
         }
-        let tiles = match (draw.tile, draw.tiling_scalar > 0.0) {
-            (false, _) => 1.0,
-            (true, false) => 0.0,
-            (true, true) => {
-                losses.drop(Dropped::of(name, EffectDropCause::BeamTiling));
-                return Ok(None);
-            }
-        };
         let Some(path) = texture(&draw.texture) else {
             losses.drop(Dropped::of(name, EffectDropCause::Texture));
             return Ok(None);
         };
-        let numbers = [tiles, draw.scroll_rate].map(game_float::to_num);
-        let (Some(layers), [Ok(tiles), Ok(scroll)], Ok(ms)) =
-            (Self::beam_layers(draw), numbers, u32::try_from(ms))
-        else {
+        let tiles = match (draw.tile, draw.tiling_scalar > 0.0) {
+            (false, _) => Ok(BeamTiles::Along(Num::ONE)),
+            (true, false) => Ok(BeamTiles::Along(Num::ZERO)),
+            (true, true) => game_float::to_num(draw.tiling_scalar).map(BeamTiles::ByWidth),
+        };
+        let (Some(layers), Ok(tiles), Ok(scroll)) = (
+            Self::beam_layers(draw),
+            tiles,
+            game_float::to_num(draw.scroll_rate),
+        ) else {
             losses.drop(Dropped::of(name, EffectDropCause::Number));
             return Ok(None);
         };
-        let look = BeamLook {
+        let strips = BeamStrips {
             texture: game_path::texture(&path)?,
             layers,
             tiles,
             scroll,
-            ms,
         };
         self.textures.insert(path);
-        Ok(Some(look))
+        Ok(Some(strips))
     }
 
     /// The layers of `draw`, as `beam` gives them; none for a count or a number past what the

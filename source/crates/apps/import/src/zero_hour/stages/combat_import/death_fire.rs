@@ -33,7 +33,7 @@ struct AtSource<T> {
 
 /// A detonation's effect as data writes it, `{ detonate = { weapon, past_host } }`.
 #[derive(Debug, Serialize)]
-struct Detonation<'a> {
+pub(crate) struct Detonation<'a> {
     detonate: Detonate<'a>,
 }
 
@@ -51,6 +51,15 @@ struct Detonate<'a> {
 )]
 const fn is_false(on: &bool) -> bool {
     !*on
+}
+
+impl<'a> Detonation<'a> {
+    /// The detonation of `weapon`, about the body of its unit's host under `past_host`.
+    pub(crate) const fn of(weapon: &'a DeclaredName, past_host: bool) -> Self {
+        Self {
+            detonate: Detonate { weapon, past_host },
+        }
+    }
 }
 
 impl DeathFire {
@@ -71,12 +80,7 @@ impl DeathFire {
         let mut table = keys.table(&DeathActionData { deaths });
         let mut listed: Vec<TomlValue> = Vec::with_capacity(1 + self.spawns.len());
         if let Some(weapon) = &self.strike {
-            let detonate = Detonation {
-                detonate: Detonate {
-                    weapon,
-                    past_host: self.past_host,
-                },
-            };
+            let detonate = Detonation::of(weapon, self.past_host);
             listed.push(TomlValue::of(&Self::at_source(detonate)));
         }
         for spawn in &self.spawns {

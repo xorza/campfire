@@ -15,20 +15,21 @@ use campfire_stats::{PlayerModifiers, UnitStats};
 use campfire_units::{Dead, Owner};
 use campfire_values::{NameId, UnitType};
 
+use crate::limit_book::{LimitBook, LimitKey};
 use crate::player_power::PlayerPower;
 use crate::power_book::PowerBook;
 use crate::requirement_book::Required;
 use crate::site::Site;
 use crate::supply::{SupplyParts, SupplyPartsItem, SupplySums};
 use crate::supply_book::SupplyBook;
-use crate::supply_cost_book::{SupplyCostBook, UnitSupply};
+use crate::supply_cost_book::{SupplyCostBook, SupplyUnit, UnitSupply};
 use crate::train_queue::TrainQueue;
 
-/// What the players hold: each one's supply and power, and the types of its living, complete
-/// units, which a requirement finds. It keeps what each unit counts for, and follows only the
-/// units that changed since: those whose owner, type, death, site or presence came or went, as
-/// its observers mark them, and those whose queue or, in a mode that counts power, whose stats
-/// changed, by its change tick. Derived, never state:
+/// What the players hold: each one's supply and power, the types of its living, complete units,
+/// which a requirement finds, and its count of each key of the limits. It keeps what each unit
+/// counts for, and follows only the units that changed since: those whose owner, type, death, site
+/// or presence came or went, as its observers mark them, and those whose queue or, in a mode that
+/// counts power, whose stats changed, by its change tick. Derived, never state:
 /// a following reader finds it as a count of the match would (04-capabilities/production.md,
 /// Supply and holdings follow what changed).
 #[derive(Resource, Debug, Default)]
@@ -42,6 +43,13 @@ pub(crate) struct Holdings {
     /// The types of the living, complete units each player holds, each with its count, by owner,
     /// then type.
     held: Vec<HeldCount>,
+    /// The living units of each key of the limits each player holds, sites among them, with the
+    /// trains of them it queues, by owner, then key (04-capabilities/production.md, A type may be
+    /// limited).
+    limited: Vec<LimitCount>,
+    /// What each unit counts for of the limits, itself and its queued trains, by its entity's
+    /// index, then key.
+    counted: Vec<KeyShare>,
     /// The units the observers marked since the last follow.
     marked: Vec<Entity>,
     /// The run of the last follow; none before the first, which counts every unit.
@@ -75,6 +83,32 @@ struct HeldCount {
     count: u32,
 }
 
+/// What a train holds of its player's as it joins a queue: the supply its unit uses, 0 in a match
+/// of no supply, and one of the key of its unit's limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Reserved {
+    pub(crate) owner: PlayerSlot,
+    pub(crate) supply: u32,
+    pub(crate) limit: Option<LimitKey>,
+}
+
+/// How many units of a key of the limits a player holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LimitCount {
+    owner: PlayerSlot,
+    key: LimitKey,
+    count: u32,
+}
+
+/// How many units of a key of the limits a unit counts for, itself or queued, by its entity's
+/// index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct KeyShare {
+    at: u32,
+    key: LimitKey,
+    count: u32,
+}
+
 /// The units the players own as the holdings follow them, riders among them, which leave the world
 /// but not their player's count: what supply counts of each, in a mode that counts it, the queues,
 /// by change tick, the owned units' stats, which power counts by, in a mode that counts it, and
@@ -85,6 +119,7 @@ pub(crate) struct OwnedUnits<'w, 's> {
     rules: Res<'w, SupplyBook>,
     costs: Res<'w, SupplyCostBook>,
     power: Res<'w, PowerBook>,
+    limits: Res<'w, LimitBook>,
     units: Query<'w, 's, (Entity, &'static Owner, SupplyParts), Allow<Disabled>>,
     queues: Query<'w, 's, (Entity, Ref<'static, TrainQueue>), Allow<Disabled>>,
     stats: Query<'w, 's, (Entity, Ref<'static, UnitStats>), (With<Owner>, Allow<Disabled>)>,
@@ -104,6 +139,7 @@ impl Holdings {
             owned.rules.last_changed(),
             owned.costs.last_changed(),
             owned.power.last_changed(),
+            owned.limits.last_changed(),
         ];
         let last = self
             .followed
@@ -113,6 +149,8 @@ impl Holdings {
             self.players.clear();
             self.power.clear();
             self.held.clear();
+            self.limited.clear();
+            self.counted.clear();
             self.marked.clear();
             for (entity, owner, parts) in &owned.units {
                 self.add(entity, owner.player_slot(), &parts, owned);
@@ -173,15 +211,29 @@ impl Holdings {
         self.used(player_slot) + u64::from(cost) <= self.cap(player_slot, max)
     }
 
-    /// Counts `cost` more used by `player_slot`, as a train joins the queue of `producer`, whose
-    /// share then holds it, so a count of its queue gives the same.
-    pub(crate) fn reserve(&mut self, producer: Entity, player_slot: PlayerSlot, cost: u32) {
+    /// Counts what `reserved` holds, as a train joins the queue of `producer`, whose share then
+    /// holds it, so a count of its queue gives the same.
+    pub(crate) fn reserve(&mut self, producer: Entity, reserved: Reserved) {
+        let Reserved {
+            owner: player_slot,
+            supply: cost,
+            limit,
+        } = reserved;
         let at = Self::index(producer);
         let share = self.units.get_mut(at).and_then(Option::as_mut);
         let share = share.filter(|share| share.entity == producer && share.owner == player_slot);
         let share = share.expect("a train joins the queue of a unit of its player's");
         share.supply.used += u64::from(cost);
         self.sums_mut(player_slot).used += u64::from(cost);
+        if let Some(key) = limit {
+            self.count_limit(producer, player_slot, key);
+        }
+    }
+
+    /// How many units of `key` `owner` holds, sites and queued trains among them.
+    pub(crate) fn limit_count(&self, owner: PlayerSlot, key: LimitKey) -> u32 {
+        self.limit_at(owner, key)
+            .map_or(0, |found| self.limited[found].count)
     }
 
     /// Whether a follow counted the units, as each tick's first does.
@@ -312,6 +364,7 @@ impl Holdings {
             "a unit's share is taken out first"
         );
         self.units[at] = Some(share);
+        self.count_limits(entity, owner, unit, &owned.limits);
         self.sums_mut(owner).add(share.supply);
         self.power_mut(owner).add(share.power);
         if let Some(unit_type) = share.held {
@@ -331,6 +384,20 @@ impl Holdings {
 
     /// Takes out what `share` counted for.
     fn take(&mut self, share: Share) {
+        let at = share.entity.index_u32();
+        let start = self.counted.partition_point(|counted| counted.at < at);
+        let end = start + self.counted[start..].partition_point(|counted| counted.at == at);
+        for taken in start..end {
+            let KeyShare { key, count, .. } = self.counted[taken];
+            let found = self
+                .limit_at(share.owner, key)
+                .expect("a counted unit's key is counted");
+            self.limited[found].count -= count;
+            if self.limited[found].count == 0 {
+                self.limited.remove(found);
+            }
+        }
+        self.counted.drain(start..end);
         self.sums_mut(share.owner).take(share.supply);
         self.power_mut(share.owner).take(share.power);
         if let Some(unit_type) = share.held {
@@ -342,6 +409,51 @@ impl Holdings {
                 self.held.remove(found);
             }
         }
+    }
+
+    /// Counts the unit `entity` of `owner`, as `unit` stands, for its key of `book`'s, living,
+    /// a site or not, and for each of its queued trains' units' keys.
+    fn count_limits(
+        &mut self,
+        entity: Entity,
+        owner: PlayerSlot,
+        unit: SupplyUnit<'_>,
+        book: &LimitBook,
+    ) {
+        let own = book.of_type(unit.unit_type).filter(|_| !unit.dead);
+        let queued = unit.queue.map_or(&[][..], TrainQueue::entries);
+        let queued = queued
+            .iter()
+            .filter_map(|queued| book.of_action(queued.action));
+        for key in own.into_iter().chain(queued) {
+            self.count_limit(entity, owner, key);
+        }
+    }
+
+    /// Counts one more unit of `key` for `entity`, of `owner`.
+    fn count_limit(&mut self, entity: Entity, owner: PlayerSlot, key: LimitKey) {
+        let at = entity.index_u32();
+        match (self.counted).binary_search_by_key(&(at, key), |counted| (counted.at, counted.key)) {
+            Ok(found) => self.counted[found].count += 1,
+            Err(place) => self.counted.insert(place, KeyShare { at, key, count: 1 }),
+        }
+        match self.limit_at(owner, key) {
+            Ok(found) => self.limited[found].count += 1,
+            Err(place) => self.limited.insert(
+                place,
+                LimitCount {
+                    owner,
+                    key,
+                    count: 1,
+                },
+            ),
+        }
+    }
+
+    /// Where `owner`'s count of `key` stands among the limited, or would.
+    fn limit_at(&self, owner: PlayerSlot, key: LimitKey) -> Result<usize, usize> {
+        self.limited
+            .binary_search_by_key(&(owner, key), |limited| (limited.owner, limited.key))
     }
 
     /// Where `owner`'s count of `unit_type` stands among the held, or would.
@@ -408,124 +520,4 @@ impl Cache for Holdings {
 }
 
 #[cfg(test)]
-mod tests {
-    use bevy_ecs::system::SystemState;
-    use campfire_declarations::{ById, ByIdBuilder};
-
-    use super::*;
-    use crate::mode_supply_data::ModeSupplyData;
-    use crate::supply_data::SupplyData;
-
-    /// The holdings of `world` as they follow its units.
-    fn follow(
-        world: &mut World,
-        state: &mut SystemState<(ResMut<'_, Holdings>, OwnedUnits<'_, '_>)>,
-    ) {
-        let (mut holdings, owned) = state.get_mut(world).unwrap();
-        holdings.follow(&owned);
-        state.apply(world);
-    }
-
-    #[test]
-    fn a_unit_that_takes_a_freed_index_before_the_follow_replaces_the_share_the_index_held() {
-        // Depots give 4 and are held; a mode of a most of 10.
-        let depot = UnitType::new(1);
-        let mut types = ByIdBuilder::default();
-        types.set(
-            depot,
-            SupplyData {
-                cost: 0,
-                provides: 4,
-            },
-        );
-        let mut world = World::new();
-        world.insert_resource(SupplyBook(Some(ModeSupplyData { max: 10 })));
-        world.insert_resource(SupplyCostBook::new(types.build(), &ById::default()));
-        world.insert_resource(PowerBook(None));
-        world.init_resource::<Holdings>();
-        world.add_observer(Holdings::inserted);
-        world.add_observer(Holdings::removed);
-        let mut state = SystemState::new(&mut world);
-        let player = PlayerSlot::new(0);
-        let owned = (Owner::new(player), depot);
-        let first = world.spawn(owned).id();
-        let second = world.spawn(owned).id();
-        follow(&mut world, &mut state);
-        let holdings = world.resource::<Holdings>();
-        assert_eq!(holdings.cap(player, 10), 8);
-        assert!(holdings.held_at(player, depot).is_ok());
-        // The first despawns and a new depot takes its index, of the next generation, before the
-        // next follow: the follow takes out the first's share as it counts the new one,
-        // 8 - 4 + 4 = 8, not 12.
-        let reused = world.despawn_no_free(first).unwrap();
-        let third = world.spawn_at(reused, owned).unwrap().id();
-        assert_eq!((third.index(), third == first), (first.index(), false));
-        follow(&mut world, &mut state);
-        let holdings = world.resource::<Holdings>();
-        assert_eq!(holdings.cap(player, 10), 8);
-        assert_eq!(holdings.held[0].count, 2);
-        // The marks go in entity order, the older generation first; counted the other way, the
-        // new depot's count still takes out the share of the one gone whose index it took, and
-        // the count of the one gone leaves the new one's.
-        let reused = world.despawn_no_free(third).unwrap();
-        let fourth = world.spawn_at(reused, owned).unwrap().id();
-        let (mut holdings, owned) = state.get_mut(&mut world).unwrap();
-        holdings.marked.clear();
-        holdings.recount(fourth, &owned);
-        holdings.recount(third, &owned);
-        assert_eq!(holdings.cap(player, 10), 8);
-        assert_eq!(holdings.held[0].count, 2);
-        state.apply(&mut world);
-        let third = fourth;
-        // Both go: nothing is given, and no depot is held.
-        world.despawn(second);
-        world.despawn(third);
-        follow(&mut world, &mut state);
-        let holdings = world.resource::<Holdings>();
-        assert_eq!(holdings.cap(player, 10), 0);
-        assert!(holdings.held.is_empty());
-    }
-
-    #[test]
-    fn a_cap_is_what_the_units_give_at_most_the_max_and_a_reserve_adds_to_what_is_used() {
-        let [first, second, absent] = [0, 1, 5].map(PlayerSlot::new);
-        let producer = Entity::from_raw_u32(3).unwrap();
-        let mut holdings = Holdings {
-            players: vec![
-                SupplySums { used: 7, given: 30 },
-                SupplySums { used: 2, given: 8 },
-            ],
-            units: vec![
-                None,
-                None,
-                None,
-                Some(Share {
-                    entity: producer,
-                    owner: first,
-                    supply: UnitSupply { used: 7, given: 30 },
-                    held: None,
-                    power: Num::ZERO,
-                }),
-            ],
-            ..Holdings::default()
-        };
-        assert_eq!(
-            [
-                holdings.cap(first, 20),
-                holdings.cap(second, 20),
-                holdings.cap(absent, 20)
-            ],
-            [20, 8, 0]
-        );
-        // 7 + 13 = 20 fits a cap of 20; 7 + 14 does not.
-        assert!(holdings.has_room(first, 13, 20) && !holdings.has_room(first, 14, 20));
-        holdings.reserve(producer, first, 13);
-        assert_eq!(holdings.used(first), 20);
-        assert!(holdings.has_room(first, 0, 20) && !holdings.has_room(first, 1, 20));
-        // The producer's share holds the reserve, so a count of its queue takes out all 20.
-        let share = holdings.units[3].unwrap();
-        assert_eq!(share.supply.used, 20);
-        holdings.take(share);
-        assert_eq!((holdings.used(first), holdings.cap(first, 20)), (0, 0));
-    }
-}
+mod tests;

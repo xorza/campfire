@@ -52,8 +52,10 @@ pub struct StraightData {
 /// its target by at most `turn_rate` degrees a second; it flies straight at its target within
 /// `lock` meters on the ground, or at its point within `point_lock`, `lock` when it has none; it
 /// holds `cruise`'s height over its target until within its dive; as `fuel_ms` from its ignition
-/// runs out it ends, or falls by `fall_gravity` m/s² when it has one; and, unless it `tracks` its
-/// target, it flies to the point where its target stood as it launched.
+/// runs out, if it has a fuel, it ends, or falls by `fall_gravity` m/s² when it has one, and one of
+/// no fuel flies until it ends otherwise, as Zero Hour's `MissileAIUpdate` takes a `FuelLifetime`
+/// of 0 as none (04-capabilities/actions.md, A missile of no fuel flies on); and, unless it
+/// `tracks` its target, it flies to the point where its target stood as it launched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SteerData {
     pub(crate) launch_speed: Option<Num>,
@@ -63,7 +65,7 @@ pub struct SteerData {
     pub(crate) straight: Num,
     pub(crate) lock: Num,
     pub(crate) point_lock: Option<Num>,
-    pub(crate) fuel_ms: u32,
+    pub(crate) fuel_ms: Option<u32>,
     pub(crate) fall_gravity: Option<Num>,
     pub(crate) cruise: Option<CruiseData>,
     pub(crate) tracks: bool,
@@ -338,10 +340,10 @@ impl Serialize for CurveData {
 }
 
 impl SteerData {
-    /// A steer that turns by at most `turn_rate` degrees a second and flies for `fuel_ms`, leaving
-    /// at its projectile's speed, ignited and straight at once, with no lock, no cruise and no
-    /// fall, and tracking its target, until a setter gives it more.
-    pub const fn builder(turn_rate: Num, fuel_ms: u32) -> SteerDataBuilder {
+    /// A steer that turns by at most `turn_rate` degrees a second, leaving at its projectile's
+    /// speed, ignited and straight at once, with no lock, no cruise, no fuel and no fall, and
+    /// tracking its target, until a setter gives it more.
+    pub const fn builder(turn_rate: Num) -> SteerDataBuilder {
         SteerDataBuilder(Self {
             launch_speed: None,
             ignition_ms: 0,
@@ -350,7 +352,7 @@ impl SteerData {
             straight: Num::ZERO,
             lock: Num::ZERO,
             point_lock: None,
-            fuel_ms,
+            fuel_ms: None,
             fall_gravity: None,
             cruise: None,
             tracks: true,
@@ -368,6 +370,12 @@ impl SteerDataBuilder {
     #[must_use]
     pub const fn ignition_ms(mut self, ignition_ms: u32) -> Self {
         self.0.ignition_ms = ignition_ms;
+        self
+    }
+
+    #[must_use]
+    pub const fn fuel_ms(mut self, fuel_ms: u32) -> Self {
+        self.0.fuel_ms = Some(fuel_ms);
         self
     }
 
@@ -413,13 +421,16 @@ impl SteerDataBuilder {
         self
     }
 
-    /// The steer; an error for a fuel of 0, a turn rate or an acceleration below 0, a fall's
-    /// gravity of 0 or below, or a launch speed, a straight run, a lock, a point's lock or a
+    /// The steer; an error for a fuel of 0, a fall of no fuel, a turn rate or an acceleration below
+    /// 0, a fall's gravity of 0 or below, or a launch speed, a straight run, a lock, a point's lock or a
     /// cruise's height or dive below 0 or past `MAX_BOUND`.
     pub fn build(self) -> Result<SteerData, ProjectileDataError> {
         let steer = self.0;
-        if steer.fuel_ms == 0 {
+        if steer.fuel_ms == Some(0) {
             return Err(ProjectileDataError::SteerFuel);
+        }
+        if steer.fuel_ms.is_none() && steer.fall_gravity.is_some() {
+            return Err(ProjectileDataError::SteerFall);
         }
         let holds = |value: Num| (Num::ZERO..=MAX_BOUND).contains(&value);
         let numbers = [
@@ -468,13 +479,13 @@ impl<'de> Deserialize<'de> for SteerData {
             #[serde(default)]
             lock: Num,
             point_lock: Option<Num>,
-            fuel_ms: u32,
+            fuel_ms: Option<u32>,
             fall_gravity: Option<Num>,
             cruise: Option<CruiseData>,
             tracks: Option<bool>,
         }
         let fields = Fields::deserialize(deserializer)?;
-        let mut builder = Self::builder(fields.turn_rate, fields.fuel_ms)
+        let mut builder = Self::builder(fields.turn_rate)
             .ignition_ms(fields.ignition_ms)
             .acceleration(fields.acceleration)
             .straight(fields.straight)
@@ -485,6 +496,9 @@ impl<'de> Deserialize<'de> for SteerData {
         }
         if let Some(point_lock) = fields.point_lock {
             builder = builder.point_lock(point_lock);
+        }
+        if let Some(fuel) = fields.fuel_ms {
+            builder = builder.fuel_ms(fuel);
         }
         if let Some(gravity) = fields.fall_gravity {
             builder = builder.fall_gravity(gravity);
@@ -519,7 +533,9 @@ impl Serialize for SteerData {
         if let Some(point_lock) = self.point_lock {
             map.serialize_entry("point_lock", &point_lock)?;
         }
-        map.serialize_entry("fuel_ms", &self.fuel_ms)?;
+        if let Some(fuel) = self.fuel_ms {
+            map.serialize_entry("fuel_ms", &fuel)?;
+        }
         if let Some(gravity) = self.fall_gravity {
             map.serialize_entry("fall_gravity", &gravity)?;
         }

@@ -44,7 +44,15 @@ pub(crate) enum ModuleClass {
     Slaved,
     /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
     UpgradeDie,
+    /// A `CreateObjectDie`, whose object makes a creation list as it dies.
+    CreateDie,
     Overcharge,
+    /// A `MissileLauncherBuildingUpdate`, whose door its power's ready frame drives.
+    LauncherDoor,
+    /// A `NeutronBlastBehavior`, whose object's death sets off a neutron blast.
+    NeutronBlast,
+    /// A `ParticleUplinkCannonUpdate`, whose object fires its power's beam.
+    UplinkCannon,
     /// A `PowerPlantUpdate`, whose plant's rods its upgrade extends.
     PowerPlant,
     RepairDock,
@@ -65,6 +73,7 @@ pub(crate) enum ModuleClass {
     DumbProjectile,
     /// A `MissileAIUpdate`, which is no AI module of an object that fights.
     Missile,
+    NeutronMissile,
     Ai(AiClass),
     Production,
     ProductionExit(ExitClass),
@@ -73,6 +82,8 @@ pub(crate) enum ModuleClass {
     StealthDetector,
     ShroudChange,
     HeightDie,
+    /// A `SmartBombTargetHomingUpdate`, which steers its bomb toward its target.
+    SmartBombHoming,
 }
 
 /// An AI module's class: those whose own fields the import reads, and `Other` for every other
@@ -120,12 +131,13 @@ pub(crate) enum UpgradeClass {
     Other,
 }
 
-/// A death module's class: a slow death, an aircraft's, or an `FXListDie`.
+/// A death module's class: a slow death, an aircraft's, a neutron missile's, or an `FXListDie`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DeathClass {
     SlowDeath,
     JetSlowDeath,
     HelicopterSlowDeath,
+    NeutronSlowDeath,
     FxListDie,
 }
 
@@ -283,13 +295,18 @@ impl ModuleClass {
         ("stealthdetectorupdate", Self::StealthDetector),
         ("dynamicshroudclearingrangeupdate", Self::ShroudChange),
         ("heightdieupdate", Self::HeightDie),
+        ("smartbombtargethomingupdate", Self::SmartBombHoming),
         ("physicsbehavior", Self::Physics),
         ("lifetimeupdate", Self::Lifetime),
         ("propagandatowerbehavior", Self::PropagandaTower),
         ("hordeupdate", Self::Horde),
         ("slavedupdate", Self::Slaved),
         ("upgradedie", Self::UpgradeDie),
+        ("createobjectdie", Self::CreateDie),
         ("overchargebehavior", Self::Overcharge),
+        ("missilelauncherbuildingupdate", Self::LauncherDoor),
+        ("neutronblastbehavior", Self::NeutronBlast),
+        ("particleuplinkcannonupdate", Self::UplinkCannon),
         ("powerplantupdate", Self::PowerPlant),
         ("repairdockupdate", Self::RepairDock),
         ("grantupgradecreate", Self::GrantUpgradeCreate),
@@ -326,9 +343,14 @@ impl ModuleClass {
             "helicopterslowdeathbehavior",
             Self::Death(DeathClass::HelicopterSlowDeath),
         ),
+        (
+            "neutronmissileslowdeathbehavior",
+            Self::Death(DeathClass::NeutronSlowDeath),
+        ),
         ("fxlistdie", Self::Death(DeathClass::FxListDie)),
         ("dumbprojectilebehavior", Self::DumbProjectile),
         ("missileaiupdate", Self::Missile),
+        ("neutronmissileupdate", Self::NeutronMissile),
         ("supplytruckaiupdate", Self::Ai(AiClass::SupplyTruck)),
         ("workeraiupdate", Self::Ai(AiClass::Worker)),
         ("dozeraiupdate", Self::Ai(AiClass::Dozer)),

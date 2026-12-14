@@ -193,15 +193,15 @@ impl Casts {
             }
             let time = times.slot(aim.slot).expect("a slot the unit has");
             if time.toggle {
-                if now >= time.ready_at {
+                if now >= time.ready_by(now) {
                     times.toggle_off(aim.slot);
                     let rank = slot.rank.expect("a slot whose toggle is on is learned");
                     let player = cooldowns.of_mut(owner).map(Mut::into_inner);
-                    Cooldowns::of(&mut times, player).cool_down(
-                        aim.slot,
-                        action.cooldown_holder.kept(slot_action),
-                        now.after(action.values(rank).cooldown),
-                    );
+                    let ready_at = now.after(action.values(rank).cooldown);
+                    Cooldowns::of(&mut times, player).commit(SlotCommit {
+                        player: action.cooldown.holder().kept(slot_action),
+                        ..SlotCommit::cooling(aim.slot, now, ready_at)
+                    });
                 }
                 progress.end(dues);
                 continue;

@@ -65,6 +65,9 @@ pub enum DataKind {
     /// A container's riders, in their order, which its panel lists (04-capabilities/interaction.md,
     /// A container keeps its riders in order).
     Riders,
+    /// The public cooldowns of a player's units, on its entity, which every client shows
+    /// (04-capabilities/actions.md, A cooldown may be public).
+    PublicTimers,
 }
 
 impl DataKind {
@@ -86,7 +89,8 @@ impl DataKind {
             | Self::ModeState
             | Self::PlayerModifiers
             | Self::UnitStateAll
-            | Self::PlayerStateAll => Recipients::ALL,
+            | Self::PlayerStateAll
+            | Self::PublicTimers => Recipients::ALL,
             Self::UnitStateTeam | Self::PlayerStateTeam => Recipients::ALLIES,
             Self::Pools
             | Self::Cooldowns
@@ -135,7 +139,8 @@ impl DataKind {
             | Self::Prediction
             | Self::Server
             | Self::Commanded
-            | Self::Sight => Recipients::NONE,
+            | Self::Sight
+            | Self::PublicTimers => Recipients::NONE,
         }
     }
 
@@ -151,7 +156,8 @@ impl DataKind {
             | Self::PlayerStateOwner
             | Self::PlayerStateTeam
             | Self::PlayerStateAll
-            | Self::PlayerCooldowns => true,
+            | Self::PlayerCooldowns
+            | Self::PublicTimers => true,
             Self::Unit
             | Self::Life
             | Self::Pools
@@ -210,6 +216,7 @@ mod tests {
                 DataKind::Commanded,
                 DataKind::Sight,
                 DataKind::PlayerCooldowns,
+                DataKind::PublicTimers,
             ]
         );
     }

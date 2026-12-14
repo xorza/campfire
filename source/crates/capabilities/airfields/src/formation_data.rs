@@ -5,8 +5,8 @@ use serde::Deserialize;
 
 /// A run's `formation`: `count` aircraft, `spacing` meters apart down each arm of their V behind
 /// the lead, whose drops land at the run's point plus their offset in the V times `1 − converge`,
-/// every one's but the lead's a draw within `scatter` meters further (strikes-from-the-air.md, A
-/// formation is a V behind its lead).
+/// every one's but the lead's a draw within `scatter` meters further (04-capabilities/airfields.md,
+/// A formation is a V behind its lead).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FormationData {

@@ -9,11 +9,12 @@ use campfire_values::{ActionId, Allegiance, Rank, UnitType};
 use crate::damage::{Damage, DamageCause};
 use crate::pass_queue::PassQueue;
 use crate::splash_shot::SplashShot;
+use crate::swell::SwellShare;
 use crate::weapon::Weapon;
 
 /// A shot of a weapon its unit fires by itself, from no slot, at the first rank: a pulse's, a
 /// defense's or a mine's. Its unit, of its type, at its place, for its allegiance, with the stats
-/// its damage reads and the roll it drew.
+/// its damage reads, the roll it drew, and the share of its splash's rings it reaches.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct OwnShot<'a> {
     pub(crate) source: StableId,
@@ -24,6 +25,7 @@ pub(crate) struct OwnShot<'a> {
     pub(crate) weapon: &'a Weapon,
     pub(crate) stats: &'a [Num],
     pub(crate) roll: Num,
+    pub(crate) swell: SwellShare,
 }
 
 /// Where a shot of its own strikes: about its unit's place, or at a unit, about a point.
@@ -83,6 +85,7 @@ impl OwnShot<'_> {
             position: if splash.at_source { self.place } else { at },
             shape: Shape::POINT,
             kin: self.weapon.kin(Some(self.unit_type)),
+            swell: self.swell,
         })
     }
 

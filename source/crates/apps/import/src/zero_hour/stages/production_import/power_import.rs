@@ -1,37 +1,49 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
+use std::num::NonZeroU8;
 
-use campfire_actions::{ActionKeys, CooldownHolder, Targeting};
+use campfire_actions::CooldownHolder;
+use campfire_airfields::RunEdge;
 use campfire_common::DeclaredName;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
+use campfire_production::{DriveData, DriveFastData, DrivenData};
 use campfire_values::{FilterData, Stat, TagFilterData};
 
 use crate::zero_hour::error::NameError;
-use crate::zero_hour::format::game_float;
-use crate::zero_hour::format::ini::creation_list_ini::CreationNugget;
+use crate::zero_hour::format::ini::creation_list_ini::{CreationNugget, IniAttack};
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_power::{CreateLocation, IniOclPower};
+use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
+use crate::zero_hour::format::ini::object_ini::neutron_blast::NeutronBlast;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
+use crate::zero_hour::format::ini::object_ini::uplink_beam::UplinkBeam;
 use crate::zero_hour::format::ini::special_power_ini::IniSpecialPower;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
+use crate::zero_hour::format::{game_float, game_frames};
+use crate::zero_hour::looks::object_flight::ObjectFlight;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::rules::uplink_frames::UplinkFrames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::ping_scan::PingScan;
 use crate::zero_hour::stages::production_import::power_cast::{
-    PowerCast, PowerEffect, PowerNames, PowerReload,
+    BlastSpawn, PowerCast, PowerNames, PowerReload,
 };
-use crate::zero_hour::stages::production_import::power_strike::{
-    PowerStrike, StrikeDrop, StrikeRun, StrikeTransport,
-};
+use crate::zero_hour::stages::production_import::power_strike::{PowerStrike, StrikeLevel};
+use crate::zero_hour::stages::production_import::strike_list::StrikeList;
 use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
+use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::{NamedObject, PlannedType};
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
@@ -47,8 +59,13 @@ pub(crate) struct PowerImport {
     overcharges: BTreeMap<DeclaredName, ImportedModifier>,
     /// The module each power is made of, its first producer's, by the power's name.
     lists: BTreeMap<String, IniOclPower>,
+    /// The cannon each power of a beam is made of and its object's name, its first producer's,
+    /// by the power's name.
+    beams: BTreeMap<String, (String, IniUplinkCannon)>,
     /// The overcharges' toggles made, by their ids.
     toggles: BTreeSet<DeclaredName>,
+    /// The slots the attacks of powers lock.
+    locks: BTreeSet<WeaponSlot>,
 }
 
 /// The one object a power's list makes, which the cast's area is: of a single-burst
@@ -86,18 +103,18 @@ impl<'r> Marker<'r> {
 }
 
 /// A special power's button as its conversion finds it: the power's name and its template, the
-/// producer's module of it, and the button.
+/// producer's module of it, an `OCLSpecialPower` or a cannon, and the button.
 #[derive(Debug)]
-struct PowerAt<'r, 'b> {
+struct PowerAt<'r, 'b, M = &'r IniOclPower> {
     name: &'b str,
     power: &'r IniSpecialPower,
-    module: &'r IniOclPower,
+    module: M,
     button: NamedButton<'b>,
 }
 
-impl<'r> PowerAt<'r, '_> {
+impl<'r, M> PowerAt<'r, '_, M> {
     /// When its cast may be cast again: after its `ReloadTime`, on its player's timer under
-    /// `SharedSyncedTimer`, else its caster's.
+    /// `SharedSyncedTimer`, else its caster's, which every player sees under `PublicTimer`.
     const fn reload(&self) -> PowerReload {
         let holder = if self.power.shared {
             CooldownHolder::Player
@@ -107,11 +124,12 @@ impl<'r> PowerAt<'r, '_> {
         PowerReload {
             reload_ms: self.power.reload_ms,
             holder,
+            public: self.power.public,
         }
     }
 
     /// What its button made: the cast `cast` of the id `id`, while its producer's tags pass
-    /// `when`, as `reload` says, of `sciences`, and its marker `unit`.
+    /// `when`, as `reload` says, of `sciences`, and its marker `unit`, if it has one.
     fn made(
         &self,
         cx: &ProductionCx<'r, '_>,
@@ -119,7 +137,7 @@ impl<'r> PowerAt<'r, '_> {
         when: Option<TagFilterData>,
         cast: PowerCast,
         sciences: Vec<String>,
-        unit: NamedObject<'r>,
+        unit: Option<NamedObject<'r>>,
     ) -> MadePower<'r> {
         let message = action_message(&id);
         let text = ProductionImport::text(&cx.rules.strings, self.button.button, self.name);
@@ -128,26 +146,27 @@ impl<'r> PowerAt<'r, '_> {
                 keys: cast.keys(when, self.reload(), &message),
                 made: MadeSection::Cast(cast),
             }),
-            drop: None,
+            run_actions: BTreeMap::new(),
             id,
             message,
             text,
             sciences,
-            unit: Some(unit),
+            unit,
         }
     }
 }
 
-/// What a power's, an overcharge's or a switch's button made: its action's id, its message and its text, the
-/// action the first time it is made, and the drop action its run casts, by its id, the sciences it
-/// needs, and the object its marker is, which production visits as it does a trained unit.
+/// What a power's, an overcharge's or a switch's button made: its action's id, its message and its
+/// text, the action and the actions its runs deliver by, their drops and their bombs' deaths, by
+/// their ids, the first time it is made, the sciences it needs, and the object its marker is,
+/// which production visits as it does a trained unit.
 #[derive(Debug)]
 pub(super) struct MadePower<'r> {
     pub(super) id: DeclaredName,
     pub(super) message: String,
     pub(super) text: String,
     pub(super) action: Option<ImportedAction>,
-    pub(super) drop: Option<(DeclaredName, ImportedAction)>,
+    pub(super) run_actions: BTreeMap<DeclaredName, ImportedAction>,
     pub(super) sciences: Vec<String>,
     pub(super) unit: Option<NamedObject<'r>>,
 }
@@ -156,10 +175,11 @@ impl PowerImport {
     /// Converts the special power button `named` of the set of `producer` to a cast of its
     /// producer, made once (09-zero-hour.md, A power is a cast of its building): of an
     /// `OCLSpecialPower` of its power made where its player aims, whose list makes a marker, a
-    /// heal's burst or a scan's ping, or at the play area's edge nearest it, whose list delivers a
-    /// strike from the air, and of the power's first producer's lists alone; its action and the
+    /// heal's burst or a scan's ping, or at the play area's edge nearest it or farthest from the
+    /// aim, whose list delivers a strike from the air, and of the power's first producer's lists
+    /// alone; its action and the
     /// marker's object, which the cast's area is, unless it drops the button
-    /// (strikes-from-the-air.md, A strike power is a cast of a run).
+    /// (09-zero-hour.md, A strike power is a cast of a run).
     pub(super) fn power<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
@@ -184,17 +204,32 @@ impl PowerImport {
         let power = named.button.power.as_deref();
         let held = power.and_then(|name| Some((name, rules.powers.named(name)?)));
         let (name, power) = held.ok_or(PowerDropCause::NoPower)?;
+        // A cannon's power fires its beam (09-zero-hour.md, The Particle Cannon's beam is a unit
+        // its building drives).
+        let cannon = producer.object.uplink_cannon();
+        if let Some(cannon) = cannon.filter(|cannon| cannon.power.as_deref() == Some(name)) {
+            let at = PowerAt {
+                name,
+                power,
+                module: cannon,
+                button: named,
+            };
+            return self.beam(cx, needed, producer, &at);
+        }
         let module = producer.object.powers().ocl.iter();
         let module = module
             .into_iter()
             .find(|module| module.power.as_deref() == Some(name))
             .ok_or(PowerDropCause::NoPower)?;
-        if !matches!(
-            module.location,
-            CreateLocation::AtLocation | CreateLocation::EdgeNearSource
-        ) {
-            return Err(PowerDropCause::NotAtLocation);
-        }
+        // A list at the play area's edge is a strike's, from the side nearest the building or
+        // the corner farthest from the aim (04-capabilities/airfields.md, A run may enter at the
+        // corner farthest from its target).
+        let edge = match module.location {
+            CreateLocation::AtLocation => None,
+            CreateLocation::EdgeNearSource => Some(RunEdge::NearSource),
+            CreateLocation::EdgeFarthestFromTarget => Some(RunEdge::FarFromTarget),
+            _ => return Err(PowerDropCause::NotAtLocation),
+        };
         // A power is one action, of its first producer's lists: a producer of other lists drops
         // its button, written down (09-zero-hour.md, A power is a cast of its building).
         if self.lists.get(name).is_some_and(|first| first != module) {
@@ -206,9 +241,15 @@ impl PowerImport {
             module,
             button: named,
         };
-        let mut made = if module.location == CreateLocation::EdgeNearSource {
+        // A list that orders an attack orders its building's, at the aim wherever the list is
+        // made, as `AttackNugget::create` attacks its secondary point.
+        let mut made = if let Some(attack) = module.attack(&rules.creation_lists) {
+            self.attack(cx, needed, producer, &at, *attack)?
+        } else if let Some(weapon) = module.fired(&rules.creation_lists) {
+            Self::fired(cx, needed, producer, &at, weapon)?
+        } else if let Some(edge) = edge {
             let list = module.list.as_deref().ok_or(PowerDropCause::NoDelivery)?;
-            self.strike(cx, needed, producer, &at, list)?
+            self.strike(cx, needed, producer, &at, (list, edge))?
         } else {
             let list = module.list.as_deref().ok_or(PowerDropCause::NoMarker)?;
             match Marker::of(rules, list).ok_or(PowerDropCause::NoMarker)? {
@@ -219,7 +260,7 @@ impl PowerImport {
         // A power is made once, of the first producer that holds its button.
         if self.lists.insert(name.to_owned(), module.clone()).is_some() {
             made.action = None;
-            made.drop = None;
+            made.run_actions.clear();
         }
         Ok(made)
     }
@@ -292,14 +333,17 @@ impl PowerImport {
             power_names.give(&mut self.modifiers, (first_perk, first), &upgrades);
             self.stats.insert(power_names.heal.clone());
         }
-        let cast = PowerCast::new(area, PowerEffect::Heal(power_names.heal.clone()));
+        let cast = PowerCast::Heal {
+            area,
+            stat: power_names.heal.clone(),
+        };
         Ok(at.made(
             cx,
             power_names.id.clone(),
             Some(power_names.when()),
             cast,
             sciences,
-            unit,
+            Some(unit),
         ))
     }
 
@@ -334,62 +378,226 @@ impl PowerImport {
             name: typed.name.clone(),
             object: typed.object,
         };
-        let cast = PowerCast::new(area, PowerEffect::Scan);
-        Ok(at.made(cx, id, when, cast, Vec::new(), unit))
+        let cast = PowerCast::Scan { area };
+        Ok(at.made(cx, id, when, cast, Vec::new(), Some(unit)))
     }
 
-    /// The strike of the power `at`, whose list `list` delivers it from the play area's edge
-    /// nearest its producer (strikes-from-the-air.md, A strike power is a cast of a run): of one
-    /// `DeliverPayload` nugget, of a transport that flies on wings and drops one payload of bombs
-    /// that fall by themselves and fire a weapon as they die, each the bomb's projectile type,
-    /// while its producer holds the tag of the power's science's perk, or else of the upgrade its
-    /// button needs, if any. `losses` takes the drop's offset and variance, and a bomb's height
-    /// that counts structures.
+    /// The cast of the power `at`, whose list orders its building's `attack` (09-zero-hour.md,
+    /// The Scud Storm is an attack its power orders): of the point it is cast at, for the
+    /// attack's shots, holding the lock of its slot, which the building's own weapons of the
+    /// slot fire under alone, while its producer holds the tag of `needed` of the upgrade its
+    /// button needs, if any.
+    fn attack<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        at: &PowerAt<'r, '_>,
+        attack: IniAttack,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let lock = AbilityLock::of(producer.object, rules).map(AbilityLock::slot);
+        if lock != Some(attack.slot) {
+            return Err(PowerDropCause::Attack);
+        }
+        let shots = u8::try_from(attack.shots).ok().and_then(NonZeroU8::new);
+        let shots = shots.ok_or(PowerDropCause::Attack)?;
+        let id = ImportName::latin(at.name).id("power");
+        let id = id.map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        self.locks.insert(attack.slot);
+        let cast = PowerCast::Attack {
+            modifier: rules.names.weapon_lock(attack.slot).clone(),
+            shots,
+        };
+        Ok(at.made(cx, id, when, cast, Vec::new(), None))
+    }
+
+    /// The cast of the power `at`, whose list fires `weapon` (09-zero-hour.md, The Nuclear Missile
+    /// is a cast of its missile): of the point it is cast at, delivering the weapon's projectile
+    /// from the producer, whose end spawns the blast of its neutron slow death, while its producer
+    /// holds the tag of `needed` of the upgrade its button needs, if any; the losses of its flight
+    /// and its blasts written down.
+    fn fired<'r>(
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        at: &PowerAt<'r, '_>,
+        weapon_name: &str,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let weapon = rules
+            .weapons
+            .get(weapon_name)
+            .ok_or(PowerDropCause::Fired)?;
+        let object = weapon.projectile.as_deref();
+        let object = object.and_then(|name| rules.objects.named(name));
+        let object = object.ok_or(PowerDropCause::Fired)?;
+        let death = NeutronBlast::death(object).ok_or(PowerDropCause::Fired)?;
+        let blast = rules.objects.named(&NeutronBlast::name(&object.name));
+        let blast = blast.ok_or(PowerDropCause::Fired)?;
+        let flight = ObjectFlight::of(object, &rules.locomotors).ok_or(PowerDropCause::Fired)?;
+        let gravity = rules.game_data.gravity;
+        let projectile = flight.projectile(weapon, object, &rules.names, gravity);
+        let projectile = projectile.map_err(|_| PowerDropCause::Fired)?;
+        let missile = PlannedType::projectile(object, projectile, rules);
+        let missile = missile.map_err(|_| PowerDropCause::Fired)?;
+        let life_ms = Self::midpoint_ms(death.delay_ms).ok_or(PowerDropCause::Fired)?;
+        let id = ImportName::latin(at.name).id("power");
+        let id = id.map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        let missile = cx.names.admit(missile).map_err(|_| PowerDropCause::Fired)?;
+        let missile = missile.name.declared().clone();
+        let blast = cx
+            .names
+            .unit_type(blast, rules)
+            .map_err(|_| PowerDropCause::Fired)?;
+        let blast = blast.name.declared().clone();
+        if matches!(flight, ObjectFlight::Neutron(_)) {
+            let loss = Dropped::of(at.button.name, PowerDropCause::NeutronFlight);
+            cx.stores.losses.drop(loss);
+        }
+        let loss = Dropped::of(at.button.name, PowerDropCause::NeutronBlast);
+        cx.stores.losses.drop(loss);
+        let cast = PowerCast::Missile {
+            weapon: weapon_name.to_owned(),
+            missile,
+            blast: BlastSpawn {
+                unit_type: blast,
+                life_ms,
+            },
+        };
+        Ok(at.made(cx, id, when, cast, Vec::new(), None))
+    }
+
+    /// The cast of the power `at`, whose producer's cannon fires its beam (09-zero-hour.md, The
+    /// Particle Cannon's beam is a unit its building drives): of the point it is cast at, which
+    /// spawns there the beam of the power's first producer's cannon, tied to its caster, for its
+    /// travel, its firing and its shrink, while its producer holds the tag of `needed` of the
+    /// upgrade its button needs, if any; the producer drives its beam at its cannon's speeds and
+    /// ends it within its travel and shrink as it is disabled, and the beam goes from its travel
+    /// on (04-capabilities/production.md, A tied unit may be driven). A producer of a cannon other
+    /// than the first's but for its laser and its antenna drops its button; one of another laser
+    /// fires the first's, a loss, and so are each beam's leftovers.
+    fn beam<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        at: &PowerAt<'r, '_, &'r IniUplinkCannon>,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let cannon = at.module;
+        let first = (producer.object.name.clone(), cannon.clone());
+        let (first_name, first) = self.beams.get(at.name).unwrap_or(&first);
+        let beam_rules = |cannon: &IniUplinkCannon| IniUplinkCannon {
+            laser: None,
+            raise_ms: 0.0,
+            ready_delay_ms: 0.0,
+            ..cannon.clone()
+        };
+        if beam_rules(first) != beam_rules(cannon) {
+            return Err(PowerDropCause::OtherLists);
+        }
+        let beam = rules.objects.named(&UplinkBeam::name(first_name));
+        let beam = beam.ok_or(PowerDropCause::Beam)?;
+        let frames = UplinkFrames::of(cannon).map_err(|_| PowerDropCause::Beam)?;
+        let speed = |speed: f32| {
+            let speed = game_float::to_num(speed).ok();
+            speed.and_then(Distance::new).ok_or(PowerDropCause::Beam)
+        };
+        let drive = DriveData {
+            speed: speed(cannon.speed)?,
+            fast: Some(DriveFastData {
+                speed: speed(cannon.fast_speed)?,
+                within_ms: game_time::of_duration(cannon.double_click_ms)
+                    .map_err(|_| PowerDropCause::Beam)?,
+            }),
+            cut_ms: Some(UplinkFrames::ms(frames.travel + frames.grow)),
+        };
+        let id = ImportName::latin(at.name).id("power");
+        let id = id.map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        let typed = cx.names.unit_type(beam, rules);
+        let typed = typed.map_err(|_| PowerDropCause::Beam)?;
+        let additions = &mut cx.stores.additions;
+        additions.type_mut(typed.name).driven = Some(DrivenData {
+            delay_ms: UplinkFrames::ms(frames.travel),
+        });
+        let beam = typed.name.declared().clone();
+        additions.type_mut(&producer.name).drive = Some(drive);
+        if first.laser != cannon.laser {
+            let loss = Dropped::of(at.button.name, PowerDropCause::BeamLook);
+            cx.stores.losses.drop(loss);
+        }
+        let loss = Dropped::of(at.button.name, PowerDropCause::BeamLeftovers);
+        cx.stores.losses.drop(loss);
+        let cast = PowerCast::Beam {
+            beam,
+            life_ms: UplinkFrames::ms(frames.life()),
+        };
+        let mut made = at.made(cx, id, when, cast, Vec::new(), None);
+        // A power is made once, of the first producer that holds its button.
+        if self.beams.contains_key(at.name) {
+            made.action = None;
+        } else {
+            let first = (producer.object.name.clone(), cannon.clone());
+            self.beams.insert(at.name.to_owned(), first);
+        }
+        Ok(made)
+    }
+
+    /// The least and the most milliseconds of a slow death's midpoint, of its `DestructionDelay`
+    /// `delay_ms`: its frames' 0.35 and 0.65, each cut to a whole frame, as
+    /// `SlowDeathBehavior::beginSlowDeath` passes them to `GameLogicRandomValue`; none for a delay
+    /// of no count of frames.
+    fn midpoint_ms(delay_ms: f32) -> Option<[u64; 2]> {
+        game_time::of_duration(delay_ms).ok()?;
+        let frames = (delay_ms * game_frames::PER_MS).ceil();
+        #[expect(
+            clippy::cast_sign_loss,
+            reason = "a share of a count of frames below 2³¹ is at least 0"
+        )]
+        let share = |ratio: f32| (ratio * frames) as u64;
+        Some([
+            game_time::frames_ms(share(0.35)),
+            game_time::frames_ms(share(0.65)),
+        ])
+    }
+
+    /// The strike of the power `at`, whose list `list` delivers it from the play area's `edge`
+    /// (09-zero-hour.md, A strike power is a cast of a run), as
+    /// `StrikeList` converts it, and each `UpgradeOCL` a level of its list, whose science's perk
+    /// gives its producer the level's tag, the perk's name (09-zero-hour.md, A strike's
+    /// level is the first case its caster's tags hold); while its producer holds the tag of the
+    /// power's science's perk, or else of the upgrade its button needs, if any. `losses` takes
+    /// what each list loses.
     fn strike<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
         needed: &mut NeededUpgrades,
         producer: &NamedObject<'r>,
         at: &PowerAt<'r, '_>,
-        list: &str,
+        (list, edge): (&str, RunEdge),
     ) -> Result<MadePower<'r>, PowerDropCause> {
         let rules = cx.rules;
-        if !at.module.upgrades.is_empty() {
-            return Err(PowerDropCause::StrikeLevels);
-        }
-        let nuggets = rules.creation_lists.lists().get(list);
-        let Some([CreationNugget::Deliver(deliver)]) = nuggets.map(Vec::as_slice) else {
-            return Err(PowerDropCause::NoDelivery);
+        let perk = |science: &str| {
+            let perk = ImportName::latin(science).declared();
+            perk.map_err(|_| PowerDropCause::LongName)
         };
-        let transport = deliver.transport.as_deref();
-        let transport = transport.and_then(|name| rules.objects.named(name));
-        let transport = transport.ok_or(PowerDropCause::Transport)?;
-        let door_ms = transport
-            .fight()
-            .delivery
-            .ok_or(PowerDropCause::Transport)?;
-        let [payload] = deliver.payloads.as_slice() else {
-            return Err(PowerDropCause::Payload);
-        };
-        let visible = deliver.visible_payload.is_some() || deliver.visible_per_drop > 0;
-        let dives = deliver.dive != [0.0; 2] || deliver.strafe_slot.is_some();
-        if deliver.container.is_some() || visible || dives || deliver.inherits_velocity {
-            return Err(PowerDropCause::Payload);
-        }
-        let bomb = rules.objects.named(&payload.object);
-        let bomb = bomb.ok_or(PowerDropCause::Bomb)?;
-        if bomb.death_weapons().is_empty() {
-            return Err(PowerDropCause::Bomb);
-        }
-        let fall = StrikeDrop::fall(bomb, rules.game_data.gravity)?;
+        // Nothing is typed until every list converts, so a dropped strike leaves no type.
+        let own = StrikeList::plan(rules, list, edge)?;
+        let levels = at.module.upgrades.iter().map(|upgrade| {
+            let list = StrikeList::plan(rules, &upgrade.list, edge)?;
+            Ok((upgrade.science.as_str(), perk(&upgrade.science)?, list))
+        });
+        let levels = levels.collect::<Result<Vec<_>, PowerDropCause>>()?;
         let names = PowerNames::of(at.name).map_err(|_| PowerDropCause::LongName)?;
-        let drop = ImportName::latin(at.name).id("drop");
-        let drop = drop.map_err(|_| PowerDropCause::LongName)?;
         let science = match at.power.science.as_deref() {
-            Some(science) => {
-                let perk = ImportName::latin(science).declared();
-                Some((science, perk.map_err(|_| PowerDropCause::LongName)?))
-            }
+            Some(science) => Some((science, perk(science)?)),
             None => None,
         };
         let when = if science.is_some() {
@@ -398,57 +606,39 @@ impl PowerImport {
             let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
             when.map_err(|_| PowerDropCause::LongName)?
         };
-        // Nothing is typed until the whole strike converts, so a dropped one leaves no type.
-        let flier = PlannedType::of(transport, rules).map_err(|_| PowerDropCause::Transport)?;
-        if !flier.imported().flies_on_wings() {
-            return Err(PowerDropCause::Transport);
-        }
-        let falls = PlannedType::projectile(bomb, fall, rules);
-        let falls = falls.map_err(|_| PowerDropCause::Bomb)?;
-        let run = StrikeRun::of(
-            deliver,
-            payload,
-            StrikeTransport {
-                unit_type: flier.name().declared().clone(),
-                door_ms,
-                drop: drop.clone(),
-            },
-        )?;
-        let bomb_type = falls.name().declared().clone();
-        // A bomb another stage typed as a unit falls as none.
-        let fell = cx.names.admit(falls).map_err(|_| PowerDropCause::Bomb)?;
-        if !fell.imported.is_projectile() {
-            return Err(PowerDropCause::Bomb);
-        }
-        cx.names
-            .admit(flier)
-            .map_err(|_| PowerDropCause::Transport)?;
-        let losses = &mut cx.stores.losses;
-        if deliver.drop_offset != [0.0; 3] || deliver.drop_variance != [0.0; 3] {
-            losses.drop(Dropped::of(at.button.name, PowerDropCause::DropScatter));
-        }
-        if bomb.height_die().is_some_and(|die| die.counts_structures) {
-            losses.drop(Dropped::of(at.button.name, PowerDropCause::StructureHeight));
-        }
-        let mut sciences = Vec::new();
-        if let Some((science, perk)) = science {
-            if !self.lists.contains_key(at.name) {
-                names.grant(&mut self.modifiers, perk);
-            }
+        let mut typed = own.typed(cx.names, &mut cx.stores.additions)?;
+        let mut strike_levels = Vec::new();
+        let mut sciences: Vec<String> =
+            science.iter().map(|(name, _)| (*name).to_owned()).collect();
+        for (science, tag, list) in levels {
+            let level = list.typed(cx.names, &mut cx.stores.additions)?;
+            typed.actions.extend(level.actions);
+            typed.losses.extend(level.losses);
             sciences.push(science.to_owned());
+            strike_levels.push(StrikeLevel {
+                tag,
+                runs: level.runs,
+            });
+        }
+        for &cause in &typed.losses {
+            cx.stores.losses.drop(Dropped::of(at.button.name, cause));
+        }
+        if !self.lists.contains_key(at.name) {
+            if let Some((_, perk)) = &science {
+                names.grant(&mut self.modifiers, perk.clone());
+            }
+            for level in &strike_levels {
+                level.grant(&mut self.modifiers);
+            }
         }
         let message = action_message(&names.id);
         let text = ProductionImport::text(&rules.strings, at.button.button, at.name);
-        let drop_action = ImportedAction {
-            keys: ActionKeys::new(Targeting::Point),
-            made: MadeSection::Drop(StrikeDrop { bomb: bomb_type }),
-        };
         Ok(MadePower {
             action: Some(ImportedAction {
                 keys: at.reload().keys(when, &message),
-                made: MadeSection::Strike(PowerStrike::new(run)),
+                made: MadeSection::Strike(PowerStrike::new(typed.runs, strike_levels)),
             }),
-            drop: Some((drop, drop_action)),
+            run_actions: typed.actions,
             id: names.id,
             message,
             text,
@@ -505,7 +695,7 @@ impl PowerImport {
             message,
             text,
             action,
-            drop: None,
+            run_actions: BTreeMap::new(),
             sciences: Vec::new(),
             unit: None,
         })
@@ -514,5 +704,18 @@ impl PowerImport {
     /// The modifiers its overcharges hold while on, by their names, taken once.
     pub(super) fn take_overcharges(&mut self) -> BTreeMap<DeclaredName, ImportedModifier> {
         mem::take(&mut self.overcharges)
+    }
+
+    /// The modifiers its powers' attacks hold, taken once: each slot's lock, of its tag, by
+    /// `names`.
+    pub(super) fn take_locks(
+        &mut self,
+        names: &RulesNames,
+    ) -> impl Iterator<Item = (ModifierSource, DeclaredName, ImportedModifier)> {
+        mem::take(&mut self.locks).into_iter().map(|slot| {
+            let tag = names.weapon_lock(slot).clone();
+            let modifier = ImportedModifier::tagged(&tag);
+            (ModifierSource::WeaponLock, tag, modifier)
+        })
     }
 }

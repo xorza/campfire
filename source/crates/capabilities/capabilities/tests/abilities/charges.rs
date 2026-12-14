@@ -12,7 +12,7 @@ use campfire_actions::{
 use campfire_capabilities::Match;
 use campfire_capabilities::internals::*;
 use campfire_combat::internals::TestWeapon;
-use campfire_combat::{Combat, DisarmEffectData, MineSpec, Mines, WeaponDamage};
+use campfire_combat::{Combat, DisarmEffectData, KillEffectData, MineSpec, Mines, WeaponDamage};
 use campfire_common::{DeclaredName, PlayerSlot, Ticks};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters};
@@ -630,6 +630,36 @@ fn a_disarm_empties_a_mine_down_to_its_least_and_takes_any_other_unit_out_with_n
         assert_eq!(game.entity_of(mine).is_some(), least.is_some());
         assert_eq!(died(&game), []);
     }
+}
+
+/// A kill cast at an enemy combatant takes its life whole: it dies in the tick of the cast, of no
+/// killer, as `ctx.kill` kills (04-capabilities/combat.md, A kill is an effect).
+#[test]
+fn a_kill_takes_its_units_life_whole_and_it_dies_of_no_killer() {
+    let mut game = abilities_match();
+    let kill = ActionData {
+        on_resolve: vec![effect(Box::new(KillEffectData {}), EffectTo::Reached)],
+        ..ActionData::of(
+            Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
+            CastData::default(),
+        )
+    };
+    let kill = Abilities::load_weapon(&mut game, "kill", &kill);
+    let caster = Abilities::caster(&mut game, kill, 1);
+    let victim = Spawn::named(&game, "combatant", (1, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    game.step();
+    assert!(Stats::health(&game, victim) > 0);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(victim));
+    assert_eq!(Stats::health(&game, victim), 0);
+    assert!(dead(&game, victim));
+    assert_eq!(died(&game), [victim]);
+    assert_eq!(
+        game.resource::<Deaths>().iter().next().unwrap().killer,
+        None
+    );
+    assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 
 /// A disguise cast at an enemy of team 1 gives its caster that enemy's type and team: team 1 and

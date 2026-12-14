@@ -2,7 +2,6 @@ use std::f32::consts::FRAC_PI_2;
 use std::fmt::Write;
 
 use campfire_client_files::{DeathFall, DeathLook, EffectsFile, FallStage, GroundDeath};
-use campfire_math::Num;
 
 use super::*;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
@@ -429,8 +428,11 @@ fn a_laser_draws_its_laser_object_s_beam_and_a_beam_the_engine_cannot_draw_drops
     // its texture stands still along it, scrolled 2,500 times a second, living 95 ms, the 3
     // frames of 100; its texture converts. The sweep's draws one layer 2 wide, yellow at alpha
     // 0.2, untiled, once along it, living 33 ms, 1 frame. The others draw nothing, each counted:
-    // a life drawn at random, a curve, a tiling by length, a texture no archive holds, an object
-    // of no laser draw and none at all.
+    // a life drawn at random, a curve, a texture no archive holds, an object of no laser draw and
+    // none at all. The tiled's draws one layer of no width, black, tiled by its strips' widths
+    // times 0.25, living 95 ms, 100. The uplink's beam, of the tiled laser, falls from 3,500 above
+    // it, of the tiled's strips; the dark uplink's, of a texture no archive holds, draws none,
+    // counted.
     let mut weapons = WeaponIni::default();
     let lasers = [
         "Lance",
@@ -454,6 +456,12 @@ fn a_laser_draws_its_laser_object_s_beam_and_a_beam_the_engine_cannot_draw_drops
         )
     };
     let fixed = |ms: u32| format!("MinLifetime = {ms}\n    MaxLifetime = {ms}");
+    let cannon = |name: &str, laser: &str| {
+        format!(
+            "Object {name}\n  Behavior = ParticleUplinkCannonUpdate U\n    TotalDamagePulses = 40\n    \
+             ParticleBeamLaserName = {laser}\n  End\nEnd\n"
+        )
+    };
     let objects_text = [
         laser(
             "Lance",
@@ -486,10 +494,13 @@ fn a_laser_draws_its_laser_object_s_beam_and_a_beam_the_engine_cannot_draw_drops
         ),
         laser("LostLight", "    Texture = LostLaser.tga\n", &fixed(95)),
         "Object Plain\nEnd\n".to_owned(),
+        cannon("Uplink", "Tiled"),
+        cannon("DarkUplink", "LostLight"),
     ]
     .concat();
     let mut objects = ObjectFiles::default();
     objects.read(objects_text.as_bytes()).unwrap();
+    weapons.add_uplink_beams(&mut objects);
     let objects = objects.finish();
     let mut losses = LossLog::default();
     let mut effects = effects(PARTICLE_SYSTEMS, FX_LISTS, &mut losses);
@@ -519,13 +530,14 @@ fn a_laser_draws_its_laser_object_s_beam_and_a_beam_the_engine_cannot_draw_drops
             .position(|laser| format!("{laser}Gun") == weapon);
         at.map_or(&[][..], |at| &shots[at][..])
     };
+    let archived = |name: &str| {
+        (!name.starts_with("Lost")).then(|| ArchivePath::of(&format!("art\\textures\\{name}")))
+    };
     let sources = ActionSources {
         weapons: &weapons,
         objects: &objects,
         converted,
-        texture: |name: &str| {
-            (!name.starts_with("Lost")).then(|| ArchivePath::of(&format!("art\\textures\\{name}")))
-        },
+        texture: archived,
     };
     let before = losses.losses().len();
     let mut units = BTreeMap::new();
@@ -545,36 +557,50 @@ fn a_laser_draws_its_laser_object_s_beam_and_a_beam_the_engine_cannot_draw_drops
     let path = ArchivePath::of("art\\textures\\exlaser4.tga");
     let texture = game_path::texture(&path).unwrap();
     let lance = BeamLook {
-        texture: texture.clone(),
-        layers: vec![
-            layer(0.5, [Num::ONE, Num::ZERO, Num::ONE]),
-            layer(
-                2.5,
-                [
-                    toward(1.0, 0.0, 0.5),
-                    toward(0.0, 1.0, 0.5),
-                    toward(1.0, 0.0, 0.5),
-                ],
-            ),
-            layer(
-                4.5,
-                [
-                    toward(1.0, 0.0, 1.0),
-                    toward(0.0, 1.0, 1.0),
-                    toward(1.0, 0.0, 1.0),
-                ],
-            ),
-        ],
-        tiles: Num::ZERO,
-        scroll: Num::int(-2500),
+        strips: BeamStrips {
+            texture: texture.clone(),
+            layers: vec![
+                layer(0.5, [Num::ONE, Num::ZERO, Num::ONE]),
+                layer(
+                    2.5,
+                    [
+                        toward(1.0, 0.0, 0.5),
+                        toward(0.0, 1.0, 0.5),
+                        toward(1.0, 0.0, 0.5),
+                    ],
+                ),
+                layer(
+                    4.5,
+                    [
+                        toward(1.0, 0.0, 1.0),
+                        toward(0.0, 1.0, 1.0),
+                        toward(1.0, 0.0, 1.0),
+                    ],
+                ),
+            ],
+            tiles: BeamTiles::Along(Num::ZERO),
+            scroll: Num::int(-2500),
+        },
         ms: 100,
     };
     let sweep = BeamLook {
-        texture,
-        layers: vec![layer(2.0, [num(alpha), num(alpha), Num::ZERO])],
-        tiles: Num::ONE,
-        scroll: Num::ZERO,
+        strips: BeamStrips {
+            texture: texture.clone(),
+            layers: vec![layer(2.0, [num(alpha), num(alpha), Num::ZERO])],
+            tiles: BeamTiles::Along(Num::ONE),
+            scroll: Num::ZERO,
+        },
         ms: 33,
+    };
+    let tiled_strips = BeamStrips {
+        texture,
+        layers: vec![layer(0.0, [Num::ZERO; 3])],
+        tiles: BeamTiles::ByWidth(num(0.25)),
+        scroll: Num::ZERO,
+    };
+    let tiled = BeamLook {
+        strips: tiled_strips.clone(),
+        ms: 100,
     };
     let beamed = |beam| ActionLook {
         beam: Some(beam),
@@ -585,6 +611,7 @@ fn a_laser_draws_its_laser_object_s_beam_and_a_beam_the_engine_cannot_draw_drops
         BTreeMap::from([
             (actions[0].clone(), beamed(lance)),
             (actions[1].clone(), beamed(sweep)),
+            (actions[4].clone(), beamed(tiled)),
         ])
     );
     // The layers' colors differ from a color of no alpha: the middle red is 0.9, not 0.5.
@@ -598,9 +625,26 @@ fn a_laser_draws_its_laser_object_s_beam_and_a_beam_the_engine_cannot_draw_drops
             dropped("LostLight", EffectDropCause::Texture),
             dropped("Missing", EffectDropCause::NoBeam),
             dropped("Plain", EffectDropCause::NoBeam),
-            dropped("Tiled", EffectDropCause::BeamTiling),
             dropped("Wobble", EffectDropCause::BeamLife),
         ]
+    );
+    let before = losses.losses().len();
+    effects
+        .orbit_looks(&objects, &archived, &mut units, &mut losses)
+        .unwrap();
+    let beam = objects.named("UplinkBeam").unwrap();
+    let beam = TypeName::of(beam).unwrap().declared().clone();
+    let orbit = ClientUnit {
+        orbit: Some(OrbitLook {
+            strips: tiled_strips,
+            height: Num::int(3500),
+        }),
+        ..ClientUnit::new(Vec::new())
+    };
+    assert_eq!(units, BTreeMap::from([(beam, orbit)]));
+    assert_eq!(
+        losses.losses()[before..],
+        [dropped("DarkUplinkBeam", EffectDropCause::Texture)]
     );
 }
 
@@ -653,13 +697,28 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         action: &launcher,
         shot: WeaponShot::Projectile(&rocket),
     }];
+    // A power's neutron missile, whose weapon detonates nothing, ends with its slow death's effect
+    // (09-zero-hour.md, The Nuclear Missile is a cast of its missile).
+    weapons
+        .read(b"Weapon Silo\n  ProjectileObject = Nuke\nEnd\n")
+        .unwrap();
+    let [power, nuke] = ["power_nuke", "nuke"].map(declared);
+    let fired_nuke = [ConvertedShot {
+        action: &power,
+        shot: WeaponShot::Projectile(&nuke),
+    }];
     let projectile = |weapon: &str| match weapon {
         "TankCannon" => &fired_shells[..],
         "RangerRifle" => &rifle_shot[..],
         "Launcher" => &fired_rocket[..],
+        "Silo" => &fired_nuke[..],
         _ => &[],
     };
-    let objects = ObjectFiles::default().finish();
+    let mut objects = ObjectFiles::default();
+    let nuke_object = "Object Nuke\n  Behavior = NeutronMissileSlowDeathBehavior M\n    \
+                       FXList = FX_TankHit\n  End\nEnd\n";
+    objects.read(nuke_object.as_bytes()).unwrap();
+    let objects = objects.finish();
     let mut units = BTreeMap::new();
     let looks = effects
         .action_looks(
@@ -687,7 +746,8 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         (&units[&shell].end, &units[&shell].trail),
         (&Some(declared("fx_tankhit")), &None)
     );
-    assert_eq!(units.keys().collect::<Vec<_>>(), [&shell]);
+    assert_eq!(units[&nuke].end, Some(declared("fx_tankhit")));
+    assert_eq!(units.keys().collect::<Vec<_>>(), [&nuke, &shell]);
     // A shot of no projectile names its hit on its action; a weapon the import does not
     // convert names none.
     let cannon_shots = [&starting, &upgraded].map(|action| ConvertedShot {

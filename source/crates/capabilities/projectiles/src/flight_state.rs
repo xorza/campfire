@@ -64,8 +64,8 @@ pub struct SteeredState {
     pub fell_from: Option<Vec3>,
 }
 
-/// A fall's state: the ticks it fell, from which its drop is computed (strikes-from-the-air.md,
-/// A dropped bomb falls from rest).
+/// A fall's state: the ticks it fell, from which its drop is computed
+/// (04-capabilities/actions.md, A dropped bomb falls from rest).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FallState {
     pub steps: u32,

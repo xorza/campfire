@@ -839,6 +839,29 @@ pub(crate) struct DroneTicks {
     pub(crate) downed: u64,
 }
 
+/// The drop zone play's steps (09-zero-hour.md, A drop zone's run is an interval;
+/// 09-zero-hour.md, A crate object is a pickup): its ticks, the crates the first cargo plane
+/// brought, the money the ticks the zone took them in paid, and the ticks from the first plane's
+/// entry to the next's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DropZoneSteps {
+    pub(crate) ticks: DropZoneTicks,
+    pub(crate) crates: usize,
+    pub(crate) paid: i64,
+    pub(crate) again: u64,
+}
+
+/// The ticks of the drop zone play's steps no closed form gives: the cargo plane's entry from the
+/// match's first tick, and, from its entry, the zone's take of
+/// the last of its crates and its leaving past the map's bounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DropZoneTicks {
+    pub(crate) entered: u64,
+    pub(crate) taken: u64,
+    pub(crate) left: u64,
+}
+
 /// The deploy play's steps (04-capabilities/combat.md, A type may deploy to attack): the ticks the
 /// Nuke Cannon took to stand deployed from its order to fire, then to fire, then to stand packed
 /// from its order to walk, and whether it packed where it stood.
@@ -895,6 +918,30 @@ pub(crate) struct DemolitionsSteps {
 pub(crate) struct MinesSteps {
     pub(crate) laid: u32,
     pub(crate) set_off: bool,
+}
+
+/// A superweapon play's steps (04-capabilities/actions.md, An action may start cooling;
+/// 04-capabilities/actions.md, A cooldown may wait while its action is blocked): its measures; the
+/// timer its slot held from the match's first tick, in which its base spawned it whole; and the
+/// timer the slot held again from the tick it was ordered to fire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SuperweaponSteps {
+    pub(crate) measures: SuperweaponMeasures,
+    pub(crate) timer_ms: u64,
+    pub(crate) again_ms: u64,
+}
+
+/// The measures of a superweapon play no closed form gives: the ticks its timer waited while its
+/// player stood short of power, which its plants' builds give; the ticks from its order to fire
+/// until player 2's command center lost life; the life the center lost, and player 2's units
+/// killed, within the strike's watch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SuperweaponMeasures {
+    pub(crate) waited: u64,
+    pub(crate) struck: u64,
+    pub(crate) dealt: Num,
+    pub(crate) killed: u32,
 }
 
 /// A weapon of the Technical the salvage play tells apart.
@@ -1135,19 +1182,21 @@ pub(crate) struct SuppliedCounts {
 }
 
 /// How many unit types the import makes transports, of an `enter` that counts its riders' sizes,
-/// and garrisons, of one that counts each rider one; how many garrisons fire from their points; how
-/// many types ride; and how many contain modules, or parts of one, it drops for each cause, in the
-/// order of `ContainDropCause::ALL` (04-capabilities/interaction.md, A container says who rides).
+/// garrisons, of one that counts each rider one, and parachutes, of one that lands; how many
+/// garrisons fire from their points; how many types ride; and how many contain modules, or parts
+/// of one, it drops for each cause, in the order of `ContainDropCause::ALL`
+/// (04-capabilities/interaction.md, A container says who rides).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{transports} transports, {garrisons} garrisons, {fire_points} of fire points, {riders} riders, \
-     dropped {:?}",
+    "{transports} transports, {garrisons} garrisons, {parachutes} parachutes, {fire_points} of fire \
+     points, {riders} riders, dropped {:?}",
     dropped
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ContainedCounts {
     pub(crate) transports: usize,
     pub(crate) garrisons: usize,
+    pub(crate) parachutes: usize,
     pub(crate) fire_points: usize,
     pub(crate) riders: usize,
     pub(crate) dropped: CauseCounts<{ ContainDropCause::ALL.len() }>,
@@ -1597,6 +1646,18 @@ impl DemolitionsSteps {
     }
 }
 
+impl SuperweaponSteps {
+    /// The steps of `measures` when the superweapon's slot holds `timer_ms`, its power's
+    /// `ReloadTime`, from the tick its base spawns it, and again from its order to fire.
+    pub(crate) const fn expected(measures: SuperweaponMeasures, timer_ms: u64) -> Self {
+        Self {
+            measures,
+            timer_ms,
+            again_ms: timer_ms,
+        }
+    }
+}
+
 impl MinesSteps {
     /// The play's measures: the mines laid, 8 in each of the 13 mine objects of the ring about
     /// the center's body, and one set off.
@@ -1617,6 +1678,21 @@ impl HijackSteps {
             hijacked: true,
             spent: true,
             scales: [Num::ZERO, Num::ONE, Num::ONE],
+        }
+    }
+}
+
+impl DropZoneSteps {
+    /// The steps of `ticks` when the plane brings its 6 crates, one a drop, each the zone takes
+    /// paying its `MoneyProvided` of 250, 6 × 250 = 1,500 in all, and the next plane enters an
+    /// interval of 120 s after the first, as the drop zone's `MinDelay` and `MaxDelay` of
+    /// 120,000 ms set it, its run alike.
+    pub(crate) const fn expected(ticks: DropZoneTicks) -> Self {
+        Self {
+            ticks,
+            crates: 6,
+            paid: 6 * 250,
+            again: 120 * HZ,
         }
     }
 }

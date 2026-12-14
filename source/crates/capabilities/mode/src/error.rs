@@ -35,6 +35,10 @@ pub enum ModeDataError {
     /// Two choices of loadout entries fill slot kinds of other ranks.
     #[error("choices of loadout entries fill slot kinds of other ranks")]
     LoadoutRanks,
+    /// A limit of an option the mode lacks, or of one of a value that is no whole count
+    /// (04-capabilities/production.md, A type may be limited).
+    #[error("the limits' option {0} is one of the mode's, each value a whole count")]
+    LimitOption(DeclaredName),
 }
 
 /// Why the picks a session's terms carry are none of the mode's options (08-sessions.md, The

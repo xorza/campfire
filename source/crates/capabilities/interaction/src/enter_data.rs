@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 /// rider may work inside); and the paths its riders leave by, each in turn, 256 at most, none for
 /// riders that walk out behind it (04-capabilities/interaction.md, A rider leaves by its
 /// container's exit path); and whether, a flier, it lets every rider out at once as it stands on
-/// the ground (strikes-from-the-air.md, A parachute is a flying container).
+/// the ground (04-capabilities/interaction.md, A parachute is a flying container).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnterData {

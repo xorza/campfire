@@ -3,8 +3,9 @@ use std::num::NonZeroU32;
 
 use campfire_actions::{ActionKeys, ActionRange, RangeField, Targeting};
 use campfire_combat::{
-    AssistData, AttackData, BonusData, ClipData, ClipRefill, FallData, OuterData, PitchData,
-    PreAttackData, PreAttackEach, ScatterData, SplashData, StageData, StreakData, WeaponValue,
+    AssistData, AttackData, BonusData, ClipData, ClipRefill, FallData, OuterData, PatternData,
+    PitchData, PreAttackData, PreAttackEach, ScatterData, SplashData, StageData, StreakData,
+    WeaponValue,
 };
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num, Rounding};
@@ -18,6 +19,7 @@ use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::game_data_ini::PlanBonus;
 use crate::zero_hour::format::ini::object_ini::fight_data::IniGarrisonKill;
+use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
 use crate::zero_hour::format::ini::weapon_ini::{
@@ -30,21 +32,26 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
-use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, ImportedWeapon};
+use crate::zero_hour::stages::combat_import::imported_weapon::{
+    GarrisonClear, ImportedWeapon, NeutronHit,
+};
 use crate::zero_hour::stages::combat_import::weapon_designation::WeaponDesignation;
 use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::combat_import::weapon_key::WeaponKey;
 use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 use crate::zero_hour::types::damage_effect::DamageEffect;
+use crate::zero_hour::types::import_team::ImportTeam;
 
 /// A weapon the import converts, as one action: the action's id, which its key gives, the
-/// projectile it fires, if it fires one, the modifiers of its stages of continuous fire, by their
-/// names, its poison, its designation, and its upgrade's damage bonus.
+/// projectile it fires, if it fires one, and the neutron blast its projectile's end sets off, the
+/// modifiers of its stages of continuous fire, by their names, its poison, its designation, and
+/// its upgrade's damage bonus.
 #[derive(Debug, Clone)]
 pub(super) struct ConvertedWeapon<'a> {
     pub(super) id: DeclaredName,
     pub(super) weapon: ImportedWeapon,
     pub(super) fired: Option<FiredProjectile<'a>>,
+    pub(super) blast: Option<Box<Self>>,
     pub(super) modifiers: Vec<(DeclaredName, ImportedModifier)>,
     pub(super) poison: Option<WeaponPoison>,
     pub(super) designation: Option<WeaponDesignation>,
@@ -137,20 +144,32 @@ impl<'a> ConvertedWeapon<'a> {
             return Err(WeaponDropCause::FireObjects);
         }
         let spawns = WeaponEnd::spawns(weapon, rules)?;
+        // A projectile whose detonation kills it sets off its neutron blast where it ends, as its
+        // death does, which a destroyed projectile does not (`DumbProjectileBehavior::detonate`;
+        // 09-zero-hour.md, The neutron blast is a detonation of cases).
+        let blast = match object {
+            Some((object, _)) if object.fight().detonation_kills() => object
+                .neutron_blast()
+                .map(|blast| Self::neutron_blast(object, blast, rules))
+                .transpose()?,
+            _ => None,
+        };
         let splashes = weapon.radius > 0.0 || weapon.secondary_radius > 0.0;
         // A radius of no projectile goes off about its target, its attacker its source, which
         // `NOT_SIMILAR` spares the allies of the attacker's own type of (`dealDamageInternal`;
-        // 04-capabilities/combat.md, A splash may spare its kin).
-        let spares_kin = weapon.affects.not_similar && weapon.affects.allies && object.is_none();
+        // 04-capabilities/combat.md, A splash may spare its kin); one a projectile sets off is
+        // the projectile's, whose kin, projectiles, no splash selects.
+        let by_projectile = object.is_some() || key.set_off_by_projectile();
+        let spares_kin = weapon.affects.not_similar && weapon.affects.allies && !by_projectile;
         let scatters = weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0;
-        if scatters && object.is_none() {
+        if (scatters || !weapon.pattern.is_empty()) && object.is_none() {
             return Err(WeaponDropCause::Scatter);
         }
         // `SUICIDE` deals the blast's source `HUGE_DAMAGE_AMOUNT` of its kind and its death
         // type: of a projectile, the projectile, which detonates as it goes off, so it changes
         // nothing; of no projectile, its attacker (`dealDamageInternal`), but for one fired as it
         // dies, dead already (04-capabilities/combat.md, An attack may spend its unit).
-        let suicide = (weapon.affects.suicide && object.is_none() && !key.fires_at_death())
+        let suicide = (weapon.affects.suicide && !by_projectile && !key.fires_at_death())
             .then(|| Num::int(DamageEffect::HUGE));
         // A radius dealt at its attacker's place goes off about it, which a pulse's or a death's
         // does already (04-capabilities/combat.md, A splash may go off at its source).
@@ -206,15 +225,23 @@ impl<'a> ConvertedWeapon<'a> {
         // its reload (09-zero-hour.md, A clip of one shot is a clip); a weapon fired as its holder
         // dies or a mine of it goes off, or one that spends it, fires once, so its period is a
         // frame, the least.
-        let period = match weapon.delay {
-            _ if key.fires_once() || suicide.is_some() => 1,
-            _ if weapon.clip_size == 1 => weapon.clip_reload_ms,
-            ShotDelay::Fixed(delay) => delay,
-            ShotDelay::Random => return Err(WeaponDropCause::RandomDelay),
+        // A range of delays is the least and the most of the frames each shot draws from, both
+        // inclusive, as `getDelayBetweenShots` draws its `GameLogicRandomValue` (09-zero-hour.md,
+        // The Scud Storm is an attack its power orders).
+        let (period, most) = match weapon.delay {
+            _ if key.fires_once() || suicide.is_some() => (1, None),
+            _ if weapon.clip_size == 1 => (weapon.clip_reload_ms, None),
+            ShotDelay::Fixed(delay) => (delay, None),
+            ShotDelay::Random { min, max } => (min, Some(max)),
         };
         let period_ms = match game_time::of_ms(period)? {
             0 => return Err(WeaponDropCause::NoDelay),
             ms => ms,
+        };
+        let period_ms_max = match most.map(game_time::of_ms).transpose()? {
+            Some(most) if most < period_ms => return Err(WeaponDropCause::DelayRange),
+            Some(most) if most > period_ms => Some(most),
+            _ => None,
         };
         let damage_kind = weapon.damage_type;
         // A `STATUS` of `FAERIE_FIRE` marks its target for its damage in milliseconds, which no
@@ -288,8 +315,13 @@ impl<'a> ConvertedWeapon<'a> {
                 };
                 if weapon.secondary_radius > weapon.radius {
                     let amount = Number::Value(Scalar::Decimal(number(weapon.secondary_damage)?));
-                    let outer =
+                    let mut outer =
                         OuterData::new(number(weapon.secondary_radius)?, Ranked::One(amount));
+                    // A blast's percent falls by `outer − inner + 0.01`, so it reaches 0 a hundredth
+                    // past its outer radius (04-capabilities/combat.md, A ring may fall off).
+                    if weapon.falls_off {
+                        outer = outer.falling(number(weapon.secondary_radius + 0.01)?);
+                    }
                     Some(splash.with_outer(outer).ok_or(WeaponDropCause::BadNumber)?)
                 } else {
                     Some(splash)
@@ -307,6 +339,23 @@ impl<'a> ConvertedWeapon<'a> {
             Some(scatter.ok_or(WeaponDropCause::BadNumber)?)
         } else {
             None
+        };
+        // The original's `x` east and `y` north are the engine's `x` and `−z` (09-zero-hour.md,
+        // Axes stay right-handed); a clip's reload renews them, as `rebuildScatterTargets`.
+        let pattern = match weapon.pattern.as_slice() {
+            [] => None,
+            _ if clip.is_none() => return Err(WeaponDropCause::Pattern),
+            points => {
+                let signed =
+                    |value: f32| game_float::to_num(value).map_err(|_| WeaponDropCause::BadNumber);
+                let points = points.iter().map(|&[x, y]| Ok([signed(x)?, -signed(y)?]));
+                let points = points.collect::<Result<Vec<_>, WeaponDropCause>>()?;
+                if points.len() > PatternData::MOST_POINTS {
+                    return Err(WeaponDropCause::Pattern);
+                }
+                let pattern = PatternData::new(points, number(weapon.pattern_scale)?);
+                Some(pattern.ok_or(WeaponDropCause::BadNumber)?)
+            }
         };
         // The original takes a bound of its defaults, a turn either way, as none.
         let [low, high] = weapon.pitch;
@@ -402,6 +451,7 @@ impl<'a> ConvertedWeapon<'a> {
                 },
                 attack: AttackData {
                     rate: WeaponValue::Own(ms(period_ms)?),
+                    period_max: period_ms_max.map(ms).transpose()?,
                     rate_bonus: Some(Self::rate_bonus(rules, stages.is_some())),
                     damage: WeaponValue::Own(damage),
                     damage_bonus: Some(Self::damage_bonus_stats(rules, bonus.as_ref())),
@@ -415,6 +465,7 @@ impl<'a> ConvertedWeapon<'a> {
                     clip,
                     splash,
                     scatter,
+                    pattern,
                     pitch_deg,
                     speed,
                     streak: stages.as_ref().map(|stages| stages.streak.clone()),
@@ -428,11 +479,14 @@ impl<'a> ConvertedWeapon<'a> {
                 mark: (poison.map(|poison| poison.hit(&rules.names)))
                     .or_else(|| designation.map(WeaponDesignation::hit)),
                 disarms,
+                neutron: None,
                 spawns,
+                detonates: blast.as_ref().map(|blast| blast.id.clone()),
             },
             poison,
             designation,
             fired,
+            blast: blast.map(Box::new),
             modifiers: stages.map_or_else(Vec::new, |stages| stages.modifiers),
             bonus,
         })
@@ -465,6 +519,7 @@ impl<'a> ConvertedWeapon<'a> {
                 },
                 attack: AttackData {
                     rate: WeaponValue::Own(ms(game_time::of_ms(1)?)?),
+                    period_max: None,
                     rate_bonus: None,
                     damage: WeaponValue::Own(Self::own(0)),
                     damage_bonus: None,
@@ -475,6 +530,7 @@ impl<'a> ConvertedWeapon<'a> {
                     clip: None,
                     splash: None,
                     scatter: None,
+                    pattern: None,
                     pitch_deg: None,
                     speed: None,
                     streak: None,
@@ -487,9 +543,141 @@ impl<'a> ConvertedWeapon<'a> {
                 clear: None,
                 mark: None,
                 disarms: false,
+                neutron: None,
                 spawns: Vec::new(),
+                detonates: None,
             },
             fired: None,
+            blast: None,
+            modifiers: Vec::new(),
+            poison: None,
+            designation: None,
+            bonus: None,
+        })
+    }
+
+    /// The attack of the neutron blast `weapon` sets off by `rules`, when it fires a projectile of
+    /// no flight, which stands where it is fired, that dies there at once by its height, below
+    /// a height above 0 it may die at as it stands and with no delay, and sets off a neutron
+    /// blast as it dies, all the weapon does (`Weapon::privateFireWeapon`; 09-zero-hour.md, The
+    /// neutron blast is a detonation of cases); none for another weapon. Why it drops, when the
+    /// blast's attack does not convert.
+    pub(super) fn placed_blast(
+        weapon: &IniWeapon,
+        rules: &'a ZeroHourRules,
+    ) -> Result<Option<Self>, WeaponDropCause> {
+        let object = weapon
+            .projectile
+            .as_deref()
+            .and_then(|name| rules.objects.named(name));
+        let Some(object) = object.filter(|&object| {
+            ObjectFlight::of(object, &rules.locomotors).is_none()
+                && object.height_die().is_some_and(|die| {
+                    die.target_height > 0.0 && !die.falling_only && die.delay_ms <= 0.0
+                })
+        }) else {
+            return Ok(None);
+        };
+        object
+            .neutron_blast()
+            .map(|blast| Self::neutron_blast(object, blast, rules))
+            .transpose()
+    }
+
+    /// The attack of `object`'s neutron blast `blast`, `<object>_blast`, which its death sets off
+    /// where it stands (09-zero-hour.md, The neutron blast is a detonation of cases): of no damage,
+    /// its hit the blast, splashing over its radius about its source too, which the original's
+    /// blast skips only as it is the object itself, and about the units of every relation, or of
+    /// all but its allies of no `AffectAllies`, and with no `AffectAirborne` those on the ground
+    /// but aircraft, as `onDie` skips `KINDOF_AIRCRAFT` and the airborne alike; once, so of a
+    /// frame's period, at any unit, its reach its point alone. `BadNumber` for a radius of no
+    /// number the engine holds or of none above 0, and `LongName` for an id past a name's bytes.
+    pub(super) fn neutron_blast(
+        object: &IniObject,
+        blast: IniNeutronBlast,
+        rules: &ZeroHourRules,
+    ) -> Result<Self, WeaponDropCause> {
+        let names = &rules.names;
+        let id = ImportName::object(object).suffixed("blast");
+        let id = id.map_err(|_| WeaponDropCause::LongName)?;
+        let radius = game_float::to_num(blast.radius).map_err(|_| WeaponDropCause::BadNumber)?;
+        let tag = |name: &DeclaredName, negated| FilterTag {
+            name: name.clone(),
+            negated,
+        };
+        let affects = FilterData {
+            relations: if blast.allies {
+                RelationSet::All
+            } else {
+                RelationSet::Enemies
+            },
+            tags: if blast.airborne {
+                Vec::new()
+            } else {
+                vec![tag(&names.aircraft, true), tag(&names.air_target, true)]
+            },
+        };
+        let splash = SplashData::new(radius, affects, false).ok_or(WeaponDropCause::BadNumber)?;
+        let vehicle = tag(&names.vehicle, false);
+        let drone = tag(&names.drone, true);
+        let hit = NeutronHit {
+            killed: [
+                TagFilterData::new([tag(&names.infantry, false)]),
+                TagFilterData::new([
+                    vehicle.clone(),
+                    drone.clone(),
+                    tag(&names.cliff_jumper, false),
+                ]),
+            ],
+            manned: TagFilterData::new([vehicle, drone, tag(&names.unmanned, true)]),
+            team: ImportTeam::Neutral.name(),
+            unmanned: names.unmanned.clone(),
+        };
+        let once = i64::try_from(game_time::of_ms(1)?).map_err(|_| WeaponDropCause::BadNumber)?;
+        Ok(Self {
+            id,
+            weapon: ImportedWeapon {
+                keys: ActionKeys {
+                    range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+                        Num::ZERO,
+                    )))),
+                    ..ActionKeys::new(Targeting::Unit(vec![FilterData {
+                        relations: RelationSet::All,
+                        tags: Vec::new(),
+                    }]))
+                },
+                attack: AttackData {
+                    rate: WeaponValue::Own(Self::own(once)),
+                    period_max: None,
+                    rate_bonus: None,
+                    damage: WeaponValue::Own(Self::own(0)),
+                    damage_bonus: None,
+                    range_bonus: None,
+                    damage_kind: DamageType::Unresistable.kind(),
+                    death_kind: None,
+                    prefers: None,
+                    clip: None,
+                    splash: Some(splash),
+                    scatter: None,
+                    pattern: None,
+                    pitch_deg: None,
+                    speed: None,
+                    streak: None,
+                    pre_attack: None,
+                    aim_deg: None,
+                    assist: None,
+                    suicide: None,
+                },
+                delivery: None,
+                clear: None,
+                mark: None,
+                disarms: false,
+                neutron: Some(hit),
+                spawns: Vec::new(),
+                detonates: None,
+            },
+            fired: None,
+            blast: None,
             modifiers: Vec::new(),
             poison: None,
             designation: None,

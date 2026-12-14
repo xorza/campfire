@@ -6,7 +6,8 @@ use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
 use campfire_actions::{
     ActionData, ActionKeys, ActionPassiveData, ActionRange, ActionSlots, ActionTarget, Actions,
-    Cooldowns, EffectTo, ListedEffect, RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
+    Cooldowns, EffectTo, ListedEffect, RangeField, SlotCommit, SlotKind, SlotTimes, Targeting,
+    TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -103,7 +104,7 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     game.entity_mut(entity).insert(Unpredicted);
     let now = game.now();
     let mut times = game.get_mut::<SlotTimes>(entity).unwrap();
-    Cooldowns::of(&mut times, None).cool_down(0, None, now.after(Ticks::new(100)));
+    Cooldowns::of(&mut times, None).commit(SlotCommit::cooling(0, now, now.after(Ticks::new(100))));
     game.step();
     assert_eq!(shield(&game), Some(Num::int(100)));
     game.entity_mut(entity).remove::<Unpredicted>();
@@ -202,8 +203,8 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     {
         let mut times = game.get_mut::<SlotTimes>(entity).unwrap();
         let mut cooldowns = Cooldowns::of(&mut times, None);
-        cooldowns.cool_down(0, None, now.after(Ticks::new(10)));
-        cooldowns.cool_down(1, None, now.after(Ticks::new(50)));
+        cooldowns.commit(SlotCommit::cooling(0, now, now.after(Ticks::new(10))));
+        cooldowns.commit(SlotCommit::cooling(1, now, now.after(Ticks::new(50))));
     }
     game.step();
     assert!(!held(&game, guard));
@@ -907,11 +908,13 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
     // Applied in tick 0, its interval comes in ticks 15 and 30, each 2 of the target's 500, and
     // it holds 30 ticks, through tick 30. Applied again in tick 20, it keeps its clock, so it
     // comes in 45 too, which its renewed hold reaches. A source of no team acts for no one, so
-    // its interval casts nothing.
-    for (again, teamless, expected) in [
-        (None, None, &[(15, 498), (30, 496)][..]),
-        (Some(20), None, &[(15, 498), (30, 496), (45, 494)]),
-        (None, Some(20), &[(15, 498)]),
+    // its interval casts nothing. An instance of no source, as an upgrade's, casts from its
+    // carrier, which stings itself as the caster stung it.
+    for (sourced, again, teamless, expected) in [
+        (true, None, None, &[(15, 498), (30, 496)][..]),
+        (true, Some(20), None, &[(15, 498), (30, 496), (45, 494)]),
+        (true, None, Some(20), &[(15, 498)]),
+        (false, None, None, &[(15, 498), (30, 496)]),
     ] {
         let caster = Spawn::named(&game, "caster", Vec3::ZERO)
             .team(Team::new(0))
@@ -921,7 +924,7 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
             .place(&mut game);
         let start = game.resource::<SimTick>().start().get();
         let mut last = game.part::<Life>(target).current();
-        Stats::apply(&mut game, target, stung, Some(caster));
+        Stats::apply(&mut game, target, stung, sourced.then_some(caster));
         let mut changes = Vec::new();
         for tick in 0..60 {
             if again == Some(tick) {
@@ -943,7 +946,7 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
             .iter()
             .map(|&(tick, life)| (tick, Num::int(life)))
             .collect();
-        assert_eq!(changes, expected, "{again:?} {teamless:?}");
+        assert_eq!(changes, expected, "{sourced} {again:?} {teamless:?}");
         assert!(Abilities::failed_calls(&mut game).is_empty());
     }
 }

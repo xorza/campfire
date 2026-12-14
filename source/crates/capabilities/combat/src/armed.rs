@@ -84,7 +84,7 @@ pub(crate) mod internals {
     use crate::Combat;
     use crate::on_death::OnDeath;
     use crate::weapon::internals::TestWeapon;
-    use crate::weapon::{Pitch, Splash};
+    use crate::weapon::{ClipRule, Pitch, Splash};
 
     /// A test unit's weapon: it aims at enemies within `range`, winds up `windup`, may attack
     /// again `period` after an attack's start, deals `damage`, fires a projectile of the type
@@ -101,11 +101,19 @@ pub(crate) mod internals {
         projectile: Option<UnitType>,
         splash: Option<Splash>,
         scatter: Option<Num>,
+        volley: Option<Volley>,
         pitch: Option<[Num; 2]>,
         speed: Option<Speed>,
         aim: Option<Num>,
         targets: Option<&'static [&'static str]>,
         suicide: Option<Num>,
+    }
+
+    /// A test weapon's clip and the offsets of its pattern about its target.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct Volley {
+        clip: ClipRule,
+        offsets: Box<[[Num; 2]]>,
     }
 
     /// A test unit's combat values: the life pool it starts with, whether it stays when it dies,
@@ -130,6 +138,7 @@ pub(crate) mod internals {
                 projectile: None,
                 splash: None,
                 scatter: None,
+                volley: None,
                 pitch: None,
                 speed: None,
                 aim: None,
@@ -156,6 +165,8 @@ pub(crate) mod internals {
                 projectile: self.projectile,
                 splash: self.splash,
                 scatter: self.scatter,
+                clip: self.volley.as_ref().map(|volley| volley.clip),
+                pattern: self.volley.map(|volley| volley.offsets),
                 pitch: self.pitch.map(|[low, high]| Pitch::of(low, high)),
                 speed: self.speed,
                 aim_deg: self.aim,
@@ -286,6 +297,24 @@ pub(crate) mod internals {
             Self {
                 arms: Some(Arms {
                     scatter: Some(radius),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon's shots in clips of `clip`, each aimed at one of `offsets`
+        /// about its target its clip has not used (09-zero-hour.md, The Scud Storm is an attack
+        /// its power orders).
+        #[must_use]
+        pub fn patterned(self, offsets: &[[Num; 2]], clip: ClipRule) -> Self {
+            let arms = self.arms.expect("a patterned unit is armed");
+            Self {
+                arms: Some(Arms {
+                    volley: Some(Volley {
+                        clip,
+                        offsets: offsets.into(),
+                    }),
                     ..arms
                 }),
                 ..self

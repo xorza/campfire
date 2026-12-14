@@ -528,19 +528,25 @@ impl ImportedType {
     /// from rest to that height, its lift net of gravity lifting it and gravity braking it, as
     /// `Locomotor::calcLiftToUseAtPt` solves the equation of motion: √(h ÷ 2(1/a + 1/g)), so it
     /// reaches its height in the original's time (09-zero-hour.md, The import flies a hovering
-    /// locomotor).
+    /// locomotor). Of a `PreferredHeight` below 0, as low as it goes, at height 0, sinking and
+    /// climbing at its `SpeedLimitZ`, as `calcLiftToUseAtPt` brakes its fall past it, and an error
+    /// for none (09-zero-hour.md, A hover below the ground sinks at its limit).
     fn flight(locomotor: &Locomotor, gravity: f32) -> Result<FlightData, TypeError> {
         let height = locomotor.preferred_height;
+        let airborne = match locomotor.airborne_height {
+            Some(airborne) => num(airborne as f32)?,
+            None => Vec3::BOUND,
+        };
+        if height < 0.0 && locomotor.hovers() {
+            let limit = locomotor.speed_limit_z.ok_or(TypeError::Flight)?;
+            return FlightData::new(Num::ZERO, num(limit)?, airborne).ok_or(TypeError::Flight);
+        }
         let braking = -gravity;
         let lifting = locomotor.lift + gravity;
         if !(height > 0.0 && braking > 0.0 && lifting > 0.0) {
             return Err(TypeError::Flight);
         }
         let climb = (height / (2.0 * (1.0 / lifting + 1.0 / braking))).sqrt();
-        let airborne = match locomotor.airborne_height {
-            Some(airborne) => num(airborne as f32)?,
-            None => Vec3::BOUND,
-        };
         let flight =
             FlightData::new(num(height)?, num(climb)?, airborne).ok_or(TypeError::Flight)?;
         if !locomotor.wings() {
@@ -552,7 +558,7 @@ impl ImportedType {
 
     /// The radius winged `locomotor` circles at: its `CirclingRadius`, or for 0 the least it
     /// turns at, its least speed over its turn rate, each a frame's, as
-    /// `maintainCurrentPositionWings` takes `calcMinTurnRadius` (strikes-from-the-air.md, Wings of
+    /// `maintainCurrentPositionWings` takes `calcMinTurnRadius` (09-zero-hour.md, Wings of
     /// no circling radius circle at their least turn); `Flight` for one below 0, which circles the
     /// other way, or of no turn, which the engine's wings do not hold.
     fn circling(locomotor: &Locomotor) -> Result<f32, TypeError> {
@@ -945,6 +951,11 @@ impl ImportedType {
         bodies
             .map(reach)
             .reduce(|far, reach| [0, 1].map(|axis| far[axis].max(reach[axis])))
+    }
+
+    /// Whether it flies, hovering or on wings.
+    pub(crate) fn flies(&self) -> bool {
+        self.unit().is_some_and(|unit| unit.flight.is_some())
     }
 
     /// Whether it flies on wings, as a jet and a delivery's transport do.

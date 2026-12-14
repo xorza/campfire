@@ -4,7 +4,7 @@ use campfire_math::Num;
 use campfire_values::Rank;
 
 use super::*;
-use crate::action_slots::slot_times::SlotCharges;
+use crate::action_slots::slot_times::{SlotCharges, SlotTime};
 
 /// Slots of `actions`, each learned, of one kind.
 fn slots_of<const N: usize>(actions: [u32; N], kind: SlotKind) -> ActionSlots {
@@ -42,7 +42,7 @@ fn a_cut_of_any_cooldown_keeps_its_share_rounded_up_to_a_tick() {
     // From tick 0, a cooldown to the tick limit, 2⁶² ticks, past what a number holds whole,
     // and a charge 3 ticks off. A quarter cut keeps 3 · 2⁶⁰ ticks of the first exactly, and
     // 2.25 of the second, which rounds up to 3.
-    cooldowns.cool_down(0, None, Tick::LIMIT);
+    cooldowns.commit(SlotCommit::cooling(0, Tick::ZERO, Tick::LIMIT));
     let charges = SlotCharges {
         count: 0,
         next: Tick::new(3),
@@ -62,7 +62,7 @@ fn a_cut_of_any_cooldown_keeps_its_share_rounded_up_to_a_tick() {
     assert_eq!(ready(cooldowns.times), [0]);
     // At tick 10, a cooldown to tick 50 has 40 left: 15 off its action keeps 25, to tick 35,
     // where 15 off another action keeps all, and 100 off keeps none, to tick 10, not before.
-    cooldowns.cool_down(0, None, Tick::new(50));
+    cooldowns.commit(SlotCommit::cooling(0, Tick::ZERO, Tick::new(50)));
     let now = Tick::new(10);
     let of = |action| SlotSelect::Action(ActionId::new(action));
     cooldowns.cut(&slots, of(0), Cut::By(Ticks::new(15)), now);
@@ -71,6 +71,30 @@ fn a_cut_of_any_cooldown_keeps_its_share_rounded_up_to_a_tick() {
     assert_eq!(ready(cooldowns.times), [35]);
     cooldowns.cut(&slots, of(0), Cut::By(Ticks::new(100)), now);
     assert_eq!(ready(cooldowns.times), [10]);
+    // A cut of a cooldown that waits takes off what is left with the wait: to tick 30, waiting
+    // since tick 10, it is ready by tick 35 at tick 15, 20 left; 10 off keeps 10, to tick 25,
+    // waiting from 15 on.
+    let waiting = SlotTime {
+        ready_at: Tick::new(30),
+        waits_from: Some(Tick::new(10)),
+        ..SlotTime::READY
+    };
+    *cooldowns.times.slot_mut(0) = waiting;
+    cooldowns.cut(&slots, of(0), Cut::By(Ticks::new(10)), Tick::new(15));
+    let cut = SlotTime {
+        ready_at: Tick::new(25),
+        waits_from: Some(Tick::new(15)),
+        ..waiting
+    };
+    assert_eq!(cooldowns.times.slot(0), Some(cut));
+    // A commit at tick 20 to tick 50 starts its wait again from 20.
+    cooldowns.commit(SlotCommit::cooling(0, Tick::new(20), Tick::new(50)));
+    let committed = SlotTime {
+        ready_at: Tick::new(50),
+        waits_from: Some(Tick::new(20)),
+        ..waiting
+    };
+    assert_eq!(cooldowns.times.slot(0), Some(committed));
 }
 
 #[test]
@@ -83,7 +107,11 @@ fn a_cut_reaches_the_player_that_keeps_the_cooldown_once_an_action() {
     let cooled = || {
         let mut times = SlotTimes::ready(&slots);
         for slot in 0..3 {
-            Cooldowns::of(&mut times, None).cool_down(slot, None, Tick::new(30));
+            Cooldowns::of(&mut times, None).commit(SlotCommit::cooling(
+                slot,
+                Tick::ZERO,
+                Tick::new(30),
+            ));
         }
         times
     };
@@ -125,14 +153,18 @@ fn a_cooldown_its_player_keeps_starts_on_the_slot_and_on_the_player() {
     let k = ActionId::new(0);
     let (mut times, mut player) = (SlotTimes::ready(&slots), PlayerCooldowns::default());
     let mut cooldowns = Cooldowns::of(&mut times, Some(&mut player));
-    cooldowns.cool_down(0, Some(k), Tick::new(40));
+    let kept = |slot, ready_at| SlotCommit {
+        player: Some(k),
+        ..SlotCommit::cooling(slot, Tick::ZERO, Tick::new(ready_at))
+    };
+    cooldowns.commit(kept(0, 40));
     // A slot whose action the unit keeps leaves the player's times.
-    cooldowns.cool_down(1, None, Tick::new(50));
+    cooldowns.commit(SlotCommit::cooling(1, Tick::ZERO, Tick::new(50)));
     assert_eq!(ready(&times), [40, 50]);
     assert_eq!(player.ready_at(k), Tick::new(40));
     assert_eq!(player.ready_at(ActionId::new(1)), Tick::ZERO);
     // A unit of no player keeps the slot's time alone.
-    Cooldowns::of(&mut times, None).cool_down(0, Some(k), Tick::new(60));
+    Cooldowns::of(&mut times, None).commit(kept(0, 60));
     assert_eq!(ready(&times), [60, 50]);
     assert_eq!(player.ready_at(k), Tick::new(40));
 }

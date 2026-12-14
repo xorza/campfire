@@ -13,14 +13,15 @@ use serde::Deserialize;
 use crate::interaction_effect::InteractionEffect;
 
 /// `clear = { count, riders }`: kills up to `count` of the riders of the unit it applies to that
-/// the filter of tags `riders` selects, every rider with none, in the order they entered, each
-/// let out and its life taken whole, so it dies as it comes out with no killer
-/// (04-capabilities/interaction.md, A hit may clear a container). It gives scripts no call, as
-/// its filter is data.
+/// the filter of tags `riders` selects, every rider it selects with no count, and every rider
+/// with no filter, in the order they entered, each let out and its life taken whole, so it dies as
+/// it comes out with no killer (04-capabilities/interaction.md, A hit may clear a container). It
+/// gives scripts no call, as its filter is data.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClearEffectData {
-    pub count: Number,
+    #[serde(default)]
+    pub count: Option<Number>,
     #[serde(default)]
     pub riders: TagFilterData,
 }
@@ -28,7 +29,7 @@ pub struct ClearEffectData {
 /// A listed clear, its filter resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ClearEffectSpec {
-    count: Amount,
+    count: Option<Amount>,
     riders: Filter,
 }
 
@@ -56,7 +57,7 @@ impl ListedEffect for ClearEffectData {
     }
 
     fn counts(&self) -> Vec<&Number> {
-        vec![&self.count]
+        self.count.iter().collect()
     }
 
     fn modifier(&self) -> Option<&DeclaredName> {
@@ -77,7 +78,11 @@ impl ListedEffect for ClearEffectData {
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         Ok(Box::new(ClearEffectSpec {
-            count: cx.amount(&self.count)?,
+            count: self
+                .count
+                .as_ref()
+                .map(|count| cx.amount(count))
+                .transpose()?,
             riders: cx.names().filter(self.riders.filter())?,
         }))
     }
@@ -85,11 +90,14 @@ impl ListedEffect for ClearEffectData {
 
 impl ListedSpec for ClearEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
-        let count = self.count.number(frame).to_int();
-        let count = count.expect("the load holds a count whole");
+        let count = self.count.map_or(u32::MAX, |count| {
+            let count = count.number(frame).to_int();
+            let count = count.expect("the load holds a count whole");
+            u32::try_from(count.max(0)).unwrap_or(u32::MAX)
+        });
         frame.queue(InteractionEffect::Clear {
             container: at.unit(),
-            count: u32::try_from(count.max(0)).unwrap_or(u32::MAX),
+            count,
             riders: self.riders,
         });
         Ok(())

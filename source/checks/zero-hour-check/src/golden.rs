@@ -10,11 +10,12 @@ use serde::{Deserialize, Serialize};
 use crate::error::CheckError;
 use crate::pins::{
     BotBase, BotMatchEnd, CombatTicks, ContainedCounts, CrateCounts, DefenseTicks, DeploySteps,
-    DrivenCounts, DroneTicks, EffectCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks,
-    HealCounts, HelicopterTicks, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersTicks,
-    PanelCounts, PlanSteps, PowerSteps, ProducedCounts, RangerLook, RepairTicks, RoadCounts,
-    ScienceSteps, ShieldSteps, SkirmishTicks, SoundCounts, StealthCounts, SuppliedCounts,
-    SupplyTicks, TerrainCounts, TransportTicks, UpgradedCounts,
+    DrivenCounts, DroneTicks, DropZoneTicks, EffectCounts, EntryTicks, Fingerprints, FoughtCounts,
+    GarrisonTicks, HealCounts, HelicopterTicks, JetTicks, LookCounts, MapCounts, MissileTicks,
+    OrdersTicks, PanelCounts, PlanSteps, PowerSteps, ProducedCounts, RangerLook, RepairTicks,
+    RoadCounts, ScienceSteps, ShieldSteps, SkirmishTicks, SoundCounts, StealthCounts,
+    SuperweaponMeasures, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks,
+    UpgradedCounts,
 };
 
 /// What the check measured of the known version and this importer, each a value no closed form
@@ -25,10 +26,11 @@ use crate::pins::{
 /// returns, the orders play's walks, shots and guard, the transport play's boardings, shot, fall
 /// and flight, the entry play's boardings, the repair play's heals, the garrison play's garrison,
 /// hit and leave, the defense plays' hits and kills, the missile play's shot, hit and kill, the
-/// shield play's missiles shot down among them, the deploy play's unpack, shot and pack, the
-/// battle plan play's plans and paralysis, and the drone play's launch, guard, weld, fight and
-/// fall; the bot's base; and how the base play's and the attack
-/// play's matches stood. A run pins them, and a run that blesses writes them again
+/// shield play's missiles shot down among them, the deploy play's unpack, shot and pack, the battle
+/// plan play's plans and paralysis, the drop zone play's build, plane, landing and leaving, and the
+/// drone play's launch, guard, weld, fight and fall; the superweapon plays' waits and strikes; the
+/// bot's base; and how the base play's and
+/// the attack play's matches stood. A run pins them, and a run that blesses writes them again
 /// (09-zero-hour.md, The check's measures are a golden file).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,7 +74,11 @@ pub(crate) struct Golden {
     pub(crate) shield: ShieldSteps,
     pub(crate) deploy: DeploySteps,
     pub(crate) plan: PlanSteps,
+    pub(crate) drop_zone: DropZoneTicks,
     pub(crate) drone: DroneTicks,
+    pub(crate) cannon: SuperweaponMeasures,
+    pub(crate) nuke: SuperweaponMeasures,
+    pub(crate) scud_storm: SuperweaponMeasures,
     pub(crate) bot: BotBase,
     pub(crate) base: BotMatchEnd,
     pub(crate) attack: BotMatchEnd,
@@ -120,7 +126,11 @@ pub(crate) struct Measured {
     pub(crate) shield: Option<ShieldSteps>,
     pub(crate) deploy: Option<DeploySteps>,
     pub(crate) plan: Option<PlanSteps>,
+    pub(crate) drop_zone: Option<DropZoneTicks>,
     pub(crate) drone: Option<DroneTicks>,
+    pub(crate) cannon: Option<SuperweaponMeasures>,
+    pub(crate) nuke: Option<SuperweaponMeasures>,
+    pub(crate) scud_storm: Option<SuperweaponMeasures>,
     pub(crate) bot: Option<BotBase>,
     pub(crate) base: Option<BotMatchEnd>,
     pub(crate) attack: Option<BotMatchEnd>,
@@ -206,7 +216,11 @@ impl Measured {
             shield: self.shield?,
             deploy: self.deploy?,
             plan: self.plan?,
+            drop_zone: self.drop_zone?,
             drone: self.drone?,
+            cannon: self.cannon?,
+            nuke: self.nuke?,
+            scud_storm: self.scud_storm?,
             bot: self.bot?,
             base: self.base?,
             attack: self.attack?,

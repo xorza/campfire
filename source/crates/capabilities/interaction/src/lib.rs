@@ -131,7 +131,11 @@ impl ModuleSystems for InteractionSystems {
     fn place(self) -> SetPlace {
         match self {
             Self::Aim => SetPlace::gap(SimEdgeSystems::After(SimSystems::Think)),
-            Self::Land => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
+            // Before the stats refresh, so it lands its riders before the drives that follow it
+            // move their units.
+            Self::Land => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)).before(
+                StatsSystems::Refresh(SimEdgeSystems::After(SimSystems::Act)),
+            ),
             // Before the stuck units follow, so one stuck to a carried unit stands where it rides.
             Self::Carry => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide))
                 .before(UnitsSystems::Follow),

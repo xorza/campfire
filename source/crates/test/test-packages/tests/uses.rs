@@ -513,8 +513,8 @@ const ENTRY_FLAWS: [Flaw; 14] = [
             rule_at(problem, &at, &EnterError::Named(name("board")))
         },
     },
-    // A spawn rides inside a container, untied (strikes-from-the-air.md, A parachute is a flying
-    // container).
+    // A spawn rides inside a container, untied (04-capabilities/interaction.md, A parachute is a
+    // flying container).
     Flaw {
         file: MODE_DATA,
         edit: Edit::Set(

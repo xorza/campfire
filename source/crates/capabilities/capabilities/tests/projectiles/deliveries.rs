@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroUsize};
 
 use campfire_abilities::*;
 use campfire_actions::{
@@ -11,7 +11,7 @@ use campfire_combat::DamageEffectData;
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_projectiles::{
-    CurveData, Projectile, ProjectileData, ProjectileDeliveryData, ProjectileFlightData,
+    CurveData, Flight, Projectile, ProjectileData, ProjectileDeliveryData, ProjectileFlightData,
     Projectiles, ProjectilesRefusal, SteerData, StraightData,
 };
 use campfire_script::FailureKind;
@@ -110,10 +110,11 @@ fn a_delivery_hook_reads_its_projectile_and_the_unit_its_cast_aimed_at() {
 
 #[test]
 fn a_script_launches_a_projectile_only_in_the_form_its_type_flies() {
-    // Each cast launches its own projectile in tick 0, and its `on_resolve` one more: at the
-    // target, or toward a vector, the direction to it or its point. A line type flies only along
-    // a direction, a homing type only at a unit, and a curve, a steered or a falling type at a
-    // unit or to a point; the other form fails the call, as its message says, and a failed cast launches
+    // Each cast launches its own projectiles in tick 0, one, or of a curve or a steered type two
+    // of no spread on one flight, and its `on_resolve` one more: at the target, or toward a
+    // vector, the direction to it or its point. A line type flies only along a direction, a
+    // homing type only at a unit, and a curve, a steered or a falling type at a unit or to a
+    // point; the other form fails the call, as its message says, and a failed cast launches
     // nothing.
     assert_eq!(
         ProjectilesRefusal::OtherFlight.message(),
@@ -138,13 +139,17 @@ fn a_script_launches_a_projectile_only_in_the_form_its_type_flies() {
     let line = flying(ProjectileFlightData::Line(stopping));
     let homing = flying(ProjectileFlightData::Homing(stopping));
     let curved = flying(ProjectileFlightData::Curve(curve));
-    let steer = SteerData::builder(Num::int(90), 1000).build().unwrap();
+    let steer = SteerData::builder(Num::int(90))
+        .fuel_ms(1000)
+        .build()
+        .unwrap();
     let steered = flying(ProjectileFlightData::Steered(steer));
-    for (data, launches) in [
-        (&line, [(at_unit, false), (along, true)]),
-        (&homing, [(at_unit, true), (along, false)]),
-        (&curved, [(at_unit, true), (to_point, true)]),
-        (&steered, [(at_unit, true), (to_point, true)]),
+    let two = NonZeroU8::new(2).unwrap();
+    for (data, count, launches) in [
+        (&line, NonZeroU8::MIN, [(at_unit, false), (along, true)]),
+        (&homing, NonZeroU8::MIN, [(at_unit, true), (along, false)]),
+        (&curved, two, [(at_unit, true), (to_point, true)]),
+        (&steered, two, [(at_unit, true), (to_point, true)]),
     ] {
         for (call, launches) in launches {
             let mut game = Abilities::match_of(
@@ -161,7 +166,10 @@ fn a_script_launches_a_projectile_only_in_the_form_its_type_flies() {
             Projectiles::load_type(&mut game, bolt, data);
             let mut shot = Abilities::strike();
             let bolt_name = DeclaredName::new("bolt").unwrap();
-            shot.delivery = Some(Box::new(ProjectileDeliveryData::one(bolt_name)));
+            shot.delivery = Some(Box::new(ProjectileDeliveryData {
+                count,
+                ..ProjectileDeliveryData::one(bolt_name)
+            }));
             let source = format!("fn on_resolve(ctx, caster, target) {{ {call}; }}");
             let action = Abilities::load(&mut game, "shot", &shot, &source);
             let caster = Abilities::caster(&mut game, action, 1);
@@ -171,13 +179,22 @@ fn a_script_launches_a_projectile_only_in_the_form_its_type_flies() {
             Abilities::cast(&mut game, caster, ActionTarget::Unit(target));
             game.run_until(1);
             let mut projectiles = game.query::<&Projectile>();
-            let launched = projectiles.iter(&game).count();
+            let flights: Vec<Flight> = projectiles.iter(&game).map(Projectile::flight).collect();
+            let launched = flights.len();
             let failed: Vec<_> = Abilities::failed_calls(&mut game)
                 .into_iter()
                 .map(|failure| failure.kind)
                 .collect();
             if launches {
-                assert_eq!((launched, failed), (2, vec![]), "{call}");
+                let own = NonZeroUsize::from(count).get();
+                assert_eq!((launched, failed), (own + 1, vec![]), "{call}");
+                // The delivery's own fly one flight.
+                let alike =
+                    |flight: &Flight| flights.iter().filter(|other| *other == flight).count();
+                assert!(
+                    flights.iter().any(|flight| alike(flight) >= own),
+                    "{flights:?}"
+                );
             } else {
                 let other = FailureKind::Api(ProjectilesRefusal::OtherFlight.refused());
                 assert_eq!((launched, failed), (0, vec![other]), "{call}");

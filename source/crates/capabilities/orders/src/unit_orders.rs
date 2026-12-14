@@ -16,7 +16,7 @@ use campfire_players::{DroppedOrders, OrderedUnits, TickCommands};
 use campfire_sim::{DueIndex, DueUnit, EntityIndex, Position, SimTick, UnitDues};
 use campfire_units::{
     Body, BuildTarget, Dead, Destination, FiringRider, FiringRiders, GroundPoint, MapBook,
-    MoveStep, Owner,
+    MoveStep, Owner, TieDriver,
 };
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
 use campfire_vision::{SeenTargets, Sight, TeamSight};
@@ -74,7 +74,8 @@ pub struct UnitOrders;
 impl UnitOrders {
     /// Checks each order of the tick, in input order, so a later order in the tick wins, for each
     /// of its units, by stable id. An order to a unit its player does not control, that is dead or
-    /// resets, is dropped, and so are a move of a unit that does not walk, an attack on a unit that
+    /// resets, is dropped, and so are a move of a unit that does not walk nor drive the units
+    /// tied to it, which is their goal of a driver, an attack on a unit that
     /// is not a living enemy or that none of its weapons selects, a forced attack on any unit but a
     /// living one other than itself, or at a point, that none of its weapons selects
     /// (04-capabilities/combat.md, A forced attack regards its target as an enemy), a slot's action
@@ -103,9 +104,10 @@ impl UnitOrders {
             Res<'_, EntityIndex>,
         ),
         (targets, visible): (Targets<'_, '_>, SeenTargets<'_, '_, S>),
-        (units, gunners): (
+        (units, gunners, drivers): (
             OrderedUnits<'_, '_, Commanded, (Without<Dead>, Without<Resetting>)>,
             Query<'_, '_, Gunner, (Allow<Disabled>, With<FiringRider>, Without<Dead>)>,
+            Query<'_, '_, (), With<TieDriver>>,
         ),
         (mut checked, mut dropped): (
             ResMut<'_, OrderQueue>,
@@ -158,9 +160,28 @@ impl UnitOrders {
                 group.clear();
                 for (id, entity, (_, &at, walks, _, _, walking, _, _)) in controlled {
                     let (step, flies, body, formation, path) = walking;
-                    if !walks {
-                        dropped.refuse(Some(id), OrderDropCause::NoWalker);
-                        continue;
+                    // A move of a unit that walks not but drives the units tied to it is their
+                    // goal, alone (04-capabilities/production.md, A tied unit may be driven).
+                    match grouped {
+                        _ if walks => {}
+                        GroupOrder::Walk {
+                            to: GroundPoint { x, z },
+                            walk: GroupWalk::Move,
+                        } if drivers.contains(entity) => {
+                            let order = UnitOrder::Move {
+                                x,
+                                z,
+                                party: None,
+                                pace: None,
+                            };
+                            checked.0.push((entity, order));
+                            dropped.take();
+                            continue;
+                        }
+                        _ => {
+                            dropped.refuse(Some(id), OrderDropCause::NoWalker);
+                            continue;
+                        }
                     }
                     group.push(Mover {
                         id,

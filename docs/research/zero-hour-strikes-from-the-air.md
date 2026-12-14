@@ -11,6 +11,7 @@ What the released source of Zero Hour (GeneralsX, `GeneralsMD/Code/GameEngine`) 
 
 - **The start.** `OCLSpecialPower::doSpecialPowerAtLocation` makes its list at `findClosestEdgePoint` of its building's position for `CREATE_AT_EDGE_NEAR_SOURCE`, with the aimed point as the list's second point.
 - **The closest edge point.** `TerrainLogic::findClosestEdgePoint` takes the one of the 4 sides of `getExtent` nearest the point by its one coordinate, the top first on a tie, sets that coordinate to the side's and keeps the other, at the ground's height there.
+- **The farthest edge point.** `TerrainLogic::findFarthestEdgePoint`, which `CREATE_AT_EDGE_FARTHEST_FROM_TARGET` takes of the aimed point, sets each coordinate apart to the extent's high side for a point below its half and the low side else, a corner, at the ground's height there; `OCLSpecialPower` raises it by `CREATE_ABOVE_LOCATION_HEIGHT`, which `StartAtPreferredHeight` replaces.
 - **Two extents.** `W3DTerrainLogic::getExtent` is the active boundary, from 0 to the boundary's cells × 10; `getExtentIncludingBorder` reaches the border's width past it on every side, the whole height map.
 
 ## The delivery nugget
@@ -55,10 +56,22 @@ Read on 13 December 2026 in GeneralsX's `PhysicsUpdate.cpp`, `DeliverPayloadAIUp
 | `SUPERWEAPON_ArtilleryBarrage1` | `ChinaArtilleryCannon` | 12 | 1 visible `ChinaArtilleryBarrageShell` | 250 | 0 |
 
 - **The bombs.** `CarpetBomb` and `DaisyCutterBomb` are objects of `PhysicsBehavior` of `AerodynamicFriction = 1` and `ForwardFriction = 33` a second, with no locomotor, dying by `HeightDieUpdate` at 1, or for the daisy cutter 50 counting structures, above the ground; the carpet bomb's `FireWeaponWhenDeadBehavior` fires `CarpetBombWeapon`, the daisy cutter's `CreateObjectDie` makes `OCL_DaisyCutterExplode`.
+- **The gas.** `OCL_DaisyCutterExplode` makes one `DaisyCutterGas` of `Disposition = LIKE_EXISTING`, which `GenericObjectCreationNugget` places at the dying bomb's position and orientation, with no velocity, allowed to fall when the bomb was above the terrain, and four `CreateDebris` shards `SEND_IT_FLYING`. The gas holds 1 life, `PhysicsBehavior` of `Mass = 150` and `AerodynamicFriction = 7`, `HeightDieUpdate` at 40 counting structures, and a `SlowDeathBehavior` of `DestructionDelay = 1000` firing `DaisyCutterFlameWeapon` at `MIDPOINT` and `DaisyCutterDetonationWeapon`, 2000 `EXPLOSION` within 100, at `FINAL`, each of `ProjectileObject = NONE`. The MOAB's own `CreateObjectDie`s of `OCL_MOABExplode` and `OCL_MOABEffectSpheroid` are commented out; it fires `MOABDetonationWeapon` by `FireWeaponWhenDeadBehavior`.
 - **The parachute.** `AmericaParachute` is a `ParachuteContain` of `ParachuteOpenDist = 25`, a free fall by `FreeFallLocomotor` until then and `ParachuteLocomotor` after, of `Speed = 60` and `PreferredHeight = -1`.
 - **The artillery.** `ChinaArtilleryCannon` is an unattackable transport of `ChinaArtilleryBarrageCannonLocomotor`, at a `PreferredHeight` of 500 and a speed of 150, delayed up to `DelayDeliveryMax = 3000` ms, which fires one shell at its target, `WeaponErrorRadius = 100` off, and goes at once by `SelfDestructObject`.
 - **The locomotors.** `B52Locomotor` flies at 125 at a height of 100, turning 25° a second; `A10ThunderboltLocomotor` at 120 at 150, 200° a second.
 - **The drop zone.** `AmericaSupplyDropZone`'s `OCLUpdate` makes `OCL_AmericaSupplyDropZoneCrateDrop` every 120 s, `CreateAtEdge = Yes`, at the edge nearest itself with itself as the target.
+
+## The visible payload
+
+Read 14 December 2026 in GeneralsX's `DeliverPayloadAIUpdate.cpp`, `ObjectCreationList.cpp` and `TerrainLogic.cpp`, and in `INIZH.big`.
+
+- **Each drop.** Past its contained items, a drop makes up to `VisibleItemsDroppedPerInterval` new objects of `VisiblePayloadTemplateName`, until `VisibleNumBones` are made, each at its transport's bone `VisibleDropBoneBaseName` and its number, or at the transport, facing as it does; with `InheritTransportVelocity` it gives each the transport's velocity, by `applyMotiveForce` of the velocity times the item's mass, and moves it one frame of that velocity back. A transport of no contained item delivers until its visible items are made.
+- **A missile.** An item of a projectile update fires by `projectileFireAtObjectOrPosition` at the transport's target point, of no victim, with `VisiblePayloadWeaponTemplate` as the weapon it detonates; any other item is a bomb, pitched by `ExitPitchRate` and moved to the target.
+- **The missiles.** `A10ThunderboltMissile` and `ChinaArtilleryBarrageShell` are `MissileAIUpdate` objects of 100 health, `FuelLifetime = 10000`, `InitialVelocity = 30`, `TryToFollowTarget`, both of `A10ThunderboltMissileLocomotor` (speed 240, acceleration 900, turn 200° a second, `THRUST`), which `DETONATED` kills with no weapon of its own; no weapon fires either as its projectile.
+- **Their weapons.** `A10ThunderboltMissileWeapon` deals 200 `EXPLOSION` within 50, `ENEMIES NEUTRALS ALLIES NOT_SIMILAR`; `ArtilleryBarrageDamageWeapon` 105 within 50, `ENEMIES NEUTRALS ALLIES`; neither names a `ProjectileObject`.
+- **The A-10's lists.** `SUPERWEAPON_A10ThunderboltMissileStrike1` to `3` fly 1, 2 and 3 `AmericaJetA10Thunderbolt` of `FormationSpacing = 35` and `WeaponConvergenceFactor = 0.5`, each 6 visible missiles 2 a drop every 500 ms within 450, of `InheritTransportVelocity`, a dive from 500 to 300 and a strafe of its `PRIMARY` weapon 450 long.
+- **The barrage's lists.** `SUPERWEAPON_ArtilleryBarrage1` to `3` make 12, 24 and 36 `ChinaArtilleryCannon` of `FormationSpacing = 1`, `WeaponErrorRadius = 100` and `DelayDeliveryMax = 3000`, each one visible shell within 250, of `InheritTransportVelocity` and `SelfDestructObject`, created at `CREATE_AT_EDGE_FARTHEST_FROM_TARGET`; the cannon flies `ChinaArtilleryBarrageCannonLocomotor`, `WINGS` at 150 and 500 high.
 
 ## OpenRA
 

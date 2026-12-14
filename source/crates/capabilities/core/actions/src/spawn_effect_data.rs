@@ -40,7 +40,7 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 /// a unit stands that it must stay clear of (04-capabilities/actions.md, A minefield is a border of
 /// spawns). Under `inherits` it spawns at the acting unit's level on that track at least
 /// (04-capabilities/actions.md, A spawn may take its maker's level). Under `inside` it rides in a
-/// new container (strikes-from-the-air.md, A parachute is a flying container).
+/// new container (04-capabilities/interaction.md, A parachute is a flying container).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
@@ -68,7 +68,7 @@ pub struct SpawnEffectData {
 /// type `unit_type` of the action's package, which spawns in its place, and walks to the place the
 /// list reached under `to_reached`, as Zero Hour's `DeliverPayloadNugget` puts each item in a new
 /// `PutInContainer` object and `ParachuteDirectly` aims its parachute at the target
-/// (strikes-from-the-air.md, A parachute is a flying container).
+/// (04-capabilities/interaction.md, A parachute is a flying container).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnInsideData {

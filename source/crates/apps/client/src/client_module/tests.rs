@@ -82,9 +82,9 @@ fn a_window_adds_the_modules_whose_capabilities_its_mode_holds() {
     assert_eq!(of(remote, &[]), core);
     // A local one adds its keys and the report chord, and a remote one that keeps a data
     // directory the chord alone; production alone adds its doors' looks, the gather and
-    // rally clicks, the panel and its names, the repair click and the preview only with
-    // navigation, and its upgrades' conflicts only with stats; navigation its felled
-    // drawings' falls; combat its deaths' keeps and its weapons' clips, and the shots' stand-ins only with projectiles; items the shop, the
+    // rally clicks, the panel and its names, the public timers, the repair click and the
+    // preview only with navigation, and its upgrades' conflicts only with stats; navigation its
+    // felled drawings' falls; combat its deaths' keeps and its weapons' clips, and the shots' stand-ins only with projectiles; items the shop, the
     // inventory and their names; areas their discs; interaction the use click; progression
     // the learn keys.
     let with = |extra: &[ClientModule], keeps: &WindowKeeps| {
@@ -108,6 +108,7 @@ fn a_window_adds_the_modules_whose_capabilities_its_mode_holds() {
         ClientModule::ActionNames,
         ClientModule::CommandPanel,
         ClientModule::PowerBar,
+        ClientModule::PublicTimers,
     ];
     assert_eq!(of(remote, &[Capability::Production]), with(&panel, remote));
     let topple = [ClientModule::TopplePlays];

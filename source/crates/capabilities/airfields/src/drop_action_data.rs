@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 /// The section of an action of kind `drop`, which a run's aircraft casts at its target at each
 /// drop: it has no field of its own. It runs from no slot, at once, so it takes a script, params,
 /// the `on_resolve` list and a delivery with its `on_hit` and `on_end` alone, the delivery setting
-/// out from the aircraft as a bomb or a missile leaves it (strikes-from-the-air.md, A drop is an
-/// action cast at the run's target).
+/// out from the aircraft as a bomb or a missile leaves it (04-capabilities/airfields.md, A drop is
+/// an action cast at the run's target).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(

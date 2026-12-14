@@ -146,16 +146,19 @@ fn ranks_rise_from_1_at_no_points_and_a_science_needs_a_rank_the_game_has() {
 #[test]
 fn a_perk_s_modifier_is_its_power_s_and_one_of_an_upgrade_s_name_is_refused() {
     // The power's perk gives what production made of it; the others, nothing; a perk of a
-    // science a crate tests gives its tag besides, as America's and the paradrop's here; and an
-    // upgrade's grant of the MOAB, which nothing else needs, makes its perk.
+    // science a crate tests gives its tag besides, as America's and the paradrop's here, once
+    // where a strike's level gave it, as the Fuel Air Bomb's MOAB here; and an upgrade's grant of
+    // the MOAB makes its perk.
     let mut rules = rules();
     rules.sciences.read(b"Science SCIENCE_MOAB\nEnd\n").unwrap();
     let upgraded = BTreeSet::from(["SCIENCE_MOAB".to_owned()]);
     let tagged = ImportedModifier::tagged(&declared("power_drop"));
     let mut production = ProductionImport::default();
     (production.powers.modifiers).insert(declared("science_paradrop1"), tagged);
+    let level = ImportedModifier::tagged(&declared("science_moab"));
+    (production.powers.modifiers).insert(declared("science_moab"), level.clone());
     let crates = CrateImport {
-        sciences: ["SCIENCE_AMERICA", "SCIENCE_Paradrop1"]
+        sciences: ["SCIENCE_AMERICA", "SCIENCE_Paradrop1", "SCIENCE_MOAB"]
             .map(str::to_owned)
             .into(),
         ..CrateImport::default()
@@ -182,10 +185,7 @@ fn a_perk_s_modifier_is_its_power_s_and_one_of_an_upgrade_s_name_is_refused() {
         stores.modifiers.of("science_paradrop2"),
         &ImportedModifier::default()
     );
-    assert_eq!(
-        stores.modifiers.of("science_moab"),
-        &ImportedModifier::default()
-    );
+    assert_eq!(stores.modifiers.of("science_moab"), &level);
     // An upgrade and a science of one name are legal in the game, and one modifier of the
     // mode each: the import refuses them, naming both.
     let mut taken = Stores::default();

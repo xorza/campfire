@@ -1,42 +1,91 @@
+use std::collections::BTreeMap;
 use std::num::NonZeroU8;
 
 use campfire_abilities::CastData;
 use campfire_actions::ActionKeys;
-use campfire_airfields::{DropActionData, RunEnd};
+use campfire_airfields::{DropActionData, RunEdge, RunEnd};
 use campfire_codec::{TomlTable, TomlValue};
+use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_projectiles::{
     FreeFallData, ProjectileData, ProjectileDeliveryData, ProjectileFlightData, ProjectileHits,
 };
-use campfire_values::Number;
+use campfire_values::{FilterTag, Number, TagFilterData};
 use serde::Serialize;
 
 use crate::zero_hour::format::game_float;
-use crate::zero_hour::format::ini::deliver_payload_ini::{IniDeliverPayload, IniDeliveryPayload};
+use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::game_time;
+use crate::zero_hour::stages::combat_import::death_fire::Detonation;
 
 /// The section of a special power the import converts to a strike from the air
-/// (strikes-from-the-air.md, A strike power is a cast of a run): a cast at a point anywhere whose
-/// list sends its run there, as `DeliverPayloadNugget` sends its transports.
+/// (09-zero-hour.md, A strike power is a cast of a run): a cast at a point anywhere whose
+/// list sends its runs there, as `DeliverPayloadNugget` sends its transports, those of the first
+/// of its levels whose tag its caster holds, else its own, as `OCLSpecialPower::findOCL` takes
+/// the first `UpgradeOCL` whose science its player has (09-zero-hour.md, A strike's level
+/// is the first case its caster's tags hold).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PowerStrike {
-    run: StrikeRun,
+    runs: Vec<StrikeRun>,
+    levels: Vec<StrikeLevel>,
 }
 
-/// A strike's run as data writes it, `run = { unit_type, lead, formation, drops, delay_ms_max }`:
-/// its transport's type, how far back of the play area's edge it enters, its formation, its
-/// drops, and the most a transport waits, none for none.
+/// A level of a strike: the tag its caster holds while its player has the level's science, and
+/// the runs it sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrikeLevel {
+    pub(crate) tag: DeclaredName,
+    pub(crate) runs: Vec<StrikeRun>,
+}
+
+/// A strike's run as data writes it, `run = { unit_type, edge, lead, formation, drops, dive,
+/// delay_ms_max }`: its transport's type, the point of the play area's edge it enters at, the
+/// side nearest its source left out, how far back of it, its formation, its drops, its dive, none
+/// for none, and the most a transport waits, none for none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct StrikeRun {
     pub(crate) unit_type: DeclaredName,
+    #[serde(skip_serializing_if = "StrikeRun::near_source")]
+    pub(crate) edge: RunEdge,
     pub(crate) lead: Num,
     pub(crate) formation: StrikeFormation,
     pub(crate) drops: StrikeDrops,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) dive: Option<StrikeDive>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) delay_ms_max: Option<Number>,
+}
+
+/// A run's dive as data writes it: from how far off its target it dives to how far, and its
+/// strafe, none for none (04-capabilities/airfields.md, A run may dive and strafe).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StrikeDive {
+    pub(crate) start: Num,
+    pub(crate) end: Num,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) strafe: Option<StrikeStrafe>,
+}
+
+/// A dive's strafe as data writes it: the action each transport casts as it dives, the time
+/// between two, and how far along its heading the strafe walks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StrikeStrafe {
+    pub(crate) action: DeclaredName,
+    pub(crate) every_ms: Number,
+    pub(crate) length: Num,
+}
+
+/// The strafe action of a strike's transport, which it casts at each strafe's point: a drop whose
+/// resolve sets off `weapon`, the attack of the game's weapon `payload`, there, as
+/// `DeliverPayloadAIUpdate` fires its `StrafingWeaponSlot` at the point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrafeShot {
+    pub(crate) weapon: DeclaredName,
+    pub(crate) payload: String,
 }
 
 /// A run's formation as data writes it: its count of transports, their spacing, how far their
@@ -67,10 +116,55 @@ pub(crate) struct StrikeDrops {
 
 /// The drop action of a strike, which a transport casts at each drop: of no field but its
 /// delivery, a projectile of the bomb's type that falls from the transport
-/// (strikes-from-the-air.md, A drop is an action cast at the run's target).
+/// (04-capabilities/airfields.md, A drop is an action cast at the run's target).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StrikeDrop {
     pub(crate) bomb: DeclaredName,
+}
+
+/// The drop action of a strike whose payload rides parachutes: of no delivery, its `on_resolve`
+/// spawns its rider inside a new parachute where its transport is, which sinks to the point the
+/// drop reached when `directly`, else straight down, as `DeliverPayloadNugget` puts each item in a
+/// new `PutInContainer` object and `ParachuteDirectly` aims it (04-capabilities/interaction.md, A
+/// parachute is a flying container).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrikeParadrop {
+    pub(crate) rider: DeclaredName,
+    pub(crate) parachute: DeclaredName,
+    pub(crate) directly: bool,
+}
+
+/// The drop action of a strike whose payload is visible missiles: its delivery, `count`
+/// projectiles of the type `missile` from the transport toward the drop's point, whose end sets
+/// off `weapon`, the attack of the game's weapon `payload`, as `DeliverPayloadAIUpdate` fires each
+/// visible item at the target with `VisiblePayloadWeaponTemplate` (09-zero-hour.md, A
+/// visible payload is the drop's missiles).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrikeMissile {
+    pub(crate) missile: DeclaredName,
+    pub(crate) count: NonZeroU8,
+    pub(crate) weapon: DeclaredName,
+    pub(crate) payload: String,
+}
+
+/// A paradrop's effect as data writes it, `{ spawn = { unit_type, inside }, to = "source" }`.
+#[derive(Debug, Serialize)]
+struct Parachuted<'a> {
+    spawn: ParachutedSpawn<'a>,
+    to: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+struct ParachutedSpawn<'a> {
+    unit_type: &'a DeclaredName,
+    inside: Inside<'a>,
+}
+
+/// A spawn's container as data writes it, `{ unit_type, to_reached }`.
+#[derive(Debug, Serialize)]
+struct Inside<'a> {
+    unit_type: &'a DeclaredName,
+    to_reached: bool,
 }
 
 /// What a strike's run takes of its transport: its type, its doors' delay in milliseconds, and the
@@ -88,36 +182,98 @@ struct Run<'a> {
     run: &'a StrikeRun,
 }
 
+/// The listed `first` of a strike's levels, `{ first = [ … ], to = "source" }`, which tests its
+/// caster's tags.
+#[derive(Debug, Serialize)]
+struct First<'a> {
+    first: Vec<Case<'a>>,
+    to: &'static str,
+}
+
+/// A case of a strike's levels: the runs it sends while its caster's tags pass `when`, or always
+/// for none.
+#[derive(Debug, Serialize)]
+struct Case<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    when: Option<TagFilterData>,
+    then: Vec<Run<'a>>,
+}
+
+impl<'a> Run<'a> {
+    /// Each of `runs` listed.
+    fn listed(runs: &'a [StrikeRun]) -> Vec<Self> {
+        runs.iter().map(|run| Self { run }).collect()
+    }
+}
+
+impl StrikeLevel {
+    /// Has the perk of the level's science, among `perks`, the modifiers of the sciences' perks by
+    /// the perks' names, give the level's tag, the perk's own name, as a science a crate tests
+    /// gives it (09-zero-hour.md, A science a crate tests is a tag), once.
+    pub(crate) fn grant(&self, perks: &mut BTreeMap<DeclaredName, ImportedModifier>) {
+        let tags = &mut perks.entry(self.tag.clone()).or_default().tags;
+        if !tags.contains(&self.tag) {
+            tags.push(self.tag.clone());
+        }
+    }
+}
+
 impl PowerStrike {
-    /// The strike that sends `run`.
-    pub(crate) const fn new(run: StrikeRun) -> Self {
-        Self { run }
+    /// The strike that sends `runs`, or those of the first of `levels` whose tag its caster holds.
+    pub(crate) fn new(runs: Vec<StrikeRun>, levels: Vec<StrikeLevel>) -> Self {
+        assert!(!runs.is_empty(), "a strike sends a run");
+        assert!(
+            levels.iter().all(|level| !level.runs.is_empty()),
+            "a level sends a run"
+        );
+        Self { runs, levels }
     }
 
-    /// Its table under `[actions]`: `keys`, a cast's section, and its run at the point it
-    /// reached.
+    /// Its table under `[actions]`: `keys`, a cast's section, and its runs at the point it
+    /// reached, or the first case of its levels that holds.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         let mut table = keys.table(&CastData {});
-        let on_resolve = [Run { run: &self.run }];
-        table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+        let on_resolve = if self.levels.is_empty() {
+            StrikeRun::list(&self.runs)
+        } else {
+            let levels = self.levels.iter().map(|level| Case {
+                when: Some(TagFilterData::new([FilterTag {
+                    name: level.tag.clone(),
+                    negated: false,
+                }])),
+                then: Run::listed(&level.runs),
+            });
+            let own = Case {
+                when: None,
+                then: Run::listed(&self.runs),
+            };
+            let first = First {
+                first: levels.chain([own]).collect(),
+                to: "source",
+            };
+            TomlValue::of(&[first])
+        };
+        table.insert("on_resolve".to_owned(), on_resolve);
         table
     }
 }
 
 impl StrikeRun {
-    /// The run of `deliver`, a nugget of the one payload `payload`, of `transport`: its transports
-    /// enter `1.5 × DeliveryDistance` back, in its formation, its scatter its `WeaponErrorRadius` past 1 and none below, each waiting up to
-    /// `DelayDeliveryMax`, and drop their payload's count, every `DropDelay`, within
+    /// The run of `deliver`, a nugget of `count` drops, of `transport`, from the play area's
+    /// `edge`: its transports enter `1.5 × DeliveryDistance` back, in its formation, its scatter
+    /// its `WeaponErrorRadius` past 1 and none below, each waiting up to `DelayDeliveryMax`, and
+    /// drop `count` times, every `DropDelay`, within
     /// `DeliveryDistance`, or `PreOpenDistance` more as they close in, trying `MaxAttempts` times,
     /// then go at once at `SelfDestructObject`, else fly off, as `DeliverPayloadNugget::create`
-    /// and `DeliverPayloadAIUpdate` fly them (strikes-from-the-air.md, A strike power is a cast of
+    /// and `DeliverPayloadAIUpdate` fly them (09-zero-hour.md, A strike power is a cast of
     /// a run). `StrikeNumber` for a number the engine does not hold: a count of no transport or
-    /// of more than 255, of no payload, a negative distance or count of tries, or a time of no
+    /// of more than 255, of no drop, a negative distance or count of tries, or a time of no
     /// count of frames.
     pub(crate) fn of(
         deliver: &IniDeliverPayload,
-        payload: &IniDeliveryPayload,
+        count: i32,
         transport: StrikeTransport,
+        edge: RunEdge,
     ) -> Result<Self, PowerDropCause> {
         let number = |value: f32| {
             game_float::to_num(value)
@@ -131,11 +287,9 @@ impl StrikeRun {
                 i64::try_from(ms).expect("a time of an `Int` of frames fits"),
             ))
         };
-        let count = |count: i32| {
-            (count > 0)
-                .then(|| Number::from(i64::from(count)))
-                .ok_or(PowerDropCause::StrikeNumber)
-        };
+        let count = (count > 0)
+            .then(|| Number::from(i64::from(count)))
+            .ok_or(PowerDropCause::StrikeNumber)?;
         let formation = StrikeFormation {
             count: u8::try_from(deliver.formation_size)
                 .ok()
@@ -152,7 +306,7 @@ impl StrikeRun {
         let tries = i64::from(deliver.max_attempts);
         let drops = StrikeDrops {
             action: transport.drop,
-            count: count(payload.count)?,
+            count,
             every_ms: ms(deliver.drop_delay_ms)?,
             door_ms: Some(ms(transport.door_ms)?).filter(|door| *door != Number::from(0)),
             reach: number(deliver.distance)?,
@@ -168,21 +322,99 @@ impl StrikeRun {
         };
         Ok(Self {
             unit_type: transport.unit_type,
+            edge,
             lead: number(1.5 * deliver.distance)?,
             formation,
             drops,
+            dive: None,
             delay_ms_max: Some(ms(deliver.delay_max_ms)?).filter(|most| *most != Number::from(0)),
         })
+    }
+
+    /// `runs` as a list writes them, `[{ run = … }, …]`, each at the point or the unit its list
+    /// reached.
+    pub(crate) fn list(runs: &[Self]) -> TomlValue {
+        TomlValue::of(&Run::listed(runs))
+    }
+
+    /// Whether `edge` is the side nearest the source, which data leaves out.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `skip_serializing_if` passes the field by reference"
+    )]
+    const fn near_source(edge: &RunEdge) -> bool {
+        matches!(edge, RunEdge::NearSource)
+    }
+}
+
+/// The death action of a strike's bomb that makes a gas as it dies (09-zero-hour.md, A
+/// bomb's gas is its death's delivery): of no target, of every death, delivering the gas's falling
+/// projectile type from where the bomb died, as `CreateObjectDie` makes it there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrikeGas {
+    pub(crate) gas: DeclaredName,
+}
+
+impl StrikeGas {
+    /// Its table under `[actions]`: `keys`, a death's section, and its gas's delivery.
+    pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
+        let delivery = ProjectileDeliveryData::one(self.gas.clone());
+        keys.table_delivering(&DeathActionData::default(), &delivery)
+    }
+}
+
+impl StrikeMissile {
+    /// Its table under `[actions]`: `keys`, a drop's section, its missiles' delivery, and the
+    /// detonation of its weapon at the point each ends.
+    pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
+        let delivery = ProjectileDeliveryData {
+            count: self.count,
+            ..ProjectileDeliveryData::one(self.missile.clone())
+        };
+        let mut table = keys.table_delivering(&DropActionData {}, &delivery);
+        let detonation = Detonation::of(&self.weapon, false);
+        table.insert("on_end".to_owned(), TomlValue::of(&[detonation]));
+        table
+    }
+}
+
+impl StrafeShot {
+    /// Its table under `[actions]`: `keys`, a drop's section, and the detonation of its weapon
+    /// at the point it reached.
+    pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
+        let mut table = keys.table(&DropActionData {});
+        let detonation = Detonation::of(&self.weapon, false);
+        table.insert("on_resolve".to_owned(), TomlValue::of(&[detonation]));
+        table
+    }
+}
+
+impl StrikeParadrop {
+    /// Its table under `[actions]`: `keys`, a drop's section, and its rider's spawn.
+    pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
+        let mut table = keys.table(&DropActionData {});
+        let spawn = Parachuted {
+            spawn: ParachutedSpawn {
+                unit_type: &self.rider,
+                inside: Inside {
+                    unit_type: &self.parachute,
+                    to_reached: self.directly,
+                },
+            },
+            to: "source",
+        };
+        table.insert("on_resolve".to_owned(), TomlValue::of(&[spawn]));
+        table
     }
 }
 
 impl StrikeDrop {
-    /// The flight of `bomb`, an object that falls by itself, under the game's `gravity`, in units
-    /// a second squared: from rest, its speed tending to its gravity over its
-    /// `AerodynamicFriction`, until it is below its `HeightDieUpdate`'s `TargetHeight`, hitting
-    /// nothing on its way, as `PhysicsBehavior` drops it (strikes-from-the-air.md, A dropped bomb
-    /// falls from rest); `Bomb` for an object of a locomotor, of no height death, of no air
-    /// friction, or of a fall the engine does not hold.
+    /// The flight of `bomb`, an object that falls by itself, under the game's `gravity`, in units a
+    /// second squared: from rest, its speed tending to its gravity over its `AerodynamicFriction`,
+    /// until it is below its `HeightDieUpdate`'s `TargetHeight`, hitting nothing on its way, as
+    /// `PhysicsBehavior` drops it (04-capabilities/actions.md, A dropped bomb falls from rest);
+    /// `Bomb` for an object of a locomotor, of no height death, of no air friction, or of a fall
+    /// the engine does not hold.
     pub(crate) fn fall(bomb: &IniObject, gravity: f32) -> Result<ProjectileData, PowerDropCause> {
         let die = bomb.height_die().ok_or(PowerDropCause::Bomb)?;
         let friction = bomb.aerodynamic_friction();

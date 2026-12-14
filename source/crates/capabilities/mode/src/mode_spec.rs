@@ -4,6 +4,7 @@ use campfire_actions::ActionSlots;
 use campfire_common::PlayerSlot;
 use campfire_declarations::{ById, ByIdBuilder};
 use campfire_names::Teams;
+use campfire_production::TypeLimits;
 use campfire_units::{BodyForm, ScriptBook};
 use campfire_values::{Names, Relations, Team, UnitType};
 
@@ -37,6 +38,8 @@ pub struct ModeSpec {
     /// How the teams regard each other as the match starts, and which friendly pairs share
     /// vision.
     pub relations: Relations,
+    /// The most units of each key of the limits a player holds, of the session's picks.
+    pub(crate) limits: TypeLimits,
 }
 
 /// What the mode's map gives its book: the teams' names, the units it places, and how the teams
@@ -61,6 +64,8 @@ pub struct SpecLoad<'a> {
     pub slots: &'a ById<UnitType, ActionSlots>,
     /// Whether the mode gives a `[bounty]`, whose share each player holds.
     pub bounty: bool,
+    /// The most units of each key of the limits a player holds, of the session's picks.
+    pub limits: TypeLimits,
 }
 
 impl ModeSpec {
@@ -79,6 +84,7 @@ impl ModeSpec {
             bodies,
             slots,
             bounty,
+            limits,
         } = load;
         let MapStart {
             teams,
@@ -104,6 +110,7 @@ impl ModeSpec {
             placed,
             bounty,
             relations,
+            limits,
         }
     }
 

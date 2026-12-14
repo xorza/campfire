@@ -12,7 +12,9 @@ use crate::attack_data::ClipRefill;
 use crate::combat_data::CombatData;
 use crate::defense_data::DefenseData;
 use crate::error::{DefenseError, PulseError};
-use crate::pulse_data::PulseData;
+use crate::pulse_data::{PulseData, SpreadData, SwellData};
+use crate::pulse_spread::PulseSpread;
+use crate::swell::Swell;
 use crate::weapon::Weapon;
 
 /// The attacks a unit type's unit fires by itself whenever each is ready: in the order its
@@ -22,12 +24,15 @@ use crate::weapon::Weapon;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulses(Box<[Pulse]>);
 
-/// A pulse: its attack, the ticks from its unit's spawn to its first shot, and what it fires at.
+/// A pulse: its attack, the ticks from its unit's spawn to its first shot, what it fires at, how
+/// its splash swells and how its shots spread, if they do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulse {
     pub action: ActionId,
     pub delay: Ticks,
     pub aim: PulseAim,
+    pub swell: Option<Swell>,
+    pub spread: Option<PulseSpread>,
 }
 
 /// What a pulse fires at: its unit's place, or, for a defense, the unit its scan tracks.
@@ -77,6 +82,12 @@ impl Pulses {
         self.0.iter()
     }
 
+    /// Its first pulse that swells, whose delay and swell each of them shares, so its unit swells
+    /// once (04-capabilities/combat.md, A pulse may swell).
+    pub fn swelling(&self) -> Option<&Pulse> {
+        self.iter().find(|pulse| pulse.swell.is_some())
+    }
+
     /// Its defenses, in its type's order.
     pub fn defenses(&self) -> impl Iterator<Item = &Pulse> {
         let defends = |pulse: &&Pulse| matches!(pulse.aim, PulseAim::Defense(_));
@@ -116,18 +127,41 @@ impl Pulses {
                     .map_err(|name| unit.at().unknown(name))
             };
             let pulse = |data: &PulseData| {
-                let PulseData { weapon, delay_ms } = data;
+                let PulseData {
+                    weapon,
+                    delay_ms,
+                    swell,
+                    spread,
+                } = data;
                 let action = named(weapon)?;
                 let broken = |problem| unit.at().rule(problem);
-                if let Some(problem) = Self::problem(weapon, weapons.get(action)) {
+                let held = weapons.get(action);
+                if let Some(problem) = Self::problem(weapon, held) {
                     return Err(broken(problem));
                 }
-                let delay = cx.rate().ticks(*delay_ms).ok_or(TimeTooLarge);
-                let delay = delay.map_err(|time| broken(PulseError::from(time)))?;
+                if spread.is_some() && held.is_some_and(|held| held.clip_rules().is_some()) {
+                    return Err(broken(PulseError::SpreadClip(weapon.clone())));
+                }
+                let ticks = |ms| cx.rate().ticks(ms).ok_or(TimeTooLarge);
+                let delay = ticks(*delay_ms).map_err(|time| broken(PulseError::from(time)))?;
+                let swell = swell.map(|SwellData { grow_ms, shrink_ms }| {
+                    Ok::<_, TimeTooLarge>(Swell {
+                        grow: ticks(grow_ms)?,
+                        shrink: ticks(shrink_ms)?,
+                    })
+                });
+                let swell = swell.transpose();
+                let swell = swell.map_err(|time| broken(PulseError::from(time)))?;
+                let spread = spread.map(|SpreadData { count, over_ms }| {
+                    let over = ticks(over_ms).map_err(|time| broken(PulseError::from(time)))?;
+                    Ok(PulseSpread { count, over })
+                });
                 Ok(Pulse {
                     action,
                     delay,
                     aim: PulseAim::Place,
+                    swell,
+                    spread: spread.transpose()?,
                 })
             };
             let defense = |data: &DefenseData| {
@@ -155,6 +189,8 @@ impl Pulses {
                 Ok(Pulse {
                     action,
                     delay: Ticks::ZERO,
+                    swell: None,
+                    spread: None,
                     aim: PulseAim::Defense(Defense {
                         targets: targets.collect::<Result<_, _>>()?,
                         scan,
@@ -164,10 +200,18 @@ impl Pulses {
             };
             let pulses = data.pulses.iter().map(pulse);
             let defenses = data.defenses.iter().map(defense);
-            book.set(
-                unit.unit_type,
-                pulses.chain(defenses).collect::<Result<_, _>>()?,
-            );
+            let pulses: Self = pulses.chain(defenses).collect::<Result<_, _>>()?;
+            if let Some(first) = pulses.swelling() {
+                let apart = |(pulse, _): &(&Pulse, &PulseData)| {
+                    pulse.swell.is_some()
+                        && (pulse.swell, pulse.delay) != (first.swell, first.delay)
+                };
+                if let Some((_, data)) = pulses.iter().zip(&data.pulses).find(apart) {
+                    let weapon = data.weapon.clone();
+                    return Err(unit.at().rule(PulseError::Swells(weapon)));
+                }
+            }
+            book.set(unit.unit_type, pulses);
         }
         Ok(book.build())
     }

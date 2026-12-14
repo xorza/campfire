@@ -9,6 +9,7 @@
 // in none (07-determinism-core.md, One step: an `i128`, rounded once).
 #![warn(clippy::float_arithmetic)]
 
+mod action_door;
 mod action_look;
 mod animation_extras;
 mod beam_look;
@@ -35,6 +36,7 @@ mod map_lights;
 mod material_extras;
 mod model_sink;
 mod object_look;
+mod orbit_look;
 mod panel_icon;
 mod panel_place;
 mod particle_system;
@@ -59,9 +61,10 @@ mod tread_look;
 mod wreck;
 mod wreck_ground;
 
+pub use crate::action_door::{ActionDoor, DoorDrive};
 pub use crate::action_look::ActionLook;
 pub use crate::animation_extras::{AnimationExtras, HiddenFrames};
-pub use crate::beam_look::{BeamLayer, BeamLook};
+pub use crate::beam_look::{BeamLayer, BeamLook, BeamStrips, BeamTiles};
 pub use crate::camera_file::{CameraFile, CameraHeight};
 pub use crate::chassis::Chassis;
 pub use crate::client_file::{ClientFile, ClientFormat};
@@ -95,6 +98,7 @@ pub use crate::map_lights::{MapLight, MapLights};
 pub use crate::material_extras::{Blend, MaterialExtras, TeamPaint};
 pub use crate::model_sink::ModelSink;
 pub use crate::object_look::{LookVariant, ObjectLook};
+pub use crate::orbit_look::OrbitLook;
 pub use crate::panel_icon::{IconRect, PanelIcon};
 pub use crate::panel_place::{PanelButton, PanelCommand, PanelPlace, PanelPlaces, PanelUpgrade};
 pub use crate::particle_system::{

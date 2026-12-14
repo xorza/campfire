@@ -1,6 +1,6 @@
 use bevy::ecs::system::SystemId;
 use bevy::ecs::world::World;
-use campfire_actions::{Cooldowns, SlotKind};
+use campfire_actions::{Cooldowns, SlotCommit, SlotKind};
 use campfire_combat::{Defense, DefenseShot, Pulse, PulseAim};
 use campfire_common::Ticks;
 use campfire_math::{Distance, Num};
@@ -53,7 +53,11 @@ impl Sighting {
         self.world.insert_resource(run);
         self.world.insert_resource(SimTick::new(Tick::new(tick)));
         let mut times = self.world.get_mut::<SlotTimes>(self.unit).unwrap();
-        Cooldowns::of(&mut times, None).cool_down(0, None, Tick::new(ready));
+        Cooldowns::of(&mut times, None).commit(SlotCommit::cooling(
+            0,
+            Tick::ZERO,
+            Tick::new(ready),
+        ));
         self.world.run_system(self.predicted).unwrap();
         self.world.run_system(self.received).unwrap();
         std::mem::take(&mut self.world.resource_mut::<SeenShots>().seen)
@@ -163,6 +167,8 @@ fn a_defenses_shot_is_seen_as_its_last_shot_changes() {
     let pulse = |action, aim| Pulse {
         action: ActionId::new(action),
         delay: Ticks::ZERO,
+        swell: None,
+        spread: None,
         aim,
     };
     let defense = || {

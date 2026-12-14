@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniBlock, IniLine, IniList, IniText};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// The object creation lists of Zero Hour's `ObjectCreationList.ini`, as
 /// `ObjectCreationListStore` reads them: a name read again replaces the list read before.
@@ -11,22 +12,34 @@ pub(crate) struct CreationListIni {
     lists: BTreeMap<String, Vec<CreationNugget>>,
 }
 
-/// A nugget of a list: what it creates, of objects by name or of debris models, a delivery, or a
-/// nugget of another kind, which the import does not read past its kind.
+/// A nugget of a list: what it creates, of objects by name or of debris models, a delivery, an
+/// attack its list's object is ordered, a weapon it fires at its list's point from its list's
+/// place, `FireWeapon`'s `Weapon`, none for none named (`FireWeaponNugget::create`), or a nugget
+/// of another kind, which the import does not read past its kind.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CreationNugget {
     Objects(Creation),
     Debris(Creation),
     Deliver(IniDeliverPayload),
+    Attack(IniAttack),
+    FireWeapon(Option<String>),
     Other(CreationKind),
 }
 
-/// A kind of nugget past a creation's and a delivery's (`TheObjectCreationListFieldParse`).
+/// A kind of nugget past a creation's, a delivery's, an attack's and a fired weapon's
+/// (`TheObjectCreationListFieldParse`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum CreationKind {
     ApplyRandomForce,
-    FireWeapon,
-    Attack,
+}
+
+/// An `Attack`, as `AttackNugget` reads it: the slot its list's object attacks the list's point
+/// with, `WeaponSlot`, `PRIMARY` by default, locked while it attacks, and the shots it fires,
+/// `NumberOfShots`, 1 by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct IniAttack {
+    pub(crate) slot: WeaponSlot,
+    pub(crate) shots: i32,
 }
 
 /// A `CreateObject` or a `CreateDebris`, each field as `GenericObjectCreationNugget` reads it: its
@@ -107,8 +120,32 @@ impl CreationNugget {
                 Self::Deliver(deliver)
             }
             "applyrandomforce" => Self::Other(CreationKind::ApplyRandomForce),
-            "fireweapon" => Self::Other(CreationKind::FireWeapon),
-            "attack" => Self::Other(CreationKind::Attack),
+            "fireweapon" => {
+                let mut weapon = None;
+                for line in &block.fields {
+                    if line.word() == "weapon" {
+                        weapon = line.named()?.map(str::to_owned);
+                    }
+                }
+                Self::FireWeapon(weapon)
+            }
+            "attack" => {
+                let mut attack = IniAttack {
+                    slot: WeaponSlot::Primary,
+                    shots: 1,
+                };
+                for line in &block.fields {
+                    match line.word() {
+                        "weaponslot" => {
+                            let slot = WeaponSlot::of(line.value()?);
+                            attack.slot = slot.ok_or(IniError::WeaponSlot { line: line.number })?;
+                        }
+                        "numberofshots" => attack.shots = line.int()?,
+                        _ => {}
+                    }
+                }
+                Self::Attack(attack)
+            }
             _ => {
                 let line = block.head.number;
                 return Err(IniError::NotBlock { line });
@@ -199,134 +236,4 @@ impl FlagSet for Disposition {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliveryPayload;
-
-    /// A tank's death of its hulk and a debris piece, a turret's of a random force, and a payload.
-    const LISTS: &str = "ObjectCreationList OCL_TankDeath
-  CreateObject
-    ObjectNames = DeadTankHulk
-    Disposition = SEND_IT_FLYING
-    DispositionIntensity = 0.1
-  End
-  CreateDebris
-    ModelNames = GXDebris_D01 GXDebris_D02
-    Offset = X:17.5 Y:2.0 Z:10.0
-    Mass = 5.0
-    Count = 2
-    Disposition = SEND_IT_FLYING
-    DispositionIntensity = 2.5
-    BounceSound = VehicleDebris
-  End
-End
-ObjectCreationList OCL_TankTurret
-  CreateDebris
-    ModelNames        = AVTurret
-    Mass              = 50.0
-    Disposition       = RANDOM_FORCE INHERIT_VELOCITY
-    MinForceMagnitude = 100
-    MaxForceMagnitude = 150
-    MinForcePitch     = 85
-    MaxForcePitch     = 90
-    SpinRate          = 300
-  End
-  DeliverPayload
-    Transport = Plane
-    Payload = Bomb 3
-    Payload = Shell
-    DropOffset = X:0 Y:0 Z:-2
-    DeliveryDecal
-      Texture = Scorch
-    End
-  End
-End
-";
-
-    #[test]
-    fn a_list_reads_its_creations_and_counts_the_rest_by_kind() {
-        let mut ini = CreationListIni::default();
-        ini.read(LISTS.as_bytes()).unwrap();
-        let death = &ini.lists()["OCL_TankDeath"];
-        let flying = Disposition {
-            send_it_flying: true,
-            ..Disposition::NONE
-        };
-        assert_eq!(
-            death[0],
-            CreationNugget::Objects(Creation {
-                names: vec!["DeadTankHulk".to_owned()],
-                disposition: flying,
-                intensity: 0.1,
-                ..Creation::new()
-            })
-        );
-        assert_eq!(
-            death[1],
-            CreationNugget::Debris(Creation {
-                names: vec!["GXDebris_D01".to_owned(), "GXDebris_D02".to_owned()],
-                offset: [17.5, 2.0, 10.0],
-                count: 2,
-                mass: 5.0,
-                disposition: flying,
-                intensity: 2.5,
-                ..Creation::new()
-            })
-        );
-        let turret = &ini.lists()["OCL_TankTurret"];
-        assert_eq!(
-            turret[0],
-            CreationNugget::Debris(Creation {
-                names: vec!["AVTurret".to_owned()],
-                mass: 50.0,
-                disposition: Disposition {
-                    random_force: true,
-                    inherit_velocity: true,
-                    ..Disposition::NONE
-                },
-                force: [100.0, 150.0],
-                pitch: [85.0, 90.0],
-                spin: Some(300.0),
-                ..Creation::new()
-            })
-        );
-        // A delivery reads its transport, each payload of its count or of 1, and its drop's
-        // offset; the rest stays as the nugget starts it.
-        let payload = |object: &str, count| IniDeliveryPayload {
-            object: object.to_owned(),
-            count,
-        };
-        assert_eq!(
-            turret[1],
-            CreationNugget::Deliver(IniDeliverPayload {
-                transport: Some("Plane".to_owned()),
-                payloads: vec![payload("Bomb", 3), payload("Shell", 1)],
-                drop_offset: [0.0, 0.0, -2.0],
-                ..IniDeliverPayload::new()
-            })
-        );
-        // A disposition of no name the game lists, a nugget of none, a formation of fewer than no
-        // aircraft and a strafe of no weapon slot are refused.
-        let refused = |from: &str, to: &str| {
-            CreationListIni::default()
-                .read(LISTS.replacen(from, to, 1).as_bytes())
-                .unwrap_err()
-        };
-        assert_eq!(
-            refused("SEND_IT_FLYING", "SEND_IT_AWAY"),
-            IniError::NotListed { line: 4 }
-        );
-        assert_eq!(
-            refused("  DeliverPayload", "  DeliverPizza"),
-            IniError::NotBlock { line: 28 }
-        );
-        assert_eq!(
-            refused("Transport = Plane", "FormationSize = -1"),
-            IniError::Range { line: 29 }
-        );
-        assert_eq!(
-            refused("Transport = Plane", "StrafingWeaponSlot = FOURTH"),
-            IniError::WeaponSlot { line: 29 }
-        );
-    }
-}
+mod tests;

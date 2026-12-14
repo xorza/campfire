@@ -39,8 +39,8 @@ use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
 use campfire_players::PlayerRows;
 use campfire_production::{
-    BuildBook, HeldPlaces, Prices, ProductionDirective, QueuedSpec, RequirementBook, SellSpec,
-    Site, SiteProgress, TrainQueue,
+    BuildBook, HeldPlaces, PlayerLimits, Prices, ProductionDirective, QueuedSpec, RequirementBook,
+    SellSpec, Site, SiteProgress, TrainQueue,
 };
 use campfire_sim::{EntityIndex, MatchRate, SimTick, StableId, Unpredicted};
 use campfire_stats::Modifiers;
@@ -346,11 +346,12 @@ impl CommandPanelPlugin {
             ResMut<'_, Pressable>,
         ),
         (tick, rate, text): (Res<'_, SimTick>, Res<'_, MatchRate>, Res<'_, EngineText>),
-        (setup, requirements, cooldowns, prices): (
+        (setup, requirements, cooldowns, prices, limits): (
             Res<'_, PanelSetup>,
             Res<'_, RequirementBook>,
             PlayerRows<'_, '_, PlayerCooldowns>,
             Prices<'_, '_>,
+            PlayerLimits<'_, '_>,
         ),
         (mut shown, mut next): (ResMut<'_, Shown>, Local<'_, Shown>),
         (root, rows, funds): PanelNodes<'_, '_>,
@@ -454,7 +455,7 @@ impl CommandPanelPlugin {
                 let ready = |action: ActionId| {
                     let unit = times
                         .and_then(|times| times.slot(slot))
-                        .map(|time| time.ready_at);
+                        .map(|time| time.ready_by(now));
                     let player = cooldowns
                         .of_player_slot(player_slot?)
                         .map(|held| held.ready_at(action));
@@ -512,6 +513,8 @@ impl CommandPanelPlugin {
         pressable.0.extend(shown.buttons.iter().map(|&button| {
             !held_back(button)
                 && button.meets(&requirements, |held| own.holds(held))
+                && button
+                    .within(|action| player_slot.is_none_or(|owner| limits.admits(owner, action)))
                 && button.enabled(value(button), |costs| own.affords(costs))
                 && button.has_place(&queued, places, queue)
         }));

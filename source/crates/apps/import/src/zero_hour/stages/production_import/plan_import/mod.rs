@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -110,7 +110,7 @@ impl PlanImport {
             message,
             text,
             action,
-            drop: None,
+            run_actions: BTreeMap::new(),
             sciences: Vec::new(),
             unit: None,
         })

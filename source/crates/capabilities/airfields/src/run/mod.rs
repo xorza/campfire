@@ -11,14 +11,19 @@ use campfire_units::UnitEntity;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
+use crate::run_dive::RunDive;
 use crate::run_drops::RunDrops;
 use crate::run_end::RunEnd;
 
 /// An aircraft of a run: its delivery while it has one, none once it flies off for good, as it
-/// leaves the match with no death past the map's bounds (strikes-from-the-air.md, A run flies
-/// straight and leaves past the map's bounds).
+/// leaves the match with no death past the map's bounds (04-capabilities/airfields.md, A run flies
+/// straight and leaves past the map's bounds), and its dive, of a run that dives, which goes on
+/// whatever its delivery does (04-capabilities/airfields.md, A run may dive and strafe).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Run(pub(crate) Option<RunDelivery>);
+pub struct Run {
+    pub(crate) delivery: Option<RunDelivery>,
+    pub(crate) dive: Option<RunDive>,
+}
 
 /// An aircraft's drops: their spec, the `target` they land at and the `aim` it flies to, how it
 /// stands, where it stood at its last test of reach, the drops `left` and the new approaches
@@ -163,14 +168,19 @@ impl SimComponent for Run {
     type Host = UnitEntity;
 
     /// Its delivery's places lie within the world's bound, its drops left within its count and
-    /// its new approaches within its tries, one past them as it gives up.
+    /// its new approaches within its tries, one past them as it gives up; its dive's target lies
+    /// within the bound, and its start past its end.
     fn check(&self, _: &World, _: Entity) -> bool {
-        self.0.is_none_or(|delivery| {
+        let delivery = self.delivery.is_none_or(|delivery| {
             let places = [Some(delivery.target), Some(delivery.aim), delivery.last];
             places.into_iter().flatten().all(Vec3::within_bound)
                 && delivery.left <= delivery.drops.count
                 && delivery.tried <= delivery.drops.tries.saturating_add(1)
-        })
+        });
+        let dive = self
+            .dive
+            .is_none_or(|dive| dive.target.within_bound() && dive.plan.end < dive.plan.start);
+        delivery && dive
     }
 }
 

@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use bevy::animation::animation_curves::{AnimatableCurve, AnimatableKeyframeCurve};
 use bevy::animation::graph::AnimationNodeIndex;
 use bevy::animation::{AnimatedBy, AnimationPlugin, AnimationTargetId, animated_field};
@@ -83,6 +85,7 @@ fn looks_app(units: &str, name: &str) -> (App, UnitType) {
     };
     let mut scenes = LookScenes::default();
     app.insert_resource(UnitLooks::of(types, &data, &mut scenes));
+    app.insert_resource(MatchRate::new(NonZeroU32::new(30).unwrap()));
     app.insert_resource(scenes);
     app.insert_resource(data);
     step(&mut app, 0);

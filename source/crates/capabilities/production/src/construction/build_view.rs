@@ -19,6 +19,7 @@ use crate::build_start::BuildStart;
 use crate::builder::{BuildOrder, Builder};
 use crate::construction::step::{StartingBuild, Step};
 use crate::holdings::{Holdings, OwnedUnits};
+use crate::limit_check::LimitCheck;
 use crate::placement::Placement;
 use crate::prices::Prices;
 use crate::requirement_book::RequirementBook;
@@ -73,6 +74,7 @@ pub(crate) struct BuildView<'w, 's, S: TeamSight> {
     >,
     owned: OwnedUnits<'w, 's>,
     holdings: ResMut<'w, Holdings>,
+    limits: LimitCheck<'w, 's>,
     pub(super) changed: Query<'w, 's, Entity, (Changed<Builder>, Without<Dead>)>,
 }
 
@@ -141,7 +143,7 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
     }
 
     /// The start of the build at a point of the builder of `entity`'s `order`, when it passes
-    /// its action's checks, its requirements, by the holdings, and its placement.
+    /// its action's checks, its requirements and its limit, by the holdings, and its placement.
     pub(super) fn start(&self, entity: Entity, order: BuildOrder) -> Option<StartingBuild> {
         let (_, _, &from, _, &team, owner, slots, times, pools, .., tags) =
             self.builders.get(entity).ok()?;
@@ -179,7 +181,8 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
         let checked = times.start(check, None)?.checked;
         let met = self
             .holdings
-            .meet(owner, modifiers, self.requirements.of(checked.id));
+            .meet(owner, modifiers, self.requirements.of(checked.id))
+            && self.limits.admits(&self.holdings, owner, checked.id);
         let room = self
             .placement
             .passes(team, placed.position, placed.body, building.spec);

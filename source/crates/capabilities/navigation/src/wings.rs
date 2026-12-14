@@ -35,7 +35,7 @@ impl Wings {
     /// `CIRCLE_AIM` round from its bearing to that place, at its least speed; with a route the
     /// planner has yet to give, it flies on along its facing. One that flies off flies on along its
     /// facing at its speed, with no walk, which the bounds' clamp after the moves stops at their
-    /// edge (strikes-from-the-air.md, A run flies straight and leaves past the map's bounds).
+    /// edge (04-capabilities/airfields.md, A run flies straight and leaves past the map's bounds).
     #[expect(
         clippy::type_complexity,
         reason = "a system takes each part it reads and writes"

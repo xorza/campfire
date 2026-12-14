@@ -15,6 +15,7 @@ use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, NameSets, ServerForm,
     SetPlace,
 };
+use campfire_deliveries::DeliverySystems;
 use campfire_math::RngStream;
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimSystems, SimTick};
@@ -86,6 +87,7 @@ mod heal_handle;
 mod held_hits;
 mod in_second_life;
 mod kept;
+mod kill_effect_data;
 mod mine_data;
 mod mine_spec;
 mod mines;
@@ -97,6 +99,7 @@ mod part_hold;
 mod pass_queue;
 mod per_rank;
 mod pulse_data;
+mod pulse_spread;
 mod pulse_times;
 mod pulses;
 mod recent_attack;
@@ -112,6 +115,8 @@ mod shot_streak;
 mod splash_scan;
 mod splash_shot;
 mod streak_shots;
+mod swell;
+mod swelling;
 mod target_gains;
 mod target_modifier_book;
 mod target_modifier_data;
@@ -133,8 +138,8 @@ pub use crate::assist_data::AssistData;
 pub use crate::assists::Assists;
 pub use crate::assists_data::AssistsData;
 pub use crate::attack_data::{
-    AttackData, ClipData, ClipRefill, FallData, OuterData, PitchData, PreAttackData, PreAttackEach,
-    ScatterData, SplashData, StageData, StreakData, WeaponValue,
+    AttackData, ClipData, ClipRefill, FallData, OuterData, PatternData, PitchData, PreAttackData,
+    PreAttackEach, ScatterData, SplashData, StageData, StreakData, WeaponValue,
 };
 pub use crate::attack_effect_data::AttackEffectData;
 pub use crate::attacks::Attacks;
@@ -172,6 +177,7 @@ pub use crate::heal_effect_data::HealEffectData;
 pub use crate::heal_handle::HealHandle;
 pub use crate::in_second_life::InSecondLife;
 pub use crate::kept::Kept;
+pub use crate::kill_effect_data::KillEffectData;
 pub use crate::mine_data::MineData;
 pub use crate::mine_spec::MineSpec;
 pub use crate::mines::Mines;
@@ -179,7 +185,8 @@ pub use crate::mode_combat_data::{LeechData, ModeCombatData, ModeCombatPatch};
 pub use crate::on_death::OnDeath;
 pub use crate::pass_queue::{PassEntry, PassQueue};
 pub use crate::per_rank::PerRank;
-pub use crate::pulse_data::PulseData;
+pub use crate::pulse_data::{PulseData, SpreadData, SwellData};
+pub use crate::pulse_spread::PulseSpread;
 pub use crate::pulse_times::PulseTimes;
 pub use crate::pulses::{Defense, Pulse, PulseAim, Pulses};
 pub use crate::recent_attack::RecentAttack;
@@ -192,6 +199,8 @@ pub use crate::second_life::SecondLife;
 pub use crate::second_life_data::SecondLifeData;
 pub use crate::shot_source::ShotSource;
 pub use crate::shot_streak::ShotStreak;
+pub use crate::swell::{Swell, SwellShare};
+pub use crate::swelling::Swelling;
 pub use crate::target_gains::TargetGains;
 pub use crate::target_modifier_book::{TargetModifier, TargetModifierBook};
 pub use crate::target_modifier_data::TargetModifierData;
@@ -203,8 +212,8 @@ pub use crate::type_struck::TypeStruck;
 pub use crate::unanswered_deaths::{DeathCall, OnUnitDeath, UnansweredDeaths};
 pub use crate::unit_offset::UnitOffset;
 pub use crate::weapon::{
-    ClipRule, OuterRing, Pitch, PreAttackRule, Rate, Scatter, Splash, Streak, Weapon, WeaponDamage,
-    WeaponDelivery,
+    ClipRule, OuterRing, Pattern, PeriodAsk, Pitch, PreAttackRule, Rate, Scatter, Splash, Streak,
+    Weapon, WeaponDamage, WeaponDelivery,
 };
 pub use crate::weighers::{Weigh, Weighers};
 
@@ -214,6 +223,14 @@ pub const ROLL_STREAM: RngStream = RngStream::new("combat.roll");
 /// The random stream an attack's scatter draws from, for its attacker in its tick
 /// (04-capabilities/combat.md, An attack may scatter).
 pub const SCATTER_STREAM: RngStream = RngStream::new("combat.scatter");
+
+/// The random stream an attack's period draws from, for its attacker in its tick, of a weapon of
+/// a most period (09-zero-hour.md, The Scud Storm is an attack its power orders).
+pub const PERIOD_STREAM: RngStream = RngStream::new("combat.period");
+
+/// The random stream an attack's pattern draws its place from, for its attacker in its tick
+/// (09-zero-hour.md, The Scud Storm is an attack its power orders).
+pub const PATTERN_STREAM: RngStream = RngStream::new("combat.pattern");
 
 /// The `combat` capability: teams, the life pool, attacks, damage and deaths.
 #[derive(Debug)]
@@ -304,7 +321,8 @@ impl ModuleSystems for CombatSystems {
             Self::TypeHolds => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
                 .before(StatsSystems::ClearDead),
             Self::DeathActions => (SetPlace::stage(SimSystems::Resolve).after(Self::TypeHolds))
-                .before(StatsSystems::ClearDead),
+                .before(StatsSystems::ClearDead)
+                .before(DeliverySystems::AfterDeaths),
             Self::Despawn => SetPlace::stage(SimSystems::Vision).after(UnitsSystems::Leave),
         }
     }
@@ -395,6 +413,7 @@ impl Module for Combat {
         d.listed::<AttackEffectData>();
         d.listed::<DetonateEffectData>();
         d.listed::<DisarmEffectData>();
+        d.listed::<KillEffectData>();
         d.rule(DetonateEffectData::rule);
         d.listed::<HealEffectData>();
         d.require::<Respawn, Dead>();
@@ -429,6 +448,15 @@ impl Module for Combat {
             let now = at.world().get_resource::<SimTick>()?.start();
             at.of_type::<Pulses>()
                 .map(|pulses| PulseTimes::start(pulses, now))
+        });
+        // And a unit of a type of a swelling pulse its swell's clock, which every client draws its
+        // width by (04-capabilities/combat.md, A pulse may swell).
+        d.component::<Swelling>();
+        d.observer(Swelling::lived);
+        d.part::<BodyUnit, Swelling>(|at| {
+            let now = at.world().get_resource::<SimTick>()?.start();
+            let pulse = at.of_type::<Pulses>()?.swelling()?;
+            Some(Swelling::start(now.after(pulse.delay)))
         });
         // And a unit of a type of defenses holds their last shots, which its clients draw.
         d.component::<DefenseShots>();
@@ -654,13 +682,21 @@ impl Module for Combat {
             cx.server(CombatSystems::GainsAtInputs, TargetGains::want);
             cx.server(CombatSystems::GainsAtResolve, TargetGains::want);
         }
+        if assists || given {
+            cx.server(
+                CombatSystems::Strike,
+                Assists::count_shots
+                    .after(strike)
+                    .after(PulseTimes::fire)
+                    .after(Hits::splash_struck)
+                    .before(Striking::record_fire),
+            );
+        }
         if assists {
             cx.server(
                 CombatSystems::Strike,
                 UnitGrid::before_reading(Assists::call)
-                    .after(strike)
-                    .after(PulseTimes::fire)
-                    .after(Hits::splash_struck)
+                    .after(Assists::count_shots)
                     .before(Striking::record_fire),
             );
         }

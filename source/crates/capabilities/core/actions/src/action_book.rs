@@ -112,7 +112,7 @@ impl ActionBookBuilder {
             hooks,
             delivery,
             pays,
-            cooldown_holder: data.keys.cooldown_holder,
+            cooldown: data.keys.cooldown(),
         });
         id
     }
@@ -269,9 +269,9 @@ mod tests {
 
     use super::*;
     use crate::action::Aim;
+    use crate::action_cooldown::{ActionCooldown, SlotCooling};
     use crate::action_kind::ActionKind;
     use crate::action_range::ActionRange;
-    use crate::cooldown_holder::CooldownHolder;
     use crate::rank_values::{CostRun, RankValues};
 
     /// A cast of `package`, of one rank.
@@ -301,7 +301,7 @@ mod tests {
             hooks: HookSet::default(),
             delivery: None,
             pays: None,
-            cooldown_holder: CooldownHolder::Unit,
+            cooldown: ActionCooldown::Unit(SlotCooling::default()),
         }
     }
 

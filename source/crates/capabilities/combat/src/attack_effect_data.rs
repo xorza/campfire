@@ -1,8 +1,9 @@
 use std::any::Any;
+use std::num::NonZeroU8;
 
 use campfire_actions::{
-    ActionData, ActionsData, EffectData, EffectError, EffectResolveCx, EffectRuleCx, ListedAt,
-    ListedEffect, ListedEffects, ListedSpec,
+    ActionData, ActionTarget, ActionsData, AttackAim, EffectData, EffectError, EffectResolveCx,
+    EffectRuleCx, EffectTo, ListedAt, ListedEffect, ListedEffects, ListedSpec,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookCx, BookError, Listed};
@@ -14,20 +15,25 @@ use serde::Deserialize;
 
 use crate::combat_effect::CombatEffect;
 
-/// `attack = { modifier }`: gives its acting unit the unit it applies to as its attack target,
-/// which it chases as an order's until the target dies or another order comes, while it holds the
-/// modifier `modifier` of the action's package, as Zero Hour's Missile Defender locks its weapon
-/// at its laser's target (04-capabilities/combat.md, An ability may give its unit a target).
+/// `attack = { modifier, shots }`: gives its acting unit the unit it applies to, or the point
+/// its list reached, as its attack target, which it chases as an order's until the target dies,
+/// it fired its `shots` at it, when given, or another order comes, while it holds the modifier
+/// `modifier` of the action's package, as Zero Hour's Missile Defender locks its weapon at its
+/// laser's target and the Scud Storm fires its nine missiles at its power's point
+/// (04-capabilities/combat.md, An ability may give its unit a target; 09-zero-hour.md, The Scud
+/// Storm is an attack its power orders).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttackEffectData {
     pub modifier: DeclaredName,
+    pub shots: Option<NonZeroU8>,
 }
 
 /// A listed attack, its modifier resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct AttackEffectSpec {
     modifier: ModifierId,
+    shots: Option<NonZeroU8>,
 }
 
 impl Listed for AttackEffectData {
@@ -101,7 +107,7 @@ impl ListedEffect for AttackEffectData {
     }
 
     fn takes_point(&self) -> bool {
-        false
+        true
     }
 
     fn rule(&self, _: &dyn EffectRuleCx) -> Result<(), BookError> {
@@ -111,15 +117,23 @@ impl ListedEffect for AttackEffectData {
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
         let names = cx.names();
         let modifier = names.try_named::<ModifierId>((names.package(), self.modifier.as_str()))?;
-        Ok(Box::new(AttackEffectSpec { modifier }))
+        Ok(Box::new(AttackEffectSpec {
+            modifier,
+            shots: self.shots,
+        }))
     }
 }
 
 impl ListedSpec for AttackEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
+        let aim = match (at.to, at.reached) {
+            (EffectTo::Reached, ActionTarget::Point(point)) => AttackAim::Ground(point),
+            _ => AttackAim::Enemy(at.unit()),
+        };
         frame.queue(CombatEffect::Attack {
-            unit: at.unit(),
+            aim,
             modifier: self.modifier,
+            shots: self.shots,
         });
         Ok(())
     }

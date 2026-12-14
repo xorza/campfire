@@ -98,6 +98,7 @@ fn lash_out() -> ActionData {
 fn stat_attack() -> AttackData {
     AttackData {
         rate: WeaponValue::Stat(Stat::named("armor").unwrap()),
+        period_max: None,
         rate_bonus: None,
         range_bonus: None,
         damage: WeaponValue::Stat(Stat::named("attack_damage").unwrap()),
@@ -108,6 +109,7 @@ fn stat_attack() -> AttackData {
         clip: None,
         splash: None,
         scatter: None,
+        pattern: None,
         pitch_deg: None,
         speed: None,
         streak: None,

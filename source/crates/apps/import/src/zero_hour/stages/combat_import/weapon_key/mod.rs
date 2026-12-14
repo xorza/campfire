@@ -26,8 +26,9 @@ pub(super) struct WeaponKey<'a> {
 /// type that switches its weapons, of its slot's lock, and, for one whose turret a tag enables, of
 /// that tag, `armed`, as a battle plan enables its center's turret; by a portable structure it carries; as a
 /// pulse, which it fires at its own place, a `FireWeaponUpdate`'s; as a death's, which it fires at
-/// its own place as it dies, a `FireWeaponWhenDeadBehavior`'s or a slow death's; or as a defense,
-/// which it fires at what its scan tracks, a `PointDefenseLaserUpdate`'s.
+/// its own place as it dies, a `FireWeaponWhenDeadBehavior`'s or a slow death's; as a defense,
+/// which it fires at what its scan tracks, a `PointDefenseLaserUpdate`'s; or as a strike's
+/// payload, which its missile detonates where it ends, a `VisiblePayloadWeaponTemplate`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WeaponForm<'a> {
     Own {
@@ -40,6 +41,7 @@ pub(super) enum WeaponForm<'a> {
     Death,
     Defense,
     Mine,
+    Payload,
 }
 
 /// The weapons of a portable structure its carrier holds: the structure's name, which each of its
@@ -112,6 +114,7 @@ impl<'a> WeaponKey<'a> {
             WeaponForm::Death => Some("death".to_owned()),
             WeaponForm::Defense => Some("defense".to_owned()),
             WeaponForm::Mine => Some("mine".to_owned()),
+            WeaponForm::Payload => Some("payload".to_owned()),
         };
         let versus = self.prefers.map(|kinds| {
             let letters = [
@@ -144,9 +147,20 @@ impl<'a> WeaponKey<'a> {
         }
     }
 
-    /// Whether its holder fires it at its own place, as a pulse or as it dies.
+    /// Whether its holder fires it at its own place, as a pulse, as it dies, or as a missile that
+    /// ends.
     pub(super) const fn fires_at_place(&self) -> bool {
-        matches!(self.form, WeaponForm::Pulse | WeaponForm::Death)
+        matches!(
+            self.form,
+            WeaponForm::Pulse | WeaponForm::Death | WeaponForm::Payload
+        )
+    }
+
+    /// Whether a projectile sets it off, as a strike's missile sets off its payload's weapon, so
+    /// its blast's source is the projectile and not the unit it came from
+    /// (`WeaponStore::handleProjectileDetonation`).
+    pub(super) const fn set_off_by_projectile(&self) -> bool {
+        matches!(self.form, WeaponForm::Payload)
     }
 
     /// Whether its holder fires it as it dies.
@@ -155,9 +169,13 @@ impl<'a> WeaponKey<'a> {
     }
 
     /// Whether its holder fires it once at each time it goes off, whatever its period, as
-    /// `createAndFireTempWeapon` fires a weapon: as it dies, or as a mine of it goes off.
+    /// `createAndFireTempWeapon` fires a weapon: as it dies, as a mine of it goes off, or as a
+    /// missile detonates it.
     pub(super) const fn fires_once(&self) -> bool {
-        matches!(self.form, WeaponForm::Death | WeaponForm::Mine)
+        matches!(
+            self.form,
+            WeaponForm::Death | WeaponForm::Mine | WeaponForm::Payload
+        )
     }
 
     /// Whether its holder needs a clear line for it.
@@ -168,8 +186,8 @@ impl<'a> WeaponKey<'a> {
     /// The test of its holder's tags the action takes: its set test's of `names`' tags of the set
     /// conditions, then its lock's, then its arming tag, for a weapon of its own sets, none when
     /// they test nothing; the tag of the upgrade that makes its structure for a carried one, none
-    /// for its carrier's payload; and none for a pulse, a death's, a defense or a mine, which no
-    /// slot holds.
+    /// for its carrier's payload; and none for a pulse, a death's, a defense, a mine or a
+    /// strike's payload, which no slot holds.
     pub(super) fn when(&self, names: &RulesNames) -> Option<TagFilterData> {
         match self.form {
             WeaponForm::Own { test, lock, armed } => {
@@ -188,7 +206,11 @@ impl<'a> WeaponKey<'a> {
                     negated: false,
                 }])
             }),
-            WeaponForm::Pulse | WeaponForm::Death | WeaponForm::Defense | WeaponForm::Mine => None,
+            WeaponForm::Pulse
+            | WeaponForm::Death
+            | WeaponForm::Defense
+            | WeaponForm::Mine
+            | WeaponForm::Payload => None,
         }
     }
 

@@ -50,6 +50,19 @@ pub enum SlotSelect {
 }
 
 impl SlotCommit {
+    /// The commit of slot `slot` at `now` that puts it on cooldown until `ready_at` alone: no
+    /// charge, no toggle, and no player's time.
+    pub const fn cooling(slot: u8, now: Tick, ready_at: Tick) -> Self {
+        Self {
+            slot,
+            now,
+            ready_at,
+            charges: None,
+            toggle: false,
+            player: None,
+        }
+    }
+
     /// What the cast `resolved` commits of its slot as it resolves at `now`: its cooldown and
     /// charge, and its toggle turned on.
     pub const fn cast(resolved: &ResolvedCast, now: Tick) -> Self {
@@ -121,8 +134,11 @@ impl<'a> Cooldowns<'a> {
             toggle,
             player: kept,
         } = commit;
-        self.cool_down(slot, kept, ready_at);
         let held = self.times.slot_mut(slot);
+        held.cool_to(ready_at, now);
+        if let (Some(action), Some(player)) = (kept, &mut self.player) {
+            player.cool_down(action, ready_at);
+        }
         if let Some(rule) = charges {
             let charges = held
                 .charges
@@ -141,15 +157,6 @@ impl<'a> Cooldowns<'a> {
         }
     }
 
-    /// Puts `slot` on cooldown until `ready_at`, and `kept`, the slot's action when its player
-    /// keeps its cooldown, on the player's.
-    pub fn cool_down(&mut self, slot: u8, kept: Option<ActionId>, ready_at: Tick) {
-        self.times.slot_mut(slot).ready_at = ready_at;
-        if let (Some(action), Some(player)) = (kept, &mut self.player) {
-            player.cool_down(action, ready_at);
-        }
-    }
-
     /// Takes `cut` off what is left at `now` of the cooldown of each slot of `slots` that
     /// `select` picks, and of the time to its next charge, to no earlier than `now`; and off the
     /// player's time of each action a picked slot holds, once an action, however many slots hold
@@ -159,7 +166,7 @@ impl<'a> Cooldowns<'a> {
             if !select.picks(held) {
                 continue;
             }
-            time.ready_at = cut.of(time.ready_at, now);
+            time.cool_to(cut.of(time.ready_by(now), now), now);
             if let Some(charges) = &mut time.charges {
                 charges.next = cut.of(charges.next, now);
             }
@@ -172,6 +179,12 @@ impl<'a> Cooldowns<'a> {
             };
             player.cut(picked, cut, now);
         }
+    }
+
+    /// Starts at `now` the cooldown of each slot of `slots` whose action, by `book`, starts
+    /// cooling, as its unit comes, as `SlotTimes::start_cooling` does.
+    pub fn start(&mut self, slots: &ActionSlots, book: &ActionBook, now: Tick) {
+        self.times.start_cooling(slots, book, now);
     }
 
     /// Starts again at `now` the cooldown of each slot of `slots` that `select` picks whose action
@@ -204,8 +217,9 @@ impl<'a> Cooldowns<'a> {
                 continue;
             }
             let ready_at = now.after(values.cooldown);
-            time.ready_at = ready_at;
-            if let (Some(kept), Some(player)) = (action.cooldown_holder.kept(id), &mut self.player)
+            time.cool_to(ready_at, now);
+            if let (Some(kept), Some(player)) =
+                (action.cooldown.holder().kept(id), &mut self.player)
             {
                 player.cool_down(kept, ready_at);
             }

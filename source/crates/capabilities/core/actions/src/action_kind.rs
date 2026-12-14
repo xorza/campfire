@@ -30,7 +30,7 @@ pub enum ActionKind {
     /// as its instance starts, which sits in no slot.
     Start,
     /// An action a run's aircraft runs at its target at each drop, which sits in no slot
-    /// (strikes-from-the-air.md, A drop is an action cast at the run's target).
+    /// (04-capabilities/airfields.md, A drop is an action cast at the run's target).
     Drop,
 }
 

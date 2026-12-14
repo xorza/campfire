@@ -21,12 +21,13 @@ use campfire_sim::{Capability, SimEdgeSystems, SimSystems, SimTick, SimWorld, St
 use campfire_stats::{ModifierAppliers, StatsSystems};
 use campfire_units::{
     AtWork, BodyUnit, Leader, LeaveCallbacks, LeaveCause, LivingSpawns, OpenCellRun, Owner,
-    SpawnCallbacks, SpawnOf, UnitGrid, UnitTypes, UnitsSystems,
+    SpawnCallbacks, SpawnOf, TieDriver, UnitGrid, UnitTypes, UnitsSystems,
 };
 use campfire_values::{ActionId, Block, EngineTag, TagProperties, UnitType};
 use campfire_vision::{ByHolding, ByVision, TeamSight, VisionSystems};
 
 use crate::docks::Docks;
+use crate::drives::Drives;
 use crate::followers::Followers;
 use crate::held_places::ProducerPlaces;
 use crate::holdings::Holdings;
@@ -55,6 +56,12 @@ mod docks;
 mod door_times;
 mod doors;
 mod doors_data;
+mod drive_data;
+mod drive_spec;
+mod driven_data;
+mod driven_spec;
+mod drives;
+mod driving;
 mod drop_off_data;
 mod error;
 mod follow_data;
@@ -70,7 +77,10 @@ mod held_places;
 mod holdings;
 mod kept_spawns;
 mod leaders;
+mod limit_book;
+mod limit_check;
 mod made_at;
+mod mode_limits_data;
 mod mode_power_data;
 mod mode_supply_data;
 mod node;
@@ -81,6 +91,7 @@ mod orders_form;
 mod outage_effect_data;
 mod placement;
 mod placement_data;
+mod player_limits;
 mod player_power;
 mod player_supply;
 mod power_book;
@@ -131,6 +142,8 @@ mod train_queue;
 mod train_spec;
 mod trained_units;
 mod trains;
+mod type_limit_data;
+mod type_limits;
 
 pub use crate::activity::{Activity, ActivityParts};
 pub use crate::build_book::{BuildBook, BuildSpec, NewBuild, PlacementCheck, Style};
@@ -149,6 +162,11 @@ pub use crate::docking::{DockAim, Docking};
 pub use crate::door_times::DoorTimes;
 pub use crate::doors::{DoorPhase, Doors, OpenedDoor};
 pub use crate::doors_data::DoorsData;
+pub use crate::drive_data::{DriveData, DriveFastData};
+pub use crate::drive_spec::{DriveSpec, FastDrive};
+pub use crate::driven_data::DrivenData;
+pub use crate::driven_spec::DrivenSpec;
+pub use crate::driving::Driving;
 pub use crate::drop_off_data::DropOffData;
 pub use crate::error::{PointPastBound, ProductionDataError, ProductionRefusal};
 pub use crate::follow_data::{FollowData, FollowGuardData, FollowMendData, FollowReachData};
@@ -161,7 +179,9 @@ pub use crate::gather_loop::gather_view::GatherView;
 pub use crate::gather_spec::GatherSpec;
 pub use crate::gatherer::{GatherOrder, GatherStep, Gatherer, Load, NodeAt};
 pub use crate::held_places::HeldPlaces;
+pub use crate::limit_book::{LimitBook, LimitKey};
 pub use crate::made_at::{MadeAt, Rehome};
+pub use crate::mode_limits_data::{LimitData, ModeLimitsData};
 pub use crate::mode_power_data::{EmptyPower, ModePowerData, ModePowerPatch, PowerSpeedData};
 pub use crate::mode_supply_data::ModeSupplyData;
 pub use crate::node::Node;
@@ -170,6 +190,7 @@ pub use crate::node_data::{EmptyNode, NodeData};
 pub use crate::outage_effect_data::OutageEffectData;
 pub use crate::placement::Placement;
 pub use crate::placement_data::{PlacementData, PlacementRule};
+pub use crate::player_limits::PlayerLimits;
 pub use crate::player_power::PlayerPower;
 pub use crate::player_supply::PlayerSupply;
 pub use crate::power_book::PowerBook;
@@ -212,6 +233,8 @@ pub use crate::train_queue::{HeadTimes, Queued, TrainQueue};
 pub use crate::train_spec::TrainSpec;
 pub use crate::trained_units::{OnUnitTrained, Trained, TrainedUnits};
 pub use crate::trains::Trains;
+pub use crate::type_limit_data::TypeLimitData;
+pub use crate::type_limits::TypeLimits;
 
 /// The `production` capability: units that train others, through a queue, within their player's
 /// supply and requirements.
@@ -233,7 +256,8 @@ pub enum ProductionSystems {
     /// Each player's supply and power are counted again, and the emptied nodes go.
     Supply,
     /// After the actions run and before units move: each builder and repairer shows whether it
-    /// holds an order, for what moves idle units aside as they move.
+    /// holds an order, for what moves idle units aside as they move, and each unit its maker
+    /// drives goes.
     Work,
     /// After the Mode stage's spawns and before vision: each leader stands at its spawns' centre.
     Lead,
@@ -259,7 +283,10 @@ impl ModuleSystems for ProductionSystems {
             // After the stealth's pass, as both write the units' status tags.
             Self::Finish => SetPlace::stage(SimSystems::Mode).after(VisionSystems::Hide),
             Self::Supply => SetPlace::at(UnitsSystems::End),
-            Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
+            // After the stats refreshed, as the drive reads its drivers' tags.
+            Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)).after(
+                StatsSystems::Refresh(SimEdgeSystems::After(SimSystems::Act)),
+            ),
             Self::Lead => SetPlace::gap(SimEdgeSystems::After(SimSystems::Mode)),
             // After the stats refreshed, as the search reads the life and tags they derive.
             Self::Search => SetPlace::gap(SimEdgeSystems::After(SimSystems::Mode))
@@ -286,6 +313,9 @@ impl Module for Production {
         d.section::<DropOffData>();
         d.section::<ModeSupplyData>();
         d.section::<ModePowerData>();
+        d.section::<TypeLimitData>();
+        d.section::<ModeLimitsData>();
+
         d.removals::<Gatherer>();
         d.engine_tags(&[
             Self::CONSTRUCTING,
@@ -353,6 +383,7 @@ impl Module for Production {
         d.extend::<ModifierAppliers>(PowerBook::applied_ways);
         d.book::<ById<ActionId, GatherSpec>>(GatherSpec::book);
         d.book::<RequirementBook>(RequirementBook::build);
+        d.book::<LimitBook>(LimitBook::build);
         d.book::<SupplyCostBook>(SupplyCostBook::build);
         d.book::<BuildBook>(BuildBook::build);
         d.book::<NodeBook>(NodeBook::build);
@@ -372,6 +403,13 @@ impl Module for Production {
         d.server_part::<Repairer, AtWork>();
         d.component::<RepairWait>();
         d.timed::<RepairWait>();
+        d.section::<DriveData>();
+        d.book::<ById<UnitType, DriveSpec>>(DriveSpec::book);
+        d.section::<DrivenData>();
+        d.book::<ById<UnitType, DrivenSpec>>(DrivenSpec::book);
+        d.component::<Driving>();
+        d.component::<TieDriver>();
+        d.observer(Drives::ordered);
         d.section::<FollowData>();
         d.book::<ById<UnitType, FollowSpec>>(FollowSpec::book);
         d.component::<Follower>();
@@ -409,6 +447,15 @@ impl Module for Production {
                 .map(|_| RepairWait::default())
         });
         d.part::<BodyUnit, Follower>(|at| at.of_type::<FollowSpec>().map(|_| Follower::default()));
+        // A unit of a drive drives the units of a driven type tied to it, each of which goes from
+        // its delay after its spawn on, on a server (04-capabilities/production.md, A tied unit may
+        // be driven).
+        d.part::<BodyUnit, TieDriver>(|at| at.of_type::<DriveSpec>().map(|_| TieDriver));
+        d.part::<BodyUnit, Driving>(|at| {
+            let now = at.world().get_resource::<SimTick>()?.start();
+            let spec = at.of_type::<DrivenSpec>()?;
+            Some(Driving::start(now.after(spec.delay)))
+        });
         d.part::<BodyUnit, Docker>(|at| at.of_type::<Docker>().copied());
         d.part::<BodyUnit, Leader>(|at| {
             at.of_type::<SpawnSpec>()
@@ -505,6 +552,12 @@ impl Module for Production {
                 .after(GatherLoop::tag_gatherers)
                 .before(Repairs::forget_dead),
         );
+        if cx
+            .book::<ById<UnitType, DriveSpec>>()
+            .is_some_and(|drives| !drives.is_empty())
+        {
+            cx.server(ProductionSystems::Work, Drives::drive);
+        }
         cx.server(ProductionSystems::Work, Builder::show_work);
         cx.server(
             ProductionSystems::Search,
@@ -642,7 +695,7 @@ pub mod internals {
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{IdAllocator, MatchRate, StableId};
     use campfire_stats::{ModifierBook, StatBook};
-    use campfire_units::{BuildTarget, Life, StatId};
+    use campfire_units::{BuildTarget, Life, StatId, UnitsWorld};
     use campfire_values::{ActionId, ModifierId, UnitType};
 
     use crate::Production;
@@ -650,6 +703,8 @@ pub mod internals {
     use crate::builder::Builder;
     use crate::gather_spec::GatherSpec;
     use crate::gatherer::{GatherStep, Gatherer};
+    use crate::limit_book::LimitBook;
+    use crate::mode_limits_data::LimitData;
     use crate::mode_power_data::PowerSpeedData;
     use crate::mode_supply_data::ModeSupplyData;
     use crate::power_book::{PowerBook, PowerRules};
@@ -662,6 +717,7 @@ pub mod internals {
     use crate::supply_cost_book::SupplyCostBook;
     use crate::supply_data::SupplyData;
     use crate::train_spec::TrainSpec;
+    use crate::type_limits::TypeLimits;
 
     /// A build tests add: its range in meters, its time, its cost in a player resource, and what
     /// it places, as its build book holds it.
@@ -811,6 +867,24 @@ pub mod internals {
             );
             costs.load_into(world);
             (SupplyBook(Some(ModeSupplyData { max }))).load_into(world);
+        }
+
+        /// Limits each type of `types` by the key at its place among `keys`, as the mode's
+        /// `[limits]` and the types' `limit` would, each option's at `picked`, and gives the
+        /// match's entity its limits, as a mode's load gives them: of the trains and builds added
+        /// before.
+        pub fn limit(
+            world: &mut World,
+            keys: Vec<LimitData>,
+            types: &[(UnitType, u8)],
+            picked: u32,
+        ) {
+            let queued = world.resource::<ById<ActionId, QueuedSpec>>();
+            let book = LimitBook::of(keys, types, queued, world.resource::<BuildBook>());
+            let limits = TypeLimits::of(&book, |_| picked);
+            book.load_into(world);
+            let entity = world.match_entity().expect("a match whose players spawned");
+            world.entity_mut(entity).insert(limits);
         }
 
         /// Slows production by `speed`, of a mode that counts power by the stat at `stat` and

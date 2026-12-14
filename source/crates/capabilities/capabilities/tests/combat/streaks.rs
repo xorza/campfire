@@ -54,6 +54,7 @@ fn gun_fight(game: &mut Match, held: impl Bundle<Effect: NoBundleEffect>) -> [St
     let weapon = TestWeapon {
         rate: Rate::Period {
             ticks: PerRank::of([Ticks::new(8)]),
+            most: None,
             bonus: Some(BonusStats::from([RATE_OF_FIRE])),
         },
         damage: WeaponDamage::amount([Num::ONE]),
@@ -159,6 +160,7 @@ fn a_target_of_a_tag_gives_its_attacker_a_modifier_until_it_fires_at_another() {
     let weapon = TestWeapon {
         rate: Rate::Period {
             ticks: PerRank::of([Ticks::new(8)]),
+            most: None,
             bonus: Some(BonusStats::from([RATE_OF_FIRE])),
         },
         damage: WeaponDamage::amount([Num::ONE]),

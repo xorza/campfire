@@ -1,8 +1,8 @@
 use std::any::Any;
 
 use campfire_actions::{
-    ActionBook, ActionsData, EffectData, EffectError, EffectResolveCx, EffectRuleCx, ListedAt,
-    ListedEffect, ListedEffects, ListedSpec,
+    ActionBook, ActionTarget, ActionsData, EffectData, EffectError, EffectResolveCx, EffectRuleCx,
+    EffectTo, ListedAt, ListedEffect, ListedEffects, ListedSpec,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, ById, Listed, Section};
@@ -11,14 +11,16 @@ use campfire_sim::Capability;
 use campfire_values::{ActionId, Number};
 use serde::Deserialize;
 
-use crate::combat_effect::CombatEffect;
+use crate::combat_effect::{CombatEffect, Detonated};
 use crate::error::DetonateError;
 use crate::weapon::Weapon;
 
 /// `detonate = { weapon, past_host }`: sets off the splash of the attack `weapon` of the action's
 /// package about the place of the unit it applies to, from the acting unit, as a pulse's shot at
 /// its place goes off, so a death action fires its unit's death weapon at its last place
-/// (04-capabilities/combat.md, A detonation is an effect); under `past_host`, about the body of
+/// (04-capabilities/combat.md, A detonation is an effect), or at the point its list reached, so a
+/// delivery's end sets it off where it ended (04-capabilities/combat.md, A detonation may go off
+/// at a point); under `past_host`, about the body of
 /// the host that unit is stuck to, its rings counting from the body's edge, as Zero Hour's booby
 /// trap adds its building's bounding circle to its weapon's radii (04-capabilities/actions.md, A
 /// booby trap goes off as its building is used).
@@ -118,7 +120,7 @@ impl ListedEffect for DetonateEffectData {
     }
 
     fn takes_point(&self) -> bool {
-        false
+        true
     }
 
     fn rule(&self, _: &dyn EffectRuleCx) -> Result<(), BookError> {
@@ -136,14 +138,19 @@ impl ListedEffect for DetonateEffectData {
 }
 
 impl ListedSpec for DetonateEffectSpec {
-    /// Draws the splash's roll from the acting unit's sequence, as an attack's windup draws one.
+    /// Draws the splash's roll from the acting unit's sequence, as an attack's windup draws one,
+    /// for a splash at the point its list reached when it applies there, else about its unit.
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
         let roll = frame
             .extension_mut::<ScriptCall>()
             .expect("every match with lists draws")
             .fraction();
+        let about = match (at.to, at.reached) {
+            (EffectTo::Reached, ActionTarget::Point(point)) => Detonated::Point(point),
+            _ => Detonated::Unit(at.unit()),
+        };
         frame.queue(CombatEffect::Detonate {
-            unit: at.unit(),
+            about,
             weapon: self.weapon,
             roll,
             past_host: self.past_host,

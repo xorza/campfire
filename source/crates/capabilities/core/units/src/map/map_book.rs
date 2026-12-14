@@ -167,7 +167,7 @@ impl Section for BoundsData {
 
 /// A map's `[play]`, the area its players play in, within its bounds, which may reach past it as
 /// Zero Hour's height map reaches its border past its active boundary; the bounds when a map gives
-/// none (strikes-from-the-air.md, A run enters at the play area's edge nearest its source).
+/// none (04-capabilities/airfields.md, A run enters at the play area's edge nearest its source).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PlayData(pub Bounds);

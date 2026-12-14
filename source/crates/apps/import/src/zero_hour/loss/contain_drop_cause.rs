@@ -19,8 +19,6 @@ pub enum ContainDropCause {
     /// An `OverlordContain` of no upgrade that makes a transport inside it, as the Overlord's and
     /// the Emperor's battle bunker is.
     Overlord,
-    /// A `ParachuteContain`, a parachute.
-    Parachute,
     /// A container of no room, which takes no rider.
     NoRoom,
     /// A container that takes no unit that rides, by its kinds.

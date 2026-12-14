@@ -82,7 +82,7 @@ impl Flying {
     /// deliveries, which combat answers for an attack's and whose hooks run for an action's, and
     /// an ended projectile despawns after them, but for a fall of life, whose end takes its life
     /// whole, so it dies at the tick's deaths and its death actions run, as Zero Hour's
-    /// `HeightDieUpdate` kills its bomb (strikes-from-the-air.md, A fall's end kills a bomb of
+    /// `HeightDieUpdate` kills its bomb (04-capabilities/actions.md, A fall's end kills a bomb of
     /// life). A line's hits are kept while it flies, and a cast's, for a type that strikes a unit
     /// once a cast, while any of its projectiles flies.
     pub(super) fn fly(

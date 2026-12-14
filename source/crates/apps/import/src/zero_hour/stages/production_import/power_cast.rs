@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU8;
 
 use campfire_abilities::CastData;
 use campfire_actions::{ActionKeys, ActionRange, CooldownHolder, RangeField, Targeting};
@@ -6,6 +7,8 @@ use campfire_areas::AreaDeliveryData;
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
+use campfire_projectiles::ProjectileDeliveryData;
+use campfire_units::Tether;
 use campfire_values::{
     FilterTag, Number, Param, ParamRef, Ranked, Scalar, Scaling, Stat, TagFilterData, TextId,
 };
@@ -21,28 +24,57 @@ const HEAL: &str = "heal";
 
 /// The section of a special power the import converts to a cast of its building (09-zero-hour.md, A
 /// power is a cast of its building; 09-zero-hour.md, The import converts a marker's burst;
-/// 09-zero-hour.md, A ping is a scan): the area of its marker's type it lands, and what the area
-/// does; its keys cast it at a point anywhere, of its `ReloadTime`.
+/// 09-zero-hour.md, A ping is a scan; 09-zero-hour.md, The Scud Storm is an attack its power
+/// orders; 09-zero-hour.md, The Nuclear Missile is a cast of its missile), its keys cast at a
+/// point anywhere, of its `ReloadTime`: an area of its marker's type that heals each unit it
+/// reaches by its building's stat of the power's heal, or that only sees, by its type's sight, as
+/// a scan; its building's attack of the point for `shots`, holding the modifier `modifier`, its
+/// slot's lock; a missile of its game's weapon `weapon`, of its projectile type `missile`, whose
+/// end spawns `blast`; or a beam of the type `beam` at the point, tied to its building, which
+/// leaves after `life_ms` (09-zero-hour.md, The Particle Cannon's beam is a unit its building
+/// drives).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PowerCast {
-    area: DeclaredName,
-    effect: PowerEffect,
+pub(crate) enum PowerCast {
+    Heal {
+        area: DeclaredName,
+        stat: Stat,
+    },
+    Scan {
+        area: DeclaredName,
+    },
+    Attack {
+        modifier: DeclaredName,
+        shots: NonZeroU8,
+    },
+    Missile {
+        weapon: String,
+        missile: DeclaredName,
+        blast: BlastSpawn,
+    },
+    Beam {
+        beam: DeclaredName,
+        life_ms: u64,
+    },
 }
 
-/// What a power's area does: heals each unit it reaches by its building's stat of the power's
-/// heal, or only sees, by its type's sight, as a scan.
+/// The blast a neutron missile's end spawns on its caster's team: a unit of the type `unit_type`
+/// that dies after a life drawn from the least to the most of `life_ms`, its slow death's
+/// midpoint, as `SlowDeathBehavior::beginSlowDeath` draws it (09-zero-hour.md, A neutron
+/// missile's death is an object of its blasts).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PowerEffect {
-    Heal(Stat),
-    Scan,
+pub(crate) struct BlastSpawn {
+    pub(crate) unit_type: DeclaredName,
+    pub(crate) life_ms: [u64; 2],
 }
 
 /// When a power's cast may be cast again: `reload_ms` after a use, of a timer its player keeps
-/// for all its casters under `SharedSyncedTimer`, else of its caster's own.
+/// for all its casters under `SharedSyncedTimer`, else of its caster's own; and whether every
+/// player sees it, `PublicTimer`, which a timer its player keeps drops, a loss.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PowerReload {
     pub(crate) reload_ms: u32,
     pub(crate) holder: CooldownHolder,
+    pub(crate) public: bool,
 }
 
 /// The names a power's conversion gives: its cast's id, the tag its building holds while its
@@ -56,13 +88,20 @@ pub(crate) struct PowerNames {
 
 impl PowerReload {
     /// The keys of a power's cast at a point anywhere, ready again as it says, cast while its
-    /// caster's tags pass `when`, its message `message`, of no params.
+    /// caster's tags pass `when`, its message `message`, of no params. A caster's own timer starts
+    /// as it comes and waits while it is disabled (04-capabilities/actions.md, An action may start
+    /// cooling), and every player sees it under `PublicTimer` (04-capabilities/actions.md, A
+    /// cooldown may be public).
     pub(crate) fn keys(self, when: Option<TagFilterData>, message: &str) -> ActionKeys {
+        let own = self.holder == CooldownHolder::Unit;
         ActionKeys {
             name: TextId::new(message),
             range: Some(Ranked::One(RangeField::Range(ActionRange::Global))),
             cooldown_ms: Some(Ranked::One(Number::from(i64::from(self.reload_ms)))),
             cooldown_holder: self.holder,
+            starts_cooling: own,
+            cooldown_waits: own,
+            public: own && self.public,
             when,
             ..ActionKeys::new(Targeting::Point)
         }
@@ -142,11 +181,6 @@ impl PowerNames {
 }
 
 impl PowerCast {
-    /// The cast that lands an area of the type `area`, which does `effect`.
-    pub(crate) const fn new(area: DeclaredName, effect: PowerEffect) -> Self {
-        Self { area, effect }
-    }
-
     /// Its keys, cast while its caster's tags pass `when`, ready again as `reload` says, its
     /// message `message`: of a heal, the param of its stat.
     pub(crate) fn keys(
@@ -155,8 +189,8 @@ impl PowerCast {
         reload: PowerReload,
         message: &str,
     ) -> ActionKeys {
-        let params = match &self.effect {
-            PowerEffect::Heal(stat) => {
+        let params = match self {
+            Self::Heal { stat, .. } => {
                 let heal = Scaling {
                     base: Ranked::One(Num::ZERO),
                     per_level: Num::ZERO,
@@ -168,7 +202,9 @@ impl PowerCast {
                     Param::Scaling(heal),
                 )])
             }
-            PowerEffect::Scan => BTreeMap::new(),
+            Self::Scan { .. } | Self::Attack { .. } | Self::Missile { .. } | Self::Beam { .. } => {
+                BTreeMap::new()
+            }
         };
         ActionKeys {
             params,
@@ -176,8 +212,10 @@ impl PowerCast {
         }
     }
 
-    /// Its table under `[actions]`: `keys`, a cast's section, its area's delivery, and of a heal,
-    /// the heal each unit its area reaches takes.
+    /// Its table under `[actions]`: `keys`, a cast's section, and of an area its delivery, and of
+    /// a heal, the heal each unit its area reaches takes; of an attack, the attack of its point;
+    /// of a missile, its delivery and its blast's spawn where it ends; of a beam, its spawn at its
+    /// point, tied to its caster.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         #[derive(Debug, Serialize)]
         struct OnHit<'a> {
@@ -187,11 +225,80 @@ impl PowerCast {
         struct Heal<'a> {
             amount: &'a Number,
         }
-        let delivery = AreaDeliveryData {
-            area: self.area.clone(),
+        #[derive(Debug, Serialize)]
+        struct OnResolve<'a> {
+            attack: Attack<'a>,
+        }
+        #[derive(Debug, Serialize)]
+        struct Attack<'a> {
+            modifier: &'a DeclaredName,
+            shots: NonZeroU8,
+        }
+        #[derive(Debug, Serialize)]
+        struct OnEnd<'a> {
+            spawn: Spawn<'a>,
+        }
+        #[derive(Debug, Serialize)]
+        struct Spawn<'a> {
+            unit_type: &'a DeclaredName,
+            duration_ms: u64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            duration_ms_max: Option<u64>,
+            dies: bool,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            tethered: Option<Tether>,
+        }
+        #[derive(Debug, Serialize)]
+        struct OnSpawn<'a> {
+            spawn: Spawn<'a>,
+        }
+        let area = match self {
+            Self::Heal { area, .. } | Self::Scan { area } => area,
+            Self::Missile { missile, blast, .. } => {
+                let delivery = ProjectileDeliveryData::one(missile.clone());
+                let mut table = keys.table_delivering(&CastData {}, &delivery);
+                let [least, most] = blast.life_ms;
+                let on_end = [OnEnd {
+                    spawn: Spawn {
+                        unit_type: &blast.unit_type,
+                        duration_ms: least,
+                        duration_ms_max: (most > least).then_some(most),
+                        dies: true,
+                        tethered: None,
+                    },
+                }];
+                table.insert("on_end".to_owned(), TomlValue::of(&on_end));
+                return table;
+            }
+            Self::Beam { beam, life_ms } => {
+                let mut table = keys.table(&CastData {});
+                let on_resolve = [OnSpawn {
+                    spawn: Spawn {
+                        unit_type: beam,
+                        duration_ms: *life_ms,
+                        duration_ms_max: None,
+                        dies: false,
+                        tethered: Some(Tether::Leaves),
+                    },
+                }];
+                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+                return table;
+            }
+            Self::Attack { modifier, shots } => {
+                let mut table = keys.table(&CastData {});
+                let on_resolve = [OnResolve {
+                    attack: Attack {
+                        modifier,
+                        shots: *shots,
+                    },
+                }];
+                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+                return table;
+            }
         };
+        let delivery = AreaDeliveryData { area: area.clone() };
         let mut table = keys.table_delivering(&CastData {}, &delivery);
-        if self.effect == PowerEffect::Scan {
+        if matches!(self, Self::Scan { .. }) {
             return table;
         }
         let amount = Number::Param(ParamRef {

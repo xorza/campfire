@@ -53,6 +53,8 @@ pub enum ProjectileDataError {
     SteerLaunch,
     #[error("a steer's `fuel_ms` is positive")]
     SteerFuel,
+    #[error("a steer's `fall_gravity` goes with its `fuel_ms`")]
+    SteerFall,
     #[error(
         "a steer's turn rate and acceleration are not negative, its fall's gravity is positive, and its other numbers are from 0 to 2,048"
     )]
@@ -91,20 +93,23 @@ pub enum ProjectileDeliveryError {
     /// It delivers a unit type with no `projectile` section.
     #[error("unit type {0} lacks the projectile section its delivery needs")]
     NotProjectile(DeclaredName),
-    /// It aims at nothing, and a projectile needs an aim.
-    #[error("it aims at nothing, and a projectile needs an aim")]
+    /// It aims at nothing, and a projectile but a fall, which falls under where it launches,
+    /// needs an aim.
+    #[error("it aims at nothing, and a projectile but a fall needs an aim")]
     NoAim,
     /// Its projectile homes, and it aims at no unit, or launches more than one.
     #[error("a homing projectile flies one at a time, at a unit target")]
     Homing,
-    /// Its projectile flies a curve, and it aims along a direction, or launches more than one.
-    #[error("a curve flies one at a time, at a unit or a point")]
+    /// Its projectile flies a curve, and it aims along a direction, or spreads several.
+    #[error("a curve flies at a unit or a point, several of no spread together")]
     Curve,
-    /// Its projectile is steered, and it aims along a direction, or launches more than one.
-    #[error("a steered projectile flies one at a time, at a unit or a point")]
+    /// Its projectile is steered, and it aims along a direction, or spreads several.
+    #[error("a steered projectile flies at a unit or a point, several of no spread together")]
     Steered,
-    /// Its projectile falls, and it aims along a direction, or launches more than one.
-    #[error("a falling projectile falls one at a time, aimed at a unit or a point")]
+    /// Its projectile falls, and it aims along a direction, or spreads several.
+    #[error(
+        "a falling projectile falls aimed at a unit, a point or nothing, several of no spread together"
+    )]
     Fall,
     /// It has an `on_hit` list or hook, and its projectile hits nothing.
     #[error("an `on_hit`, and its projectile hits nothing")]

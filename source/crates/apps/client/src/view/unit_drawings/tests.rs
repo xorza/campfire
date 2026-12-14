@@ -1,4 +1,5 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 use bevy::animation::AnimationClip;
@@ -18,7 +19,7 @@ use campfire_common::DeclaredName;
 use campfire_declarations::ByIdBuilder;
 use campfire_math::Num;
 use campfire_names::MatchNames;
-use campfire_sim::IdAllocator;
+use campfire_sim::{IdAllocator, MatchRate};
 use campfire_units::{
     BodyForm, BodyShape, HeightGrid, Layer, TypeOrigin, TypeOriginBook, Variations,
 };
@@ -323,6 +324,7 @@ fn a_unit_leans_its_top_towards_its_target() {
 fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() {
     let mut app = view();
     app.add_plugins(LookStatesPlugin);
+    app.insert_resource(MatchRate::new(NonZeroU32::new(30).unwrap()));
     app.init_asset::<AnimationClip>();
     app.init_asset::<AnimationGraph>();
     app.init_asset::<WorldAsset>();

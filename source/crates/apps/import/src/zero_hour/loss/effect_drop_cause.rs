@@ -58,6 +58,4 @@ pub enum EffectDropCause {
     BeamLife,
     /// A beam curves in segments by its `ArcHeight`.
     BeamArc,
-    /// A beam tiles its texture by its length.
-    BeamTiling,
 }

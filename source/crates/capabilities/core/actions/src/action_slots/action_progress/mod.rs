@@ -438,18 +438,26 @@ impl ActionProgress {
             )
     }
 
-    /// What its attacks aim at by its attack target.
-    pub const fn attack_target(&self) -> Option<AttackAim> {
+    /// Its attack target, with what gave it.
+    pub const fn held_target(&self) -> Option<AttackTarget> {
         match self.aim {
             Some(HeldAim {
                 at: AimedAt::Attack(target),
                 ..
-            }) => Some(target.aim()),
+            }) => Some(target),
             Some(HeldAim {
                 at: AimedAt::Turret(_),
                 ..
             })
             | None => None,
+        }
+    }
+
+    /// What its attacks aim at by its attack target.
+    pub const fn attack_target(&self) -> Option<AttackAim> {
+        match self.held_target() {
+            Some(target) => Some(target.aim()),
+            None => None,
         }
     }
 
@@ -478,16 +486,9 @@ impl ActionProgress {
 
     /// What gave it its attack target.
     pub const fn target_source(&self) -> Option<TargetSource> {
-        match self.aim {
-            Some(HeldAim {
-                at: AimedAt::Attack(target),
-                ..
-            }) => Some(target.source()),
-            Some(HeldAim {
-                at: AimedAt::Turret(_),
-                ..
-            })
-            | None => None,
+        match self.held_target() {
+            Some(target) => Some(target.source()),
+            None => None,
         }
     }
 
@@ -707,7 +708,7 @@ impl SimComponent for ActionProgress {
         let ended = self.underway.is_none() && self.aim.is_none();
         let modifiers = world.resource::<MatchNames>().count::<ModifierId>();
         let held = match self.target_source() {
-            Some(TargetSource::Ability { modifier }) => modifier.index() < modifiers,
+            Some(TargetSource::Ability { modifier, .. }) => modifier.index() < modifiers,
             _ => true,
         };
         (!dead || ended)

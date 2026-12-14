@@ -11,6 +11,7 @@ use crate::held_hits::{HeldHits, HeldStrike};
 use crate::pass_queue::PassQueue;
 use crate::splash_scan::SplashScan;
 use crate::splash_shot::SplashShot;
+use crate::swell::SwellShare;
 use crate::weapon::Weapon;
 
 /// The damage of the tick's hits: of each slow weapon's hit that lands, and of each delivery.
@@ -90,6 +91,7 @@ impl Hits {
                 position: hit.position,
                 shape: Shape::POINT,
                 kin: None,
+                swell: SwellShare::WHOLE,
             };
             let weapon = weapons.get(damage.action);
             match (reach, weapon.and_then(Weapon::splash)) {

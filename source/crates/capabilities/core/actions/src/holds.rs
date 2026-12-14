@@ -1,12 +1,15 @@
-use bevy_ecs::change_detection::{DetectChanges, Mut, Ref};
+use bevy_ecs::change_detection::{DetectChanges, DetectChangesMut, Mut, Ref};
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::{Changed, Or};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_common::Tick;
 use campfire_sim::{DueIndex, DueUnit, SimTick, StableId, TimedKept, TimedProcess, TimedRuns};
+use campfire_values::UnitTags;
 
 use crate::action_book::ActionBook;
 use crate::action_slots::ActionSlots;
 use crate::action_slots::slot_times::{SlotCharges, SlotTimes};
+use crate::action_slots::use_group::UseGroup;
 
 /// The holds of every action: its charges as each tick starts.
 #[derive(Debug)]
@@ -29,6 +32,31 @@ impl TimedProcess for Charges {
 }
 
 impl Holds {
+    /// Keeps the wait of each unit's cooldowns that wait while blocked, as each tick starts, after
+    /// the charges: a unit whose tags, slots or times changed since the last run begins or ends
+    /// each wait as its tags now block its action or not (04-capabilities/actions.md, A cooldown
+    /// may wait while its action is blocked). A unit of no tags is never blocked.
+    pub(super) fn hold_waits(
+        actions: Res<'_, ActionBook>,
+        tick: Res<'_, SimTick>,
+        mut units: Query<
+            '_,
+            '_,
+            (&ActionSlots, &UnitTags, Option<&UseGroup>, &mut SlotTimes),
+            Or<(Changed<UnitTags>, Changed<ActionSlots>, Changed<SlotTimes>)>,
+        >,
+    ) {
+        let now = tick.start();
+        for (slots, tags, used, mut times) in &mut units {
+            let changed = times
+                .bypass_change_detection()
+                .hold_waits(slots, &actions, tags, used, now);
+            if changed {
+                times.set_changed();
+            }
+        }
+    }
+
     /// Keeps each unit's charges as its slots stand, as each tick starts, after the orders that
     /// learn ranks: a slot that came to a rank of an action with charges fills, and each charge
     /// whose time came comes back. A slot's times change only when its charges do, as they

@@ -4,10 +4,12 @@ use campfire_values::PackagePath;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::action_door::ActionDoor;
 use crate::chassis::Chassis;
 use crate::client_model::{ClientModel, ModelTop};
 use crate::death_fall::DeathFall;
 use crate::death_motion::DeathMotion;
+use crate::orbit_look::OrbitLook;
 use crate::panel_icon::PanelIcon;
 use crate::panel_place::{PanelPlaces, PanelUpgrade};
 use crate::set_match::SetMatch;
@@ -63,6 +65,9 @@ pub struct ClientUnit {
     /// The strip a projectile of its type draws with its fellow shots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<StreamLook>,
+    /// The beam it draws from orbit down to it, of a type of a swelling pulse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orbit: Option<OrbitLook>,
     #[serde(default, skip_serializing_if = "TreadLook::is_empty")]
     pub tread: TreadLook,
     /// The springs its drawing pitches and rolls on, of a tracked or wheeled type.
@@ -70,6 +75,10 @@ pub struct ClientUnit {
     pub chassis: Option<Chassis>,
     /// The buttons its unit's command panel places, none for a panel that lays its actions in
     /// slot order (02-engine-core.md, A look places its buttons).
+    /// The door its unit's action drives, of a type whose first door its producing does not
+    /// (02-engine-core.md, A door may follow its action's cooldown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub door: Option<ActionDoor>,
     #[serde(default, skip_serializing_if = "PanelPlaces::is_empty")]
     pub panel: PanelPlaces,
     /// The panels its unit's upgrades put in place of `panel`, each while its unit holds its tag,
@@ -348,11 +357,13 @@ impl ClientUnit {
             end: None,
             trail: None,
             stream: None,
+            orbit: None,
             tread: TreadLook {
                 systems: Vec::new(),
                 track: None,
             },
             chassis: None,
+            door: None,
             panel: PanelPlaces::EMPTY,
             panel_upgrades: Vec::new(),
             icon: None,
@@ -383,8 +394,10 @@ impl ClientUnit {
             end: _,
             trail: _,
             stream: _,
+            orbit: _,
             tread: _,
             chassis: _,
+            door: _,
             panel: _,
             panel_upgrades: _,
             icon: _,

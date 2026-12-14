@@ -9,14 +9,16 @@
     reason = "a Bevy query names its data and its filters in one type"
 )]
 
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::SystemSet;
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use campfire_common::EnumAll;
 use campfire_declarations::{
     ById, Declarations, InstallCx, Module, ModuleSystems, NamedScripts, NamedTexts, SetPlace,
 };
 use campfire_players::Player;
-use campfire_sim::{Capability, SimSystems};
-use campfire_units::{BodyUnit, UnitsSystems};
+use campfire_sim::{Capability, SimSystems, SimTick};
+use campfire_units::{BodyUnit, Dead, Owner, Unfinished, UnitsSystems};
 use campfire_values::{ActionId, UnitType};
 
 use crate::actions_api::ActionsApi;
@@ -26,6 +28,7 @@ use crate::holds::{Charges, Holds};
 mod action;
 mod action_book;
 mod action_call;
+mod action_cooldown;
 mod action_data;
 mod action_keys;
 mod action_kind;
@@ -74,6 +77,7 @@ mod pipeline_field;
 mod planned_effect;
 mod player_cooldowns;
 mod price;
+mod public_timers;
 mod purse;
 mod range_bonus;
 mod range_field;
@@ -102,6 +106,7 @@ mod unslotted_cast;
 pub use crate::action::{Action, Aim, Passive};
 pub use crate::action_book::{ActionBook, PackageAction};
 pub use crate::action_call::{ActionCall, DueCast, ResolvedCast, StartedOrder};
+pub use crate::action_cooldown::{ActionCooldown, SlotCooling};
 pub use crate::action_data::ActionData;
 pub use crate::action_keys::{
     ActionKeys, ActionPassiveData, ChannelData, ChannelPaysData, ChargeUpData, ChargesData,
@@ -167,6 +172,7 @@ pub use crate::pipeline_field::PipelineField;
 pub use crate::planned_effect::PlannedEffect;
 pub use crate::player_cooldowns::{PlayerCooldown, PlayerCooldowns};
 pub use crate::price::Price;
+pub use crate::public_timers::{PublicTimer, PublicTimers};
 pub use crate::purse::Purse;
 pub use crate::range_bonus::{RangeBonus, Stretch};
 pub use crate::range_field::RangeField;
@@ -295,6 +301,15 @@ impl Module for Actions {
             let book = at.world().get_resource::<ActionBook>()?;
             PlayerCooldowns::any(book).then(PlayerCooldowns::default)
         });
+        d.component::<PublicTimers>();
+        d.removals::<Owner>();
+        d.removals::<Unfinished>();
+        d.removals::<Dead>();
+        d.removals::<SlotTimes>();
+        d.part::<Player, PublicTimers>(|at| {
+            let book = at.world().get_resource::<ActionBook>()?;
+            PublicTimers::any(book).then(PublicTimers::default)
+        });
         d.timed::<Charges>();
         d.timed::<Resolves>();
         d.timed::<ChannelSteps>();
@@ -327,7 +342,16 @@ impl Module for Actions {
         d.extend::<NamedScripts>(Self::named_scripts);
         d.extend::<NamedTexts>(Self::named_texts);
         d.part::<BodyUnit, ActionSlots>(|at| at.of_type::<ActionSlots>().cloned());
-        d.part::<BodyUnit, SlotTimes>(|at| at.of_type::<ActionSlots>().map(SlotTimes::ready));
+        d.part::<BodyUnit, SlotTimes>(|at| {
+            let slots = at.of_type::<ActionSlots>()?;
+            let world = at.world();
+            let now = world.resource::<SimTick>().start();
+            Some(SlotTimes::spawned(
+                slots,
+                world.resource::<ActionBook>(),
+                now,
+            ))
+        });
         d.part::<BodyUnit, ActionProgress>(|at| {
             at.of_type::<ActionSlots>()
                 .map(|_| ActionProgress::default())
@@ -339,6 +363,17 @@ impl Module for Actions {
     /// of an action is the abilities'.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.add(ActionsSystems::HoldAtInputs, Holds::hold_charges);
+        cx.add(
+            ActionsSystems::HoldAtInputs,
+            Holds::hold_waits.after(Holds::hold_charges),
+        );
+        // A client holds only the units it sees, so the server alone lists their timers.
+        cx.server(
+            ActionsSystems::HoldAtInputs,
+            PublicTimers::list
+                .after(Holds::hold_waits)
+                .run_if(any_with_component::<PublicTimers>),
+        );
     }
 }
 
@@ -362,10 +397,10 @@ pub mod internals {
     use crate::Actions;
     use crate::action::{Action, Aim};
     use crate::action_book::ActionBook;
+    use crate::action_cooldown::{ActionCooldown, SlotCooling};
     use crate::action_data::ActionData;
     use crate::action_kind::ActionKind;
     use crate::action_range::ActionRange;
-    use crate::cooldown_holder::CooldownHolder;
     use crate::delivery::{Delivery, DeliveryAim};
     use crate::effect_list_book::EffectListBook;
     use crate::effect_names::EffectNames;
@@ -400,7 +435,7 @@ pub mod internals {
                         range: action.range,
                         min_range: action.min_range,
                         clear_line: action.clear_line,
-                        cooldown: Ticks::ZERO,
+                        cooldown: action.cooldown,
                         cost: action.cost,
                         windup: action.windup,
                         charges: None,
@@ -414,7 +449,7 @@ pub mod internals {
                     hooks: HookSet::default(),
                     delivery: action.delivery,
                     pays: None,
-                    cooldown_holder: CooldownHolder::Unit,
+                    cooldown: ActionCooldown::Unit(action.cooling),
                 },
             )
         }
@@ -450,7 +485,7 @@ pub mod internals {
                     hooks: HookSet::default(),
                     delivery: None,
                     pays: None,
-                    cooldown_holder: CooldownHolder::Unit,
+                    cooldown: ActionCooldown::Unit(SlotCooling::default()),
                 },
             )
         }
@@ -472,7 +507,7 @@ pub mod internals {
 
     /// An action tests add: its kind, its aim, its range, its minimum, its clear line and its
     /// windup at its one rank, its cost
-    /// in pools and in a player resource, and its delivery.
+    /// in pools and in a player resource, its delivery, and its cooldown and how it cools.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct TestAction {
         pub kind: ActionKind,
@@ -484,6 +519,8 @@ pub mod internals {
         pub cost: PoolCost,
         pub resource_cost: Option<ResourceAmount>,
         pub delivery: Option<Delivery>,
+        pub cooldown: Ticks,
+        pub cooling: SlotCooling,
     }
 
     impl TestAction {
@@ -500,6 +537,8 @@ pub mod internals {
                 cost: PoolCost::default(),
                 resource_cost: None,
                 delivery: None,
+                cooldown: Ticks::ZERO,
+                cooling: SlotCooling::default(),
             }
         }
 

@@ -4,8 +4,8 @@ use campfire_sim::StableId;
 use campfire_values::UnitType;
 
 /// The riders of the containers that spawn this tick, which a spawn's `inside` gives
-/// (strikes-from-the-air.md, A parachute is a flying container): each taken by its container as
-/// it spawns, at once after the push. Not state: none is left as the tick ends.
+/// (04-capabilities/interaction.md, A parachute is a flying container): each taken by its container
+/// as it spawns, at once after the push. Not state: none is left as the tick ends.
 #[derive(Resource, Debug, Default)]
 pub struct Cargoes(Vec<Cargo>);
 

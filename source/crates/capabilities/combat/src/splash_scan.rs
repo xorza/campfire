@@ -5,14 +5,14 @@ use campfire_actions::Targets;
 use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_geometry::{Metric, Placed, Shape, Volume};
-use campfire_math::{Distance, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::StableId;
 use campfire_units::UnitsNear;
 use campfire_values::{ActionId, Hit, Relation};
 
 use crate::pass_queue::PassQueue;
 use crate::splash_shot::SplashShot;
-use crate::weapon::Weapon;
+use crate::weapon::{RingAmounts, Weapon};
 
 /// Which ring of a splash a unit lies in: within its radius, or beyond it and within its outer
 /// ring's, which takes its damage after the inner.
@@ -55,7 +55,7 @@ pub(crate) struct SplashScan<'w, 's> {
     targets: Targets<'w, 's>,
     near: UnitsNear<'w>,
     weapons: Res<'w, ById<ActionId, Weapon>>,
-    splashed: Local<'s, Vec<(SplashRing, StableId)>>,
+    splashed: Local<'s, Vec<(SplashRing, StableId, Num)>>,
 }
 
 impl SplashScan<'_, '_> {
@@ -69,10 +69,12 @@ impl SplashScan<'_, '_> {
     /// spares as its kin, to its source when it spares none, whose volume lies within its radius
     /// of its position's point in space, or whose body lies within it of its shape's edge on the
     /// ground, as every range counts, for a shape other than a point, by stable id, then its
-    /// outer ring's amount to each such unit beyond its radius and within the ring's, by stable
-    /// id (04-capabilities/combat.md, An attack may splash; 04-capabilities/combat.md, A splash
-    /// may have an outer ring; 04-capabilities/actions.md, A booby trap goes off as its building is
-    /// used).
+    /// outer ring's amount to each such unit beyond its radius and within the ring's, or more of
+    /// a ring that falls by its center's distance on the ground, by stable id, each ring the share
+    /// of it the shot's swell reaches (04-capabilities/combat.md, An attack may splash;
+    /// 04-capabilities/combat.md, A splash may have an outer ring; 04-capabilities/combat.md, A
+    /// ring may fall off; 04-capabilities/actions.md, A booby trap goes off as its building is
+    /// used; 04-capabilities/combat.md, A pulse may swell).
     pub(crate) fn go_off(
         &mut self,
         shot: SplashShot,
@@ -85,8 +87,9 @@ impl SplashScan<'_, '_> {
             .and_then(Weapon::splash)
             .expect("a splash's shot is of a weapon of a splash");
         let point = self.targets.map().point(shot.position);
-        let inner = splash.radius;
-        let outer = (splash.outer.as_ref().zip(shot.damage.outer)).map(|(ring, _)| ring.radius);
+        let inner = shot.swell.of_radius(splash.radius);
+        let outer = (splash.outer.as_ref().zip(shot.damage.outer))
+            .map(|(ring, _)| shot.swell.of_radius(ring.radius));
         let splashed = &mut *self.splashed;
         splashed.clear();
         let targets = &self.targets;
@@ -95,7 +98,7 @@ impl SplashScan<'_, '_> {
             shape: shot.shape,
             metric: targets.metric(),
         };
-        let reach = splash.reach().get() + shot.shape.bound();
+        let reach = shot.swell.of_radius(splash.reach()).get() + shot.shape.bound();
         self.near.current().visit_near(point, reach, |body| {
             let Some(unit) = targets.living_at(body.key) else {
                 return ControlFlow::Continue(());
@@ -109,22 +112,36 @@ impl SplashScan<'_, '_> {
                 });
                 !kin && splash.affects.selects(relation, unit.tags)
             };
-            let ring =
-                (targets.volume_at(body.key)).and_then(|volume| about.ring(volume, inner, outer));
-            if let Some(ring) = ring.filter(|_| affects) {
-                splashed.push((ring, unit.id));
-            }
+            let Some(volume) = targets.volume_at(body.key).filter(|_| affects) else {
+                return ControlFlow::Continue(());
+            };
+            let Some(ring) = about.ring(volume, inner, outer) else {
+                return ControlFlow::Continue(());
+            };
+            let amount = match ring {
+                SplashRing::Inner => shot.damage.amount,
+                SplashRing::Outer => {
+                    let outer = splash.outer.as_ref();
+                    let outer = outer.expect("a unit in an outer ring is of a splash of one");
+                    let amounts = RingAmounts {
+                        full: shot.damage.amount,
+                        ring: shot.damage.outer.expect("a ring's shot carries its amount"),
+                    };
+                    // A swelling ring falls over its share of the way, as its distance over the
+                    // whole way.
+                    let distance = || {
+                        let offset = point.ground_offset(volume.base().position);
+                        let distance = offset.checked_length().unwrap_or(Num::MAX);
+                        shot.swell.unscale(distance)
+                    };
+                    outer.amount_at(distance, splash.radius, amounts)
+                }
+            };
+            splashed.push((ring, unit.id, amount));
             ControlFlow::Continue(())
         });
         splashed.sort_unstable();
-        for &(ring, target) in &*splashed {
-            let amount = match ring {
-                SplashRing::Inner => shot.damage.amount,
-                SplashRing::Outer => shot
-                    .damage
-                    .outer
-                    .expect("a unit in an outer ring is of a shot that carries one"),
-            };
+        for &(_, target, amount) in &*splashed {
             queue.push_damage(shot.damage(target, amount, hit), now);
         }
     }
@@ -133,7 +150,6 @@ impl SplashScan<'_, '_> {
 #[cfg(test)]
 mod tests {
     use campfire_geometry::BodyBox;
-    use campfire_math::Num;
 
     use super::*;
 

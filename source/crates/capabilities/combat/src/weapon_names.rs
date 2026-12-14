@@ -3,7 +3,7 @@ use std::num::NonZeroU16;
 use campfire_actions::{Action, DeliveryAim, LoadedAction, RangeBonus};
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::BookError;
-use campfire_math::{Distance, Num};
+use campfire_math::{Distance, Num, Rounding};
 use campfire_names::{Filter, TagNames};
 use campfire_sim::MatchRate;
 use campfire_stats::{ModifierBook, StatBook};
@@ -18,8 +18,8 @@ use crate::bonus_stats::{BonusData, BonusStats};
 use crate::error::CombatDataError;
 use crate::per_rank::PerRank;
 use crate::weapon::{
-    ClipRule, OuterRing, Pitch, PreAttackRule, Rate, Scatter, ScatterTag, Splash, Stages, Streak,
-    StreakFall, StreakStage, Weapon, WeaponDamage, WeaponDelivery,
+    ClipRule, OuterRing, Pattern, Pitch, PreAttackRule, Rate, Scatter, ScatterTag, Splash, Stages,
+    Streak, StreakFall, StreakStage, Weapon, WeaponDamage, WeaponDelivery,
 };
 
 /// What an attack's weapon resolves by: its action as the load holds it and as the book holds
@@ -51,17 +51,29 @@ impl WeaponNames<'_> {
             (WeaponValue::Stat(_), Some(_)) => {
                 return Err(self.loaded.at().rule(CombatDataError::RateBonus));
             }
-            (WeaponValue::Own(periods), sped) => Rate::Period {
-                ticks: self.at_ranks(|rank| {
-                    let ms = self
-                        .loaded
-                        .data
-                        .whole_at(rank, periods)
-                        .filter(|&ms| ms > 0);
-                    self.ticks(ms.ok_or(CombatDataError::Period)?)
-                })?,
-                bonus: sped.as_ref().map(bonus).transpose()?,
-            },
+            (WeaponValue::Own(periods), sped) => {
+                let ticks = |rank, periods: &Ranked<Number>| {
+                    let ms = self.loaded.data.whole_at(rank, periods);
+                    self.ticks(ms.filter(|&ms| ms > 0).ok_or(CombatDataError::Period)?)
+                };
+                let least = self.at_ranks(|rank| ticks(rank, periods))?;
+                // Each rank's most is at least its least (09-zero-hour.md, The Scud Storm is an
+                // attack its power orders).
+                let most = data.period_max.as_ref().map(|most| {
+                    self.at_ranks(|rank| {
+                        let most = ticks(rank, most)?;
+                        if most < *least.at(rank) {
+                            return Err(CombatDataError::PeriodMax);
+                        }
+                        Ok(most)
+                    })
+                });
+                Rate::Period {
+                    ticks: least,
+                    most: most.transpose()?,
+                    bonus: sped.as_ref().map(bonus).transpose()?,
+                }
+            }
         };
         let damage = match (&data.damage, &data.damage_bonus) {
             (WeaponValue::Stat(stat), None) => WeaponDamage::Stat(self.stat(stat)?),
@@ -115,6 +127,17 @@ impl WeaponNames<'_> {
                 tags: tags.collect::<Result<_, _>>()?,
             })
         });
+        // Each offset its point times its scale, rounded once, which the data's read bounds.
+        let pattern = data.pattern.as_ref().map(|pattern| {
+            let offset = |axis: Num| {
+                axis.checked_mul(pattern.scale, Rounding::NearestEven)
+                    .expect("a pattern's read bounds its offsets")
+            };
+            let offsets = pattern.points.iter().map(|&[x, z]| [offset(x), offset(z)]);
+            Pattern {
+                offsets: offsets.collect(),
+            }
+        });
         let streak = data.streak.as_ref().map(|streak| self.streak(streak));
         let pre_attack = data.pre_attack.as_ref().map(|pre_attack| {
             let ticks = self.at_ranks(|rank| {
@@ -134,6 +157,7 @@ impl WeaponNames<'_> {
             (None, None) => WeaponDelivery::AtOnce,
             (Some(_), None) => WeaponDelivery::Projectile {
                 scatter: scatter.transpose()?,
+                pattern,
             },
         };
         let splash = data.splash.as_ref().map(|splash| self.splash(splash));
@@ -179,9 +203,13 @@ impl WeaponNames<'_> {
                     .filter(|amount| *amount >= Num::ZERO)
                     .ok_or(CombatDataError::OuterAmount)
             })?;
+            let fall = outer.fall_radius.map(|fall| {
+                Distance::new(fall).expect("a splash's data holds a ring's fall from 0")
+            });
             Ok::<_, BookError>(OuterRing {
                 radius: Distance::new(outer.radius).expect("a splash's data holds a ring from 0"),
                 amounts,
+                fall,
             })
         });
         Ok(Splash {
@@ -236,8 +264,12 @@ impl WeaponNames<'_> {
         let aim = delivery.map(|delivery| delivery.aim);
         if delivery.is_some() && !aim.is_some_and(DeliveryAim::is_at_unit) {
             Err(CombatDataError::Delivery)
-        } else if data.scatter.is_some() && !aim.is_some_and(DeliveryAim::flies_to_point) {
+        } else if (data.scatter.is_some() || data.pattern.is_some())
+            && !aim.is_some_and(DeliveryAim::flies_to_point)
+        {
             Err(CombatDataError::Scatter)
+        } else if data.pattern.is_some() && data.clip.is_none() {
+            Err(CombatDataError::PatternClip)
         } else if delivery.is_some()
             && (data.suicide.is_some()
                 || (data.splash.as_ref())
