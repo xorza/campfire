@@ -8,7 +8,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Research
 
 - **Combat.** An object of a `HighlanderBody` or an `ImmortalBody` imports with no life, so Zero Hour's trees take no damage and flame never sets them aflame, and their `FireSpreadUpdate` and `FireWeaponCollide` do not import.
-- **Combat.** A weapon of no projectile that scatters, by its `ScatterRadius` or `ScatterRadiusVsInfantry`, drops, so the Laser General's Crusader and Paladin, of `Lazr_CrusaderTankGun` and `Lazr_PaladinTankGun`, and its Patriot battery's ground weapon import unarmed.
 - **Combat.** The Dragon Tank's fire wall, a `FIRE_WEAPON` button of its secondary weapon, whose detonations create a `FireWallSegment` of a `LIKE_EXISTING` disposition, an `ImmortalBody`, a `DeletionUpdate` and a `WanderAIUpdate`, does not import.
 - **Import.** A power that orders its building's weapon under a slot's lock, the Scud Storm's attack or the Missile Defender's laser lock, converts whether or not the building's weapon of that slot converts, as the production import, which makes the power, runs before the combat import, which drops the weapon: a building whose weapon drops holds a cast that fires nothing.
 - **Import.** A power of a `SharedSyncedTimer` and a `PublicTimer`, the Carpet Bomb's, the Napalm Strike's and the Black Market Nuke's, shows its timer to no player, as only a unit's cooldown is public.

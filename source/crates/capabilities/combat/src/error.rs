@@ -44,8 +44,9 @@ pub enum CombatDataError {
     /// A splash's outer ring whose amount is not a number at least 0 at a rank.
     #[error("a splash's outer ring deals a number at least 0")]
     OuterAmount,
-    /// A scatter or a pattern, and no projectile delivery that flies to a point for it to aim.
-    #[error("a scatter or a pattern aims a projectile of its delivery that flies to a point")]
+    /// A pattern, or a scatter of a delivery, and no projectile of the delivery that flies to a
+    /// point for it to aim.
+    #[error("a pattern, or a delivery's scatter, aims a projectile of it that flies to a point")]
     Scatter,
     /// A pattern of a weapon of no clip, which keeps the places its shots used.
     #[error("a pattern goes with a clip")]

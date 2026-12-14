@@ -212,6 +212,7 @@ fn the_modifier_is_the_stages_or_the_falls() {
         kind: DamageKind::new(0),
         death: DeathKind::FIRST,
         delivery: WeaponDelivery::AtOnce,
+        scatter: None,
         splash: None,
         prefers: None,
         clip: None,

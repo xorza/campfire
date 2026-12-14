@@ -25,8 +25,8 @@ pub enum WeaponDropCause {
     DetonationObjects,
     /// It creates objects at its attacker as it fires, a `FireOCL`, as a death weapon's field.
     FireObjects,
-    /// It aims within a `ScatterRadius`, or a `ScatterRadiusVsInfantry` at infantry, or at its
-    /// `ScatterTarget`s, with no projectile, which alone flies to a point it scatters to.
+    /// It aims at its `ScatterTarget`s with no projectile, which alone flies to a pattern's
+    /// point.
     Scatter,
     /// Its `ScatterTarget`s number past 64, or go with no clip, whose reload renews them.
     Pattern,

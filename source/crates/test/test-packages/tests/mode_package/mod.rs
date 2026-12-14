@@ -304,7 +304,8 @@ fn a_weapon_or_an_action_at_a_unit_or_a_point_may_fly_a_curve_or_steer_and_one_a
 }
 
 #[test]
-fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_its_pitch_a_bound() {
+fn a_weapons_splash_needs_a_projectile_its_delivered_scatter_a_point_its_speed_none_and_its_pitch_a_bound()
+ {
     let base = moba::tree();
     let splash = (
         "actions.tower_attack.splash",
@@ -388,6 +389,29 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
             &CombatDataError::Scatter,
         )
     };
+    assert!(scatters(&error.problem), "{error:?}");
+    // A weapon of no delivery scatters its hit (04-capabilities/combat.md, An attack may
+    // scatter), but aims no pattern.
+    let undelivered = |edit: (&'static str, &'static str)| {
+        let files = [
+            (MODE_DATA, Edit::Remove("actions.tower_attack.delivery")),
+            (MODE_DATA, Edit::Set(edit.0, edit.1)),
+            (
+                MODE_DATA,
+                Edit::Set(
+                    "actions.tower_attack.clip",
+                    "{ shots = 9, reload_ms = 10000 }",
+                ),
+            ),
+        ];
+        load(&edited(&base, files))
+    };
+    assert!(undelivered(scatter).is_ok());
+    let points = (
+        "actions.tower_attack.pattern",
+        r#"{ points = [["0", "1"]], scale = "120" }"#,
+    );
+    let error = undelivered(points).unwrap_err();
     assert!(scatters(&error.problem), "{error:?}");
     // A pattern aims a curve's shots of a clip; of a homing bolt it is refused as a scatter, and
     // of no clip, which keeps the places its shots used (09-zero-hour.md, The Scud Storm is an

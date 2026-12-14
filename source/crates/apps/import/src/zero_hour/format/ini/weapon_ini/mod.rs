@@ -829,6 +829,7 @@ Weapon Beam\r
   WeaponSpeed = 2400\r
   LaserName = BeamLaser\r
   LaserBoneName = Muzzle01\r
+  ScatterRadiusVsInfantry = 4\r
   DelayBetweenShots = 1000\r
 End\r
 ";

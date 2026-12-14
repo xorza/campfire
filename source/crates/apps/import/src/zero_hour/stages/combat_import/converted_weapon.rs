@@ -161,10 +161,14 @@ impl<'a> ConvertedWeapon<'a> {
         // the projectile's, whose kin, projectiles, no splash selects.
         let by_projectile = object.is_some() || key.set_off_by_projectile();
         let spares_kin = weapon.affects.not_similar && weapon.affects.allies && !by_projectile;
-        let scatters = weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0;
-        if (scatters || !weapon.pattern.is_empty()) && object.is_none() {
+        if !weapon.pattern.is_empty() && object.is_none() {
             return Err(WeaponDropCause::Scatter);
         }
+        // A hit of no projectile scatters a laser's alone, which strikes where it falls past its
+        // radius: Zero Hour deals another's at its victim, wherever its scatter falls
+        // (`fireWeaponTemplate`; 04-capabilities/combat.md, An attack may scatter).
+        let scatters = (weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0)
+            && (object.is_some() || weapon.laser.is_some());
         // `SUICIDE` deals the blast's source `HUGE_DAMAGE_AMOUNT` of its kind and its death
         // type: of a projectile, the projectile, which detonates as it goes off, so it changes
         // nothing; of no projectile, its attacker (`dealDamageInternal`), but for one fired as it

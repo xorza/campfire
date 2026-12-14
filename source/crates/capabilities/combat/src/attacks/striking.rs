@@ -6,6 +6,7 @@ use campfire_actions::{
 };
 use campfire_declarations::{ById, RoleForm};
 use campfire_geometry::Shape;
+use campfire_math::Num;
 use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut};
 use campfire_sim::{EntityIndex, Position, SimRng, TickClock};
 use campfire_stats::{PoolBook, UnitPools, UnitStats};
@@ -289,10 +290,11 @@ impl Striking {
                 let aimed = patterned.map_or(aimed, |at| Some((at, TagSet::NONE)));
                 let scattered = weapon.scatter().zip(aimed).and_then(|(scatter, aimed)| {
                     let (position, tags) = aimed;
-                    scatter.point(position, tags, || {
+                    let shot = scatter.shot(position, tags, || {
                         let mut draws = rng.open(SCATTER_STREAM, source);
                         [draws.fraction(), draws.fraction()]
-                    })
+                    });
+                    shot.map(|shot| shot.point)
                 });
                 let target = match (scattered.or(patterned), target) {
                     (Some(at), _) | (None, AttackAim::Ground(at)) => ActionTarget::Point(at),
@@ -320,16 +322,42 @@ impl Striking {
                     team,
                     owner: owner.map(|owner| owner.player_slot()),
                 };
-                // Where the hit strikes, and the body there: its target's, while it stands, or the
-                // ground's point. A weapon of no projectile and no splash at the ground strikes no
-                // unit (04-capabilities/combat.md, A shot at the ground lands at its point).
-                let struck = match target {
-                    AttackAim::Ground(at) => Some((at, None)),
+                // Where the hit aims, the body there and the tags its scatter reads: its target's,
+                // while it stands, or the ground's point, of no tags.
+                let aimed = match target {
+                    AttackAim::Ground(at) => Some((at, None, TagSet::NONE)),
                     AttackAim::Enemy(unit) | AttackAim::Forced(unit) => index
                         .get(unit)
                         .and_then(|unit| aims.get(unit).ok())
-                        .map(|(position, _, body)| (position.get(), body)),
+                        .map(|(position, tags, body)| {
+                            let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
+                            (position.get(), body, tags)
+                        }),
                 };
+                // A scattered hit strikes the ground where it falls, at the ground's point, or
+                // past its splash's reach of its unit; nearer, it strikes the unit, as Zero Hour's
+                // laser hits its victim within its damage's radius (04-capabilities/combat.md, An
+                // attack may scatter).
+                let reach = weapon
+                    .splash()
+                    .map_or(Num::ZERO, |splash| splash.reach().get());
+                let missed = weapon.scatter().zip(aimed).and_then(|(scatter, aimed)| {
+                    let (position, _, tags) = aimed;
+                    let shot = scatter.shot(position, tags, || {
+                        let mut draws = rng.open(SCATTER_STREAM, source);
+                        [draws.fraction(), draws.fraction()]
+                    });
+                    shot.filter(|shot| target.unit().is_none() || shot.miss > reach)
+                        .map(|shot| shot.point)
+                });
+                // Where the hit strikes, and the body there. A weapon of no projectile and no
+                // splash at the ground strikes no unit (04-capabilities/combat.md, A shot at the
+                // ground lands at its point).
+                let struck = match missed {
+                    Some(at) => Some((at, None)),
+                    None => aimed.map(|(position, body, _)| (position, body)),
+                };
+                let unit = target.unit().filter(|_| missed.is_none());
                 // A slow weapon's hit lands later, as far from its target as it shot; a splash at
                 // its source goes off about its attacker at once, whatever its target
                 // (04-capabilities/combat.md, A splash may go off at its source).
@@ -370,7 +398,7 @@ impl Striking {
                         at,
                     })
                 });
-                let strike = match (weapon.splash(), struck, target.unit()) {
+                let strike = match (weapon.splash(), struck, unit) {
                     (Some(_), Some((position, _)), _) => Some(HeldStrike::Splash(SplashShot {
                         source,
                         allegiance,

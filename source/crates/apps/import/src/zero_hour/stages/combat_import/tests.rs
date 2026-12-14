@@ -339,8 +339,8 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     assert_eq!(weapon("Launcher"), Err(WeaponDropCause::NoFlight));
     assert_eq!(weapon("Phantom"), Err(WeaponDropCause::NoFlight));
     // A radius of no projectile splashes about its target, every relation by default; a second
-    // radius alone is an outer ring past a splash of 0 m. A scatter of no projectile, which alone
-    // aims at its scattered point, drops. A shell's radius that spares its own kind spares only
+    // radius alone is an outer ring past a splash of 0 m. A scatter of no projectile but a
+    // laser's changes nothing, as its hit lands at its victim wherever it falls. A shell's radius that spares its own kind spares only
     // shells, which take no damage, so it splashes the enemies its mask names; a shell detonates
     // on the shrubbery its mask names, every unit of the tag.
     assert_eq!(
@@ -365,7 +365,10 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         ConvertedWeapon::of(&key, &blasting, &rules).map(|shotgun| shotgun.weapon.attack.splash),
         Ok(shotgun.with_outer(fallen))
     );
-    assert_eq!(weapon("Gatling"), Err(WeaponDropCause::Scatter));
+    assert_eq!(
+        weapon("Gatling").map(|gatling| gatling.attack.scatter),
+        Ok(None)
+    );
     assert_eq!(
         weapon("Lobber").map(|lobber| lobber.attack.splash),
         Ok(SplashData::new(
@@ -401,12 +404,18 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     );
     assert_eq!(weapon("Marker"), Err(WeaponDropCause::NoDelay));
     // A speed below the default lands the damage after the shot, at 2,400 m a second, but a
-    // laser's lands at once.
+    // laser's lands at once, and scatters 4 m at infantry (04-capabilities/combat.md, An attack
+    // may scatter).
     let bolt = weapon("Bolt").unwrap();
     assert_eq!(bolt.attack.speed.map(Speed::get), Some(Num::int(2400)));
+    let infantry = RulesNames::default().infantry;
     assert_eq!(
-        weapon("Beam").map(|beam| (beam.attack.damage, beam.attack.speed)),
-        Ok((WeaponValue::Own(decimal(30)), None))
+        weapon("Beam").map(|beam| (beam.attack.damage, beam.attack.speed, beam.attack.scatter)),
+        Ok((
+            WeaponValue::Own(decimal(30)),
+            None,
+            ScatterData::new(Num::ZERO, [(infantry, Num::int(4))].into())
+        ))
     );
     // A weapon's anti flags give its targets: the rifle's ground alone, the enemies no air
     // target; the Stinger's air alone, the air targets; the interceptor's projectiles but

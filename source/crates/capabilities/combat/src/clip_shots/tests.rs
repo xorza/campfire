@@ -126,10 +126,8 @@ fn a_restored_clip_uses_only_its_weapons_places() {
         damage: WeaponDamage::amount([Num::ONE]),
         kind: DamageKind::new(0),
         death: DeathKind::FIRST,
-        delivery: WeaponDelivery::Projectile {
-            scatter: None,
-            pattern,
-        },
+        delivery: WeaponDelivery::Projectile { pattern },
+        scatter: None,
         splash: None,
         prefers: None,
         clip: Some(PerRank::of([clip])),
