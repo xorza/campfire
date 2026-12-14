@@ -141,10 +141,10 @@ impl Construction {
     /// cooldown, and spawns its building as a site, of the builder's team and player, through the
     /// mode's spawner, which moves each walker its box overlaps out to the nearest cell it may
     /// stand in; its life starts at `start_life` of its maximum, rounded down, at least the least
-    /// amount above 0. Each build sees the sites the builds before it placed. An `alone` build's
-    /// order then ends; another's builds its site. On a predicting client, a build that starts
-    /// spawns nothing, and its order ends until the server's comes back. The unit grid is built
-    /// again before each build, as one may have spawned a site.
+    /// amount above 0. Each build sees the sites the builds before it placed, in its placement and
+    /// its limit. An `alone` build's order then ends; another's builds its site. On a predicting
+    /// client, a build that starts spawns nothing, and its order ends until the server's comes
+    /// back. The unit grid is built again before each build, as one may have spawned a site.
     pub(crate) fn start_builds<S: TeamSight>(
         world: &mut World,
         builders: &mut QueryState<&Builder, Without<Dead>>,
@@ -192,6 +192,10 @@ impl Construction {
                 Step::Start(start) => {
                     Walk::go_to(world, entity, None);
                     Self::spawn_site::<S>(world, entity, start, &mut paid);
+                    // The next build counts the site against its limit.
+                    view.get_mut(world)
+                        .expect("a build view is always valid")
+                        .follow_holdings();
                 }
             }
         }

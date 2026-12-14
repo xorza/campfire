@@ -88,6 +88,9 @@ pub enum ProductionDataError {
     /// A power speed that slows an action kind production times not.
     #[error("a power speed slows trains, researches and builds, not {}", .0.name())]
     PowerSlows(ActionKind),
+    /// A mode's `[limits]` of more keys than a key's place counts: its count, and the most.
+    #[error("the mode names {count} limits, past the most, {most}")]
+    Limits { count: usize, most: usize },
 }
 
 /// Why the production capability refused a script call: a script gave it a value it does not

@@ -10,13 +10,14 @@ use campfire_codec::Binary;
 use campfire_codec::internals::{TomlDocument, TomlNode};
 use campfire_combat::{Armor, ArmorBook, CombatDataError, HealEffectData};
 use campfire_common::{DeclaredName, MapName};
-use campfire_declarations::{BookPlace, NamesListError};
+use campfire_declarations::{BookPlace, NamesListError, Section};
 use campfire_geometry::Metric;
 use campfire_math::Num;
 use campfire_mode::{ModeData, ModeDataError, ModeError, PlayerControl};
 use campfire_package::{LoadProblem, ModePackages, ModeRead, PackageRef, Place, ScriptProblem};
 use campfire_package_disk::PackageDir;
 use campfire_package_format::ContentError;
+use campfire_production::{ModeLimitsData, ProductionDataError};
 use campfire_progression::TrackError;
 use campfire_projectiles::{ProjectileDeliveryError, ProjectileError};
 use campfire_script::internals::Undefined;
@@ -1213,6 +1214,54 @@ fn a_type_of_variations_holds_no_collision_of_its_own_one_to_256_of_them_on_one_
         let at = rule_at(&error.problem, &unit_type("tower"), &refused);
         assert!(at, "{text}: {error:?}");
     }
+}
+
+#[test]
+fn a_limit_names_an_option_of_whole_counts_and_a_type_one_of_the_modes_limits() {
+    // The hooks mode's option `bounty` is of 3 and 40; `debt` of -1 and 1, past a count; `share`
+    // of a decimal. A limit of `bounty`, or of a count, loads, and its types may name it.
+    let base = PackageTree::of(TestMode::Hooks);
+    let hooks = |mode: &str, units: &str| {
+        let mut tree = base.clone();
+        tree.edit("modes/hooks/data/mode.toml", Edit::Append(mode));
+        tree.edit("modes/hooks/data/units.toml", Edit::Append(units));
+        tree.load()
+    };
+    let options = "\n[options.debt]\nvalues = [-1, 1]\ndefault = 1\n\n\
+                   [options.share]\nvalues = [\"0.5\", 1]\ndefault = 1\n";
+    let limit = |option: &str| format!("{options}\n[limits.big]\noption = \"{option}\"\n");
+    let keep = |key: &str| format!("\n[units.keep]\nlimit = \"{key}\"\n");
+    assert!(hooks(&limit("bounty"), &keep("big")).is_ok());
+    assert!(hooks("\n[limits.big]\ncount = 2\n", &keep("big")).is_ok());
+    // An option the mode lacks, or of a value past a count, is refused.
+    let limits = Place::Section(ModeLimitsData::KEY);
+    for option in ["none", "debt", "share"] {
+        let refused = hooks(&limit(option), "").unwrap_err();
+        let error = ModeDataError::LimitOption(name(option));
+        assert!(rule_at(&refused.problem, &limits, &error), "{option}");
+    }
+    // A type's limit the mode lacks is refused, a mode of no limit among them.
+    for mode in [limit("bounty"), String::new()] {
+        let refused = hooks(&mode, &keep("small")).unwrap_err();
+        assert!(
+            matches!(&*refused.problem, LoadProblem::Unknown { at, name, .. } if *at == unit_type("keep") && name == "small"),
+            "{refused:?}"
+        );
+    }
+    // 256 keys load, as a key's place is a byte; 257 do not.
+    let keys = |count: usize| {
+        (0..count).fold(String::new(), |mut text, at| {
+            writeln!(text, "\n[limits.k{at}]\ncount = 1").unwrap();
+            text
+        })
+    };
+    assert!(hooks(&keys(256), "").is_ok());
+    let refused = hooks(&keys(257), "").unwrap_err();
+    let error = ProductionDataError::Limits {
+        count: 257,
+        most: 256,
+    };
+    assert!(rule_at(&refused.problem, &limits, &error), "{refused:?}");
 }
 
 #[test]

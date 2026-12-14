@@ -17,7 +17,7 @@ use campfire_package::{
     BotData, BotList, Dependency, Language, ModeManifest, PackageHeader, ScriptOrder, TickRange,
 };
 use campfire_package_format::DependencyPath;
-use campfire_production::{ModePowerData, ModePowerPatch};
+use campfire_production::{ModeLimitsData, ModePowerData, ModePowerPatch};
 use campfire_progression::{ModeExperienceData, ModePerksData, ModeTracksData};
 use campfire_script::{ApiVersion, ScriptLimits, ScriptLimitsData};
 use campfire_sim::Capability;
@@ -36,6 +36,7 @@ use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
 use crate::zero_hour::stages::heal_import::HealImport;
+use crate::zero_hour::stages::limit_import::LimitImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
@@ -200,6 +201,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) heals: &'a HealImport,
     pub(crate) modifiers: &'a ModeModifiers,
     pub(crate) energy: &'a EnergyImport,
+    pub(crate) limits: &'a LimitImport,
     pub(crate) crates: &'a CrateImport,
     pub(crate) crush: &'a CrushImport,
     pub(crate) upgrades: &'a UpgradeImport,
@@ -233,6 +235,7 @@ impl ModeImport<'_> {
             heals,
             modifiers,
             energy,
+            limits,
             crates,
             crush,
             upgrades,
@@ -333,6 +336,15 @@ impl ModeImport<'_> {
             .map(|&value| Scalar::Int(i64::from(value)));
         let money = OptionData::new(money.collect(), Scalar::Int(i64::from(start_money.default)))
             .expect("the multiplayer settings' read checks that their choices make an option");
+        let mut options = BTreeMap::from([(declared("start_money"), money)]);
+        // The skirmish's restriction of no limit, or of one (superweapons.md, A type may be
+        // limited).
+        if limits.optioned() {
+            let none = Scalar::Int(0);
+            let restricted = OptionData::new(vec![none, Scalar::Int(1)], none);
+            let restricted = restricted.expect("0 and 1 make an option of 0");
+            options.insert(declared(LimitImport::SUPERWEAPONS), restricted);
+        }
         let rules = ScriptSource::Rules {
             package: PackageName::new(RULES).expect("the rules package's name"),
             path: PackagePath::parse("scripts/mode.rhai").expect("the rules' mode script's path"),
@@ -353,7 +365,7 @@ impl ModeImport<'_> {
             teams: Some(teams),
             relations: Some(relations.collect()),
             params: Some(params),
-            options: Some(BTreeMap::from([(declared("start_money"), money)])),
+            options: Some(options),
             choices: Some(BTreeMap::from([
                 (declared(FACTION), faction),
                 (declared("start"), start_choice),
@@ -368,6 +380,9 @@ impl ModeImport<'_> {
         }
         if energy.power != ModePowerPatch::default() {
             writer.patch::<ModePowerData>(&energy.power);
+        }
+        if !limits.limits.is_empty() {
+            writer.section(&ModeLimitsData(limits.limits.clone()));
         }
         let combat_patch = ModeCombatPatch {
             armors: (!combat.armors.is_empty()).then(|| combat.armors.clone()),

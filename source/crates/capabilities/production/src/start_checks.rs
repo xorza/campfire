@@ -27,7 +27,7 @@ use crate::train_queue::TrainQueue;
 pub struct StartChecks<'w, 's> {
     index: Res<'w, EntityIndex>,
     actions: Res<'w, ActionBook>,
-    books: Option<ProductionBooks<'w>>,
+    books: Option<ProductionBooks<'w, 's>>,
     holdings: Option<Res<'w, Holdings>>,
     resources: PlayerRows<'w, 's, PlayerResources>,
     modifiers: PlayerRows<'w, 's, PlayerModifiers>,
@@ -132,7 +132,10 @@ impl StartChecks<'_, '_> {
                 };
                 books.admits(holdings, ask) != TrainAdmission::Refused
             }),
-            _ => holdings.meet(player_slot, modifiers, books.requirements.of(checked.id)),
+            _ => {
+                holdings.meet(player_slot, modifiers, books.requirements.of(checked.id))
+                    && books.limits.admits(holdings, player_slot, checked.id)
+            }
         }
     }
 }

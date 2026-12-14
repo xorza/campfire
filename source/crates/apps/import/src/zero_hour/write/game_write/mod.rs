@@ -56,6 +56,7 @@ use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
 use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::horde_import::HordeImport;
+use crate::zero_hour::stages::limit_import::LimitImport;
 use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, PanelImport};
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
@@ -197,6 +198,7 @@ impl<'r> GameWrite<'r> {
         StealthImport::convert(&game.names, &names, &mut stores);
         (production.plans).members(&names, &game.names, &mut stores.additions);
         let energy = EnergyImport::of(game, &names, &mut stores)?;
+        let limits = LimitImport::of(&names, &mut stores)?;
         let crates = crates.convert(game, &names, &veterancy, &mut stores)?;
         let sources = ScienceSources {
             rules: game,
@@ -264,6 +266,7 @@ impl<'r> GameWrite<'r> {
             heals: &heals,
             modifiers: &stores.modifiers,
             energy: &energy,
+            limits: &limits,
             crates: &crates,
             crush: &types.crush(),
             upgrades: &upgrades,

@@ -75,7 +75,7 @@ impl Trains {
     )]
     pub(super) fn start_trains<F: RoleForm>(
         tick: Res<'_, SimTick>,
-        books: ProductionBooks<'_>,
+        books: ProductionBooks<'_, '_>,
         held_modifiers: PlayerRows<'_, '_, PlayerModifiers>,
         life: Option<Res<'_, PoolBook>>,
         mut resources: PlayerRowsMut<'_, '_, PlayerResources>,
@@ -215,8 +215,8 @@ impl Trains {
             });
             let pace = paces.of(owner);
             queue.push(queued, paid, now, pace, &mut queues.of(id, entity));
-            if let TrainAdmission::Holds { owner, supply } = admission {
-                holdings.reserve(entity, owner, supply);
+            if let TrainAdmission::Holds(reserved) = admission {
+                holdings.reserve(entity, reserved);
             }
         }
     }

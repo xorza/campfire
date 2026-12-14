@@ -182,6 +182,7 @@ impl ImportedTypes {
             enter,
             rides,
             pickup,
+            limit,
             uses,
             stealth,
             decoys,
@@ -251,6 +252,9 @@ impl ImportedTypes {
         }
         if let Some(decoys) = decoys {
             writer.section(decoys);
+        }
+        if let Some(limit) = limit {
+            writer.section(limit);
         }
     }
 }

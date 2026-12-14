@@ -140,6 +140,15 @@ impl Button {
         }
     }
 
+    /// Whether its action, if it does one, is within its player's limits, as `admits` says
+    /// (superweapons.md, A type may be limited).
+    pub(super) fn within(self, admits: impl Fn(ActionId) -> bool) -> bool {
+        match self.does {
+            Does::Action { action, .. } => admits(action),
+            Does::Command(_) | Does::Exit { .. } => true,
+        }
+    }
+
     /// Whether its unit, of `places` and `queue`, has a place free for its train at a place, as
     /// `queued` says it is one; any other button needs none (04-capabilities/production.md, A train
     /// at a place reserves it as it queues).

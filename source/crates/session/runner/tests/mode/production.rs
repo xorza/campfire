@@ -1,10 +1,12 @@
+use std::num::NonZeroU32;
+
 use bevy_ecs::entity_disabling::Disabled;
 use campfire_actions::ProgressDues;
 use campfire_declarations::ById;
 use campfire_navigation::{PathArrival, PathArrivals};
 use campfire_production::{
     CompletedSites, Gatherer, Load, Node, PlayerSupply, ProductionRefusal, QueuedSpec,
-    ResearchHolder, ResearchSpec, Site, SiteProgress, SiteStart, TrainSpec,
+    ResearchHolder, ResearchSpec, Site, SiteProgress, SiteStart, TrainSpec, TypeLimits,
 };
 use campfire_script::CapabilityRefusal;
 use campfire_sim::Position;
@@ -12,6 +14,43 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_units::Unfinished;
 
 use super::*;
+
+#[test]
+fn a_modes_limits_take_their_counts_and_the_hosts_picks_of_their_options() {
+    // The limits `one`, of 1, and `sized`, of the option `size`, of 0 or 3, 3 by default; the
+    // options go by name, `bounty` then `size`. A pick of 0 holds no limit of its key, and a mode
+    // of no limit gives its match's entity none.
+    let picker = "\nfn on_input(ctx, player, name, value) {}\n";
+    let mut set = mode_packages(picker);
+    set.edit(
+        DATA,
+        Edit::Append(
+            "\n[options.size]\nvalues = [0, 3]\ndefault = 3\n\n[limits.one]\ncount = 1\n\n\
+             [limits.sized]\noption = \"size\"\n",
+        ),
+    );
+    let most = |set: &PackageTree, places: Option<&[u8]>| {
+        let packages = set.packages();
+        let data = packages.data();
+        let defaults = HostPicks::defaults(data, 3);
+        let picks = match places {
+            Some(places) => HostPicks {
+                options: OptionPicks::checked(&data.options, places).unwrap(),
+                ..defaults
+            },
+            None => defaults,
+        };
+        let mut game = MatchBuild::test_target_picked(&packages, 3, &picks);
+        Mode::start_held(&mut game).unwrap();
+        let entity = game.match_entity().unwrap();
+        let limits = game.get::<TypeLimits>(entity);
+        limits.map(|limits| limits.most_of_each().to_vec())
+    };
+    let count = NonZeroU32::new;
+    assert_eq!(most(&set, None), Some(vec![count(1), count(3)]));
+    assert_eq!(most(&set, Some(&[1, 0])), Some(vec![count(1), None]));
+    assert_eq!(most(&mode_packages(picker), None), None);
+}
 
 #[test]
 fn a_train_pays_at_once_joins_the_queue_and_spawns_its_unit_when_its_time_ends() {

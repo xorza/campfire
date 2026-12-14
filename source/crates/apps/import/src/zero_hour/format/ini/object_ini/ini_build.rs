@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use campfire_math::Num;
 
 use crate::zero_hour::format::game_float;
@@ -50,6 +52,20 @@ pub(crate) struct IniBuild {
     pub(crate) placement_angle: Option<Num>,
     /// Its `BuildVariations`, the objects made in its place, one drawn for each, its last line's.
     pub(crate) variations: Vec<String>,
+    /// Its `MaxSimultaneousOfType`, none for 0, which `Player::canBuildMoreOfType` reads as no
+    /// limit, a number of `parseMaxSimultaneous`, an unsigned short.
+    pub(crate) limit: Option<IniLimit>,
+    /// Its `MaxSimultaneousLinkKey`, the name of the objects whose units its limit counts beside
+    /// its own.
+    pub(crate) link_key: Option<String>,
+}
+
+/// An object's `MaxSimultaneousOfType` above 0: a count, or `DeterminedBySuperweaponRestriction`,
+/// the session's `getSuperweaponRestriction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IniLimit {
+    Count(NonZeroU32),
+    Superweapons,
 }
 
 /// A line of an object's `Prerequisites`: objects any one of which meets it, or a science.
@@ -96,6 +112,16 @@ impl IniBuild {
                 at.value()?;
                 self.variations = at.tokens[1..].iter().map(|&name| name.to_owned()).collect();
             }
+            "maxsimultaneousoftype" => {
+                let value = at.value()?;
+                self.limit = if value.eq_ignore_ascii_case("DeterminedBySuperweaponRestriction") {
+                    Some(IniLimit::Superweapons)
+                } else {
+                    let count = u32::from(Self::unsigned_short(at)?);
+                    NonZeroU32::new(count).map(IniLimit::Count)
+                };
+            }
+            "maxsimultaneouslinkkey" => self.link_key = Some(at.value()?.to_owned()),
             "placementviewangle" => {
                 let angle = game_float::to_num(at.real()?)
                     .map_err(|_| IniError::Range { line: at.number })?;
@@ -208,6 +234,8 @@ impl Default for IniBuild {
             doors: IniDoors::default(),
             placement_angle: None,
             variations: Vec::new(),
+            limit: None,
+            link_key: None,
         }
     }
 }

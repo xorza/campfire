@@ -70,7 +70,10 @@ mod held_places;
 mod holdings;
 mod kept_spawns;
 mod leaders;
+mod limit_book;
+mod limit_check;
 mod made_at;
+mod mode_limits_data;
 mod mode_power_data;
 mod mode_supply_data;
 mod node;
@@ -81,6 +84,7 @@ mod orders_form;
 mod outage_effect_data;
 mod placement;
 mod placement_data;
+mod player_limits;
 mod player_power;
 mod player_supply;
 mod power_book;
@@ -131,6 +135,8 @@ mod train_queue;
 mod train_spec;
 mod trained_units;
 mod trains;
+mod type_limit_data;
+mod type_limits;
 
 pub use crate::activity::{Activity, ActivityParts};
 pub use crate::build_book::{BuildBook, BuildSpec, NewBuild, PlacementCheck, Style};
@@ -161,7 +167,9 @@ pub use crate::gather_loop::gather_view::GatherView;
 pub use crate::gather_spec::GatherSpec;
 pub use crate::gatherer::{GatherOrder, GatherStep, Gatherer, Load, NodeAt};
 pub use crate::held_places::HeldPlaces;
+pub use crate::limit_book::{LimitBook, LimitKey};
 pub use crate::made_at::{MadeAt, Rehome};
+pub use crate::mode_limits_data::{LimitData, ModeLimitsData};
 pub use crate::mode_power_data::{EmptyPower, ModePowerData, ModePowerPatch, PowerSpeedData};
 pub use crate::mode_supply_data::ModeSupplyData;
 pub use crate::node::Node;
@@ -170,6 +178,7 @@ pub use crate::node_data::{EmptyNode, NodeData};
 pub use crate::outage_effect_data::OutageEffectData;
 pub use crate::placement::Placement;
 pub use crate::placement_data::{PlacementData, PlacementRule};
+pub use crate::player_limits::PlayerLimits;
 pub use crate::player_power::PlayerPower;
 pub use crate::player_supply::PlayerSupply;
 pub use crate::power_book::PowerBook;
@@ -212,6 +221,8 @@ pub use crate::train_queue::{HeadTimes, Queued, TrainQueue};
 pub use crate::train_spec::TrainSpec;
 pub use crate::trained_units::{OnUnitTrained, Trained, TrainedUnits};
 pub use crate::trains::Trains;
+pub use crate::type_limit_data::TypeLimitData;
+pub use crate::type_limits::TypeLimits;
 
 /// The `production` capability: units that train others, through a queue, within their player's
 /// supply and requirements.
@@ -286,6 +297,9 @@ impl Module for Production {
         d.section::<DropOffData>();
         d.section::<ModeSupplyData>();
         d.section::<ModePowerData>();
+        d.section::<TypeLimitData>();
+        d.section::<ModeLimitsData>();
+
         d.removals::<Gatherer>();
         d.engine_tags(&[
             Self::CONSTRUCTING,
@@ -353,6 +367,7 @@ impl Module for Production {
         d.extend::<ModifierAppliers>(PowerBook::applied_ways);
         d.book::<ById<ActionId, GatherSpec>>(GatherSpec::book);
         d.book::<RequirementBook>(RequirementBook::build);
+        d.book::<LimitBook>(LimitBook::build);
         d.book::<SupplyCostBook>(SupplyCostBook::build);
         d.book::<BuildBook>(BuildBook::build);
         d.book::<NodeBook>(NodeBook::build);
@@ -642,7 +657,7 @@ pub mod internals {
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{IdAllocator, MatchRate, StableId};
     use campfire_stats::{ModifierBook, StatBook};
-    use campfire_units::{BuildTarget, Life, StatId};
+    use campfire_units::{BuildTarget, Life, StatId, UnitsWorld};
     use campfire_values::{ActionId, ModifierId, UnitType};
 
     use crate::Production;
@@ -650,6 +665,8 @@ pub mod internals {
     use crate::builder::Builder;
     use crate::gather_spec::GatherSpec;
     use crate::gatherer::{GatherStep, Gatherer};
+    use crate::limit_book::LimitBook;
+    use crate::mode_limits_data::LimitData;
     use crate::mode_power_data::PowerSpeedData;
     use crate::mode_supply_data::ModeSupplyData;
     use crate::power_book::{PowerBook, PowerRules};
@@ -662,6 +679,7 @@ pub mod internals {
     use crate::supply_cost_book::SupplyCostBook;
     use crate::supply_data::SupplyData;
     use crate::train_spec::TrainSpec;
+    use crate::type_limits::TypeLimits;
 
     /// A build tests add: its range in meters, its time, its cost in a player resource, and what
     /// it places, as its build book holds it.
@@ -811,6 +829,24 @@ pub mod internals {
             );
             costs.load_into(world);
             (SupplyBook(Some(ModeSupplyData { max }))).load_into(world);
+        }
+
+        /// Limits each type of `types` by the key at its place among `keys`, as the mode's
+        /// `[limits]` and the types' `limit` would, each option's at `picked`, and gives the
+        /// match's entity its limits, as a mode's load gives them: of the trains and builds added
+        /// before.
+        pub fn limit(
+            world: &mut World,
+            keys: Vec<LimitData>,
+            types: &[(UnitType, u8)],
+            picked: u32,
+        ) {
+            let queued = world.resource::<ById<ActionId, QueuedSpec>>();
+            let book = LimitBook::of(keys, types, queued, world.resource::<BuildBook>());
+            let limits = TypeLimits::of(&book, |_| picked);
+            book.load_into(world);
+            let entity = world.match_entity().expect("a match whose players spawned");
+            world.entity_mut(entity).insert(limits);
         }
 
         /// Slows production by `speed`, of a mode that counts power by the stat at `stat` and

@@ -9,6 +9,7 @@ use campfire_interaction::{EnterData, PickupData, RidesData, TypeUsesData};
 use campfire_math::Distance;
 use campfire_production::{
     DockData, DropOffData, FollowData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
+    TypeLimitData,
 };
 use campfire_progression::{ExperienceData, TypeTracksData};
 use campfire_projectiles::DecoysData;
@@ -114,6 +115,9 @@ pub(crate) struct TypeAdditions {
     /// throw decoys).
     pub(crate) decoys: Option<DecoysData>,
     pub(crate) pickup: Option<PickupData>,
+    /// The key of the mode's limit that counts its units (superweapons.md, A type may be
+    /// limited).
+    pub(crate) limit: Option<TypeLimitData>,
     /// The uses of an object others use, in their order, as infantry crews an unmanned vehicle
     /// and a pilot enters a manned one (09-zero-hour.md, A pilot's death leaves its vehicle to any
     /// infantry; 09-zero-hour.md, A pilot's entry is a use).

@@ -77,6 +77,7 @@ part BodyUnit Guard
 part BodyUnit NextTurn<Ai>
 part BodyUnit Waypoints
 part BodyUnit Formation
+part MatchEntity TypeLimits
 part MatchEntity Relations
 part MatchEntity ModeState<AudienceNone>
 part MatchEntity ModeState<AudienceAll>
@@ -164,6 +165,7 @@ book production ById<UnitType, SpawnSpec>
 book production ById<ActionId, QueuedSpec>
 book production ById<ActionId, GatherSpec>
 book production RequirementBook
+book production LimitBook
 book production SupplyCostBook
 book production BuildBook
 book production NodeBook

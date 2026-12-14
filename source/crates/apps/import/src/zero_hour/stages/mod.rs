@@ -8,6 +8,7 @@ pub(crate) mod drone_import;
 pub(super) mod energy_import;
 pub(crate) mod heal_import;
 pub(super) mod horde_import;
+pub(crate) mod limit_import;
 pub(crate) mod panel_import;
 pub(crate) mod production_cx;
 pub(crate) mod production_import;

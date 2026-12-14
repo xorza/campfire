@@ -329,6 +329,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `supply` | production | since 1.0 |
 | `node` | production | since 1.0 |
 | `drop_off` | production | since 1.0 |
+| `limit` | production | since 1.0 |
 | `sell` | production | since 1.0 |
 | `repair` | production | since 1.0 |
 | `follow` | production | since 1.0 |
@@ -366,6 +367,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `navigation` | navigation | since 1.0 |
 | `supply` | production | since 1.0 |
 | `power` | production | since 1.0 |
+| `limits` | production | since 1.0 |
 | `items` | items | since 1.0 |
 | `guard` | orders | since 1.0 |
 | `retaliation` | orders | since 1.0 |

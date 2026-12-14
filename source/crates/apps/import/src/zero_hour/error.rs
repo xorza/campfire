@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use campfire_client_files::{
     Chord, EffectsError, FogFileError, TeamColorsError, TerrainFileError, UntestedCondition,
 };
-use campfire_common::{EnumAll, MapName};
+use campfire_common::{DeclaredName, EnumAll, MapName};
 use campfire_package::LoadError;
 use campfire_package_disk::WriteError;
 use campfire_store::PathError;
@@ -111,6 +111,10 @@ pub enum ZeroHourError {
     /// below 0 or past 1, a `min` of 0, or a `min` past the `max`.
     #[error("the game data's low-energy production speed is no speed the engine holds")]
     LowEnergy,
+    /// The objects of one limit's key, their `MaxSimultaneousLinkKey` or the type alone, give it
+    /// different `MaxSimultaneousOfType`s, or a type of a link key gives none.
+    #[error("the objects of the limit {0} give it different counts")]
+    Limit(DeclaredName),
     /// A value of retaliation of `AIData.ini` is no number the engine holds.
     #[error("the AI data's retaliation is no number the engine holds")]
     Retaliation,

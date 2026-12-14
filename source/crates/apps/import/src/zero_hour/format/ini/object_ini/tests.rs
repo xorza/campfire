@@ -756,6 +756,8 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
             doors: IniDoors::default(),
             placement_angle: Some(Num::int(-135)),
             variations: Vec::new(),
+            limit: None,
+            link_key: None,
         }
     );
     // The barracks' queue of 5, its door, and its points, of a `QueueProductionExitUpdate`, which
@@ -881,7 +883,7 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
         build(&ini, "AmericaCommandCenter")
     );
     assert_eq!(build(&ini, "Twice").prerequisites, [line(&["B"])]);
-    // A cost or a refund past an unsigned short, a laser's color of a channel past 255, and a
+    // A cost, a refund or a limit past an unsigned short, a laser's color of a channel past 255, and a
     // point that lacks a label, are refused.
     let fails = |text: &str| ObjectFiles::default().read(text.as_bytes()).unwrap_err();
     assert_eq!(
@@ -892,7 +894,7 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
         fails("Object A\n PlacementViewAngle = 1e40\nEnd\n"),
         IniError::Range { line: 2 }
     );
-    for field in ["BuildCost", "RefundValue"] {
+    for field in ["BuildCost", "RefundValue", "MaxSimultaneousOfType"] {
         assert_eq!(
             fails(&format!("Object A\n {field} = 65536\nEnd\n")),
             IniError::Range { line: 2 }

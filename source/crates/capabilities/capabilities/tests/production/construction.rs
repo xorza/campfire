@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
@@ -1521,6 +1523,37 @@ fn two_builders_that_arrive_at_one_place_in_one_tick_place_one_site() {
     );
     let spawned = Shop::spawned(&mut game, shop.depot);
     assert_eq!(spawned[0].owner, Some(PlayerSlot::new(0)));
+}
+
+#[test]
+fn a_limit_counts_the_site_a_build_before_placed_in_its_tick_and_an_option_of_0_holds_none() {
+    // Depots of the limit 0. Two builders of player 0, at (-3, 0) and (3, 0), are ordered in one
+    // tick to build at (-5, 0) and (5, 0), 15 gold each of 100. Of a count of 1, or an option
+    // picked at 1, the lower id's build places its site, and the other's limit counts it and
+    // refuses its build; of an option picked at 0, none, both place.
+    let option = LimitData::Option(DeclaredName::new("superweapon_limit").unwrap());
+    let scene = |limit: &LimitData, picked: u32| {
+        let Building {
+            mut game,
+            shop,
+            yard,
+        } = Building::new(Rules::of(Style::Alone));
+        Production::limit(&mut game, vec![limit.clone()], &[(shop.depot, 0)], picked);
+        let first = yard.builder(&mut game, halves(-6, 0), Team::new(0), 0);
+        let second = yard.builder(&mut game, halves(6, 0), Team::new(0), 0);
+        Production::give_orders(
+            &mut game,
+            0,
+            &[(second, at_point(5, 0)), (first, at_point(-5, 0))],
+        );
+        let placed = Shop::spawned(&mut game, shop.depot);
+        let placed: Vec<_> = placed.iter().map(|spawn| spawn.position.x).collect();
+        (placed, shop.gold(&game))
+    };
+    let one = (vec![Num::int(-5)], 85);
+    assert_eq!(scene(&LimitData::Count(NonZeroU32::MIN), 0), one);
+    assert_eq!(scene(&option, 1), one);
+    assert_eq!(scene(&option, 0), (vec![Num::int(-5), Num::int(5)], 70));
 }
 
 #[test]

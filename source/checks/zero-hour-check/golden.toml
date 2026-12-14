@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "2022512f288effc614ca63f00012e2574b13e78ba250c2211e4aab0f04df40d0"
+game = "295b1f0b1fd59d552ef2953ae301e001a4624196b1f1af9f9596a0368ddf8d3c"
 rules = "867de3e22375eff41560da6c719e5e12624ba136dedfb0af6954749561d59eee"
 
 [map]
@@ -303,12 +303,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 18208
-standing = [0, 10]
+ended = 18107
+standing = [0, 25]
 ranks = [3, 5]
 perks = [4, 8]
-think_ops = 19784
-stalls = 259
+think_ops = 19480
+stalls = 144
 
 [base.result]
 Won = 1
@@ -365,7 +365,7 @@ untaken = 31
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 8
+no_target = 9
 no_place = 0
 no_stack = 0
 
@@ -402,7 +402,7 @@ no_perk = 0
 perk_refused = 31
 
 [base.sight]
-seen = [1021, 1667]
+seen = [950, 1650]
 explored = [0, 0]
 words = 91
 
