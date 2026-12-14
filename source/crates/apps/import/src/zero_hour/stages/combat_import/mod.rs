@@ -61,7 +61,7 @@ use crate::zero_hour::types::carried_look::CarriedLook;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::imported_type::ImportedType;
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
-use crate::zero_hour::types::set_choice::SetChoice;
+use crate::zero_hour::types::set_choice::{SetChoice, SetTest};
 use crate::zero_hour::types::slot_lock::SlotLock;
 use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::weapon_switch::WeaponSwitch;
@@ -738,6 +738,32 @@ impl CombatImport {
     /// detonation does not hold (04-capabilities/combat.md, A detonation may go off at a point).
     pub(crate) fn payload_id(weapon: &str, rules: &ZeroHourRules) -> Option<DeclaredName> {
         Self::payload(weapon, rules).map(|converted| converted.id)
+    }
+
+    /// The slot the ability lock of `object` locks, by `rules`, when each weapon its own sets hold
+    /// in it converts, as its type holds it: so a power that orders the slot's fire orders a
+    /// weapon that fires, where the production import, which makes the power, runs before this
+    /// one (09-zero-hour.md, A lock is a tag of a slot).
+    pub(crate) fn fired_lock(object: &IniObject, rules: &ZeroHourRules) -> Option<WeaponSlot> {
+        let slot = AbilityLock::of(object, rules)?.slot();
+        let always = SetTest {
+            held: SetConditions::NONE,
+            lacked: SetConditions::NONE,
+        };
+        let form = WeaponForm::Own {
+            test: always,
+            lock: None,
+            armed: None,
+        };
+        let mut weapons = (object.fight().weapon_sets.iter())
+            .filter_map(|set| set.weapons[slot.index()].as_deref());
+        weapons
+            .all(|name| {
+                let key = WeaponKey::new(name, form, None);
+                let ini = rules.weapons.get(name);
+                ini.is_some_and(|ini| ConvertedWeapon::of(&key, ini, rules).is_ok())
+            })
+            .then_some(slot)
     }
 
     /// The attack `CombatImport::payload_id` names.

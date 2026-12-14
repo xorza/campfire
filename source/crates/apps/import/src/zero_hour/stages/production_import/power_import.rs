@@ -41,6 +41,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::uplink_frames::UplinkFrames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::gunship_run::GunshipRun;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
@@ -61,7 +62,6 @@ use crate::zero_hour::stages::production_import::strike_list::StrikeList;
 use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
-use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::{NamedObject, PlannedType};
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
@@ -1150,8 +1150,7 @@ impl PowerImport {
         attack: IniAttack,
     ) -> Result<MadePower<'r>, PowerDropCause> {
         let rules = cx.rules;
-        let lock = AbilityLock::of(producer.object, rules).map(AbilityLock::slot);
-        if lock != Some(attack.slot) {
+        if CombatImport::fired_lock(producer.object, rules) != Some(attack.slot) {
             return Err(PowerDropCause::Attack);
         }
         let shots = u8::try_from(attack.shots).ok().and_then(NonZeroU8::new);

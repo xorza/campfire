@@ -120,18 +120,21 @@ pub enum PowerDropCause {
     /// Its charge's `SpecialAbilityUpdate` names no `SpecialObject` a file defines, or one of no
     /// unit type, or its button targets no object for a power that only places its charges.
     Charge,
-    /// Its `FIRE_WEAPON` producer's weapon of its slot is not one weapon in every set that fills
-    /// the slot, one a source chooses, or one that does not kill a vehicle's pilot in a clip of one
-    /// shot from no least range: the weapon an order fires once, which only a pilot's shot
-    /// converts (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
+    /// Its `FIRE_WEAPON` at a point is of a slot no lock of its producer holds, or of a weapon
+    /// that drops (09-zero-hour.md, A fire at a point is an attack its button orders), of the set
+    /// that clears mines, or of a count of shots; or at a unit, its producer's weapon of its slot
+    /// is not one weapon in every set that fills the slot, one a source chooses, or one that does
+    /// not kill a vehicle's pilot in a clip of one shot from no least range: the weapon an order
+    /// fires once, which only a pilot's shot converts (09-zero-hour.md, A pilot's death leaves its
+    /// vehicle to any infantry).
     FireWeapon,
     /// Its list's `Attack` fires no shot or more than 255, or its building has a switch or an
-    /// assist, or no weapon set of its own fills the slot its attack locks (09-zero-hour.md, The
-    /// Scud Storm is an attack its power orders).
+    /// assist, or no weapon set of its own fills the slot its attack locks, or a weapon in it
+    /// drops (09-zero-hour.md, The Scud Storm is an attack its power orders).
     Attack,
     /// Its laser lock's producer has a switch or an assist, or no weapon set of its own fills the
-    /// slot its lock holds (09-zero-hour.md, A laser lock is an assist of the unit's
-    /// own).
+    /// slot its lock holds, or a weapon in it drops (09-zero-hour.md, A laser lock is an assist of
+    /// the unit's own).
     LaserLock,
     /// Its disguise's producer holds no `StealthUpdate` that `DisguisesAsTeam`, which the game
     /// disguises by, or one that reveals below 0 meters from its target.

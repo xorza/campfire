@@ -8,8 +8,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Research
 
 - **Combat.** An object of a `HighlanderBody` or an `ImmortalBody` imports with no life, so Zero Hour's trees take no damage and flame never sets them aflame, and their `FireSpreadUpdate` and `FireWeaponCollide` do not import.
-- **Combat.** The Dragon Tank's fire wall, a `FIRE_WEAPON` button of its secondary weapon, whose detonations create a `FireWallSegment` of a `LIKE_EXISTING` disposition, an `ImmortalBody`, a `DeletionUpdate` and a `WanderAIUpdate`, does not import.
-- **Import.** A power that orders its building's weapon under a slot's lock, the Scud Storm's attack or the Missile Defender's laser lock, converts whether or not the building's weapon of that slot converts, as the production import, which makes the power, runs before the combat import, which drops the weapon: a building whose weapon drops holds a cast that fires nothing.
+- **Import.** A model state's `ParticleSysBone` systems, 21,064 lines of the install's, do not import, so a damaged building does not smoke and the Dragon Tank's fire wall's `FireWallSegment`, whose draw is a system at its origin alone, draws nothing.
 - **Import.** A power of a `SharedSyncedTimer` and a `PublicTimer`, the Carpet Bomb's, the Napalm Strike's and the Black Market Nuke's, shows its timer to no player, as only a unit's cooldown is public.
 - **Import.** An `OCLSpecialPower`'s `OCLAdjustPositionToPassable`, which moves its aim to passable ground, is not read, so a paradrop or a Rebel Ambush cast on water or a cliff lands its units there, where no unit of them may walk.
 - **Import.** A `CreateObjectDie`'s `TransferSelection`, which selects what it makes when its dying object was selected, is not read, so a player who selected Sneak Attack's start holds no selection once it becomes its tunnel.

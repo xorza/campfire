@@ -100,7 +100,8 @@ impl WeaponEnd {
     /// The objects the end of `weapon` creates, each of a unit type: a beam pulse's remnant; none
     /// for a weapon of no projectile, whose list Zero Hour never runs, or of no list;
     /// `DetonationObjects` for a remnant or a list no file defines, a list of a nugget past one
-    /// object made on the ground beneath where it detonates, or an object of no unit type.
+    /// object made on the ground beneath where it detonates or where it stands, or an object of
+    /// no unit type or of an `EMPUpdate`, whose disable no spawn holds.
     fn objects<'r>(
         weapon: &IniWeapon,
         rules: &'r ZeroHourRules,
@@ -120,7 +121,8 @@ impl WeaponEnd {
 
     /// The objects `weapon` creates at its holder's place as it fires, each of a unit type: none
     /// for a weapon of no `FireOCL`; `FireObjects` for a list no file defines, or of a nugget past
-    /// one object made on the ground beneath its holder, or of an object of no unit type.
+    /// one object made on the ground beneath its holder or where it stands, or of an object of no
+    /// unit type or of an `EMPUpdate`.
     fn fired_objects<'r>(
         weapon: &IniWeapon,
         rules: &'r ZeroHourRules,
@@ -131,9 +133,9 @@ impl WeaponEnd {
         Self::listed(list, rules).ok_or(WeaponDropCause::FireObjects)
     }
 
-    /// The objects the creation list `list` of `rules` makes, each of a unit type and made alone
-    /// on the ground where the list runs; none when the list is of no file, or one of its nuggets
-    /// makes another.
+    /// The objects the creation list `list` of `rules` makes, each of a unit type, of no
+    /// `EMPUpdate`, and made alone where the list runs; none when the list is of no file, or one
+    /// of its nuggets makes another.
     fn listed<'r>(list: &str, rules: &'r ZeroHourRules) -> Option<Vec<&'r IniObject>> {
         let nuggets = rules.creation_lists.lists().get(list)?;
         nuggets
@@ -145,22 +147,34 @@ impl WeaponEnd {
                 Self::placed(creation)
                     .and_then(|name| rules.objects.named(name))
                     .filter(|&object| PlannedType::of(object, rules).is_ok())
+                    .filter(|object| object.emp().is_none())
             })
             .collect()
     }
 
-    /// The name of the one object `creation` makes, where its list runs, on the ground: none for a
-    /// creation of several names or objects, an offset or a disposition but `ON_GROUND_ALIGNED`,
-    /// or one inside its source.
+    /// The name of the one object `creation` makes, where its list runs: on the ground,
+    /// `ON_GROUND_ALIGNED`, or where its source stands, `LIKE_EXISTING`, of its source's velocity
+    /// or not, which falls to the ground there, as `ObjectCreationList`'s `CreateObject` places it
+    /// (09-zero-hour.md, A fire at a point is an attack its button orders); none for a creation of
+    /// several names or objects, an offset or another disposition, or one inside its source.
     fn placed(creation: &Creation) -> Option<&str> {
         let grounded = Disposition {
             on_ground_aligned: true,
             ..Disposition::default()
         };
+        let existing = Disposition {
+            like_existing: true,
+            ..Disposition::default()
+        };
+        let moving = Disposition {
+            inherit_velocity: true,
+            ..existing
+        };
         let [name] = creation.names.as_slice() else {
             return None;
         };
         let alone = creation.count == 1 && creation.offset == [0.0; 3] && !creation.inside;
-        (alone && creation.disposition == grounded).then_some(name.as_str())
+        let placed = [grounded, existing, moving].contains(&creation.disposition);
+        (alone && placed).then_some(name.as_str())
     }
 }

@@ -20,8 +20,9 @@ pub enum WeaponDropCause {
     /// kind the import does not read or no tag says.
     GarrisonKill,
     /// Its projectile creates objects where it detonates, a `ProjectileDetonationOCL`, that no
-    /// spawn makes: of a list no file defines, of a nugget past one object made on the ground,
-    /// or of an object of no unit type.
+    /// spawn makes: of a list no file defines, of a nugget past one object made on the ground or
+    /// where the projectile stands, or of an object of no unit type or of an `EMPUpdate`, whose
+    /// disable no spawn holds.
     DetonationObjects,
     /// It creates objects at its attacker as it fires, a `FireOCL`, as a death weapon's field.
     FireObjects,

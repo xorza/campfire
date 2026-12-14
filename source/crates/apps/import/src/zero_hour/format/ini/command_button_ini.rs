@@ -17,8 +17,9 @@ pub(crate) struct CommandButtonIni {
 /// researches, or under its `Options`' `NEED_UPGRADE` needs, the label of its text in the string
 /// table, its `ButtonImage`, a mapped image's name, the sciences of its `Science` line: those it
 /// needs, or for a purchase the one it buys, the special power it fires, `SpecialPower`, the
-/// slot it switches to, `WeaponSlot`, its first token as `INI::parseLookupList` reads it, and
-/// whether its `RadiusCursorType` sizes its cursor by its power's `RadiusCursorRadius`.
+/// slot it switches to, `WeaponSlot`, its first token as `INI::parseLookupList` reads it, the
+/// shots a fire of its weapon ends after, `MaxShotsToFire`, when it names them, and whether its
+/// `RadiusCursorType` sizes its cursor by its power's `RadiusCursorRadius`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CommandButton {
     pub(crate) command: ButtonCommand,
@@ -30,6 +31,7 @@ pub(crate) struct CommandButton {
     pub(crate) image: Option<String>,
     pub(crate) sciences: Vec<String>,
     pub(crate) power: Option<String>,
+    pub(crate) shots: Option<i32>,
     pub(crate) power_cursor: bool,
 }
 
@@ -89,14 +91,18 @@ pub(crate) enum ButtonCommand {
 /// The options of a button's `Options` the import reads, as `INI::parseBitString32` sets them:
 /// whether it needs its `Upgrade`, `NEED_UPGRADE`, and whether it targets an enemy object,
 /// `NEED_TARGET_ENEMY_OBJECT`, a neutral one, `NEED_TARGET_NEUTRAL_OBJECT`, and an allied one,
-/// `NEED_TARGET_ALLY_OBJECT`, and which of `OPTION_ONE`, `OPTION_TWO` and `OPTION_THREE` it sets,
-/// which a battle plan's button chooses its plan by; another passes over.
+/// `NEED_TARGET_ALLY_OBJECT`, whether it targets a point, `NEED_TARGET_POS`, whether its weapon is
+/// of the set that clears mines, `USES_MINE_CLEARING_WEAPONSET`, and which of `OPTION_ONE`,
+/// `OPTION_TWO` and `OPTION_THREE` it sets, which a battle plan's button chooses its plan by;
+/// another passes over.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ButtonOptions {
     pub(crate) need_upgrade: bool,
     pub(crate) enemies: bool,
     pub(crate) neutrals: bool,
     pub(crate) allies: bool,
+    pub(crate) point: bool,
+    pub(crate) clears_mines: bool,
     pub(crate) numbered: [bool; 3],
 }
 
@@ -126,6 +132,8 @@ impl FlagSet for ButtonOptions {
             "need_target_enemy_object" => &mut self.enemies,
             "need_target_neutral_object" => &mut self.neutrals,
             "need_target_ally_object" => &mut self.allies,
+            "need_target_pos" => &mut self.point,
+            "uses_mine_clearing_weaponset" => &mut self.clears_mines,
             "option_one" => &mut self.numbered[0],
             "option_two" => &mut self.numbered[1],
             "option_three" => &mut self.numbered[2],
@@ -254,6 +262,7 @@ impl CommandButtonIni {
                         }
                     }
                     "specialpower" => button.power = Some(line.value()?.to_owned()),
+                    "maxshotstofire" => button.shots = Some(line.int()?),
                     "weaponslot" => button.slot = WeaponSlot::of(line.value()?),
                     "options" => line.set_flags(&mut button.options)?,
                     "textlabel" => button.label = Some(line.value()?.to_owned()),
@@ -379,6 +388,7 @@ mod tests {
             image: Some("SACDozer".to_owned()),
             sciences: Vec::new(),
             power: None,
+            shots: None,
             power_cursor: false,
         };
         assert_eq!(ini.get("Command_ConstructAmericaDozer"), Some(&dozer));
@@ -457,6 +467,22 @@ mod tests {
         ini.read(b"CommandButton Neutron\n Options = -NEED_UPGRADE\nEnd\n")
             .unwrap();
         assert_eq!(switch(&ini, "Neutron").2, None);
+        // A fire at a point reads its point and its set that clears mines, and its count of shots.
+        ini.read(
+            b"CommandButton Wall\n Command = FIRE_WEAPON\n WeaponSlot = SECONDARY\n \
+              Options = NEED_TARGET_POS USES_MINE_CLEARING_WEAPONSET\n MaxShotsToFire = 3\nEnd\n",
+        )
+        .unwrap();
+        let wall = ini.get("Wall").unwrap();
+        let options = ButtonOptions {
+            point: true,
+            clears_mines: true,
+            ..ButtonOptions::default()
+        };
+        assert_eq!(
+            (wall.command, wall.options, wall.shots),
+            (ButtonCommand::FireWeapon, options, Some(3))
+        );
         // A cursor of a power's type, of either case, sizes by its power, one of a weapon's or
         // of none does not, and a later file's type replaces the one before.
         ini.read(

@@ -55,7 +55,6 @@ use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 use crate::zero_hour::types::carried_look::CarriedParts;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::model_bones::ModelBones;
-use crate::zero_hour::types::set_choice::SetTest;
 
 /// A rocket of a `MissileAIUpdate` and no locomotor that thrusts, which the import flies not.
 const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n  End\nEnd\n";
@@ -140,6 +139,12 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Poison\nEnd\n\
     Weapon Burner\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Fire\nEnd\n\
+    Weapon Waller\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Wall\nEnd\n\
+    Weapon Flinger\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Fling\nEnd\n\
+    Weapon Pulser\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Pulse\nEnd\n\
     Weapon Igniter\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Ignited\nEnd\n\
     Weapon Endless\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
@@ -197,11 +202,18 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     ProjectileObject = Twin\nEnd\n";
 
 /// The creation lists of the missiles' detonations: a poison field on the ground, a fire field on
-/// the ground, and a pair of fields.
+/// the ground, a fire field where its missile stands, of its velocity, one flung, a pulse that
+/// disables, and a pair of fields.
 const MISSILE_LISTS: &str = "ObjectCreationList OCL_Poison\n  CreateObject\n    \
     ObjectNames = PoisonField\n    Disposition = ON_GROUND_ALIGNED\n  End\nEnd\n\
     ObjectCreationList OCL_Fire\n  CreateObject\n    \
     ObjectNames = FireField\n    Disposition = ON_GROUND_ALIGNED\n  End\nEnd\n\
+    ObjectCreationList OCL_Wall\n  CreateObject\n    \
+    ObjectNames = FireField\n    Disposition = LIKE_EXISTING INHERIT_VELOCITY\n  End\nEnd\n\
+    ObjectCreationList OCL_Fling\n  CreateObject\n    \
+    ObjectNames = FireField\n    Disposition = SEND_IT_FLYING\n  End\nEnd\n\
+    ObjectCreationList OCL_Pulse\n  CreateObject\n    \
+    ObjectNames = Spheroid\n    Disposition = LIKE_EXISTING\n  End\nEnd\n\
     ObjectCreationList OCL_Pair\n  CreateObject\n    ObjectNames = PoisonField\n    Count = 2\n  \
     End\nEnd\n";
 
@@ -658,7 +670,9 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     let mut ini = WeaponIni::default();
     ini.read(MISSILE_WEAPONS.as_bytes()).unwrap();
     let smoke = "Object Smoke\n  Behavior = LifetimeUpdate ModuleTag_01\n    MinLifetime = 500\n    \
-                 MaxLifetime = 500\n  End\nEnd\n";
+                 MaxLifetime = 500\n  End\nEnd\n\
+                 Object Spheroid\n  Behavior = EMPUpdate ModuleTag_01\n    Lifetime = 500\n  \
+                 End\nEnd\n";
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES, smoke]))
     };
@@ -720,6 +734,18 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         of("Burner").unwrap().weapon.spawns,
         std::slice::from_ref(&fire)
     );
+    // A field made where its missile stands, of the missile's velocity, is made alike, as the
+    // fire wall's segment; one flung drops, and so does one of an `EMPUpdate`, whose disable no
+    // spawn holds, as the Superweapon general's Patriot pulse (09-zero-hour.md, A fire at a point
+    // is an attack its button orders).
+    assert_eq!(
+        of("Waller").unwrap().weapon.spawns,
+        std::slice::from_ref(&fire)
+    );
+    for dropped in ["Flinger", "Pulser"] {
+        let cause = of(dropped).map(|_| ());
+        assert_eq!(cause, Err(WeaponDropCause::DetonationObjects), "{dropped}");
+    }
     let pulse = |remnant: &str| IniWeapon {
         remnant: Some(remnant.to_owned()),
         ..IniWeapon::default()

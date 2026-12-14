@@ -1238,6 +1238,10 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
         Object Unarmed\n CommandSet = UnarmedSet\n\
          WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rocket\n End\n\
          Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Lock\n End\nEnd\n\
+        Object Jammed\n CommandSet = UnarmedSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rocket\n  Weapon = SECONDARY Dud\n\
+          AutoChooseSources = SECONDARY NONE\n End\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Lock\n End\nEnd\n\
         Object Truck\n CommandSet = TruckSet\n\
          Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Disguise\n\
           StartAbilityRange = 1000000.0\n End\n\
@@ -1275,11 +1279,13 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     rules.powers.read(POWERS.as_bytes()).unwrap();
-    let weapons = "Weapon Rocket\n AttackRange = 300\nEnd\nWeapon Laser\n AttackRange = 300\nEnd\n";
+    let weapons = "Weapon Rocket\n AttackRange = 300\n DelayBetweenShots = 1000\nEnd\n\
+        Weapon Laser\n AttackRange = 300\n DelayBetweenShots = 1000\nEnd\n\
+        Weapon Dud\n AttackRange = 300\nEnd\n";
     rules.weapons.read(weapons.as_bytes()).unwrap();
     let mut names = ImportNames::default();
     for object in [
-        "Ranger", "Hacker", "Lotus", "Defender", "Unarmed", "Truck", "Faker",
+        "Ranger", "Hacker", "Lotus", "Defender", "Unarmed", "Jammed", "Truck", "Faker",
     ] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
@@ -1452,13 +1458,19 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
         dropped,
         [
             ("Command_Disguise", PowerDropCause::Disguise),
+            ("Command_Lock", PowerDropCause::LaserLock),
             ("Lotus", PowerDropCause::AbilityPack),
             ("Command_Seize", PowerDropCause::AbilityNumber),
             ("Command_Charge", PowerDropCause::Charge),
             ("Ranger", PowerDropCause::AbilityPack),
-            ("Command_Lock", PowerDropCause::LaserLock),
         ]
     );
+    // A lock whose weapon drops, of no delay between its shots, drops too, as its cast would fire
+    // nothing.
+    for unit in ["unarmed", "jammed"] {
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert!(commands.is_empty(), "{unit}");
+    }
 }
 
 #[test]
@@ -2073,6 +2085,105 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
     let blast = " Behavior = NeutronBlastBehavior M1\n End\n";
     assert_eq!(blasted(blast), [true, true]);
     assert_eq!(blasted(""), [false, false]);
+}
+
+#[test]
+fn a_fire_at_a_point_is_a_cast_that_attacks_it_under_its_slots_lock_while_its_weapon_fires() {
+    // A dragon's button fires its secondary flame, which no source chooses, at a point: a cast
+    // anywhere, at once, whose resolve gives the dragon the point as its attack target under the
+    // lock of its secondary slot, which it holds as a modifier of the lock's tag. Its upgraded
+    // button needs its upgrade by its tag. A sprayer's weapon of the slot drops, of no delay
+    // between its shots, so its button drops; so do a button of the set that clears mines, one of
+    // a count of shots, and one of a slot no weapon set fills (09-zero-hour.md, A fire at a point
+    // is an attack its button orders; 09-zero-hour.md, A lock is a tag of a slot).
+    const OBJECTS: &str = "\
+        Object Dragon\n CommandSet = WallSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Flame\n  Weapon = SECONDARY Wall\n\
+          AutoChooseSources = SECONDARY NONE\n End\nEnd\n\
+        Object Sprayer\n CommandSet = WallSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Flame\n  Weapon = SECONDARY Spray\n\
+          AutoChooseSources = SECONDARY NONE\n End\nEnd\n\
+        Object Clearer\n CommandSet = ClearSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Flame\n  Weapon = SECONDARY Wall\n\
+         End\nEnd\n\
+        Object Counter\n CommandSet = CountSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Flame\n  Weapon = SECONDARY Wall\n\
+         End\nEnd\n\
+        Object Unfilled\n CommandSet = WallSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Flame\n End\nEnd\n";
+    const WEAPONS: &str = "\
+        Weapon Flame\n PrimaryDamage = 5\n AttackRange = 100\n DelayBetweenShots = 100\nEnd\n\
+        Weapon Wall\n PrimaryDamage = 10\n AttackRange = 25\n DelayBetweenShots = 40\nEnd\n\
+        Weapon Spray\n PrimaryDamage = 10\n AttackRange = 25\nEnd\n";
+    const SETS: &str = "CommandSet WallSet\n 1 = Command_Wall\n 2 = Command_UpWall\nEnd\n\
+        CommandSet ClearSet\n 1 = Command_Clear\nEnd\n\
+        CommandSet CountSet\n 1 = Command_Count\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Wall\n Command = FIRE_WEAPON\n WeaponSlot = SECONDARY\n\
+         Options = NEED_TARGET_POS\nEnd\n\
+        CommandButton Command_UpWall\n Command = FIRE_WEAPON\n WeaponSlot = SECONDARY\n\
+         Options = NEED_TARGET_POS NEED_UPGRADE\n Upgrade = Upgrade_Wall\nEnd\n\
+        CommandButton Command_Clear\n Command = FIRE_WEAPON\n WeaponSlot = SECONDARY\n\
+         Options = NEED_TARGET_POS USES_MINE_CLEARING_WEAPONSET\nEnd\n\
+        CommandButton Command_Count\n Command = FIRE_WEAPON\n WeaponSlot = SECONDARY\n\
+         Options = NEED_TARGET_POS\n MaxShotsToFire = 1\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.weapons.read(WEAPONS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Dragon", "Sprayer", "Clearer", "Counter", "Unfilled"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let wall = AbilityCast {
+        targeting: Targeting::Point,
+        range: ActionRange::Global,
+        windup_ms: 0,
+        reload_ms: 0,
+        persists: None,
+        effect: AbilityEffect::Attack {
+            modifier: declared("weapon_lock_secondary"),
+        },
+        spending: Spending::Kept,
+        kind: AbilityKind::Cast,
+    };
+    let id = declared("fire_secondary_dragon");
+    let commands = produced
+        .stores
+        .additions
+        .commands(&TypeName::named("dragon"));
+    assert_eq!(commands, std::slice::from_ref(&id));
+    let expected = ImportedAction {
+        keys: wall.keys(None, Some(&action_message(&id))),
+        made: MadeSection::Ability(wall),
+    };
+    assert_eq!(produced.import.actions[&id], expected);
+    let table = Toml::write(&produced.import.actions[&id].table());
+    let line = "[on_resolve.attack]\nmodifier = \"weapon_lock_secondary\"";
+    assert!(table.contains(line), "{line} of {table}");
+    assert_eq!(
+        produced.stores.modifiers.of("weapon_lock_secondary"),
+        &ImportedModifier::tagged(&declared("weapon_lock_secondary"))
+    );
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Clear", PowerDropCause::FireWeapon),
+            ("Command_Count", PowerDropCause::FireWeapon),
+            ("Command_Wall", PowerDropCause::FireWeapon),
+            ("Command_UpWall", PowerDropCause::FireWeapon),
+        ]
+    );
+    for unit in ["sprayer", "clearer", "counter", "unfilled"] {
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert!(commands.is_empty(), "{unit}");
+    }
 }
 
 #[test]
@@ -3268,8 +3379,9 @@ fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_i
     // A storm's power, of no `CreateLocation`, at the edge near its building by default, orders
     // its building's attack of its point with `PRIMARY` for 9 shots, as `AttackNugget::create`
     // attacks wherever its list is made; its own timer, public. Its `PRIMARY`, which no choice
-    // takes, fires under its slot's lock alone. A building of no weapon in the slot, one of an
-    // attack of no shot, and one of an attack and a creation, drop their buttons.
+    // takes, fires under its slot's lock alone. A building of no weapon in the slot, one whose
+    // weapon in it drops, of no delay between its shots, one of an attack of no shot, and one of
+    // an attack and a creation, drop their buttons.
     const OBJECTS: &str = "\
         Object Storm\n CommandSet = StormSet\n\
          WeaponSet\n  Conditions = None\n  Weapon = PRIMARY StormGun\n\
@@ -3277,6 +3389,11 @@ fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_i
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Storm\n  OCL = Storm\n End\n\
         End\n\
         Object Bare\n CommandSet = BareSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Storm\n  OCL = Storm\n End\n\
+        End\n\
+        Object Jammed\n CommandSet = JammedSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY DudGun\n\
+          AutoChooseSources = PRIMARY NONE\n End\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Storm\n  OCL = Storm\n End\n\
         End\n\
         Object Dud\n CommandSet = DudSet\n\
@@ -3296,10 +3413,12 @@ fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_i
     const SETS: &str = "\
         CommandSet StormSet\n 1 = Command_Storm\nEnd\n\
         CommandSet BareSet\n 1 = Command_Bare\nEnd\n\
+        CommandSet JammedSet\n 1 = Command_Jammed\nEnd\n\
         CommandSet DudSet\n 1 = Command_Dud\n 2 = Command_Mixed\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Storm\n Command = SPECIAL_POWER\n SpecialPower = Storm\nEnd\n\
         CommandButton Command_Bare\n Command = SPECIAL_POWER\n SpecialPower = Storm\nEnd\n\
+        CommandButton Command_Jammed\n Command = SPECIAL_POWER\n SpecialPower = Storm\nEnd\n\
         CommandButton Command_Dud\n Command = SPECIAL_POWER\n SpecialPower = Dud\nEnd\n\
         CommandButton Command_Mixed\n Command = SPECIAL_POWER\n SpecialPower = Mixed\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
@@ -3307,10 +3426,11 @@ fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_i
     rules.powers.read(POWERS.as_bytes()).unwrap();
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
-    let weapons = "Weapon StormGun\n AttackRange = 999999\nEnd\n";
+    let weapons = "Weapon StormGun\n AttackRange = 999999\n DelayBetweenShots = 1000\nEnd\n\
+        Weapon DudGun\n AttackRange = 999999\nEnd\n";
     rules.weapons.read(weapons.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for producer in ["Storm", "Bare", "Dud"] {
+    for producer in ["Storm", "Bare", "Jammed", "Dud"] {
         let producer = rules.objects.named(producer).unwrap();
         names.unit_type(producer, &rules).unwrap();
     }
@@ -3352,7 +3472,7 @@ fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_i
         produced.stores.modifiers.of("weapon_lock_primary"),
         &ImportedModifier::tagged(&declared("weapon_lock_primary"))
     );
-    for unit in ["bare", "dud"] {
+    for unit in ["bare", "jammed", "dud"] {
         let commands = produced.stores.additions.commands(&TypeName::named(unit));
         assert!(commands.is_empty(), "{unit}");
     }
@@ -3366,6 +3486,7 @@ fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_i
             ("Command_Bare", PowerDropCause::Attack),
             ("Command_Dud", PowerDropCause::Attack),
             ("Command_Mixed", PowerDropCause::NoMarker),
+            ("Command_Jammed", PowerDropCause::Attack),
         ]
     );
 }

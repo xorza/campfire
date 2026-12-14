@@ -9,6 +9,7 @@ use campfire_units::{Stick, Tether};
 use campfire_values::{FilterData, FilterTag, RelationSet, TagFilterData};
 
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::ini::command_button_ini::CommandButton;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::object_ini::ini_convert::ConvertKind;
 use crate::zero_hour::format::ini::object_ini::ini_sabotage::{IniSabotage, SabotageKind};
@@ -25,6 +26,7 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ability_cast::{
     AbilityCast, AbilityEffect, AbilityKind, EffectCase, Persistence, Spending,
@@ -34,7 +36,6 @@ use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
 use crate::zero_hour::stages::supply_import::DOCK_RANGE;
-use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::NamedObject;
 use crate::zero_hour::types::import_team::ImportTeam;
@@ -128,8 +129,8 @@ impl AbilityImport {
                 ("steal_cash", vec![names.robbed.clone()], steal)
             }
             SpecialPowerKind::LaserLock => {
-                let lock = AbilityLock::of(producer.object, rules);
-                let slot = lock.ok_or(PowerDropCause::LaserLock)?.slot();
+                let slot = CombatImport::fired_lock(producer.object, rules);
+                let slot = slot.ok_or(PowerDropCause::LaserLock)?;
                 self.locks.insert(slot);
                 let modifier = names.weapon_lock(slot).clone();
                 let attack = AbilityEffect::Attack { modifier };
@@ -646,9 +647,12 @@ impl AbilityImport {
     }
 
     /// Converts the button `named` of the set of `producer`, which fires its weapon of the button's
-    /// slot, to a cast of the producer, made once for each producer, when the weapon kills a
-    /// vehicle's pilot (09-zero-hour.md, A pilot's death leaves its vehicle to any
-    /// infantry); its action, unless it drops the button.
+    /// slot, to a cast of the producer, made once for each producer: at a point, of the slot its
+    /// lock holds (09-zero-hour.md, A fire at a point is an attack its button orders); at a unit,
+    /// when the weapon kills a vehicle's pilot (09-zero-hour.md, A pilot's death leaves its
+    /// vehicle to any infantry); its action, unless it drops the button. Under `NEED_UPGRADE`,
+    /// the cast needs the tag of `needed` its producer holds while it or its player holds the
+    /// upgrade (09-zero-hour.md, A button needs its upgrade by a tag).
     pub(super) fn fire_weapon<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
@@ -656,17 +660,68 @@ impl AbilityImport {
         producer: &NamedObject<'r>,
         named: NamedButton<'_>,
     ) -> Option<MadePower<'r>> {
-        let cast = Self::convert_pilot(cx.rules, producer, named.button.slot);
-        let made = cast.and_then(|cast| {
-            let id = producer.name.id("snipe");
-            let id = id.map_err(|_| PowerDropCause::LongName)?;
-            let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
-            let when = when.map_err(|_| PowerDropCause::LongName)?;
-            self.unmans = true;
-            Ok(self.made(cx.rules, id, when, named, cast))
-        });
+        let button = named.button;
+        let made = if button.options.point {
+            Self::convert_point_fire(cx.rules, producer, button).and_then(|(slot, cast)| {
+                let id = producer.name.id(Self::fire_kind(slot));
+                let id = id.map_err(|_| PowerDropCause::LongName)?;
+                let when = needed.when(&mut cx.stores.additions, &producer.name, button);
+                let when = when.map_err(|_| PowerDropCause::LongName)?;
+                self.locks.insert(slot);
+                Ok(self.made(cx.rules, id, when, named, cast))
+            })
+        } else {
+            Self::convert_pilot(cx.rules, producer, button.slot).and_then(|cast| {
+                let id = producer.name.id("snipe");
+                let id = id.map_err(|_| PowerDropCause::LongName)?;
+                let when = needed.when(&mut cx.stores.additions, &producer.name, button);
+                let when = when.map_err(|_| PowerDropCause::LongName)?;
+                self.unmans = true;
+                Ok(self.made(cx.rules, id, when, named, cast))
+            })
+        };
         made.map_err(|cause| cx.stores.losses.drop(Dropped::of(named.name, cause)))
             .ok()
+    }
+
+    /// The kind of the id of a fire at a point of `slot`, which a producer's id ends with.
+    const fn fire_kind(slot: WeaponSlot) -> &'static str {
+        match slot {
+            WeaponSlot::Primary => "fire_primary",
+            WeaponSlot::Secondary => "fire_secondary",
+            WeaponSlot::Tertiary => "fire_tertiary",
+        }
+    }
+
+    /// The slot and the cast of `button` of `producer` by `rules`, which fires the producer's
+    /// weapon of its slot at a point: anywhere, at once, its `attack` the point under the slot's
+    /// lock until an order comes, which the producer chases into its weapon's range, as
+    /// `AIUpdateInterface::aiAttackPosition` attacks it (09-zero-hour.md, A fire at a point is an
+    /// attack its button orders); why it drops the button else: a slot no lock of the producer's
+    /// holds, of a weapon that drops, of the set that clears mines, or a count of shots.
+    fn convert_point_fire(
+        rules: &ZeroHourRules,
+        producer: &NamedObject<'_>,
+        button: &CommandButton,
+    ) -> Result<(WeaponSlot, AbilityCast), PowerDropCause> {
+        let slot = button.slot.ok_or(PowerDropCause::FireWeapon)?;
+        let held = CombatImport::fired_lock(producer.object, rules) == Some(slot);
+        if !held || button.options.clears_mines || button.shots.is_some() {
+            return Err(PowerDropCause::FireWeapon);
+        }
+        let cast = AbilityCast {
+            targeting: Targeting::Point,
+            range: ActionRange::Global,
+            windup_ms: 0,
+            reload_ms: 0,
+            persists: None,
+            effect: AbilityEffect::Attack {
+                modifier: rules.names.weapon_lock(slot).clone(),
+            },
+            spending: Spending::Kept,
+            kind: AbilityKind::Cast,
+        };
+        Ok((slot, cast))
     }
 
     /// The cast of `producer`'s weapon of `slot` by `rules`, which every weapon set of it that

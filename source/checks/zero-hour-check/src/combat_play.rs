@@ -21,10 +21,11 @@ const REBEL: &str = "glainfantryrebel";
 const SCORPION: &str = "glatankscorpion";
 const BUGGY: &str = "glavehiclerocketbuggy";
 
-/// The Comanche's weapons, each named with its slot's preference: its cannon, which prefers
-/// infantry, and its missiles, the stronger against a tank.
-const CANNON: &str = "weapon_comanche20mmcannonweapon_vs_i";
-const MISSILES: &str = "weapon_comancheantitankmissileweapon_vs_vs";
+/// The Comanche's weapons, each named with its slot's preference and the lock of its rocket
+/// pods' slot it fires without: its cannon, which prefers infantry, and its missiles, the
+/// stronger against a tank.
+const CANNON: &str = "weapon_comanche20mmcannonweapon_if_nlt_vs_i";
+const MISSILES: &str = "weapon_comancheantitankmissileweapon_if_nlt_vs_vs";
 
 /// Where the play's units go, `[x, z]` meters from the middle of the two starts, in the open ground
 /// between the map's ridges, clear of its buildings. The Comanche waits 350 m from its targets,
