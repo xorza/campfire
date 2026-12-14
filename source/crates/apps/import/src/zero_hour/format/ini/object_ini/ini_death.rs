@@ -3,6 +3,7 @@ use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
 use crate::zero_hour::format::ini::object_ini::ini_fall::{FallKind, IniFall};
 use crate::zero_hour::format::ini::object_ini::ini_neutron_death::IniNeutronDeath;
+use crate::zero_hour::format::ini::object_ini::ini_status_test::IniStatusTest;
 use crate::zero_hour::format::ini::object_ini::module_class::DeathClass;
 
 /// An object's `SlowDeathBehavior`, the jet's, the helicopter's and the neutron missile's that
@@ -13,7 +14,7 @@ use crate::zero_hour::format::ini::object_ini::module_class::DeathClass;
 /// phases, and its sink, `SinkDelay` and the most `SinkDelayVariance` adds to it in milliseconds
 /// and `SinkRate` in world units a second; an aircraft's fall; a neutron missile's blasts and
 /// effect; and, each as its last line says, the deaths it takes, its `DeathTypes`, whether its
-/// `VeterancyLevels` hold `REGULAR`, and whether its `RequiredStatus` names a status.
+/// `VeterancyLevels` hold `REGULAR`, and its `RequiredStatus` and `ExemptStatus`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniDeath {
     pub(crate) delay_ms: f32,
@@ -26,8 +27,8 @@ pub(crate) struct IniDeath {
     pub(crate) fall: Option<IniFall>,
     pub(crate) neutron: Option<IniNeutronDeath>,
     pub(crate) deaths: DeathTypes,
-    regular: bool,
-    requires: bool,
+    pub(crate) regular: bool,
+    pub(crate) status: IniStatusTest,
 }
 
 /// What a slow death's phase, `INITIAL`, `MIDPOINT` or `FINAL` by its place, names, of which
@@ -77,7 +78,7 @@ impl IniDeath {
             neutron,
             deaths: DeathTypes::ALL,
             regular: true,
-            requires: false,
+            status: IniStatusTest::default(),
         }
     }
 
@@ -101,8 +102,8 @@ impl IniDeath {
 
     /// Whether it applies to each death of an object of the first veterancy that holds no status:
     /// a death of its types alone.
-    pub(crate) const fn applies_unconditioned(&self) -> bool {
-        self.regular && !self.requires
+    const fn applies_unconditioned(&self) -> bool {
+        self.regular && self.status.required.is_empty()
     }
 
     /// Takes the module's line of `word`, as `SlowDeathBehaviorModuleData` and `DieMuxData`
@@ -144,13 +145,9 @@ impl IniDeath {
             "veterancylevels" => {
                 self.regular = at.flags_from_all(&Self::VETERANCY_LEVELS)? & 1 != 0;
             }
-            "requiredstatus" => {
-                let named = at.tokens[1..].iter();
-                self.requires = named
-                    .clone()
-                    .any(|status| !status.eq_ignore_ascii_case("none"));
+            _ => {
+                self.status.field(word, at);
             }
-            _ => {}
         }
         Ok(())
     }

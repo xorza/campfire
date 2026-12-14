@@ -51,6 +51,7 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
             stream: None,
             detonation_list: None,
             fire_list: None,
+            remnant: None,
             fire_fx: None,
             detonation_fx: None,
             exhaust: None,
@@ -330,7 +331,8 @@ fn a_neutron_missiles_death_is_an_object_that_fires_its_blasts_and_runs_its_midp
 fn a_cannons_beam_is_its_lasers_object_that_pulses_its_damage_at_its_place() {
     // The cannon's beam travels 2.5 s, fires 10 s and grows 2 s: each of its 40 pulses deals
     // 10 s × 400 / 40 = 100 within half its laser's outer width of 26 times 3.4, 44.2, and waits
-    // its firing and shrink, 12 s, as its spread times it. Its beam is its laser's object, which
+    // its firing and shrink, 12 s, as its spread times it, and leaves the cannon's remnant where
+    // it strikes. Its beam is its laser's object, which
     // fires the pulse from its travel on. A cannon of no pulse, and one
     // of no laser, make none (09-zero-hour.md, The Particle Cannon's beam is a unit its building
     // drives).
@@ -402,6 +404,7 @@ fn a_cannons_beam_is_its_lasers_object_that_pulses_its_damage_at_its_place() {
             damage_type: DamageType::ParticleBeam,
             death_type: DeathType::Lasered,
             delay: ShotDelay::Fixed(12000),
+            remnant: Some("Remnant".to_owned()),
             ..IniWeapon::default()
         })
     );

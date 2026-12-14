@@ -14,7 +14,7 @@ use campfire_production::{
 use campfire_progression::{ExperienceData, TypeTracksData};
 use campfire_projectiles::DecoysData;
 use campfire_stats::{UpgradeData, UpgradesData};
-use campfire_vision::StealthData;
+use campfire_vision::{SpyData, StealthData};
 
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::airfield_bones::AirfieldBones;
@@ -134,6 +134,8 @@ pub(crate) struct TypeAdditions {
     pub(crate) tags: Vec<DeclaredName>,
     pub(crate) detect_range: Option<Distance>,
     pub(crate) detects: Option<DeclaredName>,
+    /// The spies of its `vision` (04-capabilities/vision.md, A type may spy).
+    pub(crate) spies: Vec<SpyData>,
 }
 
 impl TypeAdditions {

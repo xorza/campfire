@@ -32,7 +32,7 @@ impl CheckedAction<'_> {
         };
         ResolvedCast {
             action: self.id,
-            holder: self.action.cooldown.holder(),
+            kept: self.action.cooldown.kept(),
             call: ActionCall {
                 aim,
                 start: call.start,

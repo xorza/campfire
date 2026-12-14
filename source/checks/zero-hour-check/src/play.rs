@@ -59,6 +59,15 @@ pub(crate) enum Play {
     Capture,
     /// China's Black Lotus steals money from America's supply center.
     Steal,
+    /// China, at rank 3, learns the Cash Hack's first two sciences and hacks America's supply
+    /// center, which its Black Lotus sees, of 2000.
+    CashHack,
+    /// GLA, at rank 3, learns its first Cash Bounty, and its base kills America's Ranger, whose
+    /// death pays it 5 % of his cost.
+    CashBounty,
+    /// America's strategy center casts the CIA's intelligence once it reloads, and America sees
+    /// what China's units see for its time.
+    Spy,
     /// America's Avenger shoots player 2's Comanche with its turret's lasers.
     Avenger,
     /// GLA's worker walks into one tunnel network and out of another.
@@ -101,6 +110,31 @@ pub(crate) enum Play {
     Nuke,
     /// GLA's Scud Storm waits its timer and fires at America's command center.
     ScudStorm,
+    /// China, at rank 3, learns Frenzy and casts it at its Red Guard, whose damage rises for its
+    /// time.
+    Frenzy,
+    /// GLA, at rank 5, learns the GPS Scrambler and casts it at its Rebel, which hides.
+    Scrambler,
+    /// GLA, at rank 5, learns the Rebel Ambush and casts it on open ground, where 4 Rebels spawn
+    /// apart.
+    Ambush,
+    /// America learns the Spy Drone and casts it on open ground, where its drone spawns.
+    SpyDrone,
+    /// GLA, at rank 5, learns Sneak Attack and places its start on open ground, which becomes
+    /// its tunnel.
+    SneakAttack,
+    /// China, at rank 3, learns the cluster mines and casts them on open ground, where its cargo
+    /// plane's bomb lays 8 mines apart.
+    ClusterMines,
+    /// America, at rank 5, learns the Leaflet Drop and casts it at China's Red Guard, which its
+    /// leaflets disable, while they spare China's supply center.
+    LeafletDrop,
+    /// China, at rank 5, learns the EMP Pulse and casts it at America's Crusader, which its pulse
+    /// disables, while it spares America's Ranger.
+    EmpPulse,
+    /// America, at rank 5, learns the Spectre Gunship and casts it at China's Red Guard, which its
+    /// gunship circles, its guns aimed for its orbit's time, then flies off.
+    SpectreGunship,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

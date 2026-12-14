@@ -43,6 +43,8 @@ fn spawn(
     timed: bool,
 ) -> Box<SpawnEffectData> {
     Box::new(SpawnEffectData {
+        count: None,
+        scatter: None,
         unit_type: DeclaredName::new(unit_type).unwrap(),
         team: None,
         duration_ms: timed.then(|| int(100)),
@@ -495,77 +497,92 @@ fn a_replace_takes_its_unit_out_with_no_death_and_spawns_its_type_whole_in_its_p
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 
-/// Player 0's caster lays a border of combatants about an enemy combatant at (10, 0, 0), of no
-/// body, a bound of 0, 2 m apart out to 4 m, clear of enemies within 0.5 m. Its first ring of
-/// radius 0 + 2 / 2 = 1 holds ⌈2π · 1 / 2⌉ = 4, at 0°, 90°, 180° and 270°, turned counter-clockwise
-/// seen from above, but the one at (9, 0, 0), where an enemy stands; the one at (11, 0, 0), where
-/// an ally of the caster stands, spawns. Its second of radius 3, within the reach of 4, holds
-/// ⌈2π · 3 / 2⌉ = 10; a third, of radius 5, lies past the reach (04-capabilities/actions.md, A
-/// minefield is a border of spawns).
+/// Player 0's caster lays a border of combatants about an enemy combatant 3 m over (10, 0, 0), of
+/// no body, a bound of 0, 2 m apart out to 4 m, clear of enemies within 0.5 m, on the ground under
+/// it (04-capabilities/actions.md, A minefield may ring a point). Its first ring of radius 0 + 2 /
+/// 2 = 1 holds ⌈2π · 1 / 2⌉ = 4, at 0°, 90°, 180° and 270°, turned counter-clockwise seen from
+/// above, but the one at (9, 0, 0), where an enemy stands; the one at (11, 0, 0), where an ally of
+/// the caster stands, spawns. Its second of radius 3, within the reach of 4, holds ⌈2π · 3 / 2⌉ =
+/// 10; a third, of radius 5, lies past the reach (04-capabilities/actions.md, A minefield is a
+/// border of spawns). Centered, it lays one at (10, 0, 0) first, which the host above clears, and
+/// rings it as a body of half the spacing: one ring of radius 1 + 1 = 2, of ⌈2π · 2 / 2⌉ = 7, the
+/// next, of radius 4, not within the reach.
 #[test]
 fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit() {
-    let mut game = abilities_match();
-    let spawn = SpawnEffectData {
-        unit_type: DeclaredName::new("combatant").unwrap(),
-        team: None,
-        duration_ms: None,
-        duration_ms_max: None,
-        dies: false,
-        stick: None,
-        tethered: None,
-        border: Some(SpawnBorder {
-            spacing: Num::int(2),
-            reach: Num::int(4),
-        }),
-        clear: Some(SpawnClearData {
-            radius: Num::HALF,
-            of: FilterData::parse("enemies").unwrap(),
-        }),
-        inherits: None,
-        inside: None,
-    };
-    let border = ActionData {
-        on_resolve: vec![effect(Box::new(spawn), EffectTo::Reached)],
-        ..ActionData::of(
-            Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
-            CastData::default(),
-        )
-    };
-    let border = Abilities::load_weapon(&mut game, "border", &border);
-    let caster = Abilities::caster(&mut game, border, 1);
-    let place = |game: &mut Match, at: (i32, i32, i32), team| {
-        Spawn::named(game, "combatant", at)
-            .team(Team::new(team))
-            .place(game)
-    };
-    let host = place(&mut game, (10, 0, 0), 1);
-    let enemy = place(&mut game, (9, 0, 0), 1);
-    let ally = place(&mut game, (11, 0, 0), 0);
-    game.step();
-    Abilities::cast(&mut game, caster, ActionTarget::Unit(host));
-    let mut units = game.query::<(&StableId, &Position)>();
-    let mut spawned: Vec<(StableId, Vec3)> = units
-        .iter(&game)
-        .filter(|(id, _)| ![caster, host, enemy, ally].contains(id))
-        .map(|(&id, position)| (id, position.get()))
-        .collect();
-    spawned.sort_unstable_by_key(|&(id, _)| id);
-    let first: Vec<Vec3> = spawned[..3].iter().map(|&(_, at)| at).collect();
-    let expected = [(11, 0, 0), (10, 0, -1), (10, 0, 1)].map(Vec3::from);
-    assert_eq!(first, expected);
-    assert_eq!(spawned.len(), 13);
-    let center = Vec3::from((10, 0, 0));
-    // Each point of the second ring stands where its angle's sine and cosine, each rounded once,
-    // put it: within a few of a `Num`'s steps of the ring.
-    for &(_, at) in &spawned[3..] {
-        let off = (at.distance(center) - Num::int(3)).abs();
-        assert!(
-            off <= Num::from_bits(4),
-            "{at:?} lies {off:?} off the second ring"
-        );
+    for centered in [false, true] {
+        let mut game = abilities_match();
+        let spawn = SpawnEffectData {
+            count: None,
+            scatter: None,
+            unit_type: DeclaredName::new("combatant").unwrap(),
+            team: None,
+            duration_ms: None,
+            duration_ms_max: None,
+            dies: false,
+            stick: None,
+            tethered: None,
+            border: Some(SpawnBorder {
+                spacing: Num::int(2),
+                reach: Num::int(4),
+                centered,
+            }),
+            clear: Some(SpawnClearData {
+                radius: Num::HALF,
+                of: FilterData::parse("enemies").unwrap(),
+            }),
+            inherits: None,
+            inside: None,
+        };
+        let border = ActionData {
+            on_resolve: vec![effect(Box::new(spawn), EffectTo::Reached)],
+            ..ActionData::of(
+                Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
+                CastData::default(),
+            )
+        };
+        let border = Abilities::load_weapon(&mut game, "border", &border);
+        let caster = Abilities::caster(&mut game, border, 1);
+        let place = |game: &mut Match, at: (i32, i32, i32), team| {
+            Spawn::named(game, "combatant", at)
+                .team(Team::new(team))
+                .place(game)
+        };
+        let host = place(&mut game, (10, 3, 0), 1);
+        let enemy = place(&mut game, (9, 0, 0), 1);
+        let ally = place(&mut game, (11, 0, 0), 0);
+        game.step();
+        Abilities::cast(&mut game, caster, ActionTarget::Unit(host));
+        let mut units = game.query::<(&StableId, &Position)>();
+        let mut spawned: Vec<(StableId, Vec3)> = units
+            .iter(&game)
+            .filter(|(id, _)| ![caster, host, enemy, ally].contains(id))
+            .map(|(&id, position)| (id, position.get()))
+            .collect();
+        spawned.sort_unstable_by_key(|&(id, _)| id);
+        let center = Vec3::from((10, 0, 0));
+        // Each point past the first ring stands where its angle's sine and cosine, each rounded
+        // once, put it: within a few of a `Num`'s steps of its ring, on the ground.
+        let on_ring = |points: &[(StableId, Vec3)], radius: i64| {
+            for &(_, at) in points {
+                let off = (at.distance(center) - Num::int(radius)).abs();
+                assert!(off <= Num::from_bits(4), "{at:?} lies {off:?} off its ring");
+                assert_eq!(at.y, Num::ZERO, "{at:?}");
+            }
+        };
+        if centered {
+            assert_eq!(spawned.len(), 7);
+            assert_eq!(spawned[0].1, Vec3::from((12, 0, 0)));
+            on_ring(&spawned, 2);
+        } else {
+            let first: Vec<Vec3> = spawned[..3].iter().map(|&(_, at)| at).collect();
+            let expected = [(11, 0, 0), (10, 0, -1), (10, 0, 1)].map(Vec3::from);
+            assert_eq!(first, expected);
+            assert_eq!(spawned.len(), 13);
+            on_ring(&spawned[3..], 3);
+            assert_eq!(spawned[3].1, Vec3::from((13, 0, 0)));
+        }
+        assert_eq!(Abilities::failed_calls(&mut game), []);
     }
-    assert_eq!(spawned[3].1, Vec3::from((13, 0, 0)));
-    assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 
 /// A disarm at a mine of a least life of 1 takes the 4 mines it held and its life down to that

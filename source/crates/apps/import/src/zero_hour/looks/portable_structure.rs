@@ -36,21 +36,32 @@ pub(crate) fn structure<'r>(
     })
 }
 
-/// The portable structure `object` of `rules` is made with inside it, its Overlord contain's first
-/// payload of a portable structure, as the Avenger's laser turret (`OverlordContain::createPayload`),
-/// which the import folds into its object armed always (09-zero-hour.md, A payload's portable
-/// structure is a part of its carrier); none for an object of no such payload.
+/// The portable structure `object` of `rules` is made with inside it, which the import folds into
+/// its object armed always (09-zero-hour.md, A payload's portable structure is a part of its
+/// carrier): its `SpectreGunshipUpdate`'s gattling, of a portable structure, in its contain, as
+/// `SpectreGunshipUpdate::initiateIntentToDoSpecialPower` puts it there as its gunship deploys,
+/// else its Overlord contain's first
+/// payload of a portable structure, as the Avenger's laser turret
+/// (`OverlordContain::createPayload`); none for an object of no such payload.
 pub(crate) fn payload<'r>(rules: &'r ZeroHourRules, object: &IniObject) -> Option<&'r IniObject> {
-    let contain = object
-        .contain()
-        .filter(|contain| contain.class == ContainClass::Overlord)?;
-    contain.payload_templates.iter().find_map(|name| {
+    let portable = |name: &str| {
         let structure = rules.objects.named(name)?;
         let kinds = structure.kinds();
         kinds
             .holds(ObjectKind::PortableStructure)
             .then_some(structure)
-    })
+    };
+    if let Some(gunship) = object.gunship() {
+        object.contain()?;
+        return portable(gunship.gattling.as_deref()?);
+    }
+    let contain = object
+        .contain()
+        .filter(|contain| contain.class == ContainClass::Overlord)?;
+    contain
+        .payload_templates
+        .iter()
+        .find_map(|name| portable(name))
 }
 
 /// The transport an upgrade module `module` of `rules` makes inside its object, as

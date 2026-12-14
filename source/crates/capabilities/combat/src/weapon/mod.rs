@@ -22,7 +22,8 @@ use crate::per_rank::PerRank;
 /// damage come from, the kind of damage it deals, how its hit reaches its target, its splash, the
 /// filter of the targets it prefers, its clip at each rank, its bound of pitch, and its shot
 /// streak, if it has them. Its cases hold what the load's rules list: a bonus only beside a period
-/// or an amount of its own, a speed only with no projectile, a scatter only with one.
+/// or an amount of its own, a speed only with no projectile, a scatter of a projectile only with
+/// one that flies to a point.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Weapon {
     pub(crate) rate: Rate,
@@ -31,6 +32,9 @@ pub struct Weapon {
     /// The kind of the deaths it deals (04-capabilities/combat.md, A death has a kind).
     pub(crate) death: DeathKind,
     pub(crate) delivery: WeaponDelivery,
+    /// Where its projectile aims about its target, or its hit of none misses it
+    /// (04-capabilities/combat.md, An attack may scatter).
+    pub(crate) scatter: Option<Scatter>,
     pub(crate) splash: Option<Splash>,
     pub(crate) prefers: Option<Filter>,
     pub(crate) clip: Option<PerRank<ClipRule>>,
@@ -44,6 +48,9 @@ pub struct Weapon {
     /// The damage its unit takes as its hit lands, a suicide's, in place of its hit's own when it
     /// has no splash (04-capabilities/combat.md, An attack may spend its unit).
     pub(crate) suicide: Option<Num>,
+    /// Whether its shot of no projectile runs its action's `on_end` where it strikes, a fact of
+    /// the load (04-capabilities/combat.md, A weapon's end may run a list).
+    pub(crate) ends: bool,
 }
 
 /// A weapon's pre-attack as the match runs it (04-capabilities/combat.md, A pre-attack): its
@@ -229,15 +236,12 @@ pub enum WeaponDamage {
 
 /// How a weapon's hit reaches its target: at once; after the time its speed takes over the
 /// distance, with no projectile (04-capabilities/combat.md, A slow weapon delays its damage); or
-/// by the projectile its action launches, which may scatter where it aims.
+/// by the projectile its action launches, whose clip may aim at a pattern's places.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WeaponDelivery {
     AtOnce,
     Slow(Speed),
-    Projectile {
-        scatter: Option<Scatter>,
-        pattern: Option<Pattern>,
-    },
+    Projectile { pattern: Option<Pattern> },
 }
 
 /// What a weapon's period is asked of: a unit of stats `stats`, the weapon at `rank`, of a windup
@@ -306,6 +310,14 @@ pub struct Scatter {
     pub(crate) tags: Box<[ScatterTag]>,
 }
 
+/// A scattered shot: the point of the ground it aims at, and how far that lies from its target's
+/// ground point, its radius times its draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScatteredShot {
+    pub(crate) point: Vec3,
+    pub(crate) miss: Num,
+}
+
 /// A tag a scatter widens at, and its radius.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ScatterTag {
@@ -328,18 +340,18 @@ impl Scatter {
         self.radius + widest.map(|tag| tag.radius).max().unwrap_or(Num::ZERO)
     }
 
-    /// The point of the ground a shot at a unit at `position` of `tags` aims at, when its radius
-    /// there is above 0: at a distance from the unit's ground point of the radius times the first
-    /// of `draw`'s fractions, at an angle of a turn times the second, from `x` toward `−z` as a
-    /// facing turns, each axis's offset the product of the radius, the fraction and the angle's
-    /// cosine or sine rounded once, as Zero Hour's `fireWeaponTemplate` scatters a shot. None at a
-    /// radius of 0, which draws nothing.
-    pub fn point(
+    /// The shot at a unit at `position` of `tags`, when its radius there is above 0: at the
+    /// point of the ground at a distance from the unit's ground point of the radius times the
+    /// first of `draw`'s fractions, its miss, rounded once, at an angle of a turn times the
+    /// second, from `x` toward `−z` as a facing turns, each axis's offset the product of the
+    /// radius, the fraction and the angle's cosine or sine rounded once, as Zero Hour's
+    /// `fireWeaponTemplate` scatters a shot. None at a radius of 0, which draws nothing.
+    pub(crate) fn shot(
         &self,
         position: Vec3,
         tags: TagSet,
         draw: impl FnOnce() -> [Num; 2],
-    ) -> Option<Vec3> {
+    ) -> Option<ScatteredShot> {
         let radius = self.radius(tags);
         if radius <= Num::ZERO {
             return None;
@@ -359,7 +371,13 @@ impl Scatter {
         };
         let x = position.x + offset(cos);
         let z = position.z - offset(sin);
-        Some(Vec3::new(x, Num::ZERO, z))
+        let miss = radius
+            .checked_mul(distance, Rounding::NearestEven)
+            .expect("a miss is within its radius");
+        Some(ScatteredShot {
+            point: Vec3::new(x, Num::ZERO, z),
+            miss,
+        })
     }
 }
 
@@ -403,12 +421,9 @@ impl Weapon {
         source
     }
 
-    /// Its projectile's scatter, if it has one.
+    /// Its scatter, if it has one.
     pub const fn scatter(&self) -> Option<&Scatter> {
-        match &self.delivery {
-            WeaponDelivery::Projectile { scatter, .. } => scatter.as_ref(),
-            WeaponDelivery::AtOnce | WeaponDelivery::Slow(_) => None,
-        }
+        self.scatter.as_ref()
     }
 
     /// Its projectile's pattern, if it has one.
@@ -839,10 +854,9 @@ pub(crate) mod internals {
             });
             let pattern = weapon.pattern.map(|offsets| Pattern { offsets });
             let delivery = match (weapon.projectile, weapon.speed) {
-                (Some(_), None) => WeaponDelivery::Projectile { scatter, pattern },
+                (Some(_), None) => WeaponDelivery::Projectile { pattern },
                 (Some(_), Some(_)) => panic!("a test's weapon of a projectile has no speed"),
                 (None, speed) => {
-                    assert!(scatter.is_none(), "a test's scatter is a projectile's");
                     assert!(pattern.is_none(), "a test's pattern is a projectile's");
                     speed.map_or(WeaponDelivery::AtOnce, WeaponDelivery::Slow)
                 }
@@ -856,6 +870,7 @@ pub(crate) mod internals {
                         kind: weapon.kind,
                         death: DeathKind::FIRST,
                         delivery,
+                        scatter,
                         splash: weapon.splash,
                         prefers: weapon.prefers,
                         clip: weapon.clip.map(|clip| PerRank::of([clip])),
@@ -865,6 +880,7 @@ pub(crate) mod internals {
                         aim: weapon.aim_deg,
                         assist: weapon.assist,
                         suicide: weapon.suicide,
+                        ends: false,
                     },
                 );
             });

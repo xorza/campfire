@@ -4,7 +4,7 @@ use campfire_geometry::internals::{Density, KernelScene};
 use campfire_geometry::{Bounds, Grid};
 use campfire_math::{Num, Vec3};
 use campfire_measure::{Kind, Scale};
-use campfire_values::{Relations, Team};
+use campfire_values::{Relations, Team, TeamSet};
 use criterion::Criterion;
 
 use crate::brush_map::BrushMap;
@@ -71,6 +71,7 @@ fn fog(c: &mut Criterion) {
                 range,
                 detect: None,
                 shown: None,
+                spied: TeamSet::NONE,
             });
         fog.see(&vision, seers);
         seen.clear();

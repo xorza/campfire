@@ -5,12 +5,11 @@ use campfire_common::PlayerSlot;
 use campfire_declarations::{
     Book, BookAt, BookCx, BookError, BookPlace, ById, ByIdBuilder, Section,
 };
-use campfire_math::Num;
 use campfire_names::Filter;
 use campfire_players::{PlayersWorld, ResourceBook};
 use campfire_sim::{Capability, EntityIndex};
 use campfire_units::{Deaths, Owner, UnitTypes, UnitsWorld};
-use campfire_values::{Relations, ResourceId, Team, UnitTags, UnitType};
+use campfire_values::{Relations, ResourceId, Share, Team, UnitTags, UnitType};
 
 use crate::bounty_data::{BountyData, ModeBountyData, Pays};
 use crate::bounty_share::BountyShare;
@@ -28,7 +27,7 @@ pub struct BountyBook(Option<Bounty>);
 pub(crate) struct Bounty {
     killer: Filter,
     victim: Filter,
-    start: Num,
+    start: Share,
     types: ById<UnitType, TypeBounty>,
 }
 
@@ -85,7 +84,7 @@ impl BountyBook {
     }
 
     /// The share each player starts with, of a mode of a bounty.
-    pub(crate) fn start(&self) -> Option<Num> {
+    pub(crate) fn start(&self) -> Option<Share> {
         self.0.as_ref().map(|bounty| bounty.start)
     }
 

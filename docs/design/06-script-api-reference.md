@@ -9,6 +9,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `add_charge` | `(unit: Unit, action: text)`, `action` an action | every role of the sim | abilities | since 1.0 | gives `unit`'s ability `action`, of the script's package, a charge, up to its most |
 | `add_levels` | `(unit: Unit, track: text, levels: int)`, `track` a track | every role of the sim | progression | since 1.0 | gives `unit` the experience its type needs for `levels` levels more on `track`, one of its unit type's, none past the track's last |
 | `add_modifier` | `(unit: Unit, id: text)` or `(unit: Unit, id: text, duration_ms: ms)`, `id` a modifier | every role of the sim | stats | since 1.0 | applies the modifier `id` of the script's package to `unit` from the acting unit, with the call's action at its rank, which gives each param the modifier reads and does not declare, and returns its handle |
+| `add_player_levels` | `(player: Player, track: text, levels: int)`, `track` a track | mode | progression | since 1.0 | gives `player` the experience it needs for `levels` levels more on `track`, a player track, none past the track's last, and the points they give |
 | `add_player_modifier` | `(player: Player, id: text)`, `id` a modifier | every role of the sim | stats | since 1.0 | gives `player` the modifier `id` of the script's package, which every living unit it owns that the modifier's `affects` selects holds from no source and with no action, so the modifier declares each param it reads |
 | `add_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | every role of the sim | core | since 1.0 | adds `amount`, at least 0, of the player resource `name`, one the mode declares, to `player` |
 | `add_xp` | `(unit: Unit, track: text, amount: Num)`, `track` a track | every role of the sim | progression | since 1.0 | gives `unit` `amount` of experience on `track`, one of its unit type's |
@@ -75,7 +76,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `room_near` | `(type: text, position: Vector, gap: Num, steps: int)`, `type` a unit type | mode | core | since 1.0 | the nearest point to `position`, of the grid of `gap` round it, within `steps` gaps, at most 128, where a unit of `type` spawns `gap` clear of each body and wall; by distance, then by angle from +x as a facing turns; `()` with none |
 | `save` | `()` | mode | core | since 1.0 | asks for a save at the end of the tick |
 | `scale_cooldowns` | `(unit: Unit, kind: text, fraction: Num)`, `kind` a slot kind | every role of the sim | abilities | since 1.0 | takes `fraction` of what is left off the cooldowns of `unit`'s abilities in the slot kind `kind` |
-| `set_bounty_share` | `(player: Player, share: Num)` | mode | core | since 1.0 | sets `player`'s share, 0 or more, of the cost of each unit its units kill that a death pays, as a power raises it, of a mode of a `[bounty]` |
+| `set_bounty_share` | `(player: Player, share: text)` | mode | core | since 1.0 | sets `player`'s share of the cost of each unit its units kill that a death pays, `share` the text of a decimal from 0 to 1, as a power raises it, of a mode of a `[bounty]` |
 | `set_out` | `(player: Player, out: bool)` | mode | core | since 1.0 | holds `player` out of play while `out`, as when every avatar it holds is dead |
 | `set_relation` | `(a: text, b: text, relation: Relation)`, `a` a team, `b` a team, `relation` a `Relation` | every role of the sim | core | since 1.0 | sets how teams `a` and `b` regard each other, their vision as it was |
 | `spawn_group` | `(team: text, path: text, from: PathEnd, types: array)`, `team` a team, `path` a path, `from` a `PathEnd` | mode | core | since 1.0 | spawns `types` of `team` in order at the end `from` of `path`, walking it from there |
@@ -441,8 +442,10 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `run` | airfields | since 1.0 |
 | `clear` | interaction | since 1.0 |
 | `capture` | interaction | since 1.0 |
+| `sweep` | orders | since 1.0 |
 | `resource` | core | since 1.0 |
 | `steal` | core | since 1.0 |
+| `bounty_share` | core | since 1.0 |
 
 ### An action, `[actions.<id>]`
 
@@ -467,6 +470,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `charging` | core | since 1.0 |
 | `passive` | core | since 1.0 |
 | `cooldown_holder` | core | since 1.0 |
+| `cooldown_of` | core | since 1.0 |
 | `starts_cooling` | core | since 1.0 |
 | `cooldown_waits` | core | since 1.0 |
 | `public` | core | since 1.0 |
@@ -507,6 +511,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `start_life` | production | since 1.0 |
 | `cancel_refund` | production | since 1.0 |
 | `placement` | production | since 1.0 |
+| `life_ms` | production | since 1.0 |
 | `resource` | production | since 1.0 |
 | `take` | production | since 1.0 |
 | `unit` | production | since 1.0 |
@@ -655,6 +660,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `detect_range` | vision | since 1.0 |
 | `detects` | vision | since 1.0 |
 | `shown` | vision | since 1.0 |
+| `spies` | vision | since 1.0 |
 
 ### An action's `delivery`
 

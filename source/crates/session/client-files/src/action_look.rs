@@ -1,4 +1,5 @@
 use campfire_common::DeclaredName;
+use campfire_math::Distance;
 use serde::{Deserialize, Serialize};
 
 use crate::beam_look::BeamLook;
@@ -10,8 +11,9 @@ use crate::panel_icon::PanelIcon;
 /// effect where a shot of no projectile strikes, `hit`, at its target, a projectile's own look
 /// naming what it plays; the sound of its shot, `fire_sound`, by its name in the effects file
 /// (02-engine-core.md, A sound is an effect); the beam its shot draws
-/// (02-engine-core.md, A beam is a look of its shot); and its button's icon and
-/// key on the command panel (02-engine-core.md, A button's look is its action's).
+/// (02-engine-core.md, A beam is a look of its shot); its button's icon and key on the command
+/// panel (02-engine-core.md, A button's look is its action's); and the radius of the ring that
+/// follows the cursor while a player aims it (02-engine-core.md, An aimed action shows its radius).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionLook {
@@ -27,4 +29,6 @@ pub struct ActionLook {
     pub icon: Option<PanelIcon>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<Key>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_radius: Option<Distance>,
 }

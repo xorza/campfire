@@ -50,13 +50,21 @@ pub(crate) struct NeutronHit {
 }
 
 /// A unit a weapon's end spawns, `spawn` of its `on_end` (04-capabilities/combat.md, A weapon's
-/// end may run a list): of the type `unit_type`, on the team `team`, and despawning after a life
-/// drawn from the least to the most of `life_ms`, when it has one.
+/// end may run a list): of the type `unit_type`, on the team `team`, and of its `life`, when it
+/// has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WeaponSpawn {
     pub(crate) unit_type: DeclaredName,
     pub(crate) team: DeclaredName,
-    pub(crate) life_ms: Option<[u64; 2]>,
+    pub(crate) life: Option<WeaponSpawnLife>,
+}
+
+/// A weapon spawn's life: drawn from the least to the most of `ms`, and ending in a death when it
+/// `dies`, else with none (04-capabilities/actions.md, A timed charge is a spawn's life).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WeaponSpawnLife {
+    pub(crate) ms: [u64; 2],
+    pub(crate) dies: bool,
 }
 
 /// The modifier a weapon's hit leaves on a unit of `victims`' tags, from its attacker: a poison's
@@ -190,19 +198,20 @@ impl ImportedWeapon {
 }
 
 impl WeaponSpawn {
-    /// Its effect as data writes it, `{ spawn = { unit_type, team, duration_ms, duration_ms_max }
-    /// }`, its life's most only past its least.
+    /// Its effect as data writes it, `{ spawn = { unit_type, team, duration_ms, duration_ms_max,
+    /// dies } }`, its life's most only past its least, and `dies` only when it dies.
     pub(super) fn effect(&self) -> SpawnEffect<'_> {
         let ms = |ms: u64| i64::try_from(ms).expect("a life of frames fits an i64");
+        let life = self.life.map(|life| life.ms);
         SpawnEffect {
             spawn: Spawn {
                 unit_type: &self.unit_type,
                 team: &self.team,
-                duration_ms: self.life_ms.map(|[least, _]| ms(least)),
-                duration_ms_max: self
-                    .life_ms
+                duration_ms: life.map(|[least, _]| ms(least)),
+                duration_ms_max: life
                     .filter(|[least, most]| most > least)
                     .map(|[_, most]| ms(most)),
+                dies: self.life.is_some_and(|life| life.dies),
             },
         }
     }
@@ -223,4 +232,6 @@ struct Spawn<'a> {
     duration_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     duration_ms_max: Option<i64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    dies: bool,
 }

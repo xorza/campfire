@@ -1,7 +1,8 @@
 use std::ops::Range;
 
 use bevy_ecs::resource::Resource;
-use campfire_actions::{ActionBook, ActionSlots, LoadedAction};
+use campfire_actions::{ActionBook, ActionRange, ActionSlots, LoadedAction};
+use campfire_common::Ticks;
 use campfire_declarations::{Book, BookCx, BookError, ById};
 use campfire_math::{Distance, Num};
 use campfire_names::Filter;
@@ -35,6 +36,7 @@ struct Stored {
     style: StoredStyle,
     start_life: Option<Share>,
     refund: Share,
+    life: Option<Ticks>,
     near: Range<u32>,
     away: Range<u32>,
 }
@@ -77,6 +79,8 @@ pub struct BuildSpec<'a> {
     pub(crate) start_life: Option<Share>,
     /// The share of what the build paid that a cancel returns.
     pub(crate) refund: Share,
+    /// The time after its placing that its building dies, none for one that lasts.
+    pub(crate) life: Option<Ticks>,
     pub(crate) near: &'a [PlacementCheck],
     pub(crate) away: &'a [PlacementCheck],
 }
@@ -98,7 +102,7 @@ impl BuildSpec<'_> {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Building<'a> {
     pub(crate) spec: BuildSpec<'a>,
-    pub(crate) range: Distance,
+    pub(crate) range: ActionRange,
 }
 
 /// What one build loads with.
@@ -110,6 +114,7 @@ pub struct NewBuild<'a> {
     pub style: Style<'a>,
     pub start_life: Option<Share>,
     pub refund: Share,
+    pub life: Option<Ticks>,
     pub near: Vec<PlacementCheck>,
     pub away: Vec<PlacementCheck>,
 }
@@ -141,6 +146,7 @@ impl BuildBook {
             style,
             start_life: build.start_life,
             refund: build.refund,
+            life: build.life,
             near: near..away,
             away: away..run(self.rules.len()),
         });
@@ -157,7 +163,7 @@ impl BuildBook {
         let spec = self.of(slots.slot(slot)?.action?)?;
         Some(Building {
             spec,
-            range: slots.meters_in(book, slot)?,
+            range: slots.range_in(book, slot)?,
         })
     }
 
@@ -186,6 +192,7 @@ impl BuildBook {
             style,
             start_life: spec.start_life,
             refund: spec.refund,
+            life: spec.life,
             near: &self.rules[range(&spec.near)],
             away: &self.rules[range(&spec.away)],
         })
@@ -276,6 +283,11 @@ impl BuildBook {
                     style,
                     start_life,
                     refund: data.cancel_refund.unwrap_or(Share::ALL),
+                    life: data.life_ms.map(|ms| {
+                        cx.rate()
+                            .duration(ms.get().into())
+                            .expect("32 bits of milliseconds count in ticks")
+                    }),
                     near,
                     away,
                 },
@@ -310,6 +322,7 @@ mod tests {
                 style,
                 start_life: None,
                 refund: Share::ALL,
+                life: None,
                 near: Vec::new(),
                 away: Vec::new(),
             };

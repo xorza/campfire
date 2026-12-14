@@ -15,7 +15,7 @@ use campfire_navigation::{Altitude, PartyKey, Route};
 use campfire_players::{DroppedOrders, OrderedUnits, TickCommands};
 use campfire_sim::{DueIndex, DueUnit, EntityIndex, Position, SimTick, UnitDues};
 use campfire_units::{
-    Body, BuildTarget, Dead, Destination, FiringRider, FiringRiders, GroundPoint, MapBook,
+    AimOnly, Body, BuildTarget, Dead, Destination, FiringRider, FiringRiders, GroundPoint, MapBook,
     MoveStep, Owner, TieDriver,
 };
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
@@ -75,13 +75,14 @@ impl UnitOrders {
     /// Checks each order of the tick, in input order, so a later order in the tick wins, for each
     /// of its units, by stable id. An order to a unit its player does not control, that is dead or
     /// resets, is dropped, and so are a move of a unit that does not walk nor drive the units
-    /// tied to it, which is their goal of a driver, an attack on a unit that
-    /// is not a living enemy or that none of its weapons selects, a forced attack on any unit but a
+    /// tied to it, any order but a move of a unit its player commands only by aims, an attack on
+    /// a unit that is not a living enemy or that none of its weapons selects, a forced attack on any unit but a
     /// living one other than itself, or at a point, that none of its weapons selects
     /// (04-capabilities/combat.md, A forced attack regards its target as an enemy), a slot's action
     /// of a kind other than a cast, a train or a gather, a gather at no unit, a build of a slot
     /// that holds none, and an order whose unit target its player's vision group does not see: a
-    /// client can send anything. A use goes on to `interaction`, which drops one by a unit with no
+    /// client can send anything. A move of a driver that walks not, or of a unit that aims only, is
+    /// an aim, alone. A use goes on to `interaction`, which drops one by a unit with no
     /// use slot or that the object's users do not select. A move, an attack-move, a waypoint, a
     /// scatter or a formation goes to the units that walk as a group, as `OrderGroup` orders it, a
     /// scatter of a mode of no `[scatter]` to none. An attack of a container goes to each of its
@@ -104,10 +105,11 @@ impl UnitOrders {
             Res<'_, EntityIndex>,
         ),
         (targets, visible): (Targets<'_, '_>, SeenTargets<'_, '_, S>),
-        (units, gunners, drivers): (
+        (units, gunners, drivers, aimers): (
             OrderedUnits<'_, '_, Commanded, (Without<Dead>, Without<Resetting>)>,
             Query<'_, '_, Gunner, (Allow<Disabled>, With<FiringRider>, Without<Dead>)>,
             Query<'_, '_, (), With<TieDriver>>,
+            Query<'_, '_, (), With<AimOnly>>,
         ),
         (mut checked, mut dropped): (
             ResMut<'_, OrderQueue>,
@@ -160,24 +162,25 @@ impl UnitOrders {
                 group.clear();
                 for (id, entity, (_, &at, walks, _, _, walking, _, _)) in controlled {
                     let (step, flies, body, formation, path) = walking;
-                    // A move of a unit that walks not but drives the units tied to it is their
-                    // goal, alone (04-capabilities/production.md, A tied unit may be driven).
+                    // A move of a unit that walks not but drives the units tied to it, or of one
+                    // its player commands only by aims, is an aim, alone, and any other order of
+                    // the latter drops (04-capabilities/production.md, A tied unit may be driven;
+                    // 04-capabilities/airfields.md, A unit may aim only).
+                    let aims = aimers.contains(entity);
                     match grouped {
-                        _ if walks => {}
                         GroupOrder::Walk {
                             to: GroundPoint { x, z },
                             walk: GroupWalk::Move,
-                        } if drivers.contains(entity) => {
-                            let order = UnitOrder::Move {
-                                x,
-                                z,
-                                party: None,
-                                pace: None,
-                            };
-                            checked.0.push((entity, order));
+                        } if aims || !walks && drivers.contains(entity) => {
+                            checked.0.push((entity, UnitOrder::Aim { x, z }));
                             dropped.take();
                             continue;
                         }
+                        _ if aims => {
+                            dropped.refuse(Some(id), OrderDropCause::AimOnly);
+                            continue;
+                        }
+                        _ if walks => {}
                         _ => {
                             dropped.refuse(Some(id), OrderDropCause::NoWalker);
                             continue;
@@ -211,6 +214,10 @@ impl UnitOrders {
             };
             let player = order.player_slot;
             for (id, entity, (team, _, walks, slots, tags, _, &unit_type, firing)) in controlled {
+                if aimers.contains(entity) {
+                    dropped.refuse(Some(id), OrderDropCause::AimOnly);
+                    continue;
+                }
                 let sees = |target| team.is_some_and(|&team| visible.sees(team, target));
                 let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
                 let usable = |slot| slots.is_some_and(|slots| slots.usable(&book, slot, holder));
@@ -303,7 +310,12 @@ impl UnitOrders {
                     } => match (walks, scans.get(unit_type).is_some() && sighted(unit_type)) {
                         (false, _) => Err(OrderDropCause::NoWalker),
                         (true, false) => Err(OrderDropCause::NoScan),
-                        (true, true) => Ok(UnitOrder::Guard { x, z, targets }),
+                        (true, true) => Ok(UnitOrder::Guard {
+                            x,
+                            z,
+                            targets,
+                            sweep: None,
+                        }),
                     },
                     OrdersDirective::Use { target } => sees(target)
                         .then_some(UnitOrder::Use { target })

@@ -13,7 +13,7 @@ use bevy::ecs::lifecycle::RemovedComponents;
 use bevy::ecs::query::{Added, Allow, Changed, Has, Or};
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut};
-use bevy::time::{Fixed, Time};
+use bevy::time::Time;
 use bevy::transform::components::Transform;
 use campfire_actions::{ActionProgress, ActionSlots, SlotTimes};
 use campfire_client_files::{DoorDrive, DoorStage, SiteStage};
@@ -28,7 +28,7 @@ use campfire_values::{ActionId, Team, UnitTags, UnitType};
 use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::fire_seen::{FireSeen, SightSystems};
 use crate::view::float_num::FloatNum;
-use crate::view::glide::{FrameClock, Glide};
+use crate::view::glide::{FrameClocks, Glide};
 use crate::view::guise::Guise;
 use crate::view::look_clips::{ClipHidden, ClipPivot, ClipTiming, LookClips};
 use crate::view::look_states::draw_show::{
@@ -185,11 +185,11 @@ type PickReads<'w> = (
     Res<'w, WeaponClips>,
 );
 
-/// What a play reads beside the units: the app's time and the fixed step's, the looks, the sim's
+/// What a play reads beside the units: the app's time and the frame's clocks, the looks, the sim's
 /// tick, and the tag marks, which still a unit's clips.
 type PlayReads<'w> = (
     Res<'w, Time>,
-    Res<'w, Time<Fixed>>,
+    FrameClocks<'w>,
     Res<'w, UnitLooks>,
     Res<'w, SimTick>,
     Option<Res<'w, TagMarks>>,
@@ -565,7 +565,7 @@ impl LookStatesPlugin {
     /// after its last pose was applied. It plays again as a draw of it shows anew, as a model of
     /// it is dressed, or as its unit takes a site or a sale.
     fn play(
-        (time, fixed, looks, tick, marks): PlayReads<'_>,
+        (time, clocks, looks, tick, marks): PlayReads<'_>,
         (mut loaded, scenes, mut clips, (timings, animations), mut graphs, assets): ShowAssets<'_>,
         (units, sales): (UnitParts<'_, '_>, Query<'_, '_, &Sold, Allow<Unpredicted>>),
         (replacing, at_bones, mut roots, (dressed_anew, risen)): (
@@ -589,10 +589,7 @@ impl LookStatesPlugin {
             }
         }
         let seconds = time.delta_secs();
-        let clock = FrameClock {
-            timestep: fixed.timestep(),
-            fraction: fixed.overstep_fraction(),
-        };
+        let clock = clocks.get();
         for (root, &DrawingOf(unit), glide, mut states) in &mut roots {
             if !states.plays() {
                 continue;
@@ -610,7 +607,7 @@ impl LookStatesPlugin {
             let Some(draws) = looks.draws(states.unit_type, states.variation) else {
                 continue;
             };
-            let speed = glide.speed(time.elapsed(), clock);
+            let speed = glide.speed(clock);
             let held = states.held.unwrap_or(0);
             let LookStates {
                 dice,

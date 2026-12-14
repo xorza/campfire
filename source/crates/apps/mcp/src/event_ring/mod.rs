@@ -52,18 +52,12 @@ impl EventRing {
         taken
     }
 
-    /// Its last errors, the oldest first, a line each of its target and its message.
+    /// Its last errors, the oldest first, a line each of its target, its message and its fields.
     pub(crate) fn last_errors(&self) -> String {
         let mut errors: Vec<String> = (self.events.iter().rev())
             .filter(|event| event.level == EventLevel::Error)
             .take(Self::LAST_ERRORS)
-            .map(|event| {
-                format!(
-                    "{}: {}",
-                    event.target,
-                    event.message.as_deref().unwrap_or("")
-                )
-            })
+            .map(ToString::to_string)
             .collect();
         errors.reverse();
         errors.join("\n")

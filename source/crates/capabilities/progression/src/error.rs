@@ -120,6 +120,8 @@ pub enum ProgressionRefusal {
     NoTrack,
     /// A read of the points of a player of no track of points.
     NoPoints,
+    /// Levels on a track no player holds.
+    NoPlayerTrack,
 }
 
 impl CapabilityRefusal for ProgressionRefusal {
@@ -132,6 +134,7 @@ impl CapabilityRefusal for ProgressionRefusal {
             Self::Levels => "levels are no count from 0",
             Self::NoTrack => "the unit does not have the track",
             Self::NoPoints => "the player has no track of points",
+            Self::NoPlayerTrack => "no player holds the track",
         }
     }
 }

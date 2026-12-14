@@ -38,15 +38,16 @@ use crate::error::CheckError;
 use crate::failure::{CheckFailure, Differs};
 use crate::golden::{Golden, Measured};
 use crate::pins::{
-    AvengerSteps, BikeSteps, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
-    DemolitionsSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps,
-    FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
-    HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps,
-    PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
-    SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts,
-    StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps,
-    TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps,
-    UpgradedCounts, WorkerSteps,
+    AvengerSteps, BikeSteps, BountySteps, CaptureSteps, CombatSteps, ConstructSteps,
+    ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DrivenCounts,
+    DroneSteps, DropZoneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints,
+    FoughtCounts, FrenzySteps, GarrisonSteps, GunshipSteps, HZ, HealCounts, HelicopterSteps,
+    HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts,
+    PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
+    SalvageSteps, ScramblerSteps, SetsSteps, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps,
+    StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
+    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
+    UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
@@ -508,7 +509,11 @@ impl ImportCheck<'_> {
         for unit in self.packages.content().units.values() {
             if let Some(hides) = unit.section::<StealthData>() {
                 stealth.stealthy += 1;
-                stealth.camouflaged += usize::from(!hides.requires.filter().tags.is_empty());
+                let tagged = hides
+                    .requires
+                    .iter()
+                    .any(|filter| !filter.filter().tags.is_empty());
+                stealth.camouflaged += usize::from(tagged);
             }
             let tags = unit.section::<TypeTagsData>();
             if tags.is_some_and(|tags| tags.0.contains(&detector)) {
@@ -590,7 +595,7 @@ impl ImportCheck<'_> {
         info!(%healed, "the regenerating and healing types");
     }
 
-    /// The panel: the actions' icons and keys, the looks' places, the grid's commands of an icon,
+    /// The panel: the actions' icons, keys and cursors' radii, the looks' places, the grid's commands of an icon,
     /// and the buttons dropped or shown in part, by cause.
     pub(crate) fn panel(&mut self) -> Result<(), CheckError> {
         let files = &self.packages.mode().package.files;
@@ -600,7 +605,8 @@ impl ImportCheck<'_> {
         let looks = units.units().values().filter(|look| !look.panel.is_empty());
         let panel = PanelCounts {
             icons: actions.clone().filter(|look| look.icon.is_some()).count(),
-            keys: actions.filter(|look| look.key.is_some()).count(),
+            keys: actions.clone().filter(|look| look.key.is_some()).count(),
+            cursors: actions.filter(|look| look.cursor_radius.is_some()).count(),
             panels: looks.clone().count(),
             places: looks.map(|look| look.panel.iter().count()).sum(),
             commands: (hud.panel.commands.values())
@@ -1233,18 +1239,50 @@ impl ImportCheck<'_> {
                     rebel_fired = bike.rebel_fired,
                     changed = bike.changed,
                     rebel_off = bike.rebel_off,
-                    "player 2's combat cycle fired its Rebel's gun, Kell took another's seat, and the \
-                     first fell once its Rebel got off"
+                    bombed = ?bike.bombed,
+                    kell_off = bike.kell_off,
+                    "player 2's combat cycle fired its Rebel's gun, Kell took another's seat, the \
+                     Terrorist took the first's and blew it up at its Rebel, and the second fell once \
+                     Kell got off"
                 );
             }
             PlayOutcome::Steal(steal) => {
                 self.failures.extend(
-                    Differs::of(steal, StealSteps::expected()).map(CheckFailure::StealPlay),
+                    Differs::of(steal, StealSteps::BLACK_LOTUS).map(CheckFailure::StealPlay),
                 );
                 info!(
                     lost = steal.lost,
                     stolen = steal.stolen,
                     "player 2's Black Lotus stole player 1's money"
+                );
+            }
+            PlayOutcome::CashHack(hack) => {
+                self.failures
+                    .extend(Differs::of(hack, StealSteps::CASH_HACK).map(CheckFailure::StealPlay));
+                info!(
+                    lost = hack.lost,
+                    stolen = hack.stolen,
+                    "player 2 learned the Cash Hack at rank 3 and hacked player 1's supply center"
+                );
+            }
+            PlayOutcome::CashBounty(bounty) => {
+                self.failures.extend(
+                    Differs::of(bounty, BountySteps::CASH_BOUNTY).map(CheckFailure::BountyPlay),
+                );
+                info!(
+                    paid = bounty.paid,
+                    "player 1 learned its Cash Bounty at rank 3 and took its share of a kill"
+                );
+            }
+            PlayOutcome::Spy(spy) => {
+                self.failures.extend(
+                    Differs::of(spy, SpySteps::CIA_INTELLIGENCE).map(CheckFailure::SpyPlay),
+                );
+                info!(
+                    before = spy.before,
+                    spied = spy.spied,
+                    held = spy.held,
+                    "player 1 cast the CIA's intelligence and saw what player 2's units see"
                 );
             }
             PlayOutcome::Hijack(hijack) => {
@@ -1385,6 +1423,77 @@ impl ImportCheck<'_> {
                 self.measured.scud_storm = Some(steps.measures);
                 self.superweapon(steps, expected, 300_000);
                 info!(steps = ?steps, "player 1's Scud Storm waited its timer and fired");
+            }
+            PlayOutcome::Frenzy(frenzy) => {
+                self.failures.extend(
+                    Differs::of(frenzy, FrenzySteps::expected()).map(CheckFailure::FrenzyPlay),
+                );
+                info!(
+                    steps = ?frenzy,
+                    "player 1 learned Frenzy at rank 3 and cast it at its Red Guard"
+                );
+            }
+            PlayOutcome::Scrambler(scrambler) => {
+                self.failures.extend(
+                    Differs::of(scrambler, ScramblerSteps::expected())
+                        .map(CheckFailure::ScramblerPlay),
+                );
+                info!(
+                    steps = ?scrambler,
+                    "player 1 learned the GPS Scrambler at rank 5 and cast it at its Rebel"
+                );
+            }
+            PlayOutcome::Ambush(ambush) => {
+                self.failures
+                    .extend(Differs::of(ambush, SpawnSteps::AMBUSH).map(CheckFailure::SpawnPlay));
+                info!(steps = ?ambush, "player 1 learned the Rebel Ambush at rank 5 and cast it");
+            }
+            PlayOutcome::SpyDrone(drone) => {
+                self.failures
+                    .extend(Differs::of(drone, SpawnSteps::SPY_DRONE).map(CheckFailure::SpawnPlay));
+                info!(steps = ?drone, "player 1 learned the Spy Drone and cast it");
+            }
+            PlayOutcome::ClusterMines(mines) => {
+                (self.failures).extend(
+                    Differs::of(mines, SpawnSteps::CLUSTER_MINES).map(CheckFailure::SpawnPlay),
+                );
+                info!(steps = ?mines, "player 1 learned the cluster mines at rank 3 and cast them");
+            }
+            PlayOutcome::LeafletDrop(leaflets) => {
+                (self.failures).extend(
+                    Differs::of(leaflets, DisableSteps::LEAFLET_DROP)
+                        .map(CheckFailure::DisablePlay),
+                );
+                info!(
+                    steps = ?leaflets,
+                    "player 1 learned the Leaflet Drop at rank 5 and cast it at a Red Guard"
+                );
+            }
+            PlayOutcome::EmpPulse(pulse) => {
+                (self.failures).extend(
+                    Differs::of(pulse, DisableSteps::EMP_PULSE).map(CheckFailure::DisablePlay),
+                );
+                info!(
+                    steps = ?pulse,
+                    "player 1 learned the EMP Pulse at rank 5 and cast it at a Crusader"
+                );
+            }
+            PlayOutcome::SpectreGunship(gunship) => {
+                (self.failures).extend(
+                    Differs::of(gunship, GunshipSteps::SPECTRE_GUNSHIP)
+                        .map(CheckFailure::GunshipPlay),
+                );
+                info!(
+                    steps = ?gunship,
+                    "player 1 learned the Spectre Gunship at rank 5 and cast it at a dozer"
+                );
+            }
+            PlayOutcome::SneakAttack(sneak) => {
+                self.failures.extend(
+                    Differs::of(sneak, ConstructSteps::SNEAK_ATTACK)
+                        .map(CheckFailure::ConstructPlay),
+                );
+                info!(steps = ?sneak, "player 1 learned Sneak Attack at rank 5 and placed it");
             }
             PlayOutcome::Base(base) => {
                 let expected = self.pinned(|golden| golden.base, base);

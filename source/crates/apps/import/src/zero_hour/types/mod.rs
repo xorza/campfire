@@ -17,6 +17,7 @@ pub(crate) mod needed_upgrades;
 pub(crate) mod second_life_import;
 pub(crate) mod set_choice;
 pub(crate) mod slot_lock;
+pub(crate) mod spy_filters;
 pub(crate) mod stores;
 pub(crate) mod unit_types;
 pub(crate) mod upgrade_tag;

@@ -72,7 +72,7 @@ impl SlotCommit {
             ready_at: now.after(resolved.values.cooldown),
             charges: resolved.values.charges,
             toggle: resolved.values.toggle.is_some(),
-            player: resolved.holder.kept(resolved.action),
+            player: resolved.kept,
         }
     }
 }
@@ -202,13 +202,9 @@ impl<'a> Cooldowns<'a> {
             if !select.picks(held) {
                 continue;
             }
-            let Some(action) = held
-                .action
-                .and_then(|action| Some((action, book.get(action)?)))
-            else {
+            let Some(action) = held.action.and_then(|action| book.get(action)) else {
                 continue;
             };
-            let (id, action) = action;
             let values = held.rank.and_then(|rank| action.values_at(rank));
             let Some(values) = values.filter(|_| action.kind == ActionKind::Cast) else {
                 continue;
@@ -218,9 +214,7 @@ impl<'a> Cooldowns<'a> {
             }
             let ready_at = now.after(values.cooldown);
             time.cool_to(ready_at, now);
-            if let (Some(kept), Some(player)) =
-                (action.cooldown.holder().kept(id), &mut self.player)
-            {
+            if let (Some(kept), Some(player)) = (action.cooldown.kept(), &mut self.player) {
                 player.cool_down(kept, ready_at);
             }
         }

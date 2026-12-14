@@ -1,7 +1,7 @@
 use campfire_common::Ticks;
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Num;
-use campfire_names::{Filter, TagNames};
+use campfire_names::{Filter, Filters, TagNames};
 use campfire_sim::MatchRate;
 use campfire_units::UnitTypes;
 use campfire_values::{TimeTooLarge, UnitType};
@@ -15,12 +15,12 @@ use crate::stealth_data::StealthData;
 /// in meters, and the tags its unit holds to hide (04-capabilities/vision.md, A type may hide); and
 /// whether its first rider's delay, breaks and tags rule it while one rides
 /// (04-capabilities/vision.md, A container may hide as its rider does).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stealth {
     pub delay: Ticks,
     pub breaks: Breaks,
     pub step_max: Num,
-    pub requires: Filter,
+    pub requires: Filters,
     pub rider: bool,
 }
 
@@ -42,7 +42,11 @@ impl Stealth {
             delay: rate.ticks(data.delay_ms).ok_or(TimeTooLarge)?,
             breaks: data.breaks.iter().copied().collect(),
             step_max: data.speed_max.map_or(Num::ZERO, |speed| speed.get() / hz),
-            requires: Filter::resolve(data.requires.filter(), tags)?,
+            requires: data
+                .requires
+                .iter()
+                .map(|filter| Filter::resolve(filter.filter(), tags))
+                .collect::<Result<_, _>>()?,
             rider: data.rider,
         })
     }

@@ -67,6 +67,8 @@ pub enum ModifierSource {
     Hack,
     #[display("a drop zone")]
     DropZone,
+    #[display("a cash bounty")]
+    Bounty,
     #[display("a pilot's death")]
     Pilot,
     #[display("a car bomb")]
@@ -79,6 +81,10 @@ pub enum ModifierSource {
     Rider,
     #[display("a battle plan")]
     BattlePlan,
+    #[display("a power's area")]
+    PowerArea,
+    #[display("a spy")]
+    Spy,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

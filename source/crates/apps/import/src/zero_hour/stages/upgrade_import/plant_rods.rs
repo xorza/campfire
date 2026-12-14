@@ -23,7 +23,7 @@ impl PlantRods {
     }
 
     /// The effect of its upgrade's start: the extending modifier, for its time.
-    pub(super) fn extend(self) -> StartEffect<'static> {
+    pub(super) fn extend(self) -> StartEffect {
         StartEffect::Modifier(AppliedModifier {
             id: upgrade_tag::extending(),
             duration_ms: Some(Number::from(i64::from(self.ms))),

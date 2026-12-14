@@ -28,6 +28,7 @@ use campfire_math::Distance;
 use campfire_projectiles::{
     CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData, SteerDataBuilder,
 };
+use campfire_values::AnyOf;
 use campfire_values::PackagePath;
 use campfire_values::Ranked;
 use campfire_values::Scalar;
@@ -39,19 +40,21 @@ use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::locomotor_ini::samples;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
+use crate::zero_hour::format::ini::radius_affects::RadiusAffects;
+use crate::zero_hour::format::ini::weapon_ini::AntiProjectiles;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
-use crate::zero_hour::format::ini::weapon_ini::{AntiProjectiles, RadiusAffects};
 use crate::zero_hour::looks::object_flight::samples::shell_projectile;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::samples::{declared, every_rate};
-use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, ModifierHit};
+use crate::zero_hour::stages::combat_import::imported_weapon::{
+    GarrisonClear, ModifierHit, WeaponSpawnLife,
+};
 use crate::zero_hour::stages::combat_import::weapon_designation::WeaponDesignation;
 use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 use crate::zero_hour::types::carried_look::CarriedParts;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::model_bones::ModelBones;
-use crate::zero_hour::types::set_choice::SetTest;
 
 /// A rocket of a `MissileAIUpdate` and no locomotor that thrusts, which the import flies not.
 const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n  End\nEnd\n";
@@ -61,10 +64,14 @@ const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n
 /// 200 u straight and dives within 200 u of its point; a missile that ignites late, one of no fuel
 /// limit, one that flies a frame, one that bursts as its fuel ends, one that kills 3 of a
 /// garrison's infantry but heroes, one that kills of a kind no tag says, one that walks, one
-/// that fires a blast as it dies from its creation, and one that fires two.
+/// that fires a blast as it dies from its creation, and one that fires two; and the fields they
+/// leave, one of a `LifetimeUpdate`, one of a `DeletionUpdate`.
 const MISSILES: &str = "Object PoisonField\n  Body = ActiveBody ModuleTag_01\n    \
     MaxHealth = 100\n    InitialHealth = 100\n  End\n  Behavior = LifetimeUpdate ModuleTag_02\n    \
     MinLifetime = 1000\n    MaxLifetime = 2000\n  End\nEnd\n\
+    Object FireField\n  Body = ActiveBody ModuleTag_01\n    \
+    MaxHealth = 100\n    InitialHealth = 100\n  End\n  Behavior = DeletionUpdate ModuleTag_02\n    \
+    MinLifetime = 2500\n    MaxLifetime = 2500\n  End\nEnd\n\
     Object Missile\n  Behavior = MissileAIUpdate ModuleTag_01\n    \
     TryToFollowTarget = Yes\n    FuelLifetime = 1250\n    InitialVelocity = 150\n    \
     DistanceToTravelBeforeTurning = 20\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\n  \
@@ -130,6 +137,14 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     ProjectileObject = Missile\n  ProjectileStreamName = FlameStream\nEnd\n\
     Weapon Poisoner\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Poison\nEnd\n\
+    Weapon Burner\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Fire\nEnd\n\
+    Weapon Waller\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Wall\nEnd\n\
+    Weapon Flinger\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Fling\nEnd\n\
+    Weapon Pulser\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Pulse\nEnd\n\
     Weapon Igniter\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Ignited\nEnd\n\
     Weapon Endless\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
@@ -186,10 +201,19 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     Weapon Twinned\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Twin\nEnd\n";
 
-/// The creation lists of the missiles' detonations: a poison field on the ground, and a pair of
-/// fields.
+/// The creation lists of the missiles' detonations: a poison field on the ground, a fire field on
+/// the ground, a fire field where its missile stands, of its velocity, one flung, a pulse that
+/// disables, and a pair of fields.
 const MISSILE_LISTS: &str = "ObjectCreationList OCL_Poison\n  CreateObject\n    \
     ObjectNames = PoisonField\n    Disposition = ON_GROUND_ALIGNED\n  End\nEnd\n\
+    ObjectCreationList OCL_Fire\n  CreateObject\n    \
+    ObjectNames = FireField\n    Disposition = ON_GROUND_ALIGNED\n  End\nEnd\n\
+    ObjectCreationList OCL_Wall\n  CreateObject\n    \
+    ObjectNames = FireField\n    Disposition = LIKE_EXISTING INHERIT_VELOCITY\n  End\nEnd\n\
+    ObjectCreationList OCL_Fling\n  CreateObject\n    \
+    ObjectNames = FireField\n    Disposition = SEND_IT_FLYING\n  End\nEnd\n\
+    ObjectCreationList OCL_Pulse\n  CreateObject\n    \
+    ObjectNames = Spheroid\n    Disposition = LIKE_EXISTING\n  End\nEnd\n\
     ObjectCreationList OCL_Pair\n  CreateObject\n    ObjectNames = PoisonField\n    Count = 2\n  \
     End\nEnd\n";
 
@@ -327,8 +351,8 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     assert_eq!(weapon("Launcher"), Err(WeaponDropCause::NoFlight));
     assert_eq!(weapon("Phantom"), Err(WeaponDropCause::NoFlight));
     // A radius of no projectile splashes about its target, every relation by default; a second
-    // radius alone is an outer ring past a splash of 0 m. A scatter of no projectile, which alone
-    // aims at its scattered point, drops. A shell's radius that spares its own kind spares only
+    // radius alone is an outer ring past a splash of 0 m. A scatter of no projectile but a
+    // laser's changes nothing, as its hit lands at its victim wherever it falls. A shell's radius that spares its own kind spares only
     // shells, which take no damage, so it splashes the enemies its mask names; a shell detonates
     // on the shrubbery its mask names, every unit of the tag.
     assert_eq!(
@@ -353,7 +377,10 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         ConvertedWeapon::of(&key, &blasting, &rules).map(|shotgun| shotgun.weapon.attack.splash),
         Ok(shotgun.with_outer(fallen))
     );
-    assert_eq!(weapon("Gatling"), Err(WeaponDropCause::Scatter));
+    assert_eq!(
+        weapon("Gatling").map(|gatling| gatling.attack.scatter),
+        Ok(None)
+    );
     assert_eq!(
         weapon("Lobber").map(|lobber| lobber.attack.splash),
         Ok(SplashData::new(
@@ -366,6 +393,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     let structures_and_shrubs = ["enemies:structure", "all:shrubbery"]
         .map(|text| FilterData::parse(text).unwrap())
         .to_vec();
+    let structures_and_shrubs = AnyOf::new(structures_and_shrubs).unwrap();
     assert_eq!(popper.hits(), &ProjectileHits::Units(structures_and_shrubs));
     // The knife's 833 ms are 25 frames, ⌈833 × 0.03⌉, so 833 ms again, once for each target as
     // its `PER_ATTACK` says.
@@ -388,12 +416,18 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     );
     assert_eq!(weapon("Marker"), Err(WeaponDropCause::NoDelay));
     // A speed below the default lands the damage after the shot, at 2,400 m a second, but a
-    // laser's lands at once.
+    // laser's lands at once, and scatters 4 m at infantry (04-capabilities/combat.md, An attack
+    // may scatter).
     let bolt = weapon("Bolt").unwrap();
     assert_eq!(bolt.attack.speed.map(Speed::get), Some(Num::int(2400)));
+    let infantry = RulesNames::default().infantry;
     assert_eq!(
-        weapon("Beam").map(|beam| (beam.attack.damage, beam.attack.speed)),
-        Ok((WeaponValue::Own(decimal(30)), None))
+        weapon("Beam").map(|beam| (beam.attack.damage, beam.attack.speed, beam.attack.scatter)),
+        Ok((
+            WeaponValue::Own(decimal(30)),
+            None,
+            ScatterData::new(Num::ZERO, [(infantry, Num::int(4))].into())
+        ))
     );
     // A weapon's anti flags give its targets: the rifle's ground alone, the enemies no air
     // target; the Stinger's air alone, the air targets; the interceptor's projectiles but
@@ -594,7 +628,13 @@ fn a_designator_marks_its_target_and_a_shot_at_a_marked_one_gains_the_games_bonu
         names.unit_type(object, &rules).unwrap();
         let mut names = names.into_production().into_projectiles();
         let mut stores = Stores::default();
-        let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+        let import = CombatImport::of(
+            &rules,
+            &mut names,
+            &mut stores,
+            &StrikeDetonations::default(),
+        )
+        .unwrap();
         (import, stores.modifiers)
     };
     let (import, modifiers) = combat(1.5);
@@ -629,8 +669,12 @@ fn a_designator_marks_its_target_and_a_shot_at_a_marked_one_gains_the_games_bonu
 fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drops_by_its_cause() {
     let mut ini = WeaponIni::default();
     ini.read(MISSILE_WEAPONS.as_bytes()).unwrap();
+    let smoke = "Object Smoke\n  Behavior = LifetimeUpdate ModuleTag_01\n    MinLifetime = 500\n    \
+                 MaxLifetime = 500\n  End\nEnd\n\
+                 Object Spheroid\n  Behavior = EMPUpdate ModuleTag_01\n    Lifetime = 500\n  \
+                 End\nEnd\n";
     let mut rules = ZeroHourRules {
-        ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES]))
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES, smoke]))
     };
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     rules.creation_lists.read(MISSILE_LISTS.as_bytes()).unwrap();
@@ -646,11 +690,15 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     let blast = SplashData::new(int(50), RelationSet::All.into(), true)
         .unwrap()
         .with_outer(OuterData::new(int(200), decimal(150)));
-    let field = WeaponSpawn {
+    let poisonous = WeaponSpawn {
         unit_type: DeclaredName::new("poisonfield").unwrap(),
         team: DeclaredName::new("neutral").unwrap(),
-        life_ms: Some([1000, 2000]),
+        life: Some(WeaponSpawnLife {
+            ms: [1000, 2000],
+            dies: true,
+        }),
     };
+    let field = poisonous.clone();
     assert_eq!(
         (&storm.attack.damage, &storm.attack.splash, &storm.spawns),
         (&WeaponValue::Own(decimal(500)), &blast, &vec![field])
@@ -663,15 +711,62 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     assert_eq!(taken("Stinger"), (10.0, 0.0, DamageType::Explosion));
     assert_eq!(taken("Twinned"), (0.0, 0.0, DamageType::Explosion));
     // The poisoner's missile leaves a field where it ends, on the neutral team, living from
-    // 1,000 ms, 30 frames, to 2,000 ms, 60 frames (04-capabilities/combat.md, A weapon's end may
-    // run a list); a list of no projectile runs never, so leaves nothing.
-    let field = WeaponSpawn {
-        unit_type: DeclaredName::new("poisonfield").unwrap(),
-        team: DeclaredName::new("neutral").unwrap(),
-        life_ms: Some([1000, 2000]),
-    };
-    assert_eq!(of("Poisoner").unwrap().weapon.spawns, [field]);
+    // 1,000 ms, 30 frames, to 2,000 ms, 60 frames, its `LifetimeUpdate`'s, which kills it, so it
+    // dies (04-capabilities/combat.md, A weapon's end may run a list); a list of no projectile
+    // runs never, so leaves nothing.
+    assert_eq!(of("Poisoner").unwrap().weapon.spawns, [poisonous]);
     assert_eq!(of("Shell").unwrap().weapon.spawns, []);
+    // A field of no `LifetimeUpdate` lives its `DeletionUpdate`'s 2,500 ms, 75 frames, and then
+    // leaves with no death; a beam pulse's weapon of no projectile leaves its remnant where it
+    // strikes, and one whose remnant no file defines drops (09-zero-hour.md, The Particle
+    // Cannon's beam is a unit its building drives). A smoke of no body, whose life its
+    // `LifetimeUpdate` ends, leaves with no death too, as a unit of no life keeps living through a
+    // death of its time.
+    let fire = WeaponSpawn {
+        unit_type: DeclaredName::new("firefield").unwrap(),
+        team: DeclaredName::new("neutral").unwrap(),
+        life: Some(WeaponSpawnLife {
+            ms: [2500, 2500],
+            dies: false,
+        }),
+    };
+    assert_eq!(
+        of("Burner").unwrap().weapon.spawns,
+        std::slice::from_ref(&fire)
+    );
+    // A field made where its missile stands, of the missile's velocity, is made alike, as the
+    // fire wall's segment; one flung drops, and so does one of an `EMPUpdate`, whose disable no
+    // spawn holds, as the Superweapon general's Patriot pulse (09-zero-hour.md, A fire at a point
+    // is an attack its button orders).
+    assert_eq!(
+        of("Waller").unwrap().weapon.spawns,
+        std::slice::from_ref(&fire)
+    );
+    for dropped in ["Flinger", "Pulser"] {
+        let cause = of(dropped).map(|_| ());
+        assert_eq!(cause, Err(WeaponDropCause::DetonationObjects), "{dropped}");
+    }
+    let pulse = |remnant: &str| IniWeapon {
+        remnant: Some(remnant.to_owned()),
+        ..IniWeapon::default()
+    };
+    assert_eq!(
+        WeaponEnd::spawns(&pulse("FireField"), &rules),
+        Ok(vec![fire])
+    );
+    assert_eq!(
+        WeaponEnd::spawns(&pulse("Lost"), &rules),
+        Err(WeaponDropCause::DetonationObjects)
+    );
+    let smoke = WeaponSpawn {
+        unit_type: DeclaredName::new("smoke").unwrap(),
+        team: DeclaredName::new("neutral").unwrap(),
+        life: Some(WeaponSpawnLife {
+            ms: [500, 500],
+            dies: false,
+        }),
+    };
+    assert_eq!(WeaponEnd::spawns(&pulse("Smoke"), &rules), Ok(vec![smoke]));
     // A missile's `SUICIDE` kills the missile, which detonates as it does, so it converts, and its
     // `SELF` reaches its attacker, the producer of its missile, which its blast spares unless it
     // names `SELF` (`dealDamageInternal`).
@@ -693,7 +788,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .fall_gravity(int(900))
         .build()
         .unwrap();
-    let structures = vec![FilterData::parse("enemies:structure").unwrap()];
+    let structures = AnyOf::from(FilterData::parse("enemies:structure").unwrap());
     let missile = {
         let hits = ProjectileHits::Units(structures.clone());
         ProjectileData::new(int(225), int(2), hits, ProjectileFlightData::Steered(steer)).unwrap()
@@ -749,7 +844,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .acceleration(int(675))
         .lock(int(75))
         .point_lock(int(75) / 2);
-    let structures = vec![FilterData::parse("enemies:structure").unwrap()];
+    let structures = AnyOf::from(FilterData::parse("enemies:structure").unwrap());
     let steered = |steer: SteerDataBuilder| {
         let hits = ProjectileHits::Units(structures.clone());
         let flight = ProjectileFlightData::Steered(steer.build().unwrap());
@@ -1160,7 +1255,12 @@ fn weapons_of_one_name_but_case_share_an_action_only_of_the_same_numbers() {
         }
         let mut stores = Stores::default();
         let mut names = names.into_production().into_projectiles();
-        let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new())?;
+        let import = CombatImport::of(
+            &rules,
+            &mut names,
+            &mut stores,
+            &StrikeDetonations::default(),
+        )?;
         let armed: Vec<String> = (stores.additions.iter())
             .filter(|(_, added)| !added.weapons.is_empty())
             .map(|(name, _)| name.as_str().to_owned())
@@ -1309,7 +1409,13 @@ fn a_holder_of_a_line_of_sight_needs_a_clear_line_for_each_weapon_that_strikes_t
     }
     let mut names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let lines: Vec<(&str, Option<Ranked<Number>>)> = import
         .actions
         .iter()
@@ -1363,7 +1469,13 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     }
     let mut names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let Stores {
         additions, losses, ..
     } = stores;
@@ -1504,7 +1616,13 @@ fn an_assisting_type_fires_its_slot_alone_under_its_lock_and_a_weapon_of_a_range
     }
     let mut names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     // The battery's assisting slot fires while it holds its lock, the others while it does not,
     // and the missile calls for help within its 200 (04-capabilities/combat.md, An attack
     // may ask for help).
@@ -1598,7 +1716,13 @@ End
     names.unit_type(object, &rules).unwrap();
     let mut names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let added = stores.additions.get(&TypeName::named("defender")).unwrap();
     let weapons = added.weapons.iter().map(DeclaredName::as_str);
     assert_eq!(
@@ -1625,8 +1749,13 @@ fn a_living_type_takes_its_armor_by_the_name_of_its_case() {
         let object = rules.objects.named("Guard").unwrap();
         names.unit_type(object, &rules).unwrap();
         let mut names = names.into_production().into_projectiles();
-        CombatImport::of(&rules, &mut names, &mut Stores::default(), &BTreeSet::new())
-            .map(|import| import.armors.len())
+        CombatImport::of(
+            &rules,
+            &mut names,
+            &mut Stores::default(),
+            &StrikeDetonations::default(),
+        )
+        .map(|import| import.armors.len())
     };
     // The fixture's two armors are written whatever the types name; an armor of another
     // case is none the game finds.
@@ -1646,7 +1775,12 @@ End
 ";
     rules.armors.read(armors.as_bytes()).unwrap();
     let mut names = ImportNames::default().into_production().into_projectiles();
-    let refused = CombatImport::of(&rules, &mut names, &mut Stores::default(), &BTreeSet::new());
+    let refused = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut Stores::default(),
+        &StrikeDetonations::default(),
+    );
     let clash = NameClash {
         space: NameSpace::Armor,
         first: "STEEL".to_owned(),
@@ -1695,8 +1829,12 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
             names.unit_type(object, &rules).unwrap();
         }
         let mut names = names.into_production().into_projectiles();
-        let combat =
-            CombatImport::of(&rules, &mut names, &mut Stores::default(), &BTreeSet::new())?;
+        let combat = CombatImport::of(
+            &rules,
+            &mut names,
+            &mut Stores::default(),
+            &StrikeDetonations::default(),
+        )?;
         let deliveries: Vec<(String, String)> = combat
             .actions
             .iter()
@@ -1988,7 +2126,13 @@ End
         ),
     ];
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let additions = &stores.additions;
     // Its own cannon in its first slot, then the turret's two in the slots of a second set, each
     // named for the turret and armed while it holds the upgrade's tag, then the laser's beam in
@@ -2076,6 +2220,76 @@ End
 }
 
 #[test]
+fn a_gunships_gattling_arms_it_in_place_of_its_own_set_and_its_howitzers_shell_detonates() {
+    // A gunship's own set goes unused, as its update fires the gattling in its contain and the
+    // howitzer itself, so only the gattling's gun arms it, always (09-zero-hour.md, The Spectre
+    // Gunship is a run that orbits). Its howitzer's attack, which an orbit's shell sets off where
+    // it ends, is the weapon's own of 80 within 25 m, its projectile left to the shell's drop.
+    let objects = "Object Gunship
+  KindOf = VEHICLE AIRCRAFT
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Own
+  End
+  Behavior = SpectreGunshipUpdate ModuleTag_01
+    GattlingTemplateName = Gattling
+    HowitzerWeaponTemplate = Howitzer
+  End
+  Behavior = TransportContain ModuleTag_02
+    Slots = 1
+  End
+End
+Object Gattling
+  KindOf = PORTABLE_STRUCTURE
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Gatling
+  End
+End
+Object HowitzerShell
+  KindOf = PROJECTILE
+  Behavior = DumbProjectileBehavior ModuleTag_01
+  End
+End
+";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[objects]));
+    let weapons = "Weapon Own\n  PrimaryDamage = 5\n  DelayBetweenShots = 100\nEnd\n\
+                   Weapon Gatling\n  PrimaryDamage = 90\n  DelayBetweenShots = 100\nEnd\n\
+                   Weapon Howitzer\n  PrimaryDamage = 80\n  PrimaryDamageRadius = 25\n  \
+                   ProjectileObject = HowitzerShell\n  WeaponSpeed = 999\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let gunship = rules.objects.named("Gunship").unwrap();
+    names.unit_type(gunship, &rules).unwrap();
+    let mut names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let detonated = StrikeDetonations {
+        shells: BTreeSet::from(["Howitzer"]),
+        ..StrikeDetonations::default()
+    };
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &detonated).unwrap();
+    let slots = &stores
+        .additions
+        .get(&TypeName::named("gunship"))
+        .unwrap()
+        .weapon_slots;
+    assert_eq!(*slots, [vec![declared("weapon_gatling_gattling")]]);
+    let gatling = &import.actions[&declared("weapon_gatling_gattling")];
+    assert_eq!(gatling.keys.when, None);
+    assert!(!import.actions.contains_key(&declared("weapon_own")));
+    let shell = CombatImport::shell_id("Howitzer", &rules).unwrap();
+    assert_eq!(shell, declared("weapon_howitzer_payload"));
+    let howitzer = &import.actions[&shell];
+    assert_eq!(howitzer.delivery, None);
+    let eighty = Ranked::One(Number::Value(Scalar::Decimal(Num::int(80))));
+    assert_eq!(howitzer.attack.damage, WeaponValue::Own(eighty));
+    assert_eq!(
+        Toml::write(howitzer.attack.splash.as_ref().unwrap()),
+        "radius = \"25\"\naffects = \"all\"\nspares_source = true\n"
+    );
+}
+
+#[test]
 fn the_exhausts_are_of_every_action_a_weapon_converts_to_that_fires_a_projectile() {
     // The Tank Hunter converts only to its upgraded action, which fires a missile, so its trail
     // is listed though no `weapon_tankhunter` exists; the one shot fires none, so its exhaust is
@@ -2157,7 +2371,13 @@ fn a_portable_structure_whose_slots_pass_its_carriers_drops_its_weapons() {
     names.unit_type(carrier, &rules).unwrap();
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let carrier = stores.additions.get(&TypeName::named("carrier"));
     assert_eq!(carrier.unwrap().weapon_slots.len(), 3 * 84 + 1);
     let dropped = stores.losses.dropped(|loss| match loss {
@@ -2211,7 +2431,13 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let pulses = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores
@@ -2368,7 +2594,13 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let added = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores
@@ -2422,8 +2654,8 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
         )
     );
     // The toxin's detonates it and then spawns the field at its unit, of no player, for 1 s to
-    // 2 s; the seed's only spawns it.
-    let field = "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.spawn]\nduration_ms = 1000\n\
+    // 2 s, after which it dies; the seed's only spawns it.
+    let field = "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.spawn]\ndies = true\nduration_ms = 1000\n\
                  duration_ms_max = 2000\nteam = \"neutral\"\nunit_type = \"poisonfield\"\n";
     assert_eq!(
         table("bomber_death_3"),
@@ -2470,6 +2702,81 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
 }
 
 #[test]
+fn a_death_weapons_statuses_are_tests_of_the_tags_that_say_them() {
+    // A cycle whose rider change gives a worker's status and weapon set and a terrorist's: its
+    // bomb under the terrorist's status, the bomb under a status of no rider of its change, and
+    // a mine under a car bomb's, which no tag says; its slow deaths, of every death, one exempt
+    // from both riders' statuses and one of the terrorist's, which no unit takes together, each
+    // firing a phase weapon; and a trap whose slow death fires the bomb but under construction.
+    let body = "  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+                InitialHealth = 100\n  End\n";
+    let fires = |tag: &str, weapon: &str, status: &str| {
+        format!(
+            "  Behavior = FireWeaponWhenDeadBehavior {tag}\n    DeathWeapon = {weapon}\n    \
+             StartsActive = Yes\n    RequiredStatus = {status}\n  End\n"
+        )
+    };
+    let objects = [
+        &format!("Object Cycle\n{body}"),
+        "  Behavior = RiderChangeContain ModuleTag_02\n    \
+         Rider1 = Worker RIDER1 WEAPON_RIDER1 STATUS_RIDER1 CycleSet SET_NORMAL\n    \
+         Rider5 = Terrorist RIDER5 WEAPON_RIDER5 STATUS_RIDER5 CycleSet SET_SLUGGISH\n  End\n",
+        &fires("ModuleTag_03", "Bomb", "STATUS_RIDER5"),
+        &fires("ModuleTag_04", "Bomb", "STATUS_RIDER3"),
+        &fires("ModuleTag_05", "Mine", "IS_CARBOMB"),
+        "  Behavior = SlowDeathBehavior ModuleTag_06\n    \
+         ExemptStatus = STATUS_RIDER1 STATUS_RIDER5\n    Weapon = INITIAL Bomb\n  End\n\
+           Behavior = SlowDeathBehavior ModuleTag_07\n    RequiredStatus = STATUS_RIDER5\n    \
+         Weapon = FINAL Bomb\n  End\nEnd\n",
+        &format!("Object Trap\n{body}"),
+        "  Behavior = SlowDeathBehavior ModuleTag_02\n    ExemptStatus = UNDER_CONSTRUCTION\n    \
+         Weapon = INITIAL Bomb\n  End\nEnd\n",
+    ]
+    .concat();
+    let weapons = "Weapon Bomb\n  PrimaryDamage = 50\n  PrimaryDamageRadius = 20\n  \
+        RadiusDamageAffects = ALLIES ENEMIES NEUTRALS\n  AttackRange = 10\n  \
+        DelayBetweenShots = 250\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Cycle", "Trap"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
+    let table = |id: &str| Toml::write(&import.deaths[&declared(id)]);
+    let tested = |when: &str| {
+        format!(
+            "kind = \"death\"\ntargeting = \"none\"\nwhen = \"{when}\"\n\n[[on_resolve]]\n\
+             to = \"source\"\n\n[on_resolve.detonate]\nweapon = \"weapon_bomb_death\"\n"
+        )
+    };
+    assert_eq!(table("cycle_death_1"), tested("all:set_rider_5"));
+    assert_eq!(
+        table("cycle_death_2"),
+        tested("all:!set_rider_1:!set_rider_5")
+    );
+    assert_eq!(table("cycle_death_3"), tested("all:set_rider_5"));
+    assert!(!import.deaths.contains_key(&declared("cycle_death_4")));
+    assert_eq!(table("trap_death_1"), tested("all:!constructing"));
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Weapon(Dropped::of("Bomb", WeaponDropCause::DeathCondition)),
+            ImportLoss::Weapon(Dropped::of("Mine", WeaponDropCause::DeathCondition)),
+        ]
+    );
+}
+
+#[test]
 fn a_types_pilot_ejections_are_its_death_actions_by_level_or_drop_by_their_cause() {
     // A tank of 100 life ejects its pilot on each death but a crush and a fall, unhijacked and
     // past the first level: a death action for each of the three levels above it; a jeep at
@@ -2510,7 +2817,13 @@ fn a_types_pilot_ejections_are_its_death_actions_by_level_or_drop_by_their_cause
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let added = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores
@@ -2631,7 +2944,13 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let defenses = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores
@@ -2789,7 +3108,13 @@ fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let mine = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores.additions.get(&name)?.mine.clone()
@@ -2946,7 +3271,13 @@ fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let responses = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         (stores.additions.get(&name)).map(|added| added.responses.clone())
@@ -3094,7 +3425,13 @@ fn a_neutron_blast_goes_off_where_its_mine_places_it_and_where_its_shell_dies() 
     }
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
     let mine = |name: &str| {
         let name = TypeName::new(&ImportName::latin(name)).unwrap();
         stores.additions.get(&name)?.mine.clone()
@@ -3151,4 +3488,79 @@ fn a_neutron_blast_goes_off_where_its_mine_places_it_and_where_its_shell_dies() 
     let plain = converted(&ini, &rules, "PlainGun").unwrap();
     assert!(plain.blast.is_none());
     assert_eq!(plain.weapon.detonates, None);
+}
+
+#[test]
+fn a_cleanups_weapon_fires_at_hazards_alone_and_arms_no_fighter() {
+    // The ambulance's weapon, which no source chooses but its cleanup, stays in its slot as a
+    // cleanup's, at hazards alone (09-zero-hour.md, An ambulance cleans what its scan finds); the
+    // medic's cleanup scans 120 m past its weapon's 100, so it scans as far as its weapon; the
+    // gunner's locked weapon, of no cleanup, drops.
+    let object = |name: &str, cleanup: &str| {
+        format!(
+            "Object {name}\n  WeaponSet\n    Conditions = None\n    Weapon = PRIMARY Clean\n    \
+             AutoChooseSources = PRIMARY NONE\n  End\n{cleanup}End\n"
+        )
+    };
+    let cleanup = |range: u32| {
+        format!(
+            "  Behavior = CleanupHazardUpdate ModuleTag_01\n    WeaponSlot = PRIMARY\n    \
+             ScanRate = 1000\n    ScanRange = {range}\n  End\n"
+        )
+    };
+    let objects = [
+        object("Ambulance", &cleanup(100)),
+        object("Medic", &cleanup(120)),
+        object("Gunner", ""),
+    ]
+    .concat();
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    let weapons = "Weapon Clean\n  PrimaryDamage = 100\n  AttackRange = 100\n  \
+                   DamageType = HAZARD_CLEANUP\n  DelayBetweenShots = 40\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Ambulance", "Medic", "Gunner"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
+    let Stores {
+        additions, losses, ..
+    } = stores;
+    let slots = |unit: &str| &additions.get(&TypeName::named(unit)).unwrap().weapon_slots;
+    let clean = declared("weapon_clean_cleanup");
+    assert_eq!(*slots("ambulance"), [vec![clean.clone()]]);
+    assert_eq!(*slots("medic"), [vec![clean.clone()]]);
+    assert!(
+        additions
+            .get(&TypeName::named("gunner"))
+            .is_none_or(|added| added.weapons.is_empty())
+    );
+    let weapon = &import.actions[&clean];
+    let hazards = FilterData::parse("enemies:cleanup_hazard").unwrap();
+    assert_eq!(weapon.keys.targeting, Targeting::Unit(vec![hazards]));
+    assert_eq!(weapon.keys.when, None);
+    let armed = |unit: &str| import.arms(&DeclaredName::new(unit).unwrap());
+    assert_eq!([armed("ambulance"), armed("gunner")], [false, false]);
+    let dropped = losses.dropped(|loss| match loss {
+        ImportLoss::Weapon(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(dropped, [("Clean", WeaponDropCause::Locked)]);
+    let reach = losses
+        .losses()
+        .iter()
+        .filter(|loss| matches!(loss, ImportLoss::CleanupReach(_)));
+    assert_eq!(
+        reach.collect::<Vec<_>>(),
+        [&ImportLoss::CleanupReach("Medic".to_owned())]
+    );
 }

@@ -29,6 +29,7 @@ use crate::held_hits::{HeldHits, HeldStrike};
 use crate::mine_spec::MineSpec;
 use crate::own_shot::{OwnShot, ShotAt};
 use crate::pass_queue::{PassEntry, PassQueue};
+use crate::shot_end::ShotEnd;
 use crate::splash_shot::SplashShot;
 use crate::swell::SwellShare;
 use crate::weapon::Weapon;
@@ -128,8 +129,11 @@ impl Mines {
             Res<'_, ById<UnitType, MineSpec>>,
         ),
         (actions, weapons): (Res<'_, ActionBook>, Res<'_, ById<ActionId, Weapon>>),
-        (mut splashes, mut queue, mut touching): (
-            ResMut<'_, Due<SplashShot>>,
+        ((mut splashes, mut ends), mut queue, mut touching): (
+            (
+                ResMut<'_, Due<SplashShot>>,
+                Option<ResMut<'_, Due<ShotEnd>>>,
+            ),
             ResMut<'_, PassQueue>,
             Local<'_, Vec<Touch>>,
         ),
@@ -223,7 +227,7 @@ impl Mines {
                         unit: touch.unit,
                         at,
                     },
-                    &mut splashes,
+                    (&mut splashes, ends.as_deref_mut()),
                     &mut queue,
                     now,
                 );
@@ -402,6 +406,9 @@ impl Mines {
                     };
                     if let Some(splash) = shot.splash(place) {
                         held.hold(now, HeldStrike::Splash(splash));
+                    }
+                    if shot.weapon.ends {
+                        held.hold(now, HeldStrike::End(shot.end(place)));
                     }
                     if let Some(suicide) = shot.suicide() {
                         held.hold(now, HeldStrike::Unit(suicide));

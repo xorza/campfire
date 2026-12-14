@@ -1,14 +1,17 @@
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU16, NonZeroUsize};
 
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookError, Listed, UnitTypeData};
+use campfire_geometry::Metric;
 use campfire_math::{Distance, Num, Rounding, SinCos, Vec3};
 use campfire_names::Filter;
 use campfire_script::{ApiBuilder, CallError, Frame, ScriptCall, View};
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, MatchRate};
 use campfire_units::{CollisionData, SpawnAt, Stick, Stuck, Tether, Tethered};
-use campfire_values::{Allegiance, FilterData, Named, Number, Team, TrackId, TypeScope, UnitType};
+use campfire_values::{
+    Allegiance, FilterData, Named, Number, RelationSet, Team, TrackId, TypeScope, UnitType,
+};
 use serde::Deserialize;
 
 use crate::action_target::ActionTarget;
@@ -21,9 +24,11 @@ use crate::listed_effect::error::{EffectError, EffectRule};
 use crate::listed_effect::listed_spec::EffectTo;
 use crate::listed_effect::listed_spec::{ListedAt, ListedSpec};
 use crate::listed_effect::{ListedEffect, ListedEffects};
+use crate::spawn_scatter::SpawnScatter;
 
-/// `spawn = { unit_type, team, duration_ms, duration_ms_max, dies, stick, tethered, border, clear,
-/// inherits, inside }`: a
+/// `spawn = { unit_type, count, scatter, team, duration_ms, duration_ms_max, dies, stick, tethered,
+/// border, clear, inherits, inside }`: `count` units, one by default, each scattered under
+/// `scatter` (04-capabilities/actions.md, A spawn may count and scatter); a
 /// unit of the type `unit_type` of the action's package, of no box body, where the effect applies,
 /// or at the point the list reached, on the mode's team `team` with no player when that is given,
 /// and despawning `duration_ms` after it spawns when that is given, or a draw from it to
@@ -45,6 +50,10 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
     pub unit_type: DeclaredName,
+    #[serde(default)]
+    pub count: Option<NonZeroU16>,
+    #[serde(default)]
+    pub scatter: Option<SpawnScatter>,
     pub team: Option<DeclaredName>,
     pub duration_ms: Option<Number>,
     pub duration_ms_max: Option<Number>,
@@ -84,17 +93,24 @@ struct SpawnInside {
     to_reached: bool,
 }
 
-/// `border = { spacing, reach }`: rings of units about a body, `spacing` apart, the first
-/// touching the body's bound and each next `spacing` further out while it lies within `reach`
-/// of the body's center, the first ring however far, each of as many units as its round holds
-/// `spacing` apart, the first at the angle 0, as `GenerateMinefieldBehavior` lays its smart
-/// border; at most `SpawnBorder::MOST` units, the inner rings first, and none from a ring whose
-/// radius, count or point passes what a `Num` holds, which no map reaches.
+/// `border = { spacing, reach, centered }`: rings of units about a body, `spacing` apart, the first
+/// touching the body's bound and each next `spacing` further out while it lies within `reach` of
+/// the body's center, the first ring however far, each of as many units as its round holds
+/// `spacing` apart, the first at the angle 0, as `GenerateMinefieldBehavior` lays its smart border,
+/// on the ground under the place it rings on a planar map, as `placeMinesAroundCircle` lays each
+/// mine at the ground's height; under `centered`, a unit at the center first, and the rings about
+/// it as a body of half the spacing in place of the place's own, as a smart border not
+/// `SmartBorderSkipInterior` lays a mine at its target and rings the mine
+/// (04-capabilities/actions.md, A minefield may ring a point); at most `SpawnBorder::MOST` units,
+/// the inner rings first, and none from a ring whose radius, count or point passes what a `Num`
+/// holds, which no map reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnBorder {
     pub spacing: Num,
     pub reach: Num,
+    #[serde(default)]
+    pub centered: bool,
 }
 
 /// `clear = { radius, of }`: a spawn makes no unit where a living target that `of` selects
@@ -118,6 +134,8 @@ struct SpawnClear {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SpawnEffectSpec {
     unit_type: UnitType,
+    count: NonZeroU16,
+    scatter: Option<SpawnScatter>,
     team: Option<Team>,
     life: Option<SpawnLife>,
     stick: Option<Stick>,
@@ -172,17 +190,28 @@ impl SpawnBorder {
     /// unit's body takes reaches.
     pub const MOST: usize = 1024;
 
-    /// Visits each point of the border about a body of `bound` at `center`, ring by ring from the
-    /// innermost, each from the angle 0 counter-clockwise seen from above, at most `MOST`, and
-    /// none from a ring whose radius, count or point passes what a `Num` holds.
+    /// Visits each point of the border about a body of `bound` at `center`, or about its center
+    /// unit when it is `centered`, ring by ring from the innermost, each from the angle 0
+    /// counter-clockwise seen from above, at most `MOST`, and none from a ring whose radius, count
+    /// or point passes what a `Num` holds.
     fn visit(self, center: Vec3, bound: Num, mut visit: impl FnMut(Vec3)) {
         debug_assert!(
             self.spacing > Num::ZERO,
             "the rule refuses a spacing of 0 or less"
         );
-        let half = self.spacing.checked_div_int(2, Rounding::NearestEven);
-        let mut radius = bound.checked_add(half.expect("half a spacing fits"));
+        let half = self
+            .spacing
+            .checked_div_int(2, Rounding::NearestEven)
+            .expect("half a spacing fits");
         let mut left = Self::MOST;
+        let bound = if self.centered {
+            visit(center);
+            left -= 1;
+            half
+        } else {
+            bound
+        };
+        let mut radius = bound.checked_add(half);
         while let Some(ring) = radius {
             let Some(round) = Num::TAU.checked_mul_div(ring, self.spacing, Rounding::Ceiling)
             else {
@@ -278,6 +307,20 @@ impl ListedEffect for SpawnEffectData {
                 return Err(cx.fail(EffectRule::SpawnSpacing));
             }
         }
+        let counted = self.count.is_some_and(|count| count.get() > 1) || self.scatter.is_some();
+        if counted && (self.stick.is_some() || self.border.is_some() || self.inside.is_some()) {
+            return Err(cx.fail(EffectRule::SpawnCountTied));
+        }
+        if self
+            .count
+            .is_some_and(|count| usize::from(count.get()) > SpawnBorder::MOST)
+        {
+            let most = SpawnBorder::MOST;
+            return Err(cx.fail(EffectRule::SpawnCount { most }));
+        }
+        if self.scatter.is_some_and(|scatter| !scatter.holds()) {
+            return Err(cx.fail(EffectRule::SpawnScatter));
+        }
         if self
             .clear
             .as_ref()
@@ -308,6 +351,8 @@ impl ListedEffect for SpawnEffectData {
                 TypeScope::of_package(cx.names().package()),
                 self.unit_type.as_str(),
             ))?,
+            count: self.count.unwrap_or(NonZeroU16::MIN),
+            scatter: self.scatter,
             team: self
                 .team
                 .as_ref()
@@ -446,9 +491,39 @@ impl ListedSpec for SpawnEffectSpec {
                 inherits,
             });
         };
-        match self.border {
-            None => spawn(position, frame),
-            Some(border) => border.visit(position, bound, |point| spawn(point, frame)),
+        match (self.border, self.scatter) {
+            (Some(border), _) => {
+                let center = match view.metric() {
+                    Metric::Planar => position.ground(),
+                    Metric::Spatial => position,
+                };
+                border.visit(center, bound, |point| spawn(point, frame));
+            }
+            (None, None) => {
+                for _ in 0..self.count.get() {
+                    spawn(position, frame);
+                }
+            }
+            (None, Some(scatter)) => {
+                let all = Filter::of_relations(RelationSet::All, view.names().tags());
+                let gap = Distance::new(scatter.gap).expect("the rule holds a gap above 0");
+                let metric = view.metric();
+                let mut placed = Vec::with_capacity(NonZeroUsize::from(self.count).get());
+                for _ in 0..self.count.get() {
+                    let free = |point: Vec3| {
+                        let near = |other: &Vec3| {
+                            Vec3::ZERO.within(metric.offset(*other, point), scatter.gap)
+                        };
+                        !placed.iter().any(near) && !view.reaches_any(side.team, point, gap, &all)
+                    };
+                    let draws = frame
+                        .extension_mut::<ScriptCall>()
+                        .expect("every match with lists draws");
+                    let point = scatter.place(position, |len| draws.pick(len), free);
+                    placed.push(point);
+                    spawn(point, frame);
+                }
+            }
         }
         Ok(())
     }
@@ -471,10 +546,21 @@ mod tests {
         let border = SpawnBorder {
             spacing: Num::int(2),
             reach: Num::int(3),
+            centered: false,
         };
         let laid = points(border, Num::ONE);
         assert_eq!(laid.len(), 7);
         assert_eq!(laid[0], Vec3::from((7, 0, 5)));
+        // Centered, whatever the body: one at (5, 0, 5), then the same ring about it as a body of
+        // half the spacing, 1, so the body's bound changes nothing.
+        let centered = SpawnBorder {
+            centered: true,
+            ..border
+        };
+        let ringed = points(centered, Num::int(9));
+        assert_eq!(ringed[0], Vec3::from((5, 0, 5)));
+        assert_eq!(ringed[1..], laid[..]);
+        assert_eq!(points(centered, Num::ZERO), ringed);
         let reach_0 = SpawnBorder {
             reach: Num::ZERO,
             ..border
@@ -484,13 +570,20 @@ mod tests {
         let dense = SpawnBorder {
             spacing: Num::EPSILON,
             reach: Num::ONE,
+            centered: false,
         };
         assert_eq!(points(dense, Num::ZERO).len(), SpawnBorder::MOST);
+        let dense_centered = SpawnBorder {
+            centered: true,
+            ..dense
+        };
+        assert_eq!(points(dense_centered, Num::ZERO).len(), SpawnBorder::MOST);
         // A ring past what a `Num` holds lays none: of a radius past it, and of a count of
         // 2π · 2³⁸ ÷ 2⁻²⁴ points.
         let far = SpawnBorder {
             spacing: Num::int(2),
             reach: Num::MAX,
+            centered: false,
         };
         assert_eq!(points(far, Num::MAX).len(), 0);
         let huge = Num::MAX.checked_div_int(2, Rounding::Floor).unwrap();
@@ -507,6 +600,7 @@ mod tests {
         let wide = SpawnBorder {
             spacing: huge,
             reach: Num::MAX,
+            centered: false,
         };
         assert_eq!(edge(wide, huge).len(), 0);
         assert_eq!(points(wide, huge).len(), 10);

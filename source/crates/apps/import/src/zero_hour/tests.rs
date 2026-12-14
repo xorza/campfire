@@ -372,6 +372,13 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
                 declared("start"),
                 choice("choice-start", &["standard", "base"])
             ),
+            (
+                declared("rank"),
+                choice(
+                    "choice-rank",
+                    &["rank_1", "rank_2", "rank_3", "rank_4", "rank_5"]
+                )
+            ),
         ])
     );
     let money = [5000, 10000, 20000].map(Scalar::Int).into();
@@ -465,6 +472,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         start_life: Share::billionths(833_334),
         cancel_refund: None,
         placement: None,
+        life_ms: None,
     };
     let mut barracks = ActionData::of(Targeting::Point, barracks);
     barracks.keys.range = meters(10);
@@ -481,6 +489,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         start_life: None,
         cancel_refund: None,
         placement: None,
+        life_ms: None,
     };
     let mut power_plant = ActionData::of(Targeting::Point, power_plant);
     power_plant.keys.range = meters(10);
@@ -711,7 +720,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     // pathfinder's labels the table lacks, so their objects' names.
     assert_eq!(
         test_dir.read_text("one/game/locale/en.ftl"),
-        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
+        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
          team-player-3 = Player 3\nteam-player-4 = Player 4\nteam-player-5 = Player 5\n\
          team-player-6 = Player 6\nteam-player-7 = Player 7\nteam-player-8 = Player 8\n\
          team-neutral = Neutral\n\
@@ -1249,7 +1258,8 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
     let production = ProductionImport::of(cx).unwrap();
     let crates = CrateImport::plan(&rules, &mut names, &mut stores.losses).unwrap();
     let mut names = names.into_projectiles();
-    let combat = CombatImport::of(&rules, &mut names, &mut stores, &production.payloads()).unwrap();
+    let combat =
+        CombatImport::of(&rules, &mut names, &mut stores, &production.detonations()).unwrap();
     let veterancy = VeterancyImport::of(&rules, &names, &mut stores).unwrap();
     let sources = UpgradeSources {
         rules: &rules,

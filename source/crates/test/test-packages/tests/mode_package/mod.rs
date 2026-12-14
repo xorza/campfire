@@ -304,7 +304,8 @@ fn a_weapon_or_an_action_at_a_unit_or_a_point_may_fly_a_curve_or_steer_and_one_a
 }
 
 #[test]
-fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_its_pitch_a_bound() {
+fn a_weapons_splash_needs_a_projectile_its_delivered_scatter_a_point_its_speed_none_and_its_pitch_a_bound()
+ {
     let base = moba::tree();
     let splash = (
         "actions.tower_attack.splash",
@@ -388,6 +389,29 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
             &CombatDataError::Scatter,
         )
     };
+    assert!(scatters(&error.problem), "{error:?}");
+    // A weapon of no delivery scatters its hit (04-capabilities/combat.md, An attack may
+    // scatter), but aims no pattern.
+    let undelivered = |edit: (&'static str, &'static str)| {
+        let files = [
+            (MODE_DATA, Edit::Remove("actions.tower_attack.delivery")),
+            (MODE_DATA, Edit::Set(edit.0, edit.1)),
+            (
+                MODE_DATA,
+                Edit::Set(
+                    "actions.tower_attack.clip",
+                    "{ shots = 9, reload_ms = 10000 }",
+                ),
+            ),
+        ];
+        load(&edited(&base, files))
+    };
+    assert!(undelivered(scatter).is_ok());
+    let points = (
+        "actions.tower_attack.pattern",
+        r#"{ points = [["0", "1"]], scale = "120" }"#,
+    );
+    let error = undelivered(points).unwrap_err();
     assert!(scatters(&error.problem), "{error:?}");
     // A pattern aims a curve's shots of a clip; of a homing bolt it is refused as a scatter, and
     // of no clip, which keeps the places its shots used (09-zero-hour.md, The Scud Storm is an
@@ -659,7 +683,7 @@ fn biting(list: &str) -> String {
 }
 
 #[test]
-fn a_weapon_takes_params_and_an_on_hit_list_and_an_on_end_list_only_of_a_projectile() {
+fn a_weapon_takes_params_and_an_on_hit_list_and_an_on_end_list_that_reaches_its_point() {
     let base = moba::tree();
     // A weapon's `on_hit` follows its attack, which reaches its target at once with no delivery.
     let on_hit = biting("on_hit");
@@ -667,15 +691,16 @@ fn a_weapon_takes_params_and_an_on_hit_list_and_an_on_end_list_only_of_a_project
     let packages = load(&edited(&base, [(MODE_DATA, edit)])).unwrap();
     let weapon = &packages.content().actions()["melee_creep_attack"];
     assert_eq!((weapon.on_hit.len(), weapon.keys.params.len()), (1, 1));
-    // Its `on_end` runs where its projectile ends, so a melee attack's ends nowhere
-    // (04-capabilities/combat.md, A weapon's end may run a list).
+    // Its `on_end` runs where its shot ends, a melee attack's where it strikes, which reaches a
+    // point and no unit to damage (04-capabilities/combat.md, A weapon's end may run a list;
+    // 04-capabilities/actions.md, An end reaches its point).
     let on_end = biting("on_end");
     let edit = Edit::Replace(MELEE_END, &on_end);
     let error = load(&edited(&base, [(MODE_DATA, edit)])).unwrap_err();
     let refused = |problem: &LoadProblem| {
         let effect = ActionProblem::Effect {
             list: ListHook::OnEnd,
-            rule: EffectRule::NoDelivery,
+            rule: EffectRule::NoUnit,
         };
         rule_at(problem, &entry("actions", "melee_creep_attack"), &effect)
     };

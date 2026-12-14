@@ -10,21 +10,22 @@ use crate::resetting::Resetting;
 use crate::unit_order::{HeldOrder, OrderDues, OrderedUnit, UnitOrder};
 use crate::waypoints::Waypoints;
 
-/// An order an AI call queued for the unit that thinks.
+/// An order the acting unit of a call takes: one an AI's call queued for the unit that thinks, or
+/// the sweep an action's list gives its caster (04-capabilities/control.md, A guard may sweep an
+/// area).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OrdersEffect(pub(crate) UnitOrder);
 
-/// For the unit that thinks in the call, which checked the order against the units as the phase
-/// began; no unit dies within Think. A unit that resets takes none.
+/// For the acting unit of the call, which lives as the call applies its effects: the unit that
+/// thinks, whose call checked the order against the units as the phase began, as no unit dies
+/// within Think, or an action's caster. A unit that resets takes none.
 impl Effect for OrdersEffect {
     const KIND: EffectKind = EffectKind::Order;
 
     fn apply(self, world: &mut World, frame: &mut Frame) {
         let now = frame.now();
-        let id = frame
-            .acting()
-            .expect("an order comes from the unit that thinks");
-        let entity = world.entity_of(id).expect("a unit that thinks lives");
+        let id = frame.acting().expect("an order goes to the acting unit");
+        let entity = world.entity_of(id).expect("an acting unit lives");
         let bounds = world.resource::<MapBook>().bounds;
         if world.entity(entity).contains::<Resetting>() {
             return;

@@ -7,7 +7,7 @@ use campfire_common::Ticks;
 use campfire_math::SinCos;
 use campfire_names::Filter;
 use campfire_units::{CellSplit, Ground, HeightGrid, MapSpace};
-use campfire_values::{DamageKind, RelationSet};
+use campfire_values::{AnyOf, DamageKind, RelationSet};
 
 use super::*;
 
@@ -165,7 +165,9 @@ fn a_shells_sphere_meets_the_lowest_id_it_selects_on_its_way_and_never_its_sourc
     // its inner points rise to 5 m, and its middle is (4, (1 + 15 + 15 + 1) ÷ 8 = 4, 0).
     let filters = |names: &[&str]| {
         let filters = names.iter().map(|name| FilterData::parse(name).unwrap());
-        shell(120, Num::int(2), 0, None).hitting(ProjectileHits::Units(filters.collect()))
+        shell(120, Num::int(2), 0, None).hitting(ProjectileHits::Units(
+            AnyOf::new(filters.collect()).unwrap(),
+        ))
     };
     let both = filters(&["hostiles", "allies"]);
     let fixture = |game: &mut Match, data: &ProjectileData| {

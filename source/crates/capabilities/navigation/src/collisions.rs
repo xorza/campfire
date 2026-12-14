@@ -5,7 +5,7 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_declarations::ById;
 use campfire_math::Distance;
 use campfire_players::OnMatch;
-use campfire_sim::{Keyed, Ordered, Position, StableId, Unpredicted};
+use campfire_sim::{EntityIndex, Keyed, Ordered, Position, StableId, Unpredicted};
 use campfire_units::{Body, Dead, Destination, Facing, ForcedMove, Leaving, MoveStep};
 use campfire_values::{Motion, Relations, TagSet, Team, UnitTags, UnitType};
 
@@ -53,7 +53,8 @@ impl Collisions {
     /// keeps: a body that may not be pushed, or that no contact names, stays where it stood. A
     /// walker the contacts leave in a static body stands at the nearest place it may, as
     /// `stand_clear` says. Two walkers of which one crushes the other, as `CrushSide::passes`
-    /// says, pass through each other (04-capabilities/navigation.md, A type may crush).
+    /// says, pass through each other, and a walker passes through a static body it crushes
+    /// (04-capabilities/navigation.md, A type may crush).
     pub(super) fn collide(
         mut units: Query<
             '_,
@@ -79,7 +80,10 @@ impl Collisions {
             Res<'_, ById<UnitType, CrushSpec>>,
             OnMatch<'_, '_, Relations>,
         ),
-        standing: Query<'_, '_, Has<ForcedMove>, StaticUnits>,
+        (standing, index): (
+            Query<'_, '_, (Has<ForcedMove>, Option<&Team>, Option<&UnitTags>), StaticUnits>,
+            Res<'_, EntityIndex>,
+        ),
         routes: (
             Option<Res<'_, PathingGrid>>,
             Option<(Res<'_, RoutePlanner>, ResMut<'_, RouteBudget>)>,
@@ -137,7 +141,7 @@ impl Collisions {
             }
         }));
         debug_assert_eq!(
-            standing.iter().filter(|&forced| !forced).count(),
+            standing.iter().filter(|&(forced, ..)| !forced).count(),
             statics.len(),
             "the static index holds the static bodies as the stage starts"
         );
@@ -148,7 +152,15 @@ impl Collisions {
             ContactBodies::Walkers { first, second } => {
                 sides[first].passes(sides[second], &relations)
             }
-            ContactBodies::Static { .. } => false,
+            ContactBodies::Static { walker, body } => {
+                let side = sides[walker];
+                side.crush.is_some() && {
+                    let entity = index.get(body.id).expect("a static body is a unit");
+                    let (_, team, tags) = standing.get(entity).expect("a static body stands");
+                    let tags = tags.map_or(TagSet::NONE, |tags| tags.tags);
+                    side.crushes(CrushSide::crushed(team.copied(), tags), &relations)
+                }
+            }
         }));
         unparted.set(Collider::resolve(&mut colliders, contacts, &crushing));
         if let (Some(grid), Some((planner, mut budget))) = routes {

@@ -47,9 +47,13 @@ pub enum OrderKind {
     /// A transport may assault).
     Attack,
     /// Move to the ground point `to`, within the map's bounds, which ends every loop, as any
-    /// other order does, and is the goal of what the unit drives (04-capabilities/production.md, A
-    /// tied unit may be driven).
+    /// other order does.
     Move { to: GroundPoint },
+    /// Aim at the ground point `to`, within the map's bounds, which no walk takes: the goal of
+    /// what the unit drives (04-capabilities/production.md, A tied unit may be driven), or the
+    /// mark of its orbit (04-capabilities/airfields.md, An orbit fires at its mark); it ends every
+    /// loop, as any other order does.
+    Aim { to: GroundPoint },
     /// Any other order, which ends every loop.
     Other,
 }

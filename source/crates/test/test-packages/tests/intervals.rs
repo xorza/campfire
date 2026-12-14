@@ -1,7 +1,7 @@
 //! A modifier's actions in the 3v3: a sting of the mode that a stung modifier's interval casts,
 //! and a mark that a marked modifier's start casts, which load, and each flaw of one, which fails
 //! the load with its own problem.
-use campfire_actions::{ActionProblem, SlotError};
+use campfire_actions::{ActionProblem, PipelineField, SlotError};
 use campfire_package::{LoadProblem, Place};
 use campfire_stats::ModifierActionError;
 use campfire_test_packages::Edit;
@@ -53,7 +53,7 @@ fn stung() -> Place {
     entry("modifiers", "stung")
 }
 
-const FLAWS: [Flaw; 10] = [
+const FLAWS: [Flaw; 11] = [
     // A modifier's interval action is an action of its package of the `interval` kind, and the
     // modifier has an interval (04-capabilities/stats.md, A modifier's interval may cast an
     // action).
@@ -80,6 +80,16 @@ const FLAWS: [Flaw; 10] = [
         Edit::Remove("modifiers.stung.interval_ms"),
         MODE,
         |problem| rule_at(problem, &stung(), &ModifierActionError::NoInterval),
+    ),
+    // A modifier's interval sets out no delivery, so its kind refuses one.
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set("actions.sting.delivery", r#"{ projectile = "tower_bolt" }"#),
+        MODE,
+        |problem| {
+            let error = ActionProblem::KindField(PipelineField::Delivery);
+            rule_at(problem, &entry("actions", "sting"), &error)
+        },
     ),
     // It aims at a unit, and runs from no slot: no unit type's slots and no loadout name one.
     Flaw {

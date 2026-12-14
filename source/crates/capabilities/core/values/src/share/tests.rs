@@ -1,4 +1,4 @@
-use campfire_codec::Toml;
+use campfire_codec::{Binary, Toml};
 
 use super::*;
 
@@ -25,6 +25,12 @@ fn a_share_writes_what_it_reads_back() {
         assert_eq!(Toml::parse::<Field>(written).unwrap(), field);
     }
     assert_eq!(Share::billionths(1_000_000_001), None);
+    // In binary, its billionths: 0.05 is 50,000,000 of them, and past a billion reads as none.
+    let twentieth = Share::billionths(50_000_000).unwrap();
+    assert_eq!(Binary::encode(&twentieth), Binary::encode(&50_000_000_u32));
+    let decoded: Share = Binary::decode(&Binary::encode(&twentieth)).unwrap();
+    assert_eq!(decoded, twentieth);
+    assert!(Binary::decode::<Share>(&Binary::encode(&1_000_000_001_u32)).is_err());
 }
 
 #[test]
@@ -37,15 +43,24 @@ fn a_share_is_exactly_the_decimal_data_writes() {
     let share = |text: &str| Share::parse(text);
     // 0.7 has no exact binary value; as a fraction of 10 it gives 70% of 300 exactly, and
     // 0.333 of 1000 is 333.
-    assert_eq!(share("0.7").unwrap().of(300), 210);
-    assert_eq!(share("0.333").unwrap().of(1000), 333);
-    assert_eq!(share("0.999999999").unwrap().of(1_000_000_000), 999_999_999);
-    assert_eq!(share("1.0").unwrap().of(7), 7);
-    assert_eq!(share("0").unwrap().of(7), 0);
+    let floor = |text: &str, amount| share(text).unwrap().of(amount, Rounding::Floor);
+    assert_eq!(floor("0.7", 300), 210);
+    assert_eq!(floor("0.333", 1000), 333);
+    assert_eq!(floor("0.999999999", 1_000_000_000), 999_999_999);
+    assert_eq!(floor("1.0", 7), 7);
+    assert_eq!(floor("0", 7), 0);
+    // 0.05 of 1000 is 50 itself, rounded up or down; of 1001, 50.05, up to 51 and down to 50.
+    let twentieth = share("0.05").unwrap();
+    assert_eq!(twentieth.of(1000, Rounding::Ceiling), 50);
+    assert_eq!(twentieth.of(1001, Rounding::Ceiling), 51);
+    assert_eq!(twentieth.of(1001, Rounding::Floor), 50);
     // Rounded down, toward −∞: 0.5 of 7 is 3, of −7 is −4; of the least step of a number,
     // ε, 0 and −ε.
     let half = share("0.5").unwrap();
-    assert_eq!((half.of(7), half.of(-7)), (3, -4));
+    assert_eq!(
+        (half.of(7, Rounding::Floor), half.of(-7, Rounding::Floor)),
+        (3, -4)
+    );
     assert_eq!(half.of_num(Num::EPSILON), Num::ZERO);
     assert_eq!(half.of_num(-Num::EPSILON), -Num::EPSILON);
     // 0.35 of 100 is 35, which it covers, and not 35 and the least step past it; 0.7 of 1, which
@@ -72,7 +87,7 @@ fn a_share_is_exactly_the_decimal_data_writes() {
         assert_eq!(share(refused), None, "{refused}");
     }
     let read = |text: &str| Toml::parse::<Field>(text).map(|field| field.share).ok();
-    let of = |text: &str| read(text).map(|share| share.of(100));
+    let of = |text: &str| read(text).map(|share| share.of(100, Rounding::Floor));
     assert_eq!(of("share = 1"), Some(100));
     assert_eq!(of("share = 0"), Some(0));
     assert_eq!(of("share = \"0.25\""), Some(25));

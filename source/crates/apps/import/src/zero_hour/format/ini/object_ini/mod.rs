@@ -4,6 +4,7 @@ use std::ops::Index;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{IniLine, IniText};
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::IniCrateTemplate;
+use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_reading::{
     OPEN_ALONE, OPEN_WITH_VALUE, OpenObject, Reading,
@@ -17,6 +18,8 @@ pub(crate) mod ini_assist;
 pub(crate) mod ini_auto_heal;
 pub(crate) mod ini_battle_plan;
 pub(crate) mod ini_build;
+pub(crate) mod ini_cash_hack;
+pub(crate) mod ini_cleanup;
 pub(crate) mod ini_collapse;
 pub(crate) mod ini_contain;
 pub(crate) mod ini_convert;
@@ -31,14 +34,19 @@ pub(crate) mod ini_death_weapon;
 pub(crate) mod ini_demo_trap;
 pub(crate) mod ini_detector;
 pub(crate) mod ini_eject_pilot;
+pub(crate) mod ini_emp;
 pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
 pub(crate) mod ini_fire_weapon;
 pub(crate) mod ini_flammable;
+pub(crate) mod ini_grant_stealth;
+pub(crate) mod ini_gunship;
+pub(crate) mod ini_gunship_deployment;
 pub(crate) mod ini_height_die;
 pub(crate) mod ini_horde;
 pub(crate) mod ini_laser_draw;
 pub(crate) mod ini_launcher_door;
+pub(crate) mod ini_leaflet_drop;
 pub(crate) mod ini_minefield;
 pub(crate) mod ini_minefield_maker;
 pub(crate) mod ini_neutron_blast;
@@ -57,6 +65,8 @@ pub(crate) mod ini_sabotage;
 pub(crate) mod ini_shroud_change;
 pub(crate) mod ini_slaved;
 pub(crate) mod ini_special_ability;
+pub(crate) mod ini_spy_vision;
+pub(crate) mod ini_status_test;
 pub(crate) mod ini_stealth;
 pub(crate) mod ini_sticky_bomb;
 pub(crate) mod ini_stream_draw;
@@ -66,6 +76,7 @@ pub(crate) mod ini_upgrade_die;
 pub(crate) mod ini_upgrade_module;
 pub(crate) mod ini_uplink_cannon;
 pub(crate) mod ini_voices;
+pub(crate) mod ini_weapon_bonus;
 pub(crate) mod module_class;
 pub(crate) mod neutron_blast;
 pub(crate) mod object_kinds;
@@ -167,8 +178,24 @@ impl ObjectFiles {
         self.objects.push(object);
     }
 
-    /// The objects read, every file read.
-    pub(crate) const fn finish(self) -> ObjectIni {
+    /// Adds the area object of the leaflets of each object of a `LeafletDropBehavior`, of no
+    /// field of its own, which the object's death lands (09-zero-hour.md, A leaflet's and a
+    /// pulse's ends disable), unless an object of its name is read, which no install holds.
+    fn add_leaflet_areas(&mut self) {
+        let areas: Vec<IniObject> = (self.objects())
+            .filter(|object| object.leaflet_drop().is_some())
+            .map(|object| IniLeafletDrop::area(&object.name))
+            .filter(|area| self.named(area).is_none())
+            .map(|area| IniObject::new(self.next_id(), area, IniFile(self.files)))
+            .collect();
+        for area in areas {
+            self.add(area);
+        }
+    }
+
+    /// The objects read, every file read, with the leaflets' areas the import makes of them.
+    pub(crate) fn finish(mut self) -> ObjectIni {
+        self.add_leaflet_areas();
         ObjectIni { files: self }
     }
 

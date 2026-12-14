@@ -1,5 +1,6 @@
 //! The kinds of entity and the marks that tell a unit's role.
 
+pub(crate) mod aim_only;
 pub(crate) mod avatar;
 pub(crate) mod dead;
 pub(crate) mod entity_filters;

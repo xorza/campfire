@@ -13,10 +13,12 @@ use crate::failure::CheckFailure;
 use crate::match_play::{self, BaseStarts, MatchPlay, PlayTools};
 use crate::pins::BikeSteps;
 
-/// GLA's combat cycle, its Rebel's machine gun, and Jarmen Kell, who takes a cycle's seat.
+/// GLA's combat cycle, its Rebel's machine gun, and Jarmen Kell and the Terrorist, who each take
+/// a cycle's seat.
 const BIKE: &str = "glavehiclecombatbike";
 const REBEL_GUN: &str = "weapon_glarebelbikermachinegun_if_r2_clear";
 const KELL: &str = "glainfantryjarmenkell";
+const TERRORIST: &str = "glainfantryterrorist";
 
 /// GLA's player slot in the play's match.
 const GLA: u32 = 1;
@@ -25,11 +27,13 @@ const GLA: u32 = 1;
 const AIM: i64 = 50;
 
 /// The combat cycle play on Tournament Desert (04-capabilities/interaction.md, A rider may change
-/// its container; 04-capabilities/interaction.md, An empty container may fall): player 1, America,
-/// and player 2, GLA, each from its base start, ordered nothing but the play's orders. GLA's first
-/// combat cycle, which its Rebel rides from its spawn, fires the Rebel's gun at the ground; Jarmen
-/// Kell takes the second's seat, whose Rebel gets off; then the first's Rebel gets off, and the
-/// cycle falls.
+/// its container; 04-capabilities/interaction.md, An empty container may fall; 09-zero-hour.md, A
+/// death weapon is a death action): player 1, America, and player 2, GLA, each from its base
+/// start, ordered nothing but the play's orders. GLA's first combat cycle, which its Rebel rides
+/// from its spawn, fires the Rebel's gun at the ground; Jarmen Kell takes the second's seat, whose
+/// Rebel gets off; the Terrorist takes the first's, whose Rebel gets off, and the cycle attacks
+/// that Rebel, the Terrorist's suicide killing it and its bomb, which the Terrorist's status sets
+/// off, killing the Rebel; then Kell gets off the second, and the cycle falls.
 #[derive(Debug)]
 pub(crate) struct BikePlay;
 
@@ -86,12 +90,24 @@ impl BikePlay {
         play.step_until("Kell's seat", |play| play.riding(kell))?;
         let changed = play.riders(second) == [kell] && !play.riding(seated);
 
-        play.order_as(GLA, &[Order::one(first, OrdersDirective::Evacuate)]);
-        play.step_until("the empty cycle's fall", |play| play.dead(first))?;
+        let terrorist = play.first_owned(TERRORIST, GLA)?;
+        let seat = OrdersDirective::Enter { target: first };
+        play.order_as(GLA, &[Order::one(terrorist, seat)]);
+        play.step_until("the Terrorist's seat", |play| play.riding(terrorist))?;
+        let rebel_off = !play.riding(rebel);
+        let blow_up = OrdersDirective::ForceAttack { target: rebel };
+        play.order_as(GLA, &[Order::one(first, blow_up)]);
+        play.step_until("the Terrorist's suicide", |play| play.dead(first))?;
+        let bombed = play.run_until(|play| play.dead(rebel));
+
+        play.order_as(GLA, &[Order::one(second, OrdersDirective::Evacuate)]);
+        play.step_until("the empty cycle's fall", |play| play.dead(second))?;
         Ok(BikeSteps {
             rebel_fired: fired == Some(usize::from(gun)),
             changed,
-            rebel_off: !play.riding(rebel),
+            rebel_off,
+            bombed,
+            kell_off: !play.riding(kell),
         })
     }
 

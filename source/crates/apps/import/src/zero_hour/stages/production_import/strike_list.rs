@@ -8,8 +8,7 @@ use campfire_math::Num;
 use campfire_values::Number;
 
 use crate::zero_hour::format::game_float;
-use crate::zero_hour::format::ini::creation_list_ini::{Creation, CreationNugget, Disposition};
-use crate::zero_hour::format::ini::death_type::DeathTypes;
+use crate::zero_hour::format::ini::creation_list_ini::CreationNugget;
 use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
@@ -17,13 +16,16 @@ use crate::zero_hour::format::ini::object_ini::set_condition::SetConditions;
 use crate::zero_hour::format::ini::weapon_ini::ShotDelay;
 use crate::zero_hour::looks::object_flight::ObjectFlight;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
+use crate::zero_hour::stages::production_import::bomb_end::{BombEnd, EndDoes};
 use crate::zero_hour::stages::production_import::power_strike::{
-    StrafeShot, StrikeDive, StrikeDrop, StrikeGas, StrikeMissile, StrikeParadrop, StrikeRun,
-    StrikeStrafe, StrikeTransport,
+    StrafeShot, StrikeDive, StrikeDrop, StrikeMissile, StrikeParadrop, StrikeRun, StrikeStrafe,
+    StrikeTransport,
 };
 use crate::zero_hour::stages::production_import::{ImportedAction, MadeSection};
 use crate::zero_hour::types::additions::Additions;
@@ -66,14 +68,14 @@ struct RunActions {
 }
 
 /// What a run's drop delivers, as its conversion plans it: a bomb, its drop action, its falling
-/// projectile type and the gas it makes as it dies, if any; a rider in a parachute, its drop
+/// projectile type and what it does as it dies beside its death weapons, if anything; a rider in a parachute, its drop
 /// action and the types of both; or missiles, its drop action and their projectile type.
 #[derive(Debug)]
 enum PlannedPayload<'r> {
     Bomb {
         drop: StrikeDrop,
         falls: PlannedType<'r>,
-        gas: Option<PlannedGas<'r>>,
+        end: Option<Box<BombEnd<'r>>>,
     },
     Parachute {
         drop: StrikeParadrop,
@@ -86,21 +88,14 @@ enum PlannedPayload<'r> {
     },
 }
 
-/// What a strike's bomb makes as it dies, as its conversion plans it: the death action of its
-/// bomb by its id, which delivers the gas, and the gas's falling projectile type.
-#[derive(Debug)]
-struct PlannedGas<'r> {
-    death: DeclaredName,
-    action: StrikeGas,
-    falls: PlannedType<'r>,
-}
-
 /// A strike's list once its types are made: its runs, the actions they deliver by, their drops
-/// and their bombs' deaths, by their ids, and what it loses.
+/// and their bombs' deaths, by their ids, the modifiers its areas apply, by their names, and what
+/// it loses.
 #[derive(Debug, Default)]
 pub(crate) struct StrikeMade {
     pub(crate) runs: Vec<StrikeRun>,
     pub(crate) actions: BTreeMap<DeclaredName, ImportedAction>,
+    pub(crate) modifiers: BTreeMap<DeclaredName, ImportedModifier>,
     pub(crate) losses: BTreeSet<PowerDropCause>,
 }
 
@@ -141,39 +136,63 @@ impl<'r> StrikeList<'r> {
         })
     }
 
-    /// Makes its transports', its bombs' and their gases', its riders', its parachutes' and its
-    /// missiles' types in `names`, and gives each bomb of a gas its death action in `additions`,
-    /// once; `Transport`, `Bomb`, `Payload` or `Missile` for one that another object took the name
-    /// of, a bomb, a gas or a missile another stage typed as a unit, which flies as none, a rider
-    /// another typed as a projectile, or a parachute another typed as no flier.
+    /// Makes its transports', its bombs' and their gases', mines' and areas', its riders', its
+    /// parachutes' and its missiles' types in `names`, writes each area's section and gives each
+    /// bomb of an end its death action in `additions`, once, and the modifier `emp` of `rules`
+    /// to its areas; `Transport`, `Bomb`, `Payload` or `Missile` for one that another object took
+    /// the name of, a bomb, a gas or a missile another stage typed as a unit, which flies as none,
+    /// an area another typed as a projectile, a rider another typed as a projectile, or a
+    /// parachute another typed as no flier.
     pub(crate) fn typed(
         self,
-        names: &mut ProductionNames<'r>,
+        (names, rules): (&mut ProductionNames<'r>, &RulesNames),
         additions: &mut Additions,
     ) -> Result<StrikeMade, PowerDropCause> {
         let mut typed = StrikeMade::default();
         for planned in self.runs {
             let made = match planned.payload {
-                PlannedPayload::Bomb { drop, falls, gas } => {
+                PlannedPayload::Bomb { drop, falls, end } => {
                     let fell = names.admit(falls).map_err(|_| PowerDropCause::Bomb)?;
                     if !fell.imported.is_projectile() {
                         return Err(PowerDropCause::Bomb);
                     }
                     let bomb = fell.name.clone();
-                    if let Some(gas) = gas {
-                        let fell = names.admit(gas.falls).map_err(|_| PowerDropCause::Bomb)?;
-                        if !fell.imported.is_projectile() {
-                            return Err(PowerDropCause::Bomb);
-                        }
+                    if let Some(BombEnd { death, does }) = end.map(|end| *end) {
+                        let made = match does {
+                            EndDoes::Gas { action, falls } => {
+                                let fell = names.admit(falls);
+                                let fell = fell.map_err(|_| PowerDropCause::Bomb)?;
+                                if !fell.imported.is_projectile() {
+                                    return Err(PowerDropCause::Bomb);
+                                }
+                                MadeSection::Gas(action)
+                            }
+                            EndDoes::Field { laid, mine } => {
+                                names.admit(mine).map_err(|_| PowerDropCause::Bomb)?;
+                                MadeSection::Field(laid)
+                            }
+                            EndDoes::Disable { area, unit } => {
+                                let landed = names.admit(unit);
+                                let landed = landed.map_err(|_| PowerDropCause::Bomb)?;
+                                if landed.imported.is_projectile() {
+                                    return Err(PowerDropCause::Bomb);
+                                }
+                                let landed = landed.name.clone();
+                                additions.type_mut(&landed).area = Some(area.write);
+                                (typed.modifiers.entry(rules.emp.clone()))
+                                    .or_insert_with(|| ImportedModifier::tagged(&rules.disabled));
+                                MadeSection::Disable(area.landing)
+                            }
+                        };
                         let deaths = &mut additions.type_mut(&bomb).deaths;
-                        if !deaths.contains(&gas.death) {
-                            deaths.push(gas.death.clone());
+                        if !deaths.contains(&death) {
+                            deaths.push(death.clone());
                         }
                         let action = ImportedAction {
                             keys: ActionKeys::new(Targeting::None),
-                            made: MadeSection::Gas(gas.action),
+                            made,
                         };
-                        typed.actions.insert(gas.death, action);
+                        typed.actions.insert(death, action);
                     }
                     MadeSection::Drop(drop)
                 }
@@ -385,17 +404,17 @@ impl<'r> PlannedRun<'r> {
 
 impl<'r> PlannedPayload<'r> {
     /// The bombs `object` of `rules`, which fall by themselves and fire a weapon as they die, or
-    /// make a gas that does as `PlannedGas::of` converts it, each of the bomb's projectile type;
-    /// `losses` takes a bomb's height that counts structures, its homing and its gas's losses.
-    /// `Bomb` for an object it does not drop.
+    /// do what `BombEnd::of` converts, or both, each of the bomb's projectile type; `losses` takes
+    /// a bomb's height that counts structures, its homing and its end's losses. `Bomb` for an
+    /// object it does not drop.
     fn bomb(
         rules: &'r ZeroHourRules,
         object: &str,
         losses: &mut Vec<PowerDropCause>,
     ) -> Result<Self, PowerDropCause> {
         let bomb = rules.objects.named(object).ok_or(PowerDropCause::Bomb)?;
-        let gas = PlannedGas::of(bomb, rules, losses)?;
-        if bomb.death_weapons().is_empty() && gas.is_none() {
+        let end = BombEnd::of(bomb, rules, losses)?.map(Box::new);
+        if bomb.death_weapons().is_empty() && end.is_none() {
             return Err(PowerDropCause::Bomb);
         }
         let fall = StrikeDrop::fall(bomb, rules.game_data.gravity)?;
@@ -412,7 +431,7 @@ impl<'r> PlannedPayload<'r> {
                 bomb: falls.name().declared().clone(),
             },
             falls,
-            gas,
+            end,
         })
     }
 
@@ -504,79 +523,5 @@ impl<'r> PlannedPayload<'r> {
             payload: payload.to_owned(),
         };
         Ok(Self::Missile { drop, missile })
-    }
-}
-
-impl<'r> PlannedGas<'r> {
-    /// The gas `bomb`, of `rules`, makes as it dies, none of no `CreateObjectDie`: of one module,
-    /// of every death, level and status, whose list makes one object `LIKE_EXISTING`, where the
-    /// bomb dies and at rest, that falls by itself and fires a weapon as it dies, as
-    /// `OCL_DaisyCutterExplode` makes the Daisy Cutter's gas, its death action's id
-    /// `death_<list>`; `losses` takes the debris the list throws, and the gas's height that
-    /// counts structures. `Bomb` for a bomb that makes other than that as it dies.
-    fn of(
-        bomb: &IniObject,
-        rules: &'r ZeroHourRules,
-        losses: &mut Vec<PowerDropCause>,
-    ) -> Result<Option<Self>, PowerDropCause> {
-        let [die] = bomb.create_dies() else {
-            return if bomb.create_dies().is_empty() {
-                Ok(None)
-            } else {
-                Err(PowerDropCause::Bomb)
-            };
-        };
-        let list = die.list.as_deref().ok_or(PowerDropCause::Bomb)?;
-        if die.deaths != DeathTypes::ALL || die.filtered {
-            return Err(PowerDropCause::Bomb);
-        }
-        let nuggets = rules.creation_lists.lists().get(list);
-        let nuggets = nuggets.ok_or(PowerDropCause::Bomb)?;
-        let mut made = None;
-        for nugget in nuggets {
-            match nugget {
-                CreationNugget::Objects(creation) if made.is_none() => made = Some(creation),
-                CreationNugget::Debris(_) => losses.push(PowerDropCause::Debris),
-                CreationNugget::Objects(_)
-                | CreationNugget::Deliver(_)
-                | CreationNugget::Attack(_)
-                | CreationNugget::FireWeapon(_)
-                | CreationNugget::Other(_) => return Err(PowerDropCause::Bomb),
-            }
-        }
-        let like_existing = Disposition {
-            like_existing: true,
-            ..Disposition::default()
-        };
-        let gas = made.filter(|made| {
-            made.offset == [0.0; 3]
-                && made.count == 1
-                && made.disposition == like_existing
-                && !made.inside
-        });
-        let Some(Creation { names, .. }) = gas else {
-            return Err(PowerDropCause::Bomb);
-        };
-        let [gas] = names.as_slice() else {
-            return Err(PowerDropCause::Bomb);
-        };
-        let gas = rules.objects.named(gas).ok_or(PowerDropCause::Bomb)?;
-        if gas.fired_at_death().next().is_none() || !gas.create_dies().is_empty() {
-            return Err(PowerDropCause::Bomb);
-        }
-        let fall = StrikeDrop::fall(gas, rules.game_data.gravity)?;
-        let falls = PlannedType::projectile(gas, fall, rules);
-        let falls = falls.map_err(|_| PowerDropCause::Bomb)?;
-        if gas.height_die().is_some_and(|die| die.counts_structures) {
-            losses.push(PowerDropCause::StructureHeight);
-        }
-        let death = ImportName::latin(list).id("death");
-        Ok(Some(Self {
-            death: death.map_err(|_| PowerDropCause::LongName)?,
-            action: StrikeGas {
-                gas: falls.name().declared().clone(),
-            },
-            falls,
-        }))
     }
 }

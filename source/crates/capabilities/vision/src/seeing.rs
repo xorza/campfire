@@ -5,6 +5,7 @@ use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_geometry::Shape;
+use campfire_names::Filter;
 use campfire_players::{OnMatch, Player};
 use campfire_sim::{Position, SimTick};
 use campfire_units::{Body, Dead, Disguise, MoveStep, SeenBy, Sighted};
@@ -19,6 +20,7 @@ use crate::reveals::Reveals;
 use crate::seen_cells::SeenCells;
 use crate::shown_range::ShownRange;
 use crate::sight::Sight;
+use crate::spies::Spies;
 use crate::vision_book::VisionBook;
 use crate::vision_grid::VisionGrid;
 
@@ -43,17 +45,39 @@ type Seers<'w, 's> = Query<
     (Without<Dead>, Sighted),
 >;
 
+/// The living units, of which those of a type that spies spy (04-capabilities/vision.md, A type
+/// may spy).
+type Spiers<'w, 's> =
+    Query<'w, 's, (&'static Team, &'static UnitType, Option<&'static UnitTags>), Without<Dead>>;
+
+/// What each spy of a stage spies on: its unit's team, and the units it selects, as that team
+/// regards theirs.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Spying {
+    team: Team,
+    on: Filter,
+}
+
+/// What a stage's seers look by: the look of each type every other group sees, the tag of the
+/// hidden each type detects alone, and the spies under way.
+#[derive(Debug, Clone, Copy)]
+struct LookBooks<'a> {
+    shown: &'a ById<UnitType, ShownRange>,
+    detected: &'a ById<UnitType, DetectedTag>,
+    spying: &'a [Spying],
+}
+
 impl Seeing {
-    /// Reveals the cells each living unit with a sight sees to its vision group, but the cells of
-    /// every brush other than the one it stands in, and those within its detection range each
-    /// such unit whose tags detect detects to its group's detection, and each reveal under way its
-    /// cells, brush included, to its team's group, then gives each unit the teams that see it: its
-    /// own group's, and those of each group whose cells hold it, or, for a unit its tags hide,
-    /// whose sight and detection both hold a cell of it; and, on a grid that
-    /// says so, a unit that does not walk, of a team another regards as neutral, that team too
-    /// where it explored its cell, as Zero Hour draws a neutral immobile object in the fog
-    /// (04-capabilities/vision.md, A neutral building stands in the fog). A disguise that a team
-    /// hostile to its unit's detects ends. The groups follow the relations as they change.
+    /// Reveals the cells each living unit with a sight sees to its vision group and to those of
+    /// the teams whose spies select it, but the cells of every brush other than the one it stands
+    /// in, and those within its detection range each such unit whose tags detect detects to its
+    /// group's detection, and each reveal under way its cells, brush included, to its team's group,
+    /// then gives each unit the teams that see it: its own group's, and those of each group whose
+    /// cells hold it, or, for a unit its tags hide, whose sight and detection both hold a cell of
+    /// it; and, on a grid that says so, a unit that does not walk, of a team another regards as
+    /// neutral, that team too where it explored its cell, as Zero Hour draws a neutral immobile
+    /// object in the fog (04-capabilities/vision.md, A neutral building stands in the fog). A
+    /// disguise that a team hostile to its unit's detects ends. The groups follow the relations as they change.
     pub(super) fn see(
         (vision, relations, tick): (
             Res<'_, VisionBook>,
@@ -61,10 +85,12 @@ impl Seeing {
             Res<'_, SimTick>,
         ),
         (mut reveals, mut refused): (ResMut<'_, Reveals>, ResMut<'_, RefusedReveals>),
-        (seers, shown, detected): (
+        (seers, shown, detected, spies, spiers): (
             Seers<'_, '_>,
             Res<'_, ById<UnitType, ShownRange>>,
             Res<'_, ById<UnitType, DetectedTag>>,
+            Res<'_, ById<UnitType, Spies>>,
+            Spiers<'_, '_>,
         ),
         mut units: Query<
             '_,
@@ -81,7 +107,11 @@ impl Seeing {
             ResMut<'_, Fog>,
             Query<'_, '_, (&Team, &ExploredCells), With<Player>>,
         ),
-        (mut neutral, mut hostile): (Local<'_, Vec<TeamSet>>, Local<'_, Vec<TeamSet>>),
+        (mut neutral, mut hostile, mut spying): (
+            Local<'_, Vec<TeamSet>>,
+            Local<'_, Vec<TeamSet>>,
+            Local<'_, Vec<Spying>>,
+        ),
         mut commands: Commands<'_, '_>,
     ) {
         let grid = vision.grid().expect("a map with a grid is seen");
@@ -92,12 +122,18 @@ impl Seeing {
         }
         let changed = relations.is_changed() || vision.is_changed();
         let now = tick.start();
+        Self::spying(&spies, &spiers, &mut spying);
+        let looks = LookBooks {
+            shown: &shown,
+            detected: &detected,
+            spying: &spying,
+        };
         Self::fill(
             &mut fog,
             grid,
             &relations,
             changed,
-            (&seers, &shown, &detected),
+            (&seers, looks),
             |fog| {
                 // A write marks the reveals changed, so a tick in which none ends writes nothing.
                 if reveals.any_ended(now) {
@@ -199,6 +235,11 @@ impl Seeing {
             Res<'_, ById<UnitType, ShownRange>>,
             Res<'_, ById<UnitType, DetectedTag>>,
         ),
+        (spies, spiers, mut spying): (
+            Res<'_, ById<UnitType, Spies>>,
+            Spiers<'_, '_>,
+            Local<'_, Vec<Spying>>,
+        ),
         mut fog: ResMut<'_, Fog>,
     ) {
         let grid = vision.grid().expect("a map with a grid is seen");
@@ -208,16 +249,15 @@ impl Seeing {
             tick.start().get() == 0 || !reveals.any_ended(Tick::new(tick.start().get() - 1)),
             "the reveals the last Vision stage kept"
         );
-        Self::fill(
-            &mut fog,
-            grid,
-            &relations,
-            true,
-            (&seers, &shown, &detected),
-            |fog| {
-                fog.count_new(grid, &reveals);
-            },
-        );
+        Self::spying(&spies, &spiers, &mut spying);
+        let looks = LookBooks {
+            shown: &shown,
+            detected: &detected,
+            spying: &spying,
+        };
+        Self::fill(&mut fog, grid, &relations, true, (&seers, looks), |fog| {
+            fog.count_new(grid, &reveals);
+        });
     }
 
     /// Whether the fog holds no Vision stage's sight, as a new or a restored match's does.
@@ -225,28 +265,50 @@ impl Seeing {
         !fog.is_filled()
     }
 
-    /// Fills `fog` with what `seers` see on `grid`, each shown as its type's look in `shown`
-    /// says and detecting the hidden of its type's tag in `detected` alone, its groups built
-    /// again from `relations` first when they `changed`, then with what `reveals` adds.
+    /// Fills `spying` with what each living unit of a type of `spies` spies on, of `spiers`, while
+    /// its tags pass its spy's.
+    fn spying(spies: &ById<UnitType, Spies>, spiers: &Spiers<'_, '_>, spying: &mut Vec<Spying>) {
+        spying.clear();
+        if spies.is_empty() {
+            return;
+        }
+        for (&team, &unit_type, tags) in spiers {
+            let Some(spies) = spies.get(unit_type) else {
+                continue;
+            };
+            let tags = tags.map_or(TagSet::NONE, |tags| tags.tags);
+            spying.extend(spies.on(tags).map(|on| Spying { team, on }));
+        }
+    }
+
+    /// Fills `fog` with what `seers` see on `grid`, each shown as its type's look in `looks` says,
+    /// detecting the hidden of its type's tag there alone and seeing for each team whose spy there
+    /// selects it, its groups built again from `relations` first when they `changed`, then with
+    /// what `reveals` adds.
     fn fill(
         fog: &mut Fog,
         grid: &VisionGrid,
         relations: &Relations,
         changed: bool,
-        (seers, shown, detected): (
-            &Seers<'_, '_>,
-            &ById<UnitType, ShownRange>,
-            &ById<UnitType, DetectedTag>,
-        ),
+        (seers, looks): (&Seers<'_, '_>, LookBooks<'_>),
         reveals: impl FnOnce(&mut Fog),
     ) {
         if changed || !fog.is_filled() {
             fog.rebuild(grid, relations);
         }
+        let LookBooks {
+            shown,
+            detected,
+            spying,
+        } = looks;
         let seers = seers.iter().map(
             |(entity, position, &team, sight, tags, detect, unit_type)| {
                 let detects = tags.is_some_and(|tags| tags.properties.detects());
                 let range = sight.range();
+                let holds = tags.map_or(TagSet::NONE, |tags| tags.tags);
+                let spied = (spying.iter())
+                    .filter(|spy| spy.on.selects(relations.between(spy.team, team), holds))
+                    .fold(TeamSet::NONE, |teams, spy| teams.with(spy.team));
                 Seer {
                     slot: entity.index_u32() as usize,
                     position: position.get(),
@@ -258,10 +320,8 @@ impl Seeing {
                             .and_then(|&unit_type| detected.get(unit_type))
                             .map(|&DetectedTag(tag)| tag),
                     }),
-                    shown: unit_type.and_then(|&unit_type| {
-                        let holds = tags.map_or(TagSet::NONE, |tags| tags.tags);
-                        shown.get(unit_type)?.range_for(holds)
-                    }),
+                    shown: unit_type.and_then(|&unit_type| shown.get(unit_type)?.range_for(holds)),
+                    spied,
                 }
             },
         );

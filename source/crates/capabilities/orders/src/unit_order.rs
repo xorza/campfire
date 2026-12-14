@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attack_move::AttackMove;
 use crate::formation::{Formation, FormationPlace};
-use crate::guard::{Guard, GuardTargets};
+use crate::guard::{Guard, GuardSweep, GuardTargets};
 use crate::resetting::Resetting;
 use crate::waypoints::Waypoints;
 
@@ -39,6 +39,11 @@ pub enum UnitOrder {
         party: Option<Party>,
         pace: Option<Distance>,
     },
+    /// Aim at the ground point `x`, `z`, which no walk takes and which changes nothing of the
+    /// unit's own: what the unit drives goes there, or its orbit's mark does
+    /// (04-capabilities/production.md, A tied unit may be driven; 04-capabilities/airfields.md, An
+    /// orbit fires at its mark).
+    Aim { x: Num, z: Num },
     /// Attack what `aim` names: a living enemy, a forced unit or a point of the ground within the
     /// world's bounds, that a weapon of the unit selects.
     Attack { aim: AttackAim },
@@ -84,11 +89,13 @@ pub enum UnitOrder {
     /// does.
     Formation { place: Option<FormationPlace> },
     /// Drop the target, walk to the ground point `x`, `z` off any path, and guard it, taking
-    /// `targets`, until another order.
+    /// `targets`, until another order, or sweep it by `sweep`, which an effect alone gives
+    /// (04-capabilities/control.md, A guard may sweep an area).
     Guard {
         x: Num,
         z: Num,
         targets: GuardTargets,
+        sweep: Option<GuardSweep>,
     },
 }
 
@@ -184,7 +191,8 @@ impl UnitOrder {
     /// an evacuation drops the path (04-capabilities/control.md, Any order other than a waypoint
     /// drops the path). A formation's move walks at its pace, and any other walk an order sets at
     /// the unit's own step; a formation takes the unit's place in it at once, held or not, and is
-    /// not announced, as it changes no loop of the unit. A guard walks the unit to its point, which
+    /// not announced, as it changes no loop of the unit; an aim is given at once, held or not,
+    /// and changes nothing of the unit's but its announce. A guard walks the unit to its point, which
     /// its announce gives it until any other order but an exit, an evacuation or a formation,
     /// scanning first in this tick (04-capabilities/control.md, A guard is a standing order at a
     /// point). What it does to the unit's progress, its route and its path makes the unit due in
@@ -225,6 +233,15 @@ impl UnitOrder {
             }
             return None;
         }
+        if let Self::Aim { .. } = self {
+            return Some(GivenOrder {
+                entity,
+                id,
+                order: self,
+                kind: self.kind(bounds, at.get()),
+                guard: None,
+            });
+        }
         if let Some(mut held) = held {
             if self == Self::Stop {
                 held.drop_order();
@@ -247,7 +264,12 @@ impl UnitOrder {
         }
         let ground = |x, z| bounds.ground_point([x, z], at.get());
         let guard = match self {
-            Self::Guard { x, z, targets } => Some(Guard::at(ground(x, z), targets, now)),
+            Self::Guard {
+                x,
+                z,
+                targets,
+                sweep,
+            } => Some(Guard::at(ground(x, z), targets, sweep, now)),
             Self::Exit { .. } | Self::Evacuate => None,
             _ => Some(Guard::NONE),
         };
@@ -333,6 +355,7 @@ impl UnitOrder {
                 None
             }
             Self::Formation { .. } => unreachable!("a formation was given before any loop"),
+            Self::Aim { .. } => unreachable!("an aim was given before any loop"),
         };
         if let Some(underway) = &mut underway {
             underway.set_attack_target(None, dues);
@@ -408,6 +431,12 @@ impl UnitOrder {
             Self::Move { x, z, .. } => {
                 let [x, z] = bounds.clamp_ground([x, z]);
                 OrderKind::Move {
+                    to: GroundPoint { x, z },
+                }
+            }
+            Self::Aim { x, z } => {
+                let [x, z] = bounds.clamp_ground([x, z]);
+                OrderKind::Aim {
                     to: GroundPoint { x, z },
                 }
             }

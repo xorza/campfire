@@ -54,3 +54,20 @@ fn a_float_share_is_its_nearest_billionth_from_0_to_1() {
         [None, None, None]
     );
 }
+
+#[test]
+fn a_written_share_is_the_shortest_decimal_of_its_float() {
+    let parts = |value: f32| to_written_share(value).map(Share::parts);
+    // 5 / 100 in `f32` is 0.0500000007450580596923828125, whose nearest billionth is
+    // 50,000,001, and whose shortest decimal is 0.05, 50,000,000; 1 / 3 writes 0.33333334.
+    assert_eq!(to_share(5.0 / 100.0).map(Share::parts), Some(50_000_001));
+    assert_eq!(parts(5.0 / 100.0), Some(50_000_000));
+    assert_eq!(parts(20.0 / 100.0), Some(200_000_000));
+    assert_eq!(parts(1.0 / 3.0), Some(333_333_340));
+    assert_eq!([parts(0.0), parts(1.0)], [Some(0), Some(1_000_000_000)]);
+    // Below 0, past 1, of more than nine digits, and not a number are none.
+    assert_eq!(
+        [parts(-0.05), parts(1.5), parts(1e-10), parts(f32::NAN)],
+        [None, None, None, None]
+    );
+}

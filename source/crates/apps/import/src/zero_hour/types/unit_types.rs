@@ -191,6 +191,7 @@ impl ImportedTypes {
             tags: _,
             detect_range: _,
             detects: _,
+            spies: _,
         } = added;
         if let Some(production) = production {
             writer.section(production);

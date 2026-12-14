@@ -1,11 +1,12 @@
 use campfire_actions::{
-    EffectData, EffectError, EffectResolveCx, EffectRuleCx, LaunchId, LaunchLists, ListedAt,
-    ListedEffect, ListedEffects, ListedSpec,
+    ActionTarget, EffectData, EffectError, EffectResolveCx, EffectRuleCx, EffectTo, LaunchId,
+    LaunchLists, ListedAt, ListedEffect, ListedEffects, ListedSpec,
 };
 use campfire_codec::{TomlError, TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookError, Listed, ReadValue, SectionReaders};
 use campfire_deliveries::Delivering;
+use campfire_geometry::Metric;
 use campfire_script::{ApiBuilder, CallError, Frame, View};
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
@@ -90,7 +91,7 @@ impl ListedEffect for LandEffectData {
     }
 
     fn takes_point(&self) -> bool {
-        false
+        true
     }
 
     fn rule(&self, cx: &dyn EffectRuleCx) -> Result<(), BookError> {
@@ -117,16 +118,22 @@ impl ListedEffect for LandEffectData {
 
 impl ListedSpec for LandEffectSpec {
     /// Queues an area of its type, of the call's action at its rank from its acting unit, which
-    /// runs the launch's lists, where the unit stands as `view` reads it; none when the unit is
-    /// gone.
+    /// runs the launch's lists, at the point its list reached, or where the unit it applies to
+    /// stands as `view` reads it, on the ground under it on a planar map, whose area reaches by the
+    /// ground alone; none when that unit is gone (04-capabilities/actions.md, A landing may land at
+    /// a point).
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let (Some(source), Some(action)) = (frame.acting(), frame.action()) else {
             unreachable!("a list runs for its action's acting unit")
         };
         // A unit gone, as a source despawned while its delivery flew, has no place: its area
         // lands nothing, as one whose source is gone does.
-        let Some(row) = view.row(at.unit()) else {
-            return Ok(());
+        let position = match (at.to, at.reached) {
+            (EffectTo::Reached, ActionTarget::Point(point)) => point,
+            _ => match view.row(at.unit()) {
+                Some(row) => row.position,
+                None => return Ok(()),
+            },
         };
         let by = Delivering {
             source,
@@ -135,11 +142,15 @@ impl ListedSpec for LandEffectSpec {
             start: frame.start(),
             launch: Some(self.launch),
         };
+        let position = match view.metric() {
+            Metric::Planar => position.ground(),
+            Metric::Spatial => position,
+        };
         frame.queue(AreasEffect {
             id: None,
             by,
             unit_type: self.area,
-            position: row.position,
+            position,
         });
         Ok(())
     }

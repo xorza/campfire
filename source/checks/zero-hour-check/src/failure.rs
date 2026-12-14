@@ -9,15 +9,17 @@ use derive_more::Display;
 
 use crate::decal_ground::DecalGround;
 use crate::pins::{
-    AvengerSteps, BikeSteps, BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ContainedCounts,
-    CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DrivenCounts, DroneSteps,
-    DropZoneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts,
-    GarrisonSteps, HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts,
-    MapCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps,
-    PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
-    SalvageSteps, ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts,
-    StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps,
-    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    AvengerSteps, BikeSteps, BotBase, BotMatchEnd, BountySteps, CaptureSteps, CombatSteps,
+    ConstructSteps, ContainedCounts, CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps,
+    DeploySteps, DisableSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps,
+    FactorySteps, FightSteps, Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, GunshipSteps,
+    HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts,
+    MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps,
+    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
+    ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SoundCounts, SpawnSteps, SpySteps,
+    StealSteps, StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps,
+    TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts,
+    WorkerSteps,
 };
 use crate::play::Play;
 
@@ -281,12 +283,36 @@ pub(crate) enum CheckFailure {
     /// The steal play's money differs from the expected.
     #[display("it played the steal as {_0}")]
     StealPlay(Box<Differs<StealSteps>>),
+    /// The bounty play's money differs from the expected.
+    #[display("it played the bounty as {_0}")]
+    BountyPlay(Box<Differs<BountySteps>>),
+    /// The spy play's sight differs from the expected.
+    #[display("it played the spy as {_0}")]
+    SpyPlay(Box<Differs<SpySteps>>),
     /// The demolitions play's blasts, charge or disguise differ from the expected.
     #[display("it played the demolitions as {_0}")]
     DemolitionsPlay(Box<Differs<DemolitionsSteps>>),
     /// The mines play's field or its mine differ from the expected.
     #[display("it played the mines as {_0}")]
     MinesPlay(Box<Differs<MinesSteps>>),
+    /// The Frenzy play's damage, its spared dozer or its time differ from the expected.
+    #[display("it played Frenzy as {_0}")]
+    FrenzyPlay(Box<Differs<FrenzySteps>>),
+    /// The GPS Scrambler play's hiding, its spared center or its time differ from the expected.
+    #[display("it played the GPS Scrambler as {_0}")]
+    ScramblerPlay(Box<Differs<ScramblerSteps>>),
+    /// A unit power's play's units differ from the expected.
+    #[display("it played the unit power as {_0}")]
+    SpawnPlay(Box<Differs<SpawnSteps>>),
+    /// A disabling power's play's spared unit or its time differ from the expected.
+    #[display("it played the disabling power as {_0}")]
+    DisablePlay(Box<Differs<DisableSteps>>),
+    /// The Spectre Gunship play's gunships, its aim or its kills differ from the expected.
+    #[display("it played the Spectre Gunship as {_0}")]
+    GunshipPlay(Box<Differs<GunshipSteps>>),
+    /// The Sneak Attack play's start or tunnel differ from the expected.
+    #[display("it played Sneak Attack as {_0}")]
+    ConstructPlay(Box<Differs<ConstructSteps>>),
     /// A superweapon play's timers or strike differ from the expected.
     #[display("it played the superweapon as {_0}")]
     SuperweaponPlay(Box<Differs<SuperweaponSteps>>),

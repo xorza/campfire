@@ -725,6 +725,7 @@ pub mod internals {
     pub struct TestBuild<'a> {
         pub range: Num,
         pub time: Ticks,
+        pub cooldown: Ticks,
         pub resource_cost: Option<ResourceAmount>,
         pub build: NewBuild<'a>,
     }
@@ -815,11 +816,12 @@ pub mod internals {
             }
         }
 
-        /// Adds `build`, aimed at a point, no pool and no cooldown, to the match's action book
-        /// and its build book.
+        /// Adds `build`, aimed at a point, no pool, to the match's action book and its build
+        /// book.
         pub fn add_build(world: &mut World, build: TestBuild<'_>) -> ActionId {
             let action = TestAction {
                 resource_cost: build.resource_cost,
+                cooldown: build.cooldown,
                 ..TestAction::new(
                     ActionKind::Build,
                     Aim::Point { clamp: false },

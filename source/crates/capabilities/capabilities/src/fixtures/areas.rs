@@ -5,7 +5,7 @@ use campfire_declarations::ById;
 use campfire_declarations::internals::BookLoad;
 use campfire_deliveries::Delivering;
 use campfire_math::{Distance, Num};
-use campfire_names::Filter;
+use campfire_names::{Filter, Filters};
 use campfire_sim::IdAllocator;
 use campfire_values::{ActionId, Rank, RelationSet, UnitType};
 
@@ -24,7 +24,7 @@ impl AreasFixtures for Areas {
             radius: Distance::new(radius).expect("a test's radius from 0"),
             delay: Ticks::new(0),
             duration: Ticks::new(1),
-            affects: Filter::of_release_relations(RelationSet::All),
+            affects: Filters::from(Filter::of_release_relations(RelationSet::All)),
             inside: Inside::default(),
         };
         ById::<UnitType, AreaSpec>::amend(world, |_, book| book.set(unit_type, spec));

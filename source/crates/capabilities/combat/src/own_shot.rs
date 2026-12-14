@@ -8,6 +8,7 @@ use campfire_values::{ActionId, Allegiance, Rank, UnitType};
 
 use crate::damage::{Damage, DamageCause};
 use crate::pass_queue::PassQueue;
+use crate::shot_end::ShotEnd;
 use crate::splash_shot::SplashShot;
 use crate::swell::SwellShare;
 use crate::weapon::Weapon;
@@ -38,14 +39,21 @@ pub(crate) enum ShotAt {
 impl OwnShot<'_> {
     /// Fires the shot at `struck` in `now`: its splash about where it strikes among `splashes`
     /// (`splash`), or a weapon of no splash's damage to the unit it strikes, in `queue`, but a
-    /// suicide's, which strikes its unit alone; then its unit's suicide, if any.
+    /// suicide's, which strikes its unit alone; then its unit's suicide, if any; and the end of a
+    /// weapon that ends where it strikes, among `ends`, which a match that runs scripts holds.
     pub(crate) fn fire(
         &self,
         struck: ShotAt,
-        splashes: &mut Due<SplashShot>,
+        (splashes, ends): (&mut Due<SplashShot>, Option<&mut Due<ShotEnd>>),
         queue: &mut PassQueue,
         now: Tick,
     ) {
+        if self.weapon.ends
+            && let Some(ends) = ends
+        {
+            let (ShotAt::Place(at) | ShotAt::Unit { at, .. }) = struck;
+            ends.push(self.end(at));
+        }
         match struck {
             ShotAt::Place(at) | ShotAt::Unit { at, .. } if self.weapon.splash().is_some() => {
                 splashes.push(self.splash(at).expect("a weapon of a splash splashes"));
@@ -71,6 +79,18 @@ impl OwnShot<'_> {
         }
         if let Some(suicide) = self.suicide() {
             queue.push_damage(suicide, now);
+        }
+    }
+
+    /// Its end, where it strikes about `at`: there, or at its unit's place for a splash at its
+    /// source.
+    pub(crate) fn end(&self, at: Vec3) -> ShotEnd {
+        let at_source = self.weapon.splash().is_some_and(|splash| splash.at_source);
+        ShotEnd {
+            source: self.source,
+            allegiance: self.allegiance,
+            damage: self.damage(),
+            at: if at_source { self.place } else { at },
         }
     }
 

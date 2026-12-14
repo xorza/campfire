@@ -173,12 +173,14 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
     let (client, server) = (system_names(&mut world), server_only_systems(&server));
     let own = [
         "campfire_abilities::toggles::Toggles::run_toggles",
-        // The runs' aircraft's leave, entry and drops, which a client hears of as they come.
         // The public timers, which list units a client may not hold.
         "campfire_actions::public_timers::PublicTimers::list",
+        // The runs' aircraft's leave, entry, drops and orbits, which a client hears of as they
+        // come.
         "campfire_airfields::run_flights::RunFlights::deliver",
         "campfire_airfields::run_flights::RunFlights::enter",
         "campfire_airfields::run_flights::RunFlights::leave",
+        "campfire_airfields::run_orbits::RunOrbits::orbit",
         "campfire_airfields::sorties::Sorties::kill_held",
         "campfire_airfields::sorties::Sorties::refill_decoys",
         "campfire_airfields::sorties::Sorties::upkeep",
@@ -206,7 +208,6 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_interaction::containers::Containers::muster",
         "campfire_items::trade_orders::TradeOrders::trade_items",
         "campfire_orders::acquiring::Acquiring::scan",
-        "campfire_orders::attack_move::AttackMove::walk_on",
         "campfire_orders::guarding::Guarding::watch",
         "campfire_production::builder::Builder::show_work",
         "campfire_production::docks::Docks::heal",

@@ -17,20 +17,20 @@ use campfire_host::KnownCommanded;
 use campfire_host::Os;
 use campfire_host::PlayerSigner;
 use campfire_host::ReceiptWriter;
-use campfire_host::ReceivedTick;
 use campfire_host::SentInputs;
 use campfire_host::ServerPin;
 use campfire_host::SessionSigner;
 use campfire_host::TickRun;
 use campfire_host::WorkerFaults;
 use campfire_host::{JoinState, Joining};
+use campfire_host::{ReceivedTick, ShownTick};
 use campfire_net_connection::Client;
 use campfire_net_interpolation::InterpolationSystems;
 use campfire_net_link::Link;
 use campfire_net_prediction::{PredictionSetup, RollbackSystems};
 use campfire_net_replication::{ReplicationReceiver, ReplicationSystems};
 use campfire_net_stack::ClientPlugins;
-use campfire_net_timeline::Rollback;
+use campfire_net_timeline::{Rollback, TimelineSystems};
 use campfire_package::ModePackages;
 use campfire_protocol::Signer;
 use campfire_runner::{SessionRules, TermsError};
@@ -132,6 +132,7 @@ impl Plugin for SimClientPlugin {
         world.init_resource::<SentInputs>();
         world.init_resource::<KnownCommanded>();
         world.init_resource::<ReceivedTick>();
+        world.init_resource::<ShownTick>();
         world.init_resource::<TickRun>();
         if let Some(data) = &self.data {
             world.insert_resource(ReceiptWriter::start(Arc::clone(data)));
@@ -207,6 +208,7 @@ impl Plugin for SimClientPlugin {
                 .chain()
                 .after(ReplicationSystems::Receive),
         );
+        app.add_systems(PreUpdate, TickFollow::shown.after(TimelineSystems::Advance));
         app.add_systems(
             PreUpdate,
             PredictedTick::rewrite_after_rollback

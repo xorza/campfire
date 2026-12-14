@@ -28,6 +28,7 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, IniTurretP
 use crate::zero_hour::format::ini::object_ini::geometry::GeometryShape;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSpawn;
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
@@ -245,9 +246,12 @@ impl ImportedType {
                 .locomotors
                 .get(name)
                 .ok_or_else(|| TypeError::NoLocomotor(name.clone()))?;
-            // A jet and a delivery's transport fly their wings; another winged object flies none.
+            // A jet, a delivery's transport and a gunship fly their wings; another winged object
+            // flies none.
             let fight = object.fight();
-            let flies = locomotor.wings() && (fight.jet.is_some() || fight.delivery.is_some());
+            let flown =
+                fight.jet.is_some() || fight.delivery.is_some() || object.gunship().is_some();
+            let flies = locomotor.wings() && flown;
             if drive.is_none() && (locomotor.drives() || locomotor.hovers() || flies) {
                 drive = Some(locomotor);
             }
@@ -450,6 +454,20 @@ impl ImportedType {
                 })
             })
             .transpose()?;
+        // A cleanup scans for the hazards each `ScanRate`, hidden or not, in place of an idle
+        // scan, which no type of the install has beside it (09-zero-hour.md, An ambulance cleans
+        // what its scan finds).
+        let acquire = match object.cleanup() {
+            Some(cleanup) => {
+                let scan_ms = game_time::of_duration(cleanup.scan_ms);
+                Some(AcquirePatch {
+                    scan_ms: Some(scan_ms.map_err(|_| TypeError::Number)?),
+                    targets: Some(vec![names.hazards.clone()]),
+                    requires: None,
+                })
+            }
+            None => acquire,
+        };
         let cost = object.build().cost;
         let bounty = (life.is_some() && cost > 0).then(|| BountyData {
             resource: names.money.clone(),
@@ -613,11 +631,11 @@ impl ImportedType {
     /// `ShroudRevealToAllRange` shows its object); none for one of no range above 0, which
     /// reveals nothing, nor shows it, as `Object::look` skips both.
     fn vision(object: &IniObject, names: &RulesNames) -> Result<Option<VisionData>, TypeError> {
-        let range = object.sight_range();
-        if range <= 0.0 {
+        if !object.sees() {
             return Ok(None);
         }
-        let sight = Sight::new(num(range)?).expect("a range above 0 is no negative sight");
+        let sight =
+            Sight::new(num(object.sight_range())?).expect("a range above 0 is no negative sight");
         let shown = object.reveal_to_all_range();
         let shown = if shown > 0.0 {
             let range = Distance::new(num(shown)?).expect("a range above 0 is a distance");
@@ -633,11 +651,12 @@ impl ImportedType {
             detect: None,
             detects: None,
             shown,
+            spies: Vec::new(),
         }))
     }
 
-    /// The tags of `object`'s kinds that the rules data declares, a wall's, a garrison's a garrison
-    /// kill clears, a poison's victim's, a vehicle's a car bomb takes, a charge's, and those of the
+    /// The tags of `object`'s kinds that the rules data declares, a faction structure's, a
+    /// wall's, a garrison's a garrison kill clears, a poison's victim's, a vehicle's a car bomb takes, a charge's, and those of the
     /// crushers that crush it, and the condition of a mine clearing set, which it holds for good,
     /// as its type clears mines whenever it is idle or ordered to and its set reaches mines alone
     /// (09-zero-hour.md, A clearer holds its clearing set); a radar is its upgrade's
@@ -650,7 +669,9 @@ impl ImportedType {
             .into_iter()
             .map(|(kind, tag)| (kinds.holds(kind), tag));
         let victory = (object.counts_for_victory(), &names.counts_for_victory);
+        let faction = kinds.holds(ObjectKind::Structure) && kinds.faction();
         let others = [
+            (faction, &names.faction_structure),
             (object.is_wall(), &names.wall),
             (object.experience().trainable, &names.trainable),
             (object.clearable(), &names.clearable),
@@ -874,6 +895,7 @@ impl ImportedType {
             writer.section(&VisionData {
                 detect: added.detect_range,
                 detects: added.detects.clone(),
+                spies: added.spies.clone(),
                 ..vision.clone()
             });
         }

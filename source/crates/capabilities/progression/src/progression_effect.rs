@@ -11,8 +11,11 @@ use crate::error::ProgressionRefusal;
 use crate::experience_grant::ExperienceGrant;
 use crate::level_ups::LevelUps;
 use crate::perk_book::PerkBook;
+use crate::player_experience::PlayerExperience;
 use crate::player_perks::PlayerPerks;
+use crate::progression_call::ProgressionCall;
 use crate::progression_column::ProgressionColumn;
+use crate::tracks::track_book::TrackBook;
 
 /// A change to units' or players' progress that a call queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +29,12 @@ pub(crate) enum ProgressionEffect {
     /// The experience for `levels` levels more, none past the last, on a track the unit has.
     AddLevels {
         id: StableId,
+        track: TrackId,
+        levels: u32,
+    },
+    /// The experience for `levels` levels more, none past the last, on a player track.
+    AddPlayerLevels {
+        player: PlayerSlot,
         track: TrackId,
         levels: u32,
     },
@@ -66,6 +75,26 @@ impl ProgressionEffect {
         }
         Ok(Self::AddLevels { id, track, levels })
     }
+
+    /// `levels` levels to the player `player` on `track`, which `ctx.add_player_levels` queues:
+    /// refused when `levels` is no count from 0 within a `u32`, or when `call` holds `track` of
+    /// no player.
+    pub(crate) fn add_player_levels(
+        call: &ProgressionCall,
+        player: PlayerSlot,
+        track: TrackId,
+        levels: i64,
+    ) -> Result<Self, ProgressionRefusal> {
+        let levels = u32::try_from(levels).map_err(|_| ProgressionRefusal::Levels)?;
+        if !call.holds_track(track) {
+            return Err(ProgressionRefusal::NoPlayerTrack);
+        }
+        Ok(Self::AddPlayerLevels {
+            player,
+            track,
+            levels,
+        })
+    }
 }
 
 impl Effect for ProgressionEffect {
@@ -74,7 +103,7 @@ impl Effect for ProgressionEffect {
     /// Applies the effect: experience, scaled as its track scales gains, or that of levels,
     /// unscaled, raises its track's level, and each level reached joins the tick's level-ups. A
     /// level reached on the `level` track gives the unit a point for each level, and raises the
-    /// unit's level, which stats owns. A perk granted gives its player its modifier; one it has
+    /// unit's level, which stats owns; a player's levels give it their points. A perk granted gives its player its modifier; one it has
     /// already changes nothing.
     fn apply(self, world: &mut World, _: &mut Frame) {
         match self {
@@ -91,6 +120,24 @@ impl Effect for ProgressionEffect {
             Self::AddLevels { id, track, levels } => {
                 let entity = world.entity_of(id).expect("a unit given levels exists");
                 LevelUps::grant_levels(world, entity, id, track, levels);
+            }
+            Self::AddPlayerLevels {
+                player,
+                track,
+                levels,
+            } => {
+                let entity = world
+                    .player_entity(player)
+                    .expect("a player of the session has its entity");
+                let held = world
+                    .get::<PlayerExperience>(entity)
+                    .and_then(|held| held.get().get(track))
+                    .expect("a player holds each player track");
+                let book = world.resource::<TrackBook>();
+                let amount = book.thresholds(track).raise(held.level, held.xp, levels);
+                if amount > Num::ZERO {
+                    LevelUps::grant_player(world, entity, track, amount);
+                }
             }
             Self::GrantPerk { player, perk } => {
                 let modifier = world.resource::<PerkBook>().modifier(perk);

@@ -7,9 +7,9 @@ use std::sync::Arc;
 use campfire_codec::Json;
 use campfire_common::{ErrorReport, NamedEnum};
 use campfire_console::{
-    CameraAsk, CameraPose, ConsoleAnswer, ConsoleAsk, ConsoleEvent, Detail, EventLevel, FieldValue,
-    GameRole, NearestNames, PaceAsk, PaceStatus, Reply, RunAsk, RunStop, SessionStatus, ShotAsk,
-    ShotRegion, UnitSelection, UnitTable, UnitsAsk,
+    CameraAsk, CameraPose, ConsoleAnswer, ConsoleAsk, ConsoleEvent, Detail, EventLevel, GameRole,
+    NearestNames, PaceAsk, PaceStatus, Reply, RunAsk, RunStop, SessionStatus, ShotAsk, ShotRegion,
+    UnitSelection, UnitTable, UnitsAsk,
 };
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -415,24 +415,7 @@ impl GameTools {
                 .tick
                 .map_or_else(String::new, |tick| format!("tick {tick} "));
             let level = format!("{:?}", event.level).to_lowercase();
-            write!(
-                text,
-                "{tick}{level} {}: {}",
-                event.target,
-                event.message.as_deref().unwrap_or("")
-            )
-            .expect("text writes");
-            for (name, value) in &event.fields {
-                let value = match value {
-                    FieldValue::Bool(value) => value.to_string(),
-                    FieldValue::Integer(value) => value.to_string(),
-                    FieldValue::Unsigned(value) => value.to_string(),
-                    FieldValue::Float(value) => value.to_string(),
-                    FieldValue::Text(value) => value.clone(),
-                };
-                write!(text, " {name}={value}").expect("text writes");
-            }
-            text.push('\n');
+            writeln!(text, "{tick}{level} {event}").expect("text writes");
         }
         text
     }

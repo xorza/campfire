@@ -10,7 +10,7 @@ use campfire_actions::{
     ActionKind, ActionRange, Actions, Aim, SlotKind, SlotKindBook, SlotKindData, SlotKinds,
 };
 use campfire_client_files::{HitMark, HudFile};
-use campfire_common::{DeclaredName, Ticks};
+use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_names::MatchNames;
 use campfire_sim::{IdAllocator, Position};

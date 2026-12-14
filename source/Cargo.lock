@@ -2119,6 +2119,7 @@ dependencies = [
  "campfire-units",
  "campfire-values",
  "campfire-visibility",
+ "campfire-vision",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -3916,6 +3917,7 @@ dependencies = [
  "campfire-math",
  "campfire-measure",
  "campfire-mode",
+ "campfire-names",
  "campfire-navigation",
  "campfire-orders",
  "campfire-package",

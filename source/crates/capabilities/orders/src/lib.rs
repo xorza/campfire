@@ -52,6 +52,7 @@ mod retaliate_data;
 mod retaliating;
 mod retaliation_book;
 mod scatter_book;
+mod sweep_effect_data;
 mod thinking;
 mod unit_order;
 mod unit_orders;
@@ -66,7 +67,7 @@ pub use crate::attack_move::AttackMove;
 pub use crate::destinations::Destinations;
 pub use crate::error::{AcquireError, AiError, GuardError, OrdersRefusal, RetaliationError};
 pub use crate::formation::{Formation, FormationKey, FormationPlace};
-pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardTargets};
+pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardSweep, GuardTargets};
 pub use crate::guard_book::GuardBook;
 pub use crate::guarding::Guarding;
 pub use crate::mode_guard_data::{ModeGuardData, ModeGuardPatch};
@@ -82,6 +83,7 @@ pub use crate::retaliate_data::{RetaliateData, RetaliatePatch};
 pub use crate::retaliating::Retaliating;
 pub use crate::retaliation_book::RetaliationBook;
 pub use crate::scatter_book::ScatterBook;
+pub use crate::sweep_effect_data::SweepEffectData;
 pub use crate::thinking::Thinking;
 pub use crate::unit_order::{HeldOrder, UnitOrder};
 pub use crate::unit_orders::{OrderQueue, UnitOrders};
@@ -146,6 +148,7 @@ impl Module for Orders {
         d.timed::<Guard>();
         d.part::<BodyUnit, Guard>(|at| at.of_type::<Acquire>().map(|_| Guard::NONE));
         d.book::<ById<UnitType, Acquire>>(Acquire::book);
+        d.listed::<SweepEffectData>();
         d.section::<ModeRetaliationData>();
         d.section::<RetaliateData>();
         d.book::<RetaliationBook>(RetaliationBook::build);
@@ -182,9 +185,9 @@ impl Module for Orders {
 
     /// Adds orders to a match: in Inputs, after the orders of the capabilities before it, the
     /// units on a move that stand walk on along their paths, and the tick's orders are checked and
-    /// become current; in Think, on a match that computes the state,
-    /// the units that attack-move and stand walk on, the guards due watch, and the idle units due
-    /// scan for a target, then
+    /// become current; in Think, the units that attack-move and stand walk on, then, on a match
+    /// that computes the state, the guards due watch, and the idle units due scan for a target,
+    /// then
     /// the resets whose units arrived end, and the
     /// units due this tick think; in Resolve, once its dead died, on a server of a mode of
     /// `[retaliation]`, the units the tick's damage struck call their allies; in Act, before combat starts attacks, after path walkers
@@ -198,14 +201,18 @@ impl Module for Orders {
             Self::check_orders::<ByHolding>(),
         );
         cx.add(OrdersSystems::Chase, Destinations::chase);
+        // A predicting client walks its own units' attack-moves on as the server does, as it
+        // predicts them (10-replication-audiences.md, A client writes only what it predicts or
+        // derives).
+        cx.add(OrdersSystems::Scan, AttackMove::walk_on);
         cx.server(
             OrdersSystems::Scan,
             (
-                AttackMove::walk_on,
                 UnitGrid::before_reading(Guarding::watch),
                 UnitGrid::before_reading(Acquiring::scan),
             )
-                .chain(),
+                .chain()
+                .after(AttackMove::walk_on),
         );
         let retaliates = cx
             .book::<RetaliationBook>()

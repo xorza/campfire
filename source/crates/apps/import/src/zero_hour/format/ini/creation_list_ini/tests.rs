@@ -61,6 +61,19 @@ ObjectCreationList OCL_Storm
   Attack
   End
 End
+ObjectCreationList OCL_Ambush
+  CreateObject
+    ObjectNames = Rebel
+    Count = 4
+    SpreadFormation = Yes
+    MinDistanceAFormation = 20.0
+    MinDistanceBFormation = 30.0
+    MaxDistanceFormation = 400.0
+    FadeIn = Yes
+    FadeTime = 3000
+    DiesOnBadLand = Yes
+  End
+End
 ";
 
 #[test]
@@ -133,6 +146,22 @@ fn a_list_reads_its_creations_and_counts_the_rest_by_kind() {
             strafe_effect: true,
             ..IniDeliverPayload::new()
         })
+    );
+    // An ambush reads its spread, its fade and its death on bad land, but not its fade's time.
+    assert_eq!(
+        ini.lists()["OCL_Ambush"],
+        [CreationNugget::Objects(Creation {
+            names: vec!["Rebel".to_owned()],
+            count: 4,
+            spread: IniSpread {
+                spreads: true,
+                near: [20.0, 30.0],
+                far: 400.0,
+            },
+            fade_in: true,
+            dies_on_bad_land: true,
+            ..Creation::new()
+        })]
     );
     // An attack reads its slot and its shots, of `PRIMARY` and 1 by default, past its decal.
     assert_eq!(

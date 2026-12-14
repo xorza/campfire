@@ -70,6 +70,9 @@ pub enum GuardError {
     /// The outer range's ratio is below the inner's.
     #[error("a guard's outer ratio is at least its inner")]
     OuterInside,
+    /// A sweep's reach lies below 0 or past the world's bound.
+    #[error("a sweep's reach lies from 0 to the world's bound")]
+    Reach,
 }
 
 /// Why the mode's `[retaliation]` or a unit type's `retaliate` does not load. Packages are

@@ -1,13 +1,14 @@
 use std::f32::consts::FRAC_PI_2;
 use std::num::NonZeroU32;
+use std::time::Duration;
 
 use bevy::ecs::hierarchy::Children;
 use bevy::ecs::world::World;
 use bevy::math::Quat;
-use bevy::time::Time;
 use campfire_actions::internals::TestAction;
 use campfire_actions::{ActionKind, ActionRange, Actions, Aim, ShotDamage, SlotKind};
 use campfire_declarations::ByIdBuilder;
+use campfire_host::{ShownAt, ShownTick};
 use campfire_math::{Num, Vec3 as SimVec3};
 use campfire_names::{MatchNames, TagNames};
 use campfire_projectiles::{Flight, Payload, Projectile, ProjectileData};
@@ -18,6 +19,7 @@ use campfire_values::{ActionId, DamageKind, Rank, Team};
 use super::*;
 use crate::test_app;
 use crate::view::ViewPlugin;
+use crate::view::glide::{Follows, FrameClock};
 
 /// A shooter's type, of a weapon of two barrels, and its projectile's, of no look.
 const SHOOTER: UnitType = UnitType::new(0);
@@ -212,22 +214,30 @@ fn a_predicted_shot_draws_a_stand_in_at_its_barrel_which_the_servers_projectile_
             Unpredicted,
         ))
         .id();
+    // The client shows the instant of tick 9: the taken projectile's drawing glides from the
+    // stand-in's place there to its own at its state's tick, 11.
+    let shown = |tick| FrameClock {
+        timestep: Duration::from_millis(50),
+        fraction: 0.0,
+        shown: Some(ShownAt::new(Tick::new(tick), Num::ZERO)),
+    };
+    app.insert_resource(ShownTick::new(shown(9).shown));
     received(&mut app, 11);
     assert_eq!(roots(&app), [first]);
     let world = app.world();
     assert!(world.get_entity(second).is_err());
     let root = world.get::<Drawing>(taken).unwrap().root();
-    let now = world.resource::<Time>().elapsed();
-    let Glide::Timed { from, to, since } = *world.get::<Glide>(root).unwrap() else {
-        panic!("a received projectile's glide is timed");
-    };
-    assert_eq!((from.point, to, since), (drawn(2.0).point, drawn(3.0), now));
+    let glide = *world.get::<Glide>(root).unwrap();
+    assert_eq!(
+        [glide.at(shown(9)), glide.at(shown(10)), glide.at(shown(11))],
+        [drawn(2.0), drawn(2.5), drawn(3.0)]
+    );
     let turned = world.get::<Transform>(root).unwrap().rotation;
     assert!(turned.abs_diff_eq(Quat::from_rotation_y(FRAC_PI_2), 1e-6));
     let apart = world.get::<Drawing>(others).unwrap().root();
     assert_eq!(
         *world.get::<Glide>(apart).unwrap(),
-        Glide::timed(drawn(3.0), now)
+        Glide::rest(drawn(3.0), Follows::Receipts(Tick::new(11)))
     );
     assert_eq!(
         world.get::<Transform>(apart).unwrap().rotation,

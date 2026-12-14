@@ -12,7 +12,7 @@ use campfire_client_files::{
 use campfire_codec::Toml;
 use campfire_common::Tick;
 use campfire_declarations::{ByIdBuilder, Role};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, TagNames};
 use campfire_orders::GuardTargets;
 use campfire_players::ResourceAmount;
@@ -47,6 +47,7 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
     let build = TestBuild {
         range: Num::int(10),
         time: Ticks::new(300),
+        cooldown: Ticks::ZERO,
         resource_cost: None,
         build: NewBuild {
             unit_type: barracks,
@@ -58,6 +59,7 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
             style: Style::Builder,
             start_life: None,
             refund: Share::ALL,
+            life: None,
             near: Vec::new(),
             away: Vec::new(),
         },
@@ -316,6 +318,9 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
         [actions.train_ranger]
         key = "KeyR"
         icon = { texture = "client/textures/atlas.ktx2", rect = [63, 301, 123, 349] }
+
+        [actions.power_bomb]
+        cursor_radius = "170"
     "#;
     let load = ClientLoad::of_looks([Toml::parse::<ClientUnits>(text).unwrap()]);
     let origins: TypeOriginBook = [TypeOrigin {
@@ -326,6 +331,7 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
     .collect();
     let mut actions = Names::<ActionId>::default();
     let train = actions.add((PackageIndex::MODE, "train_ranger"));
+    let bomb = actions.add((PackageIndex::MODE, "power_bomb"));
     let mut names = MatchNames::default();
     names.set_table(Arc::new(actions));
     let mut tags = TagNames::default();
@@ -375,6 +381,10 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
             key: Some(Key::KeyR),
         })
     );
+    // The bomb's look gives the radius of its cursor alone, so its button shows no face.
+    assert_eq!(looks.action(bomb), None);
+    let radius = |action| looks.cursor_radius(action).map(Distance::get);
+    assert_eq!([radius(train), radius(bomb)], [None, Some(Num::int(170))]);
     assert_eq!(
         loaded,
         [(PackageIndex::MODE, "client/textures/atlas.ktx2".to_owned())]
@@ -564,6 +574,7 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
     let pointed = PointCommand::Cast {
         unit: dozer,
         slot: 2,
+        action: ActionId::new(7),
     };
     let at_point = Pressed::Aim(AimedCommand::Point(pointed));
     let pressed = [CastTakes::Nothing, CastTakes::Unit, CastTakes::Point]
@@ -574,7 +585,7 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
         Some(slot(ActionTarget::Point(at)))
     );
     // The aim of a cast is its action's kind of target, none for one of none.
-    let aim = |takes| AimedCommand::cast(dozer, 2, takes);
+    let aim = |takes| AimedCommand::cast(dozer, 2, ActionId::new(7), takes);
     assert_eq!(aim(CastTakes::Nothing), None);
     assert_ne!(aim(CastTakes::Unit), aim(CastTakes::Point));
 }

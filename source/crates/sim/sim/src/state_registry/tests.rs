@@ -923,6 +923,18 @@ fn a_copy_follows_each_kind_of_change_by_the_values_that_changed() {
     });
     let health_12 = ("test.life", encoded(&[(first, Some(life(12)))]));
     assert_eq!(ridden, (vec![], vec![], vec![absent.clone(), health_12]));
+    // A value removed from it, and from one the filters hide: each removal copied all the same.
+    let left = following.step(|world| {
+        for id in [first, fifth] {
+            let unit = entity(world, id);
+            world.entity_mut(unit).remove::<Life>();
+        }
+    });
+    let lives_gone = (
+        "test.life",
+        encoded(&[(first, None::<Life>), (fifth, None)]),
+    );
+    assert_eq!(left, (vec![], vec![], vec![absent.clone(), lives_gone]));
 
     // A resource inserted, then removed.
     let tick = SimTick::new(Tick::new(5));

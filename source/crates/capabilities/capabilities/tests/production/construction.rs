@@ -5,7 +5,9 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
 use bevy_ecs::system::SystemState;
 use campfire_actions::internals::TestAction;
-use campfire_actions::{ActionKind, ActionRange, Actions, Aim, SlotCooling, SlotTimes};
+use campfire_actions::{
+    ActionBook, ActionKind, ActionRange, Actions, Aim, PlayerCooldowns, SlotCooling, SlotTimes,
+};
 use campfire_combat::{Combat, DamageCause};
 use campfire_geometry::{Bounds, Grid, GridReach, Polygon};
 use campfire_names::Filter;
@@ -48,6 +50,8 @@ const fn at_site(site: StableId) -> OrdersDirective {
 pub(super) struct Rules<'a> {
     form: BodyForm,
     start: BuildStart,
+    cooldown: Ticks,
+    life: Option<Ticks>,
     style: Style<'a>,
     near: Vec<PlacementCheck>,
     away: Vec<PlacementCheck>,
@@ -62,6 +66,8 @@ impl<'a> Rules<'a> {
                 Layer::FIRST,
             ),
             start: BuildStart::Arrival,
+            cooldown: Ticks::ZERO,
+            life: None,
             style,
             near: Vec::new(),
             away: Vec::new(),
@@ -133,6 +139,7 @@ impl Yard {
         let build = TestBuild {
             range: Num::ONE,
             time: Ticks::new(4),
+            cooldown: rules.cooldown,
             resource_cost: Some(cost),
             build: NewBuild {
                 unit_type: depot,
@@ -141,6 +148,7 @@ impl Yard {
                 style: rules.style,
                 start_life: Some(share("0.1")),
                 refund: share("0.5"),
+                life: rules.life,
                 near: rules.near,
                 away: rules.away,
             },
@@ -814,6 +822,54 @@ fn an_order_build_pays_and_places_its_site_as_it_applies_and_its_builder_walks_t
     Production::build_at(&mut game, builder, 19, 5);
     assert_eq!(Production::order_of(&game, builder), None);
     assert_eq!((shop.depots(&mut game).len(), shop.gold(&game)), (2, 70));
+}
+
+#[test]
+fn a_build_whose_player_keeps_its_cooldown_cools_for_each_of_its_builders_and_its_life_ends() {
+    // A build of a cooldown of 30 ticks that its player keeps, whose building lives 40 ticks:
+    // player 0's first builder builds as its order applies in tick 0, and its second's order at
+    // another point in tick 1 ends with nothing placed, the player's cooldown on to tick 30; in
+    // tick 30 the second builds (04-capabilities/production.md, A power that constructs is a
+    // build). The first building dies in tick 0 + 40, the second lives on to its tick 70
+    // (04-capabilities/production.md, A start becomes its tunnel).
+    let mut game = ordering_match();
+    let shop = Shop::place(&mut game);
+    let rules = Rules {
+        start: BuildStart::Order,
+        cooldown: Ticks::new(30),
+        life: Some(Ticks::new(40)),
+        ..Rules::of(Style::Builder)
+    };
+    let yard = Yard::place(&mut game, shop, rules);
+    ActionBook::amend(&mut game, |_, book| {
+        book.keep_on_player(yard.build, yard.build);
+    });
+    let player = game.player_entity(PlayerSlot::new(0)).unwrap();
+    game.entity_mut(player).insert(PlayerCooldowns::default());
+    let [first, second] =
+        [-10, 10].map(|z| yard.builder(&mut game, halves(-20, z), Team::new(0), 0));
+    Production::build_at(&mut game, first, 0, -10);
+    assert_eq!(shop.depots(&mut game).len(), 1);
+    let held = |game: &Match| {
+        game.get::<PlayerCooldowns>(player)
+            .unwrap()
+            .ready_at(yard.build)
+    };
+    assert_eq!(held(&game), Tick::new(30));
+    Production::build_at(&mut game, second, 0, 10);
+    assert_eq!(Production::order_of(&game, second), None);
+    assert_eq!((shop.depots(&mut game).len(), shop.gold(&game)), (1, 85));
+    game.run_until(30);
+    Production::build_at(&mut game, second, 0, 10);
+    let depots = <[StableId; 2]>::try_from(shop.depots(&mut game)).unwrap();
+    assert_eq!(shop.gold(&game), 70);
+    assert_eq!(held(&game), Tick::new(60));
+    let dead =
+        |game: &Match| depots.map(|depot| game.entity(game.unit_entity(depot)).contains::<Dead>());
+    game.run_until(40);
+    assert_eq!(dead(&game), [false, false]);
+    game.step();
+    assert_eq!(dead(&game), [true, false]);
 }
 
 #[test]

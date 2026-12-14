@@ -237,9 +237,11 @@ pub(super) fn mark_component<C: SimComponent>(world: &mut World, entity: Entity)
 }
 
 pub(super) fn watch_component<C: SimComponent>(world: &mut World, entry: u16) {
+    // A removal from an entity the default filters hide, a rider's or an unpredicted unit's,
+    // counts as any other.
     world.add_observer(
         move |removed: On<'_, '_, Remove<C>>,
-              ids: Query<'_, '_, &StableId>,
+              ids: Query<'_, '_, &StableId, (Allow<Disabled>, Allow<Unpredicted>)>,
               mut changes: ResMut<'_, StateChanges>| {
             if let Ok(&id) = ids.get(removed.entity) {
                 changes.remove(Removal { entry, id });

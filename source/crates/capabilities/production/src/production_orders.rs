@@ -6,6 +6,7 @@ use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_declarations::ById;
+use campfire_math::Rounding;
 use campfire_players::{
     DroppedOrders, OrderedUnits, PlayerResources, PlayerRowsMut, ResourceAmount, TickCommands,
 };
@@ -96,6 +97,7 @@ impl ProductionOrders {
             | OrderKind::Enter { .. }
             | OrderKind::Attack
             | OrderKind::Move { .. }
+            | OrderKind::Aim { .. }
             | OrderKind::Other => {}
             OrderKind::Exit { .. } | OrderKind::Evacuate => return,
         }
@@ -299,7 +301,7 @@ impl Applying<'_, '_, '_> {
         refund.clear();
         refund.extend(site.paid().iter().map(|paid| ResourceAmount {
             resource: paid.resource,
-            amount: spec.refund.of(paid.amount),
+            amount: spec.refund.of(paid.amount, Rounding::Floor),
         }));
         if !self.refunds::<S>(refund) {
             return Err(ProductionDropCause::NoRoom);

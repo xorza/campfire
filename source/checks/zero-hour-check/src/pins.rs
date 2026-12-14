@@ -357,6 +357,7 @@ pub(crate) struct DroppedCounts {
     pub(crate) path_full: u64,
     pub(crate) no_rule: u64,
     pub(crate) no_scan: u64,
+    pub(crate) aim_only: u64,
 }
 
 impl UnsentCounts {
@@ -400,6 +401,7 @@ impl DropCause for OrderDropCause {
             Self::PathFull => &mut counts.path_full,
             Self::NoRule => &mut counts.no_rule,
             Self::NoScan => &mut counts.no_scan,
+            Self::AimOnly => &mut counts.aim_only,
         };
         *counted += 1;
     }
@@ -702,13 +704,25 @@ pub(crate) struct CrushSteps {
 /// The toxin play's steps (09-zero-hour.md, A poison is its hit's modifier;
 /// 04-capabilities/combat.md, A weapon's end may run a list; 04-capabilities/combat.md, A type
 /// may fire at its place): the Tractor's strike of the first Ranger; the fields the Scud's warhead
-/// left; the second Ranger's life in the tick its field came; and the field's strike of it.
+/// left; the second Ranger's life in the tick its field came; the field's strike of it; and the
+/// ambulance's sweep of the fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ToxinSteps {
     pub(crate) stream: PoisonStrike,
     pub(crate) fields: usize,
     pub(crate) life: Option<i64>,
     pub(crate) field: PoisonStrike,
+    pub(crate) sweep: SweepSteps,
+}
+
+/// An ambulance's sweep of the toxin fields (09-zero-hour.md, An ambulance cleans what its scan
+/// finds): whether it took a field as its target, the fields it cleaned of those its sweep
+/// started with, and the fields left as its sweep ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SweepSteps {
+    pub(crate) taken: bool,
+    pub(crate) cleaned: usize,
+    pub(crate) left: usize,
 }
 
 /// A strike of poison at a Ranger: whether it held the poison's modifier, and whether it died.
@@ -741,12 +755,29 @@ pub(crate) struct CaptureSteps {
     pub(crate) captured: bool,
 }
 
-/// The steal play's steps (04-capabilities/actions.md, A steal moves money between players): the
-/// money the Black Lotus's steal took from America and gave China.
+/// A steal play's steps (04-capabilities/actions.md, A steal moves money between players): the
+/// money the steal took from America and gave China.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StealSteps {
     pub(crate) lost: i64,
     pub(crate) stolen: i64,
+}
+
+/// The bounty play's steps (04-capabilities/games.md, A bounty is its center's upgrade): the money
+/// GLA took for the Ranger's death.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BountySteps {
+    pub(crate) paid: i64,
+}
+
+/// The spy play's steps (09-zero-hour.md, The CIA's intelligence is a timed spy): how many of
+/// China's living units America saw before its intelligence, and as it began, and the ticks its
+/// spy held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SpySteps {
+    pub(crate) before: usize,
+    pub(crate) spied: usize,
+    pub(crate) held: u64,
 }
 
 /// The Avenger play's steps (09-zero-hour.md, A payload's portable structure is a part of its
@@ -780,13 +811,19 @@ pub(crate) struct WorkerSteps {
 }
 
 /// The combat cycle play's steps (04-capabilities/interaction.md, A rider may change its
-/// container): whether the first cycle fired its Rebel's gun; whether Kell alone rode the second
-/// once he took its seat, its Rebel off; and whether the first's Rebel stood off it as it fell.
+/// container; 09-zero-hour.md, A death weapon is a death action): whether the first cycle fired
+/// its Rebel's gun; whether Kell alone rode the second once he took its seat, its Rebel off;
+/// whether the first's Rebel stood off it once the Terrorist took its seat; the ticks from the
+/// Terrorist's suicide, which killed the cycle, to the death of that Rebel by the cycle's bomb,
+/// none for none, one as the bomb's damage comes after the tick's deaths (04-capabilities/combat.md,
+/// Deaths at the end of Resolve); and whether Kell stood off the second as it fell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BikeSteps {
     pub(crate) rebel_fired: bool,
     pub(crate) changed: bool,
     pub(crate) rebel_off: bool,
+    pub(crate) bombed: Option<u64>,
+    pub(crate) kell_off: bool,
 }
 
 /// The hijack play's steps (09-zero-hour.md, A hijack captures and spends its unit;
@@ -942,6 +979,72 @@ pub(crate) struct SuperweaponMeasures {
     pub(crate) struck: u64,
     pub(crate) dealt: Num,
     pub(crate) killed: u32,
+}
+
+/// The Frenzy play's steps (09-zero-hour.md, A frenzy is an area's timed modifier): what Frenzy
+/// added to the Red Guard's damage and to the dozer's as it landed, and the ticks after it landed
+/// that the Red Guard's held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FrenzySteps {
+    pub(crate) raised: Num,
+    pub(crate) spared: Num,
+    pub(crate) held_ticks: u64,
+}
+
+/// The GPS Scrambler play's steps (09-zero-hour.md, A grant is a modifier of no end): whether the
+/// Rebel hid before the cast, whether the command center within the grant's radius went without
+/// it, and the ticks after the Rebel took the grant until it hid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScramblerSteps {
+    pub(crate) hid_before: bool,
+    pub(crate) spared: bool,
+    pub(crate) hid_ticks: u64,
+}
+
+/// A disabling power's play's steps (09-zero-hour.md, A leaflet's and a pulse's ends disable):
+/// whether the unit of a kind it spares went without the disable, and the ticks after the struck
+/// unit took it until it ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DisableSteps {
+    pub(crate) spared: bool,
+    pub(crate) held_ticks: u64,
+}
+
+/// The Spectre Gunship's play's steps (09-zero-hour.md, The Spectre Gunship is a run that orbits):
+/// the gunships it sent, the ticks it circled for, whether it flew off on the tick its circle
+/// ended, whether its first look fell on a tick its look's interval divides, its gun aimed the tick
+/// after it, player 2's units it killed, and the whole life its shells took of player 2's command
+/// center.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GunshipSteps {
+    pub(crate) gunships: usize,
+    pub(crate) circled_ticks: u64,
+    pub(crate) departed_on_time: bool,
+    pub(crate) first_look: bool,
+    pub(crate) killed: usize,
+    pub(crate) shelled_life: i64,
+}
+
+/// A unit power's play's steps (04-capabilities/actions.md, A spawn may count and scatter): the
+/// units it spawned, whether each stood at least `GAP` from the others on the ground, whether each
+/// stood on the ground as it spawned, and the whole meters on the ground from its aim to the
+/// nearest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SpawnSteps {
+    pub(crate) spawned: usize,
+    pub(crate) apart: bool,
+    pub(crate) grounded: bool,
+    pub(crate) near_m: i64,
+}
+
+/// The Sneak Attack play's steps: whether its start stood at its aim, the milliseconds from the
+/// tick its start stood to the tick its tunnel stood, and whether the tunnel stood where the start
+/// did (04-capabilities/production.md, A start becomes its tunnel).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ConstructSteps {
+    pub(crate) at_aim: bool,
+    pub(crate) lived_ms: u64,
+    pub(crate) in_place: bool,
 }
 
 /// A weapon of the Technical the salvage play tells apart.
@@ -1283,20 +1386,22 @@ pub(crate) struct EffectCounts {
     pub(crate) dropped: CauseCounts<{ EffectDropCause::ALL.len() }>,
 }
 
-/// How many actions the import gives an icon and a key, how many unit looks place buttons on
-/// their panels and how many buttons they place, how many commands the grid gives an icon, and
-/// how many buttons it drops or shows in part for each cause, in the order of
-/// `PanelDropCause::ALL` (02-engine-core.md, A look places its buttons).
+/// How many actions the import gives an icon, a key and a cursor's radius, how many unit looks
+/// place buttons on their panels and how many buttons they place, how many commands the grid gives
+/// an icon, and how many buttons it drops or shows in part for each cause, in the order of
+/// `PanelDropCause::ALL` (02-engine-core.md, A look places its buttons; 02-engine-core.md, An aimed
+/// action shows its radius).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{icons} icons, {keys} keys, {panels} panels, {places} places, {commands} commands, \
-     dropped {:?}",
+    "{icons} icons, {keys} keys, {cursors} cursors, {panels} panels, {places} places, \
+     {commands} commands, dropped {:?}",
     dropped
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PanelCounts {
     pub(crate) icons: usize,
     pub(crate) keys: usize,
+    pub(crate) cursors: usize,
     pub(crate) panels: usize,
     pub(crate) places: usize,
     pub(crate) commands: usize,
@@ -1547,6 +1652,11 @@ impl ToxinSteps {
             fields: 1,
             life: Some(178),
             field: struck,
+            sweep: SweepSteps {
+                taken: true,
+                cleaned: 1,
+                left: 0,
+            },
         }
     }
 }
@@ -1566,12 +1676,13 @@ impl StealthSteps {
 
 impl CaptureSteps {
     /// The play's measures: the capture refused until the research, ready its power's
-    /// `ReloadTime` of 15000 ms after the tick after it, 15033 ms at 30 ticks a second, as a
-    /// modifier's start runs in the tick after the one it starts in, then the derrick America's.
+    /// `ReloadTime` of 15000 ms after it, as the upgrade's start runs in the research's tick
+    /// (04-capabilities/stats.md, A modifier's start may cast an action), then the derrick
+    /// America's.
     pub(crate) const fn expected() -> Self {
         Self {
             refused: true,
-            recharge_ms: 15_033,
+            recharge_ms: 15_000,
             captured: true,
         }
     }
@@ -1615,19 +1726,42 @@ impl BikeSteps {
             rebel_fired: true,
             changed: true,
             rebel_off: true,
+            bombed: Some(1),
+            kell_off: true,
         }
     }
 }
 
 impl StealSteps {
-    /// The play's measures: the steal's 1000, of the 50000 each player starts with, from America
-    /// to China.
-    pub(crate) const fn expected() -> Self {
-        Self {
-            lost: 1000,
-            stolen: 1000,
-        }
-    }
+    /// The Black Lotus's measures: her steal's 1000, of the 50000 each player starts with, from
+    /// America to China.
+    pub(crate) const BLACK_LOTUS: Self = Self {
+        lost: 1000,
+        stolen: 1000,
+    };
+
+    /// The Cash Hack's measures: the 2000 of a player of its second science, first of its
+    /// `UpgradeMoneyAmount`s whose science its player holds, from America to China.
+    pub(crate) const CASH_HACK: Self = Self {
+        lost: 2000,
+        stolen: 2000,
+    };
+}
+
+impl SpySteps {
+    /// The CIA's intelligence's measures: the 4 of China's units its nuclear missile launcher
+    /// shows, then each of China's 40 that sees itself, through the tick the spy began and the 900
+    /// of its 30 s after, as a modifier holds through its tick and its ticks after.
+    pub(crate) const CIA_INTELLIGENCE: Self = Self {
+        before: 4,
+        spied: 40,
+        held: 30 * HZ + 1,
+    };
+}
+
+impl BountySteps {
+    /// The first Cash Bounty's measures: its 5 % of the Ranger's cost of 225, 11.25, rounded up.
+    pub(crate) const CASH_BOUNTY: Self = Self { paid: 12 };
 }
 
 impl DemolitionsSteps {
@@ -1656,6 +1790,114 @@ impl SuperweaponSteps {
             again_ms: timer_ms,
         }
     }
+}
+
+impl FrenzySteps {
+    /// The play's steps: the Red Guard's damage up by `FRENZY_ONE`'s 110%, the `f32` 1.1 less 1,
+    /// 0.10000002384185791015625, which is 1,677,722 steps of 2⁻²⁴ exactly; the dozer's, which
+    /// may not attack, by none; and the Red Guard's through the marker's `BonusDuration`, 10 s,
+    /// 300 ticks, after the tick it landed, as a modifier holds through its tick and its ticks
+    /// after.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            raised: Num::from_bits(1_677_722),
+            spared: Num::ZERO,
+            held_ticks: 10 * HZ,
+        }
+    }
+}
+
+impl ScramblerSteps {
+    /// The play's steps: the Rebel, of no camouflage, hid not before; the command center, a
+    /// structure, went without the grant; and the Rebel hid its `StealthDelay`, 2.5 s, 75 ticks,
+    /// after its last tick without the grant, 74 after the tick it took it, where the original's
+    /// grant hides it at once, written down as a loss.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            hid_before: false,
+            spared: true,
+            hid_ticks: 75 - 1,
+        }
+    }
+}
+
+impl SpawnSteps {
+    /// The gap a scatter keeps between its units, `findPositionAround`'s rings' spacing.
+    pub(crate) const GAP: Num = Num::int(5);
+
+    /// The Rebel Ambush's steps at its first level: its 4 Rebels, apart, the nearest 21 m from
+    /// its aim, on the ring of the radius the caster's stream draws between 20 and 30, as its
+    /// first ring stands free on open ground.
+    pub(crate) const AMBUSH: Self = Self {
+        spawned: 4,
+        apart: true,
+        grounded: true,
+        near_m: 21,
+    };
+
+    /// The Spy Drone's steps: its one drone, at its aim.
+    pub(crate) const SPY_DRONE: Self = Self {
+        spawned: 1,
+        apart: true,
+        grounded: true,
+        near_m: 0,
+    };
+
+    /// The cluster mines' steps: the 8 mines `ClusterMinesBomb` lays where it dies, 60 m over
+    /// the ground, one at its center and 7 ringing it 2 × 30 = 60 m out, as its
+    /// `DistanceAroundObject` of 80 holds one ring of ⌈2π · 60 ÷ 60⌉ = 7, each on the ground under
+    /// it, the nearest, at its center, 18 m from the aim, where its cargo plane dropped it and it
+    /// fell straight (04-capabilities/actions.md, A minefield may ring a point).
+    pub(crate) const CLUSTER_MINES: Self = Self {
+        spawned: 8,
+        apart: true,
+        grounded: true,
+        near_m: 18,
+    };
+}
+
+impl GunshipSteps {
+    /// The Spectre Gunship's steps: its one gunship, circling for `SpectreGunshipDeploymentUpdate`'s
+    /// `OrbitTime` of 15 s, 450 ticks, then flying off, its first look on a frame its
+    /// `HowitzerFiringRate` of 9 frames divides, as `SpectreGunshipUpdate` counts its frames,
+    /// killing the dozer it was cast at, and 18 of its howitzer's shells taking 64 each of the
+    /// command center beside it, 1152, `SpectreHowitzerGun`'s 80 at the 80 % `StructureArmorTough` takes of an
+    /// explosion.
+    pub(crate) const SPECTRE_GUNSHIP: Self = Self {
+        gunships: 1,
+        circled_ticks: 15 * HZ,
+        departed_on_time: true,
+        first_look: true,
+        killed: 1,
+        shelled_life: 18 * 64,
+    };
+}
+
+impl DisableSteps {
+    /// The Leaflet Drop's steps: China's supply center, a structure, spared, and the Red Guard
+    /// disabled through `LeafletContainer`'s `DisabledDuration`, 20 s, 600 ticks, after the tick
+    /// it took it, as a modifier holds through its tick and its ticks after.
+    pub(crate) const LEAFLET_DROP: Self = Self {
+        spared: true,
+        held_ticks: 20 * HZ,
+    };
+
+    /// The EMP Pulse's steps: America's Ranger, infantry, spared, and the Crusader disabled
+    /// through `EMPPulseEffectSpheroid`'s `DisabledDuration`, 30 s, 900 ticks.
+    pub(crate) const EMP_PULSE: Self = Self {
+        spared: true,
+        held_ticks: 30 * HZ,
+    };
+}
+
+impl ConstructSteps {
+    /// Sneak Attack's steps: its start at its aim, its tunnel where it stood after the start's
+    /// `LifetimeUpdate` of 5000 ms, 150 ticks at 30 a second.
+    pub(crate) const SNEAK_ATTACK: Self = Self {
+        at_aim: true,
+        lived_ms: 5000,
+        in_place: true,
+    };
 }
 
 impl MinesSteps {

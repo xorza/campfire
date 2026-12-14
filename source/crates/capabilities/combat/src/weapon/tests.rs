@@ -23,6 +23,7 @@ fn own(periods: [u64; 2], amounts: [i64; 2]) -> Weapon {
         kind: DamageKind::new(0),
         death: DeathKind::FIRST,
         delivery: WeaponDelivery::AtOnce,
+        scatter: None,
         splash: None,
         prefers: None,
         clip: None,
@@ -32,6 +33,7 @@ fn own(periods: [u64; 2], amounts: [i64; 2]) -> Weapon {
         aim: None,
         assist: None,
         suicide: None,
+        ends: false,
     }
 }
 
@@ -290,7 +292,7 @@ fn a_damage_bonus_scales_its_amount_and_its_outer_ring_rounded_once() {
         [Num::int(15), Num::int(6)]
     );
     assert_eq!(dealt(&plain, &[Num::HALF]), [Num::int(10), Num::int(4)]);
-    // A weapon of no splash has no outer ring, and one of no projectile no scatter.
+    // A weapon of no splash has no outer ring, and one of none given no scatter.
     assert_eq!(own([1, 1], [10, 10]).outer_amount(&[], Rank::FIRST), None);
     assert_eq!(
         plain.splash().map(Splash::reach),
@@ -322,22 +324,27 @@ fn a_scatter_widens_at_its_targets_tags_and_aims_by_its_two_draws() {
     // and ¾ and ½, half a turn: 1.5 m, to (8.5, 0, 4).
     let at = Vec3::from((10, 7, 4));
     let half = Num::HALF;
-    let drawn = |draws| scatter.point(at, TagSet::default(), || draws);
-    assert_eq!(drawn([half, Num::QUARTER]), Some(Vec3::from((10, 0, 3))));
+    let drawn = |draws| scatter.shot(at, TagSet::default(), || draws);
+    let shot = |point, miss| Some(ScatteredShot { point, miss });
+    assert_eq!(
+        drawn([half, Num::QUARTER]),
+        shot(Vec3::from((10, 0, 3)), Num::ONE)
+    );
     let three = Num::QUARTER * 3;
+    let one_and_half = Num::ONE + half;
     assert_eq!(
         drawn([three, half]),
-        Some(Vec3::new(Num::int(8) + half, Num::ZERO, Num::int(4)))
+        shot(
+            Vec3::new(Num::int(8) + half, Num::ZERO, Num::int(4)),
+            one_and_half
+        )
     );
     // A radius of 0 aims at the target and draws nothing.
     let none = Scatter {
         radius: Num::ZERO,
         tags: Box::new([]),
     };
-    assert_eq!(
-        none.point(at, TagSet::default(), || panic!("no draw")),
-        None
-    );
+    assert_eq!(none.shot(at, TagSet::default(), || panic!("no draw")), None);
 }
 
 #[test]

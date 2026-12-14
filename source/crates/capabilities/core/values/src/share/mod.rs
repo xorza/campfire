@@ -9,7 +9,7 @@ use crate::error::ShareError;
 /// A share from 0 to 1, exactly as data writes it: the integer 0 or 1, or a decimal string of at
 /// most nine fractional digits, kept in billionths, so `"0.7"` of 300 is 210, and `"0.5"` and
 /// `"0.50"` are one share.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Share(u32);
 
 impl Share {
@@ -25,10 +25,10 @@ impl Share {
     /// All of an amount in billionths, the parts of a share of nine digits.
     const WHOLE: u32 = 10_u32.pow(Self::DIGITS);
 
-    /// The share of `amount`, rounded down to a whole amount, exactly.
-    pub fn of(self, amount: i64) -> i64 {
+    /// The share of `amount`, rounded to a whole amount by `rounding`, exactly.
+    pub fn of(self, amount: i64, rounding: Rounding) -> i64 {
         let share = i128::from(amount) * i128::from(self.0);
-        let share = Rounding::Floor.divide(share, i128::from(Self::WHOLE));
+        let share = rounding.divide(share, i128::from(Self::WHOLE));
         i64::try_from(share).expect("a share of at most 1 of an amount fits")
     }
 
@@ -104,9 +104,13 @@ impl FromStr for Share {
 }
 
 /// As data writes it, what `Deserialize` reads: the integer 0 or 1 for no share or all, else the
-/// decimal string of its billionths, of no trailing zero.
+/// decimal string of its billionths, of no trailing zero; in a format not for people, as a
+/// snapshot, its billionths, as serde's own `IpAddr` writes its bytes there.
 impl Serialize for Share {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if !serializer.is_human_readable() {
+            return serializer.serialize_u32(self.0);
+        }
         match self.0 {
             0 => serializer.serialize_u8(0),
             Self::WHOLE => serializer.serialize_u8(1),
@@ -118,7 +122,8 @@ impl Serialize for Share {
     }
 }
 
-/// The integer 0 or 1, or a decimal string from 0 to 1, as `Share::parse` reads it.
+/// The integer 0 or 1, or a decimal string from 0 to 1, as `Share::parse` reads it; in a format
+/// not for people, its billionths, at most a billion.
 impl<'de> Deserialize<'de> for Share {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Debug, Deserialize)]
@@ -126,6 +131,11 @@ impl<'de> Deserialize<'de> for Share {
         enum Written {
             Int(u8),
             Text(String),
+        }
+        if !deserializer.is_human_readable() {
+            let parts = u32::deserialize(deserializer)?;
+            return Self::billionths(parts)
+                .ok_or_else(|| D::Error::custom("a share is at most a billion billionths"));
         }
         let share = match Written::deserialize(deserializer)? {
             Written::Int(int @ (0 | 1)) => Some(Self(u32::from(int) * Self::WHOLE)),

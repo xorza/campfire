@@ -32,7 +32,8 @@ pub(crate) enum FakeGame {
     NeverOpens,
     /// Reads no input, so its input's end does not stop it.
     IgnoresItsInput,
-    /// Fails before it opens, as a game of a command line it refuses.
+    /// Fails before it opens, as a game of a command line it refuses, naming the directory it
+    /// runs in.
     FailsItsStart,
     /// Writes a line of 2,000 bytes after its opening.
     WritesALongLine,
@@ -88,7 +89,8 @@ impl FakeGame {
                 thread::sleep(STAY);
             }
             Self::FailsItsStart => {
-                eprintln!("error: no such mode");
+                let dir = env::current_dir().unwrap();
+                eprintln!("error: no such mode in {}", dir.display());
                 process::exit(2);
             }
             Self::WritesALongLine => {

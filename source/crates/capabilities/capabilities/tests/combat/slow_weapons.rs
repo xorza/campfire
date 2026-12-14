@@ -150,4 +150,46 @@ fn a_splash_of_no_projectile_goes_off_about_its_target_as_its_hit_lands() {
     assert_eq!(healths(&game, units), [100; 4]);
     game.step();
     assert_eq!(healths(&game, units), [100, 70, 100, 100]);
+    // Scattered, the strike in tick 2 draws on its own stream a miss of its radius times the
+    // first draw (04-capabilities/combat.md, An attack may scatter): within the splash's 2 m, at
+    // a radius of 2, it strikes the target as unscattered; at a radius of 40, a miss past 4 m,
+    // beyond the splash and the target's body, it strikes the ground where it fell and spares the
+    // target. A target alone, 6 m along `x`.
+    let scattered = |radius: i64| {
+        let splash = Splash::new(
+            Num::int(2),
+            Filter::of_release_relations(RelationSet::Enemies),
+            true,
+        )
+        .unwrap();
+        let gunner = combatant(100, 8, 2, 5, 30)
+            .splashing(splash)
+            .scattering(Num::int(radius));
+        let mut game = fight_match();
+        let [gunner, target] = load_types(&mut game, [gunner, dummy()]);
+        let gunner = Spawn::of(gunner, (0, 0, 0)).place(&mut game);
+        let target = Spawn::of(target, (6, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game);
+        Combat::attack(&mut game, gunner, target);
+        game.run_until(3);
+        let mut draws = Rng::new(
+            &SegmentSeed::ZERO,
+            SCATTER_STREAM,
+            gunner.get(),
+            Tick::new(2),
+        );
+        (
+            Stats::health(&game, target),
+            Num::int(radius) * draws.fraction(),
+        )
+    };
+    let (near, near_miss) = scattered(2);
+    let (far, far_miss) = scattered(40);
+    assert!(near_miss <= Num::int(2));
+    assert!(
+        far_miss > Num::int(4),
+        "the seed's draw misses past the target"
+    );
+    assert_eq!([near, far], [70, 100]);
 }

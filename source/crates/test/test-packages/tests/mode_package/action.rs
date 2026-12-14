@@ -780,6 +780,24 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // Only a cooldown its player keeps shares another's, of a cooldown its player keeps
+    // (04-capabilities/actions.md, A power's producers share one cooldown).
+    Flaw::of(
+        "moba/spells/data/loadout.toml",
+        Edit::Replace(
+            "cooldown_ms = 210000\n\n[modifiers.haste]",
+            "cooldown_ms = 210000\ncooldown_holder = \"player\"\ncooldown_of = \"blink\"\n\n\
+             [modifiers.haste]",
+        ),
+        "player-spells",
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "haste"),
+                &ActionProblem::CooldownOf,
+            )
+        },
+    ),
     // A stat change names one operation; a scaling param scales with declared stats alone.
     Flaw::of(
         "moba/spells/data/loadout.toml",

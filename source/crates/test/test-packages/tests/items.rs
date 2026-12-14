@@ -7,7 +7,7 @@ use campfire_capabilities::Release;
 use campfire_codec::{Toml, TomlTable};
 use campfire_declarations::{UnitDefaults, UnitTypeData};
 use campfire_items::{InventoryData, ItemError, ItemsDataError, ShopData};
-use campfire_math::Num;
+use campfire_math::{Num, Rounding};
 use campfire_names::Filter;
 use campfire_package::{LoadError, LoadProblem, ModePackages, Place};
 use campfire_package_format::ContentError;
@@ -65,7 +65,7 @@ fn the_3v3s_items_read_as_their_data_holds_them() {
     assert_eq!(shop.reach.get(), Num::int(8));
     assert_eq!(shop.buyers.to_string(), "allies");
     // 70% of a warblade's 1100 is 770.
-    assert_eq!(shop.sell_share.of(1100), 770);
+    assert_eq!(shop.sell_share.of(1100, Rounding::Floor), 770);
     // A unit type's inventory, as every hero's reads.
     let raw = Toml::parse::<TomlTable>("inventory = { slots = 6, kind = \"item\" }").unwrap();
     let unit: UnitTypeData = raw

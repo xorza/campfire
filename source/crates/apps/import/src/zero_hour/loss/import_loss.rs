@@ -86,6 +86,10 @@ pub enum ImportLoss {
     /// name, which answers no call for help (04-capabilities/combat.md, An attack may ask
     /// for help).
     Unassisting(String),
+    /// An object's `CleanupHazardUpdate` whose `ScanRange` is not its weapon's range, by the
+    /// object's name, which scans as far as its weapon reaches (09-zero-hour.md, An ambulance
+    /// cleans what its scan finds).
+    CleanupReach(String),
     /// A weapon whose `PreferredAgainst` names a kind of no tag, by its name, which prefers no
     /// target (09-zero-hour.md, The import converts what the choice and the answer read).
     Unpreferred(String),
@@ -218,6 +222,11 @@ impl Display for ImportLoss {
                 f,
                 "an object answers calls for help by a clip or a slot the engine does not hold, \
                  so it answers none: {object}"
+            ),
+            Self::CleanupReach(object) => write!(
+                f,
+                "an object's cleanup scans another reach than its weapon's, so it scans as far as \
+                 its weapon reaches: {object}"
             ),
             Self::Unpreferred(weapon) => write!(
                 f,

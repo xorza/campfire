@@ -1,6 +1,6 @@
 use campfire_codec::Toml;
 use campfire_combat::UnitOffset;
-use campfire_values::{FilterData, TagFilterData};
+use campfire_values::{AnyOf, FilterData, TagFilterData};
 use campfire_vision::StealthData;
 
 use super::*;
@@ -511,6 +511,30 @@ Object Pilot
     MaxHealth = 100
   End
 End
+Object Stinger
+  KindOf = INFANTRY SPAWNS_ARE_THE_WEAPONS
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
+Object Hardened
+  KindOf = VEHICLE AIRCRAFT EMP_HARDENED
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
+Object Field
+  KindOf = CLEANUP_HAZARD
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
+Object Bunker
+  KindOf = VEHICLE FS_FACTORY
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
 Object Cannon
   KindOf = VEHICLE
   Body = ActiveBody ModuleTag_01
@@ -596,6 +620,16 @@ End
 Object Digger
   Behavior = DozerAIUpdate ModuleTag_07
     AutoAcquireEnemiesWhenIdle = Yes
+  End
+End
+Object Cleaner
+  Behavior = AIUpdateInterface ModuleTag_07
+    AutoAcquireEnemiesWhenIdle = No
+  End
+  Behavior = CleanupHazardUpdate ModuleTag_08
+    WeaponSlot = SECONDARY
+    ScanRate = 1000
+    ScanRange = 100
   End
 End
 Object Fixed
@@ -728,7 +762,10 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     let unsteady = ImportedType::of(ini.named("Unsteady").unwrap(), &ZeroHourRules::default());
     assert_eq!(unsteady, Err(TypeError::Deploy));
     // A worker, a hero and a pilot select all passes over take the tags the selection's keys
-    // take by, beside their infantry's; a trainable salvager the tags a salvage crate tests.
+    // take by, beside their infantry's; a trainable salvager the tags a salvage crate tests;
+    // infantry whose spawns are its weapons and an aircraft hardened against an EMP the tags an
+    // EMP tests, a hazard the tag a cleanup scans for, and a faction's kind of no structure no
+    // faction structure's.
     for (name, tags) in [
         ("Worker", vec!["infantry", "dozer", "harvester"]),
         (
@@ -737,12 +774,16 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         ),
         ("Colonel", vec!["infantry", "hero"]),
         ("Pilot", vec!["infantry", "ignores_select_all"]),
+        ("Stinger", vec!["infantry", "spawns_are_the_weapons"]),
+        ("Hardened", vec!["vehicle", "aircraft", "emp_hardened"]),
+        ("Field", vec!["cleanup_hazard"]),
+        ("Bunker", vec!["vehicle"]),
     ] {
         assert_eq!(of(name), lives(100, None, tags), "{name}");
     }
     // A command center that counts for victory and defends a base lives by its structure body, of
     // no armor, and of no geometry stands as the game's sphere of radius 1, 1 m tall, of the tags
-    // of the four; an object of the kind that is no structure, of an armor of `None`, counts
+    // of the four and of a faction structure, a structure of a faction's kind; an object of the kind that is no structure, of an armor of `None`, counts
     // for none, and of a fence's width is a wall.
     let shape = BodyShape::circle(Num::ONE)
         .unwrap()
@@ -764,6 +805,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
                 "structure",
                 "base_defense",
                 "command_center",
+                "faction_structure",
             ],
         )
         .into_unit()
@@ -898,7 +940,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         delay_ms: 0,
         breaks: Vec::new(),
         speed_max: None,
-        requires: TagFilterData::default(),
+        requires: AnyOf::default(),
         rider: false,
     };
     let hiding = TypeAdditions {
@@ -917,6 +959,10 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     assert_eq!(scans("Fixed"), None);
     // A dozer scans for nothing, as its scan would take it from its builds.
     assert_eq!(scans("Digger"), None);
+    // A cleanup scans for the hazards each second, 30 frames, hidden or not, though its type
+    // scans for no enemy (09-zero-hour.md, An ambulance cleans what its scan finds).
+    let hazards = FilterData::parse("enemies:cleanup_hazard").unwrap();
+    assert_eq!(scans("Cleaner"), scan(1000, Some(vec![hazards]), None));
     // A missile of a living body flies with its life of 100, the tag of its kind, its armor and
     // its death, kept 100 ms, 3 frames, and nothing else of a unit's, as its deposit; one of no
     // body flies alone.

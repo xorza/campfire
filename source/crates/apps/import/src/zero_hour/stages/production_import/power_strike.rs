@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::num::NonZeroU8;
 
 use campfire_abilities::CastData;
@@ -11,16 +10,16 @@ use campfire_math::Num;
 use campfire_projectiles::{
     FreeFallData, ProjectileData, ProjectileDeliveryData, ProjectileFlightData, ProjectileHits,
 };
-use campfire_values::{FilterTag, Number, TagFilterData};
+use campfire_values::Number;
 use serde::Serialize;
 
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
-use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::stages::combat_import::death_fire::Detonation;
+use crate::zero_hour::stages::production_import::power_level::{self, PowerLevel};
 
 /// The section of a special power the import converts to a strike from the air
 /// (09-zero-hour.md, A strike power is a cast of a run): a cast at a point anywhere whose
@@ -31,21 +30,13 @@ use crate::zero_hour::stages::combat_import::death_fire::Detonation;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PowerStrike {
     runs: Vec<StrikeRun>,
-    levels: Vec<StrikeLevel>,
-}
-
-/// A level of a strike: the tag its caster holds while its player has the level's science, and
-/// the runs it sends.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StrikeLevel {
-    pub(crate) tag: DeclaredName,
-    pub(crate) runs: Vec<StrikeRun>,
+    levels: Vec<PowerLevel<Vec<StrikeRun>>>,
 }
 
 /// A strike's run as data writes it, `run = { unit_type, edge, lead, formation, drops, dive,
-/// delay_ms_max }`: its transport's type, the point of the play area's edge it enters at, the
-/// side nearest its source left out, how far back of it, its formation, its drops, its dive, none
-/// for none, and the most a transport waits, none for none.
+/// orbit, delay_ms_max }`: its transport's type, the point of the play area's edge it enters at,
+/// the side nearest its source left out, how far back of it, its formation, its drops, its dive,
+/// its orbit, each none for none, and the most a transport waits, none for none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct StrikeRun {
     pub(crate) unit_type: DeclaredName,
@@ -53,9 +44,12 @@ pub(crate) struct StrikeRun {
     pub(crate) edge: RunEdge,
     pub(crate) lead: Num,
     pub(crate) formation: StrikeFormation,
-    pub(crate) drops: StrikeDrops,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) drops: Option<StrikeDrops>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) dive: Option<StrikeDive>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) orbit: Option<StrikeOrbit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) delay_ms_max: Option<Number>,
 }
@@ -68,6 +62,41 @@ pub(crate) struct StrikeDive {
     pub(crate) end: Num,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) strafe: Option<StrikeStrafe>,
+}
+
+/// A run's orbit as data writes it: the radius of the circle its aircraft flies about its target,
+/// the share of the way out it leads it by, how long it circles, and its fire
+/// (04-capabilities/airfields.md, A run may orbit).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StrikeOrbit {
+    pub(crate) radius: Num,
+    pub(crate) lead: Num,
+    pub(crate) time_ms: Number,
+    pub(crate) fire: StrikeFire,
+}
+
+/// An orbit's fire as data writes it: how far its mark goes from its target, how far about it its
+/// aircraft looks, how near the aircraft it passes a unit over, the time between two looks, the
+/// meters a second its shot walks, the time its shot stands before its second fires, and its
+/// second, none for none (04-capabilities/airfields.md, An orbit fires at its mark).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StrikeFire {
+    pub(crate) reach: Num,
+    pub(crate) sight: Num,
+    pub(crate) clear: Num,
+    pub(crate) every_ms: Number,
+    pub(crate) speed: Num,
+    pub(crate) lag_ms: Number,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) second: Option<StrikeSecond>,
+}
+
+/// An orbit's second weapon as data writes it: the drop its aircraft casts at its shot, and the
+/// most whole meters the cast strays on each axis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StrikeSecond {
+    pub(crate) action: DeclaredName,
+    pub(crate) spread: Num,
 }
 
 /// A dive's strafe as data writes it: the action each transport casts as it dives, the time
@@ -182,23 +211,6 @@ struct Run<'a> {
     run: &'a StrikeRun,
 }
 
-/// The listed `first` of a strike's levels, `{ first = [ … ], to = "source" }`, which tests its
-/// caster's tags.
-#[derive(Debug, Serialize)]
-struct First<'a> {
-    first: Vec<Case<'a>>,
-    to: &'static str,
-}
-
-/// A case of a strike's levels: the runs it sends while its caster's tags pass `when`, or always
-/// for none.
-#[derive(Debug, Serialize)]
-struct Case<'a> {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    when: Option<TagFilterData>,
-    then: Vec<Run<'a>>,
-}
-
 impl<'a> Run<'a> {
     /// Each of `runs` listed.
     fn listed(runs: &'a [StrikeRun]) -> Vec<Self> {
@@ -206,24 +218,12 @@ impl<'a> Run<'a> {
     }
 }
 
-impl StrikeLevel {
-    /// Has the perk of the level's science, among `perks`, the modifiers of the sciences' perks by
-    /// the perks' names, give the level's tag, the perk's own name, as a science a crate tests
-    /// gives it (09-zero-hour.md, A science a crate tests is a tag), once.
-    pub(crate) fn grant(&self, perks: &mut BTreeMap<DeclaredName, ImportedModifier>) {
-        let tags = &mut perks.entry(self.tag.clone()).or_default().tags;
-        if !tags.contains(&self.tag) {
-            tags.push(self.tag.clone());
-        }
-    }
-}
-
 impl PowerStrike {
     /// The strike that sends `runs`, or those of the first of `levels` whose tag its caster holds.
-    pub(crate) fn new(runs: Vec<StrikeRun>, levels: Vec<StrikeLevel>) -> Self {
+    pub(crate) fn new(runs: Vec<StrikeRun>, levels: Vec<PowerLevel<Vec<StrikeRun>>>) -> Self {
         assert!(!runs.is_empty(), "a strike sends a run");
         assert!(
-            levels.iter().all(|level| !level.runs.is_empty()),
+            levels.iter().all(|level| !level.then.is_empty()),
             "a level sends a run"
         );
         Self { runs, levels }
@@ -233,26 +233,10 @@ impl PowerStrike {
     /// reached, or the first case of its levels that holds.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         let mut table = keys.table(&CastData {});
-        let on_resolve = if self.levels.is_empty() {
-            StrikeRun::list(&self.runs)
-        } else {
-            let levels = self.levels.iter().map(|level| Case {
-                when: Some(TagFilterData::new([FilterTag {
-                    name: level.tag.clone(),
-                    negated: false,
-                }])),
-                then: Run::listed(&level.runs),
-            });
-            let own = Case {
-                when: None,
-                then: Run::listed(&self.runs),
-            };
-            let first = First {
-                first: levels.chain([own]).collect(),
-                to: "source",
-            };
-            TomlValue::of(&[first])
-        };
+        let levels: Vec<_> = (self.levels.iter())
+            .map(|level| (&level.tag, StrikeRun::list(&level.then)))
+            .collect();
+        let on_resolve = power_level::on_resolve(&StrikeRun::list(&self.runs), &levels);
         table.insert("on_resolve".to_owned(), on_resolve);
         table
     }
@@ -325,8 +309,9 @@ impl StrikeRun {
             edge,
             lead: number(1.5 * deliver.distance)?,
             formation,
-            drops,
+            drops: Some(drops),
             dive: None,
+            orbit: None,
             delay_ms_max: Some(ms(deliver.delay_max_ms)?).filter(|most| *most != Number::from(0)),
         })
     }

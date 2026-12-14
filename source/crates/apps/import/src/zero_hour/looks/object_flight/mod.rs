@@ -6,7 +6,7 @@ use campfire_math::Num;
 use campfire_projectiles::{
     CruiseData, CurveData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
 };
-use campfire_values::FilterData;
+use campfire_values::{AnyOf, FilterData};
 
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
@@ -202,18 +202,14 @@ fn hits(weapon: &IniWeapon, names: &RulesNames) -> Result<ProjectileHits, Weapon
         .filter(|&(holds, _)| holds)
         .map(|(_, filter)| filter.clone())
         .collect();
-    Ok(if filters.is_empty() {
-        ProjectileHits::Nothing
-    } else {
-        ProjectileHits::Units(filters)
-    })
+    Ok(AnyOf::new(filters).map_or(ProjectileHits::Nothing, ProjectileHits::Units))
 }
 
 #[cfg(test)]
 pub(crate) mod samples {
     use campfire_math::Num;
     use campfire_projectiles::{CurveData, ProjectileData, ProjectileFlightData, ProjectileHits};
-    use campfire_values::FilterData;
+    use campfire_values::{AnyOf, FilterData};
 
     /// The projectile of the fixture's `TankShell`, fired at `speed` m/s by a weapon of
     /// `STRUCTURES WALLS`: 2 m wide, its inner points at 50% and 90% of the way, 10 m up, its end
@@ -229,7 +225,7 @@ pub(crate) mod samples {
             Some(10_000),
         )
         .unwrap();
-        let hits = ProjectileHits::Units(filters.into());
+        let hits = ProjectileHits::Units(AnyOf::new(filters.into()).unwrap());
         ProjectileData::new(
             Num::int(speed),
             Num::int(2),

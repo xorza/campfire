@@ -3,7 +3,7 @@ use bevy::ecs::lifecycle::RemovedComponents;
 use bevy::ecs::query::{Allow, Has};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut};
-use bevy::time::{Fixed, Time};
+use bevy::time::Time;
 use bevy::transform::components::GlobalTransform;
 use campfire_host::ReceivedTick;
 use campfire_sim::{MatchRate, Unpredicted};
@@ -19,7 +19,7 @@ use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::seen_deaths::{DeathStep, DeathUnderWay, SeenDeaths, UnitNow};
 use crate::view::effects::wreck_run::WreckRun;
 use crate::view::effects::{EffectsPlugin, WreckSpawns};
-use crate::view::glide::{FrameClock, Glide};
+use crate::view::glide::{FrameClocks, Glide};
 use crate::view::ground_heights::GroundHeights;
 
 /// The deaths under way: each a death whose start played and whose middle or end is still to.
@@ -27,11 +27,11 @@ use crate::view::ground_heights::GroundHeights;
 pub(super) struct DeathsUnderWay(Vec<DeathUnderWay>);
 
 /// What a death's phases are played by: the drawn ground's heights, the app's clock and the
-/// fixed one a drawing glides on, the match's rate, and the server's state the client holds.
+/// frame's clocks a drawing glides on, the match's rate, and the server's state the client holds.
 type DeathTimes<'w> = (
     Option<Res<'w, GroundHeights>>,
     Res<'w, Time>,
-    Res<'w, Time<Fixed>>,
+    FrameClocks<'w>,
     Res<'w, MatchRate>,
     Res<'w, ReceivedTick>,
 );
@@ -90,7 +90,7 @@ impl EffectsPlugin {
     pub(super) fn play_deaths(
         (book, plays): (Res<'_, EffectBook>, Res<'_, EffectPlays>),
         (mut run, mut wrecks, mut falls, mut follows, mut under_way): DeathRuns<'_>,
-        (heights, time, fixed, rate, received): DeathTimes<'_>,
+        (heights, time, clocks, rate, received): DeathTimes<'_>,
         (mut deaths, mut revived): (ResMut<'_, SeenDeaths>, RemovedComponents<'_, '_, Dead>),
         (units, places, glides): DeathParts<'_, '_>,
         (mut back, mut torn): DeathScratch<'_>,
@@ -101,10 +101,7 @@ impl EffectsPlugin {
         back.sort_unstable();
         let ground = Self::ground(heights.as_deref());
         let now = time.elapsed();
-        let clock = FrameClock {
-            timestep: fixed.timestep(),
-            fraction: fixed.overstep_fraction(),
-        };
+        let clock = clocks.get();
         for death in deaths.played(&back, |unit| units.contains(unit)) {
             let Some(plays) = plays.of_type(death.unit_type) else {
                 continue;
@@ -118,7 +115,7 @@ impl EffectsPlugin {
                     root: death.root,
                     unit_type: death.unit_type,
                     at: death.place,
-                    velocity: glide.velocity(now, clock),
+                    velocity: glide.velocity(clock),
                 };
                 let below = ground(death.place.translation.x, death.place.translation.z);
                 let moment = match falls.start(from, fall, below) {

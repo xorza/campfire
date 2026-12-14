@@ -1799,6 +1799,8 @@ fn a_spawn_inside_a_parachute_sinks_to_its_point_and_lets_its_rider_out_as_it_la
         let trooper = Units::load_type(&mut game, TypeScope::Mode, "trooper", &core);
         Abilities::give_combatant(&mut game, trooper);
         let rider = SpawnEffectData {
+            count: None,
+            scatter: None,
             unit_type: DeclaredName::new("trooper").unwrap(),
             team: None,
             duration_ms: None,

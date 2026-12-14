@@ -96,6 +96,7 @@ mod slot_kind_book;
 mod slot_kind_data;
 mod slot_kinds;
 mod spawn_effect_data;
+mod spawn_scatter;
 mod targeting;
 mod targets;
 mod tethered_end;
@@ -106,7 +107,7 @@ mod unslotted_cast;
 pub use crate::action::{Action, Aim, Passive};
 pub use crate::action_book::{ActionBook, PackageAction};
 pub use crate::action_call::{ActionCall, DueCast, ResolvedCast, StartedOrder};
-pub use crate::action_cooldown::{ActionCooldown, SlotCooling};
+pub use crate::action_cooldown::{ActionCooldown, PlayerCooling, SlotCooling};
 pub use crate::action_data::ActionData;
 pub use crate::action_keys::{
     ActionKeys, ActionPassiveData, ChannelData, ChannelPaysData, ChargeUpData, ChargesData,
@@ -191,6 +192,7 @@ pub use crate::slot_kind_book::SlotKindBook;
 pub use crate::slot_kind_data::{SlotKindData, SlotRanks};
 pub use crate::slot_kinds::SlotKinds;
 pub use crate::spawn_effect_data::{SpawnBorder, SpawnClearData, SpawnEffectData, SpawnInsideData};
+pub use crate::spawn_scatter::SpawnScatter;
 pub use crate::targeting::Targeting;
 pub use crate::targets::{AimedTarget, Targets};
 pub use crate::tethered_end::TetheredEnd;

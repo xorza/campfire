@@ -68,12 +68,13 @@ impl SlotPlace {
     }
 }
 
-/// A cooldown as the client saw it start: the tick the ability is ready again, and the tick the
-/// client first saw that, from which the gauge fills.
+/// A cooldown as the client follows it: the ticks it had left when the client saw it start, which
+/// the gauge spans, and the ticks it has left now. A wait, which holds the ready tick off while
+/// the slot's action is blocked, holds the ticks left, so the gauge holds too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Cooling {
-    pub(crate) ready_at: Tick,
-    pub(crate) seen_at: Tick,
+    pub(crate) total: Ticks,
+    pub(crate) left: Ticks,
 }
 
 // Each length is in pixels of the screen, as a stand's scale makes one of its units a pixel
@@ -241,168 +242,29 @@ impl GaugeKind {
 }
 
 impl Cooling {
-    /// How far the gauge has filled at tick `now`: 0 when the client saw the cooldown start, 1
-    /// once the ability is ready.
+    /// The cooldown of `left` ticks left, followed on from `before`: one with more left than
+    /// before started again, and spans what it has left.
+    pub(crate) fn after(before: Option<Self>, left: Ticks) -> Self {
+        match before {
+            Some(before) if left <= before.left => Self { left, ..before },
+            _ => Self { total: left, left },
+        }
+    }
+
+    /// How far the gauge has filled: 0 when the client saw the cooldown start, 1 once the
+    /// ability is ready.
     #[expect(
         clippy::cast_precision_loss,
         reason = "a cooldown lasts far fewer ticks than an f32 counts exactly"
     )]
-    pub(crate) fn filled(self, now: Tick) -> f32 {
-        let total = self.ready_at.since(self.seen_at).map_or(0, Ticks::get);
+    pub(crate) fn filled(self) -> f32 {
+        let total = self.total.get();
         if total == 0 {
             return 1.0;
         }
-        let elapsed = now.since(self.seen_at).map_or(0, Ticks::get).min(total);
-        elapsed as f32 / total as f32
+        (total - self.left.get().min(total)) as f32 / total as f32
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::num::NonZeroU8;
-
-    use super::*;
-
-    #[test]
-    fn a_bar_fills_from_its_left_edge_and_a_pip_from_where_its_cooldown_was_seen() {
-        // A bar of 64 pixels, 16 above its stand's point, at a quarter: 16 wide, its center
-        // (1 − 0.25) · 64 / 2 = 24 left of the bar's.
-        let health = GaugeKind::Life { shown: None }.layout();
-        assert_eq!(health.center, Vec3::new(0.0, 0.0, -16.0));
-        let quarter = health.fill(0.25);
-        assert_eq!(quarter.scale, Vec3::new(16.0, 1.0, THICKNESS));
-        assert_eq!(quarter.translation, Vec3::new(-24.0, FRONT, 0.0));
-        // Out of range, a share holds at the ends.
-        assert_eq!(health.fill(1.5).scale.x, WIDE);
-        assert_eq!(health.fill(-1.0).scale.x, 0.0);
-        // Of four slots, the pips of slots 0 and 3 sit 1.5 steps either side, two rows down; of
-        // three, slot 1 sits in the middle and slot 2 a step right; one slot sits in the middle.
-        let pip = |slot, of| {
-            GaugeKind::Cooldown {
-                at: SlotPlace { slot, of },
-                row: 2,
-                cooling: None,
-            }
-            .layout()
-            .center
-        };
-        let across = |steps: f32| Vec3::new(steps * PIP_STEP, 0.0, 2.0 * ROW - ABOVE);
-        assert_eq!(pip(0, 4), across(-1.5));
-        assert_eq!(pip(3, 4), across(1.5));
-        assert_eq!([pip(1, 3), pip(2, 3)], [across(0.0), across(1.0)]);
-        assert_eq!(pip(0, 1), across(0.0));
-        // Slot 3's five rank ticks, a row under its pip, span its width: each (14 − 4 × 1) / 5 = 2
-        // wide, the first's left edge on the pip's, the last's right edge on its right. Its learn
-        // mark is as wide as the pip, and thinner.
-        let tick = |rank| {
-            GaugeKind::Rank {
-                at: SlotPlace { slot: 3, of: 4 },
-                rank,
-                ranks: 5,
-                row: 3,
-            }
-            .layout()
-        };
-        let (first, last) = (tick(1), tick(5));
-        assert_eq!(first.width, 2.0);
-        let pip_left = 1.5 * PIP_STEP - PIP / 2.0;
-        assert_eq!(first.center.x - first.width / 2.0, pip_left);
-        assert_eq!(last.center.x + last.width / 2.0, pip_left + PIP);
-        assert_eq!(
-            (first.center.z, first.thickness),
-            (3.0 * ROW - ABOVE, TICK_THICKNESS)
-        );
-        let mark = GaugeKind::Learnable {
-            at: SlotPlace { slot: 3, of: 4 },
-            row: 1,
-        }
-        .layout();
-        assert_eq!(
-            (mark.width, mark.thickness, mark.center),
-            (
-                PIP,
-                MARK_THICKNESS,
-                Vec3::new(1.5 * PIP_STEP, 0.0, ROW - ABOVE)
-            )
-        );
-        // Seen in tick 100, ready in 190: empty then, half in 145, full from 190.
-        let cooling = Cooling {
-            ready_at: Tick::new(190),
-            seen_at: Tick::new(100),
-        };
-        let filled = |tick| cooling.filled(Tick::new(tick));
-        assert_eq!(
-            [filled(100), filled(145), filled(190), filled(400)],
-            [0.0, 0.5, 1.0, 1.0]
-        );
-        // Seen only once ready: full.
-        let ready = Cooling {
-            ready_at: Tick::new(50),
-            seen_at: Tick::new(60),
-        };
-        assert_eq!(ready.filled(Tick::new(60)), 1.0);
-    }
-
-    #[test]
-    fn a_charge_tick_is_full_while_held_and_fills_while_it_comes_back() {
-        // Of 3 charges back every 90 ticks, 1 held, the next back in tick 190: the first full;
-        // the second empty when its recharge starts in tick 100, half in 145, full in 190; the
-        // third empty.
-        let rule = ChargeRule {
-            max: NonZeroU8::new(3).unwrap(),
-            recharge: Ticks::new(90),
-        };
-        let held = SlotCharges {
-            count: 1,
-            next: Tick::new(190),
-        };
-        let fill = |charge, now| GaugeKind::charge_fill(charge, held, rule, Tick::new(now));
-        assert_eq!(
-            [
-                fill(1, 100),
-                fill(2, 100),
-                fill(2, 145),
-                fill(2, 190),
-                fill(3, 145)
-            ],
-            [1.0, 0.0, 0.5, 1.0, 0.0]
-        );
-        // Charges that come back at once are full or empty.
-        let instant = ChargeRule {
-            recharge: Ticks::new(0),
-            ..rule
-        };
-        assert_eq!(
-            GaugeKind::charge_fill(2, held, instant, Tick::new(100)),
-            0.0
-        );
-        // A charge tick sits as a rank tick does: slot 1's 3 ticks span its pip.
-        let tick = |charge| {
-            GaugeKind::Charge {
-                at: SlotPlace { slot: 1, of: 4 },
-                charge,
-                max: 3,
-                row: 4,
-            }
-            .layout()
-        };
-        let rank = |rank| {
-            GaugeKind::Rank {
-                at: SlotPlace { slot: 1, of: 4 },
-                rank,
-                ranks: 3,
-                row: 4,
-            }
-            .layout()
-        };
-        assert_eq!([tick(1), tick(3)], [rank(1), rank(3)]);
-    }
-
-    #[test]
-    fn a_share_is_current_over_max_within_zero_and_one() {
-        assert_eq!(Gauge::share(Num::int(150), Num::int(600)), 0.25);
-        assert_eq!(Gauge::share(Num::int(700), Num::int(600)), 1.0);
-        assert_eq!(Gauge::share(Num::int(5), Num::ZERO), 0.0);
-        assert_eq!(Gauge::share(Num::ZERO, Num::int(600)), 0.0);
-    }
-}
+mod tests;

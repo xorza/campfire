@@ -155,10 +155,7 @@ impl WeaponNames<'_> {
             (Some(_), Some(_)) => return Err(self.loaded.at().rule(CombatDataError::Speed)),
             (None, Some(speed)) => WeaponDelivery::Slow(speed),
             (None, None) => WeaponDelivery::AtOnce,
-            (Some(_), None) => WeaponDelivery::Projectile {
-                scatter: scatter.transpose()?,
-                pattern,
-            },
+            (Some(_), None) => WeaponDelivery::Projectile { pattern },
         };
         let splash = data.splash.as_ref().map(|splash| self.splash(splash));
         Ok(Weapon {
@@ -167,6 +164,7 @@ impl WeaponNames<'_> {
             kind,
             death,
             delivery,
+            scatter: scatter.transpose()?,
             splash: splash.transpose()?,
             prefers: data
                 .prefers
@@ -181,6 +179,7 @@ impl WeaponNames<'_> {
             aim: data.aim_deg,
             assist: data.assist.map(|assist| assist.range),
             suicide: data.suicide,
+            ends: self.action.delivery.is_none() && !self.loaded.data.on_end.is_empty(),
         })
     }
 
@@ -255,8 +254,9 @@ impl WeaponNames<'_> {
     }
 
     /// The rules of `data`'s fields that no case of a weapon holds, as each crosses two: a
-    /// weapon's delivery is a projectile launched at a unit, a scatter aims a projectile of its
-    /// delivery that flies to a point, and an outer ring goes with an amount of its own
+    /// weapon's delivery is a projectile launched at a unit, a scatter of a delivery and a pattern
+    /// aim a projectile of it that flies to a point, and an outer ring goes with an amount of its
+    /// own
     /// (04-capabilities/combat.md, An attack may scatter; 04-capabilities/combat.md, One bonus
     /// scales both rings). `weapon` refuses the others where it builds the case each belongs to.
     fn rule(self, data: &AttackData) -> Result<(), CombatDataError> {
@@ -264,7 +264,7 @@ impl WeaponNames<'_> {
         let aim = delivery.map(|delivery| delivery.aim);
         if delivery.is_some() && !aim.is_some_and(DeliveryAim::is_at_unit) {
             Err(CombatDataError::Delivery)
-        } else if (data.scatter.is_some() || data.pattern.is_some())
+        } else if (data.pattern.is_some() || data.scatter.is_some() && delivery.is_some())
             && !aim.is_some_and(DeliveryAim::flies_to_point)
         {
             Err(CombatDataError::Scatter)

@@ -22,6 +22,12 @@ impl Filters {
         self.0.iter().any(|filter| filter.selects(relation, tags))
     }
 
+    /// Whether any of them, each of every relation as a `TagFilterData` resolves, selects a unit
+    /// with `tags`.
+    pub fn selects_tags(&self, tags: TagSet) -> bool {
+        self.0.iter().any(|filter| filter.selects_tags(tags))
+    }
+
     /// Whether it holds none, so it selects no unit.
     pub const fn is_empty(&self) -> bool {
         self.0.is_empty()

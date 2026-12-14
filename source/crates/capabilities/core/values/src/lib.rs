@@ -10,6 +10,7 @@
 mod action_id;
 mod action_start;
 mod allegiance;
+mod any_of;
 mod bits256;
 mod block;
 mod damage_kind;
@@ -61,6 +62,7 @@ mod unit_type;
 pub use crate::action_id::ActionId;
 pub use crate::action_start::ActionStart;
 pub use crate::allegiance::Allegiance;
+pub use crate::any_of::AnyOf;
 pub use crate::bits256::Bits256;
 pub use crate::block::Block;
 pub use crate::damage_kind::DamageKind;

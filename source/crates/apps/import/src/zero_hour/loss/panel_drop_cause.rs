@@ -26,4 +26,6 @@ pub enum PanelDropCause {
     /// An icon's animation of another mode than a loop, which a tag's icon does not play, or of
     /// another count of images than its `NumberImages`.
     Animation,
+    /// A button's power's `RadiusCursorRadius` that no number holds, whose aim shows no ring.
+    CursorRadius,
 }

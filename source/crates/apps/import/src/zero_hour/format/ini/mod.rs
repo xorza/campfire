@@ -23,6 +23,7 @@ pub(crate) mod multiplayer_ini;
 pub(crate) mod object_ini;
 pub(crate) mod particle_system_ini;
 pub(crate) mod player_template_ini;
+pub(crate) mod radius_affects;
 pub(crate) mod rank_ini;
 pub(crate) mod roads_ini;
 pub(crate) mod science_ini;

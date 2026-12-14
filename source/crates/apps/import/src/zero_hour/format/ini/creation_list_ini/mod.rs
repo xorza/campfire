@@ -45,8 +45,10 @@ pub(crate) struct IniAttack {
 /// A `CreateObject` or a `CreateDebris`, each field as `GenericObjectCreationNugget` reads it: its
 /// names, objects' or models', `Offset` in world units on the game's axes, `z` up, `Count`, `Mass`
 /// and its dispositions with their intensity, its random force's magnitudes and pitches, the
-/// pitches in degrees, `SpinRate` in degrees a second, none for the game's −1, and whether it
-/// makes its objects inside the object it is made for, `ContainInsideSourceObject`.
+/// pitches in degrees, `SpinRate` in degrees a second, none for the game's −1, whether it
+/// makes its objects inside the object it is made for, `ContainInsideSourceObject`, its spread,
+/// whether its objects fade in, `FadeIn`, and whether one placed on water or a cliff dies,
+/// `DiesOnBadLand`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Creation {
     pub(crate) names: Vec<String>,
@@ -59,6 +61,20 @@ pub(crate) struct Creation {
     pub(crate) pitch: [f32; 2],
     pub(crate) spin: Option<f32>,
     pub(crate) inside: bool,
+    pub(crate) spread: IniSpread,
+    pub(crate) fade_in: bool,
+    pub(crate) dies_on_bad_land: bool,
+}
+
+/// A creation's spread, as its lines write it: whether it spreads its objects, `SpreadFormation`,
+/// each at the free spot `findPositionAround` finds from a radius drawn between
+/// `MinDistanceAFormation` and `MinDistanceBFormation` out to `MaxDistanceFormation`; all 0 by
+/// default.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct IniSpread {
+    pub(crate) spreads: bool,
+    pub(crate) near: [f32; 2],
+    pub(crate) far: f32,
 }
 
 /// The dispositions of a creation, `DispositionNames` by their flags.
@@ -172,6 +188,13 @@ impl Creation {
             pitch: [0.0; 2],
             spin: None,
             inside: false,
+            spread: IniSpread {
+                spreads: false,
+                near: [0.0; 2],
+                far: 0.0,
+            },
+            fade_in: false,
+            dies_on_bad_land: false,
         }
     }
 
@@ -192,6 +215,12 @@ impl Creation {
             "maxforcepitch" => self.pitch[1] = line.real()?,
             "spinrate" => self.spin = Some(line.real()?),
             "containinsidesourceobject" => self.inside = line.yes()?,
+            "spreadformation" => self.spread.spreads = line.yes()?,
+            "mindistanceaformation" => self.spread.near[0] = line.real()?,
+            "mindistancebformation" => self.spread.near[1] = line.real()?,
+            "maxdistanceformation" => self.spread.far = line.real()?,
+            "fadein" => self.fade_in = line.yes()?,
+            "diesonbadland" => self.dies_on_bad_land = line.yes()?,
             _ => {}
         }
         Ok(())

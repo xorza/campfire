@@ -34,6 +34,7 @@ pub(crate) enum ModuleClass {
     /// may start paused.
     PowerModule(PowerClass),
     Assist,
+    Cleanup,
     Collapse,
     Upgrade(UpgradeClass),
     Physics,
@@ -53,6 +54,10 @@ pub(crate) enum ModuleClass {
     NeutronBlast,
     /// A `ParticleUplinkCannonUpdate`, whose object fires its power's beam.
     UplinkCannon,
+    /// A `SpectreGunshipUpdate`, whose object circles its power's aim.
+    Gunship,
+    /// A `SpectreGunshipDeploymentUpdate`, whose object makes its power's gunship.
+    GunshipDeployment,
     /// A `PowerPlantUpdate`, whose plant's rods its upgrade extends.
     PowerPlant,
     RepairDock,
@@ -81,6 +86,14 @@ pub(crate) enum ModuleClass {
     Stealth,
     StealthDetector,
     ShroudChange,
+    /// A `WeaponBonusUpdate`, which gives a weapon bonus to the allies about its object.
+    WeaponBonus,
+    /// A `GrantStealthBehavior`, which grants a stealth to its player's units about its object.
+    GrantStealth,
+    /// A `LeafletDropBehavior`, which disables its object's enemies about it as it dies.
+    LeafletDrop,
+    /// An `EMPUpdate`, which strikes the vehicles and structures about its object.
+    Emp,
     HeightDie,
     /// A `SmartBombTargetHomingUpdate`, which steers its bomb toward its target.
     SmartBombHoming,
@@ -125,6 +138,7 @@ pub(crate) enum UpgradeClass {
     GrantScience,
     CostModifier,
     ReplaceObject,
+    SpyVision,
     AutoHeal,
     Countermeasures,
     Minefield,
@@ -242,6 +256,7 @@ impl ModuleClass {
             Self::PowerModule(PowerClass::SpyVision),
         ),
         ("assistedtargetingupdate", Self::Assist),
+        ("cleanuphazardupdate", Self::Cleanup),
         ("structurecollapseupdate", Self::Collapse),
         ("armorupgrade", Self::Upgrade(UpgradeClass::Armor)),
         ("weaponsetupgrade", Self::Upgrade(UpgradeClass::WeaponSet)),
@@ -291,9 +306,14 @@ impl ModuleClass {
             Self::Upgrade(UpgradeClass::ReplaceObject),
         ),
         ("stealthupgrade", Self::Upgrade(UpgradeClass::Stealth)),
+        ("spyvisionupdate", Self::Upgrade(UpgradeClass::SpyVision)),
         ("stealthupdate", Self::Stealth),
         ("stealthdetectorupdate", Self::StealthDetector),
         ("dynamicshroudclearingrangeupdate", Self::ShroudChange),
+        ("weaponbonusupdate", Self::WeaponBonus),
+        ("grantstealthbehavior", Self::GrantStealth),
+        ("leafletdropbehavior", Self::LeafletDrop),
+        ("empupdate", Self::Emp),
         ("heightdieupdate", Self::HeightDie),
         ("smartbombtargethomingupdate", Self::SmartBombHoming),
         ("physicsbehavior", Self::Physics),
@@ -307,6 +327,8 @@ impl ModuleClass {
         ("missilelauncherbuildingupdate", Self::LauncherDoor),
         ("neutronblastbehavior", Self::NeutronBlast),
         ("particleuplinkcannonupdate", Self::UplinkCannon),
+        ("spectregunshipupdate", Self::Gunship),
+        ("spectregunshipdeploymentupdate", Self::GunshipDeployment),
         ("powerplantupdate", Self::PowerPlant),
         ("repairdockupdate", Self::RepairDock),
         ("grantupgradecreate", Self::GrantUpgradeCreate),

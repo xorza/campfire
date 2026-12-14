@@ -3,7 +3,7 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Local, Query, Res, ResMut};
 use bevy::math::{Quat, Vec3};
-use bevy::time::{Fixed, Time};
+use bevy::time::Time;
 use bevy::transform::components::Transform;
 use campfire_client_files::WreckGround;
 use campfire_values::UnitType;
@@ -16,7 +16,7 @@ use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::step_clock::StepClock;
 use crate::view::effects::wreck_run::WreckRun;
 use crate::view::effects::{EffectsPlugin, WreckSpawns};
-use crate::view::glide::{FrameClock, Glide};
+use crate::view::glide::{FrameClocks, Glide};
 use crate::view::ground_heights::GroundHeights;
 
 /// The effects' steps: the time the frames owe them, and how the wrecks and the falls meet the
@@ -58,7 +58,7 @@ impl EffectsPlugin {
     /// falling drawing, between its last two steps (02-engine-core.md, Particles, wreck pieces
     /// and falls are drawn between their last two steps).
     pub(super) fn step(
-        (time, fixed): (Res<'_, Time>, Res<'_, Time<Fixed>>),
+        (time, clocks): (Res<'_, Time>, FrameClocks<'_>),
         (book, plays, mut steps): (
             Res<'_, EffectBook>,
             Res<'_, EffectPlays>,
@@ -74,20 +74,16 @@ impl EffectsPlugin {
         let physics = steps.physics;
         let owed = steps.owed.take(time.delta_secs_f64(), step);
         let ground = Self::ground(heights.as_deref());
-        let now = time.elapsed();
-        let frame = FrameClock {
-            timestep: fixed.timestep(),
-            fraction: fixed.overstep_fraction(),
-        };
+        let frame = clocks.get();
         let ride = |root| {
             let glide = glides.get(root).ok()?;
-            let spot = glide.at(now, frame);
+            let spot = glide.at(frame);
             let normal = heights.as_deref().map_or(Vec3::Y, |heights| {
                 heights.normal(spot.point.x, spot.point.z)
             });
             Some(Ride {
                 yaw: spot.yaw,
-                velocity: glide.velocity(now, frame),
+                velocity: glide.velocity(frame),
                 normal,
             })
         };
@@ -127,7 +123,7 @@ impl EffectsPlugin {
             let (Ok(glide), Ok(mut place)) = (glides.get(root), places.get_mut(root)) else {
                 continue;
             };
-            let rotation = Quat::from_rotation_y(glide.at(now, frame).yaw) * turn;
+            let rotation = Quat::from_rotation_y(glide.at(frame).yaw) * turn;
             if place.rotation != rotation {
                 place.rotation = rotation;
             }

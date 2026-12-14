@@ -2,7 +2,7 @@ use campfire_actions::{
     Amount, EffectData, EffectError, EffectResolveCx, EffectRuleCx, ListedAt, ListedEffect,
     ListedEffects, ListedSpec,
 };
-use campfire_common::DeclaredName;
+use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_declarations::{BookError, Listed};
 use campfire_math::Num;
 use campfire_script::{
@@ -14,6 +14,7 @@ use campfire_values::{Number, TrackId};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
+use crate::progression_api::ProgressionApi;
 use crate::progression_effect::ProgressionEffect;
 
 /// `xp = { track, amount }`: experience on a track the unit has; or `xp = { track, levels }`,
@@ -109,6 +110,22 @@ impl Listed for XpEffectData {
             add_levels,
             |ctx: &mut Ctx, unit: Unit, track: TrackId, levels: i64| {
                 let effect = ProgressionEffect::add_levels(ctx.view(), unit.id, track, levels);
+                ctx.queue(effect.map_err(CapabilityRefusal::fail)?)
+            },
+        );
+        let add_player_levels = MemberDecl::mode_call(
+            "add_player_levels",
+            &[&["player", "track", "levels"]],
+            "gives `player` the experience it needs for `levels` levels more on `track`, a player track, none past the track's last, and the points they give",
+        );
+        api.call(
+            add_player_levels,
+            |ctx: &mut Ctx, player: PlayerSlot, track: TrackId, levels: i64| {
+                let effect = {
+                    let frame = ctx.frame();
+                    let call = ProgressionApi::call(&frame);
+                    ProgressionEffect::add_player_levels(call, player, track, levels)
+                };
                 ctx.queue(effect.map_err(CapabilityRefusal::fail)?)
             },
         );

@@ -11,13 +11,15 @@ use campfire_math::Num;
 use campfire_mode::{Choices, MatchEnd, ModeWorld, Offer, PlayerSlotPick};
 use campfire_players::{HeldOut, PlayersWorld};
 use campfire_production::Production;
+use campfire_progression::PlayerExperience;
 use campfire_protocol::{Outcome, PlayerSlotPlan, SessionLog};
 use campfire_runner::{Replay, SessionWorld};
 use campfire_sim::StableId;
 use campfire_sim::internals::SimWorldInternals;
+use campfire_stats::{Applier, Stats};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Body, Dead, Life, Owner, StatusTags, Units, UnitsWorld, Variation};
-use campfire_values::{DamageKind, DeathKind, TagSet, UnitType};
+use campfire_values::{DamageKind, DeathKind, PackageIndex, TagSet, UnitType};
 
 /// The units of the type `name` that player `player_slot` owns, by stable id.
 fn owned(world: &World, name: &str, player_slot: u32) -> Vec<StableId> {
@@ -195,10 +197,10 @@ fn a_slot_starts_as_its_hosts_pick_and_one_of_no_pick_draws_its_faction_and_keep
     let outpost: PlayerSlotPick = "0:faction=outpost".parse().unwrap();
     let fixed = unpicked(plan).player_slot_picked(&[outpost]).start();
     let world = fixed.game();
-    // Each player slot's row holds its faction, then its start, which none picked.
+    // Each player slot's row holds its faction, then its rank and its start, which none picked.
     let chosen = world.resource::<Choices>().offers();
-    let faction = |player_slot: usize| chosen[2 * player_slot];
-    assert_eq!(chosen[..2], [Some(Offer::new(1)), None]);
+    let faction = |player_slot: usize| chosen[3 * player_slot];
+    assert_eq!(chosen[..3], [Some(Offer::new(1)), None, None]);
     assert_eq!(owned(world, "center", 0).len(), 1);
     assert!(owned(world, "dozer", 0).is_empty());
     for player_slot in [1, 2] {
@@ -221,7 +223,9 @@ fn a_slot_starts_as_its_hosts_pick_and_one_of_no_pick_draws_its_faction_and_keep
 fn a_player_slot_that_picks_a_base_start_gets_its_factions_base_beside_its_start() {
     // Player 1 picked the start `base`: beside its center and dozer, its faction's base, a second
     // center and `base_count` dozers, 2; the bot of slot 2 picked none, and starts as standard
-    // (09-zero-hour.md, A player slot picks its start; 09-zero-hour.md, A base start).
+    // (09-zero-hour.md, A player slot picks its start; 09-zero-hour.md, A base start). The bot
+    // picked the rank `rank_2`, and starts at the track's level 2, its experience 100; player 1
+    // picked none, and starts at level 1 (09-zero-hour.md, A player slot picks its rank).
     let plan = [
         PlayerSlotPlan::Player,
         PlayerSlotPlan::Bot,
@@ -232,6 +236,7 @@ fn a_player_slot_that_picks_a_base_start_gets_its_factions_base_beside_its_start
         "1:faction=base",
         "2:faction=base",
         "0:start=base",
+        "1:rank=rank_2",
     ]
     .map(|pick| pick.parse::<PlayerSlotPick>().unwrap());
     let fixed = unpicked(plan).player_slot_picked(&picks).start();
@@ -244,6 +249,13 @@ fn a_player_slot_that_picks_a_base_start_gets_its_factions_base_beside_its_start
     };
     assert_eq!(counts(0), [2, 3]);
     assert_eq!(counts(1), [1, 1]);
+    let rank = |player_slot| {
+        let player = world.player_entity(PlayerSlot::new(player_slot)).unwrap();
+        let experience = world.get::<PlayerExperience>(player).unwrap();
+        let rank = experience.get().iter().next().unwrap();
+        (rank.xp, rank.level.get())
+    };
+    assert_eq!([rank(0), rank(1)], [(Num::ZERO, 1), (Num::int(100), 2)]);
 }
 
 #[test]
@@ -289,7 +301,7 @@ fn a_kill_pays_its_killers_player_its_share_of_the_victims_cost_rounded_up() {
         "zero-hour/scripts/mode.rhai",
         Edit::Replace(
             "fn on_match_start(ctx) {\n",
-            "fn on_match_start(ctx) {\n    ctx.set_bounty_share(ctx.players[0], num(1) / 4);\n",
+            "fn on_match_start(ctx) {\n    ctx.set_bounty_share(ctx.players[0], \"0.25\");\n",
         ),
     );
     let plan = [
@@ -330,6 +342,66 @@ fn a_kill_pays_its_killers_player_its_share_of_the_victims_cost_rounded_up() {
     assert_eq!(moneys(&fixed), [351, 100, 100]);
 }
 
+#[test]
+fn a_raised_bounty_share_pays_a_kill_and_a_lower_raise_keeps_it() {
+    // Player 0's dozer takes the modifier `tenth`, whose start raises its player's share to a
+    // tenth: its kill of the second's center, of 1,001, pays 100.1 rounded up, 101. It then takes
+    // `quarter`, a quarter, and `tenth` again, which leaves the quarter: its kill of the third's
+    // center pays 250.25 rounded up, 251.
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let raise = |name: &str, share: &str| {
+        format!(
+            "\n[modifiers.{name}]\nstart_action = \"{name}\"\n\n[actions.{name}]\n\
+             kind = \"start\"\ntargeting = \"all\"\n\n[[actions.{name}.on_resolve]]\n\
+             bounty_share = {{ share = \"{share}\" }}\n"
+        )
+    };
+    let units = "test/engine/modes/skirmish/data/units.toml";
+    tree.edit(
+        units,
+        Edit::Replace(
+            "combat = { on_death = \"despawn\" }",
+            "combat = { on_death = \"despawn\" }\nbounty = { resource = \"money\", cost = 1001 }",
+        ),
+    );
+    let mode = "test/engine/modes/skirmish/data/mode.toml";
+    tree.edit(mode, Edit::Append(&raise("tenth", "0.1")));
+    tree.edit(mode, Edit::Append(&raise("quarter", "0.25")));
+    let plan = [
+        PlayerSlotPlan::Player,
+        PlayerSlotPlan::Bot,
+        PlayerSlotPlan::Bot,
+    ];
+    let mut fixed = FixedSession::planned(tree.load().unwrap(), plan)
+        .each_picked("faction", "base")
+        .start();
+    let dozer = one(&fixed, "dozer", 0);
+    let give = |fixed: &mut FixedMatch, name: &str| {
+        let modifier = Stats::modifier(fixed.game(), PackageIndex::MODE, name).unwrap();
+        Stats::give_modifier(fixed.game_mut(), dozer, modifier, Applier::MODE);
+        fixed.step();
+    };
+    let kill = |fixed: &mut FixedMatch, player_slot: u32| {
+        let center = one(fixed, "center", player_slot);
+        Combat::damage(
+            fixed.game_mut(),
+            Some(dozer),
+            center,
+            10,
+            DamageCause::Effect {
+                death: DeathKind::FIRST,
+            },
+        );
+        fixed.step();
+        money(fixed.game(), 0)
+    };
+    give(&mut fixed, "tenth");
+    assert_eq!(kill(&mut fixed, 1), 100 + 101);
+    give(&mut fixed, "quarter");
+    give(&mut fixed, "tenth");
+    assert_eq!(kill(&mut fixed, 2), 100 + 101 + 251);
+}
+
 /// A kill of a site, a building under construction, pays no bounty under Zero Hour's rules, whose
 /// `[bounty]` selects victims of no `constructing` tag at their death, as the original's
 /// `Player::doBountyForKill` pays none for one; the same kill pays its share with no victim filter.
@@ -348,7 +420,7 @@ fn a_kill_of_a_site_under_construction_pays_no_bounty_by_the_victim_filter() {
             "zero-hour/scripts/mode.rhai",
             Edit::Replace(
                 "fn on_match_start(ctx) {\n",
-                "fn on_match_start(ctx) {\n    ctx.set_bounty_share(ctx.players[0], num(1) / 4);\n",
+                "fn on_match_start(ctx) {\n    ctx.set_bounty_share(ctx.players[0], \"0.25\");\n",
             ),
         );
         if !filtered {

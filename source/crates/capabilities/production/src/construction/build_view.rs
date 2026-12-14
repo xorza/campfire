@@ -2,11 +2,11 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Changed, Without};
 use bevy_ecs::system::{Query, Res, ResMut, SystemParam};
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionSlots, ActionTarget, Caster, CheckRank, Purse, SlotAim,
-    SlotTimes,
+    ActionBook, ActionCheck, ActionRange, ActionSlots, ActionTarget, Caster, CheckRank,
+    PlayerCooldowns, Purse, SlotAim, SlotTimes,
 };
 use campfire_geometry::{Metric, Placed};
-use campfire_math::{Distance, Vec3};
+use campfire_math::Vec3;
 use campfire_players::{PlayerResources, PlayerRows};
 use campfire_sim::{EntityIndex, Position, SimTick, StableId};
 use campfire_stats::{PlayerModifiers, PoolBook, UnitPoolsReadOnly};
@@ -25,8 +25,8 @@ use crate::prices::Prices;
 use crate::requirement_book::RequirementBook;
 use crate::site::Site;
 
-/// What a build order reads of the match: the books, the players' resources, modifiers and
-/// prices, the life pool, the placement, the builders, the sites, and the units the players own,
+/// What a build order reads of the match: the books, the players' resources, cooldowns,
+/// modifiers and prices, the life pool, the placement, the builders, the sites, and the units the players own,
 /// which the holdings read.
 #[derive(SystemParam, Debug)]
 pub(crate) struct BuildView<'w, 's, S: TeamSight> {
@@ -37,6 +37,7 @@ pub(crate) struct BuildView<'w, 's, S: TeamSight> {
     pub(super) requirements: Res<'w, RequirementBook>,
     pub(super) map: Res<'w, MapBook>,
     pub(super) resources: PlayerRows<'w, 's, PlayerResources>,
+    pub(super) cooldowns: PlayerRows<'w, 's, PlayerCooldowns>,
     pub(super) life: Option<Res<'w, PoolBook>>,
     pub modifiers: PlayerRows<'w, 's, PlayerModifiers>,
     pub(super) prices: Prices<'w, 's>,
@@ -95,13 +96,16 @@ pub(super) struct BuildFootprint {
 
 impl BuildFootprint {
     /// Whether `builder`, with a build's `range`, reaches the building's box, in `metric`: from
-    /// the edge of the one body to the edge of the other.
-    pub(super) fn reached_by(self, metric: Metric, builder: Placed, range: Distance) -> bool {
-        metric.reaches(
-            builder,
-            range,
-            Placed::new(self.position, self.body.shape()),
-        )
+    /// the edge of the one body to the edge of the other, or anywhere for a global range.
+    pub(super) fn reached_by(self, metric: Metric, builder: Placed, range: ActionRange) -> bool {
+        match range {
+            ActionRange::Global => true,
+            ActionRange::Meters(range) => metric.reaches(
+                builder,
+                range,
+                Placed::new(self.position, self.body.shape()),
+            ),
+        }
     }
 }
 
@@ -160,6 +164,7 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
         let price = self.prices.of(owner, building.spec.unit_type);
         let purse = Purse::of(pools.of(life), self.resources.of(owner)).priced(price);
         let modifiers = self.modifiers.of(owner);
+        let cooldowns = self.cooldowns.of(owner);
         let owner = owner.map(|owner| owner.player_slot());
         let aim = SlotAim {
             slot: order.slot,
@@ -167,7 +172,7 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
         };
         let no_target = |_| Relation::Friendly;
         let check = ActionCheck {
-            player: None,
+            player: cooldowns,
             book: &self.book,
             now: self.tick.start(),
             caster: Caster::of(tags, Motion::Own, None),

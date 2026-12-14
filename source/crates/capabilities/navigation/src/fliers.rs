@@ -3,18 +3,19 @@ use std::ops::ControlFlow;
 
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::query::Without;
 use bevy_ecs::system::{Query, Res, ResMut};
+use bevy_ecs::world::DeferredWorld;
 use campfire_declarations::ById;
 use campfire_geometry::{Bounds, Placed, Radius, Shape};
 use campfire_math::{Distance, Num, SinCos, Vec3};
-use campfire_sim::{MatchRate, Position};
+use campfire_sim::{MatchRate, Position, Restoring};
 use campfire_units::{
-    Body, Dead, Destination, FlightGoal, Layer, MapBook, OnWings, StatusTags, UnitsNear, Walk,
+    Body, Dead, Destination, FlightGoal, Layer, MapBook, StatusTags, UnitsNear, Walk,
 };
 use campfire_values::UnitType;
 
-use crate::Navigation;
 use crate::altitude::Altitude;
 use crate::arrived_at::ArrivedAt;
 use crate::body_index::BodyIndex;
@@ -86,12 +87,30 @@ impl Fliers {
             altitude.set_if_neq(Altitude::new(next));
             let height = next - ground;
             position.set_if_neq(Position::from(Vec3::new(at.x, height, at.z)));
-            let airborne = height > flight.airborne;
-            let target = status
-                .turned(Navigation::AIR_TARGET, airborne)
-                .turned(OnWings::TAG, airborne && flight.wings.is_some());
-            status.set_if_neq(target);
+            status.set_if_neq(flight.height_tags(*status, height));
         }
+    }
+
+    /// The hook that gives a flier, as it spawns, the tags of the height above the ground it
+    /// spawns at, as the flight pass gives them each tick after, so a reader of the tick it
+    /// spawns in finds it an air target and a winged one on wings before the pass; a restore keeps
+    /// the tags it puts in.
+    pub(crate) fn tag_height(mut world: DeferredWorld<'_>, context: HookContext) {
+        if world.contains_resource::<Restoring>() {
+            return;
+        }
+        let entity = context.entity;
+        let book = world.get_resource::<ById<UnitType, FlightData>>();
+        let flight =
+            (world.get::<UnitType>(entity)).and_then(|&unit_type| book?.get(unit_type).copied());
+        let (Some(flight), Some(&position)) = (flight, world.get::<Position>(entity)) else {
+            return;
+        };
+        let Some(mut status) = world.get_mut::<StatusTags>(entity) else {
+            return;
+        };
+        let target = flight.height_tags(*status, position.get().y);
+        status.set_if_neq(target);
     }
 
     /// Finds, before the tick's flight, the point each living flier lands at that lands, walks

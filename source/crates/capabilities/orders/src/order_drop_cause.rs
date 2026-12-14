@@ -28,4 +28,7 @@ pub enum OrderDropCause {
     /// A guard of a unit with no idle scan or no sight (04-capabilities/control.md, The mode's
     /// `[guard]` gives its numbers).
     NoScan,
+    /// An order other than a move to a unit its player commands only by aims
+    /// (04-capabilities/airfields.md, A unit may aim only).
+    AimOnly,
 }

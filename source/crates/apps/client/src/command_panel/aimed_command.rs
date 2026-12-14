@@ -6,6 +6,7 @@ use campfire_orders::{GuardTargets, OrdersDirective};
 use campfire_production::{ProductionDirective, RallyTarget};
 use campfire_sim::StableId;
 use campfire_units::GroundPoint;
+use campfire_values::ActionId;
 
 use crate::orders::cast_takes::CastTakes;
 use crate::selection::Selection;
@@ -24,22 +25,31 @@ pub(super) enum AimedCommand {
 }
 
 /// A command a point of the ground completes: an attack move, a rally or a guard of the selection,
-/// or the cast of a unit's slot.
+/// or the cast of a unit's slot, of its action `action`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PointCommand {
     AttackMove,
     Rally,
     Guard(GuardTargets),
-    Cast { unit: StableId, slot: u8 },
+    Cast {
+        unit: StableId,
+        slot: u8,
+        action: ActionId,
+    },
 }
 
 impl AimedCommand {
-    /// The aim of the cast of `unit`'s `slot`, whose action takes `takes`; none for one that
-    /// takes nothing, which orders at once.
-    pub(super) const fn cast(unit: StableId, slot: u8, takes: CastTakes) -> Option<Self> {
+    /// The aim of the cast of `unit`'s `slot`, whose action `action` takes `takes`; none for one
+    /// that takes nothing, which orders at once.
+    pub(super) const fn cast(
+        unit: StableId,
+        slot: u8,
+        action: ActionId,
+        takes: CastTakes,
+    ) -> Option<Self> {
         match takes {
             CastTakes::Unit => Some(Self::Unit { unit, slot }),
-            CastTakes::Point => Some(Self::Point(PointCommand::Cast { unit, slot })),
+            CastTakes::Point => Some(Self::Point(PointCommand::Cast { unit, slot, action })),
             CastTakes::Nothing => None,
         }
     }
@@ -57,7 +67,7 @@ impl PointCommand {
                 target: Some(RallyTarget::Point(to)),
             }
             .into(),
-            Self::Cast { unit, slot } => {
+            Self::Cast { unit, slot, .. } => {
                 let target = ActionTarget::Point(at);
                 return Some(Order::one(unit, OrdersDirective::Slot { slot, target }));
             }

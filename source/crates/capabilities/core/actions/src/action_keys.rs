@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use campfire_codec::{StructFields, TomlTable, TomlValue};
 use campfire_common::DeclaredName;
-use campfire_values::{Number, PackagePath, Param, Ranked, TagFilterData, TextId};
+use campfire_values::{ActionId, Number, PackagePath, Param, Ranked, TagFilterData, TextId};
 use serde::{Deserialize, Serialize};
 
-use crate::action_cooldown::{ActionCooldown, SlotCooling};
+use crate::action_cooldown::{ActionCooldown, PlayerCooling, SlotCooling};
 use crate::action_kind::ActionKind;
 use crate::cooldown_holder::CooldownHolder;
 use crate::delivery_section::DeliverySection;
@@ -73,6 +73,10 @@ pub struct ActionKeys {
     /// Who keeps its cooldown, its unit by default.
     #[serde(default, skip_serializing_if = "CooldownHolder::is_unit")]
     pub cooldown_holder: CooldownHolder,
+    /// The action of its package whose cooldown its player keeps for it too, one cooldown for
+    /// both (04-capabilities/actions.md, A power's producers share one cooldown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cooldown_of: Option<DeclaredName>,
     /// Its unit's slot of it is ready its cooldown after the unit comes, by its spawn or its
     /// site's completion (04-capabilities/actions.md, An action may start cooling).
     #[serde(default, skip_serializing_if = "is_off")]
@@ -81,8 +85,8 @@ pub struct ActionKeys {
     /// (04-capabilities/actions.md, A cooldown may wait while its action is blocked).
     #[serde(default, skip_serializing_if = "is_off")]
     pub cooldown_waits: bool,
-    /// Every player sees its unit's slot of it, once the unit is no site
-    /// (04-capabilities/actions.md, A cooldown may be public).
+    /// Every player sees its unit's slot of it, once the unit is no site, of its unit's time or
+    /// its player's (04-capabilities/actions.md, A cooldown may be public).
     #[serde(default, skip_serializing_if = "is_off")]
     pub public: bool,
     /// Values for the script, as `ctx.params` reads them.
@@ -137,6 +141,7 @@ impl ActionKeys {
             charging: None,
             passive: None,
             cooldown_holder: CooldownHolder::Unit,
+            cooldown_of: None,
             starts_cooling: false,
             cooldown_waits: false,
             public: false,
@@ -144,16 +149,20 @@ impl ActionKeys {
         }
     }
 
-    /// Who keeps its cooldown, and how: a unit's slot cools as its flags say, which the load
-    /// refuses on its player's.
-    pub(crate) const fn cooldown(&self) -> ActionCooldown {
+    /// Who keeps its cooldown, and how: a unit's slot cools as its flags say, whose start and
+    /// wait the load refuses on its player's, and a player keeps it under `kept`, its own or the
+    /// one it shares; either is public as its flag says.
+    pub(crate) const fn cooldown(&self, kept: ActionId) -> ActionCooldown {
         match self.cooldown_holder {
             CooldownHolder::Unit => ActionCooldown::Unit(SlotCooling {
                 starts: self.starts_cooling,
                 waits: self.cooldown_waits,
                 public: self.public,
             }),
-            CooldownHolder::Player => ActionCooldown::Player,
+            CooldownHolder::Player => ActionCooldown::Player(PlayerCooling {
+                kept,
+                public: self.public,
+            }),
         }
     }
 

@@ -21,9 +21,9 @@ use crate::zero_hour::format::ini::game_data_ini::PlanBonus;
 use crate::zero_hour::format::ini::object_ini::fight_data::IniGarrisonKill;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
-use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
+use crate::zero_hour::format::ini::radius_affects::RadiusAffects;
 use crate::zero_hour::format::ini::weapon_ini::{
-    AntiProjectiles, IniWeapon, PrefireType, RadiusAffects, ShotDelay,
+    AntiProjectiles, IniWeapon, PrefireType, ShotDelay,
 };
 use crate::zero_hour::looks::object_flight::ObjectFlight;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
@@ -161,10 +161,14 @@ impl<'a> ConvertedWeapon<'a> {
         // the projectile's, whose kin, projectiles, no splash selects.
         let by_projectile = object.is_some() || key.set_off_by_projectile();
         let spares_kin = weapon.affects.not_similar && weapon.affects.allies && !by_projectile;
-        let scatters = weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0;
-        if (scatters || !weapon.pattern.is_empty()) && object.is_none() {
+        if !weapon.pattern.is_empty() && object.is_none() {
             return Err(WeaponDropCause::Scatter);
         }
+        // A hit of no projectile scatters a laser's alone, which strikes where it falls past its
+        // radius: Zero Hour deals another's at its victim, wherever its scatter falls
+        // (`fireWeaponTemplate`; 04-capabilities/combat.md, An attack may scatter).
+        let scatters = (weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0)
+            && (object.is_some() || weapon.laser.is_some());
         // `SUICIDE` deals the blast's source `HUGE_DAMAGE_AMOUNT` of its kind and its death
         // type: of a projectile, the projectile, which detonates as it goes off, so it changes
         // nothing; of no projectile, its attacker (`dealDamageInternal`), but for one fired as it
@@ -213,6 +217,11 @@ impl<'a> ConvertedWeapon<'a> {
             targets.extend(names.enemy_mines.iter().cloned());
         }
         targets.extend(Self::projectiles(weapon.anti_projectiles, names));
+        // A cleanup's weapon fires at the hazards alone, which its scan finds, as no other source
+        // chooses it (09-zero-hour.md, An ambulance cleans what its scan finds).
+        if key.cleans() {
+            targets = vec![names.hazards.clone()];
+        }
         if targets.is_empty() {
             return Err(WeaponDropCause::NoTarget);
         }
@@ -695,25 +704,13 @@ impl<'a> ConvertedWeapon<'a> {
         let Some(count) = u32::try_from(kill.count).ok().and_then(NonZeroU32::new) else {
             return Ok(None);
         };
-        let tags = names.kind_tags();
-        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
-        let read = |mask: KindMask| !mask.unread && mask.kinds.intersection(tagged) == mask.kinds;
-        if !read(kill.required) || !read(kill.forbidden) {
-            return Err(WeaponDropCause::GarrisonKill);
-        }
-        let terms = tags.iter().filter_map(|&(kind, name)| {
-            let negated = if kill.required.kinds.holds(kind) {
-                false
-            } else if kill.forbidden.kinds.holds(kind) {
-                true
-            } else {
-                return None;
-            };
-            Some(FilterTag {
-                name: name.clone(),
-                negated,
-            })
-        });
+        let terms = |mask, negated| {
+            names
+                .mask_tags(mask, negated)
+                .ok_or(WeaponDropCause::GarrisonKill)
+        };
+        let required = terms(kill.required, false)?;
+        let forbidden = terms(kill.forbidden, true)?;
         let garrison = FilterTag {
             name: names.clearable.clone(),
             negated: false,
@@ -721,7 +718,7 @@ impl<'a> ConvertedWeapon<'a> {
         Ok(Some(GarrisonClear {
             garrison: TagFilterData::new([garrison]),
             count,
-            riders: TagFilterData::new(terms),
+            riders: TagFilterData::new(required.into_iter().chain(forbidden)),
         }))
     }
 
@@ -783,17 +780,23 @@ impl<'a> ConvertedWeapon<'a> {
         BonusData::of(stats).expect("the garrison's stat")
     }
 
-    /// The stats a weapon's damage takes: the veterancy's, the garrison's, the battle plans' when
-    /// one changes it, and its upgrade's `bonus`.
+    /// The stats a weapon's damage takes: the veterancy's, the garrison's, the battle plans' and
+    /// Frenzy's when one changes it, and its upgrade's `bonus`.
     fn damage_bonus_stats(rules: &ZeroHourRules, bonus: Option<&DamageBonus>) -> BonusData {
         let names = &rules.names;
         let plan = Self::planned(rules, |bonus| bonus.damage).then(|| names.plan_damage.clone());
+        let frenzied = rules
+            .game_data
+            .frenzy_damage
+            .iter()
+            .any(|&factor| factor != 1.0);
+        let frenzy = frenzied.then(|| names.frenzy_damage.clone());
         let upgrade = bonus.map(|bonus| bonus.stat.clone());
         let fixed = [
             names.veterancy_damage.clone(),
             names.garrison_damage.clone(),
         ];
-        let stats = fixed.into_iter().chain(plan).chain(upgrade);
+        let stats = fixed.into_iter().chain(plan).chain(frenzy).chain(upgrade);
         BonusData::of(stats).expect("the veterancy's stat at least")
     }
 

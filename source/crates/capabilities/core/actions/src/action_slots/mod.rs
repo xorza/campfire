@@ -220,7 +220,7 @@ impl ActionSlots {
     }
 
     /// The range in meters of the learned action in `slot`, of `book`; none for a global one, or
-    /// a slot it has not learned. A build's and a gather's reach in meters at every rank.
+    /// a slot it has not learned. A gather reaches in meters at every rank.
     pub fn meters_in(&self, book: &ActionBook, slot: u8) -> Option<Distance> {
         match self.range_in(book, slot)? {
             ActionRange::Meters(range) => Some(range),

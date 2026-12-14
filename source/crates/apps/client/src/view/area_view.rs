@@ -12,9 +12,9 @@ use bevy::math::Vec3;
 use bevy::mesh::{Mesh, Mesh3d, Meshable};
 use bevy::pbr::{MeshMaterial3d, StandardMaterial};
 use bevy::shape::Cylinder;
-use bevy::time::Time;
 use bevy::transform::components::Transform;
 use campfire_areas::{Area, AreaReach};
+use campfire_host::ReceivedTick;
 use campfire_sim::{Position, Unpredicted};
 use campfire_values::UnitType;
 
@@ -83,7 +83,7 @@ impl AreaViewPlugin {
     /// radius on the ground, which glides as a unit's drawing does.
     fn draw_areas(
         palette: Res<'_, AreaPalette>,
-        time: Res<'_, Time>,
+        newest: Res<'_, ReceivedTick>,
         areas: NewAreas<'_, '_>,
         reach: AreaReach<'_>,
         lifts: Lifts<'_>,
@@ -91,6 +91,9 @@ impl AreaViewPlugin {
     ) {
         let heights = lifts.get();
         for (area, &position, &unit_type, received) in &areas {
+            let Some(follows) = Follows::of(received, *newest) else {
+                continue;
+            };
             let radius = reach
                 .radius(unit_type)
                 .expect("an area's type has its reach")
@@ -115,8 +118,7 @@ impl AreaViewPlugin {
                             point: at,
                             yaw: 0.0,
                         },
-                        Follows::of(received),
-                        time.elapsed(),
+                        follows,
                     ),
                 ))
                 .add_child(disc);

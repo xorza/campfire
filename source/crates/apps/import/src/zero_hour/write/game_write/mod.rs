@@ -187,7 +187,7 @@ impl<'r> GameWrite<'r> {
         }
         self.write_keys(&panel)?;
         let mut names = names.into_projectiles();
-        let combat = CombatImport::of(game, &mut names, &mut stores, &production.payloads())?;
+        let combat = CombatImport::of(game, &mut names, &mut stores, &production.detonations())?;
         DecoyImport::convert(game, &mut names, &mut stores)?;
         let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
         let sources = UpgradeSources {
@@ -238,6 +238,9 @@ impl<'r> GameWrite<'r> {
             let look = effects.actions.entry(action).or_default();
             look.icon = button.icon;
             look.key = button.key;
+        }
+        for (action, radius) in panel.cursor_radii {
+            effects.actions.entry(action).or_default().cursor_radius = Some(radius);
         }
         let units = ClientUnits::new(ClientUnitsFields {
             units: looks.units,
@@ -476,6 +479,7 @@ impl<'r> GameWrite<'r> {
             |name| art.texture(name),
             losses,
         )?;
+        panel.cursor_radii = production.panel.cursor_radii(&game.powers, losses);
         // The panel of perks: each faction's purchase sets, each at its places on the game's
         // grid of 5 columns of 3, down each column, its buttons' icons (02-engine-core.md, The perk
         // panel by a choice).

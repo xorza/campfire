@@ -2,12 +2,14 @@ use std::collections::BTreeMap;
 
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionData, ActionError, ActionKeys, ActionProblem, ActionTarget, Actions, LaunchId, Targeting,
+    ActionData, ActionError, ActionKeys, ActionProblem, ActionTarget, Actions, EffectTo, LaunchId,
+    LaunchLists, ListedEffect, Targeting,
 };
 use campfire_areas::*;
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
 use campfire_codec::Binary;
+use campfire_combat::DamageEffectData;
 use campfire_common::{DeclaredName, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_deliveries::{Deliveries, Delivering};
@@ -24,11 +26,11 @@ use campfire_stats::{
 use campfire_units::internals::Spawn;
 use campfire_units::{Body, Dead, Life, UnitTypeCore, UnitTypes, Units, UnitsWorld};
 use campfire_values::{
-    Block, EngineTag, FilterData, Number, PackageIndex, ParamRef, Rank, Relation, RelationSet,
-    Scalar, TagSet, Team, TypeScope, VisionShare,
+    AnyOf, Block, EngineTag, FilterData, Number, PackageIndex, ParamRef, Rank, Relation,
+    RelationSet, Scalar, TagSet, Team, TypeScope, VisionShare,
 };
 
-use crate::abilities::{changing, half_meters};
+use crate::abilities::{changing, effect, half_meters, int};
 
 #[test]
 fn a_filter_selects_a_delivery_unit_only_when_it_names_its_tag() {
@@ -381,7 +383,82 @@ fn an_area_reaches_the_bodies_within_its_radius_once_at_its_delay_and_ends() {
 }
 
 #[test]
-fn an_area_holds_its_inside_modifiers_by_attitude_and_hits_what_its_filter_selects() {
+fn a_landing_lands_at_the_point_its_list_reached_or_where_its_unit_stands() {
+    // A cast at (4, 0, 0), of no delivery, whose `on_resolve` lands a blast of radius 2 that deals
+    // 50 to each enemy it reaches: to the point the cast reached, it lands there, and reaches the
+    // enemy at (4, 0, 1) alone; to the caster at (0, 0, 0), it lands where the caster stands, and
+    // reaches the enemy at (0, 0, 1) alone (04-capabilities/actions.md, A landing may land at a
+    // point).
+    for (to, healths) in [
+        (EffectTo::Reached, [450, 500]),
+        (EffectTo::Source, [500, 450]),
+    ] {
+        let declared = [
+            Capability::Stats,
+            Capability::Combat,
+            Capability::Abilities,
+            Capability::Areas,
+        ];
+        let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
+        let blast = Units::load_type(
+            &mut game,
+            TypeScope::Mode,
+            "blast",
+            &UnitTypeCore::default(),
+        );
+        let data = AreaData {
+            radius: Distance::new(Num::int(2)).unwrap(),
+            delay_ms: 0,
+            duration_ms: 0,
+            affects: None,
+            inside: AreaInsideData::default(),
+        };
+        Areas::load_type(&mut game, blast, PackageIndex::MODE, &data);
+        let damage: Box<dyn ListedEffect> = Box::new(DamageEffectData {
+            amount: int(50),
+            kind: DeclaredName::new("true").unwrap(),
+            death: None,
+        });
+        let land: Box<dyn ListedEffect> = Box::new(LandEffectData {
+            area: DeclaredName::new("blast").unwrap(),
+            lists: LaunchLists {
+                on_hit: vec![effect(damage, EffectTo::Reached)],
+                on_end: Vec::new(),
+            },
+        });
+        let shot = ActionData {
+            keys: ActionKeys {
+                targeting: Targeting::Point,
+                ..Abilities::strike().keys
+            },
+            on_resolve: vec![effect(land, to)],
+            ..Abilities::strike()
+        };
+        let action = Abilities::load(&mut game, "shot", &shot, "");
+        Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &shot);
+        let caster = Abilities::caster(&mut game, action, 1);
+        let enemies = [(4, 0, 1), (0, 0, 1)].map(|at| {
+            Spawn::named(&game, "combatant", Vec3::from(at))
+                .team(Team::new(1))
+                .place(&mut game)
+        });
+        Abilities::cast(
+            &mut game,
+            caster,
+            ActionTarget::Point(Vec3::from((4, 0, 0))),
+        );
+        game.run_until(2);
+        assert_eq!(Abilities::failed_calls(&mut game), [], "{to:?}");
+        assert_eq!(
+            enemies.map(|id| Stats::health(&game, id)),
+            healths,
+            "{to:?}"
+        );
+    }
+}
+
+#[test]
+fn an_area_holds_its_inside_modifiers_by_attitude_and_hits_what_any_of_its_filters_selects() {
     let declared = [
         Capability::Stats,
         Capability::Combat,
@@ -409,13 +486,18 @@ fn an_area_holds_its_inside_modifiers_by_attitude_and_hits_what_its_filter_selec
         );
         Stats::modifier(&game, PackageIndex::MODE, name).unwrap()
     });
-    // Radius 2 and 100 ms, 3 ticks at 30 a second; it hits only enemy grunts, and holds a
-    // modifier of its own on its caster, its caster's allies and its enemies.
+    // Radius 2 and 100 ms, 3 ticks at 30 a second; it hits the enemies either of its filters
+    // selects, the grunts and the others, but no ally, and holds a modifier of its own on its
+    // caster, its caster's allies and its enemies.
     let data = AreaData {
         radius: Distance::new(Num::int(2)).unwrap(),
         delay_ms: 0,
         duration_ms: 100,
-        affects: Some(FilterData::parse("enemies:grunt").unwrap()),
+        affects: AnyOf::new(
+            ["enemies:grunt", "enemies:!grunt"]
+                .map(|text| FilterData::parse(text).unwrap())
+                .into(),
+        ),
         inside: AreaInsideData {
             caster: Some(DeclaredName::new("cover").unwrap()),
             allies: Some(DeclaredName::new("rally").unwrap()),
@@ -494,14 +576,15 @@ fn an_area_holds_its_inside_modifiers_by_attitude_and_hits_what_its_filter_selec
     ];
 
     // It lands in tick 0 and holds its modifiers from that tick, on the hidden enemy too. It
-    // triggers in tick 1, where its filter decides alone: 50 to the enemy grunt inside, and to no
+    // triggers in tick 1, where its filters decide alone: 50 to the enemy grunt inside by the
+    // first, to the other enemies inside by the second, the hidden one's block aside, and to no
     // other.
     Abilities::cast(&mut game, caster, ActionTarget::Point(point(1, 0)));
     game.run_until(1);
     assert_eq!(held(&game), inside);
     game.run_until(2);
     let healths = units.map(|unit| Stats::health(&game, unit));
-    assert_eq!(healths, [500, 500, 450, 500, 500, 500, 500]);
+    assert_eq!(healths, [500, 500, 450, 450, 450, 500, 500]);
     // It ends in tick 3, and its modifiers with it.
     game.run_until(3);
     assert_eq!(held(&game), inside);

@@ -274,7 +274,7 @@ fn each_line_round_trips_through_json() {
         r#"{"id":0,"tick":null,"answer":{"refused":"no_match"}}"#,
     );
 
-    let event = Output::Event(ConsoleEvent {
+    let event = ConsoleEvent {
         level: EventLevel::Warn,
         target: "campfire_runner".to_owned(),
         tick: Some(7),
@@ -286,7 +286,13 @@ fn each_line_round_trips_through_json() {
             ("d".to_owned(), FieldValue::Float(0.5)),
             ("e".to_owned(), FieldValue::Text("x".to_owned())),
         ]),
-    });
+    };
+    // Its text: its module, its message and its fields, but its level and its tick.
+    assert_eq!(
+        event.to_string(),
+        "campfire_runner: a script call failed a=true b=-1 c=18446744073709551615 d=0.5 e=x"
+    );
+    let event = Output::Event(event);
     round_trips_as_text(
         &event,
         r#"{"event":{"level":"warn","target":"campfire_runner","tick":7,"message":"a script call failed","fields":{"a":true,"b":-1,"c":18446744073709551615,"d":0.5,"e":"x"}}}"#,

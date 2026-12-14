@@ -1,7 +1,14 @@
 //! The guard of `orders` (04-capabilities/control.md, A guard is a standing order at a point).
 
+use campfire_abilities::{Abilities, CastData};
+use campfire_actions::{ActionData, EffectTo, Targeting};
+use campfire_capabilities::internals::AbilitiesFixtures;
+use campfire_declarations::ById;
 use campfire_units::StatusTags;
+use campfire_values::Number;
 use campfire_vision::Sight;
+
+use crate::abilities::effect;
 
 use super::*;
 
@@ -13,6 +20,16 @@ const GUARDED: [Capability; 5] = [
     Capability::Navigation,
     Capability::Vision,
     Capability::Orders,
+];
+
+/// The capabilities of a sweep's match: a guard's, and abilities, whose cast sweeps.
+const SWEPT: [Capability; 6] = [
+    Capability::Stats,
+    Capability::Combat,
+    Capability::Navigation,
+    Capability::Vision,
+    Capability::Orders,
+    Capability::Abilities,
 ];
 
 /// A guard's match: a guard of team 0 at the origin, walking a meter a tick, of sight 2 m and a
@@ -264,4 +281,94 @@ fn a_guard_drops_for_a_mode_of_none_a_blind_unit_or_a_still_one_and_any_other_or
     assert_eq!(moved.phase(), None);
     moved.game.steps(6);
     assert_eq!(moved.x(), Num::int(3));
+}
+
+#[test]
+fn a_sweep_takes_what_lies_within_its_reach_of_its_point_and_ends_back_there_once_clear() {
+    // A guard of sight 5 m, of no `[guard]`, casts a sweep of 4 m about x = 10, scanning each
+    // 100 ms, 3 ticks; an enemy stands at x = 13, within the reach, and one at x = 15, past it.
+    let mut game = Abilities::match_of(ScriptLimits::ROOMY, &SWEPT);
+    Combat::load_weapon_stats(&mut game);
+    let sweep = SweepEffectData {
+        reach: Num::int(4),
+        scan_ms: Number::Value(Scalar::Int(100)),
+    };
+    let data = ActionData {
+        on_resolve: vec![effect(Box::new(sweep), EffectTo::Reached)],
+        ..ActionData::of(Targeting::Point, CastData::default())
+    };
+    let sweeping = Abilities::load_weapon(&mut game, "sweep", &data);
+    let guard = armed(&mut game, combatant(100, 1, 1, 5, 100), Some(meter()));
+    Units::give_type(&mut game, guard, Sight::new(Num::int(5)).unwrap());
+    Orders::load_acquire(&mut game, guard, 100, &["enemies"]);
+    let weapon = game
+        .resource::<ById<UnitType, ActionSlots>>()
+        .get(guard)
+        .unwrap();
+    let weapon = weapon.slot(0).unwrap().action.unwrap();
+    let slots = [sweeping, weapon].map(|action| (action, SlotKind::new(0), Some(Rank::FIRST)));
+    let dummy = armed(&mut game, still_target(100), None);
+    let guard = Spawn::of(guard, (0, 0, 0))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .parts(TimedSlots::new(ActionSlots::new(slots)))
+        .place(&mut game);
+    let enemies = [13, 15].map(|x| {
+        Spawn::of(dummy, (x, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game)
+    });
+    game.steps(1);
+    Abilities::cast(
+        &mut game,
+        guard,
+        ActionTarget::Point(Vec3::from((10, 0, 0))),
+    );
+    let read = |game: &Match| {
+        let target = game
+            .part::<ActionProgress>(guard)
+            .attack_target()
+            .and_then(AttackAim::unit);
+        let phase = game.part::<Guard>(guard).post().map(|post| post.phase);
+        (target, phase)
+    };
+    let mut trace = vec![(1, read(&game))];
+    let mut x = Vec::new();
+    while game.now().get() <= 20 {
+        let tick = game.now().get();
+        game.steps(1);
+        let (target, phase) = read(&game);
+        let last = trace.last().unwrap().1;
+        let kind = |phase: Option<GuardPhase>| {
+            phase.map(|phase| matches!(phase, GuardPhase::Chasing { .. }))
+        };
+        if (last.0, kind(last.1)) != (target, kind(phase)) {
+            trace.push((tick, (target, phase)));
+        }
+        x.push(game.part::<Position>(guard).get().x);
+    }
+    // The cast of tick 1 gives the sweep, which first scans in tick 2, as the scan runs before
+    // the cast resolves: it takes the enemy 3 m off its point, chasing it 3 ticks past each tick
+    // it lies within the reach, and passes over the one 5 m off. A meter a tick, the guard stands
+    // within its weapon's meter from tick 13 and kills the enemy, which it drops in tick 16, and
+    // walks back, at its point from tick 17; the scan of tick 19, 3 ticks on, finds nothing with
+    // it standing there, and the sweep ends.
+    let [near, far] = enemies;
+    assert_eq!(
+        trace,
+        [
+            (1, (None, Some(watching(1)))),
+            (2, (Some(near), Some(chasing(5)))),
+            (16, (None, Some(watching(19)))),
+            (19, (None, None)),
+        ]
+    );
+    // `x[i]` is after tick `i + 2`.
+    let at = |tick: usize| x[tick - 2];
+    assert_eq!(
+        [at(2), at(13), at(15), at(16), at(17), at(20)],
+        [1, 12, 12, 11, 10, 10].map(Num::int)
+    );
+    let dead = [near, far].map(|enemy| game.entity(game.unit_entity(enemy)).contains::<Dead>());
+    assert_eq!(dead, [true, false]);
 }

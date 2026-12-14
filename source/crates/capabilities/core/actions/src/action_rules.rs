@@ -111,6 +111,7 @@ impl Actions {
                     units: source.units,
                 };
                 at.kind(action)?;
+                at.cooldown_of(action, actions)?;
                 at.unslotted(action, source.kind)?;
                 at.effects(action)?;
                 if let Some(delivery) = &action.delivery {
@@ -226,6 +227,22 @@ impl ActionAt<'_, '_> {
         self.cx.require(capability, || self.at())
     }
 
+    /// Its share of a cooldown, `cooldown_of`: of an action of its package, `actions`, whose
+    /// player keeps its cooldown and shares none, as its own player keeps it.
+    fn cooldown_of(self, action: &ActionData, actions: &ActionsData) -> Result<(), BookError> {
+        let Some(of) = &action.keys.cooldown_of else {
+            return Ok(());
+        };
+        let Some(shared) = actions.0.get(of) else {
+            return Err(self.unknown(ActionId::NAMES, of));
+        };
+        let player = |action: &ActionData| action.keys.cooldown_holder == CooldownHolder::Player;
+        if !player(action) || !player(shared) || shared.keys.cooldown_of.is_some() {
+            return Err(self.problem(ActionProblem::CooldownOf));
+        }
+        Ok(())
+    }
+
     /// Its kind: the pipeline's fields its section takes, and the capabilities its section
     /// needs. A clamp only of an aim at a point, a trip only of an aim at a unit, and a hold only
     /// of a toggle or a channel.
@@ -246,7 +263,7 @@ impl ActionAt<'_, '_> {
             return Err(self.problem(ActionProblem::HoldAlone));
         }
         let keys = &action.keys;
-        let cools = keys.starts_cooling || keys.cooldown_waits || keys.public;
+        let cools = keys.starts_cooling || keys.cooldown_waits;
         if cools && keys.cooldown_holder == CooldownHolder::Player {
             return Err(self.problem(ActionProblem::PlayerCools));
         }
@@ -285,14 +302,14 @@ impl ActionAt<'_, '_> {
 
     /// Its effect lists: a hit's list only of an action that delivers, or of an attack, which
     /// reaches its target at once, an end's only of one that delivers, whose delivery ends
-    /// somewhere, and a channel's tick's only of one that channels; and each list as
-    /// `effect_list` checks it.
+    /// somewhere, or of an attack, whose shot ends where it strikes, and a channel's tick's only of
+    /// one that channels; and each list as `effect_list` checks it.
     fn effects(self, action: &ActionData) -> Result<(), BookError> {
         for (list, effects) in action.effect_lists() {
             let delivers = match list {
                 ListHook::OnResolve => true,
                 ListHook::OnHit => action.delivery.is_some() || action.kind() == ActionKind::Attack,
-                ListHook::OnEnd => action.delivery.is_some(),
+                ListHook::OnEnd => action.delivery.is_some() || action.kind() == ActionKind::Attack,
                 ListHook::OnChannelTick => true,
             };
             if !effects.is_empty() && !delivers {

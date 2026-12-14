@@ -20,13 +20,14 @@ pub enum WeaponDropCause {
     /// kind the import does not read or no tag says.
     GarrisonKill,
     /// Its projectile creates objects where it detonates, a `ProjectileDetonationOCL`, that no
-    /// spawn makes: of a list no file defines, of a nugget past one object made on the ground,
-    /// or of an object of no unit type.
+    /// spawn makes: of a list no file defines, of a nugget past one object made on the ground or
+    /// where the projectile stands, or of an object of no unit type or of an `EMPUpdate`, whose
+    /// disable no spawn holds.
     DetonationObjects,
     /// It creates objects at its attacker as it fires, a `FireOCL`, as a death weapon's field.
     FireObjects,
-    /// It aims within a `ScatterRadius`, or a `ScatterRadiusVsInfantry` at infantry, or at its
-    /// `ScatterTarget`s, with no projectile, which alone flies to a point it scatters to.
+    /// It aims at its `ScatterTarget`s with no projectile, which alone flies to a pattern's
+    /// point.
     Scatter,
     /// Its `ScatterTarget`s number past 64, or go with no clip, whose reload renews them.
     Pattern,
@@ -79,8 +80,8 @@ pub enum WeaponDropCause {
     /// Its holder fires it at its own place as it dies, and it has no radius, fires a projectile,
     /// or refills its clip at home, so it strikes no unit.
     DeathStrike,
-    /// Its holder fires it as it dies under a status or at a level, a `RequiredStatus`, an
-    /// `ExemptStatus` or `VeterancyLevels` without `REGULAR`, which no test of its tags says.
+    /// Its holder fires it as it dies at a level, of `VeterancyLevels` without `REGULAR`, or under
+    /// a status of its `RequiredStatus` or `ExemptStatus` that no tag of the engine says.
     DeathCondition,
     /// Its holder fires it as it dies once any one of several upgrades makes its module active,
     /// which a test of tags, all of which hold, does not say.

@@ -8,6 +8,7 @@ fn a_drawing_that_leaves_a_ghost_stays_where_its_team_does_not_see_and_no_other(
     let left = |leaves: bool, torn: bool| Left {
         leaves: leaves.then_some(&fog),
         torn,
+        trails: false,
         at,
     };
     assert_eq!(left(true, false).stays(), Stays::Ghost(Ghost { cell: 1 }));
@@ -20,4 +21,13 @@ fn a_drawing_that_leaves_a_ghost_stays_where_its_team_does_not_see_and_no_other(
     assert_eq!(past.stays(), Stays::Gone);
     // A drawing torn off its unit outlives it, whatever it leaves.
     assert_eq!(left(true, true).stays(), Stays::Torn);
+    // One that has still to glide to its unit's last state trails there, but a ghost stays as
+    // one and a torn drawing as it is.
+    let trails = |leaves: bool, torn: bool| Left {
+        trails: true,
+        ..left(leaves, torn)
+    };
+    assert_eq!(trails(false, false).stays(), Stays::Trails);
+    assert_eq!(trails(true, false).stays(), Stays::Ghost(Ghost { cell: 1 }));
+    assert_eq!(trails(false, true).stays(), Stays::Torn);
 }

@@ -1,6 +1,6 @@
 use campfire_names::Filter;
 use campfire_sim::MatchRate;
-use campfire_values::{ModifierId, PackageIndex, ResourceId, TrackId, UnknownName};
+use campfire_values::{ActionId, ModifierId, PackageIndex, ResourceId, TrackId, UnknownName};
 
 use crate::action::{Aim, Passive};
 use crate::action_data::ActionData;
@@ -23,6 +23,7 @@ pub struct ActionParts {
     pub ranks: LoadedRanks,
     pub delivery: Option<Delivery>,
     pub pays: Option<ChannelPay>,
+    pub cooldown_of: Option<ActionId>,
 }
 
 impl ActionParts {
@@ -99,6 +100,11 @@ impl ActionParts {
             let pay = ChannelPay::new(resource, track.transpose()?, &pays.amount);
             Ok::<_, ActionError>(pay.ok_or(ActionProblem::Field(ActionField::Channel))?)
         });
+        let cooldown_of = data
+            .keys
+            .cooldown_of
+            .as_ref()
+            .map(|name| names.try_named::<ActionId>((package, name.as_str())));
         Ok(Self {
             passive,
             hold,
@@ -107,6 +113,7 @@ impl ActionParts {
             ranks,
             delivery,
             pays: pays.transpose()?,
+            cooldown_of: cooldown_of.transpose()?,
         })
     }
 }

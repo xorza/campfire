@@ -432,6 +432,7 @@ mod tests {
                 style: Style::Builder,
                 start_life: None,
                 refund: Share::ALL,
+                life: None,
                 near: Vec::new(),
                 away: Vec::new(),
             };

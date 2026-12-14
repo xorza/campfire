@@ -8,6 +8,7 @@ use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
+use crate::zero_hour::format::ini::object_ini::ini_cleanup::IniCleanup;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniContain};
 use crate::zero_hour::format::ini::object_ini::ini_convert::{ConvertKind, IniConvert};
@@ -20,14 +21,19 @@ use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
+use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
+use crate::zero_hour::format::ini::object_ini::ini_gunship::IniGunship;
+use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshipDeployment;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
+use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
@@ -54,6 +60,7 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
 };
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
+use crate::zero_hour::format::ini::object_ini::ini_weapon_bonus::IniWeaponBonus;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::SetCondition;
 use crate::zero_hour::format::ini::object_ini::{IniFile, ObjectId};
@@ -124,6 +131,10 @@ pub(crate) struct IniObject {
     pub(super) neutron_blast: Option<IniNeutronBlast>,
     /// Its `ParticleUplinkCannonUpdate`, none when it has none.
     pub(super) uplink_cannon: Option<IniUplinkCannon>,
+    /// Its last `SpectreGunshipUpdate`, none when it has none.
+    pub(super) gunship: Option<IniGunship>,
+    /// Its `SpectreGunshipDeploymentUpdate`s, in their order.
+    pub(super) deployments: Vec<IniGunshipDeployment>,
     /// Of the object the import makes of a cannon's beam, the cannon it is the beam of; none for
     /// an object the game defines (09-zero-hour.md, The Particle Cannon's beam is a unit its
     /// building drives).
@@ -136,6 +147,13 @@ pub(crate) struct IniObject {
     pub(super) detector: Option<IniDetector>,
     /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.
     pub(super) shroud_change: Option<IniShroudChange>,
+    /// Its last `WeaponBonusUpdate`, none when it has none.
+    pub(super) weapon_bonus: Option<IniWeaponBonus>,
+    /// Its last `GrantStealthBehavior`, none when it has none.
+    pub(super) grant_stealth: Option<IniGrantStealth>,
+    /// Its last `LeafletDropBehavior` and its last `EMPUpdate`, none when it has none.
+    pub(super) leaflet_drop: Option<IniLeafletDrop>,
+    pub(super) emp: Option<IniEmp>,
     /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
     pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
@@ -200,6 +218,8 @@ pub(crate) struct IniObject {
     pub(super) converts: Vec<IniConvert>,
     /// Its `AssistedTargetingUpdate`, if it has one.
     pub(super) assist: Option<IniAssist>,
+    /// Its `CleanupHazardUpdate`, if it has one.
+    pub(super) cleanup: Option<IniCleanup>,
 }
 
 /// How an object falls once felled, as a crusher topples it: its `ToppleUpdate` and the slow
@@ -273,11 +293,17 @@ impl IniObject {
             launcher_door: None,
             neutron_blast: None,
             uplink_cannon: None,
+            gunship: None,
+            deployments: Vec::new(),
             beam_of: None,
             repair_dock: None,
             stealth: None,
             detector: None,
             shroud_change: None,
+            weapon_bonus: None,
+            grant_stealth: None,
+            leaflet_drop: None,
+            emp: None,
             repair: None,
             voices: IniVoices::default(),
             vision_range: 0.0,
@@ -313,6 +339,7 @@ impl IniObject {
             sabotages: Vec::new(),
             converts: Vec::new(),
             assist: None,
+            cleanup: None,
         }
     }
     pub(crate) fn draws(&self) -> &[DrawModule] {
@@ -673,6 +700,12 @@ impl IniObject {
         }
     }
 
+    /// Whether it clears the shroud for its player, of a sight range above 0, as `Object::look`
+    /// skips one of none.
+    pub(crate) fn sees(&self) -> bool {
+        self.sight_range() > 0.0
+    }
+
     /// How far it clears the shroud for its enemies and the neutrals besides: its
     /// `ShroudRevealToAllRange`, -1 when absent.
     pub(crate) const fn reveal_to_all_range(&self) -> f32 {
@@ -784,6 +817,16 @@ impl IniObject {
         self.uplink_cannon.as_ref()
     }
 
+    /// Its last `SpectreGunshipUpdate`, none for an object of none.
+    pub(crate) const fn gunship(&self) -> Option<&IniGunship> {
+        self.gunship.as_ref()
+    }
+
+    /// Its `SpectreGunshipDeploymentUpdate`s, in their order.
+    pub(crate) fn deployments(&self) -> &[IniGunshipDeployment] {
+        &self.deployments
+    }
+
     /// Its `RepairDockUpdate`, none when it has none.
     pub(crate) const fn repair_dock(&self) -> Option<&IniRepairDock> {
         self.repair_dock.as_ref()
@@ -823,6 +866,26 @@ impl IniObject {
         self.homes
     }
 
+    /// Its last `WeaponBonusUpdate`, none when it has none.
+    pub(crate) const fn weapon_bonus(&self) -> Option<&IniWeaponBonus> {
+        self.weapon_bonus.as_ref()
+    }
+
+    /// Its last `GrantStealthBehavior`, none when it has none.
+    pub(crate) const fn grant_stealth(&self) -> Option<&IniGrantStealth> {
+        self.grant_stealth.as_ref()
+    }
+
+    /// Its last `LeafletDropBehavior`, none when it has none.
+    pub(crate) const fn leaflet_drop(&self) -> Option<IniLeafletDrop> {
+        self.leaflet_drop
+    }
+
+    /// Its last `EMPUpdate`, none when it has none.
+    pub(crate) const fn emp(&self) -> Option<IniEmp> {
+        self.emp
+    }
+
     /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.
     pub(crate) const fn shroud_change(&self) -> Option<&IniShroudChange> {
         self.shroud_change.as_ref()
@@ -856,6 +919,11 @@ impl IniObject {
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
     pub(crate) fn point_defenses(&self) -> &[IniPointDefense] {
         &self.point_defenses
+    }
+
+    /// Its power modules but its `OCLSpecialPower`s, in the order it gives them.
+    pub(crate) fn power_modules(&self) -> &[IniPowerModule] {
+        &self.power_modules
     }
 
     /// Its first `SpecialAbilityUpdate` of the power `power`, of its case; none for no such
@@ -909,6 +977,11 @@ impl IniObject {
     /// Its `AssistedTargetingUpdate`, if it has one.
     pub(crate) const fn assist(&self) -> Option<IniAssist> {
         self.assist
+    }
+
+    /// Its `CleanupHazardUpdate`, if it has one.
+    pub(crate) const fn cleanup(&self) -> Option<IniCleanup> {
+        self.cleanup
     }
 
     /// Its `CreateCrateDie`s, in the order it gives them.

@@ -13,7 +13,7 @@ use campfire_sim::{Capability, SimWorld, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{UnitTypeCore, Units};
-use campfire_values::{FilterData, PackageIndex, Team, TypeScope};
+use campfire_values::{AnyOf, FilterData, PackageIndex, Team, TypeScope};
 use criterion::Criterion;
 
 use crate::bench::{Ticked, run_cases};
@@ -104,7 +104,7 @@ impl Casts {
                     radius: Distance::new(Num::int(2)).expect("2 m"),
                     delay_ms: 0,
                     duration_ms: 3000,
-                    affects: Some(FilterData::parse("enemies").unwrap()),
+                    affects: Some(AnyOf::from(FilterData::parse("enemies").unwrap())),
                     inside: AreaInsideData {
                         caster: None,
                         allies: None,

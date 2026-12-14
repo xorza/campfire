@@ -57,13 +57,18 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
     assert_eq!(hits("\"none\"").unwrap(), ProjectileHits::Nothing);
     assert_eq!(
         hits("\"allies:avatar\"").unwrap(),
-        ProjectileHits::Units(vec![filter("allies:avatar")])
+        ProjectileHits::Units(AnyOf::from(filter("allies:avatar")))
     );
     assert_eq!(
         hits("[\"enemies:structure\", \"all:wall\"]").unwrap(),
-        ProjectileHits::Units(vec![filter("enemies:structure"), filter("all:wall")])
+        ProjectileHits::Units(
+            AnyOf::new(vec![filter("enemies:structure"), filter("all:wall")]).unwrap()
+        )
     );
-    assert_eq!(plain.hits, ProjectileHits::Units(vec![filter("enemies")]));
+    assert_eq!(
+        plain.hits,
+        ProjectileHits::Units(AnyOf::from(filter("enemies")))
+    );
     for text in ["\"nobody\"", "[\"all\", \"nobody\"]"] {
         let message = hits(text).unwrap_err().message().to_owned();
         assert!(message.starts_with("filter \"nobody\""), "{message}");

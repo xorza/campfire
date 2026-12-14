@@ -1,12 +1,12 @@
-data_version 164
+data_version 168
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
 actions.slot_times b3c362cd286a0b86
 actions.slots 77914db4b6a5cde1
 actions.use_group 0f977a41bb13e2a2
-airfields.run 1d6258b5fbdf259d
-airfields.run_entries 1bd0d5e982a9d1fc
+airfields.run 9b9d29179bb87346
+airfields.run_entries 48cbe64b8f854ee2
 airfields.runways 021548d9d9b6cef3
 airfields.sortie f4f454fd096ff86a
 areas.area ef43b96412883a9f
@@ -16,7 +16,7 @@ combat.clip_shots f656f3bbf2815bd4
 combat.decay c7e7ff63db8ef8ec
 combat.defense_shots c0a280882e9c1229
 combat.deployment 9f3ba0b654253fe1
-combat.held_hits 7f6e70dfd755d988
+combat.held_hits c712a66d42216e0b
 combat.in_second_life 38f27f78ec03c9db
 combat.kept 38f27f78ec03c9db
 combat.mines ab112cfe19512f7a
@@ -36,7 +36,7 @@ interaction.pickup 38f27f78ec03c9db
 interaction.riders 996ec839244574c6
 interaction.riding 6ff2625efa5dd9ea
 items.inventory 8652b58008c7aed2
-mode.bounty_share fc2b4ee1c2c504db
+mode.bounty_share a42c384ec026ea56
 mode.choices b10fae13644c0483
 mode.income_clock f5d54008d949aa1e
 mode.match_end 19d8e9ecd9b9852c
@@ -65,8 +65,8 @@ navigation.toppled fba62e230ed5d104
 navigation.zero_hour_drive 88e14c04fa04f7cd
 orders.attack_move 5027e088e5113fa8
 orders.formation 3332d4f053c2195e
-orders.guard f83702d90dbe2acb
-orders.held_order da87e0547a8be4b5
+orders.guard bfbd60c05921b4a3
+orders.held_order fa5d5655c77f37c0
 orders.next_scan a53661197d67a547
 orders.next_think fd16837f474306ba
 orders.resetting 38f27f78ec03c9db
@@ -122,6 +122,7 @@ stats.modifiers fc8bbe7dcf322fe7
 stats.player_modifiers a8df3177805e52f3
 stats.pools 7afa89e615deaaca
 units.accel_step 963d57f3ef8c2a5e
+units.aim_only 38f27f78ec03c9db
 units.body 6b7ff95bfd4a56ed
 units.body_unit 38f27f78ec03c9db
 units.break_ticks e93d578a20d609fb

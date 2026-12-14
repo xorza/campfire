@@ -34,22 +34,27 @@ mod base_play;
 #[cfg(feature = "internals")]
 pub mod bench;
 mod bike_play;
+mod bounty_play;
 mod capture_play;
 mod cause_counts;
 mod combat_play;
 mod command_line;
+mod construct_play;
 mod crush_play;
 mod decal_ground;
 mod defense_play;
 mod demolitions_play;
 mod deploy_play;
+mod disable_play;
 mod drone_play;
 mod drop_zone_play;
 mod entry_play;
 mod error;
 mod failure;
+mod frenzy_play;
 mod garrison_play;
 mod golden;
+mod gunship_play;
 mod helicopter_play;
 mod hijack_play;
 mod import_check;
@@ -71,9 +76,12 @@ mod probe_arg;
 mod repair_play;
 mod salvage_play;
 mod science_play;
+mod scrambler_play;
 mod sets_play;
 mod shield_play;
 mod skirmish_play;
+mod spawn_play;
+mod spy_play;
 mod start_drive;
 mod steal_play;
 mod stealth_play;
@@ -207,6 +215,9 @@ fn import(out: &Path) -> Result<Imported, CheckError> {
     let mut staged = name.to_owned();
     staged.push(".new");
     let stage = out.with_file_name(staged);
+    // A directory the run may not clear refuses the run before the import writes a stage it
+    // could not take the place of.
+    holds_packages(out)?;
     clear(&stage)?;
     let imported = zero_hour.write(&stage).map_err(CheckError::Import)?;
     clear(out)?;
@@ -226,9 +237,18 @@ fn import(out: &Path) -> Result<Imported, CheckError> {
 /// anew; nothing for no directory there, and an error for one that holds anything but the
 /// import's two packages and its stamp, which no run removes.
 fn clear(out: &Path) -> Result<(), CheckError> {
+    if holds_packages(out)? {
+        DurableDir::remove(out).map_err(CheckError::Remove)?;
+    }
+    Ok(())
+}
+
+/// Whether `out` is a directory that holds only what a run writes, the import's two packages and
+/// its stamp: not for no directory there, and an error for one that holds anything else.
+fn holds_packages(out: &Path) -> Result<bool, CheckError> {
     let entries = match DirEntries::read(out) {
         Ok(entries) => entries,
-        Err(error) if matches!(error.error, ReadError::Missing) => return Ok(()),
+        Err(error) if matches!(error.error, ReadError::Missing) => return Ok(false),
         Err(error) => return Err(CheckError::List(error)),
     };
     let packages = entries.iter().all(|entry| {
@@ -242,5 +262,8 @@ fn clear(out: &Path) -> Result<(), CheckError> {
     if !packages {
         return Err(CheckError::NotPackages(out.to_owned()));
     }
-    DurableDir::remove(out).map_err(CheckError::Remove)
+    Ok(true)
 }
+
+#[cfg(test)]
+mod tests;

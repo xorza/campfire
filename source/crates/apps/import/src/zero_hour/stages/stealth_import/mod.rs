@@ -1,6 +1,6 @@
 use campfire_common::DeclaredName;
 use campfire_math::Distance;
-use campfire_values::{Speed, TagFilterData};
+use campfire_values::{AnyOf, Speed};
 use campfire_vision::{StealthBreak, StealthData};
 
 use crate::zero_hour::format::game_float;
@@ -71,9 +71,10 @@ impl StealthImport {
     }
 
     /// The stealth of `stealth`: its delay in the game's frames, its conditions as breaks, each
-    /// shot of a slot the break `fire`, its speed past which it moves, and the tag `can_stealth`
-    /// of `rules` required of a stealth that is not innate; an error for a field the engine does
-    /// not convert, or a number it does not hold.
+    /// shot of a slot the break `fire`, its speed past which it moves, and the tag `can_stealth` or
+    /// `stealth_granted` of `rules` required of a stealth that is not innate
+    /// (04-capabilities/vision.md, A stealth may need any of its tags); an error for a field the
+    /// engine does not convert, or a number it does not hold.
     fn stealth(stealth: &IniStealth, rules: &RulesNames) -> Result<StealthData, StealthDropCause> {
         let dropped = [
             (stealth.tests_status, StealthDropCause::Status),
@@ -116,7 +117,7 @@ impl StealthImport {
             None
         };
         let requires = if stealth.innate {
-            TagFilterData::default()
+            AnyOf::default()
         } else {
             rules.camouflaged.clone()
         };

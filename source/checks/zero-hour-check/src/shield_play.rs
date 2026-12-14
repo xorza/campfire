@@ -1,13 +1,11 @@
 use std::num::NonZeroU32;
 
 use campfire_actions::ActionTarget;
-use campfire_capabilities::{Directive, Order};
+use campfire_capabilities::Order;
 use campfire_harness::MatchUnits;
 use campfire_math::{Num, Vec3};
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_players::OrderUnits;
-use campfire_progression::{PerkBook, ProgressionDirective};
 use campfire_projectiles::{Flight, Projectile};
 use campfire_sim::StableId;
 use campfire_units::{Dead, GroundPoint};
@@ -137,17 +135,7 @@ impl ShieldPlay {
         factory: StableId,
         train: u8,
     ) -> Result<StableId, CheckFailure> {
-        let perk = play
-            .game()
-            .get_resource::<PerkBook>()
-            .and_then(|book| book.names().named(SCIENCE))
-            .ok_or(CheckFailure::NoPerk(SCIENCE))?;
-        let learn = Order {
-            units: OrderUnits::NONE,
-            directive: Directive::from(ProgressionDirective::LearnPerk { perk }),
-        };
-        play.order_as(AMERICA, &[learn]);
-        play.step();
+        play.learn(AMERICA, SCIENCE)?;
         let train = OrdersDirective::Slot {
             slot: train,
             target: ActionTarget::None,

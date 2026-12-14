@@ -93,6 +93,17 @@ fn soldier(game: &mut Match, team: u8, (x, z): (i16, i16)) -> StableId {
         .place(game)
 }
 
+/// A caster of `team` standing at (`x`, `z`) with a body of half a meter that cannot walk: a
+/// static body.
+fn post(game: &mut Match, team: u8, (x, z): (i16, i16)) -> StableId {
+    let caster = Units::type_named(game, "caster").unwrap();
+    let body = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), Layer::FIRST);
+    Spawn::of(caster, (x, 0, z))
+        .team(Team::new(team))
+        .parts(body.at(Num::ZERO))
+        .place(game)
+}
+
 #[test]
 fn a_crusher_drives_through_an_enemy_and_crushes_it_while_its_center_lies_ahead_within_its_body() {
     let mut game = crush_match();
@@ -112,6 +123,13 @@ fn a_crusher_drives_through_an_enemy_and_crushes_it_while_its_center_lies_ahead_
     // within its body: the two part.
     let standing = tank(&mut game, (0, 40), None);
     let touched = soldier(&mut game, 1, (1, 40));
+    // A static body of the enemy at z = 60, which cannot walk, it drives through and crushes
+    // alike, as Zero Hour's crusher overlaps a wall it outranks; one of its own team at z = 80
+    // parts it, to touch at x = 3.5.
+    let through = tank(&mut game, (0, 60), Some(20));
+    let wall = post(&mut game, 1, (6, 60));
+    let walled = tank(&mut game, (0, 80), Some(20));
+    let own = post(&mut game, 0, (6, 80));
     game.steps(10);
     let at = |game: &Match, id: StableId| game.part::<Position>(id).get();
     assert_eq!(at(&game, crusher), Vec3::from((10, 0, 0)));
@@ -126,6 +144,14 @@ fn a_crusher_drives_through_an_enemy_and_crushes_it_while_its_center_lies_ahead_
     assert_eq!(Stats::health(&game, touched), 500);
     let parted = at(&game, touched).within_ground(at(&game, standing), Num::int(2));
     assert!(!parted, "its center left the tank's body");
+    assert_eq!(at(&game, through), Vec3::from((10, 0, 60)));
+    assert_eq!(at(&game, wall), Vec3::from((6, 0, 60)));
+    assert_eq!(Stats::health(&game, wall), 498);
+    assert_eq!(
+        at(&game, walled),
+        Vec3::new(Num::int(3) + Num::HALF, Num::ZERO, Num::int(80))
+    );
+    assert_eq!(Stats::health(&game, own), 500);
 }
 
 #[test]

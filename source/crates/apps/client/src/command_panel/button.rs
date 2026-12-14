@@ -213,9 +213,9 @@ impl Button {
             }
             Does::Action {
                 slot,
+                action,
                 making: Makes::Cast(takes @ (CastTakes::Unit | CastTakes::Point)),
-                ..
-            } => Pressed::Aim(AimedCommand::cast(unit, slot, takes)?),
+            } => Pressed::Aim(AimedCommand::cast(unit, slot, action, takes)?),
             Does::Action {
                 slot,
                 action,

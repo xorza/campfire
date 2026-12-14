@@ -32,8 +32,8 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, EntityIndex, PredictionStarted, SimTick, SimWorld, Unpredicted};
 use campfire_stats::{
     Applier, Hold, IntervalActionData, IntervalRevival, ModifierActions, ModifierBook,
-    ModifierClocks, ModifierData, Modifiers, Pools, PurgeEffectData, StartActionData, StatChange,
-    StatOp, Stats,
+    ModifierClocks, ModifierData, ModifierEffectData, Modifiers, Pools, PurgeEffectData,
+    StartActionData, StatChange, StatOp, Stats,
 };
 use campfire_units::internals::Spawn;
 use campfire_units::{Dead, Life, Owner, TagData, UnitTypeCore, Units};
@@ -954,14 +954,33 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
 #[test]
 fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
     // A mark held 100 ms, 3 ticks at 30 a second, whose start casts `mark`, 2 of `true` damage to
-    // the unit it reaches; beside a modifier of an interval, whose run the starts' comes before.
+    // the unit it reaches; beside a modifier of an interval, whose run the starts' comes before;
+    // and a marking, whose interval of 100 ms casts `apply`, which gives the unit it reaches a
+    // brand after that run, whose start casts `brand`, which gives the unit it reaches the
+    // modifier of an interval.
     let mark = ModifierData {
         duration_ms: Some(int(100)),
         start_action: Some(DeclaredName::new("mark").unwrap()),
         ..scripted(None, &[])
     };
     let ticking = scripted(Some(500), &[]);
-    let mut game = abilities_match_with_modifiers("", &[("marked", mark), ("ticking", ticking)]);
+    let marking = ModifierData {
+        interval_action: Some(DeclaredName::new("apply").unwrap()),
+        ..scripted(Some(100), &[])
+    };
+    let brand = ModifierData {
+        start_action: Some(DeclaredName::new("brand").unwrap()),
+        ..scripted(None, &[])
+    };
+    let mut game = abilities_match_with_modifiers(
+        "",
+        &[
+            ("branded", brand),
+            ("marked", mark),
+            ("marking", marking),
+            ("ticking", ticking),
+        ],
+    );
     let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
     let damage = DamageEffectData {
         amount: int(2),
@@ -975,11 +994,39 @@ fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
     };
     let action = Actions::load(&mut game, PackageIndex::MODE, "mark", &data, None, 1).unwrap();
     Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &data);
-    let marked = game
-        .resource::<ModifierBook>()
-        .names()
-        .named((PackageIndex::MODE, "marked"))
-        .unwrap();
+    let giving = |game: &mut Match, name, section, modifier| {
+        let given = ModifierEffectData {
+            id: DeclaredName::new(modifier).unwrap(),
+            duration_ms: None,
+        };
+        let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+        let data = ActionData {
+            section,
+            on_resolve: vec![effect(Box::new(given), EffectTo::Reached)],
+            ..ActionData::of(all, CastData::default())
+        };
+        let action = Actions::load(game, PackageIndex::MODE, name, &data, None, 1).unwrap();
+        Actions::load_effect_lists(game, action, PackageIndex::MODE, &data);
+        action
+    };
+    let apply = giving(
+        &mut game,
+        "apply",
+        Box::<IntervalActionData>::default(),
+        "branded",
+    );
+    let brand = giving(
+        &mut game,
+        "brand",
+        Box::<StartActionData>::default(),
+        "ticking",
+    );
+    let named = |game: &Match, name| {
+        let book = game.resource::<ModifierBook>();
+        book.names().named((PackageIndex::MODE, name)).unwrap()
+    };
+    let [marked, marking, branded, ticking] =
+        ["marked", "marking", "branded", "ticking"].map(|name| named(&game, name));
     ById::<ModifierId, ModifierActions>::amend(&mut game, |_, book| {
         let actions = ModifierActions {
             interval: None,
@@ -987,6 +1034,18 @@ fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
             expire: None,
         };
         book.set(marked, actions);
+        let actions = ModifierActions {
+            interval: Some(apply),
+            start: None,
+            expire: None,
+        };
+        book.set(marking, actions);
+        let actions = ModifierActions {
+            interval: None,
+            start: Some(brand),
+            expire: None,
+        };
+        book.set(branded, actions);
     });
     let place = |game: &mut Match, x: i32, team| {
         Spawn::named(game, "caster", (x, 0, 0))
@@ -1026,6 +1085,23 @@ fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
     Stats::apply(&mut game, caster, marked, Some(teamless));
     game.step();
     assert_eq!(life(&game, caster), Num::int(498));
+    // A brand the marking's interval gives in its fourth tick, past the intervals' run of the
+    // starts, casts its start as that tick ends: each tick's brand and modifier of an interval of
+    // the unit marked.
+    let third = place(&mut game, 9, 1);
+    Stats::apply(&mut game, third, marking, Some(caster));
+    let mut ticks = Vec::new();
+    for _ in 0..5 {
+        game.step();
+        let held = |id| {
+            game.part::<Modifiers>(third)
+                .get(id, Some(caster))
+                .is_some()
+        };
+        ticks.push([held(branded), held(ticking)]);
+    }
+    let (unbranded, branded) = ([false, false], [true, true]);
+    assert_eq!(ticks, [unbranded, unbranded, unbranded, branded, branded]);
     assert!(Abilities::failed_calls(&mut game).is_empty());
 }
 

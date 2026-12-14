@@ -10,7 +10,8 @@ use campfire_math::Num;
 use campfire_projectiles::ProjectileDeliveryData;
 use campfire_units::Tether;
 use campfire_values::{
-    FilterTag, Number, Param, ParamRef, Ranked, Scalar, Scaling, Stat, TagFilterData, TextId,
+    FilterData, FilterTag, Number, Param, ParamRef, Ranked, Scalar, Scaling, Stat, TagFilterData,
+    TextId,
 };
 use serde::Serialize;
 
@@ -18,6 +19,9 @@ use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::stages::production_import::power_landing::PowerLanding;
+use crate::zero_hour::stages::production_import::power_spawn::PowerSpawn;
+use crate::zero_hour::stages::production_import::power_steal::PowerSteal;
 
 /// The param of a power's cast that its heal reads, its building's stat of the power's heal.
 const HEAL: &str = "heal";
@@ -32,7 +36,10 @@ const HEAL: &str = "heal";
 /// slot's lock; a missile of its game's weapon `weapon`, of its projectile type `missile`, whose
 /// end spawns `blast`; or a beam of the type `beam` at the point, tied to its building, which
 /// leaves after `life_ms` (09-zero-hour.md, The Particle Cannon's beam is a unit its building
-/// drives).
+/// drives); or a frenzy's area at the point, of its level (09-zero-hour.md, A frenzy is an area's
+/// timed modifier); or a steal from the player of a unit of `targets` anywhere, of its level
+/// (09-zero-hour.md, A cash hack is a steal); or a sweep of the point by its caster
+/// (09-zero-hour.md, An ambulance cleans what its scan finds).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PowerCast {
     Heal {
@@ -55,6 +62,25 @@ pub(crate) enum PowerCast {
         beam: DeclaredName,
         life_ms: u64,
     },
+    Landing(PowerLanding),
+    Spawn(PowerSpawn),
+    Steal {
+        targets: FilterData,
+        steal: PowerSteal,
+    },
+    /// A spy's, of no target, which gives its caster `modifier`.
+    Spy {
+        modifier: DeclaredName,
+    },
+    Sweep(PowerSweep),
+}
+
+/// A sweep a power's caster runs about its point: it takes what its scan takes within `reach`
+/// of it, scanning each `scan_ms` (04-capabilities/control.md, A guard may sweep an area).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct PowerSweep {
+    pub(crate) reach: Num,
+    pub(crate) scan_ms: u64,
 }
 
 /// The blast a neutron missile's end spawns on its caster's team: a unit of the type `unit_type`
@@ -69,7 +95,7 @@ pub(crate) struct BlastSpawn {
 
 /// When a power's cast may be cast again: `reload_ms` after a use, of a timer its player keeps
 /// for all its casters under `SharedSyncedTimer`, else of its caster's own; and whether every
-/// player sees it, `PublicTimer`, which a timer its player keeps drops, a loss.
+/// player sees it, `PublicTimer`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PowerReload {
     pub(crate) reload_ms: u32,
@@ -101,7 +127,7 @@ impl PowerReload {
             cooldown_holder: self.holder,
             starts_cooling: own,
             cooldown_waits: own,
-            public: own && self.public,
+            public: self.public,
             when,
             ..ActionKeys::new(Targeting::Point)
         }
@@ -115,6 +141,15 @@ impl PowerNames {
             name: self.tag.clone(),
             negated: false,
         }])
+    }
+
+    /// The id of the cast of its `variant`-th lists: its own for the first, else its id of the
+    /// variant's place from 1; none past the most a name holds.
+    pub(crate) fn variant(&self, variant: usize) -> Option<DeclaredName> {
+        if variant == 0 {
+            return Some(self.id.clone());
+        }
+        DeclaredName::new(&format!("{}_{}", self.id.as_str(), variant + 1))
     }
 
     /// The names of the power `power`, as the game names it; an error for one past the most a name
@@ -182,7 +217,8 @@ impl PowerNames {
 
 impl PowerCast {
     /// Its keys, cast while its caster's tags pass `when`, ready again as `reload` says, its
-    /// message `message`: of a heal, the param of its stat.
+    /// message `message`: of a heal, the param of its stat; of a steal, at a unit of its targets;
+    /// of a spy, of no target.
     pub(crate) fn keys(
         &self,
         when: Option<TagFilterData>,
@@ -202,12 +238,31 @@ impl PowerCast {
                     Param::Scaling(heal),
                 )])
             }
-            Self::Scan { .. } | Self::Attack { .. } | Self::Missile { .. } | Self::Beam { .. } => {
-                BTreeMap::new()
-            }
+            Self::Scan { .. }
+            | Self::Attack { .. }
+            | Self::Missile { .. }
+            | Self::Beam { .. }
+            | Self::Landing(_)
+            | Self::Spawn(_)
+            | Self::Steal { .. }
+            | Self::Spy { .. }
+            | Self::Sweep(_) => BTreeMap::new(),
+        };
+        let targeting = match self {
+            Self::Steal { targets, .. } => Targeting::Unit(vec![targets.clone()]),
+            Self::Spy { .. } => Targeting::None,
+            Self::Heal { .. }
+            | Self::Scan { .. }
+            | Self::Attack { .. }
+            | Self::Missile { .. }
+            | Self::Beam { .. }
+            | Self::Landing(_)
+            | Self::Spawn(_)
+            | Self::Sweep(_) => Targeting::Point,
         };
         ActionKeys {
             params,
+            targeting,
             ..reload.keys(when, message)
         }
     }
@@ -215,7 +270,8 @@ impl PowerCast {
     /// Its table under `[actions]`: `keys`, a cast's section, and of an area its delivery, and of
     /// a heal, the heal each unit its area reaches takes; of an attack, the attack of its point;
     /// of a missile, its delivery and its blast's spawn where it ends; of a beam, its spawn at its
-    /// point, tied to its caster.
+    /// point, tied to its caster; of a steal, its steal of its level; of a spy, its modifier on its
+    /// caster; of a sweep, its caster's sweep of its point.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         #[derive(Debug, Serialize)]
         struct OnHit<'a> {
@@ -252,6 +308,15 @@ impl PowerCast {
         struct OnSpawn<'a> {
             spawn: Spawn<'a>,
         }
+        #[derive(Debug, Serialize)]
+        struct OnSource<'a> {
+            modifier: Modifier<'a>,
+            to: &'static str,
+        }
+        #[derive(Debug, Serialize)]
+        struct Modifier<'a> {
+            id: &'a DeclaredName,
+        }
         let area = match self {
             Self::Heal { area, .. } | Self::Scan { area } => area,
             Self::Missile { missile, blast, .. } => {
@@ -281,6 +346,40 @@ impl PowerCast {
                         tethered: Some(Tether::Leaves),
                     },
                 }];
+                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+                return table;
+            }
+            Self::Landing(landing) => {
+                let mut table = keys.table(&CastData {});
+                table.insert("on_resolve".to_owned(), landing.on_resolve());
+                return table;
+            }
+            Self::Spawn(spawn) => {
+                let mut table = keys.table(&CastData {});
+                table.insert("on_resolve".to_owned(), spawn.on_resolve());
+                return table;
+            }
+            Self::Steal { steal, .. } => {
+                let mut table = keys.table(&CastData {});
+                table.insert("on_resolve".to_owned(), steal.on_resolve());
+                return table;
+            }
+            Self::Spy { modifier } => {
+                let mut table = keys.table(&CastData {});
+                let on_resolve = [OnSource {
+                    modifier: Modifier { id: modifier },
+                    to: "source",
+                }];
+                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+                return table;
+            }
+            Self::Sweep(sweep) => {
+                #[derive(Debug, Serialize)]
+                struct OnSweep<'a> {
+                    sweep: &'a PowerSweep,
+                }
+                let mut table = keys.table(&CastData {});
+                let on_resolve = [OnSweep { sweep }];
                 table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
                 return table;
             }

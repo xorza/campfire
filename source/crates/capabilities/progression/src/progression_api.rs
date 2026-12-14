@@ -93,7 +93,7 @@ impl ProgressionApi {
     }
 
     /// The running call's part of progression, of its frame `frame`.
-    fn call(frame: &Frame) -> &ProgressionCall {
+    pub(crate) fn call(frame: &Frame) -> &ProgressionCall {
         frame
             .extension::<ProgressionCall>()
             .expect("every call holds progression's")

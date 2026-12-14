@@ -16,6 +16,7 @@ use bevy::ecs::observer::On;
 use bevy::ecs::query::{Allow, With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::schedule::common_conditions::resource_exists_and_changed;
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::MouseButton;
@@ -28,7 +29,9 @@ use bevy::state::state::{NextState, OnExit};
 use bevy::text::TextColor;
 use bevy::ui::widget::{ImageNode, Text};
 use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, Val};
-use campfire_actions::{ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes};
+use campfire_actions::{
+    Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes,
+};
 use campfire_capabilities::Order;
 use campfire_client_files::Chord;
 use campfire_common::Ticks;
@@ -54,6 +57,7 @@ use crate::command_panel::button::{
 };
 use crate::command_panel::panel_looks::{LookSources, PanelLooks};
 use crate::command_panel::presses::Presses;
+use crate::command_panel::radius_cursor::RadiusCursor;
 use crate::command_panel::shown::Shown;
 use crate::command_panel::upgrade_conflicts::UpgradeConflicts;
 use crate::engine_text::EngineText;
@@ -74,6 +78,7 @@ mod aimed_command;
 mod button;
 mod panel_looks;
 mod presses;
+mod radius_cursor;
 mod shown;
 pub(crate) mod upgrade_conflicts;
 
@@ -254,8 +259,12 @@ impl Plugin for CommandPanelPlugin {
             Startup,
             (Self::set_up, Self::load_looks, Self::spawn).chain(),
         );
+        app.add_systems(Startup, RadiusCursor::add_tint);
         app.add_systems(PreUpdate, Self::press_keys.after(InputSystems));
-        app.add_systems(OnExit(InputMode::Aim), Self::end_aiming);
+        app.add_systems(
+            OnExit(InputMode::Aim),
+            (Self::end_aiming, RadiusCursor::hide),
+        );
         app.add_systems(
             Update,
             (
@@ -264,6 +273,11 @@ impl Plugin for CommandPanelPlugin {
                     .run_if(in_state(InputMode::Aim))
                     .after(SelectionSystems)
                     .after(OrderSystems),
+                (
+                    RadiusCursor::show.run_if(resource_exists_and_changed::<AimedCommand>),
+                    RadiusCursor::follow.run_if(in_state(InputMode::Aim)),
+                )
+                    .chain(),
             ),
         );
     }
@@ -450,22 +464,22 @@ impl CommandPanelPlugin {
                 let held = slots.and_then(|slots| slots.slot(slot));
                 let ranked = held.and_then(|held| Some((book.get(held.action?)?, held.rank?)));
                 let done = making.done(id, player_holds, unit_holds);
-                // A cast waits for its slot's ready tick and its player's, where its player keeps
-                // it.
-                let ready = |action: ActionId| {
+                // A cast waits for its slot's ready tick and its player's, under the action its
+                // player keeps it under, where its player keeps it.
+                let ready = |action: &Action| {
                     let unit = times
                         .and_then(|times| times.slot(slot))
                         .map(|time| time.ready_by(now));
-                    let player = cooldowns
-                        .of_player_slot(player_slot?)
-                        .map(|held| held.ready_at(action));
+                    let player = (action.cooldown.kept())
+                        .zip(cooldowns.of_player_slot(player_slot?))
+                        .map(|(kept, held)| held.ready_at(kept));
                     unit.into_iter().chain(player).max()
                 };
                 match ranked {
                     _ if done => ButtonValue::Done,
-                    Some(_)
+                    Some((action, _))
                         if matches!(making, Makes::Cast(_))
-                            && let Some(ready) = held.and_then(|held| ready(held.action?))
+                            && let Some(ready) = ready(action)
                             && now < ready =>
                     {
                         let left = ready.since(now).map_or(0, Ticks::get);

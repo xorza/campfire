@@ -1,6 +1,6 @@
 use bevy::ecs::query::{Added, Allow, Without};
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
-use bevy::time::{Fixed, Time};
+use bevy::time::Time;
 use bevy::transform::components::Transform;
 use campfire_projectiles::Projectile;
 use campfire_sim::Unpredicted;
@@ -14,7 +14,7 @@ use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::track_run::TrackRun;
 use crate::view::effects::tread_run::{Driven, TreadRun};
-use crate::view::glide::{FrameClock, Glide};
+use crate::view::glide::{FrameClocks, Glide};
 use crate::view::ground_heights::GroundHeights;
 
 /// The units drawn of late, of their types and drawings.
@@ -43,9 +43,9 @@ impl EffectsPlugin {
     pub(super) fn drive(
         (book, plays): (Res<'_, EffectBook>, Res<'_, EffectPlays>),
         (mut run, mut treads, mut tracks, mut chassis): DriveRuns<'_>,
-        (time, fixed, heights): (
+        (time, clocks, heights): (
             Res<'_, Time>,
-            Res<'_, Time<Fixed>>,
+            FrameClocks<'_>,
             Option<Res<'_, GroundHeights>>,
         ),
         drawn: NewDrawings<'_, '_>,
@@ -53,10 +53,7 @@ impl EffectsPlugin {
         mut commands: Commands<'_, '_>,
     ) {
         let now = time.elapsed();
-        let clock = FrameClock {
-            timestep: fixed.timestep(),
-            fraction: fixed.overstep_fraction(),
-        };
+        let clock = clocks.get();
         for (&unit_type, drawing) in &drawn {
             let root = drawing.root();
             let (Some(plays), Ok((place, glide))) = (plays.of_type(unit_type), roots.get(root))
@@ -64,7 +61,7 @@ impl EffectsPlugin {
                 continue;
             };
             if let Some(play) = plays.chassis {
-                chassis.add(root, play, glide.velocity(now, clock));
+                chassis.add(root, play, glide.velocity(clock));
                 commands.entity(root).insert(Tilts);
             }
             let Some(tread) = &plays.tread else {
@@ -85,7 +82,7 @@ impl EffectsPlugin {
             let (place, glide) = roots.get(root).ok()?;
             Some(Driven {
                 at: place.compute_affine(),
-                velocity: glide.velocity(now, clock),
+                velocity: glide.velocity(clock),
             })
         });
         let ground = Self::ground(heights.as_deref());

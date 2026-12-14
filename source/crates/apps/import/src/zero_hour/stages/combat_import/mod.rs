@@ -20,12 +20,14 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathTypes;
+use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
+use crate::zero_hour::format::ini::object_ini::ini_status_test::{IniStatusTest, ObjectStatus};
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::{
     SetCondition, SetConditions, SetKind,
@@ -52,13 +54,14 @@ use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, Wea
 use crate::zero_hour::stages::combat_import::converted_shots::ConvertedShots;
 use crate::zero_hour::stages::combat_import::death_fire::DeathFire;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
+use crate::zero_hour::stages::combat_import::strike_detonations::StrikeDetonations;
 use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::carried_look::CarriedLook;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::imported_type::ImportedType;
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
-use crate::zero_hour::types::set_choice::SetChoice;
+use crate::zero_hour::types::set_choice::{SetChoice, SetTest};
 use crate::zero_hour::types::slot_lock::SlotLock;
 use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::weapon_switch::WeaponSwitch;
@@ -71,6 +74,7 @@ pub(crate) mod ejection;
 pub(crate) mod imported_weapon;
 pub(crate) mod object_fire;
 mod set_weapon;
+pub(crate) mod strike_detonations;
 pub(crate) mod weapon_designation;
 pub(crate) mod weapon_end;
 mod weapon_key;
@@ -176,8 +180,9 @@ impl CombatImport {
     }
 
     /// The combat of `rules`, of the unit types `names` made, each type's weapons given it in the
-    /// additions of `stores`, and the weapons the strikes' missiles set off, `payloads`, each a
-    /// weapon `CombatImport::payload_id` converts; the projectile types its weapons fire join
+    /// additions of `stores`, and the weapons the strikes' drops set off, `detonations`, as
+    /// `CombatImport::payload_id` and `CombatImport::shell_id` convert them; the projectile types
+    /// its weapons fire join
     /// `names`. An error for a
     /// type whose armor no file defines by the name of its case, which the game's debug build
     /// stops at as wrong data and its release build takes as no armor
@@ -186,7 +191,7 @@ impl CombatImport {
         rules: &'r ZeroHourRules,
         names: &mut ProjectileNames<'r>,
         stores: &mut Stores,
-        payloads: &BTreeSet<&str>,
+        detonations: &StrikeDetonations<'_>,
     ) -> Result<Self, ZeroHourError> {
         let Stores {
             additions,
@@ -362,10 +367,12 @@ impl CombatImport {
             // ejection is a death action).
             import.ejections(holder, additions, losses)?;
             // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
-            // (09-zero-hour.md, The import converts a mob). A portable structure it carries adds
-            // its starting set, of the slots past its own, armed by its upgrade's tag, or always
-            // as its payload (09-zero-hour.md, A portable structure is a part of its carrier;
-            // 09-zero-hour.md, A payload's portable structure is a part of its carrier).
+            // (09-zero-hour.md, The import converts a mob); so does a gunship's, which its update
+            // fires apart, as `SpectreGunshipUpdate` fires its howitzer as a weapon of no slot
+            // (09-zero-hour.md, The Spectre Gunship is a run that orbits). A portable structure it
+            // carries adds its starting set, of the slots past its own, armed by its upgrade's tag,
+            // or always as its payload (09-zero-hour.md, A portable structure is a part of its
+            // carrier; 09-zero-hour.md, A payload's portable structure is a part of its carrier).
             let sets = &fight.weapon_sets;
             let switch = WeaponSwitch::of(object, rules);
             let ability = AbilityLock::of(object, rules);
@@ -375,7 +382,7 @@ impl CombatImport {
             let bombardment = &rules.names.plans[BattlePlan::Bombardment.index()];
             let armed = object.battle_plan().map(|_| bombardment);
             let mut sources = Vec::new();
-            if !typed.leads() && !sets.is_empty() {
+            if !typed.leads() && object.gunship().is_none() && !sets.is_empty() {
                 let Some(choice) = SetChoice::of(&fight.weapon_conditions()) else {
                     losses.drop(Dropped::of(&object.name, UpgradeDropCause::Set));
                     continue;
@@ -457,12 +464,18 @@ impl CombatImport {
                     (None, None, None) => None,
                 });
                 let lock = lock.flatten();
-                if locked && lock.is_none() {
+                // A cleanup's slot holds a weapon no other source chooses, which fires at the
+                // hazards its scan finds (09-zero-hour.md, An ambulance cleans what its scan
+                // finds).
+                let cleanup = (object.cleanup()).filter(|cleanup| cleanup.slot == slot);
+                let cleans = locked && lock.is_none() && carried.is_none() && cleanup.is_some();
+                if locked && lock.is_none() && !cleans {
                     losses.drop(Dropped::of(weapon, WeaponDropCause::Locked));
                     continue;
                 }
                 let form = match carried {
                     Some(carried) => WeaponForm::Carried(carried),
+                    None if cleans => WeaponForm::Cleanup { test },
                     None => WeaponForm::Own { test, lock, armed },
                 };
                 let ini = rules.weapons.get(weapon);
@@ -505,8 +518,18 @@ impl CombatImport {
                         if !added.weapons.contains(&id) {
                             added.weapons.push(id);
                         }
+                        // The engine's scan reaches as far as its widest weapon, so a cleanup's
+                        // scan of another reach scans as far as its weapon.
+                        let reach = cleanup.map(|cleanup| cleanup.range);
+                        if cleans && reach != ini.map(|ini| ini.range) {
+                            losses.drop(ImportLoss::CleanupReach(object.name.clone()));
+                        }
                         let unlocked = lock.is_none_or(SlotLock::holds_at_start);
-                        if test.held == SetConditions::NONE && carried.is_none() && unlocked {
+                        if test.held == SetConditions::NONE
+                            && carried.is_none()
+                            && unlocked
+                            && !cleans
+                        {
                             import.armed.insert(type_name.clone());
                         }
                     }
@@ -531,11 +554,16 @@ impl CombatImport {
                 }
             }
         }
-        // The weapons the strikes' missiles set off where they end (04-capabilities/combat.md, A
-        // detonation may go off at a point).
-        for &weapon in payloads {
+        // The weapons the strikes' missiles set off where they end, and those the orbits' shells
+        // do (04-capabilities/combat.md, A detonation may go off at a point).
+        for &weapon in &detonations.payloads {
             let converted = Self::payload(weapon, rules);
             let converted = converted.expect("a strike's payload converts, as its strike checks");
+            import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
+        }
+        for &weapon in &detonations.shells {
+            let converted = Self::shell(weapon, rules);
+            let converted = converted.expect("an orbit's shell converts, as its run checks");
             import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
         }
         for (from, name, modifier) in import.needed.take_modifiers() {
@@ -712,6 +740,32 @@ impl CombatImport {
         Self::payload(weapon, rules).map(|converted| converted.id)
     }
 
+    /// The slot the ability lock of `object` locks, by `rules`, when each weapon its own sets hold
+    /// in it converts, as its type holds it: so a power that orders the slot's fire orders a
+    /// weapon that fires, where the production import, which makes the power, runs before this
+    /// one (09-zero-hour.md, A lock is a tag of a slot).
+    pub(crate) fn fired_lock(object: &IniObject, rules: &ZeroHourRules) -> Option<WeaponSlot> {
+        let slot = AbilityLock::of(object, rules)?.slot();
+        let always = SetTest {
+            held: SetConditions::NONE,
+            lacked: SetConditions::NONE,
+        };
+        let form = WeaponForm::Own {
+            test: always,
+            lock: None,
+            armed: None,
+        };
+        let mut weapons = (object.fight().weapon_sets.iter())
+            .filter_map(|set| set.weapons[slot.index()].as_deref());
+        weapons
+            .all(|name| {
+                let key = WeaponKey::new(name, form, None);
+                let ini = rules.weapons.get(name);
+                ini.is_some_and(|ini| ConvertedWeapon::of(&key, ini, rules).is_ok())
+            })
+            .then_some(slot)
+    }
+
     /// The attack `CombatImport::payload_id` names.
     fn payload<'r>(weapon: &str, rules: &'r ZeroHourRules) -> Option<ConvertedWeapon<'r>> {
         let ini = rules.weapons.get(weapon)?;
@@ -720,6 +774,32 @@ impl CombatImport {
         let detonates = converted.weapon.attack.splash.is_some()
             && converted.fired.is_none()
             && converted.bonus.is_none();
+        detonates.then_some(converted)
+    }
+
+    /// The id of the attack of `weapon`, of `rules`, that its projectile sets off where it ends,
+    /// as a shell an orbit's second fires, `SpectreGunshipUpdate`'s howitzer, whose drop flies
+    /// the projectile; none for a weapon that does not convert, of no projectile, of no splash, of
+    /// an upgrade's bonus, or whose projectile's end sets off more than the weapon
+    /// (04-capabilities/combat.md, A detonation may go off at a point).
+    pub(crate) fn shell_id(weapon: &str, rules: &ZeroHourRules) -> Option<DeclaredName> {
+        Self::shell(weapon, rules).map(|converted| converted.id)
+    }
+
+    /// The attack `CombatImport::shell_id` names: the weapon's own, its projectile left to the
+    /// drop that flies it.
+    fn shell<'r>(weapon: &str, rules: &'r ZeroHourRules) -> Option<ConvertedWeapon<'r>> {
+        let ini = rules.weapons.get(weapon)?;
+        let key = WeaponKey::new(weapon, WeaponForm::Payload, None);
+        let mut converted = ConvertedWeapon::of(&key, ini, rules).ok()?;
+        let detonates = converted.weapon.attack.splash.is_some()
+            && converted.fired.is_some()
+            && converted.bonus.is_none()
+            && converted.blast.is_none()
+            && converted.weapon.spawns.is_empty()
+            && converted.weapon.detonates.is_none();
+        converted.fired = None;
+        converted.weapon.delivery = None;
         detonates.then_some(converted)
     }
 
@@ -789,15 +869,15 @@ impl CombatImport {
             if !module.starts_active && module.triggers.is_empty() || module.deaths.is_empty() {
                 continue;
             }
-            let test = if !module.regular || module.status {
+            let status = status_tags(&module.status, object, &rules.names);
+            let test = if !module.regular {
                 Err(WeaponDropCause::DeathCondition)
             } else if module.triggers.len() > 1 && !module.all {
                 Err(WeaponDropCause::DeathTriggers)
-            } else {
+            } else if let Ok(mut tags) = status {
                 let triggers = (!module.starts_active).then_some(&module.triggers);
                 let triggers = triggers.into_iter().flatten().map(|name| (name, false));
                 let conflicts = module.conflicts.iter().map(|name| (name, true));
-                let mut tags = Vec::new();
                 for (upgrade, negated) in triggers.chain(conflicts) {
                     let name = self.needed.held(additions, unit, upgrade)?;
                     tags.push(FilterTag { name, negated });
@@ -810,6 +890,8 @@ impl CombatImport {
                     });
                 }
                 Ok((!tags.is_empty()).then(|| TagFilterData::new(tags)))
+            } else {
+                Err(WeaponDropCause::DeathCondition)
             };
             planned.push((weapon, module.deaths, test, false));
         }
@@ -818,20 +900,24 @@ impl CombatImport {
             if death.deaths.is_empty() {
                 continue;
             }
-            // `SlowDeathBehavior::onDie` draws one of the slow deaths that apply by their weights.
+            // `SlowDeathBehavior::onDie` draws one of the slow deaths that apply by their weights,
+            // and two of statuses no object holds at once never apply together.
             let mut others = slow_deaths
                 .clone()
                 .enumerate()
                 .filter(|&(other, _)| other != at);
             let drawn = others.any(|(_, other)| {
-                other.applies_unconditioned() && other.deaths.overlaps(death.deaths)
+                other.regular
+                    && !other.status.excludes(&death.status)
+                    && other.deaths.overlaps(death.deaths)
             });
-            let test = if !death.applies_unconditioned() {
+            let test = if !death.regular {
                 Err(WeaponDropCause::DeathCondition)
             } else if drawn {
                 Err(WeaponDropCause::DeathChoice)
             } else {
-                Ok(None)
+                let tags = status_tags(&death.status, object, &rules.names);
+                tags.map(|tags| (!tags.is_empty()).then(|| TagFilterData::new(tags)))
             };
             for phase in &death.phases {
                 let Some((first, drawn)) = phase.weapons.split_first() else {
@@ -1167,29 +1253,30 @@ impl CombatImport {
         mask: KindMask,
         names: &RulesNames,
     ) -> Result<Vec<FilterData>, WeaponDropCause> {
-        let tags = names.kind_tags();
-        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
-        let read = !mask.unread && mask.kinds.intersection(tagged) == mask.kinds;
-        if !read || mask.kinds == ObjectKinds::default() {
-            return Err(WeaponDropCause::DefenseTargets);
-        }
+        let kinds = names
+            .mask_kinds(mask)
+            .ok_or(WeaponDropCause::DefenseTargets)?;
         let tag = |name: &DeclaredName| FilterTag {
             name: name.clone(),
             negated: false,
         };
-        let filters = tags.iter().filter(|(kind, _)| mask.kinds.holds(*kind));
-        let filters = filters.map(|&(kind, name)| {
-            let missile = matches!(
-                kind,
-                ObjectKind::SmallMissile | ObjectKind::BallisticMissile
-            );
-            let projectile = missile.then(|| tag(&names.projectile));
-            FilterData {
-                relations: RelationSet::Enemies,
-                tags: projectile.into_iter().chain([tag(name)]).collect(),
-            }
-        });
-        Ok(filters.collect())
+        let filters: Vec<FilterData> = kinds
+            .map(|(kind, name)| {
+                let missile = matches!(
+                    kind,
+                    ObjectKind::SmallMissile | ObjectKind::BallisticMissile
+                );
+                let projectile = missile.then(|| tag(&names.projectile));
+                FilterData {
+                    relations: RelationSet::Enemies,
+                    tags: projectile.into_iter().chain([tag(name)]).collect(),
+                }
+            })
+            .collect();
+        if filters.is_empty() {
+            return Err(WeaponDropCause::DefenseTargets);
+        }
+        Ok(filters)
     }
 
     /// Keeps the stat of `bonus`, a weapon's, with what an upgrade adds to it; a bad number for a
@@ -1383,6 +1470,38 @@ impl CombatImport {
             }
         }
     }
+}
+
+/// The tags of a death's `test` of `object`'s statuses, by the engine's tags that say them: a site
+/// for `UNDER_CONSTRUCTION`, and the rider's weapon set condition its rider change gives for a
+/// rider's status; each status the test exempts negated. A status no tag says drops the death's
+/// weapon (09-zero-hour.md, A death weapon is a death action).
+fn status_tags(
+    test: &IniStatusTest,
+    object: &IniObject,
+    names: &RulesNames,
+) -> Result<Vec<FilterTag>, WeaponDropCause> {
+    let changes = object
+        .contain()
+        .filter(|contain| contain.class == ContainClass::RiderChange);
+    let changes = changes.map_or(&[][..], |contain| &contain.changes);
+    let tag = |status: ObjectStatus| match status {
+        ObjectStatus::UnderConstruction => Some(names.constructing.clone()),
+        ObjectStatus::Rider(_) => (changes.iter())
+            .find(|change| change.status == Some(status))
+            .and_then(|change| change.weapon)
+            .map(|condition| names.set_condition(SetKind::Weapon, condition).clone()),
+        ObjectStatus::Unread => None,
+    };
+    let required = test.required.iter().map(|&status| (status, false));
+    let exempt = test.exempt.iter().map(|&status| (status, true));
+    required
+        .chain(exempt)
+        .map(|(status, negated)| {
+            let name = tag(status).ok_or(WeaponDropCause::DeathCondition)?;
+            Ok(FilterTag { name, negated })
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -2,7 +2,15 @@ use std::f32::consts::{PI, TAU};
 use std::time::Duration;
 
 use bevy::ecs::component::Component;
+use bevy::ecs::system::{Res, SystemParam};
 use bevy::math::Vec3;
+use bevy::time::{Fixed, Time};
+use campfire_common::Tick;
+use campfire_host::{ReceivedTick, ShownAt, ShownTick};
+
+use crate::view::glide::state_track::{StateStop, StateTrack};
+
+pub(crate) mod state_track;
 
 /// Where a drawing's root stands on the ground and the way it turns, between two of its unit's.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -12,21 +20,18 @@ pub(crate) enum Glide {
     /// share of the next tick that passed, as the network stack's frame interpolation draws: exact
     /// at any speed, at a pause, and after a rollback, which runs the ticks again.
     Ticked { before: Spot, last: Spot },
-    /// A unit the client only receives: from where it was drawn when the unit's sim place or
-    /// facing last changed, to that spot, over one tick from `since`, in app time.
-    Timed {
-        from: Spot,
-        to: Spot,
-        since: Duration,
-    },
+    /// A unit the client only receives: the spots its states gave it, drawn at the instant the
+    /// client shows received units at, between the two about it (02-engine-core.md, A received
+    /// unit is drawn on the interpolation timeline).
+    Received(StateTrack),
 }
 
-/// What a unit's drawing follows: the ticks the client runs, for a unit it predicts, or each spot
-/// the client receives, for one it only receives.
+/// What a unit's drawing follows: the ticks the client runs, for a unit it predicts, or the
+/// states the client receives, for one it only receives, the newest of the tick it stands before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Follows {
     Ticks,
-    Receipts,
+    Receipts(Tick),
 }
 
 /// A drawing's place and the way it turns about the vertical, in radians.
@@ -36,21 +41,43 @@ pub(crate) struct Spot {
     pub(crate) yaw: f32,
 }
 
-/// The fixed clock a frame is drawn at: how long a tick lasts now, and the share of the next
-/// tick that passed.
+/// The clocks a frame is drawn at: how long a tick lasts now, the share of the next tick that
+/// passed, and the instant received units are shown at, none before the client's timeline syncs.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FrameClock {
     pub(crate) timestep: Duration,
     pub(crate) fraction: f32,
+    pub(crate) shown: Option<ShownAt>,
+}
+
+/// The clocks a system reads to draw a frame: the fixed clock and the instant received units are
+/// shown at.
+#[derive(SystemParam, Debug)]
+pub(crate) struct FrameClocks<'w> {
+    fixed: Res<'w, Time<Fixed>>,
+    shown: Res<'w, ShownTick>,
+}
+
+impl FrameClocks<'_> {
+    /// The frame's clock.
+    pub(crate) fn get(&self) -> FrameClock {
+        FrameClock {
+            timestep: self.fixed.timestep(),
+            fraction: self.fixed.overstep_fraction(),
+            shown: self.shown.get(),
+        }
+    }
 }
 
 impl Follows {
-    /// What a drawing follows of a unit the client only receives, if `received`.
-    pub(crate) const fn of(received: bool) -> Self {
+    /// What a drawing follows of a unit the client only receives, if `received`, whose newest
+    /// state stands before `newest`; none of a received unit before the client holds a state of
+    /// its match, which is drawn once it does.
+    pub(crate) fn of(received: bool, newest: ReceivedTick) -> Option<Self> {
         if received {
-            Self::Receipts
+            newest.get().map(Self::Receipts)
         } else {
-            Self::Ticks
+            Some(Self::Ticks)
         }
     }
 }
@@ -68,13 +95,27 @@ impl Spot {
 }
 
 impl Glide {
-    /// A drawing at rest at `spot` that follows `follows`: a received unit's from `time` of app
-    /// time.
-    pub(crate) const fn rest(spot: Spot, follows: Follows, time: Duration) -> Self {
+    /// A drawing at rest at `spot` that follows `follows`.
+    pub(crate) const fn rest(spot: Spot, follows: Follows) -> Self {
         match follows {
             Follows::Ticks => Self::ticked(spot),
-            Follows::Receipts => Self::timed(spot, time),
+            Follows::Receipts(tick) => Self::Received(StateTrack::new(StateStop { tick, spot })),
         }
+    }
+
+    /// A received unit's drawing that takes over a drawing standing at `from` on `clock`, whose
+    /// first state is `stop`: it glides from there to the state on the timeline, as a stand-in
+    /// hands its place to its projectile (02-engine-core.md, A predicted shot draws a stand-in).
+    pub(crate) fn handed(from: Spot, stop: StateStop, clock: FrameClock) -> Self {
+        let mut track = StateTrack::new(stop);
+        if let Some(shown) = clock.shown.filter(|shown| shown.tick() < stop.tick) {
+            track = StateTrack::new(StateStop {
+                tick: shown.tick(),
+                spot: from,
+            });
+            track.receive(stop, None, clock.shown);
+        }
+        Self::Received(track)
     }
 
     /// A predicted unit's drawing at rest at `spot`.
@@ -85,16 +126,7 @@ impl Glide {
         }
     }
 
-    /// A received unit's drawing at rest at `spot`, from `since` of app time.
-    pub(crate) const fn timed(spot: Spot, since: Duration) -> Self {
-        Self::Timed {
-            from: spot,
-            to: spot,
-            since,
-        }
-    }
-
-    /// Takes the predicted unit's spot after a tick. A drawing that glided as a received unit's
+    /// Takes the predicted unit's spot after a tick. A drawing that followed a received unit
     /// starts at `spot`, as the unit became predicted.
     pub(crate) const fn tick(&mut self, spot: Spot) {
         *self = match *self {
@@ -102,58 +134,60 @@ impl Glide {
                 before: last,
                 last: spot,
             },
-            Self::Timed { .. } => Self::ticked(spot),
+            Self::Received(_) => Self::ticked(spot),
         };
     }
 
-    /// Starts a glide from `drawn`, where the drawing stands, to the received unit's new spot
-    /// `to`, at `now` of app time.
-    pub(crate) const fn head(&mut self, drawn: Spot, to: Spot, now: Duration) {
-        *self = Self::Timed {
-            from: drawn,
-            to,
-            since: now,
-        };
+    /// Takes the received unit's new state `stop`, which held its last spot through the client's
+    /// newest state before, `held`, and forgets the stops `clock` shows no more. A drawing that
+    /// followed a predicted unit stands where it is drawn on `clock` until `held`, as the unit
+    /// became received.
+    pub(crate) fn receive(&mut self, stop: StateStop, held: Option<Tick>, clock: FrameClock) {
+        if matches!(self, Self::Ticked { .. }) {
+            *self = Self::Received(StateTrack::new(StateStop {
+                tick: held.unwrap_or(stop.tick),
+                spot: self.at(clock),
+            }));
+        }
+        if let Self::Received(track) = self {
+            track.receive(stop, held, clock.shown);
+        }
     }
 
-    /// The meters a second its drawing walks at `now` of app time, on `clock`, as
-    /// `PhysicsBehavior::getVelocityMagnitude` gives a unit's: its velocity's length.
-    pub(crate) fn speed(&self, now: Duration, clock: FrameClock) -> f32 {
-        self.velocity(now, clock).length()
+    /// Whether a received unit's drawing has still to reach a stop ahead of what `clock` shows.
+    pub(crate) fn ends_after(&self, clock: FrameClock) -> bool {
+        match self {
+            Self::Ticked { .. } => false,
+            Self::Received(track) => track.ends_after(clock.shown),
+        }
     }
 
-    /// The velocity its drawing moves at at `now` of app time, on `clock`, in meters a second: a
-    /// predicted unit's step of its last tick; a received unit's step to its new spot while it
-    /// glides there, none after.
-    pub(crate) fn velocity(&self, now: Duration, clock: FrameClock) -> Vec3 {
+    /// The meters a second its drawing walks on `clock`, as `PhysicsBehavior::getVelocityMagnitude`
+    /// gives a unit's: its velocity's length.
+    pub(crate) fn speed(&self, clock: FrameClock) -> f32 {
+        self.velocity(clock).length()
+    }
+
+    /// The velocity its drawing moves at on `clock`, in meters a second: a predicted unit's step
+    /// of its last tick; a received unit's step between the two states it is drawn between, none
+    /// before its first and past its last.
+    pub(crate) fn velocity(&self, clock: FrameClock) -> Vec3 {
         if clock.timestep.is_zero() {
             return Vec3::ZERO;
         }
-        let (from, to) = match *self {
-            Self::Ticked { before, last } => (before, last),
-            Self::Timed { from, to, since } => {
-                if now.saturating_sub(since) > clock.timestep {
-                    return Vec3::ZERO;
-                }
-                (from, to)
+        match self {
+            Self::Ticked { before, last } => {
+                (last.point - before.point) / clock.timestep.as_secs_f32()
             }
-        };
-        (to.point - from.point) / clock.timestep.as_secs_f32()
+            Self::Received(track) => track.velocity(clock.shown, clock.timestep),
+        }
     }
 
-    /// Where it stands at `now` of app time, on `clock`. A timed glide takes the share of the way
-    /// that the time since its start is of a tick, at most all of it; only the difference of two
-    /// times becomes an `f32`, so a long session loses no precision.
-    pub(crate) fn at(&self, now: Duration, clock: FrameClock) -> Spot {
-        match *self {
-            Self::Ticked { before, last } => before.lerp(last, clock.fraction.clamp(0.0, 1.0)),
-            Self::Timed { from, to, since } => {
-                if clock.timestep.is_zero() {
-                    return to;
-                }
-                let done = now.saturating_sub(since).as_secs_f32() / clock.timestep.as_secs_f32();
-                from.lerp(to, done.clamp(0.0, 1.0))
-            }
+    /// Where it stands on `clock`.
+    pub(crate) fn at(&self, clock: FrameClock) -> Spot {
+        match self {
+            Self::Ticked { before, last } => before.lerp(*last, clock.fraction.clamp(0.0, 1.0)),
+            Self::Received(track) => track.at(clock.shown),
         }
     }
 }

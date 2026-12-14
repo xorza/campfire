@@ -7,6 +7,7 @@ use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniLine, IniT
 use crate::zero_hour::format::ini::object_ini::neutron_blast::{BlastShot, NeutronBlast};
 use crate::zero_hour::format::ini::object_ini::uplink_beam::{BeamPulse, UplinkBeam};
 use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
+use crate::zero_hour::format::ini::radius_affects::RadiusAffects;
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
 
 /// The weapons of Zero Hour's `Weapon.ini` files, as `WeaponStore` reads them, by their names, of
@@ -88,6 +89,10 @@ pub(crate) struct IniWeapon {
     /// each none for `NONE`.
     pub(crate) detonation_list: Option<String>,
     pub(crate) fire_list: Option<String>,
+    /// The object each of its shots leaves where it strikes, which only a weapon the import makes
+    /// of a beam's damage pulse holds, its cannon's `DamagePulseRemnantObjectName`, as
+    /// `ParticleUplinkCannonUpdate::update` creates it at each pulse's point.
+    pub(crate) remnant: Option<String>,
     /// The effect list it plays as it fires, its `FireFX`; the one where its projectile
     /// detonates or its shot of no projectile strikes, its `ProjectileDetonationFX`; and the
     /// particle system its projectile carries, its `ProjectileExhaust`; each none for `NONE`.
@@ -122,21 +127,6 @@ pub(crate) struct ContinuousFire {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct UpgradeBonus {
     bonuses: [f32; BonusField::ALL.len()],
-}
-
-/// A weapon's `RadiusDamageAffects`, of `TheWeaponAffectsMaskNames`: whom its radius damages, by
-/// their relation to its unit, its unit itself, `SELF`, and whether it kills its own unit, spares
-/// the units of its unit's own template, or spares the airborne; `ALLIES ENEMIES NEUTRALS` by
-/// default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RadiusAffects {
-    pub(crate) source: bool,
-    pub(crate) allies: bool,
-    pub(crate) enemies: bool,
-    pub(crate) neutrals: bool,
-    pub(crate) suicide: bool,
-    pub(crate) not_similar: bool,
-    pub(crate) not_airborne: bool,
 }
 
 /// A weapon's `ProjectileCollidesWith`, of `TheWeaponCollideMaskNames`: what its projectile
@@ -241,6 +231,7 @@ impl Default for IniWeapon {
             stream: None,
             detonation_list: None,
             fire_list: None,
+            remnant: None,
             fire_fx: None,
             detonation_fx: None,
             fire_sound: None,
@@ -301,8 +292,8 @@ impl WeaponIni {
             let free = objects.named(&beam.object.name).is_none()
                 && !self.weapons.contains_key(&beam.weapon);
             if free {
-                self.weapons
-                    .insert(beam.weapon, IniWeapon::of_beam(beam.pulse));
+                let weapon = IniWeapon::of_beam(beam.pulse, beam.remnant);
+                self.weapons.insert(beam.weapon, weapon);
                 objects.add(beam.object);
             }
         }
@@ -333,7 +324,7 @@ impl WeaponIni {
             let mut deaths = object.death_weapons().iter().filter(|module| {
                 module.starts_active
                     && module.regular
-                    && !module.status
+                    && module.status.is_empty()
                     && module.deaths == DeathTypes::ALL
             });
             let death = deaths.next().and_then(|module| module.weapon.as_deref());
@@ -382,10 +373,11 @@ impl IniWeapon {
         }
     }
 
-    /// The weapon of a beam's `pulse`, its radius its range (09-zero-hour.md, The Particle
-    /// Cannon's beam is a unit its building drives).
-    fn of_beam(pulse: BeamPulse) -> Self {
+    /// The weapon of a beam's `pulse`, its radius its range, which leaves `remnant` where each
+    /// shot strikes (09-zero-hour.md, The Particle Cannon's beam is a unit its building drives).
+    fn of_beam(pulse: BeamPulse, remnant: Option<String>) -> Self {
         Self {
+            remnant,
             damage: pulse.damage,
             radius: pulse.radius,
             range: pulse.radius,
@@ -549,48 +541,6 @@ impl IniWeapon {
             _ => {}
         }
         Ok(())
-    }
-}
-
-impl RadiusAffects {
-    /// `DEFAULT_AFFECTS_MASK`.
-    const DEFAULT: Self = Self {
-        allies: true,
-        enemies: true,
-        neutrals: true,
-        ..Self::NONE
-    };
-
-    pub(crate) const NONE: Self = Self {
-        source: false,
-        allies: false,
-        enemies: false,
-        neutrals: false,
-        suicide: false,
-        not_similar: false,
-        not_airborne: false,
-    };
-}
-
-impl FlagSet for RadiusAffects {
-    fn clear(&mut self) {
-        *self = Self::NONE;
-    }
-
-    /// One of the game's names; another is refused, as `BitFlags::parse` refuses it.
-    fn set(&mut self, name: &str, on: bool) -> bool {
-        let flag = match name.to_ascii_lowercase().as_str() {
-            "self" => &mut self.source,
-            "allies" => &mut self.allies,
-            "enemies" => &mut self.enemies,
-            "neutrals" => &mut self.neutrals,
-            "suicide" => &mut self.suicide,
-            "not_similar" => &mut self.not_similar,
-            "not_airborne" => &mut self.not_airborne,
-            _ => return false,
-        };
-        *flag = on;
-        true
     }
 }
 
@@ -879,6 +829,7 @@ Weapon Beam\r
   WeaponSpeed = 2400\r
   LaserName = BeamLaser\r
   LaserBoneName = Muzzle01\r
+  ScatterRadiusVsInfantry = 4\r
   DelayBetweenShots = 1000\r
 End\r
 ";

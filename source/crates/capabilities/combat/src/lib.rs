@@ -35,6 +35,7 @@ use crate::fired_units::FiredUnits;
 use crate::held_hits::HeldHits;
 use crate::next_damage::NextDamage;
 use crate::part_hold::PartHold;
+use crate::shot_end::ShotEnd;
 use crate::splash_shot::SplashShot;
 use crate::streak_shots::StreakShots;
 use crate::turret::aiming::Aiming;
@@ -110,6 +111,7 @@ mod response_limits;
 mod responses;
 mod second_life;
 mod second_life_data;
+mod shot_end;
 mod shot_source;
 mod shot_streak;
 mod splash_scan;
@@ -338,6 +340,7 @@ impl Module for Combat {
         d.removals::<Dead>();
         d.scratch::<Due<GoingOff>>();
         d.scratch::<Due<SplashShot>>();
+        d.scratch::<Due<ShotEnd>>();
         d.section::<CombatData>();
         d.section::<TurretData>();
         d.section::<ModeCombatData>();
@@ -515,6 +518,9 @@ impl Module for Combat {
                 .values()
                 .any(|weapon| weapon.splash().is_some() && !weapon.fires_projectile())
         });
+        let ends = cx
+            .book::<ById<ActionId, Weapon>>()
+            .is_some_and(|weapons| weapons.values().any(|weapon| weapon.ends));
         let pulses = cx
             .book::<ById<UnitType, Pulses>>()
             .is_some_and(|pulses| !pulses.is_empty());
@@ -576,6 +582,11 @@ impl Module for Combat {
             );
         } else {
             cx.server(CombatSystems::Damage, DamagePass::run);
+        }
+        // The tick's shots of no projectile end where they struck before the damage is dealt, as
+        // a projectile's end runs before its damage.
+        if ends {
+            cx.scripted(CombatSystems::Damage, ShotEnd::run.before(DamagePass::run));
         }
         cx.server(CombatSystems::Die, Dying::die);
         if deaths {

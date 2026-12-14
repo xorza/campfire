@@ -8,15 +8,16 @@ use bevy::app::{App, FixedPostUpdate};
 use bevy::asset::AssetApp;
 use bevy::ecs::hierarchy::Children;
 use bevy::ecs::world::World;
-use bevy::time::TimeUpdateStrategy;
+use bevy::time::{Fixed, TimeUpdateStrategy};
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
 use campfire_actions::{ActionSlots, SlotKind};
 use campfire_client_files::{
     ClientModel, ClientUnit, ClientUnits, ClientUnitsFields, LookDraw, LookVariation, ModelScale,
     ModelTop,
 };
-use campfire_common::DeclaredName;
+use campfire_common::{DeclaredName, Tick};
 use campfire_declarations::ByIdBuilder;
+use campfire_host::{ShownAt, ShownTick};
 use campfire_math::Num;
 use campfire_names::MatchNames;
 use campfire_sim::{IdAllocator, MatchRate};
@@ -29,10 +30,11 @@ use super::*;
 use crate::test_app;
 use crate::view::client_data::ClientLoad;
 use crate::view::drawing::TearOff;
-use crate::view::effects::chassis_run::Tilt;
+use crate::view::glide::FrameClock;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::look_states::LookStatesPlugin;
 use crate::view::match_colors::Paint;
+use crate::view::trailing::Trailing;
 use crate::view::unit_looks::LookTypes;
 use crate::view::unit_looks::look_model::LookNodes;
 use crate::view::unit_looks::look_scenes::LookScenes;
@@ -128,15 +130,22 @@ fn a_drawing_follows_its_units_clock_and_goes_with_it() {
     assert!(world.get::<Figure>(figure).is_some());
     assert_eq!(
         root(world, received).1,
-        Glide::timed(still(Vec3::ZERO), Duration::ZERO)
+        Glide::rest(still(Vec3::ZERO), Follows::Receipts(Tick::new(0)))
     );
 
-    // The predicted unit moves to x = 4 in a tick; the received one's new place, x = 2, arrives.
-    // Neither drawing moves in a frame with no time: the predicted one stands at its place
-    // after the tick before last, the received one where it starts its glide.
+    // The predicted unit moves to x = 4 in a tick; the received one's new place, x = 2, arrives
+    // in the state before tick 2, the client showing the instant of tick 0. Neither drawing
+    // moves: the predicted one stands at its place after the tick before last, the received one
+    // at its state of tick 0.
     *app.world_mut().get_mut::<Position>(predicted).unwrap() = Position::from((4, 0, 3));
     app.world_mut().run_schedule(FixedPostUpdate);
     *app.world_mut().get_mut::<Position>(received).unwrap() = Position::from((2, 0, 0));
+    let show = |app: &mut App, tick, share| {
+        let at = ShownAt::new(Tick::new(tick), share);
+        app.insert_resource(ShownTick::new(Some(at)));
+    };
+    app.insert_resource(ReceivedTick::new(Some(Tick::new(2))));
+    show(&mut app, 0, Num::ZERO);
     app.update();
     let world = app.world();
     let ticked = Glide::Ticked {
@@ -144,67 +153,63 @@ fn a_drawing_follows_its_units_clock_and_goes_with_it() {
         last: still(Vec3::new(4.0, 0.0, 3.0)),
     };
     assert_eq!(root(world, predicted).1, ticked);
-    let timed = Glide::Timed {
-        from: still(Vec3::ZERO),
-        to: still(Vec3::new(2.0, 0.0, 0.0)),
-        since: Duration::ZERO,
-    };
-    assert_eq!(root(world, received).1, timed);
     assert_eq!(root(world, predicted).2, Vec3::new(2.0, 0.0, 3.0));
     assert_eq!(root(world, received).2, Vec3::ZERO);
 
-    // Half a tick of 1/64 s, 7.8125 ms, exact in binary: both half way, by the fixed clock's
-    // share of its next tick and by the time since the glide started.
+    // Half a tick of 1/64 s, 7.8125 ms, exact in binary, the client showing the instant of tick
+    // 1: the predicted one half way by the fixed clock's share of its next tick, the received one
+    // half way of the 2 ticks between its states.
     let half = app.world().resource::<Time<Fixed>>().timestep() / 2;
     assert_eq!(
         half,
         Duration::from_micros(7_812) + Duration::from_nanos(500)
     );
     app.insert_resource(TimeUpdateStrategy::ManualDuration(half));
+    show(&mut app, 1, Num::ZERO);
     app.update();
     let world = app.world();
     assert_eq!(root(world, predicted).2, Vec3::new(3.0, 0.0, 3.0));
     assert_eq!(root(world, received).2, Vec3::new(1.0, 0.0, 0.0));
 
-    // The received unit turns to face 90° and stands: its drawing glides from where it stands
-    // to that yaw, π/2.
+    // The received unit turns to face 90° in the same state: its stop of tick 2 takes the yaw,
+    // π/2, which it turns to over the 2 ticks, π/4 at tick 1.
     app.world_mut()
         .entity_mut(received)
         .insert(Facing::of(Num::int(90)));
     app.update();
-    let Glide::Timed { from, to, .. } = root(app.world(), received).1 else {
-        panic!("a received unit's glide is timed");
+    let glide = root(app.world(), received).1;
+    let clock = |tick| FrameClock {
+        timestep: half * 2,
+        fraction: 0.0,
+        shown: Some(ShownAt::new(Tick::new(tick), Num::ZERO)),
     };
-    assert_eq!(from.point, Vec3::new(1.0, 0.0, 0.0));
-    assert_eq!((to.point, to.yaw), (Vec3::new(2.0, 0.0, 0.0), FRAC_PI_2));
-
-    // Its root turned to π/4, then pitched 0.2 and rolled 0.3 by a chassis, its next glide starts
-    // from the yaw of its facing, π/4, which the tilt leaves as it is.
-    let tilted = root(app.world(), received).0;
-    app.world_mut()
-        .get_mut::<Transform>(tilted)
-        .unwrap()
-        .rotation = Quat::from_rotation_y(FRAC_PI_4)
-        * Tilt {
-            pitch: 0.2,
-            roll: 0.3,
+    assert_eq!(
+        glide.at(clock(2)),
+        Spot {
+            point: Vec3::new(2.0, 0.0, 0.0),
+            yaw: FRAC_PI_2
         }
-        .turn();
-    app.world_mut()
-        .entity_mut(received)
-        .insert(Position::from((3, 0, 0)));
-    app.update();
-    let Glide::Timed { from, .. } = root(app.world(), received).1 else {
-        panic!("a received unit's glide is timed");
-    };
-    assert!((from.yaw - FRAC_PI_4).abs() < 1e-6, "{from:?}");
+    );
+    // The yaw's lerp rounds by an ulp of π/4.
+    let yaw = glide.at(clock(1)).yaw;
+    assert!((yaw - FRAC_PI_4).abs() < 1e-6, "{yaw}");
 
-    // Gone, a unit takes its whole drawing along.
+    // Gone, a unit takes its whole drawing along; but the received one's, which has still to
+    // glide to its state of tick 2, trails there, and goes once the client shows it.
     app.world_mut().despawn(predicted);
     app.world_mut().despawn(received);
     app.update();
     let world = app.world_mut();
     assert_eq!(world.query::<&DrawingOf>().iter(world).count(), 0);
+    let trailing = world
+        .query_filtered::<&Transform, With<Trailing>>()
+        .single(world);
+    assert_eq!(trailing.unwrap().translation, Vec3::new(1.0, 0.0, 0.0));
+    assert_eq!(world.query::<&Figure>().iter(world).count(), 1);
+    show(&mut app, 2, Num::ZERO);
+    app.update();
+    let world = app.world_mut();
+    assert_eq!(world.query::<&Trailing>().iter(world).count(), 0);
     assert_eq!(world.query::<&Figure>().iter(world).count(), 0);
 
     // A drawing torn off its unit stands where it stood, glides no more and outlives the unit,

@@ -11,18 +11,23 @@ use crate::attack_play::AttackPlay;
 use crate::avenger_play::AvengerPlay;
 use crate::base_play::BasePlay;
 use crate::bike_play::BikePlay;
+use crate::bounty_play::BountyPlay;
 use crate::capture_play::CapturePlay;
 use crate::combat_play::CombatPlay;
+use crate::construct_play::ConstructPlay;
 use crate::crush_play::CrushPlay;
 use crate::defense_play::DefensePlay;
 use crate::demolitions_play::DemolitionsPlay;
 use crate::deploy_play::DeployPlay;
+use crate::disable_play::DisablePlay;
 use crate::drone_play::DronePlay;
 use crate::drop_zone_play::DropZonePlay;
 use crate::entry_play::EntryPlay;
 use crate::error::CheckError;
 use crate::failure::CheckFailure;
+use crate::frenzy_play::FrenzyPlay;
 use crate::garrison_play::GarrisonPlay;
+use crate::gunship_play::GunshipPlay;
 use crate::helicopter_play::HelicopterPlay;
 use crate::hijack_play::HijackPlay;
 use crate::jet_play::JetPlay;
@@ -33,11 +38,12 @@ use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
 use crate::pilot_play::PilotPlay;
 use crate::pins::{
-    AvengerSteps, BikeSteps, BotMatchEnd, CaptureSteps, CombatSteps, CrushSteps, DefenseTicks,
-    DemolitionsSteps, DeploySteps, DroneSteps, DropZoneSteps, EntrySteps, GarrisonSteps,
-    HelicopterSteps, HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks, OrdersSteps,
-    PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, SetsSteps,
-    ShieldSteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps,
+    AvengerSteps, BikeSteps, BotMatchEnd, BountySteps, CaptureSteps, CombatSteps, ConstructSteps,
+    CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DroneSteps,
+    DropZoneSteps, EntrySteps, FrenzySteps, GarrisonSteps, GunshipSteps, HelicopterSteps,
+    HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks, OrdersSteps, PilotSteps, PlanSteps,
+    PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps,
+    SpawnSteps, SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps,
     TransportSteps, TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
@@ -47,9 +53,12 @@ use crate::power_play::PowerPlay;
 use crate::repair_play::RepairPlay;
 use crate::salvage_play::SalvagePlay;
 use crate::science_play::SciencePlay;
+use crate::scrambler_play::ScramblerPlay;
 use crate::sets_play::SetsPlay;
 use crate::shield_play::ShieldPlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
+use crate::spawn_play::SpawnPlay;
+use crate::spy_play::SpyPlay;
 use crate::start_drive::StartDrive;
 use crate::steal_play::StealPlay;
 use crate::stealth_play::StealthPlay;
@@ -108,6 +117,9 @@ pub(crate) enum PlayOutcome {
     Stealth(StealthSteps),
     Capture(CaptureSteps),
     Steal(StealSteps),
+    CashHack(StealSteps),
+    CashBounty(BountySteps),
+    Spy(SpySteps),
     Avenger(AvengerSteps),
     Tunnel(TunnelSteps),
     Worker(WorkerSteps),
@@ -126,6 +138,15 @@ pub(crate) enum PlayOutcome {
     Cannon(SuperweaponSteps),
     Nuke(SuperweaponSteps),
     ScudStorm(SuperweaponSteps),
+    Frenzy(FrenzySteps),
+    Scrambler(ScramblerSteps),
+    Ambush(SpawnSteps),
+    SpyDrone(SpawnSteps),
+    SneakAttack(ConstructSteps),
+    ClusterMines(SpawnSteps),
+    LeafletDrop(DisableSteps),
+    EmpPulse(DisableSteps),
+    SpectreGunship(GunshipSteps),
     Base(BotMatchEnd),
     Attack(BotMatchEnd),
     Drive(StartDrive),
@@ -243,7 +264,16 @@ impl PlayRunner<'_> {
             Play::Capture => {
                 PlayOutcome::Capture(CapturePlay::run(packages, rate, tools, failures)?)
             }
-            Play::Steal => PlayOutcome::Steal(StealPlay::run(packages, rate, tools, failures)?),
+            Play::Steal => {
+                PlayOutcome::Steal(StealPlay::BLACK_LOTUS.run(packages, rate, tools, failures)?)
+            }
+            Play::CashHack => {
+                PlayOutcome::CashHack(StealPlay::CASH_HACK.run(packages, rate, tools, failures)?)
+            }
+            Play::CashBounty => {
+                PlayOutcome::CashBounty(BountyPlay::run(packages, rate, tools, failures)?)
+            }
+            Play::Spy => PlayOutcome::Spy(SpyPlay::run(packages, rate, tools, failures)?),
             Play::Avenger => {
                 PlayOutcome::Avenger(AvengerPlay::run(packages, rate, tools, failures)?)
             }
@@ -274,6 +304,31 @@ impl PlayRunner<'_> {
             Play::ScudStorm => PlayOutcome::ScudStorm(
                 SuperweaponPlay::SCUD_STORM.run(packages, rate, tools, failures)?,
             ),
+            Play::Frenzy => PlayOutcome::Frenzy(FrenzyPlay::run(packages, rate, tools, failures)?),
+            Play::Scrambler => {
+                PlayOutcome::Scrambler(ScramblerPlay::run(packages, rate, tools, failures)?)
+            }
+            Play::Ambush => {
+                PlayOutcome::Ambush(SpawnPlay::AMBUSH.run(packages, rate, tools, failures)?)
+            }
+            Play::SpyDrone => {
+                PlayOutcome::SpyDrone(SpawnPlay::SPY_DRONE.run(packages, rate, tools, failures)?)
+            }
+            Play::SneakAttack => {
+                PlayOutcome::SneakAttack(ConstructPlay::run(packages, rate, tools, failures)?)
+            }
+            Play::ClusterMines => PlayOutcome::ClusterMines(
+                SpawnPlay::CLUSTER_MINES.run(packages, rate, tools, failures)?,
+            ),
+            Play::LeafletDrop => PlayOutcome::LeafletDrop(
+                DisablePlay::LEAFLET_DROP.run(packages, rate, tools, failures)?,
+            ),
+            Play::EmpPulse => {
+                PlayOutcome::EmpPulse(DisablePlay::EMP_PULSE.run(packages, rate, tools, failures)?)
+            }
+            Play::SpectreGunship => {
+                PlayOutcome::SpectreGunship(GunshipPlay::run(packages, rate, tools, failures)?)
+            }
             Play::Base => PlayOutcome::Base(BasePlay::run(packages, rate, tools, failures)?),
             Play::Attack => PlayOutcome::Attack(AttackPlay::run(packages, rate, tools, failures)?),
             Play::Drive => PlayOutcome::Drive(StartDrive::run(packages, rate, tools, failures)?),

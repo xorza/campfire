@@ -1,5 +1,5 @@
 use campfire_common::DeclaredName;
-use campfire_values::{FilterData, FilterTag, RelationSet, Stat, TagFilterData};
+use campfire_values::{AnyOf, FilterData, FilterTag, RelationSet, Stat, TagFilterData};
 
 use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
@@ -111,6 +111,10 @@ pub(crate) struct RulesNames {
     pub(crate) hacked_structures: [FilterData; 2],
     pub(crate) hacked_vehicles: FilterData,
     pub(crate) robbed: FilterData,
+    /// What a cash hack takes money of, an enemy's cash generating structure, as
+    /// `ActionManager::canDoSpecialPowerAtObject` tests it (09-zero-hour.md, A cash hack is a
+    /// steal).
+    pub(crate) cash_hacked: FilterData,
     /// What a laser lock targets, an enemy vehicle (09-zero-hour.md, A laser lock is
     /// an assist of the unit's own).
     pub(crate) laser_locked: FilterData,
@@ -145,6 +149,10 @@ pub(crate) struct RulesNames {
     pub(crate) plan_damage: Stat,
     pub(crate) plan_range: Stat,
     pub(crate) plan_rate: Stat,
+    /// The stat Frenzy's modifiers add to every weapon's damage, of `GameData.ini`'s
+    /// `FRENZY_ONE`, `FRENZY_TWO` and `FRENZY_THREE` bonuses (09-zero-hour.md, A frenzy is an
+    /// area's timed modifier).
+    pub(crate) frenzy_damage: Stat,
     pub(crate) damage_taken: Stat,
     pub(crate) sight_scale: Stat,
     /// The engine's stat of the share a player pays over a cost, which a `CostModifierUpgrade`'s
@@ -215,6 +223,21 @@ pub(crate) struct RulesNames {
     /// The tag of a parachute, of `KindOf = PARACHUTE`, which no crate's pickup takes, as
     /// `CrateCollide::isValidToExecute` refuses it.
     pub(crate) parachute: DeclaredName,
+    /// The tag of a unit that may attack, of `KindOf = CAN_ATTACK`, which a frenzy takes.
+    pub(crate) can_attack: DeclaredName,
+    /// The tags of an object an EMP spares in the air, of `KindOf = EMP_HARDENED`, of one whose
+    /// spawns are its weapons, of `SPAWNS_ARE_THE_WEAPONS`, and of a structure of a faction's
+    /// kind, as `Object::isFactionStructure` tests it, which an EMP disables, by the modifier
+    /// `emp`, of the tag `disabled` (09-zero-hour.md, A leaflet's and a pulse's ends disable).
+    pub(crate) emp_hardened: DeclaredName,
+    pub(crate) spawns_are_the_weapons: DeclaredName,
+    /// The tag of `CLEANUP_HAZARD`, a toxin's or a radiation's field, and the filter a cleanup
+    /// scans and fires by, of the enemies and the neutral, as each field is the neutral team's
+    /// (09-zero-hour.md, An ambulance cleans what its scan finds).
+    pub(crate) cleanup_hazard: DeclaredName,
+    pub(crate) hazards: FilterData,
+    pub(crate) faction_structure: DeclaredName,
+    pub(crate) emp: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
     pub(crate) poisonable: DeclaredName,
     /// The tag of a unit aflame, and of one burned, which flame sets aflame no more, of a
@@ -230,11 +253,14 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, Camouflage is a tag; 09-zero-hour.md, A `StealthDetectorUpdate` detects).
     pub(crate) can_stealth: DeclaredName,
     pub(crate) detector: DeclaredName,
-    /// The test of a unit that holds `can_stealth`, which a stealth of `InnateStealth = No`
-    /// requires; and of a unit that does not hide, of no engine tag `hiding`, which the idle scan
+    /// The tag of a unit a power granted its stealth, which a stealth of `InnateStealth = No`
+    /// requires as it does `can_stealth` (09-zero-hour.md, A grant is a modifier of no end).
+    pub(crate) stealth_granted: DeclaredName,
+    /// The test of a unit that holds `can_stealth` or `stealth_granted`, which a stealth of
+    /// `InnateStealth = No` requires; and of a unit that does not hide, of no engine tag `hiding`, which the idle scan
     /// of a type that hides requires but of `AutoAcquireEnemiesWhenIdle`'s `Stealthed`
     /// (04-capabilities/control.md, A hiding unit scans as its type allows).
-    pub(crate) camouflaged: TagFilterData,
+    pub(crate) camouflaged: AnyOf<TagFilterData>,
     pub(crate) shown: TagFilterData,
     /// The test of a unit shown to its enemies and the neutrals, of neither engine tag `hiding` nor
     /// `constructing`, as `ShroudRevealToAllRange` looks (09-zero-hour.md, `ShroudRevealToAllRange`
@@ -326,25 +352,36 @@ pub(crate) struct RulesNames {
 }
 
 impl RulesNames {
-    /// The tags of the kinds of `mask`, each `negated` or not; none for a mask of a kind the
-    /// import does not read or of no tag.
-    pub(crate) fn mask_tags(&self, mask: KindMask, negated: bool) -> Option<Vec<FilterTag>> {
+    /// The kinds of `mask`, each with the tag that says it, in the order of `kind_tags`; none
+    /// for a mask of a kind the import does not read or of no tag.
+    pub(crate) fn mask_kinds(
+        &self,
+        mask: KindMask,
+    ) -> Option<impl Iterator<Item = (ObjectKind, &DeclaredName)>> {
         let tags = self.kind_tags();
         let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
         if mask.unread || mask.kinds.intersection(tagged) != mask.kinds {
             return None;
         }
-        let held = tags.into_iter().filter(|&(kind, _)| mask.kinds.holds(kind));
+        Some(
+            tags.into_iter()
+                .filter(move |&(kind, _)| mask.kinds.holds(kind)),
+        )
+    }
+
+    /// The tags of the kinds of `mask`, each `negated` or not; none for a mask of a kind the
+    /// import does not read or of no tag.
+    pub(crate) fn mask_tags(&self, mask: KindMask, negated: bool) -> Option<Vec<FilterTag>> {
         let tag = |(_, name): (ObjectKind, &DeclaredName)| FilterTag {
             name: name.clone(),
             negated,
         };
-        Some(held.map(tag).collect())
+        Some(self.mask_kinds(mask)?.map(tag).collect())
     }
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 43] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 47] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -389,6 +426,13 @@ impl RulesNames {
             (ObjectKind::MoneyHacker, &self.money_hacker),
             (ObjectKind::Parachutable, &self.parachutable),
             (ObjectKind::Parachute, &self.parachute),
+            (ObjectKind::CanAttack, &self.can_attack),
+            (ObjectKind::EmpHardened, &self.emp_hardened),
+            (
+                ObjectKind::SpawnsAreTheWeapons,
+                &self.spawns_are_the_weapons,
+            ),
+            (ObjectKind::CleanupHazard, &self.cleanup_hazard),
         ]
     }
 }
@@ -473,7 +517,11 @@ impl Default for RulesNames {
             counts_for_victory: name("counts_for_victory"),
             base_defense: name("base_defense"),
             radar: name("radar"),
-            camouflaged: tagged(&name("can_stealth"), false),
+            camouflaged: AnyOf::new(vec![
+                tagged(&name("can_stealth"), false),
+                tagged(&name("stealth_granted"), false),
+            ])
+            .expect("two filters"),
             shown: tagged(&name("hiding"), true),
             exposed: TagFilterData::new([&name("hiding"), &name("constructing")].map(|name| {
                 FilterTag {
@@ -482,6 +530,7 @@ impl Default for RulesNames {
                 }
             })),
             can_stealth: name("can_stealth"),
+            stealth_granted: name("stealth_granted"),
             detector: name("detector"),
             dozer: name("dozer"),
             harvester: name("harvester"),
@@ -515,6 +564,7 @@ impl Default for RulesNames {
             plan_damage: stat(&name("plan_damage")),
             plan_range: stat(&name("plan_range")),
             plan_rate: stat(&name("plan_rate")),
+            frenzy_damage: stat(&name("frenzy_damage")),
             damage_taken: stat(&name("damage_taken")),
             sight_scale: stat(&name("sight_scale")),
             cost_scale: stat(&name("cost_scale")),
@@ -549,6 +599,10 @@ impl Default for RulesNames {
                 .expect("a filter the import gives"),
             robbed: FilterData::parse("hostiles:cash_generator:capturable:!constructing")
                 .expect("a filter the import gives"),
+            cash_hacked: FilterData::parse(
+                "enemies:structure:cash_generator:capturable:!constructing",
+            )
+            .expect("a filter the import gives"),
             laser_locked: FilterData::parse("enemies:vehicle").expect("a filter the import gives"),
             disguised: FilterData::parse("all:vehicle:!aircraft:!boat:!cliff_jumper")
                 .expect("a filter the import gives"),
@@ -561,6 +615,14 @@ impl Default for RulesNames {
             money_hacker: name("money_hacker"),
             parachutable: name("parachutable"),
             parachute: name("parachute"),
+            can_attack: name("can_attack"),
+            emp_hardened: name("emp_hardened"),
+            spawns_are_the_weapons: name("spawns_are_the_weapons"),
+            cleanup_hazard: name("cleanup_hazard"),
+            hazards: FilterData::parse("enemies:cleanup_hazard")
+                .expect("a filter the import gives"),
+            faction_structure: name("faction_structure"),
+            emp: name("emp"),
             poisonable: name("poisonable"),
             aflame: name("aflame"),
             burned: name("burned"),
@@ -675,12 +737,19 @@ mod tests {
         for (filter, text) in [
             (&names.built, "all:!constructing"),
             (&names.unorphaned, "all:!orphaned"),
-            (&names.camouflaged, "all:can_stealth"),
             (&names.shown, "all:!hiding"),
             (&names.exposed, "all:!hiding:!constructing"),
         ] {
             assert_eq!(*filter.filter(), FilterData::parse(text).unwrap(), "{text}");
         }
+        let camouflaged = names
+            .camouflaged
+            .iter()
+            .map(|filter| filter.filter().to_string());
+        assert_eq!(
+            camouflaged.collect::<Vec<_>>(),
+            ["all:can_stealth", "all:stealth_granted"]
+        );
         // The upgrade's tag is its kind's; a crate's level and a second life are one of both.
         let tag = |kind, condition| names.set_condition(kind, condition).as_str();
         assert_eq!(

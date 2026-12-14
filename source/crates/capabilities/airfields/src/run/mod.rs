@@ -14,15 +14,18 @@ use serde::{Deserialize, Serialize};
 use crate::run_dive::RunDive;
 use crate::run_drops::RunDrops;
 use crate::run_end::RunEnd;
+use crate::run_orbit::{OrbitPhase, RunOrbit};
 
 /// An aircraft of a run: its delivery while it has one, none once it flies off for good, as it
 /// leaves the match with no death past the map's bounds (04-capabilities/airfields.md, A run flies
-/// straight and leaves past the map's bounds), and its dive, of a run that dives, which goes on
-/// whatever its delivery does (04-capabilities/airfields.md, A run may dive and strafe).
+/// straight and leaves past the map's bounds), its dive, of a run that dives, which goes on
+/// whatever its delivery does (04-capabilities/airfields.md, A run may dive and strafe), and its
+/// orbit while it circles (04-capabilities/airfields.md, A run may orbit).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
     pub(crate) delivery: Option<RunDelivery>,
     pub(crate) dive: Option<RunDive>,
+    pub(crate) orbit: Option<RunOrbit>,
 }
 
 /// An aircraft's drops: their spec, the `target` they land at and the `aim` it flies to, how it
@@ -163,13 +166,25 @@ impl RunDelivery {
     }
 }
 
+impl Run {
+    /// The tick its aircraft circles until, once it circles its target; none before it, and for a
+    /// run that does not orbit (04-capabilities/airfields.md, A run may orbit).
+    pub fn circles_until(&self) -> Option<Tick> {
+        let orbit = self.orbit?;
+        match orbit.phase {
+            OrbitPhase::Inserting => None,
+            OrbitPhase::Orbiting(firing) => Some(firing.until),
+        }
+    }
+}
+
 impl SimComponent for Run {
     const NAME: &'static str = "airfields.run";
     type Host = UnitEntity;
 
     /// Its delivery's places lie within the world's bound, its drops left within its count and
     /// its new approaches within its tries, one past them as it gives up; its dive's target lies
-    /// within the bound, and its start past its end.
+    /// within the bound, and its start past its end; its orbit holds.
     fn check(&self, _: &World, _: Entity) -> bool {
         let delivery = self.delivery.is_none_or(|delivery| {
             let places = [Some(delivery.target), Some(delivery.aim), delivery.last];
@@ -180,7 +195,7 @@ impl SimComponent for Run {
         let dive = self
             .dive
             .is_none_or(|dive| dive.target.within_bound() && dive.plan.end < dive.plan.start);
-        delivery && dive
+        delivery && dive && self.orbit.is_none_or(|orbit| orbit.holds())
     }
 }
 

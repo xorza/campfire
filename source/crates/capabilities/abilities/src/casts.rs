@@ -199,7 +199,7 @@ impl Casts {
                     let player = cooldowns.of_mut(owner).map(Mut::into_inner);
                     let ready_at = now.after(action.values(rank).cooldown);
                     Cooldowns::of(&mut times, player).commit(SlotCommit {
-                        player: action.cooldown.holder().kept(slot_action),
+                        player: action.cooldown.kept(),
                         ..SlotCommit::cooling(aim.slot, now, ready_at)
                     });
                 }

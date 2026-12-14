@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
+use crate::zero_hour::format::ini::object_ini::ini_cleanup::IniCleanup;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
 use crate::zero_hour::format::ini::object_ini::ini_convert::IniConvert;
@@ -24,13 +25,18 @@ use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
+use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
+use crate::zero_hour::format::ini::object_ini::ini_gunship::IniGunship;
+use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshipDeployment;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
+use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
@@ -53,6 +59,7 @@ use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
+use crate::zero_hour::format::ini::object_ini::ini_weapon_bonus::IniWeaponBonus;
 use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
@@ -178,6 +185,10 @@ pub(super) enum ReadBlock {
     NeutronBlast,
     /// A `ParticleUplinkCannonUpdate`, whose object fires its power's beam.
     UplinkCannon,
+    /// A `SpectreGunshipUpdate`, whose object circles its power's aim.
+    Gunship,
+    /// A `SpectreGunshipDeploymentUpdate`, whose object makes its power's gunship.
+    GunshipDeployment,
     /// A `PowerPlantUpdate`, whose rods' time its upgrade reads.
     PowerPlant,
     /// A `RepairDockUpdate`, whose dock mends.
@@ -213,6 +224,8 @@ pub(super) enum ReadBlock {
     Convert,
     /// An `AssistedTargetingUpdate`, whose object answers its allies' calls for help.
     Assist,
+    /// A `CleanupHazardUpdate`, whose object fires at the hazards it scans for.
+    Cleanup,
     /// A `StickyBombUpdate`, which holds its object to its target.
     StickyBomb,
     /// A `DemoTrapUpdate`, which detonates its object as an enemy comes near or at a switch.
@@ -223,6 +236,14 @@ pub(super) enum ReadBlock {
     Collapse,
     /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
     ShroudChange,
+    /// A `WeaponBonusUpdate`, whose object gives its allies a weapon bonus.
+    WeaponBonus,
+    /// A `GrantStealthBehavior`, whose object grants its player's units a stealth.
+    GrantStealth,
+    /// A `LeafletDropBehavior`, whose object disables its enemies as it dies.
+    LeafletDrop,
+    /// An `EMPUpdate`, whose object strikes the vehicles and structures about it.
+    Emp,
     /// A `HeightDieUpdate`, whose object dies below a height.
     HeightDie,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
@@ -331,8 +352,8 @@ impl OpenObject {
                 (self.object.special_abilities).push(IniSpecialAbility::default());
                 ReadBlock::SpecialAbility
             }
-            ModuleClass::PowerModule(_) => {
-                (self.object.power_modules).push(IniPowerModule::default());
+            ModuleClass::PowerModule(class) => {
+                (self.object.power_modules).push(IniPowerModule::new(class));
                 ReadBlock::PowerModule
             }
             ModuleClass::Sabotage(kind) => {
@@ -346,6 +367,10 @@ impl OpenObject {
             ModuleClass::Assist => {
                 self.object.assist = Some(IniAssist::default());
                 ReadBlock::Assist
+            }
+            ModuleClass::Cleanup => {
+                self.object.cleanup = Some(IniCleanup::default());
+                ReadBlock::Cleanup
             }
             ModuleClass::Collapse => {
                 self.object.collapse = Some(IniCollapse::default());
@@ -404,6 +429,14 @@ impl OpenObject {
                 self.object.uplink_cannon = Some(IniUplinkCannon::default());
                 ReadBlock::UplinkCannon
             }
+            ModuleClass::Gunship => {
+                self.object.gunship = Some(IniGunship::default());
+                ReadBlock::Gunship
+            }
+            ModuleClass::GunshipDeployment => {
+                (self.object.deployments).push(IniGunshipDeployment::default());
+                ReadBlock::GunshipDeployment
+            }
             // `PowerPlantUpdateModuleData` starts its `RodsExtendTime` at 0.
             ModuleClass::PowerPlant => {
                 self.object.rods_ms = Some(0);
@@ -424,6 +457,22 @@ impl OpenObject {
             ModuleClass::ShroudChange => {
                 self.object.shroud_change = Some(IniShroudChange::default());
                 ReadBlock::ShroudChange
+            }
+            ModuleClass::WeaponBonus => {
+                self.object.weapon_bonus = Some(IniWeaponBonus::default());
+                ReadBlock::WeaponBonus
+            }
+            ModuleClass::GrantStealth => {
+                self.object.grant_stealth = Some(IniGrantStealth::default());
+                ReadBlock::GrantStealth
+            }
+            ModuleClass::LeafletDrop => {
+                self.object.leaflet_drop = Some(IniLeafletDrop::default());
+                ReadBlock::LeafletDrop
+            }
+            ModuleClass::Emp => {
+                self.object.emp = Some(IniEmp::default());
+                ReadBlock::Emp
             }
             ModuleClass::HeightDie => {
                 self.object.height_die = Some(IniHeightDie::default());
@@ -577,6 +626,8 @@ impl Reading {
             | ReadBlock::LauncherDoor
             | ReadBlock::NeutronBlast
             | ReadBlock::UplinkCannon
+            | ReadBlock::Gunship
+            | ReadBlock::GunshipDeployment
             | ReadBlock::PowerPlant
             | ReadBlock::RepairDock
             | ReadBlock::Stealth
@@ -594,11 +645,16 @@ impl Reading {
             | ReadBlock::Sabotage
             | ReadBlock::Convert
             | ReadBlock::Assist
+            | ReadBlock::Cleanup
             | ReadBlock::StickyBomb
             | ReadBlock::DemoTrap
             | ReadBlock::Minefield
             | ReadBlock::Collapse
             | ReadBlock::ShroudChange
+            | ReadBlock::WeaponBonus
+            | ReadBlock::GrantStealth
+            | ReadBlock::LeafletDrop
+            | ReadBlock::Emp
             | ReadBlock::HeightDie
             | ReadBlock::GrantUpgrade
             | ReadBlock::LockWeapon
@@ -943,6 +999,22 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
+            ReadBlock::Gunship => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let gunship = open.object.gunship.as_mut();
+                let gunship = gunship.expect("a gunship's block opened its module");
+                if !gunship.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::GunshipDeployment => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let deployment = open.object.deployments.last_mut();
+                let deployment = deployment.expect("a deployment's block opened its module");
+                if !deployment.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
             ReadBlock::PowerPlant => {
                 let open = self.object.as_mut().expect("a module is an object's");
                 match word {
@@ -1099,6 +1171,14 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
+            ReadBlock::Cleanup => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let cleanup = open.object.cleanup.as_mut();
+                let cleanup = cleanup.expect("a cleanup's block opened its module");
+                if !cleanup.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
             ReadBlock::Collapse => {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let collapse = open.object.collapse.as_mut();
@@ -1120,6 +1200,38 @@ impl Reading {
                 let change = open.object.shroud_change.as_mut();
                 let change = change.expect("a shroud change's block opened its module");
                 if !change.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::WeaponBonus => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let bonus = open.object.weapon_bonus.as_mut();
+                let bonus = bonus.expect("a weapon bonus's block opened its module");
+                if !bonus.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::GrantStealth => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let grant = open.object.grant_stealth.as_mut();
+                let grant = grant.expect("a stealth's grant's block opened its module");
+                if !grant.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::LeafletDrop => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let leaflets = open.object.leaflet_drop.as_mut();
+                let leaflets = leaflets.expect("a leaflet drop's block opened its module");
+                if !leaflets.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Emp => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let emp = open.object.emp.as_mut();
+                let emp = emp.expect("an EMP's block opened its module");
+                if !emp.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

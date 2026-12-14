@@ -89,7 +89,7 @@ enum RawState {
 
 /// A match of `declared`, with combat and projectiles among them, and the stat book a weapon
 /// reads.
-fn volley_match_of(declared: &[Capability]) -> Match {
+pub(super) fn volley_match_of(declared: &[Capability]) -> Match {
     let mut game = Match::builder(declared).build();
     Combat::load_weapon_stats(&mut game);
     game

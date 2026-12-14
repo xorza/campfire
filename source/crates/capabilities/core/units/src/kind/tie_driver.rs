@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::kind::unit_entity::UnitEntity;
 
-/// Marks a unit that drives the units tied to it: a move of it, though it walks not, is their
-/// goal, as Zero Hour's Particle Cannon's beam goes where its player clicks with its building
+/// Marks a unit that drives the units tied to it: a move of it, though it walks not, is an aim,
+/// their goal, as Zero Hour's Particle Cannon's beam goes where its player clicks with its building
 /// selected (04-capabilities/production.md, A tied unit may be driven). State every client receives
 /// once.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

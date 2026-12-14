@@ -89,6 +89,7 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
             button: "Command_ConstructAmericaDozer".to_owned(),
             image: Some("SACDozer".to_owned()),
             key: Some(Key::KeyD),
+            cursor_power: None,
         }
     );
     assert_eq!(buttons.commands[&PanelCommand::Stop].key, Some(Key::Digit1));
@@ -179,6 +180,56 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
             lost("Command_GuardFlyingUnitsOnly", PanelDropCause::NoKey),
             lost("Command_GuardFlyingUnitsOnly", PanelDropCause::NoImage),
         ]
+    );
+}
+
+#[test]
+fn an_action_s_cursor_takes_the_radius_of_the_power_its_button_s_cursor_sizes_by() {
+    // Five casts of the center: a bomb of a power's cursor, of the radius 170; a scan of the same
+    // power but a weapon's cursor; a drop of a power's cursor of a power of no radius; a strike of
+    // one whose radius is past what a number holds; and a hack of a power no file defines.
+    let strings = strings();
+    let center = TypeName::named("americacommandcenter");
+    let mut buttons = PanelButtons::default();
+    let mut losses = LossLog::default();
+    let cast = |power: &str, power_cursor| CommandButton {
+        power: Some(power.to_owned()),
+        power_cursor,
+        ..button(ButtonCommand::SpecialPower, "CONTROLBAR:Dozer", None)
+    };
+    let action = |name: &str| DeclaredName::new(name).unwrap();
+    let casts = [
+        ("Bomb", cast("Bomb", true)),
+        ("Scan", cast("Bomb", false)),
+        ("Drop", cast("Drop", true)),
+        ("Strike", cast("Strike", true)),
+        ("Hack", cast("Hack", true)),
+    ];
+    for (at, (name, button)) in (1..).zip(&casts) {
+        let made = Some(action(&name.to_lowercase()));
+        buttons.place(&mut losses, &strings, &center, (at, name), button, made);
+    }
+    let mut powers = SpecialPowerIni::default();
+    powers
+        .read(
+            b"SpecialPower Bomb
+ RadiusCursorRadius = 170
+End
+              SpecialPower Drop
+End
+              SpecialPower Strike
+ RadiusCursorRadius = 1e30
+End
+",
+        )
+        .unwrap();
+    let mut losses = LossLog::default();
+    let radii = buttons.cursor_radii(&powers, &mut losses);
+    let radius = Distance::new(Num::int(170)).unwrap();
+    assert_eq!(radii, BTreeMap::from([(action("bomb"), radius)]));
+    assert_eq!(
+        causes(losses),
+        [("Strike".to_owned(), PanelDropCause::CursorRadius)]
     );
 }
 

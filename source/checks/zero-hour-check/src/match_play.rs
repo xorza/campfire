@@ -16,9 +16,11 @@ use campfire_mode::{MatchEnd, Mode, OptionPicks, OptionValue, PlayerSlotPick};
 use campfire_navigation::StalledWalkers;
 use campfire_orders::{OrderDropCause, OrdersDirective};
 use campfire_package::ModePackages;
-use campfire_players::{DroppedOrders, PlayersWorld};
+use campfire_players::{DroppedOrders, OrderUnits, PlayersWorld};
 use campfire_production::{ProductionDropCause, Site};
-use campfire_progression::{PlayerExperience, PlayerPerks, ProgressionDropCause};
+use campfire_progression::{
+    PerkBook, PlayerExperience, PlayerPerks, ProgressionDirective, ProgressionDropCause,
+};
 use campfire_protocol::PlayerSlotPlan;
 use campfire_runner::SessionWorld;
 use campfire_sim::MatchRate;
@@ -223,12 +225,12 @@ impl AgainstAmerica {
 /// starts): their factions' and their starts' picks.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BaseStarts {
-    picks: [&'static str; 4],
+    picks: &'static [&'static str],
 }
 
 impl BaseStarts {
     pub(crate) const GLA_AMERICA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=gla",
             "0:start=base",
             "1:faction=america",
@@ -236,7 +238,7 @@ impl BaseStarts {
         ],
     };
     pub(crate) const AMERICA_GLA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=base",
             "1:faction=gla",
@@ -244,7 +246,7 @@ impl BaseStarts {
         ],
     };
     pub(crate) const AMERICA_CHINA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=base",
             "1:faction=china",
@@ -252,7 +254,7 @@ impl BaseStarts {
         ],
     };
     pub(crate) const AMERICA_AMERICA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=base",
             "1:faction=america",
@@ -260,7 +262,7 @@ impl BaseStarts {
         ],
     };
     pub(crate) const AMERICA_STEALTH_GLA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=base",
             "1:faction=glastealthgeneral",
@@ -268,7 +270,7 @@ impl BaseStarts {
         ],
     };
     pub(crate) const CHINA_AMERICA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=china",
             "0:start=base",
             "1:faction=america",
@@ -277,7 +279,7 @@ impl BaseStarts {
     };
     /// America from its standard start, which no base defends, and China from its base start.
     pub(crate) const STANDARD_AMERICA_CHINA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=standard",
             "1:faction=china",
@@ -288,7 +290,7 @@ impl BaseStarts {
     /// GLA from its standard start, whose command center no unit defends, and America from its
     /// own.
     pub(crate) const STANDARD_GLA_AMERICA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=gla",
             "0:start=standard",
             "1:faction=america",
@@ -296,10 +298,89 @@ impl BaseStarts {
         ],
     };
 
+    /// China from its base start at rank 3, and America from its own.
+    pub(crate) const CHINA_RANK_3_AMERICA: Self = Self {
+        picks: &[
+            "0:faction=china",
+            "0:start=base",
+            "0:rank=rank_3",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
+
+    /// China from its base start at rank 5, and America from its own.
+    pub(crate) const CHINA_RANK_5_AMERICA: Self = Self {
+        picks: &[
+            "0:faction=china",
+            "0:start=base",
+            "0:rank=rank_5",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
+
+    /// America from its base start at rank 5, and China from its own.
+    pub(crate) const AMERICA_RANK_5_CHINA: Self = Self {
+        picks: &[
+            "0:faction=america",
+            "0:start=base",
+            "0:rank=rank_5",
+            "1:faction=china",
+            "1:start=base",
+        ],
+    };
+
+    /// America from its base start at rank 5, and China from its standard start, which no base
+    /// defends.
+    pub(crate) const AMERICA_RANK_5_STANDARD_CHINA: Self = Self {
+        picks: &[
+            "0:faction=america",
+            "0:start=base",
+            "0:rank=rank_5",
+            "1:faction=china",
+            "1:start=standard",
+        ],
+    };
+
+    /// America from its standard start, which no base defends, and China from its base start at
+    /// rank 3.
+    pub(crate) const STANDARD_AMERICA_RANK_3_CHINA: Self = Self {
+        picks: &[
+            "0:faction=america",
+            "0:start=standard",
+            "1:faction=china",
+            "1:start=base",
+            "1:rank=rank_3",
+        ],
+    };
+
+    /// GLA from its base start at rank 3, and America from its own.
+    pub(crate) const GLA_RANK_3_AMERICA: Self = Self {
+        picks: &[
+            "0:faction=gla",
+            "0:start=base",
+            "0:rank=rank_3",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
+
+    /// GLA from its base start at rank 5, and America from its own.
+    pub(crate) const GLA_RANK_5_AMERICA: Self = Self {
+        picks: &[
+            "0:faction=gla",
+            "0:start=base",
+            "0:rank=rank_5",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
+
     /// America from its base start, and China from its standard start, whose command center no
     /// unit defends.
     pub(crate) const AMERICA_STANDARD_CHINA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=base",
             "1:faction=china",
@@ -320,10 +401,9 @@ impl BaseStarts {
         let start_money: OptionValue = START_MONEY.parse().expect("the play's option");
         let picks = OptionPicks::named(&packages.data().options, &[start_money])
             .map_err(CheckFailure::Options)?;
-        let player_slot_picks: Vec<PlayerSlotPick> = self
-            .picks
+        let player_slot_picks: Vec<PlayerSlotPick> = (self.picks.iter())
             .map(|pick| pick.parse().expect("the play's pick"))
-            .into();
+            .collect();
         let session = FixedSession::planned(packages, [PlayerSlotPlan::Player; 2])
             .rate(rate)
             .picked(picks.places())
@@ -650,6 +730,31 @@ impl<'p> MatchPlay<'p> {
     pub(crate) fn order_as(&mut self, player_slot: u32, orders: &[Order]) {
         let next = self.fixed.next_tick();
         let _ = self.fixed.send(player_slot, next, &Order::payload(orders));
+    }
+
+    /// Has player `player_slot` learn the perk `science` in the tick it runs next, and runs that
+    /// tick; a failure when the mode has no such perk or the player does not hold it then.
+    pub(crate) fn learn(
+        &mut self,
+        player_slot: u32,
+        science: &'static str,
+    ) -> Result<(), CheckFailure> {
+        let perk = self.game().get_resource::<PerkBook>();
+        let perk = perk.and_then(|book| book.names().named(science));
+        let perk = perk.ok_or(CheckFailure::NoPerk(science))?;
+        let learn = Order {
+            units: OrderUnits::NONE,
+            directive: Directive::from(ProgressionDirective::LearnPerk { perk }),
+        };
+        self.order_as(player_slot, &[learn]);
+        self.step();
+        let player = self.game().player_entity(PlayerSlot::new(player_slot));
+        let player = player.ok_or(CheckFailure::ProductionStart)?;
+        let held = self.game().get::<PlayerPerks>(player);
+        if !held.is_some_and(|held| held.holds(perk)) {
+            return Err(CheckFailure::NoPerk(science));
+        }
+        Ok(())
     }
 
     /// The living units player `player_slot` owns of the type `name`, by stable id; a failure when

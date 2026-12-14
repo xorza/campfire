@@ -15,12 +15,14 @@ use crate::run_dive::{DivePlan, RunDive};
 use crate::run_drops::RunDrops;
 use crate::run_edge::RunEdge;
 use crate::run_entries::{RunEntries, RunEntry};
+use crate::run_orbit::{OrbitPlan, RunOrbit};
 
 /// A change to the match's aircraft that a call queued.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AirfieldsEffect {
     /// A run of `unit_type`, from the play area's `edge`, `lead` meters back in `formation`, for
-    /// `side`, from the acting unit's place `source` toward `target`, of `drops` and `dive`, each
+    /// `side`, from the acting unit's place `source` toward `target`, of `drops`, `dive` and
+    /// `orbit`, each
     /// aircraft with its draw in the formation's order (04-capabilities/airfields.md, A run is an
     /// effect of airfields).
     Run {
@@ -33,6 +35,7 @@ pub(crate) enum AirfieldsEffect {
         target: Vec3,
         drops: Option<RunDrops>,
         dive: Option<DivePlan>,
+        orbit: Option<OrbitPlan>,
         draws: Vec<RunDraw>,
     },
 }
@@ -57,7 +60,7 @@ impl Effect for AirfieldsEffect {
     /// 04-capabilities/airfields.md, A run may wait). Each flies to the target plus its offset in
     /// the formation, and drops at the target plus its offset times `1 − converge` plus its
     /// scatter, both held to the map's bounds (04-capabilities/airfields.md, A formation is a V
-    /// behind its lead); each dives at where it drops.
+    /// behind its lead); each dives at where it drops, and orbits the target.
     fn apply(self, world: &mut World, _: &mut Frame) {
         let Self::Run {
             unit_type,
@@ -69,6 +72,7 @@ impl Effect for AirfieldsEffect {
             target,
             drops,
             dive,
+            orbit,
             draws,
         } = self;
         let map = world.resource::<MapBook>();
@@ -116,6 +120,7 @@ impl Effect for AirfieldsEffect {
                 run: Run {
                     delivery,
                     dive: dive.map(|plan| RunDive::new(plan, landing)),
+                    orbit: orbit.map(|plan| RunOrbit::new(plan, target)),
                 },
             };
             world.resource_mut::<RunEntries>().push(&entry);

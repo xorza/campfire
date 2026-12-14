@@ -1195,33 +1195,31 @@ fn a_modifier_gives_its_living_carriers_player_its_player_modifier_once() {
         })
     };
     // A rally on the first gives player 0 `inspired`, from no source, on each of its units, the
-    // first's own among them, from the tick after the rally's: the carriers are read as the
-    // tick's holds come, after the player's grants.
+    // first's own among them, in the rally's tick: the carriers are read again right before the
+    // player's grants.
     Stats::apply(&mut game, first, rally, None);
-    game.step();
-    assert_eq!(inspired_of(&game), [0; 4]);
     game.step();
     assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
     // A second rally gives it once.
     Stats::apply(&mut game, second, rally, None);
-    game.steps(2);
+    game.step();
     assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
     // It holds while a living carrier holds a rally: the first's taken, the second's dead, and
-    // it is gone, a dead unit's own as each player modifier.
+    // it is gone in the death's tick, a dead unit's own as each player modifier.
     Stats::take_modifier(&mut game, first, rally, None);
-    game.steps(2);
+    game.step();
     assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
     let second_entity = game.unit_entity(second);
     game.entity_mut(second_entity).insert(Dead);
-    game.steps(2);
+    game.step();
     assert_eq!(inspired_of(&game), [0; 4]);
     // Its death took the second's rally; back to life under player 1, a rally again gives
-    // player 1 `inspired`.
+    // player 1 `inspired` in its tick.
     game.entity_mut(second_entity).remove::<Dead>();
     game.entity_mut(second_entity)
         .insert(Owner::new(PlayerSlot::new(1)));
     Stats::apply(&mut game, second, rally, None);
-    game.steps(2);
+    game.step();
     assert_eq!(inspired_of(&game), [0, 1, 0, 1]);
 }
 

@@ -13,6 +13,8 @@ use campfire_units::Dead;
 use crate::own_player::OwnPlayer;
 use crate::view::drawing::{Drawing, DrawingOf, TornOff};
 use crate::view::fog::MatchFog;
+use crate::view::glide::{FrameClocks, Glide};
+use crate::view::trailing::Trailing;
 
 /// On the drawing of a unit that leaves the client alive, out of its player's team's sight: the
 /// cell it stands in, where the client draws it as the team last saw it until the team sees the
@@ -24,20 +26,36 @@ pub(crate) struct Ghost {
 }
 
 /// A drawing whose unit left the client: the fog it leaves a ghost in, for one that leaves one,
-/// whether it was torn off its unit, and where it stands.
+/// whether it was torn off its unit, whether it has still to glide to a state of its unit ahead
+/// of what the client shows, and where it stands.
 #[derive(Debug, Clone, Copy)]
 struct Left<'f> {
     leaves: Option<&'f MatchFog>,
     torn: bool,
+    trails: bool,
     at: Vec3,
 }
 
-/// What stays of a drawing whose unit left: a torn one, which outlives its unit, a ghost, or
-/// nothing.
+/// The roots of drawings: where each stands, its glide, whether it leaves a ghost and whether
+/// it was torn off its unit.
+type LeftRoots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Transform,
+        Option<&'static Glide>,
+        Has<LeavesGhost>,
+        Has<TornOff>,
+    ),
+>;
+
+/// What stays of a drawing whose unit left: a torn one, which outlives its unit, a ghost, one
+/// that trails on to its unit's last state, or nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stays {
     Torn,
     Ghost(Ghost),
+    Trails,
     Gone,
 }
 
@@ -50,6 +68,7 @@ impl Left<'_> {
         }
         match self.leaves.and_then(|fog| fog.cell_at(self.at)) {
             Some(cell) => Stays::Ghost(Ghost { cell }),
+            None if self.trails => Stays::Trails,
             None => Stays::Gone,
         }
     }
@@ -61,28 +80,34 @@ pub(crate) struct LeavesGhost;
 
 impl Ghost {
     /// As a drawing's unit leaves the client: keeps a drawing that leaves a ghost, in a match of
-    /// fog, as a ghost of its cell, and takes every other down, but one torn off its unit, which
-    /// outlives it. Whether the team sees the cell waits for `clear`, as the unit may leave
-    /// before the cells the same message brings.
+    /// fog, as a ghost of its cell, one that has still to glide to its unit's last state until
+    /// it does, and takes every other down, but one torn off its unit, which outlives it.
+    /// Whether the team sees the cell waits for `clear`, as the unit may leave before the cells
+    /// the same message brings.
     pub(crate) fn leave(
         left: On<'_, '_, Remove<DrawingOf>>,
-        roots: Query<'_, '_, (&Transform, Has<LeavesGhost>, Has<TornOff>)>,
-        fog: Option<Res<'_, MatchFog>>,
+        roots: LeftRoots<'_, '_>,
+        (fog, clocks): (Option<Res<'_, MatchFog>>, FrameClocks<'_>),
         mut commands: Commands<'_, '_>,
     ) {
         let root = left.entity;
-        let Ok((transform, leaves, torn)) = roots.get(root) else {
+        let Ok((transform, glide, leaves, torn)) = roots.get(root) else {
             return;
         };
+        let clock = clocks.get();
         let drawing = Left {
             leaves: fog.as_deref().filter(|_| leaves),
             torn,
+            trails: glide.is_some_and(|glide| glide.ends_after(clock)),
             at: transform.translation,
         };
         match drawing.stays() {
             Stays::Torn => {}
             Stays::Ghost(ghost) => {
                 commands.entity(root).try_insert(ghost);
+            }
+            Stays::Trails => {
+                commands.entity(root).try_insert(Trailing);
             }
             Stays::Gone => {
                 commands.entity(root).try_despawn();

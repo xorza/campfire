@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 /// (09-zero-hour.md, A drop zone's run is an interval).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum PowerDropCause {
-    /// No file defines its power, or its building holds no `OCLSpecialPower` nor
-    /// `ParticleUplinkCannonUpdate` of it.
+    /// No file defines its power, or its building holds no module of it the import converts.
     NoPower,
     /// Its power is of another module than an `OCLSpecialPower`'s list made where its player
     /// aims or at the play area's edge nearest its building, as a unit's or a bounty.
@@ -25,8 +24,10 @@ pub enum PowerDropCause {
     Payload,
     /// Its delivery's payload is of no file, or no bomb the engine drops: of a locomotor, of no
     /// `HeightDieUpdate`, of no `AerodynamicFriction`, of a fall the engine does not hold, of no
-    /// death weapon nor a gas its `CreateObjectDie` makes where it dies that falls and fires one,
-    /// of another `CreateObjectDie`, or of no unit type.
+    /// death weapon, nor a gas its `CreateObjectDie` makes where it dies that falls and fires one,
+    /// nor an EMP it makes there, nor a field it lays as it dies, nor its leaflets, of another
+    /// `CreateObjectDie`, `GenerateMinefieldBehavior` or `LeafletDropBehavior`, of more than one,
+    /// of an EMP that spares its allies or its player's buildings, or of no unit type.
     Bomb,
     /// Its delivery's number is one the engine does not hold: a formation of no transport or of
     /// more than 255, a payload of none, visible items of none a drop, of more than 255, or that
@@ -44,6 +45,13 @@ pub enum PowerDropCause {
     BombHoming,
     /// Its bomb's `CreateObjectDie` list's `CreateDebris`, which no death of a projectile throws.
     Debris,
+    /// Its bomb's field's mine's `ScootFromStartingPointTime`, over which each mine rolls from
+    /// the bomb to its place: each stands there at once.
+    MineScoot,
+    /// Its bomb's leaflets' or EMP's reach: its area reaches each body within its radius on the
+    /// ground, where the original's reaches each bounding sphere within it in three dimensions,
+    /// and shows no particles where it disables.
+    DisableReach,
     /// Its bomb's `TargetHeightIncludesStructures`: it falls to its height over the ground
     /// alone.
     StructureHeight,
@@ -85,7 +93,7 @@ pub enum PowerDropCause {
     LongName,
     /// Its building's module of the power holds other lists, or its cannon other times, damage or
     /// speeds, than the module the power was made of, its first producer's, whose one action and
-    /// shared cooldown it would cast.
+    /// shared cooldown it would cast, where only a spawn of units casts each producer's lists.
     OtherLists,
     /// Its producer runs its power by a `SpecialAbilityUpdate` whose effect, of the power's
     /// `Enum`, the import does not convert.
@@ -112,18 +120,21 @@ pub enum PowerDropCause {
     /// Its charge's `SpecialAbilityUpdate` names no `SpecialObject` a file defines, or one of no
     /// unit type, or its button targets no object for a power that only places its charges.
     Charge,
-    /// Its `FIRE_WEAPON` producer's weapon of its slot is not one weapon in every set that fills
-    /// the slot, one a source chooses, or one that does not kill a vehicle's pilot in a clip of one
-    /// shot from no least range: the weapon an order fires once, which only a pilot's shot
-    /// converts (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
+    /// Its `FIRE_WEAPON` at a point is of a slot no lock of its producer holds, or of a weapon
+    /// that drops (09-zero-hour.md, A fire at a point is an attack its button orders), of the set
+    /// that clears mines, or of a count of shots; or at a unit, its producer's weapon of its slot
+    /// is not one weapon in every set that fills the slot, one a source chooses, or one that does
+    /// not kill a vehicle's pilot in a clip of one shot from no least range: the weapon an order
+    /// fires once, which only a pilot's shot converts (09-zero-hour.md, A pilot's death leaves its
+    /// vehicle to any infantry).
     FireWeapon,
     /// Its list's `Attack` fires no shot or more than 255, or its building has a switch or an
-    /// assist, or no weapon set of its own fills the slot its attack locks (09-zero-hour.md, The
-    /// Scud Storm is an attack its power orders).
+    /// assist, or no weapon set of its own fills the slot its attack locks, or a weapon in it
+    /// drops (09-zero-hour.md, The Scud Storm is an attack its power orders).
     Attack,
     /// Its laser lock's producer has a switch or an assist, or no weapon set of its own fills the
-    /// slot its lock holds (09-zero-hour.md, A laser lock is an assist of the unit's
-    /// own).
+    /// slot its lock holds, or a weapon in it drops (09-zero-hour.md, A laser lock is an assist of
+    /// the unit's own).
     LaserLock,
     /// Its disguise's producer holds no `StealthUpdate` that `DisguisesAsTeam`, which the game
     /// disguises by, or one that reveals below 0 meters from its target.
@@ -149,11 +160,79 @@ pub enum PowerDropCause {
     Beam,
     /// Its cannon's laser differs from the first producer's, whose beam it fires.
     BeamLook,
-    /// Its beam's leftovers: the remnant each pulse leaves to burn where it fell, its pulses'
-    /// reach of units whose centers lie within it alone, its sweep at a computer's or a script's
+    /// Its beam's leftovers: its pulses' reach of units whose centers lie within it alone, its sweep at a computer's or a script's
     /// command, its width's jump to whole as a disabled building's beam starts to narrow, and its
     /// uplink's lights, lists and sounds (04-capabilities/combat.md, A pulse may swell;
     /// 04-capabilities/production.md, A tied unit may be driven; 02-engine-core.md, A beam may fall
     /// from orbit).
     BeamLeftovers,
+    /// Its marker's weapon bonus is of no frenzy's condition, which no stat of the mode holds, of
+    /// a kind the import does not read or of no tag, or of a range or a time the engine does not
+    /// hold (09-zero-hour.md, A frenzy is an area's timed modifier).
+    Bonus,
+    /// Its frenzy's reach: no rider of an ally within its range takes it, a unit holds two
+    /// levels' at once where the original's newer clears the other, and its area reaches each
+    /// body that comes within it where the original's reaches each center (09-zero-hour.md, A
+    /// frenzy is an area's timed modifier).
+    BonusReach,
+    /// Its marker's grant of a stealth is of a kind the import does not read or of no tag, or of a
+    /// radius the engine does not hold (09-zero-hour.md, A grant is a modifier of no end).
+    Grant,
+    /// Its grant's reach: its area reaches once at its final radius where the original's grows
+    /// to it over its frames, no rider of a container takes it, it reaches each body that comes
+    /// within it where the original's reaches each center, and a unit it reaches hides after its
+    /// stealth's delay where the original's hides at once (09-zero-hour.md, A grant is a modifier
+    /// of no end).
+    GrantReach,
+    /// Its units' count is none or past what a spawn makes, they stand off its point, or their
+    /// spread is of radii the engine does not hold (04-capabilities/actions.md, A spawn may count
+    /// and scatter).
+    Spawn,
+    /// Its units' leftovers: their fade in, which the engine's spawn shows at once, their spread's
+    /// search, which tries water, cliffs and impassable ground where the original's skips them, and
+    /// their death on such ground (04-capabilities/actions.md, A scatter is free of bodies alone).
+    SpawnLeftovers,
+    /// Its cash hack takes money below 0, its own `MoneyAmount` or a science's
+    /// `UpgradeMoneyAmount` (09-zero-hour.md, A cash hack is a steal).
+    CashHack,
+    /// Its cash bounty's `Bounty` is below 0 %, past 100 % or of more than seven decimals
+    /// (04-capabilities/games.md, A bounty is its center's upgrade).
+    Bounty,
+    /// Its `SpyVisionSpecialPower`'s object holds no `SpyVisionUpdate` it turns on, or no sight,
+    /// or spies on a kind the import does not read or of no tag, or holds riders, for each of which
+    /// its spy would stay on `BonusDurationPerCaptured` longer (09-zero-hour.md, The CIA's
+    /// intelligence is a timed spy).
+    SpyVision,
+    /// Its `CleanupAreaPower`'s object holds no `CleanupHazardUpdate`, whose scan it widens, or
+    /// scans a reach or at a rate of no number the engine holds (09-zero-hour.md, An ambulance
+    /// cleans what its scan finds).
+    CleanupArea,
+    /// Its construct button's list places other than one object of a unit type where its player
+    /// aims, of no science's other list, or that object lives other than a fixed time and then
+    /// becomes one object its `CreateObjectDie` makes where it died, of every death
+    /// (04-capabilities/production.md, A power that constructs is a build;
+    /// 04-capabilities/production.md, A start becomes its tunnel).
+    Construct,
+    /// What its placed object becomes takes none of the damage the object had before it died, which
+    /// the original's `TransferPreviousHealth` moves to it (04-capabilities/production.md, A start
+    /// becomes its tunnel).
+    ConstructHealth,
+    /// Its building's `SpectreGunshipDeploymentUpdate`s of it hold none that acts whatever its
+    /// player's sciences beside the power's, or one makes its gunship at the edge farthest from
+    /// the building or nearest the aim, which no run enters at, of no object, of no
+    /// `SpectreGunshipUpdate` of the power, of no portable structure in its contain, that flies on
+    /// no wings, or of a number the engine does not hold (09-zero-hour.md, The Spectre Gunship is
+    /// a run that orbits).
+    Gunship,
+    /// Its gunship's `HowitzerWeaponTemplate` is of no file, or neither a detonation nor a shell
+    /// the engine fires: of no splash or of an upgrade's bonus, or of a projectile that flies as
+    /// none the engine flies, sets off more than its weapon where it ends, or is of an object
+    /// another stage typed as a unit (09-zero-hour.md, The Spectre Gunship is a run that orbits).
+    Howitzer,
+    /// Its gunship's leftovers: its transit locomotor, `SET_PANIC`, at whose speed it flies in and
+    /// out where the engine's flies at its orbit's; the decals of its attack area and its reticle,
+    /// and its gattling's strafing smoke; its selection as it deploys, so its player selects it
+    /// to aim it; and a computer player's search of its whole attack area when no unit stands in
+    /// its reticle (09-zero-hour.md, The Spectre Gunship is a run that orbits).
+    GunshipLeftovers,
 }

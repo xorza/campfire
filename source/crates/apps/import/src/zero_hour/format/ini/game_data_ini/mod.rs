@@ -66,6 +66,9 @@ pub(crate) struct GameDataIni {
     /// What a shot at a target of the status `FAERIE_FIRE` multiplies its shooter's rate of fire
     /// by, of the global `WeaponBonus` line of `TARGET_FAERIE_FIRE`, 1 by default.
     pub(crate) faerie_fire_rate: f32,
+    /// What Frenzy's three levels multiply a weapon's damage by, of the global `WeaponBonus` lines
+    /// of `FRENZY_ONE`, `FRENZY_TWO` and `FRENZY_THREE`, each 1 by default.
+    pub(crate) frenzy_damage: [f32; 3],
     /// What a horde, Nationalism and Fanaticism multiply a member's rate of fire by, of the
     /// global `WeaponBonus` lines of `HORDE`, `NATIONALISM` and `FANATICISM`, each 1 by default.
     pub(crate) morale_rates: MoraleRates,
@@ -204,6 +207,7 @@ impl Default for GameDataIni {
             enthusiastic_rate: 1.0,
             subliminal_rate: 1.0,
             faerie_fire_rate: 1.0,
+            frenzy_damage: [1.0; 3],
             morale_rates: MoraleRates {
                 horde: 1.0,
                 nationalism: 1.0,
@@ -329,6 +333,15 @@ impl GameDataIni {
                             }
                             (_, BonusCondition::Fanaticism, BonusField::RateOfFire) => {
                                 self.morale_rates.fanaticism = value;
+                            }
+                            (_, BonusCondition::FrenzyOne, BonusField::Damage) => {
+                                self.frenzy_damage[0] = value;
+                            }
+                            (_, BonusCondition::FrenzyTwo, BonusField::Damage) => {
+                                self.frenzy_damage[1] = value;
+                            }
+                            (_, BonusCondition::FrenzyThree, BonusField::Damage) => {
+                                self.frenzy_damage[2] = value;
                             }
                             (_, BonusCondition::Garrisoned, BonusField::Damage) => {
                                 self.garrison.damage = value;

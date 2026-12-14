@@ -34,18 +34,6 @@ impl Filter {
         Self::of(filter.relations, terms, tags).ok_or_else(|| UnknownName::new(Self::NAMES, filter))
     }
 
-    /// The run-time form of `data`, as `resolve` gives it, or with none, the filter of enemies
-    /// alone.
-    pub fn resolve_or_enemies(
-        data: Option<&FilterData>,
-        tags: &TagNames,
-    ) -> Result<Self, UnknownName> {
-        data.map_or_else(
-            || Ok(Self::of_relations(RelationSet::Enemies, tags)),
-            |data| Self::resolve(data, tags),
-        )
-    }
-
     /// The filter of `relations` alone: every unit it selects, but those of a tag of `tags` that
     /// a filter selects only when it names it, as deliveries.
     pub const fn of_relations(relations: RelationSet, tags: &TagNames) -> Self {
