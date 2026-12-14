@@ -203,6 +203,10 @@ pub enum PowerDropCause {
     /// its spy would stay on `BonusDurationPerCaptured` longer (other-powers.md, The CIA's
     /// intelligence is a timed spy).
     SpyVision,
+    /// Its `CleanupAreaPower`'s object holds no `CleanupHazardUpdate`, whose scan it widens, or
+    /// scans a reach or at a rate of no number the engine holds (other-powers.md, An ambulance
+    /// cleans what its scan finds).
+    CleanupArea,
     /// Its construct button's list places other than one object of a unit type where its player
     /// aims, of no science's other list, or that object lives other than a fixed time and then
     /// becomes one object its `CreateObjectDie` makes where it died, of every death

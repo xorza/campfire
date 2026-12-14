@@ -8,7 +8,7 @@ use campfire_actions::{
 };
 use campfire_common::Tick;
 use campfire_declarations::ById;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_navigation::Navigation;
 use campfire_sim::{DueIndex, DueUnit, SimTick, StableId};
 use campfire_units::{Dead, UnitsNear, Walk};
@@ -17,7 +17,7 @@ use campfire_vision::{ByVision, SeenTargets, Sight};
 
 use crate::acquire::Acquire;
 use crate::guard::{Guard, GuardPhase, GuardPost, GuardTargets};
-use crate::guard_book::{GuardBook, GuardRanges};
+use crate::guard_book::GuardBook;
 
 /// The guards of the units that keep one (04-capabilities/control.md, A guard is a standing order
 /// at a point).
@@ -34,11 +34,14 @@ impl Guarding {
     /// target the nearest unit to its post on the ground plane, within its inner range, that its
     /// team sees, that a filter of its type's scan selects, of the air targets alone for a guard of
     /// them, and that a weapon of it selects, reached or not, the lower stable id at one distance,
-    /// and chases it; else it scans again a period later, the return's while it walks. One that
-    /// chases puts its end off by the chase's time while its target lies within the inner range,
-    /// and drops it once it lies past the outer one, its time ends or it is gone, then walks back
-    /// to its post and scans again a return's period later. A unit that died since the last run
-    /// drops its guard, and the index forgets each unit that keeps none.
+    /// and chases it; else it scans again a period later, the return's while it walks, but a
+    /// sweep's unit that stands with nothing under way drops its guard. One that chases puts its
+    /// end off by the chase's time while its target lies within the inner range, and drops it
+    /// once it lies past the outer one, its time ends or it is gone, then walks back to its post
+    /// and scans again a return's period later. A guard runs by the mode's `[guard]` and its
+    /// unit's sight, a sweep by its own (04-capabilities/control.md, A guard may sweep an area). A
+    /// unit that died since the last run drops its guard, and the index forgets each unit that
+    /// keeps none.
     pub(super) fn watch(
         (tick, book, actions, scans): (
             Res<'_, SimTick>,
@@ -74,10 +77,6 @@ impl Guarding {
         let now = tick.start();
         taken.clear();
         index.take_due(now, &mut taken);
-        let Some(rule) = book.0 else {
-            debug_assert!(taken.is_empty(), "a mode of no guard keeps none");
-            return;
-        };
         for &DueUnit { id, entity } in &*taken {
             let Ok((
                 (&team, &unit_type, mut guard),
@@ -90,22 +89,24 @@ impl Guarding {
             let Some(post) = guard.post() else {
                 continue;
             };
-            let ranges = rule.ranges(sight.map_or(Num::ZERO, |sight| sight.range()));
+            let run = match (post.sweep, book.0) {
+                (Some(sweep), _) => sweep.run(),
+                (None, Some(rule)) => rule.run(sight.map_or(Num::ZERO, |sight| sight.range())),
+                (None, None) => unreachable!("a mode of no guard keeps no guard but a sweep"),
+            };
             let phase = match post.phase {
                 GuardPhase::Chasing { until } => {
                     let target = progress
                         .attack_target()
                         .and_then(|aim| targets.aimed(team, aim));
                     let until = match target {
-                        Some(target)
-                            if post.at.within_ground(target.position, ranges.inner.get()) =>
-                        {
-                            now.after(rule.chase)
+                        Some(target) if post.at.within_ground(target.position, run.inner.get()) => {
+                            now.after(run.chase)
                         }
                         _ => until,
                     };
                     let holds = target.is_some_and(|target| {
-                        now < until && post.at.within_ground(target.position, ranges.outer.get())
+                        now < until && post.at.within_ground(target.position, run.outer.get())
                     });
                     if holds {
                         GuardPhase::Chasing { until }
@@ -113,7 +114,7 @@ impl Guarding {
                         progress.set_attack_target(None, &mut indexes.of(id, entity));
                         walk.to(Some(post.at));
                         GuardPhase::Watching {
-                            next_scan: now.after(rule.return_scan),
+                            next_scan: now.after(run.return_scan),
                         }
                     }
                 }
@@ -126,7 +127,7 @@ impl Guarding {
                             id,
                             team,
                             post,
-                            ranges,
+                            inner: run.inner,
                             scan,
                             slots,
                             holder,
@@ -140,12 +141,16 @@ impl Guarding {
                             &mut indexes.of(id, entity),
                         );
                         GuardPhase::Chasing {
-                            until: now.after(rule.chase),
+                            until: now.after(run.chase),
                         }
                     } else {
                         let period = match walk.goal() {
-                            Some(_) => rule.return_scan,
-                            None => rule.scan,
+                            Some(_) => run.return_scan,
+                            None if post.sweep.is_some() && !busy => {
+                                guard.set_if_neq(Guard::NONE);
+                                continue;
+                            }
+                            None => run.scan,
                         };
                         GuardPhase::Watching {
                             next_scan: now.after(period),
@@ -171,7 +176,7 @@ struct Look<'a> {
     id: StableId,
     team: Team,
     post: GuardPost,
-    ranges: GuardRanges,
+    inner: Distance,
     scan: &'a Acquire,
     slots: &'a ActionSlots,
     holder: TagSet,
@@ -187,7 +192,7 @@ impl Look<'_> {
         near: &UnitsNear<'_>,
     ) -> Option<StableId> {
         let air = Navigation::AIR_TARGET.tag();
-        let inner = self.ranges.inner.get();
+        let inner = self.inner.get();
         let mut nearest: Option<Candidate> = None;
         near.current().visit_near(self.post.at, inner, |entry| {
             let other = entry.id;

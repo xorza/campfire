@@ -310,7 +310,12 @@ impl UnitOrders {
                     } => match (walks, scans.get(unit_type).is_some() && sighted(unit_type)) {
                         (false, _) => Err(OrderDropCause::NoWalker),
                         (true, false) => Err(OrderDropCause::NoScan),
-                        (true, true) => Ok(UnitOrder::Guard { x, z, targets }),
+                        (true, true) => Ok(UnitOrder::Guard {
+                            x,
+                            z,
+                            targets,
+                            sweep: None,
+                        }),
                     },
                     OrdersDirective::Use { target } => sees(target)
                         .then_some(UnitOrder::Use { target })

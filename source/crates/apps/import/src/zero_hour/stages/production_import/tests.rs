@@ -2897,6 +2897,67 @@ fn a_spy_power_gives_its_caster_the_tag_of_its_spy_for_its_base_time() {
     );
 }
 
+#[test]
+fn a_cleanups_area_power_sweeps_its_point_past_its_scan() {
+    // The ambulance's area cleanup sweeps the point its player aims at, as far as its scan's 100
+    // and the module's 300 past it, each second its scan's rate, 30 frames (other-powers.md, An
+    // ambulance cleans what its scan finds). Another producer's of another reach drops, and so
+    // does one of no `CleanupHazardUpdate`.
+    const OBJECTS: &str = "\
+        Object Ambulance\n CommandSet = AmbulanceSet\n\
+         Behavior = CleanupHazardUpdate M0\n  ScanRate = 1000\n  ScanRange = 100\n End\n\
+         Behavior = CleanupAreaPower M1\n  SpecialPowerTemplate = Cleanup\n\
+          MaxMoveDistanceFromLocation = 300\n End\nEnd\n\
+        Object Tech\n CommandSet = TechSet\n\
+         Behavior = CleanupHazardUpdate M0\n  ScanRate = 1000\n  ScanRange = 100\n End\n\
+         Behavior = CleanupAreaPower M1\n  SpecialPowerTemplate = Cleanup\n\
+          MaxMoveDistanceFromLocation = 200\n End\nEnd\n\
+        Object Truck\n CommandSet = TruckSet\n\
+         Behavior = CleanupAreaPower M1\n  SpecialPowerTemplate = Dry\n End\nEnd\n";
+    const POWERS: &str = "SpecialPower Cleanup\nEnd\nSpecialPower Dry\nEnd\n";
+    const SETS: &str = "CommandSet AmbulanceSet\n 1 = Command_Cleanup\nEnd\n\
+        CommandSet TechSet\n 1 = Command_Cleanup\nEnd\n\
+        CommandSet TruckSet\n 1 = Command_Dry\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Cleanup\n Command = SPECIAL_POWER\n SpecialPower = Cleanup\nEnd\n\
+        CommandButton Command_Dry\n Command = SPECIAL_POWER\n SpecialPower = Dry\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Ambulance", "Tech", "Truck"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let id = declared("power_cleanup");
+    let action = &produced.import.actions[&id];
+    assert_eq!(action.keys.targeting, Targeting::Point);
+    let table = Toml::write(&action.table());
+    let resolve = &table[table.find("[[on_resolve]]").unwrap()..];
+    assert_eq!(
+        resolve,
+        "[[on_resolve]]\n\n[on_resolve.sweep]\nreach = \"400\"\nscan_ms = 1000\n"
+    );
+    let added = |name: &str| produced.added(&TypeName::named(name));
+    assert_eq!(added("ambulance").commands, std::slice::from_ref(&id));
+    for dropped in ["tech", "truck"] {
+        assert!(added(dropped).commands.is_empty(), "{dropped}");
+    }
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Cleanup", PowerDropCause::OtherLists),
+            ("Command_Dry", PowerDropCause::CleanupArea),
+        ]
+    );
+}
+
 /// The `on_resolve` of a cash hack of two levels, as `power_level::on_resolve` writes it.
 const STEAL_LEVELS: &str = "\
     [[on_resolve]]\nto = \"source\"\n\n\

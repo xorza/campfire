@@ -27,8 +27,11 @@ pub(super) struct WeaponKey<'a> {
 /// that tag, `armed`, as a battle plan enables its center's turret; by a portable structure it carries; as a
 /// pulse, which it fires at its own place, a `FireWeaponUpdate`'s; as a death's, which it fires at
 /// its own place as it dies, a `FireWeaponWhenDeadBehavior`'s or a slow death's; as a defense,
-/// which it fires at what its scan tracks, a `PointDefenseLaserUpdate`'s; or as a strike's
-/// payload, which its missile detonates where it ends, a `VisiblePayloadWeaponTemplate`.
+/// which it fires at what its scan tracks, a `PointDefenseLaserUpdate`'s; as a strike's
+/// payload, which its missile detonates where it ends, a `VisiblePayloadWeaponTemplate`; or as a
+/// cleanup's, in its own sets under a test of its set conditions, which it fires at the hazards
+/// its scan finds alone, a `CleanupHazardUpdate`'s (other-powers.md, An ambulance cleans what
+/// its scan finds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WeaponForm<'a> {
     Own {
@@ -42,6 +45,9 @@ pub(super) enum WeaponForm<'a> {
     Defense,
     Mine,
     Payload,
+    Cleanup {
+        test: SetTest,
+    },
 }
 
 /// The weapons of a portable structure its carrier holds: the structure's name, which each of its
@@ -91,8 +97,9 @@ impl<'a> WeaponKey<'a> {
     }
 
     /// The action's name: `base`; then for a weapon of its own sets that tests anything, `if` and
-    /// the codes of its set test and of its lock, as `if_u_ls`, then its arming tag's name, a carried one's structure's name,
-    /// `pulse` for a pulse's or `defense` for a defense's; then `_clear` for one that needs a clear
+    /// the codes of its set test and of its lock, as `if_u_ls`, then its arming tag's name, a
+    /// carried one's structure's name, `pulse` for a pulse's or `defense` for a defense's, and
+    /// `cleanup` for a cleanup's, after its set test's `if` and codes for one that tests anything; then `_clear` for one that needs a clear
     /// line; then `_vs_` and a letter for each kind it prefers, of `i`, `v`, `s` and `a`, in that
     /// order. A long name past the bytes a name holds.
     pub(super) fn id(&self) -> Result<DeclaredName, WeaponDropCause> {
@@ -115,6 +122,15 @@ impl<'a> WeaponKey<'a> {
             WeaponForm::Defense => Some("defense".to_owned()),
             WeaponForm::Mine => Some("mine".to_owned()),
             WeaponForm::Payload => Some("payload".to_owned()),
+            WeaponForm::Cleanup { test } => {
+                let mut suffix = "if".to_owned();
+                test.push_codes(&mut suffix);
+                Some(if suffix.len() > "if".len() {
+                    suffix + "_cleanup"
+                } else {
+                    "cleanup".to_owned()
+                })
+            }
         };
         let versus = self.prefers.map(|kinds| {
             let letters = [
@@ -178,14 +194,19 @@ impl<'a> WeaponKey<'a> {
         )
     }
 
+    /// Whether its holder fires it at hazards alone, as a cleanup's.
+    pub(super) const fn cleans(&self) -> bool {
+        matches!(self.form, WeaponForm::Cleanup { .. })
+    }
+
     /// Whether its holder needs a clear line for it.
     pub(super) const fn needs_clear_line(&self) -> bool {
         self.clear
     }
 
     /// The test of its holder's tags the action takes: its set test's of `names`' tags of the set
-    /// conditions, then its lock's, then its arming tag, for a weapon of its own sets, none when
-    /// they test nothing; the tag of the upgrade that makes its structure for a carried one, none
+    /// conditions, then its lock's, then its arming tag, for a weapon of its own sets, and its set
+    /// test's for a cleanup's, none when they test nothing; the tag of the upgrade that makes its structure for a carried one, none
     /// for its carrier's payload; and none for a pulse, a death's, a defense, a mine or a
     /// strike's payload, which no slot holds.
     pub(super) fn when(&self, names: &RulesNames) -> Option<TagFilterData> {
@@ -198,6 +219,10 @@ impl<'a> WeaponKey<'a> {
                 });
                 let tags = test.tags(SetKind::Weapon, names).chain(locks).chain(armed);
                 let mut tags = tags.peekable();
+                tags.peek().is_some().then(|| TagFilterData::new(tags))
+            }
+            WeaponForm::Cleanup { test } => {
+                let mut tags = test.tags(SetKind::Weapon, names).peekable();
                 tags.peek().is_some().then(|| TagFilterData::new(tags))
             }
             WeaponForm::Carried(carried) => carried.tag.as_ref().map(|tag| {

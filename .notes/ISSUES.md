@@ -8,7 +8,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Research
 
-- **Combat.** **Plan: R18.** An ambulance's `CleanupHazardUpdate` does not import, so it clears no toxin or radiation field.
 - **Combat.** An object of a `HighlanderBody` or an `ImmortalBody` imports with no life, so Zero Hour's trees take no damage and flame never sets them aflame, and their `FireSpreadUpdate` and `FireWeaponCollide` do not import.
 - **Combat.** A weapon of no projectile that scatters, by its `ScatterRadius` or `ScatterRadiusVsInfantry`, drops, so the Laser General's Crusader and Paladin, of `Lazr_CrusaderTankGun` and `Lazr_PaladinTankGun`, and its Patriot battery's ground weapon import unarmed.
 - **Combat.** The Dragon Tank's fire wall, a `FIRE_WEAPON` button of its secondary weapon, whose detonations create a `FireWallSegment` of a `LIKE_EXISTING` disposition, an `ImmortalBody`, a `DeletionUpdate` and a `WanderAIUpdate`, does not import.

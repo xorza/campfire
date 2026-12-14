@@ -34,6 +34,7 @@ pub(crate) enum ModuleClass {
     /// may start paused.
     PowerModule(PowerClass),
     Assist,
+    Cleanup,
     Collapse,
     Upgrade(UpgradeClass),
     Physics,
@@ -255,6 +256,7 @@ impl ModuleClass {
             Self::PowerModule(PowerClass::SpyVision),
         ),
         ("assistedtargetingupdate", Self::Assist),
+        ("cleanuphazardupdate", Self::Cleanup),
         ("structurecollapseupdate", Self::Collapse),
         ("armorupgrade", Self::Upgrade(UpgradeClass::Armor)),
         ("weaponsetupgrade", Self::Upgrade(UpgradeClass::WeaponSet)),

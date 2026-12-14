@@ -442,6 +442,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `run` | airfields | since 1.0 |
 | `clear` | interaction | since 1.0 |
 | `capture` | interaction | since 1.0 |
+| `sweep` | orders | since 1.0 |
 | `resource` | core | since 1.0 |
 | `steal` | core | since 1.0 |
 | `bounty_share` | core | since 1.0 |

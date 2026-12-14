@@ -462,12 +462,18 @@ impl CombatImport {
                     (None, None, None) => None,
                 });
                 let lock = lock.flatten();
-                if locked && lock.is_none() {
+                // A cleanup's slot holds a weapon no other source chooses, which fires at the
+                // hazards its scan finds (other-powers.md, An ambulance cleans what its scan
+                // finds).
+                let cleanup = (object.cleanup()).filter(|cleanup| cleanup.slot == slot);
+                let cleans = locked && lock.is_none() && carried.is_none() && cleanup.is_some();
+                if locked && lock.is_none() && !cleans {
                     losses.drop(Dropped::of(weapon, WeaponDropCause::Locked));
                     continue;
                 }
                 let form = match carried {
                     Some(carried) => WeaponForm::Carried(carried),
+                    None if cleans => WeaponForm::Cleanup { test },
                     None => WeaponForm::Own { test, lock, armed },
                 };
                 let ini = rules.weapons.get(weapon);
@@ -510,8 +516,18 @@ impl CombatImport {
                         if !added.weapons.contains(&id) {
                             added.weapons.push(id);
                         }
+                        // The engine's scan reaches as far as its widest weapon, so a cleanup's
+                        // scan of another reach scans as far as its weapon.
+                        let reach = cleanup.map(|cleanup| cleanup.range);
+                        if cleans && reach != ini.map(|ini| ini.range) {
+                            losses.drop(ImportLoss::CleanupReach(object.name.clone()));
+                        }
                         let unlocked = lock.is_none_or(SlotLock::holds_at_start);
-                        if test.held == SetConditions::NONE && carried.is_none() && unlocked {
+                        if test.held == SetConditions::NONE
+                            && carried.is_none()
+                            && unlocked
+                            && !cleans
+                        {
                             import.armed.insert(type_name.clone());
                         }
                     }

@@ -3328,3 +3328,78 @@ fn a_neutron_blast_goes_off_where_its_mine_places_it_and_where_its_shell_dies() 
     assert!(plain.blast.is_none());
     assert_eq!(plain.weapon.detonates, None);
 }
+
+#[test]
+fn a_cleanups_weapon_fires_at_hazards_alone_and_arms_no_fighter() {
+    // The ambulance's weapon, which no source chooses but its cleanup, stays in its slot as a
+    // cleanup's, at hazards alone (other-powers.md, An ambulance cleans what its scan finds); the
+    // medic's cleanup scans 120 m past its weapon's 100, so it scans as far as its weapon; the
+    // gunner's locked weapon, of no cleanup, drops.
+    let object = |name: &str, cleanup: &str| {
+        format!(
+            "Object {name}\n  WeaponSet\n    Conditions = None\n    Weapon = PRIMARY Clean\n    \
+             AutoChooseSources = PRIMARY NONE\n  End\n{cleanup}End\n"
+        )
+    };
+    let cleanup = |range: u32| {
+        format!(
+            "  Behavior = CleanupHazardUpdate ModuleTag_01\n    WeaponSlot = PRIMARY\n    \
+             ScanRate = 1000\n    ScanRange = {range}\n  End\n"
+        )
+    };
+    let objects = [
+        object("Ambulance", &cleanup(100)),
+        object("Medic", &cleanup(120)),
+        object("Gunner", ""),
+    ]
+    .concat();
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    let weapons = "Weapon Clean\n  PrimaryDamage = 100\n  AttackRange = 100\n  \
+                   DamageType = HAZARD_CLEANUP\n  DelayBetweenShots = 40\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Ambulance", "Medic", "Gunner"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
+    let Stores {
+        additions, losses, ..
+    } = stores;
+    let slots = |unit: &str| &additions.get(&TypeName::named(unit)).unwrap().weapon_slots;
+    let clean = declared("weapon_clean_cleanup");
+    assert_eq!(*slots("ambulance"), [vec![clean.clone()]]);
+    assert_eq!(*slots("medic"), [vec![clean.clone()]]);
+    assert!(
+        additions
+            .get(&TypeName::named("gunner"))
+            .is_none_or(|added| added.weapons.is_empty())
+    );
+    let weapon = &import.actions[&clean];
+    let hazards = FilterData::parse("enemies:cleanup_hazard").unwrap();
+    assert_eq!(weapon.keys.targeting, Targeting::Unit(vec![hazards]));
+    assert_eq!(weapon.keys.when, None);
+    let armed = |unit: &str| import.arms(&DeclaredName::new(unit).unwrap());
+    assert_eq!([armed("ambulance"), armed("gunner")], [false, false]);
+    let dropped = losses.dropped(|loss| match loss {
+        ImportLoss::Weapon(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(dropped, [("Clean", WeaponDropCause::Locked)]);
+    let reach = losses
+        .losses()
+        .iter()
+        .filter(|loss| matches!(loss, ImportLoss::CleanupReach(_)));
+    assert_eq!(
+        reach.collect::<Vec<_>>(),
+        [&ImportLoss::CleanupReach("Medic".to_owned())]
+    );
+}

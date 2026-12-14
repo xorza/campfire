@@ -46,7 +46,7 @@ use crate::zero_hour::stages::production_import::gunship_run::GunshipRun;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::ping_scan::PingScan;
 use crate::zero_hour::stages::production_import::power_cast::{
-    BlastSpawn, PowerCast, PowerNames, PowerReload,
+    BlastSpawn, PowerCast, PowerNames, PowerReload, PowerSweep,
 };
 use crate::zero_hour::stages::production_import::power_landing::{
     Landing, LandingPulse, PowerLanding,
@@ -96,6 +96,9 @@ pub(crate) struct PowerImport {
     /// The deployments each power of a gunship is made of, its first producer's, by the power's
     /// name.
     gunships: BTreeMap<String, Vec<IniGunshipDeployment>>,
+    /// The sweep each power of a cleanup's area is made of, its first producer's, by the power's
+    /// name.
+    sweeps: BTreeMap<String, PowerSweep>,
 }
 
 /// A `SpyVisionSpecialPower` as its cast takes it: how long its spy stays on, and the kinds its
@@ -518,6 +521,21 @@ impl PowerImport {
             };
             return self.spy(cx, needed, producer, &at);
         }
+        let area = producer.object.power_modules().iter().find_map(|module| {
+            let PowerFields::CleanupArea { move_range } = module.class else {
+                return None;
+            };
+            (module.power.as_deref() == Some(name)).then_some(move_range)
+        });
+        if let Some(move_range) = area {
+            let at = PowerAt {
+                name,
+                power,
+                module: move_range,
+                button: named,
+            };
+            return self.cleanup_area(cx, needed, producer, &at);
+        }
         // A gunship's deployments send its run (other-powers.md, The Spectre Gunship is a run
         // that orbits).
         let deployments: Vec<_> = (producer.object.deployments().iter())
@@ -720,6 +738,44 @@ impl PowerImport {
         } else {
             self.spies.insert(at.name.to_owned(), at.module);
             self.spied.insert(tag, modifier);
+        }
+        Ok(made)
+    }
+
+    /// The cast of the cleanup's area `at`, whose module scans as much farther as it says
+    /// (other-powers.md, An ambulance cleans what its scan finds): at a point anywhere, which its
+    /// caster sweeps, scanning as its `CleanupHazardUpdate` does, as far as that scan's reach and
+    /// the module's past it, as `CleanupHazardUpdate::update` scans about the point, while its
+    /// producer holds the tag of `needed` of the upgrade its button needs, if any; of the power's
+    /// first producer's sweep alone, as a power is one action.
+    fn cleanup_area<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        at: &PowerAt<'r, '_, f32>,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let cleanup = producer.object.cleanup();
+        let cleanup = cleanup.ok_or(PowerDropCause::CleanupArea)?;
+        let reach = game_float::to_num(cleanup.range + at.module);
+        let reach = reach.map_err(|_| PowerDropCause::CleanupArea)?;
+        let scan_ms = game_time::of_duration(cleanup.scan_ms);
+        let scan_ms = scan_ms.map_err(|_| PowerDropCause::CleanupArea)?;
+        let sweep = PowerSweep { reach, scan_ms };
+        let made_before = self.sweeps.get(at.name);
+        if made_before.is_some_and(|made| *made != sweep) {
+            return Err(PowerDropCause::OtherLists);
+        }
+        let made_before = made_before.is_some();
+        let names = PowerNames::of(at.name).map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        let cast = PowerCast::Sweep(sweep);
+        let mut made = at.made(cx, names.id, when, cast, Vec::new(), None);
+        if made_before {
+            made.action = None;
+        } else {
+            self.sweeps.insert(at.name.to_owned(), sweep);
         }
         Ok(made)
     }

@@ -71,7 +71,7 @@ fn a_package_reads_its_unit_types_and_its_sections_and_no_other_key() {
     };
     assert_eq!(xp.does::<XpEffectData>(), Some(&valor));
     // Exactly one effect's key, of a module or planned, at every depth.
-    let unknown = "unknown field `bogus`, expected one of `spawn`, `remove`, `replace`, `end_tethered`, `first`, `modifier`, `purge`, `restore`, `xp`, `perk`, `damage`, `attack`, `detonate`, `disarm`, `kill`, `heal`, `move`, `disguise`, `land`, `recharge`, `outage`, `run`, `clear`, `capture`, `resource`, `steal`, `bounty_share`, `loot`, `noise`, `to`";
+    let unknown = "unknown field `bogus`, expected one of `spawn`, `remove`, `replace`, `end_tethered`, `first`, `modifier`, `purge`, `restore`, `xp`, `perk`, `damage`, `attack`, `detonate`, `disarm`, `kill`, `heal`, `move`, `disguise`, `land`, `recharge`, `outage`, `run`, `clear`, `capture`, `sweep`, `resource`, `steal`, `bounty_share`, `loot`, `noise`, `to`";
     for (list, message) in [
         ("[{}]", "exactly one effect"),
         (r#"[{ to = "source" }]"#, "exactly one effect"),

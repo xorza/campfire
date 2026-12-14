@@ -454,6 +454,20 @@ impl ImportedType {
                 })
             })
             .transpose()?;
+        // A cleanup scans for the hazards each `ScanRate`, hidden or not, in place of an idle
+        // scan, which no type of the install has beside it (other-powers.md, An ambulance cleans
+        // what its scan finds).
+        let acquire = match object.cleanup() {
+            Some(cleanup) => {
+                let scan_ms = game_time::of_duration(cleanup.scan_ms);
+                Some(AcquirePatch {
+                    scan_ms: Some(scan_ms.map_err(|_| TypeError::Number)?),
+                    targets: Some(vec![names.hazards.clone()]),
+                    requires: None,
+                })
+            }
+            None => acquire,
+        };
         let cost = object.build().cost;
         let bounty = (life.is_some() && cost > 0).then(|| BountyData {
             resource: names.money.clone(),

@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attack_move::AttackMove;
 use crate::formation::{Formation, FormationPlace};
-use crate::guard::{Guard, GuardTargets};
+use crate::guard::{Guard, GuardSweep, GuardTargets};
 use crate::resetting::Resetting;
 use crate::waypoints::Waypoints;
 
@@ -89,11 +89,13 @@ pub enum UnitOrder {
     /// does.
     Formation { place: Option<FormationPlace> },
     /// Drop the target, walk to the ground point `x`, `z` off any path, and guard it, taking
-    /// `targets`, until another order.
+    /// `targets`, until another order, or sweep it by `sweep`, which an effect alone gives
+    /// (04-capabilities/control.md, A guard may sweep an area).
     Guard {
         x: Num,
         z: Num,
         targets: GuardTargets,
+        sweep: Option<GuardSweep>,
     },
 }
 
@@ -262,7 +264,12 @@ impl UnitOrder {
         }
         let ground = |x, z| bounds.ground_point([x, z], at.get());
         let guard = match self {
-            Self::Guard { x, z, targets } => Some(Guard::at(ground(x, z), targets, now)),
+            Self::Guard {
+                x,
+                z,
+                targets,
+                sweep,
+            } => Some(Guard::at(ground(x, z), targets, sweep, now)),
             Self::Exit { .. } | Self::Evacuate => None,
             _ => Some(Guard::NONE),
         };

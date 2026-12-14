@@ -26,24 +26,33 @@ pub(crate) struct GuardRule {
 }
 
 impl GuardRule {
-    /// The inner and outer ranges of a unit of `sight`, each rounded down.
-    pub(crate) fn ranges(self, sight: Num) -> GuardRanges {
+    /// How a guard of a unit of `sight` runs: its ranges the rule's ratios of its sight, each
+    /// rounded down, and the rule's times.
+    pub(crate) fn run(self, sight: Num) -> GuardRun {
         let of = |ratio: Num| {
             let range = sight.saturating_mul(ratio, Rounding::Floor);
             Distance::new(range).expect("a sight and a ratio of at least 0")
         };
-        GuardRanges {
+        GuardRun {
             inner: of(self.inner),
             outer: of(self.outer),
+            chase: self.chase,
+            scan: self.scan,
+            return_scan: self.return_scan,
         }
     }
 }
 
-/// The ranges of one guard round its point.
+/// How one guard runs: its inner and outer ranges round its post, the outer at least the inner,
+/// the ticks it chases a target out of the inner range, and its scans' periods at its point and
+/// on its way back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct GuardRanges {
+pub(crate) struct GuardRun {
     pub(crate) inner: Distance,
     pub(crate) outer: Distance,
+    pub(crate) chase: Ticks,
+    pub(crate) scan: Ticks,
+    pub(crate) return_scan: Ticks,
 }
 
 impl Book for GuardBook {

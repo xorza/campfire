@@ -34,6 +34,12 @@ pub(crate) enum PowerFields {
         bonus_ms: f32,
         most_ms: f32,
     },
+    /// `CleanupAreaPower`: how far past its object's `CleanupHazardUpdate`'s scan the cleanup of
+    /// an area scans about its point, `MaxMoveDistanceFromLocation`, 0 by default
+    /// (`CleanupAreaPower::doSpecialPowerAtLocation`).
+    CleanupArea {
+        move_range: f32,
+    },
 }
 
 impl IniPowerModule {
@@ -47,6 +53,7 @@ impl IniPowerModule {
                 bonus_ms: 0.0,
                 most_ms: 0.0,
             },
+            PowerClass::CleanupArea => PowerFields::CleanupArea { move_range: 0.0 },
             _ => PowerFields::Other,
         };
         Self {
@@ -68,6 +75,9 @@ impl IniPowerModule {
                 *bonus_ms = at.real()?;
             }
             (PowerFields::SpyVision { most_ms, .. }, "maxduration") => *most_ms = at.real()?,
+            (PowerFields::CleanupArea { move_range }, "maxmovedistancefromlocation") => {
+                *move_range = at.real()?;
+            }
             _ => return Ok(false),
         }
         Ok(true)

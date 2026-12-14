@@ -523,6 +523,12 @@ Object Hardened
     MaxHealth = 100
   End
 End
+Object Field
+  KindOf = CLEANUP_HAZARD
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
 Object Bunker
   KindOf = VEHICLE FS_FACTORY
   Body = ActiveBody ModuleTag_01
@@ -614,6 +620,16 @@ End
 Object Digger
   Behavior = DozerAIUpdate ModuleTag_07
     AutoAcquireEnemiesWhenIdle = Yes
+  End
+End
+Object Cleaner
+  Behavior = AIUpdateInterface ModuleTag_07
+    AutoAcquireEnemiesWhenIdle = No
+  End
+  Behavior = CleanupHazardUpdate ModuleTag_08
+    WeaponSlot = SECONDARY
+    ScanRate = 1000
+    ScanRange = 100
   End
 End
 Object Fixed
@@ -748,7 +764,8 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     // A worker, a hero and a pilot select all passes over take the tags the selection's keys
     // take by, beside their infantry's; a trainable salvager the tags a salvage crate tests;
     // infantry whose spawns are its weapons and an aircraft hardened against an EMP the tags an
-    // EMP tests, and a faction's kind of no structure no faction structure's.
+    // EMP tests, a hazard the tag a cleanup scans for, and a faction's kind of no structure no
+    // faction structure's.
     for (name, tags) in [
         ("Worker", vec!["infantry", "dozer", "harvester"]),
         (
@@ -759,6 +776,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         ("Pilot", vec!["infantry", "ignores_select_all"]),
         ("Stinger", vec!["infantry", "spawns_are_the_weapons"]),
         ("Hardened", vec!["vehicle", "aircraft", "emp_hardened"]),
+        ("Field", vec!["cleanup_hazard"]),
         ("Bunker", vec!["vehicle"]),
     ] {
         assert_eq!(of(name), lives(100, None, tags), "{name}");
@@ -941,6 +959,10 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     assert_eq!(scans("Fixed"), None);
     // A dozer scans for nothing, as its scan would take it from its builds.
     assert_eq!(scans("Digger"), None);
+    // A cleanup scans for the hazards each second, 30 frames, hidden or not, though its type
+    // scans for no enemy (other-powers.md, An ambulance cleans what its scan finds).
+    let hazards = FilterData::parse("enemies:cleanup_hazard").unwrap();
+    assert_eq!(scans("Cleaner"), scan(1000, Some(vec![hazards]), None));
     // A missile of a living body flies with its life of 100, the tag of its kind, its armor and
     // its death, kept 100 ms, 3 frames, and nothing else of a unit's, as its deposit; one of no
     // body flies alone.

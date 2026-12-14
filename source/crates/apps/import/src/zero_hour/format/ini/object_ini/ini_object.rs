@@ -8,6 +8,7 @@ use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
+use crate::zero_hour::format::ini::object_ini::ini_cleanup::IniCleanup;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniContain};
 use crate::zero_hour::format::ini::object_ini::ini_convert::{ConvertKind, IniConvert};
@@ -217,6 +218,8 @@ pub(crate) struct IniObject {
     pub(super) converts: Vec<IniConvert>,
     /// Its `AssistedTargetingUpdate`, if it has one.
     pub(super) assist: Option<IniAssist>,
+    /// Its `CleanupHazardUpdate`, if it has one.
+    pub(super) cleanup: Option<IniCleanup>,
 }
 
 /// How an object falls once felled, as a crusher topples it: its `ToppleUpdate` and the slow
@@ -336,6 +339,7 @@ impl IniObject {
             sabotages: Vec::new(),
             converts: Vec::new(),
             assist: None,
+            cleanup: None,
         }
     }
     pub(crate) fn draws(&self) -> &[DrawModule] {
@@ -973,6 +977,11 @@ impl IniObject {
     /// Its `AssistedTargetingUpdate`, if it has one.
     pub(crate) const fn assist(&self) -> Option<IniAssist> {
         self.assist
+    }
+
+    /// Its `CleanupHazardUpdate`, if it has one.
+    pub(crate) const fn cleanup(&self) -> Option<IniCleanup> {
+        self.cleanup
     }
 
     /// Its `CreateCrateDie`s, in the order it gives them.

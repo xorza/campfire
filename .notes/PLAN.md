@@ -30,7 +30,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R18. The other powers**, as [its proposal](../docs/design/other-powers.md) ends it, in batches:
-  - [ ] **Batch 10: the cleanup.** The research of a hazard's cleanup, then an ambulance cleans what its scan finds (combat, import).
   - [ ] **Batch 11: the end.** The Zero Hour check plays each power; the slice's decisions fold.
 - [ ] **R19. Bridges**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R20. Tech buildings and holes**, as [the roadmap](ROADMAP.md) ends it.

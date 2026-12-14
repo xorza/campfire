@@ -231,6 +231,11 @@ pub(crate) struct RulesNames {
     /// `emp`, of the tag `disabled` (other-powers.md, A leaflet's and a pulse's ends disable).
     pub(crate) emp_hardened: DeclaredName,
     pub(crate) spawns_are_the_weapons: DeclaredName,
+    /// The tag of `CLEANUP_HAZARD`, a toxin's or a radiation's field, and the filter a cleanup
+    /// scans and fires by, of the enemies and the neutral, as each field is the neutral team's
+    /// (other-powers.md, An ambulance cleans what its scan finds).
+    pub(crate) cleanup_hazard: DeclaredName,
+    pub(crate) hazards: FilterData,
     pub(crate) faction_structure: DeclaredName,
     pub(crate) emp: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
@@ -365,7 +370,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 46] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 47] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -416,6 +421,7 @@ impl RulesNames {
                 ObjectKind::SpawnsAreTheWeapons,
                 &self.spawns_are_the_weapons,
             ),
+            (ObjectKind::CleanupHazard, &self.cleanup_hazard),
         ]
     }
 }
@@ -601,6 +607,9 @@ impl Default for RulesNames {
             can_attack: name("can_attack"),
             emp_hardened: name("emp_hardened"),
             spawns_are_the_weapons: name("spawns_are_the_weapons"),
+            cleanup_hazard: name("cleanup_hazard"),
+            hazards: FilterData::parse("enemies:cleanup_hazard")
+                .expect("a filter the import gives"),
             faction_structure: name("faction_structure"),
             emp: name("emp"),
             poisonable: name("poisonable"),

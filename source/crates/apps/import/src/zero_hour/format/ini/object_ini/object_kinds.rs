@@ -5,7 +5,7 @@ use crate::zero_hour::format::ini::ini_text::{FlagSet, IniLine};
 
 /// The kinds of an object's `KindOf` that the import reads, each by its bit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct ObjectKinds(u64);
+pub(crate) struct ObjectKinds(u128);
 
 /// A kind of `KindOf` the import reads, by its name in lowercase: those that decide who draws an
 /// object a map places (`GameLogic::startNewGame`), an optimized tree and a prop the client alone
@@ -46,7 +46,8 @@ pub(crate) struct ObjectKinds(u64);
 /// modifier); and a money hacker, which an Internet Center takes (04-capabilities/interaction.md, A
 /// rider may work inside); and a parachute, which takes no crate; and an object an EMP spares in
 /// the air, and one whose spawns are its weapons, which an EMP disables though it is no vehicle
-/// (other-powers.md, A leaflet's and a pulse's ends disable).
+/// (other-powers.md, A leaflet's and a pulse's ends disable); and a hazard, which a cleanup scans
+/// for (other-powers.md, An ambulance cleans what its scan finds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -114,6 +115,7 @@ pub(crate) enum ObjectKind {
     MoneyHacker,
     EmpHardened,
     SpawnsAreTheWeapons,
+    CleanupHazard,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and
@@ -126,7 +128,7 @@ pub(crate) struct KindMask {
 
 impl ObjectKinds {
     /// Every kind, as a container that refuses by its forbidden kinds alone takes them.
-    pub(crate) const EVERY: Self = Self(u64::MAX);
+    pub(crate) const EVERY: Self = Self(u128::MAX);
 
     /// The faction structures, `KINDOFMASK_FS`.
     const FACTION: Self = Self::of(&[
@@ -194,8 +196,8 @@ impl ObjectKinds {
         at.set_flags(self)
     }
 
-    const fn bit(kind: ObjectKind) -> u64 {
-        1 << kind as u64
+    const fn bit(kind: ObjectKind) -> u128 {
+        1 << kind as u128
     }
 
     /// Sets or clears `kind`.

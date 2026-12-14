@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
+use crate::zero_hour::format::ini::object_ini::ini_cleanup::IniCleanup;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
 use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
 use crate::zero_hour::format::ini::object_ini::ini_convert::IniConvert;
@@ -223,6 +224,8 @@ pub(super) enum ReadBlock {
     Convert,
     /// An `AssistedTargetingUpdate`, whose object answers its allies' calls for help.
     Assist,
+    /// A `CleanupHazardUpdate`, whose object fires at the hazards it scans for.
+    Cleanup,
     /// A `StickyBombUpdate`, which holds its object to its target.
     StickyBomb,
     /// A `DemoTrapUpdate`, which detonates its object as an enemy comes near or at a switch.
@@ -364,6 +367,10 @@ impl OpenObject {
             ModuleClass::Assist => {
                 self.object.assist = Some(IniAssist::default());
                 ReadBlock::Assist
+            }
+            ModuleClass::Cleanup => {
+                self.object.cleanup = Some(IniCleanup::default());
+                ReadBlock::Cleanup
             }
             ModuleClass::Collapse => {
                 self.object.collapse = Some(IniCollapse::default());
@@ -638,6 +645,7 @@ impl Reading {
             | ReadBlock::Sabotage
             | ReadBlock::Convert
             | ReadBlock::Assist
+            | ReadBlock::Cleanup
             | ReadBlock::StickyBomb
             | ReadBlock::DemoTrap
             | ReadBlock::Minefield
@@ -1160,6 +1168,14 @@ impl Reading {
                 let assist = open.object.assist.as_mut();
                 let assist = assist.expect("an assist's block opened its module");
                 if !assist.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Cleanup => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let cleanup = open.object.cleanup.as_mut();
+                let cleanup = cleanup.expect("a cleanup's block opened its module");
+                if !cleanup.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

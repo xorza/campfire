@@ -214,6 +214,11 @@ impl<'a> ConvertedWeapon<'a> {
             targets.extend(names.enemy_mines.iter().cloned());
         }
         targets.extend(Self::projectiles(weapon.anti_projectiles, names));
+        // A cleanup's weapon fires at the hazards alone, which its scan finds, as no other source
+        // chooses it (other-powers.md, An ambulance cleans what its scan finds).
+        if key.cleans() {
+            targets = vec![names.hazards.clone()];
+        }
         if targets.is_empty() {
             return Err(WeaponDropCause::NoTarget);
         }

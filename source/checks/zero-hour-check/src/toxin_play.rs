@@ -1,10 +1,11 @@
+use std::cell::Cell;
 use std::num::NonZeroU32;
 
-use campfire_actions::ActionTarget;
+use campfire_actions::{ActionTarget, AttackAim};
 use campfire_capabilities::Order;
 use campfire_harness::MatchUnits;
 use campfire_math::{Num, Vec3};
-use campfire_orders::OrdersDirective;
+use campfire_orders::{Guard, OrdersDirective};
 use campfire_package::ModePackages;
 use campfire_sim::StableId;
 use campfire_stats::{Modifiers, Stats};
@@ -13,7 +14,7 @@ use campfire_values::{ModifierId, PackageIndex, TagSet, UnitTags, UnitType};
 
 use crate::failure::CheckFailure;
 use crate::match_play::{self, BaseStarts, MatchPlay, PlayTools, PlayWalk, STEP_LIMIT};
-use crate::pins::{PoisonStrike, ToxinSteps};
+use crate::pins::{PoisonStrike, SweepSteps, ToxinSteps};
 
 /// America's Rangers, GLA's Toxin Tractor, and its Scud Launcher, the arms dealer that trains it,
 /// its train, the science that lets it, its switch to its toxin warhead and the field it leaves.
@@ -25,6 +26,9 @@ const TRAIN: &str = "train_glavehiclescudlauncher";
 const SCIENCE: &str = "science_scudlauncher";
 const TO_TOXIN: &str = "switch_secondary_glavehiclescudlauncher";
 const FIELD: &str = "poisonfieldmedium";
+/// America's ambulance and its cleanup of an area.
+const MEDIC: &str = "americavehiclemedic";
+const SWEEP: &str = "power_specialabilityambulancecleanuparea";
 
 /// The tag of a unit whose secondary weapon is locked, and the modifiers a toxin's hit and the
 /// field's apply.
@@ -46,6 +50,9 @@ const TRACTOR_APART: i64 = 600;
 /// How far from the first Ranger toward GLA the Tractor stands before it is ordered to spray it:
 /// past its reach, so its strike starts with the play's watch.
 const SPRAY_APART: i64 = 200;
+/// How far from the middle toward America the ambulance waits: past its scan's 100 of the field,
+/// 70 toward GLA, and within its area's sweep of 400 about it.
+const MEDIC_APART: i64 = 300;
 
 /// The toxin play on Tournament Desert (09-zero-hour.md, A poison is its hit's modifier;
 /// 04-capabilities/combat.md, A weapon's end may run a list; 04-capabilities/combat.md, A type
@@ -53,23 +60,28 @@ const SPRAY_APART: i64 = 200;
 /// nothing but the play's orders. GLA learns the Scud Launcher's science and its arms dealer trains
 /// one, while its Toxin Tractor sprays a Ranger in the middle of the map until it dies; then a
 /// second Ranger stands there, and the Scud, switched to its toxin warhead, fires at the ground
-/// beside it, out of its splash and within the field the warhead leaves, which kills it.
+/// beside it, out of its splash and within the field the warhead leaves, which kills it. Then the
+/// Scud stops, and an ambulance, which waited away from the middle, sweeps the field's point and
+/// cleans it (other-powers.md, An ambulance cleans what its scan finds).
 #[derive(Debug)]
 pub(crate) struct ToxinPlay;
 
-/// The slots the play orders: the arms dealer's train and the Scud's switch.
+/// The slots the play orders: the arms dealer's train, the Scud's switch and the ambulance's
+/// sweep.
 #[derive(Debug, Clone, Copy)]
 struct ToxinSlots {
     train: u8,
     to_toxin: u8,
+    sweep: u8,
 }
 
-/// The play's units at its start: the two Rangers, the Tractor and the arms dealer.
+/// The play's units at its start: the two Rangers, the Tractor, the arms dealer and an ambulance.
 #[derive(Debug, Clone, Copy)]
 struct ToxinUnits {
     rangers: [StableId; 2],
     tractor: StableId,
     dealer: StableId,
+    medic: StableId,
 }
 
 impl ToxinPlay {
@@ -110,12 +122,18 @@ impl ToxinPlay {
             (one.z + two.z) / Num::int(2),
         );
         let toward_gla = |apart| ground(middle.step_toward(two.ground(), Num::int(apart)));
+        let toward_america = ground(middle.step_toward(one.ground(), Num::int(MEDIC_APART)));
         let [first, second] = units.rangers;
         play.walk(&[
             PlayWalk {
                 player_slot: AMERICA,
                 unit: first,
                 to: ground(middle),
+            },
+            PlayWalk {
+                player_slot: AMERICA,
+                unit: units.medic,
+                to: toward_america,
             },
             PlayWalk {
                 player_slot: GLA,
@@ -164,11 +182,55 @@ impl ToxinPlay {
         let fields = Self::fields(play);
         let life = play.life(second).and_then(Num::to_int);
         let field = Self::strike(play, second, field_poison);
+        play.order_as(GLA, &[Order::one(scud, OrdersDirective::Stop)]);
+        let sweep = Self::sweep(play, units.medic, slots.sweep)?;
         Ok(ToxinSteps {
             stream,
             fields,
             life,
             field,
+            sweep,
+        })
+    }
+
+    /// Orders `medic` to sweep the point of the first field with its cleanup in `slot`, and runs
+    /// ticks until its sweep starts and ends: whether it took a field as its target on the way, the
+    /// fields it cleaned, and whether none is left.
+    fn sweep(
+        play: &mut MatchPlay<'_>,
+        medic: StableId,
+        slot: u8,
+    ) -> Result<SweepSteps, CheckFailure> {
+        let fields = Self::field_units(play);
+        let first = *fields
+            .first()
+            .ok_or(CheckFailure::NoStep("the toxin field"))?;
+        let at = MatchUnits::of(play.game()).position(first);
+        let sweep = OrdersDirective::Slot {
+            slot,
+            target: ActionTarget::Point(at),
+        };
+        play.order_as(AMERICA, &[Order::one(medic, sweep)]);
+        let sweeps = |play: &MatchPlay<'_>| {
+            let units = MatchUnits::of(play.game());
+            units
+                .unit(medic)
+                .get::<Guard>()
+                .is_some_and(|guard| guard.post().is_some())
+        };
+        play.step_until("the ambulance's sweep", sweeps)?;
+        let taken = Cell::new(false);
+        play.step_until("the sweep's end", |play| {
+            let target = play.progress(medic).attack_target();
+            let target = target.and_then(AttackAim::unit);
+            taken.set(taken.get() || target.is_some_and(|unit| fields.contains(&unit)));
+            !sweeps(play)
+        })?;
+        let left = Self::field_units(play);
+        Ok(SweepSteps {
+            taken: taken.get(),
+            cleaned: fields.iter().filter(|&&field| play.dead(field)).count(),
+            left: left.len(),
         })
     }
 
@@ -205,16 +267,23 @@ impl ToxinPlay {
         units.tag(name).is_some_and(|tag| tags.contains(tag))
     }
 
-    /// The toxin fields the match holds.
+    /// The count of the toxin fields the match holds.
     fn fields(play: &MatchPlay<'_>) -> usize {
+        Self::field_units(play).len()
+    }
+
+    /// The toxin fields the match holds, living.
+    fn field_units(play: &MatchPlay<'_>) -> Vec<StableId> {
         let world = play.game();
         let Some(field) = Units::type_named(world, FIELD) else {
-            return 0;
+            return Vec::new();
         };
         let units = MatchUnits::of(world).all();
         units
             .filter(|(_, unit)| unit.get::<UnitType>() == Some(&field))
-            .count()
+            .map(|(id, _)| id)
+            .filter(|&id| !play.dead(id))
+            .collect()
     }
 }
 
@@ -224,6 +293,7 @@ impl ToxinSlots {
         Ok(Self {
             train: match_play::slot(packages, DEALER, TRAIN)?,
             to_toxin: match_play::slot(packages, SCUD, TO_TOXIN)?,
+            sweep: match_play::slot(packages, MEDIC, SWEEP)?,
         })
     }
 }
@@ -249,6 +319,7 @@ impl ToxinUnits {
             rangers,
             tractor: first(TRACTOR, GLA)?,
             dealer: first(DEALER, GLA)?,
+            medic: first(MEDIC, AMERICA)?,
         })
     }
 }

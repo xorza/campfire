@@ -704,13 +704,25 @@ pub(crate) struct CrushSteps {
 /// The toxin play's steps (09-zero-hour.md, A poison is its hit's modifier;
 /// 04-capabilities/combat.md, A weapon's end may run a list; 04-capabilities/combat.md, A type
 /// may fire at its place): the Tractor's strike of the first Ranger; the fields the Scud's warhead
-/// left; the second Ranger's life in the tick its field came; and the field's strike of it.
+/// left; the second Ranger's life in the tick its field came; the field's strike of it; and the
+/// ambulance's sweep of the fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ToxinSteps {
     pub(crate) stream: PoisonStrike,
     pub(crate) fields: usize,
     pub(crate) life: Option<i64>,
     pub(crate) field: PoisonStrike,
+    pub(crate) sweep: SweepSteps,
+}
+
+/// An ambulance's sweep of the toxin fields (other-powers.md, An ambulance cleans what its scan
+/// finds): whether it took a field as its target, the fields it cleaned of those its sweep
+/// started with, and the fields left as its sweep ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SweepSteps {
+    pub(crate) taken: bool,
+    pub(crate) cleaned: usize,
+    pub(crate) left: usize,
 }
 
 /// A strike of poison at a Ranger: whether it held the poison's modifier, and whether it died.
@@ -1633,6 +1645,11 @@ impl ToxinSteps {
             fields: 1,
             life: Some(178),
             field: struck,
+            sweep: SweepSteps {
+                taken: true,
+                cleaned: 1,
+                left: 0,
+            },
         }
     }
 }
