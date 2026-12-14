@@ -1,6 +1,8 @@
 use bevy_ecs::entity::Entity;
 use campfire_abilities::Abilities;
-use campfire_actions::{ActionData, Targeting};
+use campfire_actions::{
+    ActionData, EffectTo, SpawnBorder, SpawnClearData, SpawnEffectData, Targeting,
+};
 use campfire_capabilities::Match;
 use campfire_capabilities::internals::AbilitiesFixtures;
 use campfire_combat::internals::Armed;
@@ -9,12 +11,13 @@ use campfire_common::DeclaredName;
 use campfire_math::{Num, Vec3};
 use campfire_projectiles::*;
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{SimComponent, SimWorld, StableId};
+use campfire_sim::{Position, SimComponent, SimWorld, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{BodyForm, BodyShape, Deaths, Layer, UnitTypeCore, Units};
-use campfire_values::{Team, TypeScope, UnitType};
+use campfire_values::{FilterData, Team, TypeScope, UnitType};
 
+use crate::abilities::effect;
 use crate::projectiles::{target, volley_match};
 
 /// A match of a bomb that falls as `fall` says, toward 30 m/s, 1 m a tick at the tests' 30 ticks
@@ -164,4 +167,63 @@ fn a_bomb_falls_toward_its_speed_and_ends_below_its_height_on_the_ground_or_on_a
     want.push(None);
     assert_eq!(heights(&mut game, 4), want);
     assert_eq!(Stats::health(&game, enemy), 90);
+}
+
+/// A bomb of life whose death action lays a centered border of mines, 2 m apart out to 3 m, clear
+/// of projectiles within ½ m, where it dies over the origin, lays it on the ground under it, as
+/// the cluster mines' bomb lays its mines (other-powers.md, A minefield may ring a point): one at
+/// the origin, which the dead bomb above does not clear, as a clearance finds the living alone,
+/// then one ring of radius 1 + 1 = 2 about it, of ⌈2π · 2 / 2⌉ = 7, the first at (2, 0, 0), as the
+/// tick it dies ends.
+#[test]
+fn a_bomb_whose_death_lays_a_border_lays_it_on_the_ground_under_it() {
+    let at_one = FreeFallData::new(Num::int(450), Num::ONE).unwrap();
+    let (mut game, bomb) = bombs(at_one, ProjectileHits::Nothing);
+    Armed::unarmed(Num::int(10)).give(&mut game, bomb);
+    let mine = Units::load_type(&mut game, TypeScope::Mode, "mine", &UnitTypeCore::default());
+    let field = SpawnEffectData {
+        count: None,
+        scatter: None,
+        unit_type: DeclaredName::new("mine").unwrap(),
+        team: None,
+        duration_ms: None,
+        duration_ms_max: None,
+        dies: false,
+        stick: None,
+        tethered: None,
+        border: Some(SpawnBorder {
+            spacing: Num::int(2),
+            reach: Num::int(3),
+            centered: true,
+        }),
+        clear: Some(SpawnClearData {
+            radius: Num::HALF,
+            of: FilterData::parse("all:projectile").unwrap(),
+        }),
+        inherits: None,
+        inside: None,
+    };
+    let lay = ActionData {
+        on_resolve: vec![effect(Box::new(field), EffectTo::Source)],
+        ..ActionData::of(Targeting::None, DeathActionData::default())
+    };
+    let lay = Abilities::load_weapon(&mut game, "lay", &lay);
+    DeathActions::give(&mut game, bomb, &[lay]);
+    fire(&mut game, bomb, (10, 0, 0));
+    let mines = |game: &mut Match| {
+        let mut units = game.query::<(&StableId, &UnitType, &Position)>();
+        let mut mines: Vec<(StableId, Vec3)> = (units.iter(game))
+            .filter(|&(_, &unit_type, _)| unit_type == mine)
+            .map(|(&id, _, position)| (id, position.get()))
+            .collect();
+        mines.sort_unstable_by_key(|&(id, _)| id);
+        mines.into_iter().map(|(_, at)| at).collect::<Vec<_>>()
+    };
+    game.steps(5);
+    assert_eq!(mines(&mut game), []);
+    game.step();
+    let laid = mines(&mut game);
+    assert_eq!(laid.len(), 8);
+    assert_eq!(laid[..2], [Vec3::ZERO, Vec3::from((2, 0, 0))]);
+    assert!(laid.iter().all(|at| at.y == Num::ZERO), "{laid:?}");
 }

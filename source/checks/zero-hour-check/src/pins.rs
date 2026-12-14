@@ -965,12 +965,13 @@ pub(crate) struct ScramblerSteps {
 }
 
 /// A unit power's play's steps (other-powers.md, A spawn may count and scatter): the units it
-/// spawned, whether each stood at least `GAP` from the others on the ground, and the whole meters
-/// on the ground from its aim to the nearest.
+/// spawned, whether each stood at least `GAP` from the others on the ground, whether each stood
+/// on the ground as it spawned, and the whole meters on the ground from its aim to the nearest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SpawnSteps {
     pub(crate) spawned: usize,
     pub(crate) apart: bool,
+    pub(crate) grounded: bool,
     pub(crate) near_m: i64,
 }
 
@@ -1737,6 +1738,7 @@ impl SpawnSteps {
     pub(crate) const AMBUSH: Self = Self {
         spawned: 4,
         apart: true,
+        grounded: true,
         near_m: 21,
     };
 
@@ -1744,7 +1746,20 @@ impl SpawnSteps {
     pub(crate) const SPY_DRONE: Self = Self {
         spawned: 1,
         apart: true,
+        grounded: true,
         near_m: 0,
+    };
+
+    /// The cluster mines' steps: the 8 mines `ClusterMinesBomb` lays where it dies, 60 m over
+    /// the ground, one at its center and 7 ringing it 2 × 30 = 60 m out, as its
+    /// `DistanceAroundObject` of 80 holds one ring of ⌈2π · 60 ÷ 60⌉ = 7, each on the ground under
+    /// it, the nearest, at its center, 18 m from the aim, where its cargo plane dropped it and it
+    /// fell straight (other-powers.md, A minefield may ring a point).
+    pub(crate) const CLUSTER_MINES: Self = Self {
+        spawned: 8,
+        apart: true,
+        grounded: true,
+        near_m: 18,
     };
 }
 

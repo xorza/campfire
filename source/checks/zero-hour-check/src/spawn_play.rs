@@ -17,15 +17,12 @@ use crate::pins::SpawnSteps;
 /// The player slot that casts the power.
 const PLAYER: u32 = 0;
 
-/// How far from its start toward the other's a play aims its power, on open ground past its base.
-const AIM_M: i64 = 300;
-
 /// A play of a power that spawns units at its aim on Tournament Desert (other-powers.md, A unit
 /// power is a spawn at the aim; other-powers.md, A spawn may count and scatter): player 1 from
 /// its base start, at the rank its science needs, and player 2 from its own, ordered nothing but
 /// the play's orders. Player 1 learns the science by its points and casts the power from its
-/// command center at a point `AIM_M` from its start toward player 2's, and the units it spawns
-/// stand apart.
+/// command center at a point `aim_m` from its start toward player 2's, on open ground past its
+/// base, and the units it spawns stand apart.
 #[derive(Debug)]
 pub(crate) struct SpawnPlay {
     starts: BaseStarts,
@@ -33,6 +30,7 @@ pub(crate) struct SpawnPlay {
     power: &'static str,
     science: &'static str,
     unit: &'static str,
+    aim_m: i64,
 }
 
 impl SpawnPlay {
@@ -46,6 +44,7 @@ impl SpawnPlay {
         power: "power_superweaponrebelambush_5",
         science: "science_rebelambush1",
         unit: "glainfantryrebel",
+        aim_m: 300,
     };
 
     /// America's Spy Drone, which rank 1 lets.
@@ -55,6 +54,18 @@ impl SpawnPlay {
         power: "power_specialpowerspydrone",
         science: "science_spydrone",
         unit: "americavehiclespydrone",
+        aim_m: 300,
+    };
+
+    /// China's cluster mines, which rank 3 lets: a minefield its cargo plane's bomb lays as it
+    /// dies, aimed past the reach of China's base, whose structures would clear its ring.
+    pub(crate) const CLUSTER_MINES: Self = Self {
+        starts: BaseStarts::CHINA_RANK_3_AMERICA,
+        center: "chinacommandcenter",
+        power: "power_superweaponclustermines",
+        science: "science_clustermines",
+        unit: "chinaclustermine",
+        aim_m: 450,
     };
 
     /// Plays the power in a match of `packages` at `rate` ticks a second: its steps, or none, with
@@ -95,7 +106,9 @@ impl SpawnPlay {
         }
         let center = play.first_owned(self.center, PLAYER)?;
         let before = play.owned(self.unit, PLAYER)?;
-        let at = play.start(1)?.step_toward(play.start(2)?, Num::int(AIM_M));
+        let at = play
+            .start(1)?
+            .step_toward(play.start(2)?, Num::int(self.aim_m));
         let cast = OrdersDirective::Slot {
             slot,
             target: ActionTarget::Point(at),
@@ -110,9 +123,11 @@ impl SpawnPlay {
         };
         play.step_until("the power's spawn", |play| !spawned(play).is_empty())?;
         let units = MatchUnits::of(play.game());
-        let points: Vec<Vec3> = (spawned(play).into_iter())
-            .map(|unit| units.position(unit).ground())
+        let spawned: Vec<Vec3> = (spawned(play).into_iter())
+            .map(|unit| units.position(unit))
             .collect();
+        let grounded = spawned.iter().all(|point| point.y == Num::ZERO);
+        let points: Vec<Vec3> = spawned.iter().map(|point| point.ground()).collect();
         let apart = points.iter().enumerate().all(|(index, point)| {
             (points[index + 1..].iter()).all(|other| !point.within(*other, SpawnSteps::GAP))
         });
@@ -123,6 +138,7 @@ impl SpawnPlay {
         Ok(SpawnSteps {
             spawned: points.len(),
             apart,
+            grounded,
             near_m: near_m.unwrap_or_default(),
         })
     }

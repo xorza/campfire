@@ -25,8 +25,9 @@ pub enum PowerDropCause {
     Payload,
     /// Its delivery's payload is of no file, or no bomb the engine drops: of a locomotor, of no
     /// `HeightDieUpdate`, of no `AerodynamicFriction`, of a fall the engine does not hold, of no
-    /// death weapon nor a gas its `CreateObjectDie` makes where it dies that falls and fires one,
-    /// of another `CreateObjectDie`, or of no unit type.
+    /// death weapon, nor a gas its `CreateObjectDie` makes where it dies that falls and fires one,
+    /// nor a field it lays as it dies, of another `CreateObjectDie` or `GenerateMinefieldBehavior`,
+    /// or of no unit type.
     Bomb,
     /// Its delivery's number is one the engine does not hold: a formation of no transport or of
     /// more than 255, a payload of none, visible items of none a drop, of more than 255, or that
@@ -44,6 +45,9 @@ pub enum PowerDropCause {
     BombHoming,
     /// Its bomb's `CreateObjectDie` list's `CreateDebris`, which no death of a projectile throws.
     Debris,
+    /// Its bomb's field's mine's `ScootFromStartingPointTime`, over which each mine rolls from
+    /// the bomb to its place: each stands there at once.
+    MineScoot,
     /// Its bomb's `TargetHeightIncludesStructures`: it falls to its height over the ground
     /// alone.
     StructureHeight,

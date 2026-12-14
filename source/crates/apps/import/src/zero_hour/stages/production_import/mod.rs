@@ -32,6 +32,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::uplink_frames::UplinkFrames;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
+use crate::zero_hour::stages::laid_field::LaidField;
 use crate::zero_hour::stages::panel_import::PanelButtons;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ability_cast::AbilityCast;
@@ -149,6 +150,9 @@ enum MadeSection {
     /// A death action that spawns a unit of the type it names where its unit died, as Sneak
     /// Attack's start becomes its tunnel (other-powers.md, A start becomes its tunnel).
     Becomes(DeclaredName),
+    /// A death action that lays a field where its unit died, as the cluster mines' bomb lays its
+    /// mines (other-powers.md, A minefield may ring a point).
+    Field(LaidField),
 }
 
 impl ImportedAction {
@@ -186,6 +190,7 @@ impl ImportedAction {
                 table.insert("on_resolve".to_owned(), TomlValue::of(&[applied]));
                 table
             }
+            MadeSection::Field(field) => field.death_table(&self.keys),
             MadeSection::Becomes(unit_type) => {
                 #[derive(Debug, Serialize)]
                 struct Becomes<'a> {
@@ -234,7 +239,8 @@ impl ImportedAction {
             | MadeSection::Ability(_)
             | MadeSection::Plan(_)
             | MadeSection::Applies(_)
-            | MadeSection::Becomes(_) => None,
+            | MadeSection::Becomes(_)
+            | MadeSection::Field(_) => None,
         }
     }
 }

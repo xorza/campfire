@@ -1419,6 +1419,12 @@ impl ImportCheck<'_> {
                     .extend(Differs::of(drone, SpawnSteps::SPY_DRONE).map(CheckFailure::SpawnPlay));
                 info!(steps = ?drone, "player 1 learned the Spy Drone and cast it");
             }
+            PlayOutcome::ClusterMines(mines) => {
+                (self.failures).extend(
+                    Differs::of(mines, SpawnSteps::CLUSTER_MINES).map(CheckFailure::SpawnPlay),
+                );
+                info!(steps = ?mines, "player 1 learned the cluster mines at rank 3 and cast them");
+            }
             PlayOutcome::SneakAttack(sneak) => {
                 self.failures.extend(
                     Differs::of(sneak, ConstructSteps::SNEAK_ATTACK)

@@ -135,6 +135,7 @@ pub(crate) enum PlayOutcome {
     Ambush(SpawnSteps),
     SpyDrone(SpawnSteps),
     SneakAttack(ConstructSteps),
+    ClusterMines(SpawnSteps),
     Base(BotMatchEnd),
     Attack(BotMatchEnd),
     Drive(StartDrive),
@@ -296,6 +297,9 @@ impl PlayRunner<'_> {
             Play::SneakAttack => {
                 PlayOutcome::SneakAttack(ConstructPlay::run(packages, rate, tools, failures)?)
             }
+            Play::ClusterMines => PlayOutcome::ClusterMines(
+                SpawnPlay::CLUSTER_MINES.run(packages, rate, tools, failures)?,
+            ),
             Play::Base => PlayOutcome::Base(BasePlay::run(packages, rate, tools, failures)?),
             Play::Attack => PlayOutcome::Attack(AttackPlay::run(packages, rate, tools, failures)?),
             Play::Drive => PlayOutcome::Drive(StartDrive::run(packages, rate, tools, failures)?),

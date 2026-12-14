@@ -4,7 +4,6 @@ use std::num::NonZeroU32;
 use campfire_actions::{ActionKeys, Targeting, TetheredEnd};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
-use campfire_math::Num;
 use campfire_stats::{StartActionData, UpgradeData};
 use campfire_units::Tether;
 use campfire_values::{FilterData, Number, RelationSet, Stat};
@@ -32,6 +31,7 @@ use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
+use crate::zero_hour::stages::laid_field::LaidField;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::science_import::ScienceImport;
 use crate::zero_hour::stages::upgrade_import::plant_rods::PlantRods;
@@ -94,12 +94,12 @@ struct ConvertedModules {
 /// of a replace, its type's spawn in its object's place; of a plant's rods, a modifier.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum StartEffect<'a> {
+enum StartEffect {
     EndTethered {
         unit_type: DeclaredName,
         end: TetheredEnd,
     },
-    Spawn(LaidSpawn<'a>),
+    Spawn(LaidField),
     Perk(DeclaredName),
     Recharge {
         actions: Vec<DeclaredName>,
@@ -125,32 +125,12 @@ struct PurgedModifier {
     modifier: DeclaredName,
 }
 
-#[derive(Debug, Serialize)]
-struct LaidSpawn<'a> {
-    unit_type: DeclaredName,
-    border: LaidBorder,
-    clear: LaidClear<'a>,
-    tethered: Tether,
-}
-
 /// The field an `Upgradable` minefield lays in place of its own: the upgrade it holds by, and
 /// the table of the start action that lays it.
 #[derive(Debug)]
 struct UpgradedField {
     trigger: DeclaredName,
     start: TomlTable,
-}
-
-#[derive(Debug, Serialize)]
-struct LaidBorder {
-    spacing: Num,
-    reach: Num,
-}
-
-#[derive(Debug, Serialize)]
-struct LaidClear<'a> {
-    radius: Num,
-    of: &'a FilterData,
 }
 
 /// What the upgrades' conversion reads: the rules, the researches production converted, the
@@ -698,13 +678,13 @@ impl UpgradeImport {
         // A start the module's own effect gives, after its purges, or of its purges alone; a
         // field's and a drone's start purges nothing, as no module of the data that lays one
         // removes an upgrade.
-        let starting = |own: Option<StartEffect<'_>>| {
+        let starting = |own: Option<StartEffect>| {
             let purges = (removed.iter()).map(|modifier| {
                 StartEffect::Purge(PurgedModifier {
                     modifier: modifier.clone(),
                 })
             });
-            let effects: Vec<StartEffect<'_>> = purges.chain(own).collect();
+            let effects: Vec<StartEffect> = purges.chain(own).collect();
             (!effects.is_empty()).then(|| Self::start(&effects))
         };
         let started = |effect: ImportedModifier| ImportedModifier {
@@ -1056,12 +1036,9 @@ impl UpgradeImport {
     }
 
     /// The start action of the minefield `field` of the mine `mine`: at the unit it starts on, it
-    /// ends with no death the mines of `replaces` tethered to it when it is given, and spawns
-    /// its mine, tethered to it as an orphan, in rings a mine's width apart about the unit's body
-    /// out to its distance, the shipped `StandardMinefieldDistance` for none, and none where a
-    /// structure stands within its share of a mine's radius, `SkipIfThisMuchUnderStructure`, as
-    /// `placeMinesAroundCircle` and `placeMineAt` lay them and `MinefieldBehavior` finds its
-    /// producer (04-capabilities/actions.md, A tie names its end); why the import drops it.
+    /// ends with no death the mines of `replaces` tethered to it when it is given, and lays its
+    /// field, as `LaidField::of` lays it, tethered to it as an orphan, as `MinefieldBehavior` finds
+    /// its producer (04-capabilities/actions.md, A tie names its end); why the import drops it.
     fn minefield(
         sources: ModuleSources<'_>,
         field: &IniMinefieldMaker,
@@ -1083,40 +1060,22 @@ impl UpgradeImport {
                 Err(UpgradeDropCause::NoMine)
             }
         };
-        let (mine, mine_type) = typed(mine)?;
+        let mine = typed(mine)?;
         let ended = replaces.map(typed).transpose()?;
-        let radius = mine.geometry().bounding_circle();
-        let num = |value: f32| {
-            game_float::to_num(value)
-                .ok()
-                .filter(|&value| value >= Num::ZERO)
-                .ok_or(UpgradeDropCause::BadNumber)
-        };
-        let spacing = num(radius * 2.0)?;
-        if spacing == Num::ZERO {
-            return Err(UpgradeDropCause::BadNumber);
-        }
-        let reach = num(field.distance.unwrap_or(rules.game_data.minefield_distance))?;
-        let clear = num(radius * field.under_structure)?;
+        let laid = LaidField::of(rules, field, mine);
+        let mut laid = laid.ok_or(UpgradeDropCause::BadNumber)?;
         let ended = ended.map(|(_, unit_type)| StartEffect::EndTethered {
             unit_type,
             end: TetheredEnd::Leaves,
         });
-        let laid = StartEffect::Spawn(LaidSpawn {
-            unit_type: mine_type,
-            border: LaidBorder { spacing, reach },
-            clear: LaidClear {
-                radius: clear,
-                of: &rules.names.structures,
-            },
-            tethered: Tether::Orphans,
-        });
+        laid.tethered = Some(Tether::Orphans);
+        let laid = StartEffect::Spawn(laid);
         let effects: Vec<_> = ended.into_iter().chain([laid]).collect();
         Ok(Self::start(&effects))
     }
 
     /// The table of a start action of `effects`, at the unit it starts on.
-    fn start(effects: &[StartEffect<'_>]) -> TomlTable {
+    fn start(effects: &[StartEffect]) -> TomlTable {
         let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
         let mut table = keys.table(&StartActionData {});
         table.insert("on_resolve".to_owned(), TomlValue::of(effects));

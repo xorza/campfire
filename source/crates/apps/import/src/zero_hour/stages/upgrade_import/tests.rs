@@ -2,6 +2,7 @@ use std::num::NonZeroU16;
 
 use campfire_codec::Toml;
 use campfire_combat::MineData;
+use campfire_math::Num;
 use campfire_progression::{Thresholds, TrackData};
 use campfire_values::{EngineStat, Share};
 

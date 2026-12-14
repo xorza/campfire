@@ -21,6 +21,7 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
+use crate::zero_hour::stages::laid_field::LaidField;
 use crate::zero_hour::stages::production_import::power_strike::{
     StrafeShot, StrikeDive, StrikeDrop, StrikeGas, StrikeMissile, StrikeParadrop, StrikeRun,
     StrikeStrafe, StrikeTransport,
@@ -74,6 +75,7 @@ enum PlannedPayload<'r> {
         drop: StrikeDrop,
         falls: PlannedType<'r>,
         gas: Option<PlannedGas<'r>>,
+        field: Option<Box<PlannedField<'r>>>,
     },
     Parachute {
         drop: StrikeParadrop,
@@ -93,6 +95,15 @@ struct PlannedGas<'r> {
     death: DeclaredName,
     action: StrikeGas,
     falls: PlannedType<'r>,
+}
+
+/// The field a strike's bomb lays as it dies, as its conversion plans it: the death action of its
+/// bomb by its id, which lays it, the field, and its mine's type.
+#[derive(Debug)]
+struct PlannedField<'r> {
+    death: DeclaredName,
+    laid: LaidField,
+    mine: PlannedType<'r>,
 }
 
 /// A strike's list once its types are made: its runs, the actions they deliver by, their drops
@@ -141,11 +152,12 @@ impl<'r> StrikeList<'r> {
         })
     }
 
-    /// Makes its transports', its bombs' and their gases', its riders', its parachutes' and its
-    /// missiles' types in `names`, and gives each bomb of a gas its death action in `additions`,
-    /// once; `Transport`, `Bomb`, `Payload` or `Missile` for one that another object took the name
-    /// of, a bomb, a gas or a missile another stage typed as a unit, which flies as none, a rider
-    /// another typed as a projectile, or a parachute another typed as no flier.
+    /// Makes its transports', its bombs' and their gases' and mines', its riders', its parachutes'
+    /// and its missiles' types in `names`, and gives each bomb of a gas or a field its death
+    /// action in `additions`, once; `Transport`, `Bomb`, `Payload` or `Missile` for one that
+    /// another object took the name of, a bomb, a gas or a missile another stage typed as a unit,
+    /// which flies as none, a rider another typed as a projectile, or a parachute another typed as
+    /// no flier.
     pub(crate) fn typed(
         self,
         names: &mut ProductionNames<'r>,
@@ -154,7 +166,12 @@ impl<'r> StrikeList<'r> {
         let mut typed = StrikeMade::default();
         for planned in self.runs {
             let made = match planned.payload {
-                PlannedPayload::Bomb { drop, falls, gas } => {
+                PlannedPayload::Bomb {
+                    drop,
+                    falls,
+                    gas,
+                    field,
+                } => {
                     let fell = names.admit(falls).map_err(|_| PowerDropCause::Bomb)?;
                     if !fell.imported.is_projectile() {
                         return Err(PowerDropCause::Bomb);
@@ -174,6 +191,18 @@ impl<'r> StrikeList<'r> {
                             made: MadeSection::Gas(gas.action),
                         };
                         typed.actions.insert(gas.death, action);
+                    }
+                    if let Some(field) = field.map(|field| *field) {
+                        names.admit(field.mine).map_err(|_| PowerDropCause::Bomb)?;
+                        let deaths = &mut additions.type_mut(&bomb).deaths;
+                        if !deaths.contains(&field.death) {
+                            deaths.push(field.death.clone());
+                        }
+                        let action = ImportedAction {
+                            keys: ActionKeys::new(Targeting::None),
+                            made: MadeSection::Field(field.laid),
+                        };
+                        typed.actions.insert(field.death, action);
                     }
                     MadeSection::Drop(drop)
                 }
@@ -384,9 +413,10 @@ impl<'r> PlannedRun<'r> {
 }
 
 impl<'r> PlannedPayload<'r> {
-    /// The bombs `object` of `rules`, which fall by themselves and fire a weapon as they die, or
-    /// make a gas that does as `PlannedGas::of` converts it, each of the bomb's projectile type;
-    /// `losses` takes a bomb's height that counts structures, its homing and its gas's losses.
+    /// The bombs `object` of `rules`, which fall by themselves and fire a weapon as they die, make
+    /// a gas that does as `PlannedGas::of` converts it, or lay a field as `PlannedField::of` does,
+    /// each of the bomb's projectile type; `losses` takes a bomb's height that counts structures,
+    /// its homing and its gas's and its field's losses.
     /// `Bomb` for an object it does not drop.
     fn bomb(
         rules: &'r ZeroHourRules,
@@ -395,7 +425,8 @@ impl<'r> PlannedPayload<'r> {
     ) -> Result<Self, PowerDropCause> {
         let bomb = rules.objects.named(object).ok_or(PowerDropCause::Bomb)?;
         let gas = PlannedGas::of(bomb, rules, losses)?;
-        if bomb.death_weapons().is_empty() && gas.is_none() {
+        let field = PlannedField::of(bomb, rules, losses)?.map(Box::new);
+        if bomb.death_weapons().is_empty() && gas.is_none() && field.is_none() {
             return Err(PowerDropCause::Bomb);
         }
         let fall = StrikeDrop::fall(bomb, rules.game_data.gravity)?;
@@ -413,6 +444,7 @@ impl<'r> PlannedPayload<'r> {
             },
             falls,
             gas,
+            field,
         })
     }
 
@@ -577,6 +609,45 @@ impl<'r> PlannedGas<'r> {
                 gas: falls.name().declared().clone(),
             },
             falls,
+        }))
+    }
+}
+
+impl<'r> PlannedField<'r> {
+    /// The field `bomb`, of `rules`, lays as it dies, none of no `GenerateMinefieldBehavior`: of
+    /// one module, `GenerateOnlyOnDeath`, of a smart border always circular, of a mine of a unit
+    /// type and of no upgraded field, laid as `LaidField::of` lays it where the bomb died, its
+    /// death action's id `death_<bomb>` (other-powers.md, A minefield may ring a point); `losses`
+    /// takes its mine's scoot. `Bomb` for a bomb that lays other than that.
+    fn of(
+        bomb: &IniObject,
+        rules: &'r ZeroHourRules,
+        losses: &mut Vec<PowerDropCause>,
+    ) -> Result<Option<Self>, PowerDropCause> {
+        let mut fields = bomb.minefield_makers();
+        let Some((_, field)) = fields.next() else {
+            return Ok(None);
+        };
+        let shaped = field.on_death && field.smart_border && field.circular && !field.upgradable;
+        if fields.next().is_some() || !shaped {
+            return Err(PowerDropCause::Bomb);
+        }
+        let mine = field
+            .mine
+            .as_deref()
+            .and_then(|mine| rules.objects.named(mine));
+        let mine = mine.ok_or(PowerDropCause::Bomb)?;
+        let planned = PlannedType::of(mine, rules).map_err(|_| PowerDropCause::Bomb)?;
+        let unit_type = planned.name().declared().clone();
+        let laid = LaidField::of(rules, field, (mine, unit_type)).ok_or(PowerDropCause::Bomb)?;
+        if mine.minefield().is_some_and(|mine| mine.scoot_ms > 0.0) {
+            losses.push(PowerDropCause::MineScoot);
+        }
+        let death = ImportName::latin(&bomb.name).id("death");
+        Ok(Some(Self {
+            death: death.map_err(|_| PowerDropCause::LongName)?,
+            laid,
+            mine: planned,
         }))
     }
 }

@@ -3297,7 +3297,8 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     // and its bomb's height over structures, are lost. Levels sends Carpet's run, or at
     // `SCIENCE_Carpet3` Heavy's two, whose first bomb homes and whose second bomber starts at
     // rest, each lost. Daisy's shell makes its gas as it dies, which falls and fires as it dies,
-    // its debris and the gas's height over structures lost. Para's troopers ride parachutes to
+    // its debris and the gas's height over structures lost; Field's cluster lays its mines as it
+    // dies, their scoot lost. Para's troopers ride parachutes to
     // its point, their free fall lost; Drift's sink straight down, their drift lost. Hog, created
     // at the edge farthest from its target, fires 2 rockets a drop until its 6 bones, which set
     // off its missile's weapon where they end, and dives and strafes with its own gun; their
@@ -3348,7 +3349,18 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
           CreateLocation = CREATE_AT_EDGE_FARTHEST_FROM_TARGET\n End\n\
          Behavior = OCLSpecialPower M16\n  SpecialPowerTemplate = Blank\n  OCL = Blank\n End\n\
          Behavior = OCLSpecialPower M17\n  SpecialPowerTemplate = Jam\n  OCL = Jam\n End\n\
+         Behavior = OCLSpecialPower M18\n  SpecialPowerTemplate = Field\n  OCL = Field\n End\n\
         End\n\
+        Object Cluster\n KindOf = PROJECTILE\n Locomotor = SET_NORMAL None\n\
+         Body = ActiveBody M1\n  MaxHealth = 100.0\n  InitialHealth = 100.0\n End\n\
+         Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 1\n End\n\
+         Behavior = HeightDieUpdate M3\n  TargetHeight = 60.0\n End\n\
+         Behavior = GenerateMinefieldBehavior M4\n  MineName = Mine\n\
+          DistanceAroundObject = 80\n  GenerateOnlyOnDeath = Yes\n  SmartBorder = Yes\n\
+          SmartBorderSkipInterior = No\n  AlwaysCircular = Yes\n End\nEnd\n\
+        Object Mine\n KindOf = MINE IMMOBILE\n\
+         Behavior = MinefieldBehavior M1\n  ScootFromStartingPointTime = 1000\n End\n\
+         Geometry = CYLINDER\n GeometryMajorRadius = 30.0\n GeometryHeight = 5.0\nEnd\n\
         Object Rocket\n KindOf = PROJECTILE\n Behavior = DumbProjectileBehavior M1\n End\nEnd\n\
         Object Trooper\n KindOf = INFANTRY\n Locomotor = SET_NORMAL TankTreads\nEnd\n\
         Object Chute\n KindOf = PARACHUTE\n Locomotor = SET_NORMAL ChuteCanopy\n\
@@ -3417,6 +3429,8 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
          End\nEnd\n\
         ObjectCreationList Lone\n DeliverPayload\n  Transport = Bomber\n  FormationSize = 0\n\
           Payload = Bomb\n End\nEnd\n\
+        ObjectCreationList Field\n DeliverPayload\n  Transport = Bomber\n  Payload = Cluster\n\
+          StartAtMaxSpeed = Yes\n End\nEnd\n\
         ObjectCreationList Daisy\n DeliverPayload\n  Transport = Bomber\n  Payload = Shell\n\
           StartAtMaxSpeed = Yes\n End\nEnd\n\
         ObjectCreationList Fizzle\n DeliverPayload\n  Transport = Bomber\n  Payload = Flung\n\
@@ -3465,12 +3479,13 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         SpecialPower Hog\n ReloadTime = 1000\nEnd\n\
         SpecialPower Uneven\n ReloadTime = 1000\nEnd\n\
         SpecialPower Blank\n ReloadTime = 1000\nEnd\n\
-        SpecialPower Jam\n ReloadTime = 1000\nEnd\n";
+        SpecialPower Jam\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Field\n ReloadTime = 1000\nEnd\n";
     const SETS: &str = "CommandSet CenterSet\n 1 = Command_Carpet\n 2 = Command_Cutter\n\
          3 = Command_Para\n 4 = Command_Above\n 5 = Command_Levels\n 6 = Command_Mixed\n\
          7 = Command_Grounded\n 8 = Command_Lone\n 9 = Command_Leveled\n 10 = Command_Daisy\n\
          11 = Command_Fizzle\n 12 = Command_Drift\n 13 = Command_Boxed\n 14 = Command_Hog\n\
-         15 = Command_Uneven\n 16 = Command_Blank\n 17 = Command_Jam\nEnd\n";
+         15 = Command_Uneven\n 16 = Command_Blank\n 17 = Command_Jam\n 18 = Command_Field\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Carpet\n Command = SPECIAL_POWER\n SpecialPower = Carpet\nEnd\n\
         CommandButton Command_Cutter\n Command = SPECIAL_POWER\n SpecialPower = Cutter\nEnd\n\
@@ -3488,7 +3503,8 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         CommandButton Command_Hog\n Command = SPECIAL_POWER\n SpecialPower = Hog\nEnd\n\
         CommandButton Command_Uneven\n Command = SPECIAL_POWER\n SpecialPower = Uneven\nEnd\n\
         CommandButton Command_Blank\n Command = SPECIAL_POWER\n SpecialPower = Blank\nEnd\n\
-        CommandButton Command_Jam\n Command = SPECIAL_POWER\n SpecialPower = Jam\nEnd\n";
+        CommandButton Command_Jam\n Command = SPECIAL_POWER\n SpecialPower = Jam\nEnd\n\
+        CommandButton Command_Field\n Command = SPECIAL_POWER\n SpecialPower = Field\nEnd\n";
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
     };
@@ -3527,7 +3543,8 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             levels.id.clone(),
             daisy.id,
             drift.id,
-            hog.id.clone()
+            hog.id.clone(),
+            PowerNames::of("Field").unwrap().id,
         ]
     );
     let ms = |ms: i64| Number::from(ms);
@@ -3694,6 +3711,23 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         bomb: declared("shell"),
     });
     assert_eq!(import.actions[&declared("drop_daisy")].made, drop_daisy);
+    // Field's cluster dies with an action of no target that lays its mines where it died: one
+    // at its center, ringed by mines 2 × 30 = 60 m apart out to 80 m, none within 30 × 0.33 m of
+    // a structure; its mine's scoot is lost.
+    let death = declared("death_cluster");
+    let table = Toml::write(&import.actions[&death].table());
+    for line in [
+        "kind = \"death\"",
+        "targeting = \"none\"",
+        "[[on_resolve]]\nto = \"source\"",
+        "[on_resolve.spawn]\nunit_type = \"mine\"",
+        "[on_resolve.spawn.border]\ncentered = true\nreach = \"80\"\nspacing = \"60\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    assert!(!table.contains("tethered"), "{table}");
+    let cluster = (stores.additions.iter()).find(|(name, _)| **name == TypeName::named("cluster"));
+    assert_eq!(cluster.unwrap().1.deaths, [death]);
     // Para's drop spawns each trooper inside a chute where its bomber is, which sinks to the
     // point the drop reached; Drift's, inside a canopy, which sinks straight down.
     let paradrop = |parachute: &str, directly| {
@@ -3852,8 +3886,8 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     assert_eq!(
         types,
         [
-            "bomb", "bomber", "canopy", "center", "chute", "gas", "rocket", "shell", "smart",
-            "trooper", "zone"
+            "bomb", "bomber", "canopy", "center", "chute", "cluster", "gas", "mine", "rocket",
+            "shell", "smart", "trooper", "zone"
         ]
     );
     let dropped = stores.losses.dropped(|loss| match loss {
@@ -3887,6 +3921,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             ("Command_Uneven", PowerDropCause::StrikeNumber),
             ("Command_Blank", PowerDropCause::Missile),
             ("Command_Jam", PowerDropCause::Strafe),
+            ("Command_Field", PowerDropCause::MineScoot),
             ("Zone", PowerDropCause::FreeFall),
             ("Zone", PowerDropCause::Drift),
             ("Zone", PowerDropCause::Transport),

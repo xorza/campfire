@@ -114,6 +114,9 @@ pub(crate) enum Play {
     /// GLA, at rank 5, learns Sneak Attack and places its start on open ground, which becomes
     /// its tunnel.
     SneakAttack,
+    /// China, at rank 3, learns the cluster mines and casts them on open ground, where its cargo
+    /// plane's bomb lays 8 mines apart.
+    ClusterMines,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

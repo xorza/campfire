@@ -43,8 +43,9 @@ pub(crate) struct DeathRun {
 }
 
 impl DeathActions {
-    /// The death actions of each unit type that stands with a `combat.deaths`, each an action of
-    /// its package, with the death kinds it runs for; an error for a name the package does not
+    /// The death actions of each unit type with a `combat.deaths`, a delivery's among them, as a
+    /// strike's bomb runs its own as it ends (09-zero-hour.md, A bomb's gas is its death's
+    /// delivery), each an action of its package, with the death kinds it runs for; an error for a name the package does not
     /// have, or a death kind the mode does not.
     pub(crate) fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let actions = cx.book::<ActionBook>()?;
@@ -71,7 +72,7 @@ impl DeathActions {
             kinds.insert(loaded.action, deaths);
         }
         let mut book = ByIdBuilder::default();
-        for unit in cx.standing() {
+        for unit in cx.types() {
             let Some(data) = unit.data.section::<CombatData>() else {
                 continue;
             };
