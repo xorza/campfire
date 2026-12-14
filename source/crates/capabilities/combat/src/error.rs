@@ -23,6 +23,10 @@ pub enum CombatDataError {
     /// A weapon's own period that is not whole milliseconds above 0 at a rank.
     #[error("a weapon's own period is whole milliseconds above 0")]
     Period,
+    /// A weapon's most period below its least at a rank (superweapons.md, The Scud Storm is an
+    /// attack its power orders).
+    #[error("a weapon's `period_ms_max` is at least its `period_ms`")]
+    PeriodMax,
     /// A weapon's own damage that is not a number at least 0 at a rank.
     #[error("a weapon's own damage is a number at least 0")]
     Amount,
@@ -40,9 +44,12 @@ pub enum CombatDataError {
     /// A splash's outer ring whose amount is not a number at least 0 at a rank.
     #[error("a splash's outer ring deals a number at least 0")]
     OuterAmount,
-    /// A scatter, and no projectile delivery that flies to a point for it to aim.
-    #[error("a scatter aims a projectile of its delivery that flies to a point")]
+    /// A scatter or a pattern, and no projectile delivery that flies to a point for it to aim.
+    #[error("a scatter or a pattern aims a projectile of its delivery that flies to a point")]
     Scatter,
+    /// A pattern of a weapon of no clip, which keeps the places its shots used.
+    #[error("a pattern goes with a clip")]
+    PatternClip,
     /// A splash at its source's place, one that spares its source's kin, or a suicide, each of
     /// a hit at once, beside a delivery, whose splash goes off where its projectile ends
     /// (04-capabilities/combat.md, An attack may spend its unit).

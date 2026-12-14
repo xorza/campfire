@@ -74,6 +74,8 @@ impl ZeroHourRules {
         let objects = install
             .read_inis("Crate", objects, ObjectFiles::read)?
             .finish();
+        let mut weapons = install.read_inis("Weapon", WeaponIni::default(), WeaponIni::read)?;
+        weapons.take_death_weapons(&objects);
         Ok(Self {
             variations: VariationImport::of(&objects),
             poison: PoisonProfile::of(&objects),
@@ -119,7 +121,7 @@ impl ZeroHourRules {
                 MultiplayerIni::default(),
                 MultiplayerIni::read,
             )?,
-            weapons: install.read_inis("Weapon", WeaponIni::default(), WeaponIni::read)?,
+            weapons,
             armors: install.read_inis("Armor", ArmorIni::default(), ArmorIni::read)?,
             particles: install.read_inis(
                 "ParticleSystem",

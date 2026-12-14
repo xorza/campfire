@@ -49,7 +49,10 @@ fn case(keys: &str) -> Seen {
         "missile",
         &UnitTypeCore::default(),
     );
-    let steer = SteerData::builder(Num::int(1350), 10_000).build().unwrap();
+    let steer = SteerData::builder(Num::int(1350))
+        .fuel_ms(10_000)
+        .build()
+        .unwrap();
     let flight = ProjectileFlightData::Steered(steer);
     Projectiles::load_type(
         &mut game,

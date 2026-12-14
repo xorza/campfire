@@ -35,6 +35,8 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
             damage_type: DamageType::SmallArms,
             death_type: DeathType::Normal,
             delay: ShotDelay::Fixed(100),
+            pattern: Vec::new(),
+            pattern_scale: 0.0,
             clip_size: 3,
             clip_reload_ms: 700,
             reloads_at_home: false,
@@ -74,7 +76,26 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
     };
     assert_eq!(cannon.collides, collides);
     assert_eq!(cannon.affects, RadiusAffects::DEFAULT);
-    assert_eq!(ini.get("Pistol").unwrap().delay, ShotDelay::Random);
+    assert_eq!(
+        ini.get("Pistol").unwrap().delay,
+        ShotDelay::Random { min: 200, max: 400 }
+    );
+    // A pattern's points in order, of either case and of a label cut from its value or not, and
+    // its scale; none and 0 by default.
+    let mut scud = WeaponIni::default();
+    let text = b"Weapon Scud\n  ScatterTargetScalar = 120\n  ScatterTarget = X: 0.5 Y:-1\n  \
+        scattertarget = x:-0.25 y: 0\nEnd\n";
+    scud.read(text).unwrap();
+    let scud = scud.get("Scud").unwrap();
+    assert_eq!(
+        (scud.pattern.clone(), scud.pattern_scale),
+        (vec![[0.5, -1.0], [-0.25, 0.0]], 120.0)
+    );
+    let pistol = ini.get("Pistol").unwrap();
+    assert_eq!(
+        (pistol.pattern.clone(), pistol.pattern_scale),
+        (vec![], 0.0)
+    );
     // A weapon that names no type is of the default; a type of none of the game's names is
     // refused, as the game's reader refuses it.
     assert_eq!(

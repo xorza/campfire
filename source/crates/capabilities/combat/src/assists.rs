@@ -90,9 +90,32 @@ impl Assists {
         Ok(())
     }
 
+    /// Takes, on the server, after the strikes and before the calls read them, each unit that
+    /// fired in their order: one whose attack target counts its shots, a call's or an ability's,
+    /// counts its shot at it, and drops it with its last (04-capabilities/combat.md, An attack
+    /// may ask for help; 04-capabilities/combat.md, An ability may give its unit a target).
+    pub(crate) fn count_shots(
+        fired: Res<'_, FiredUnits>,
+        mut units: Query<'_, '_, (&StableId, &mut ActionProgress), (Without<Dead>, Acting)>,
+        mut indexes: ProgressIndexes<'_>,
+    ) {
+        for &FiredUnit { unit, target, .. } in fired.iter() {
+            let Ok((&id, mut progress)) = units.get_mut(unit) else {
+                continue;
+            };
+            if let Some(held) = progress.held_target()
+                && held.aim() == target
+            {
+                let next = held.fired();
+                if next != Some(held) {
+                    progress.set_attack_target(next, &mut indexes.of(id, unit));
+                }
+            }
+        }
+    }
+
     /// Takes, on the server, after the strikes and before their record takes them, each unit that
-    /// fired in their order: one that assists counts its shot at the unit it was called to, and
-    /// drops it with its last; then a shot at an enemy of a weapon that asks for help calls each
+    /// fired in their order: a shot at an enemy of a weapon that asks for help calls each
     /// living unit of its attacker's player and type, of assists, whose center lies within the
     /// weapon's range of its attacker's on the ground plane, and that is free: its tags and its
     /// motion let it attack, it has no attack in its windup, and its weapon chosen, if one, is
@@ -128,18 +151,9 @@ impl Assists {
             action,
         } in fired.iter()
         {
-            let Ok(((&id, position, owner, &unit_type), mut progress, _)) = units.get_mut(unit)
-            else {
+            let Ok(((_, position, owner, &unit_type), ..)) = units.get(unit) else {
                 continue;
             };
-            if let (Some(TargetSource::Assist { shots }), AttackAim::Enemy(victim)) =
-                (progress.target_source(), target)
-                && progress.attack_target() == Some(target)
-            {
-                let left = NonZeroU8::new(shots.get() - 1);
-                let assist = left.map(|shots| AttackTarget::assisted(victim, shots));
-                progress.set_attack_target(assist, &mut indexes.of(id, unit));
-            }
             let range = weapons.get(action).and_then(|weapon| weapon.assist);
             let (Some(range), AttackAim::Enemy(victim), Some(&owner)) = (range, target, owner)
             else {
@@ -219,7 +233,7 @@ impl PartHold for ActionProgress {
                 let modifier = book.get(unit_type).and_then(|assists| assists.modifier);
                 wanted.extend(modifier);
             }
-            Some(TargetSource::Ability { modifier }) => wanted.push(modifier),
+            Some(TargetSource::Ability { modifier, .. }) => wanted.push(modifier),
             Some(TargetSource::Order | TargetSource::Scan | TargetSource::Retaliation { .. })
             | None => {}
         }

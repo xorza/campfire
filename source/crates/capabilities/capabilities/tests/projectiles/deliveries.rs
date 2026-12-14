@@ -139,7 +139,10 @@ fn a_script_launches_a_projectile_only_in_the_form_its_type_flies() {
     let line = flying(ProjectileFlightData::Line(stopping));
     let homing = flying(ProjectileFlightData::Homing(stopping));
     let curved = flying(ProjectileFlightData::Curve(curve));
-    let steer = SteerData::builder(Num::int(90), 1000).build().unwrap();
+    let steer = SteerData::builder(Num::int(90))
+        .fuel_ms(1000)
+        .build()
+        .unwrap();
     let steered = flying(ProjectileFlightData::Steered(steer));
     let two = NonZeroU8::new(2).unwrap();
     for (data, count, launches) in [

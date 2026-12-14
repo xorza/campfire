@@ -1,4 +1,4 @@
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU64};
 
 use campfire_common::Ticks;
 use campfire_declarations::PerId;
@@ -164,14 +164,16 @@ pub(crate) struct StreakStage {
 }
 
 /// Where a weapon's rate comes from: a place among its unit's stats, its attacks a second, or its
-/// own time from one attack's start to the next at each rank, a tick at least, with the stats
-/// that speed it, if any does (04-capabilities/combat.md, A weapon's own period may speed up by a
-/// stat).
+/// own time from one attack's start to the next at each rank, a tick at least, of which each
+/// attack draws its own up to its most when it has one, at least its least at each rank, with the
+/// stats that speed it, if any does (04-capabilities/combat.md, A weapon's own period may speed up
+/// by a stat; superweapons.md, The Scud Storm is an attack its power orders).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rate {
     Stat(StatId),
     Period {
         ticks: PerRank<Ticks>,
+        most: Option<PerRank<Ticks>>,
         bonus: Option<BonusStats>,
     },
 }
@@ -195,7 +197,58 @@ pub enum WeaponDamage {
 pub enum WeaponDelivery {
     AtOnce,
     Slow(Speed),
-    Projectile { scatter: Option<Scatter> },
+    Projectile {
+        scatter: Option<Scatter>,
+        pattern: Option<Pattern>,
+    },
+}
+
+/// What a weapon's period is asked of: a unit of stats `stats`, the weapon at `rank`, of a windup
+/// of `windup`, at `hz` ticks a second.
+#[derive(Debug, Clone, Copy)]
+pub struct PeriodAsk<'a> {
+    pub stats: &'a [Num],
+    pub rank: Rank,
+    pub windup: Ticks,
+    pub hz: u32,
+}
+
+/// A weapon's pattern as the match runs it (superweapons.md, The Scud Storm is an attack its
+/// power orders): the offsets about its target on the ground, each its point times its scale,
+/// rounded once at the load, at most `PatternData::MOST_POINTS`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pattern {
+    pub(crate) offsets: Box<[[Num; 2]]>,
+}
+
+impl Pattern {
+    /// The place among its offsets of a shot of a clip whose shots aimed at the places `used`,
+    /// a bit each: the one at `draw`'s pick among those unused, in their order, as Zero Hour's
+    /// `Weapon::privateFireWeapon` draws among its unused `ScatterTarget`s; none once the clip
+    /// used them all, as such a shot aims at its target.
+    pub fn place(&self, used: u64, draw: impl FnOnce(NonZeroU64) -> u64) -> Option<u8> {
+        let all = u64::MAX >> (u64::BITS - self.places());
+        let unused = all & !used;
+        let left = NonZeroU64::new(u64::from(unused.count_ones()))?;
+        let pick = draw(left);
+        debug_assert!(pick < left.get(), "a draw below its bound");
+        let mut free = unused;
+        for _ in 0..pick {
+            free &= free - 1;
+        }
+        Some(u8::try_from(free.trailing_zeros()).expect("64 places at most"))
+    }
+
+    /// The count of its places, 1 to 64.
+    pub fn places(&self) -> u32 {
+        u32::try_from(self.offsets.len()).expect("64 places at most")
+    }
+
+    /// The point of the ground its offset at `place` aims at about `position`.
+    pub fn point(&self, place: u8, position: Vec3) -> Vec3 {
+        let [x, z] = self.offsets[usize::from(place)];
+        Vec3::new(position.x + x, Num::ZERO, position.z + z)
+    }
 }
 
 /// A weapon's clip at one rank: the shots it fires before it reloads, the ticks of its reload,
@@ -316,7 +369,15 @@ impl Weapon {
     /// Its projectile's scatter, if it has one.
     pub const fn scatter(&self) -> Option<&Scatter> {
         match &self.delivery {
-            WeaponDelivery::Projectile { scatter } => scatter.as_ref(),
+            WeaponDelivery::Projectile { scatter, .. } => scatter.as_ref(),
+            WeaponDelivery::AtOnce | WeaponDelivery::Slow(_) => None,
+        }
+    }
+
+    /// Its projectile's pattern, if it has one.
+    pub const fn pattern(&self) -> Option<&Pattern> {
+        match &self.delivery {
+            WeaponDelivery::Projectile { pattern, .. } => pattern.as_ref(),
             WeaponDelivery::AtOnce | WeaponDelivery::Slow(_) => None,
         }
     }
@@ -331,13 +392,30 @@ impl Weapon {
         matches!(self.delivery, WeaponDelivery::Slow(_))
     }
 
-    /// The ticks from the start of one attack to the next at the earliest, at `hz` ticks a second,
-    /// for a unit of stats `stats` and the weapon at `rank`, of a windup of `windup`: its own
-    /// period, sped by its rate bonus, or the tick rate over its rate exactly, rounded up, at
-    /// least one bit of a second; either longer than its windup.
-    pub fn period(&self, stats: &[Num], rank: Rank, windup: Ticks, hz: u32) -> Ticks {
+    /// The ticks from the start of one attack to the next at the earliest, as `ask` asks: its own
+    /// period, of its least ticks plus `draw`'s pick below the count from its least to its most
+    /// when it has one, which only such a period calls, sped by its rate bonus, or the tick rate
+    /// over its rate exactly, rounded up, at least one bit of a second; either longer than its
+    /// windup.
+    pub fn period(&self, ask: PeriodAsk<'_>, draw: impl FnOnce(NonZeroU64) -> u64) -> Ticks {
+        let PeriodAsk {
+            stats,
+            rank,
+            windup,
+            hz,
+        } = ask;
         let period = match &self.rate {
-            Rate::Period { ticks, .. } => self.sped(stats, *ticks.at(rank)),
+            Rate::Period { ticks, most, .. } => {
+                let least = *ticks.at(rank);
+                let span = most
+                    .as_ref()
+                    .map_or(0, |most| most.at(rank).get() - least.get());
+                let drawn = match NonZeroU64::new(span) {
+                    Some(span) => least.get() + draw(span.saturating_add(1)),
+                    None => least.get(),
+                };
+                self.sped(stats, Ticks::new(drawn))
+            }
             Rate::Stat(rate) => {
                 let rate = stats.get(rate.index()).copied().unwrap_or(Num::ZERO);
                 // A count of ticks, not a number: up to 2³² · 2²⁴ at the least rate, past a `Num`.
@@ -497,7 +575,7 @@ pub(crate) mod internals {
     use crate::attack_data::PreAttackEach;
     use crate::per_rank::PerRank;
     use crate::weapon::{
-        ClipRule, OuterRing, Pitch, PreAttackRule, Rate, Scatter, Splash, Stages, Streak,
+        ClipRule, OuterRing, Pattern, Pitch, PreAttackRule, Rate, Scatter, Splash, Stages, Streak,
         StreakFall, StreakStage, Weapon, WeaponDamage, WeaponDelivery,
     };
 
@@ -506,6 +584,7 @@ pub(crate) mod internals {
         pub fn period(ticks: impl IntoIterator<Item = Ticks>) -> Self {
             Self::Period {
                 ticks: PerRank::of(ticks),
+                most: None,
                 bonus: None,
             }
         }
@@ -632,6 +711,7 @@ pub(crate) mod internals {
         pub resource_cost: Option<ResourceAmount>,
         pub splash: Option<Splash>,
         pub scatter: Option<Num>,
+        pub pattern: Option<Box<[[Num; 2]]>>,
         pub pitch: Option<Pitch>,
         pub speed: Option<Speed>,
         pub streak: Option<Streak>,
@@ -662,6 +742,7 @@ pub(crate) mod internals {
                 resource_cost: None,
                 splash: None,
                 scatter: None,
+                pattern: None,
                 pitch: None,
                 speed: None,
                 streak: None,
@@ -704,11 +785,13 @@ pub(crate) mod internals {
                 radius,
                 tags: Box::new([]),
             });
+            let pattern = weapon.pattern.map(|offsets| Pattern { offsets });
             let delivery = match (weapon.projectile, weapon.speed) {
-                (Some(_), None) => WeaponDelivery::Projectile { scatter },
+                (Some(_), None) => WeaponDelivery::Projectile { scatter, pattern },
                 (Some(_), Some(_)) => panic!("a test's weapon of a projectile has no speed"),
                 (None, speed) => {
                     assert!(scatter.is_none(), "a test's scatter is a projectile's");
+                    assert!(pattern.is_none(), "a test's pattern is a projectile's");
                     speed.map_or(WeaponDelivery::AtOnce, WeaponDelivery::Slow)
                 }
             };

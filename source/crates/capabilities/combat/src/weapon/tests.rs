@@ -60,6 +60,18 @@ impl StageIndex {
     }
 }
 
+/// The period of `weapon` asked of stats, a rank, a windup and a tick rate, of a weapon whose
+/// period draws nothing.
+fn least(weapon: &Weapon, (stats, rank, windup, hz): (&[Num], Rank, Ticks, u32)) -> Ticks {
+    let ask = PeriodAsk {
+        stats,
+        rank,
+        windup,
+        hz,
+    };
+    weapon.period(ask, |_| panic!("a period of no most draws nothing"))
+}
+
 fn decimal(text: &str) -> Num {
     Num::from_str(text).unwrap()
 }
@@ -83,7 +95,7 @@ fn a_period_is_the_tick_rate_over_the_rate_rounded_up_and_past_the_windup() {
         (&none[..], u32::MAX, 0, u64::from(u32::MAX) << 24),
     ];
     for (values, hz, windup, period) in cases {
-        let got = weapon().period(values, Rank::FIRST, Ticks::new(windup), hz);
+        let got = least(&weapon(), (values, Rank::FIRST, Ticks::new(windup), hz));
         assert_eq!(got, Ticks::new(period), "{values:?} at {hz} after {windup}");
     }
 }
@@ -105,15 +117,15 @@ fn a_weapon_of_its_own_period_and_amount_reads_them_at_its_rank_and_no_stat() {
     let weapon = own([3, 2], [5, 0]);
     let second = Rank::new(2).unwrap();
     assert_eq!(
-        weapon.period(&stats, Rank::FIRST, Ticks::ZERO, 30),
+        least(&weapon, (&stats, Rank::FIRST, Ticks::ZERO, 30)),
         Ticks::new(3)
     );
     assert_eq!(
-        weapon.period(&stats, Rank::FIRST, Ticks::new(3), 30),
+        least(&weapon, (&stats, Rank::FIRST, Ticks::new(3), 30)),
         Ticks::new(4)
     );
     assert_eq!(
-        weapon.period(&stats, second, Ticks::ZERO, 30),
+        least(&weapon, (&stats, second, Ticks::ZERO, 30)),
         Ticks::new(2)
     );
     assert_eq!(weapon.damage(&stats, Rank::FIRST), Num::int(5));
@@ -136,6 +148,74 @@ fn a_weapon_of_its_own_period_and_amount_reads_them_at_its_rank_and_no_stat() {
 }
 
 #[test]
+fn a_period_of_a_most_draws_its_ticks_from_its_least_to_its_most_at_its_rank() {
+    // Rank 1 from 3 to 5 ticks draws below 5 − 3 + 1 = 3: a pick of 0 is 3, of 2 is 5, and a
+    // windup of 6 still bounds it, to 7. Rank 2 from 2 to 2 draws nothing.
+    let weapon = Weapon {
+        rate: Rate::Period {
+            ticks: PerRank::of([Ticks::new(3), Ticks::new(2)]),
+            most: Some(PerRank::of([Ticks::new(5), Ticks::new(2)])),
+            bonus: None,
+        },
+        ..own([3, 2], [1, 1])
+    };
+    let drawn = |rank, windup, pick: u64| {
+        let ask = PeriodAsk {
+            stats: &[],
+            rank,
+            windup: Ticks::new(windup),
+            hz: 30,
+        };
+        weapon.period(ask, |count| {
+            assert_eq!(count.get(), 3);
+            pick
+        })
+    };
+    assert_eq!(drawn(Rank::FIRST, 0, 0), Ticks::new(3));
+    assert_eq!(drawn(Rank::FIRST, 0, 2), Ticks::new(5));
+    assert_eq!(drawn(Rank::FIRST, 6, 0), Ticks::new(7));
+    let second = Rank::new(2).unwrap();
+    assert_eq!(
+        least(&weapon, (&[], second, Ticks::ZERO, 30)),
+        Ticks::new(2)
+    );
+}
+
+#[test]
+fn a_patterns_shot_takes_the_unused_place_its_draw_picks_until_none_is_left() {
+    // Three offsets: with none used, a pick of 1 among 3 is place 1; with 0 and 2 used, the
+    // one left, place 1, by a pick below 1; with 1 used, a pick of 1 among {0, 2} is 2; with all
+    // used, none, as the shot aims at its target, and no draw.
+    let pattern = Pattern {
+        offsets: Box::new([
+            [Num::int(4), Num::ZERO],
+            [Num::ZERO, Num::int(-4)],
+            [Num::int(-2), Num::int(2)],
+        ]),
+    };
+    let place = |used: u64, pick: u64, left: u64| {
+        pattern.place(used, |count| {
+            assert_eq!(count.get(), left);
+            pick
+        })
+    };
+    assert_eq!(place(0, 1, 3), Some(1));
+    assert_eq!(place(0b101, 0, 1), Some(1));
+    assert_eq!(place(0b010, 1, 2), Some(2));
+    assert_eq!(place(0b111, 0, 0), None);
+    // A place's point is its offset about the target, on the ground: place 2 about (10, 5, 20).
+    assert_eq!(
+        pattern.point(2, Vec3::new(Num::int(10), Num::int(5), Num::int(20))),
+        Vec3::new(Num::int(8), Num::ZERO, Num::int(22))
+    );
+    // A pattern of 64 offsets, all used but the last, takes it.
+    let full = Pattern {
+        offsets: vec![[Num::ZERO; 2]; 64].into_boxed_slice(),
+    };
+    assert_eq!(full.place(u64::MAX >> 1, |_| 0), Some(63));
+}
+
+#[test]
 fn a_rate_bonus_divides_its_own_period_and_reload_by_one_more_than_it_rounded_down() {
     // A period of 8 ticks and a reload of 21, by the stat 0: at 0, 8 and 21; at 1, 4 and 10.5,
     // down to 10; at 2, 8 ÷ 3 = 2.67, down to 2, and 7; at −0.5, 16 and 42. At −1 or below, a
@@ -152,7 +232,7 @@ fn a_rate_bonus_divides_its_own_period_and_reload_by_one_more_than_it_rounded_do
     };
     let ticks = |bonus: Num, windup: u64| {
         let stats = [bonus];
-        let period = weapon.period(&stats, Rank::FIRST, Ticks::new(windup), 30);
+        let period = least(&weapon, (&stats, Rank::FIRST, Ticks::new(windup), 30));
         let reload = weapon.clip(&stats, Rank::FIRST).unwrap().reload;
         [period.get(), reload.get()]
     };
@@ -164,7 +244,7 @@ fn a_rate_bonus_divides_its_own_period_and_reload_by_one_more_than_it_rounded_do
     assert_eq!(ticks(Num::int(-3), 0), [8 << 24, 21 << 24]);
     assert_eq!(ticks(Num::int(2), 3), [4, 7]);
     // A unit that holds no value of the stat fires at the weapon's own period.
-    assert_eq!(weapon.period(&[], Rank::FIRST, Ticks::ZERO, 30).get(), 8);
+    assert_eq!(least(&weapon, (&[], Rank::FIRST, Ticks::ZERO, 30)).get(), 8);
 }
 
 #[test]

@@ -16,6 +16,7 @@ fn pulse_weapon(game: &mut Match, period: u64, clip: Option<ClipRule>, affects: 
     let weapon = TestWeapon {
         rate: Rate::Period {
             ticks: PerRank::of([Ticks::new(period)]),
+            most: None,
             bonus: None,
         },
         damage: WeaponDamage::amount([Num::int(10)]),
@@ -205,6 +206,7 @@ fn defense(game: &mut Match, scan: u64, suicide: Option<i64>) -> (Pulse, [UnitTy
     let weapon = TestWeapon {
         rate: Rate::Period {
             ticks: PerRank::of([Ticks::new(5)]),
+            most: None,
             bonus: None,
         },
         damage: WeaponDamage::amount([Num::int(10)]),

@@ -21,9 +21,9 @@ use crate::pass_queue::PassQueue;
 use crate::splash_shot::SplashShot;
 use crate::streak_shots::{FiredShot, StreakShot, StreakShots};
 use crate::volley::{GoingOff, Volley};
-use crate::weapon::Weapon;
+use crate::weapon::{PeriodAsk, Weapon};
 use crate::wielded::Wielded;
-use crate::{ROLL_STREAM, SCATTER_STREAM};
+use crate::{PATTERN_STREAM, PERIOD_STREAM, ROLL_STREAM, SCATTER_STREAM};
 
 /// The strike of each attack whose windup ended, in Hit, after its attacker's toggles took their
 /// pay.
@@ -207,12 +207,27 @@ impl Striking {
                 .in_progress()
                 .and_then(InProgress::started)
                 .expect("an attack going off started");
-            let period = weapon.period(stats, rank, values.windup, clock.rate().hz().get());
+            // The place of its pattern the shot aims at, drawn among those its clip has not
+            // used, which the clip keeps, on every host (superweapons.md, The Scud Storm is an
+            // attack its power orders).
+            let place = weapon.pattern().and_then(|pattern| {
+                pattern.place(clips.used(action), |count| {
+                    rng.open(PATTERN_STREAM, source).below(count)
+                })
+            });
             let clip = weapon.clip(stats, rank);
-            let reloads = clip.is_some_and(|clip| clips.shoot(action, clip));
+            let reloads = clip.is_some_and(|clip| clips.shoot(action, clip, place));
             let ready = match clip {
                 Some(clip) if reloads => clip.reload,
-                _ => period,
+                _ => {
+                    let ask = PeriodAsk {
+                        stats,
+                        rank,
+                        windup: values.windup,
+                        hz: clock.rate().hz().get(),
+                    };
+                    weapon.period(ask, |count| rng.open(PERIOD_STREAM, source).below(count))
+                }
             };
             let ready_at = started.after(ready);
             Cooldowns::of(&mut times, None).commit(SlotCommit {
@@ -261,6 +276,12 @@ impl Striking {
                             (position.get(), tags)
                         }),
                 };
+                // A shot at a place of its pattern aims at the ground there, of no tags, as Zero
+                // Hour's drops its victim for the pattern's point.
+                let patterned = weapon.pattern().zip(place).zip(aimed);
+                let patterned = patterned
+                    .map(|((pattern, place), (position, _))| pattern.point(place, position));
+                let aimed = patterned.map_or(aimed, |at| Some((at, TagSet::NONE)));
                 let scattered = weapon.scatter().zip(aimed).and_then(|(scatter, aimed)| {
                     let (position, tags) = aimed;
                     scatter.point(position, tags, || {
@@ -268,7 +289,7 @@ impl Striking {
                         [draws.fraction(), draws.fraction()]
                     })
                 });
-                let target = match (scattered, target) {
+                let target = match (scattered.or(patterned), target) {
                     (Some(at), _) | (None, AttackAim::Ground(at)) => ActionTarget::Point(at),
                     (None, AttackAim::Enemy(unit) | AttackAim::Forced(unit)) => {
                         ActionTarget::Unit(unit)

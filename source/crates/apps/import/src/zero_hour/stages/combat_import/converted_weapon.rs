@@ -3,8 +3,9 @@ use std::num::NonZeroU32;
 
 use campfire_actions::{ActionKeys, ActionRange, RangeField, Targeting};
 use campfire_combat::{
-    AssistData, AttackData, BonusData, ClipData, ClipRefill, FallData, OuterData, PitchData,
-    PreAttackData, PreAttackEach, ScatterData, SplashData, StageData, StreakData, WeaponValue,
+    AssistData, AttackData, BonusData, ClipData, ClipRefill, FallData, OuterData, PatternData,
+    PitchData, PreAttackData, PreAttackEach, ScatterData, SplashData, StageData, StreakData,
+    WeaponValue,
 };
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num, Rounding};
@@ -145,7 +146,7 @@ impl<'a> ConvertedWeapon<'a> {
         let by_projectile = object.is_some() || key.set_off_by_projectile();
         let spares_kin = weapon.affects.not_similar && weapon.affects.allies && !by_projectile;
         let scatters = weapon.scatter > 0.0 || weapon.infantry_scatter > 0.0;
-        if scatters && object.is_none() {
+        if (scatters || !weapon.pattern.is_empty()) && object.is_none() {
             return Err(WeaponDropCause::Scatter);
         }
         // `SUICIDE` deals the blast's source `HUGE_DAMAGE_AMOUNT` of its kind and its death
@@ -208,15 +209,23 @@ impl<'a> ConvertedWeapon<'a> {
         // its reload (09-zero-hour.md, A clip of one shot is a clip); a weapon fired as its holder
         // dies or a mine of it goes off, or one that spends it, fires once, so its period is a
         // frame, the least.
-        let period = match weapon.delay {
-            _ if key.fires_once() || suicide.is_some() => 1,
-            _ if weapon.clip_size == 1 => weapon.clip_reload_ms,
-            ShotDelay::Fixed(delay) => delay,
-            ShotDelay::Random => return Err(WeaponDropCause::RandomDelay),
+        // A range of delays is the least and the most of the frames each shot draws from, both
+        // inclusive, as `getDelayBetweenShots` draws its `GameLogicRandomValue` (superweapons.md,
+        // The Scud Storm is an attack its power orders).
+        let (period, most) = match weapon.delay {
+            _ if key.fires_once() || suicide.is_some() => (1, None),
+            _ if weapon.clip_size == 1 => (weapon.clip_reload_ms, None),
+            ShotDelay::Fixed(delay) => (delay, None),
+            ShotDelay::Random { min, max } => (min, Some(max)),
         };
         let period_ms = match game_time::of_ms(period)? {
             0 => return Err(WeaponDropCause::NoDelay),
             ms => ms,
+        };
+        let period_ms_max = match most.map(game_time::of_ms).transpose()? {
+            Some(most) if most < period_ms => return Err(WeaponDropCause::DelayRange),
+            Some(most) if most > period_ms => Some(most),
+            _ => None,
         };
         let damage_kind = weapon.damage_type;
         // A `STATUS` of `FAERIE_FIRE` marks its target for its damage in milliseconds, which no
@@ -309,6 +318,23 @@ impl<'a> ConvertedWeapon<'a> {
             Some(scatter.ok_or(WeaponDropCause::BadNumber)?)
         } else {
             None
+        };
+        // The original's `x` east and `y` north are the engine's `x` and `−z` (09-zero-hour.md,
+        // Axes stay right-handed); a clip's reload renews them, as `rebuildScatterTargets`.
+        let pattern = match weapon.pattern.as_slice() {
+            [] => None,
+            _ if clip.is_none() => return Err(WeaponDropCause::Pattern),
+            points => {
+                let signed =
+                    |value: f32| game_float::to_num(value).map_err(|_| WeaponDropCause::BadNumber);
+                let points = points.iter().map(|&[x, y]| Ok([signed(x)?, -signed(y)?]));
+                let points = points.collect::<Result<Vec<_>, WeaponDropCause>>()?;
+                if points.len() > PatternData::MOST_POINTS {
+                    return Err(WeaponDropCause::Pattern);
+                }
+                let pattern = PatternData::new(points, number(weapon.pattern_scale)?);
+                Some(pattern.ok_or(WeaponDropCause::BadNumber)?)
+            }
         };
         // The original takes a bound of its defaults, a turn either way, as none.
         let [low, high] = weapon.pitch;
@@ -404,6 +430,7 @@ impl<'a> ConvertedWeapon<'a> {
                 },
                 attack: AttackData {
                     rate: WeaponValue::Own(ms(period_ms)?),
+                    period_max: period_ms_max.map(ms).transpose()?,
                     rate_bonus: Some(Self::rate_bonus(rules, stages.is_some())),
                     damage: WeaponValue::Own(damage),
                     damage_bonus: Some(Self::damage_bonus_stats(rules, bonus.as_ref())),
@@ -417,6 +444,7 @@ impl<'a> ConvertedWeapon<'a> {
                     clip,
                     splash,
                     scatter,
+                    pattern,
                     pitch_deg,
                     speed,
                     streak: stages.as_ref().map(|stages| stages.streak.clone()),
@@ -467,6 +495,7 @@ impl<'a> ConvertedWeapon<'a> {
                 },
                 attack: AttackData {
                     rate: WeaponValue::Own(ms(game_time::of_ms(1)?)?),
+                    period_max: None,
                     rate_bonus: None,
                     damage: WeaponValue::Own(Self::own(0)),
                     damage_bonus: None,
@@ -477,6 +506,7 @@ impl<'a> ConvertedWeapon<'a> {
                     clip: None,
                     splash: None,
                     scatter: None,
+                    pattern: None,
                     pitch_deg: None,
                     speed: None,
                     streak: None,

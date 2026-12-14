@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
+use std::num::NonZeroU8;
 
 use campfire_actions::CooldownHolder;
 use campfire_airfields::RunEdge;
@@ -9,29 +10,31 @@ use campfire_values::{FilterData, Stat, TagFilterData};
 
 use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::game_float;
-use crate::zero_hour::format::ini::creation_list_ini::CreationNugget;
+use crate::zero_hour::format::ini::creation_list_ini::{CreationNugget, IniAttack};
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_power::{CreateLocation, IniOclPower};
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::special_power_ini::IniSpecialPower;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::ping_scan::PingScan;
-use crate::zero_hour::stages::production_import::power_cast::{
-    PowerCast, PowerEffect, PowerNames, PowerReload,
-};
+use crate::zero_hour::stages::production_import::power_cast::{PowerCast, PowerNames, PowerReload};
 use crate::zero_hour::stages::production_import::power_strike::{PowerStrike, StrikeLevel};
 use crate::zero_hour::stages::production_import::strike_list::StrikeList;
 use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
+use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::NamedObject;
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
@@ -49,6 +52,8 @@ pub(crate) struct PowerImport {
     lists: BTreeMap<String, IniOclPower>,
     /// The overcharges' toggles made, by their ids.
     toggles: BTreeSet<DeclaredName>,
+    /// The slots the attacks of powers lock.
+    locks: BTreeSet<WeaponSlot>,
 }
 
 /// The one object a power's list makes, which the cast's area is: of a single-burst
@@ -112,7 +117,7 @@ impl<'r> PowerAt<'r, '_> {
     }
 
     /// What its button made: the cast `cast` of the id `id`, while its producer's tags pass
-    /// `when`, as `reload` says, of `sciences`, and its marker `unit`.
+    /// `when`, as `reload` says, of `sciences`, and its marker `unit`, if it has one.
     fn made(
         &self,
         cx: &ProductionCx<'r, '_>,
@@ -120,7 +125,7 @@ impl<'r> PowerAt<'r, '_> {
         when: Option<TagFilterData>,
         cast: PowerCast,
         sciences: Vec<String>,
-        unit: NamedObject<'r>,
+        unit: Option<NamedObject<'r>>,
     ) -> MadePower<'r> {
         let message = action_message(&id);
         let text = ProductionImport::text(&cx.rules.strings, self.button.button, self.name);
@@ -134,7 +139,7 @@ impl<'r> PowerAt<'r, '_> {
             message,
             text,
             sciences,
-            unit: Some(unit),
+            unit,
         }
     }
 }
@@ -212,7 +217,11 @@ impl PowerImport {
             module,
             button: named,
         };
-        let mut made = if let Some(edge) = edge {
+        // A list that orders an attack orders its building's, at the aim wherever the list is
+        // made, as `AttackNugget::create` attacks its secondary point.
+        let mut made = if let Some(attack) = module.attack(&rules.creation_lists) {
+            self.attack(cx, needed, producer, &at, *attack)?
+        } else if let Some(edge) = edge {
             let list = module.list.as_deref().ok_or(PowerDropCause::NoDelivery)?;
             self.strike(cx, needed, producer, &at, (list, edge))?
         } else {
@@ -298,14 +307,17 @@ impl PowerImport {
             power_names.give(&mut self.modifiers, (first_perk, first), &upgrades);
             self.stats.insert(power_names.heal.clone());
         }
-        let cast = PowerCast::new(area, PowerEffect::Heal(power_names.heal.clone()));
+        let cast = PowerCast::Heal {
+            area,
+            stat: power_names.heal.clone(),
+        };
         Ok(at.made(
             cx,
             power_names.id.clone(),
             Some(power_names.when()),
             cast,
             sciences,
-            unit,
+            Some(unit),
         ))
     }
 
@@ -340,8 +352,40 @@ impl PowerImport {
             name: typed.name.clone(),
             object: typed.object,
         };
-        let cast = PowerCast::new(area, PowerEffect::Scan);
-        Ok(at.made(cx, id, when, cast, Vec::new(), unit))
+        let cast = PowerCast::Scan { area };
+        Ok(at.made(cx, id, when, cast, Vec::new(), Some(unit)))
+    }
+
+    /// The cast of the power `at`, whose list orders its building's `attack` (superweapons.md,
+    /// The Scud Storm is an attack its power orders): of the point it is cast at, for the
+    /// attack's shots, holding the lock of its slot, which the building's own weapons of the
+    /// slot fire under alone, while its producer holds the tag of `needed` of the upgrade its
+    /// button needs, if any.
+    fn attack<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        at: &PowerAt<'r, '_>,
+        attack: IniAttack,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let lock = AbilityLock::of(producer.object, rules).map(AbilityLock::slot);
+        if lock != Some(attack.slot) {
+            return Err(PowerDropCause::Attack);
+        }
+        let shots = u8::try_from(attack.shots).ok().and_then(NonZeroU8::new);
+        let shots = shots.ok_or(PowerDropCause::Attack)?;
+        let id = ImportName::latin(at.name).id("power");
+        let id = id.map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        self.locks.insert(attack.slot);
+        let cast = PowerCast::Attack {
+            modifier: rules.names.weapon_lock(attack.slot).clone(),
+            shots,
+        };
+        Ok(at.made(cx, id, when, cast, Vec::new(), None))
     }
 
     /// The strike of the power `at`, whose list `list` delivers it from the play area's `edge`
@@ -480,5 +524,18 @@ impl PowerImport {
     /// The modifiers its overcharges hold while on, by their names, taken once.
     pub(super) fn take_overcharges(&mut self) -> BTreeMap<DeclaredName, ImportedModifier> {
         mem::take(&mut self.overcharges)
+    }
+
+    /// The modifiers its powers' attacks hold, taken once: each slot's lock, of its tag, by
+    /// `names`.
+    pub(super) fn take_locks(
+        &mut self,
+        names: &RulesNames,
+    ) -> impl Iterator<Item = (ModifierSource, DeclaredName, ImportedModifier)> {
+        mem::take(&mut self.locks).into_iter().map(|slot| {
+            let tag = names.weapon_lock(slot).clone();
+            let modifier = ImportedModifier::tagged(&tag);
+            (ModifierSource::WeaponLock, tag, modifier)
+        })
     }
 }

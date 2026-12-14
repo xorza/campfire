@@ -1,3 +1,6 @@
+use crate::zero_hour::format::ini::creation_list_ini::{
+    CreationListIni, CreationNugget, IniAttack,
+};
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
 
@@ -39,6 +42,18 @@ pub(crate) enum CreateLocation {
 pub(crate) struct UpgradeList {
     pub(crate) science: String,
     pub(crate) list: String,
+}
+
+impl IniOclPower {
+    /// The attack its list orders its building, of `lists`: of a list of one `Attack` nugget and
+    /// no upgrade of it (superweapons.md, The Scud Storm is an attack its power orders).
+    pub(crate) fn attack<'r>(&self, lists: &'r CreationListIni) -> Option<&'r IniAttack> {
+        let nuggets = lists.lists().get(self.list.as_deref()?)?;
+        match nuggets.as_slice() {
+            [CreationNugget::Attack(attack)] if self.upgrades.is_empty() => Some(attack),
+            _ => None,
+        }
+    }
 }
 
 impl IniPowers {

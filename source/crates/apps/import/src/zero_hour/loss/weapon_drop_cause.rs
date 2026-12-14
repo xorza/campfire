@@ -19,17 +19,17 @@ pub enum WeaponDropCause {
     /// Its projectile kills units garrisoned in what it strikes, a `GarrisonHitKillCount`, of a
     /// kind the import does not read or no tag says.
     GarrisonKill,
-    /// Its missile's fuel lasts for ever, a `FuelLifetime` of 0.
-    NoFuel,
     /// Its projectile creates objects where it detonates, a `ProjectileDetonationOCL`, that no
     /// spawn makes: of a list no file defines, of a nugget past one object made on the ground,
     /// or of an object of no unit type.
     DetonationObjects,
     /// It creates objects at its attacker as it fires, a `FireOCL`, as a death weapon's field.
     FireObjects,
-    /// It aims within a `ScatterRadius`, or a `ScatterRadiusVsInfantry` at infantry, with no
-    /// projectile, which alone flies to a point it scatters to.
+    /// It aims within a `ScatterRadius`, or a `ScatterRadiusVsInfantry` at infantry, or at its
+    /// `ScatterTarget`s, with no projectile, which alone flies to a point it scatters to.
     Scatter,
+    /// Its `ScatterTarget`s number past 64, or go with no clip, whose reload renews them.
+    Pattern,
     /// Its radius damages a set of relations no filter names.
     Affects,
     /// Its shell detonates on projectiles or missiles, which are no units of the engine's.
@@ -47,9 +47,8 @@ pub enum WeaponDropCause {
     UpgradeBonus,
     /// It keeps a `MinimumAttackRange` not within its `AttackRange`.
     MinRange,
-    /// Its `DelayBetweenShots` is a range the game draws from, and its clip holds more than one
-    /// shot.
-    RandomDelay,
+    /// Its `DelayBetweenShots` is a range whose `Max` is below its `Min`.
+    DelayRange,
     /// Its period is no frame, which the engine refuses: its `DelayBetweenShots`, or the
     /// `ClipReloadTime` of a clip of one shot.
     NoDelay,

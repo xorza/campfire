@@ -115,6 +115,10 @@ pub enum PowerDropCause {
     /// shot from no least range: the weapon an order fires once, which only a pilot's shot
     /// converts (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     FireWeapon,
+    /// Its list's `Attack` fires no shot or more than 255, or its building has a switch or an
+    /// assist, or no weapon set of its own fills the slot its attack locks (superweapons.md, The
+    /// Scud Storm is an attack its power orders).
+    Attack,
     /// Its laser lock's producer has a switch or an assist, or no weapon set of its own fills the
     /// slot its lock holds (09-zero-hour.md, A laser lock is an assist of the unit's
     /// own).

@@ -289,8 +289,9 @@ impl ProductionImport {
         }
         let switched = import.switches.take_modifiers(&rules.names);
         let hacked = import.abilities.take_modifiers(&rules.names);
+        let attacks = import.powers.take_locks(&rules.names);
         let needed = import.needed.take_modifiers();
-        for (from, name, modifier) in switched.chain(hacked).chain(needed) {
+        for (from, name, modifier) in switched.chain(hacked).chain(attacks).chain(needed) {
             (cx.stores.modifiers).insert(from, name, modifier)?;
         }
         Ok(import)

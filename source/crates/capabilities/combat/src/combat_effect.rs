@@ -1,6 +1,8 @@
+use std::num::NonZeroU8;
+
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionBook, ActionSlots, AttackTarget, ProgressDues, ShotDamage, SlotTimes,
+    ActionBook, ActionSlots, AttackAim, AttackTarget, ProgressDues, ShotDamage, SlotTimes,
 };
 use campfire_common::Ticks;
 use campfire_declarations::ById;
@@ -58,11 +60,13 @@ pub(crate) enum CombatEffect {
     /// or leaving with no death for none; any other leaving with no death
     /// (04-capabilities/combat.md, A disarm is an effect).
     Disarm { unit: StableId },
-    /// `unit` the acting unit's attack target, held while the acting unit holds `modifier`
-    /// (04-capabilities/combat.md, An ability may give its unit a target).
+    /// `aim`, a unit or the ground, the acting unit's attack target, held while the acting unit
+    /// holds `modifier`, for `shots` shots when given (04-capabilities/combat.md, An ability may
+    /// give its unit a target).
     Attack {
-        unit: StableId,
+        aim: AttackAim,
         modifier: ModifierId,
+        shots: Option<NonZeroU8>,
     },
     /// `unit`, dead and of a type that stays, back `ticks` after the call's tick starts.
     Respawn { unit: StableId, ticks: Ticks },
@@ -123,7 +127,11 @@ impl Effect for CombatEffect {
             }
             Self::Kill { unit } => world.drain_life(unit),
             Self::Disarm { unit } => Mines::disarm(world, unit, frame.now()),
-            Self::Attack { unit, modifier } => {
+            Self::Attack {
+                aim,
+                modifier,
+                shots,
+            } => {
                 // A unit that died since its call, or a target that did, takes no target.
                 let index = world.resource::<EntityIndex>();
                 let living = |id| {
@@ -132,10 +140,13 @@ impl Effect for CombatEffect {
                         .filter(|&entity| !world.entity(entity).contains::<Dead>())
                 };
                 let source = source.expect("an ability's attack is its acting unit's");
-                let (Some(attacker), Some(_)) = (living(source), living(unit)) else {
+                let Some(attacker) = living(source) else {
                     return;
                 };
-                let target = Some(AttackTarget::given(unit, modifier));
+                if aim.unit().is_some_and(|unit| living(unit).is_none()) {
+                    return;
+                }
+                let target = Some(AttackTarget::given(aim, modifier, shots));
                 ProgressDues::change(world, source, attacker, |progress, dues| {
                     progress.set_attack_target(target, dues);
                 });

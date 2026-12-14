@@ -388,6 +388,53 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
         )
     };
     assert!(scatters(&error.problem), "{error:?}");
+    // A pattern aims a curve's shots of a clip; of a homing bolt it is refused as a scatter, and
+    // of no clip, which keeps the places its shots used (superweapons.md, The Scud Storm is an
+    // attack its power orders).
+    let pattern = (
+        "actions.tower_attack.pattern",
+        r#"{ points = [["0", "1"], ["-0.5", "0"]], scale = "120" }"#,
+    );
+    let clip = (
+        "actions.tower_attack.clip",
+        "{ shots = 9, reload_ms = 10000 }",
+    );
+    assert!(set(&[pattern, clip, curve]).is_ok());
+    let error = set(&[pattern, clip]).unwrap_err();
+    assert!(scatters(&error.problem), "{error:?}");
+    let error = set(&[pattern, curve]).unwrap_err();
+    let unclipped = rule_at(
+        &error.problem,
+        &entry("actions", "tower_attack"),
+        &CombatDataError::PatternClip,
+    );
+    assert!(unclipped, "{error:?}");
+    // A most period of at least the weapon's own loads, one below it by its ticks is refused.
+    let own_period = |most: &'static str| {
+        load(&edited(
+            &base,
+            [
+                (MODE_DATA, Edit::Remove("actions.tower_attack.rate")),
+                (
+                    MODE_DATA,
+                    Edit::Set("actions.tower_attack.period_ms", "1000"),
+                ),
+                (
+                    MODE_DATA,
+                    Edit::Set("actions.tower_attack.period_ms_max", most),
+                ),
+            ],
+        ))
+    };
+    assert!(own_period("1000").is_ok());
+    assert!(own_period("3000").is_ok());
+    let error = own_period("500").unwrap_err();
+    let below = rule_at(
+        &error.problem,
+        &entry("actions", "tower_attack"),
+        &CombatDataError::PeriodMax,
+    );
+    assert!(below, "{error:?}");
     // A melee weapon may be slow; a homing bolt flies at its own speed.
     assert!(set(&[("actions.wolf_attack.speed", r#""40""#)]).is_ok());
     let error = set(&[("actions.tower_attack.speed", r#""40""#)]).unwrap_err();
@@ -481,6 +528,24 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
         (
             ("actions.wolf_attack.speed", r#""0""#),
             "a speed is a positive number",
+        ),
+        (
+            ("actions.tower_attack.period_ms_max", "3000"),
+            "a weapon's `period_ms_max` goes with its own `period_ms`",
+        ),
+        (
+            (
+                "actions.tower_attack.pattern",
+                r#"{ points = [], scale = "1" }"#,
+            ),
+            "a pattern holds 1 to 64 points",
+        ),
+        (
+            (
+                "actions.tower_attack.pattern",
+                r#"{ points = [["1", "0"]], scale = "-1" }"#,
+            ),
+            "a pattern holds 1 to 64 points",
         ),
     ] {
         let error = set(&[edit]).unwrap_err();

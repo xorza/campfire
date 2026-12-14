@@ -42,6 +42,7 @@ fn a_shot_calls_its_free_allies_of_its_type_within_range_each_for_its_shots_unde
         let weapon = TestWeapon {
             rate: Rate::Period {
                 ticks: PerRank::of([Ticks::new(period)]),
+                most: None,
                 bonus: None,
             },
             damage: WeaponDamage::amount([Num::ONE]),
@@ -156,13 +157,14 @@ fn a_shot_calls_its_free_allies_of_its_type_within_range_each_for_its_shots_unde
 }
 
 #[test]
-fn an_abilitys_attack_gives_its_caster_its_target_under_its_modifier_until_an_order() {
+fn an_abilitys_attack_gives_its_caster_its_target_under_its_modifier_until_an_order_or_its_shots() {
     // A defender's gun, 3 damage each 10 ticks within 20 m, fires while its unit is not `locked`;
     // its laser weapon, 1 damage each 4 ticks, while it is. Its laser cast, of no windup, gives
     // it the dummy 10 m ahead as its target under `lock`, of the tag `locked`: from the tick
     // after its cast it holds `lock` and fires its laser weapon, in 1 and 5, until an order to
     // attack the dummy in tick 9 ends the lock, and its gun fires in 9 and 19
-    // (04-capabilities/combat.md, An ability may give its unit a target).
+    // (04-capabilities/combat.md, An ability may give its unit a target). Its volley at a point,
+    // of 2 shots, gives it the ground there under `lock` for two shots of its laser weapon.
     let declared = [Capability::Stats, Capability::Combat, Capability::Abilities];
     let mut game = Match::builder(&declared).build();
     Combat::load_weapon_stats(&mut game);
@@ -185,12 +187,29 @@ fn an_abilitys_attack_gives_its_caster_its_target_under_its_modifier_until_an_or
         on_resolve: vec![EffectData {
             does: Box::new(AttackEffectData {
                 modifier: DeclaredName::new("lock").unwrap(),
+                shots: None,
             }),
             to: EffectTo::Reached,
         }],
         ..ActionData::of(unit(), CastData::default())
     };
+    let shots = NonZeroU8::new(2);
+    let volley = ActionData {
+        keys: ActionKeys {
+            range: laser.keys.range.clone(),
+            ..ActionData::of(Targeting::Point, CastData::default()).keys
+        },
+        on_resolve: vec![EffectData {
+            does: Box::new(AttackEffectData {
+                modifier: DeclaredName::new("lock").unwrap(),
+                shots,
+            }),
+            to: EffectTo::Reached,
+        }],
+        ..ActionData::of(Targeting::Point, CastData::default())
+    };
     let laser = Abilities::load_weapon(&mut game, "laser", &laser);
+    let volley = Abilities::load_weapon(&mut game, "volley", &volley);
     let [dummy] = load_types(&mut game, [dummy()]);
     let enemies = Filter::of_match_relations(&game, RelationSet::Enemies);
     let weapon = |game: &mut Match, period, damage: i64, when: &str| {
@@ -198,6 +217,7 @@ fn an_abilitys_attack_gives_its_caster_its_target_under_its_modifier_until_an_or
         let weapon = TestWeapon {
             rate: Rate::Period {
                 ticks: PerRank::of([Ticks::new(period)]),
+                most: None,
                 bonus: None,
             },
             damage: WeaponDamage::amount([Num::int(damage)]),
@@ -211,6 +231,7 @@ fn an_abilitys_attack_gives_its_caster_its_target_under_its_modifier_until_an_or
     let laser_weapon = weapon(&mut game, 4, 1, "all:locked");
     let slots = ActionSlots::new([
         (laser, SlotKind::new(0), Rank::new(1)),
+        (volley, SlotKind::new(0), Rank::new(1)),
         (gun, SlotKind::new(0), Rank::new(1)),
         (laser_weapon, SlotKind::new(0), Rank::new(1)),
     ]);
@@ -227,7 +248,13 @@ fn an_abilitys_attack_gives_its_caster_its_target_under_its_modifier_until_an_or
     };
     assert_eq!(answer_of(&game), (None, vec![]));
     Abilities::cast(&mut game, defender, ActionTarget::Unit(dummy));
-    let locked = (Some(TargetSource::Ability { modifier: lock }), vec![lock]);
+    let locked = |shots| {
+        let source = TargetSource::Ability {
+            modifier: lock,
+            shots,
+        };
+        (Some(source), vec![lock])
+    };
     let mut answers = vec![(game.now().get(), answer_of(&game))];
     let mut hits = Vec::new();
     let mut health = Stats::health(&game, dummy);
@@ -249,16 +276,37 @@ fn an_abilitys_attack_gives_its_caster_its_target_under_its_modifier_until_an_or
     }
     assert_eq!(
         answers,
-        [
-            (1, locked.clone()),
-            (9, (Some(TargetSource::Order), vec![]))
-        ]
+        [(1, locked(None)), (9, (Some(TargetSource::Order), vec![]))]
     );
     assert_eq!(hits, [(1, 1), (5, 1), (9, 3), (19, 3)]);
     // Cast again, it holds the lock until its target dies.
     Abilities::cast(&mut game, defender, ActionTarget::Unit(dummy));
-    assert_eq!(answer_of(&game), locked);
+    assert_eq!(answer_of(&game), locked(None));
     game.drain_life(dummy);
     game.step();
     assert_eq!(answer_of(&game), (None, vec![]));
+    // The volley at 10 m ahead: as the laser's, from the tick after its cast its laser weapon
+    // fires at the ground, in 1 and 5, and the target and its lock go with the second shot.
+    let start = game.now().get();
+    let point = ActionTarget::Point(Vec3::new(Num::ZERO, Num::ZERO, Num::int(10)));
+    let entity = game.unit_entity(defender);
+    ProgressDues::change(&mut game, defender, entity, |progress, dues| {
+        progress.order(1, point, dues);
+    })
+    .unwrap();
+    game.step();
+    let mut answers = vec![(0, answer_of(&game))];
+    while game.now().get() < start + 10 {
+        let tick = game.now().get() - start;
+        game.step();
+        let answered = answer_of(&game);
+        if answers.last().map(|(_, last)| last) != Some(&answered) {
+            answers.push((tick, answered));
+        }
+    }
+    let one = NonZeroU8::new(1);
+    assert_eq!(
+        answers,
+        [(0, locked(shots)), (1, locked(one)), (5, (None, vec![]))]
+    );
 }

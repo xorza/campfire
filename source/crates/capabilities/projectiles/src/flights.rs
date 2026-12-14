@@ -474,9 +474,10 @@ impl TickFlights<'_> {
     /// It ends with no hit when the unit it tracks lives no more or a teleport lost it. Until its
     /// ignition it coasts along its heading at its launch speed, inert, as Zero Hour's missile in
     /// its `LAUNCH` state (04-capabilities/actions.md, A steered flight may coast before it
-    /// ignites). As its fuel from its ignition runs out it ends where it stands, or, of a steer
-    /// that falls, falls from where it stood along its last step's velocity by its gravity, each
-    /// point computed from that start (04-capabilities/actions.md, A steered flight may fall). Else
+    /// ignites). As its fuel from its ignition runs out, if it has one, it ends where it stands,
+    /// or, of a steer that falls, falls from where it stood along its last step's velocity by its
+    /// gravity, each point computed from that start (04-capabilities/actions.md, A steered flight
+    /// may fall). Else
     /// its speed gains its acceleration up to its type's speed. Within its lock of its goal on the
     /// ground, its tracked unit's center, or within its point's lock of its point, it steps
     /// straight at it; else it turns toward its goal, raised to its cruise height over the goal's
@@ -549,11 +550,11 @@ impl TickFlights<'_> {
         let here = map.point(position.get());
         let ticks = u64::from(steps);
         let ignition = steer.ignition.get();
-        let burnt = ignition + steer.fuel.get();
+        let burnt = steer.fuel.map(|fuel| ignition + fuel.get());
         let coasts = ticks < ignition;
         let (point, speed, heading, fell_from) = if coasts {
             (here + heading.get() * speed, speed, heading, None)
-        } else if ticks >= burnt {
+        } else if let Some(burnt) = burnt.filter(|&burnt| ticks >= burnt) {
             let Some(half_gravity) = steer.fall else {
                 self.reach(fired, Reached::End, hit(position.get(), flown, None));
                 return true;

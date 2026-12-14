@@ -49,7 +49,7 @@ pub(crate) struct StraightSpec {
 /// speed a tick, its ignition in ticks, rounded up, the speed it gains each tick, its turn a tick
 /// as the sine and the cosine of its angle, none for a turn of half a turn or more, which turns it
 /// any way, its straight run, its lock at a unit and at a point and its cruise in meters, its fuel
-/// in ticks, rounded up, half the gravity it falls by in meters a tick squared, and whether it
+/// in ticks, rounded up, none for no fuel, half the gravity it falls by in meters a tick squared, and whether it
 /// tracks its target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SteerSpec {
@@ -60,7 +60,7 @@ pub(crate) struct SteerSpec {
     pub(crate) straight: Num,
     pub(crate) lock: Num,
     pub(crate) point_lock: Num,
-    pub(crate) fuel: Ticks,
+    pub(crate) fuel: Option<Ticks>,
     pub(crate) fall: Option<Num>,
     pub(crate) cruise: Option<CruiseData>,
     pub(crate) tracks: bool,
@@ -183,9 +183,10 @@ impl ProjectileSpec {
                     straight: steer.straight,
                     lock: steer.lock,
                     point_lock: steer.point_lock.unwrap_or(steer.lock),
-                    fuel: rate
-                        .duration(steer.fuel_ms.into())
-                        .expect("a fuel of 32 bits of milliseconds counts in ticks"),
+                    fuel: steer.fuel_ms.map(|fuel| {
+                        rate.duration(fuel.into())
+                            .expect("a fuel of 32 bits of milliseconds counts in ticks")
+                    }),
                     fall: steer.fall_gravity.map(|gravity| {
                         gravity
                             .checked_div_int(2 * hz * hz, Rounding::NearestEven)

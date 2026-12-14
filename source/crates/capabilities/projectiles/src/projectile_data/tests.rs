@@ -32,7 +32,9 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
         })
     };
     let leaving = |launch: i64| {
-        let steer = SteerData::builder(Num::int(90), 1000).launch_speed(Num::int(launch));
+        let steer = SteerData::builder(Num::int(90))
+            .fuel_ms(1000)
+            .launch_speed(Num::int(launch));
         ProjectileFlightData::Steered(steer.build().unwrap())
     };
     assert_eq!(made(0, 0, line(0)), Some(ProjectileDataError::Speed));
@@ -127,6 +129,10 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
             "a steer's `fuel_ms` is positive",
         ),
         (
+            "speed = 20\nsteer = { turn_rate = 90, fall_gravity = 9 }",
+            "a steer's `fall_gravity` goes with its `fuel_ms`",
+        ),
+        (
             "speed = 20\nsteer = { turn_rate = -1, fuel_ms = 1000 }",
             "a steer's turn rate and acceleration are not negative",
         ),
@@ -180,12 +186,13 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
         assert!(refusal(text).starts_with(message), "{text}");
     }
     // A projectile writes each key but its defaults, the text it read, and each text reads to
-    // its flight: a steer of every key and of the fewest, which tracks its target and leaves
-    // at its speed, a line of its speed alone, a homing one of every key a straight flight
+    // its flight: a steer of every key and of the fewest, which tracks its target, leaves at its
+    // speed and flies on with no fuel, a line of its speed alone, a homing one of every key a straight flight
     // takes, a curve that hits nothing, and a fall of every key and of the fewest.
     let steered =
         read("speed = 20\nsteer = { turn_rate = 9000, acceleration = 9160, fuel_ms = 1 }").unwrap();
-    let steer = SteerData::builder(Num::int(9000), 1)
+    let steer = SteerData::builder(Num::int(9000))
+        .fuel_ms(1)
         .acceleration(Num::int(9160))
         .build()
         .unwrap();
@@ -207,7 +214,7 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
     ];
     let texts = [
         "speed = \"20\"\n\n[steer]\nlaunch_speed = \"15\"\nignition_ms = 30\nacceleration = \"675\"\nturn_rate = \"100\"\nstraight = \"3\"\nlock = \"75\"\npoint_lock = \"37.5\"\nfuel_ms = 1800\nfall_gravity = \"900\"\ntracks = false\n\n[steer.cruise]\nheight = \"120\"\ndive = \"100\"\n",
-        "speed = \"20\"\n\n[steer]\nturn_rate = \"100\"\nfuel_ms = 1800\n",
+        "speed = \"20\"\n\n[steer]\nturn_rate = \"100\"\n",
         "speed = \"0.5\"\n",
         "speed = \"20\"\nwidth = \"2\"\nrange = \"9\"\nhoming = true\nstop_on_hit = true\nonce_per_cast = true\nhits = [\"enemies:structure\", \"all:wall\"]\n",
         "speed = \"20\"\nhits = \"none\"\n\n[curve]\nfirst = [\"0.5\", \"10\"]\nsecond = [\"1\", \"-2\"]\nfollow = \"3\"\nlife_ms = 900\n",

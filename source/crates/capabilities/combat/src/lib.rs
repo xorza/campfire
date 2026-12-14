@@ -134,8 +134,8 @@ pub use crate::assist_data::AssistData;
 pub use crate::assists::Assists;
 pub use crate::assists_data::AssistsData;
 pub use crate::attack_data::{
-    AttackData, ClipData, ClipRefill, FallData, OuterData, PitchData, PreAttackData, PreAttackEach,
-    ScatterData, SplashData, StageData, StreakData, WeaponValue,
+    AttackData, ClipData, ClipRefill, FallData, OuterData, PatternData, PitchData, PreAttackData,
+    PreAttackEach, ScatterData, SplashData, StageData, StreakData, WeaponValue,
 };
 pub use crate::attack_effect_data::AttackEffectData;
 pub use crate::attacks::Attacks;
@@ -204,8 +204,8 @@ pub use crate::type_struck::TypeStruck;
 pub use crate::unanswered_deaths::{DeathCall, OnUnitDeath, UnansweredDeaths};
 pub use crate::unit_offset::UnitOffset;
 pub use crate::weapon::{
-    ClipRule, OuterRing, Pitch, PreAttackRule, Rate, Scatter, Splash, Streak, Weapon, WeaponDamage,
-    WeaponDelivery,
+    ClipRule, OuterRing, Pattern, PeriodAsk, Pitch, PreAttackRule, Rate, Scatter, Splash, Streak,
+    Weapon, WeaponDamage, WeaponDelivery,
 };
 pub use crate::weighers::{Weigh, Weighers};
 
@@ -215,6 +215,14 @@ pub const ROLL_STREAM: RngStream = RngStream::new("combat.roll");
 /// The random stream an attack's scatter draws from, for its attacker in its tick
 /// (04-capabilities/combat.md, An attack may scatter).
 pub const SCATTER_STREAM: RngStream = RngStream::new("combat.scatter");
+
+/// The random stream an attack's period draws from, for its attacker in its tick, of a weapon of
+/// a most period (superweapons.md, The Scud Storm is an attack its power orders).
+pub const PERIOD_STREAM: RngStream = RngStream::new("combat.period");
+
+/// The random stream an attack's pattern draws its place from, for its attacker in its tick
+/// (superweapons.md, The Scud Storm is an attack its power orders).
+pub const PATTERN_STREAM: RngStream = RngStream::new("combat.pattern");
 
 /// The `combat` capability: teams, the life pool, attacks, damage and deaths.
 #[derive(Debug)]
@@ -656,13 +664,21 @@ impl Module for Combat {
             cx.server(CombatSystems::GainsAtInputs, TargetGains::want);
             cx.server(CombatSystems::GainsAtResolve, TargetGains::want);
         }
+        if assists || given {
+            cx.server(
+                CombatSystems::Strike,
+                Assists::count_shots
+                    .after(strike)
+                    .after(PulseTimes::fire)
+                    .after(Hits::splash_struck)
+                    .before(Striking::record_fire),
+            );
+        }
         if assists {
             cx.server(
                 CombatSystems::Strike,
                 UnitGrid::before_reading(Assists::call)
-                    .after(strike)
-                    .after(PulseTimes::fire)
-                    .after(Hits::splash_struck)
+                    .after(Assists::count_shots)
                     .before(Striking::record_fire),
             );
         }

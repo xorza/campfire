@@ -539,6 +539,7 @@ impl<'r> PlannedGas<'r> {
                 CreationNugget::Debris(_) => losses.push(PowerDropCause::Debris),
                 CreationNugget::Objects(_)
                 | CreationNugget::Deliver(_)
+                | CreationNugget::Attack(_)
                 | CreationNugget::Other(_) => return Err(PowerDropCause::Bomb),
             }
         }

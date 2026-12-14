@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use crate::zero_hour::format::ini::damage_type::DamageType;
-use crate::zero_hour::format::ini::death_type::DeathType;
+use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniLine, IniText};
+use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
 
 /// The weapons of Zero Hour's `Weapon.ini` files, as `WeaponStore` reads them, by their names, of
@@ -65,6 +66,10 @@ pub(crate) struct IniWeapon {
     /// The death its damage kills by, its `DeathType`, `NORMAL` by default.
     pub(crate) death_type: DeathType,
     pub(crate) delay: ShotDelay,
+    /// Its `ScatterTarget`s, each `X:` and `Y:`, in order.
+    pub(crate) pattern: Vec<[f32; 2]>,
+    /// Its `ScatterTargetScalar`, 0 by default.
+    pub(crate) pattern_scale: f32,
     pub(crate) clip_size: i32,
     pub(crate) clip_reload_ms: i32,
     /// Whether its `AutoReloadsClip` is `RETURN_TO_BASE`: its clip reloads at its unit's home
@@ -186,7 +191,7 @@ impl PrefireType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShotDelay {
     Fixed(i32),
-    Random,
+    Random { min: i32, max: i32 },
 }
 
 impl Default for IniWeapon {
@@ -219,6 +224,8 @@ impl Default for IniWeapon {
             damage_type: DamageType::Explosion,
             death_type: DeathType::Normal,
             delay: ShotDelay::default(),
+            pattern: Vec::new(),
+            pattern_scale: 0.0,
             clip_size: 0,
             clip_reload_ms: 0,
             reloads_at_home: false,
@@ -265,6 +272,50 @@ impl WeaponIni {
     /// Its weapons, by their names.
     pub(crate) const fn weapons(&self) -> &BTreeMap<String, IniWeapon> {
         &self.weapons
+    }
+
+    /// Gives each weapon that deals nothing of its own, by neither damage nor a detonation's
+    /// list, and fires a projectile whose object, of `objects`, fires one weapon as it dies, of
+    /// every death and from its creation, that death weapon's blast as its own detonation's
+    /// (superweapons.md, A missile of no damage detonates its death weapon).
+    pub(crate) fn take_death_weapons(&mut self, objects: &ObjectIni) {
+        let mut taken = Vec::new();
+        for (name, weapon) in &self.weapons {
+            let own = weapon.damage != 0.0
+                || weapon.secondary_damage != 0.0
+                || weapon.detonation_list.is_some();
+            let object = weapon
+                .projectile
+                .as_deref()
+                .and_then(|name| objects.named(name));
+            let Some(object) = object.filter(|_| !own) else {
+                continue;
+            };
+            let mut deaths = object.death_weapons().iter().filter(|module| {
+                module.starts_active
+                    && module.regular
+                    && !module.status
+                    && module.deaths == DeathTypes::ALL
+            });
+            let death = deaths.next().and_then(|module| module.weapon.as_deref());
+            let death = death.filter(|_| deaths.next().is_none());
+            if let Some(death) = death.and_then(|death| self.get(death)) {
+                taken.push((name.clone(), death.clone()));
+            }
+        }
+        for (name, death) in taken {
+            let weapon = self.weapons.get_mut(&name).expect("a weapon taken is held");
+            weapon.damage = death.damage;
+            weapon.radius = death.radius;
+            weapon.secondary_damage = death.secondary_damage;
+            weapon.secondary_radius = death.secondary_radius;
+            weapon.damage_type = death.damage_type;
+            weapon.death_type = death.death_type;
+            weapon.faerie_fire = death.faerie_fire;
+            weapon.affects = death.affects;
+            weapon.detonation_list = death.fire_list;
+            weapon.detonation_fx = weapon.detonation_fx.take().or(death.fire_fx);
+        }
     }
 }
 
@@ -324,11 +375,14 @@ impl IniWeapon {
             "delaybetweenshots" => {
                 let value = at.value()?;
                 self.delay = if value.to_ascii_lowercase().starts_with("min") {
-                    ShotDelay::Random
+                    let [min, max] = at.int_coord(["min", "max"])?;
+                    ShotDelay::Random { min, max }
                 } else {
                     ShotDelay::Fixed(at.int()?)
                 };
             }
+            "scattertarget" => self.pattern.push(at.coord(["x", "y"])?),
+            "scattertargetscalar" => self.pattern_scale = at.real()?,
             "clipsize" => self.clip_size = at.int()?,
             "clipreloadtime" => self.clip_reload_ms = at.int()?,
             "autoreloadsclip" => {

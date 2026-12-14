@@ -1,6 +1,5 @@
 use super::*;
 use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliveryPayload;
-use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// A tank's death of its hulk and a debris piece, a turret's of a random force, and a payload.
 const LISTS: &str = "ObjectCreationList OCL_TankDeath
@@ -48,6 +47,18 @@ ObjectCreationList OCL_TankTurret
     DeliveryDecal
       Texture = Scorch
     End
+  End
+End
+ObjectCreationList OCL_Storm
+  Attack
+    WeaponSlot = SECONDARY
+    NumberOfShots = 9
+    DeliveryDecalRadius = 200
+    DeliveryDecal
+      Texture = Storm
+    End
+  End
+  Attack
   End
 End
 ";
@@ -123,8 +134,22 @@ fn a_list_reads_its_creations_and_counts_the_rest_by_kind() {
             ..IniDeliverPayload::new()
         })
     );
+    // An attack reads its slot and its shots, of `PRIMARY` and 1 by default, past its decal.
+    assert_eq!(
+        ini.lists()["OCL_Storm"],
+        [
+            CreationNugget::Attack(IniAttack {
+                slot: WeaponSlot::Secondary,
+                shots: 9,
+            }),
+            CreationNugget::Attack(IniAttack {
+                slot: WeaponSlot::Primary,
+                shots: 1,
+            }),
+        ]
+    );
     // A disposition of no name the game lists, a nugget of none, a formation of fewer than no
-    // aircraft and a strafe of no weapon slot are refused.
+    // aircraft, and a strafe or an attack of no weapon slot are refused.
     let refused = |from: &str, to: &str| {
         CreationListIni::default()
             .read(LISTS.replacen(from, to, 1).as_bytes())
@@ -145,5 +170,9 @@ fn a_list_reads_its_creations_and_counts_the_rest_by_kind() {
     assert_eq!(
         refused("Transport = Plane", "StrafingWeaponSlot = FOURTH"),
         IniError::WeaponSlot { line: 29 }
+    );
+    assert_eq!(
+        refused("  WeaponSlot = SECONDARY", "  WeaponSlot = FOURTH"),
+        IniError::WeaponSlot { line: 50 }
     );
 }

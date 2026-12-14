@@ -33,9 +33,7 @@ use crate::zero_hour::stages::production_import::ability_cast::{
 };
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
-use crate::zero_hour::stages::production_import::power_cast::{
-    PowerEffect, PowerNames, PowerReload,
-};
+use crate::zero_hour::stages::production_import::power_cast::{PowerNames, PowerReload};
 use crate::zero_hour::stages::production_import::power_strike::{
     StrikeDive, StrikeDrops, StrikeFormation, StrikeLevel, StrikeRun, StrikeStrafe,
 };
@@ -2141,7 +2139,10 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     let heal = Stat::named("power_repair_heal").unwrap();
     let names = PowerNames::of("Repair").unwrap();
     assert_eq!((&names.id, &names.tag, &names.heal), (&id, &id, &heal));
-    let cast = PowerCast::new(declared("marker1"), PowerEffect::Heal(heal.clone()));
+    let cast = PowerCast::Heal {
+        area: declared("marker1"),
+        stat: heal.clone(),
+    };
     let shared = PowerReload {
         reload_ms: 240_000,
         holder: CooldownHolder::Player,
@@ -2216,7 +2217,9 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         produced.stores.additions.commands(&van),
         std::slice::from_ref(&scan)
     );
-    let cast = PowerCast::new(declared("ping"), PowerEffect::Scan);
+    let cast = PowerCast::Scan {
+        area: declared("ping"),
+    };
     let own = PowerReload {
         reload_ms: 30_000,
         holder: CooldownHolder::Unit,
@@ -2272,6 +2275,113 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
             ("Command_Medic", PowerDropCause::Kind),
             ("Command_Repair", PowerDropCause::OtherLists),
             ("Command_Far", PowerDropCause::Scan),
+        ]
+    );
+}
+
+#[test]
+fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_its_slots_lock() {
+    // A storm's power, of no `CreateLocation`, at the edge near its building by default, orders
+    // its building's attack of its point with `PRIMARY` for 9 shots, as `AttackNugget::create`
+    // attacks wherever its list is made; its own timer, public. Its `PRIMARY`, which no choice
+    // takes, fires under its slot's lock alone. A building of no weapon in the slot, one of an
+    // attack of no shot, and one of an attack and a creation, drop their buttons.
+    const OBJECTS: &str = "\
+        Object Storm\n CommandSet = StormSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY StormGun\n\
+          AutoChooseSources = PRIMARY NONE\n End\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Storm\n  OCL = Storm\n End\n\
+        End\n\
+        Object Bare\n CommandSet = BareSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Storm\n  OCL = Storm\n End\n\
+        End\n\
+        Object Dud\n CommandSet = DudSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY StormGun\n End\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Dud\n  OCL = Dud\n End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Mixed\n  OCL = Mixed\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n";
+    const LISTS: &str = "\
+        ObjectCreationList Storm\n Attack\n  WeaponSlot = PRIMARY\n  NumberOfShots = 9\n End\nEnd\n\
+        ObjectCreationList Dud\n Attack\n  NumberOfShots = 0\n End\nEnd\n\
+        ObjectCreationList Mixed\n Attack\n End\n CreateObject\n  ObjectNames = Storm\n End\n\
+         End\n";
+    const POWERS: &str = "\
+        SpecialPower Storm\n ReloadTime = 300000\n PublicTimer = Yes\nEnd\n\
+        SpecialPower Dud\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Mixed\n ReloadTime = 1000\nEnd\n";
+    const SETS: &str = "\
+        CommandSet StormSet\n 1 = Command_Storm\nEnd\n\
+        CommandSet BareSet\n 1 = Command_Bare\nEnd\n\
+        CommandSet DudSet\n 1 = Command_Dud\n 2 = Command_Mixed\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Storm\n Command = SPECIAL_POWER\n SpecialPower = Storm\nEnd\n\
+        CommandButton Command_Bare\n Command = SPECIAL_POWER\n SpecialPower = Storm\nEnd\n\
+        CommandButton Command_Dud\n Command = SPECIAL_POWER\n SpecialPower = Dud\nEnd\n\
+        CommandButton Command_Mixed\n Command = SPECIAL_POWER\n SpecialPower = Mixed\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.creation_lists.read(LISTS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let weapons = "Weapon StormGun\n AttackRange = 999999\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for producer in ["Storm", "Bare", "Dud"] {
+        let producer = rules.objects.named(producer).unwrap();
+        names.unit_type(producer, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let id = declared("power_storm");
+    let storm = produced
+        .stores
+        .additions
+        .commands(&TypeName::named("storm"));
+    assert_eq!(storm, std::slice::from_ref(&id));
+    let cast = PowerCast::Attack {
+        modifier: declared("weapon_lock_primary"),
+        shots: NonZeroU8::new(9).unwrap(),
+    };
+    let own = PowerReload {
+        reload_ms: 300_000,
+        holder: CooldownHolder::Unit,
+        public: true,
+    };
+    let expected = ImportedAction {
+        keys: cast.keys(None, own, "action-power-storm"),
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(produced.import.actions[&id], expected);
+    let table = Toml::write(&produced.import.actions[&id].table());
+    for line in [
+        "targeting = \"point\"",
+        "range = \"global\"",
+        "cooldown_ms = 300000",
+        "public = true",
+        "[on_resolve.attack]\nmodifier = \"weapon_lock_primary\"\nshots = 9",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    for absent in ["delivery", "on_hit", "params"] {
+        assert!(!table.contains(absent), "{absent} of {table}");
+    }
+    assert_eq!(
+        produced.stores.modifiers.of("weapon_lock_primary"),
+        &ImportedModifier::tagged(&declared("weapon_lock_primary"))
+    );
+    for unit in ["bare", "dud"] {
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert!(commands.is_empty(), "{unit}");
+    }
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Bare", PowerDropCause::Attack),
+            ("Command_Dud", PowerDropCause::Attack),
+            ("Command_Mixed", PowerDropCause::NoMarker),
         ]
     );
 }

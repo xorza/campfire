@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU8;
 
 use campfire_abilities::CastData;
 use campfire_actions::{ActionKeys, ActionRange, CooldownHolder, RangeField, Targeting};
@@ -21,20 +22,24 @@ const HEAL: &str = "heal";
 
 /// The section of a special power the import converts to a cast of its building (09-zero-hour.md, A
 /// power is a cast of its building; 09-zero-hour.md, The import converts a marker's burst;
-/// 09-zero-hour.md, A ping is a scan): the area of its marker's type it lands, and what the area
-/// does; its keys cast it at a point anywhere, of its `ReloadTime`.
+/// 09-zero-hour.md, A ping is a scan; superweapons.md, The Scud Storm is an attack its power
+/// orders), its keys cast at a point anywhere, of its `ReloadTime`: an area of its marker's type
+/// that heals each unit it reaches by its building's stat of the power's heal, or that only sees,
+/// by its type's sight, as a scan; or its building's attack of the point for `shots`, holding the
+/// modifier `modifier`, its slot's lock.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PowerCast {
-    area: DeclaredName,
-    effect: PowerEffect,
-}
-
-/// What a power's area does: heals each unit it reaches by its building's stat of the power's
-/// heal, or only sees, by its type's sight, as a scan.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PowerEffect {
-    Heal(Stat),
-    Scan,
+pub(crate) enum PowerCast {
+    Heal {
+        area: DeclaredName,
+        stat: Stat,
+    },
+    Scan {
+        area: DeclaredName,
+    },
+    Attack {
+        modifier: DeclaredName,
+        shots: NonZeroU8,
+    },
 }
 
 /// When a power's cast may be cast again: `reload_ms` after a use, of a timer its player keeps
@@ -150,11 +155,6 @@ impl PowerNames {
 }
 
 impl PowerCast {
-    /// The cast that lands an area of the type `area`, which does `effect`.
-    pub(crate) const fn new(area: DeclaredName, effect: PowerEffect) -> Self {
-        Self { area, effect }
-    }
-
     /// Its keys, cast while its caster's tags pass `when`, ready again as `reload` says, its
     /// message `message`: of a heal, the param of its stat.
     pub(crate) fn keys(
@@ -163,8 +163,8 @@ impl PowerCast {
         reload: PowerReload,
         message: &str,
     ) -> ActionKeys {
-        let params = match &self.effect {
-            PowerEffect::Heal(stat) => {
+        let params = match self {
+            Self::Heal { stat, .. } => {
                 let heal = Scaling {
                     base: Ranked::One(Num::ZERO),
                     per_level: Num::ZERO,
@@ -176,7 +176,7 @@ impl PowerCast {
                     Param::Scaling(heal),
                 )])
             }
-            PowerEffect::Scan => BTreeMap::new(),
+            Self::Scan { .. } | Self::Attack { .. } => BTreeMap::new(),
         };
         ActionKeys {
             params,
@@ -184,8 +184,8 @@ impl PowerCast {
         }
     }
 
-    /// Its table under `[actions]`: `keys`, a cast's section, its area's delivery, and of a heal,
-    /// the heal each unit its area reaches takes.
+    /// Its table under `[actions]`: `keys`, a cast's section, and of an area its delivery, and of
+    /// a heal, the heal each unit its area reaches takes; of an attack, the attack of its point.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         #[derive(Debug, Serialize)]
         struct OnHit<'a> {
@@ -195,11 +195,32 @@ impl PowerCast {
         struct Heal<'a> {
             amount: &'a Number,
         }
-        let delivery = AreaDeliveryData {
-            area: self.area.clone(),
+        #[derive(Debug, Serialize)]
+        struct OnResolve<'a> {
+            attack: Attack<'a>,
+        }
+        #[derive(Debug, Serialize)]
+        struct Attack<'a> {
+            modifier: &'a DeclaredName,
+            shots: NonZeroU8,
+        }
+        let area = match self {
+            Self::Heal { area, .. } | Self::Scan { area } => area,
+            Self::Attack { modifier, shots } => {
+                let mut table = keys.table(&CastData {});
+                let on_resolve = [OnResolve {
+                    attack: Attack {
+                        modifier,
+                        shots: *shots,
+                    },
+                }];
+                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+                return table;
+            }
         };
+        let delivery = AreaDeliveryData { area: area.clone() };
         let mut table = keys.table_delivering(&CastData {}, &delivery);
-        if self.effect == PowerEffect::Scan {
+        if matches!(self, Self::Scan { .. }) {
             return table;
         }
         let amount = Number::Param(ParamRef {

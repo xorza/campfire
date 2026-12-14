@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniBlock, IniLine, IniList, IniText};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// The object creation lists of Zero Hour's `ObjectCreationList.ini`, as
 /// `ObjectCreationListStore` reads them: a name read again replaces the list read before.
@@ -11,22 +12,33 @@ pub(crate) struct CreationListIni {
     lists: BTreeMap<String, Vec<CreationNugget>>,
 }
 
-/// A nugget of a list: what it creates, of objects by name or of debris models, a delivery, or a
-/// nugget of another kind, which the import does not read past its kind.
+/// A nugget of a list: what it creates, of objects by name or of debris models, a delivery, an
+/// attack its list's object is ordered, or a nugget of another kind, which the import does not
+/// read past its kind.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CreationNugget {
     Objects(Creation),
     Debris(Creation),
     Deliver(IniDeliverPayload),
+    Attack(IniAttack),
     Other(CreationKind),
 }
 
-/// A kind of nugget past a creation's and a delivery's (`TheObjectCreationListFieldParse`).
+/// A kind of nugget past a creation's, a delivery's and an attack's
+/// (`TheObjectCreationListFieldParse`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum CreationKind {
     ApplyRandomForce,
     FireWeapon,
-    Attack,
+}
+
+/// An `Attack`, as `AttackNugget` reads it: the slot its list's object attacks the list's point
+/// with, `WeaponSlot`, `PRIMARY` by default, locked while it attacks, and the shots it fires,
+/// `NumberOfShots`, 1 by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct IniAttack {
+    pub(crate) slot: WeaponSlot,
+    pub(crate) shots: i32,
 }
 
 /// A `CreateObject` or a `CreateDebris`, each field as `GenericObjectCreationNugget` reads it: its
@@ -108,7 +120,23 @@ impl CreationNugget {
             }
             "applyrandomforce" => Self::Other(CreationKind::ApplyRandomForce),
             "fireweapon" => Self::Other(CreationKind::FireWeapon),
-            "attack" => Self::Other(CreationKind::Attack),
+            "attack" => {
+                let mut attack = IniAttack {
+                    slot: WeaponSlot::Primary,
+                    shots: 1,
+                };
+                for line in &block.fields {
+                    match line.word() {
+                        "weaponslot" => {
+                            let slot = WeaponSlot::of(line.value()?);
+                            attack.slot = slot.ok_or(IniError::WeaponSlot { line: line.number })?;
+                        }
+                        "numberofshots" => attack.shots = line.int()?,
+                        _ => {}
+                    }
+                }
+                Self::Attack(attack)
+            }
             _ => {
                 let line = block.head.number;
                 return Err(IniError::NotBlock { line });

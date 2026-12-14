@@ -9,7 +9,7 @@ use campfire_actions::{ActionBook, Targets};
 use campfire_common::{Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
-use campfire_math::{Num, RngStream};
+use campfire_math::RngStream;
 use campfire_sim::{
     DueIndex, DueUnit, Position, SimComponent, SimRng, StableId, TickClock, TimedKept,
     TimedProcess, TimedRuns,
@@ -28,7 +28,7 @@ use crate::own_shot::{OwnShot, ShotAt};
 use crate::pass_queue::PassQueue;
 use crate::pulses::{Pulse, PulseAim, Pulses};
 use crate::splash_shot::SplashShot;
-use crate::weapon::Weapon;
+use crate::weapon::{ClipRule, PeriodAsk, Weapon};
 
 /// The random stream a pulse's roll draws from, for its unit in its tick, apart from its attacks'
 /// rolls, so a unit that attacks and pulses in one tick draws two.
@@ -68,22 +68,19 @@ impl PulseTime {
         }
     }
 
-    /// Counts a shot of `weapon` at `now`, of a unit of stats `stats`, at `hz` ticks a second: it
-    /// is ready again a period later, its reload when the shot empties its clip, which is then
-    /// full again.
-    fn shot(&mut self, weapon: &Weapon, stats: &[Num], hz: u32, now: Tick) {
-        let rank = Rank::FIRST;
-        let period = weapon.period(stats, rank, Ticks::ZERO, hz);
-        let ready = match weapon.clip(stats, rank) {
+    /// Counts a shot at `now` of a weapon of `clip`: it is ready again its `period` later, its
+    /// reload when the shot empties its clip, which is then full again.
+    fn shot(&mut self, clip: Option<ClipRule>, now: Tick, period: impl FnOnce() -> Ticks) {
+        let ready = match clip {
             Some(clip) if self.fired + 1 >= clip.shots.get() => {
                 self.fired = 0;
                 clip.reload
             }
             Some(_) => {
                 self.fired += 1;
-                period
+                period()
             }
-            None => period,
+            None => period(),
         };
         self.next = now.after(ready);
     }
@@ -229,7 +226,16 @@ impl PulseTimes {
                     roll: rolls.fraction(),
                 };
                 shot.fire(struck, &mut splashes, &mut queue, now);
-                time.shot(shot.weapon, stats, hz, now);
+                let ask = PeriodAsk {
+                    stats,
+                    rank: Rank::FIRST,
+                    windup: Ticks::ZERO,
+                    hz,
+                };
+                let clip = shot.weapon.clip(stats, Rank::FIRST);
+                time.shot(clip, now, || {
+                    shot.weapon.period(ask, |count| rolls.below(count))
+                });
             }
             let next = times.next().expect("a unit of pulse times has a pulse");
             index.push(next, id, entity);

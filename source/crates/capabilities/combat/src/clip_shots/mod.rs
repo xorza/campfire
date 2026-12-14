@@ -16,7 +16,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::attack_data::ClipRefill;
 use crate::weapon::ClipRule;
-use crate::weapon::Weapon;
+use crate::weapon::{Pattern, Weapon};
 
 /// The shots each weapon of a unit with a clip fired since its clip was last full, by action, in
 /// the order of their ids: a weapon of none is not in it, so one state has one form, which its
@@ -51,11 +51,13 @@ pub struct HomeReload {
     pub total: Ticks,
 }
 
-/// A weapon's shots since its clip was last full, at least one.
+/// A weapon's shots since its clip was last full, at least one, and the places of its pattern
+/// they aimed at, a bit each (superweapons.md, The Scud Storm is an attack its power orders).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct Fired {
     action: ActionId,
     shots: u16,
+    used: u64,
 }
 
 impl ClipShots {
@@ -72,14 +74,31 @@ impl ClipShots {
         at.map_or(0, |at| self.0[at].shots)
     }
 
-    /// Counts a shot of `action`, of `clip` at its rank: whether the shot emptied a clip that
-    /// refills by time, which is then full again, so the weapon reloads. A clip that refills at
-    /// home stays empty, its shots counted, until its home refills it (04-capabilities/combat.md, A
-    /// clip may reload at home).
-    pub(crate) fn shoot(&mut self, action: ActionId, clip: ClipRule) -> bool {
+    /// The places of its pattern the shots of `action` aimed at since its clip was last full, a
+    /// bit each.
+    pub fn used(&self, action: ActionId) -> u64 {
+        let at = self.0.binary_search_by_key(&action, |fired| fired.action);
+        at.map_or(0, |at| self.0[at].used)
+    }
+
+    /// Counts a shot of `action`, of `clip` at its rank, aimed at the place `place` of its pattern
+    /// when it has one: whether the shot emptied a clip that refills by time, which is then full
+    /// again, so the weapon reloads and its pattern's places are free again. A clip that refills
+    /// at home stays empty, its shots counted, until its home refills it (04-capabilities/combat.md,
+    /// A clip may reload at home).
+    pub(crate) fn shoot(&mut self, action: ActionId, clip: ClipRule, place: Option<u8>) -> bool {
         let shots = self.fired(action) + 1;
         let reloads = shots >= clip.shots.get() && clip.refill == ClipRefill::Time;
         self.set(action, if reloads { 0 } else { shots });
+        if let (false, Some(place)) = (reloads, place) {
+            let at = self.0.binary_search_by_key(&action, |fired| fired.action);
+            let fired = &mut self.0[at.expect("a shot that leaves its clip unfull counts")];
+            debug_assert!(
+                fired.used & (1 << place) == 0,
+                "a place aimed at once a clip"
+            );
+            fired.used |= 1 << place;
+        }
         reloads
     }
 
@@ -111,7 +130,7 @@ impl ClipShots {
                 .expect("a share of a clip's shots fits");
             let left = fired.min(clip.shots.get() - back);
             if left != fired {
-                self.set(action, left);
+                self.refill(action, left);
             }
         }
     }
@@ -146,6 +165,16 @@ impl ClipShots {
     }
 
     /// Sets the shots `action` fired since its clip was full, removing a full clip's.
+    /// Gives `action`'s clip shots back, to `left` fired, fewer than it fired, which frees its
+    /// pattern's places, as `Weapon::setClipPercentFull` rebuilds its scatter targets.
+    fn refill(&mut self, action: ActionId, left: u16) {
+        debug_assert!(left < self.fired(action), "a refill gives shots back");
+        self.set(action, left);
+        if let Ok(at) = self.0.binary_search_by_key(&action, |fired| fired.action) {
+            self.0[at].used = 0;
+        }
+    }
+
     fn set(&mut self, action: ActionId, shots: u16) {
         let at = self.0.binary_search_by_key(&action, |fired| fired.action);
         match (at, shots) {
@@ -154,19 +183,27 @@ impl ClipShots {
             }
             (Ok(at), _) => self.0[at].shots = shots,
             (Err(_), 0) => {}
-            (Err(at), _) => self.0.insert(at, Fired { action, shots }),
+            (Err(at), _) => self.0.insert(
+                at,
+                Fired {
+                    action,
+                    shots,
+                    used: 0,
+                },
+            ),
         }
     }
 }
 
-/// A snapshot is untrusted, so weapons out of the order of their ids, one twice, or one of no shot,
-/// which a full clip is not in, fail to decode.
+/// A snapshot is untrusted, so weapons out of the order of their ids, one twice, one of no shot,
+/// which a full clip is not in, or one of more places used than shots, fail to decode.
 impl<'de> Deserialize<'de> for ClipShots {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let fired = Vec::<Fired>::deserialize(deserializer)?;
-        if !fired.is_sorted_by(|a, b| a.action < b.action) || fired.iter().any(|f| f.shots == 0) {
+        let counted = |f: &Fired| f.shots > 0 && f.used.count_ones() <= u32::from(f.shots);
+        if !fired.is_sorted_by(|a, b| a.action < b.action) || !fired.iter().all(counted) {
             return Err(D::Error::custom(
-                "weapons in order, each once, each of a shot",
+                "weapons in order, each once, each of a shot and no more places than shots",
             ));
         }
         Ok(Self(fired))
@@ -178,17 +215,25 @@ impl SimComponent for ClipShots {
     type Host = UnitEntity;
 
     // A weapon the book lacks, or one whose clip holds no more shots than it fired at every rank,
-    // has no clip to count; a clip that refills at home may stay empty.
+    // has no clip to count; a clip that refills at home may stay empty. A place used lies within
+    // its weapon's pattern.
     fn check(&self, world: &World, _: Entity) -> bool {
         let weapons = world.resource::<ById<ActionId, Weapon>>();
         self.0.iter().all(|fired| {
-            let clips = weapons.get(fired.action).and_then(Weapon::clip_rules);
-            clips.is_some_and(|clips| {
-                clips.iter().any(|clip| match clip.refill {
-                    ClipRefill::Time => fired.shots < clip.shots.get(),
-                    ClipRefill::Home => fired.shots <= clip.shots.get(),
+            let weapon = weapons.get(fired.action);
+            let places = weapon.and_then(Weapon::pattern).map_or(0, Pattern::places);
+            let placed = fired
+                .used
+                .checked_shr(places)
+                .is_none_or(|beyond| beyond == 0);
+            let clips = weapon.and_then(Weapon::clip_rules);
+            placed
+                && clips.is_some_and(|clips| {
+                    clips.iter().any(|clip| match clip.refill {
+                        ClipRefill::Time => fired.shots < clip.shots.get(),
+                        ClipRefill::Home => fired.shots <= clip.shots.get(),
+                    })
                 })
-            })
         })
     }
 }

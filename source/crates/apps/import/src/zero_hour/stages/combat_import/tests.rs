@@ -13,6 +13,7 @@ use campfire_combat::BonusData;
 use campfire_combat::ClipData;
 use campfire_combat::FallData;
 use campfire_combat::OuterData;
+use campfire_combat::PatternData;
 use campfire_combat::PitchData;
 use campfire_combat::PreAttackData;
 use campfire_combat::PreAttackEach;
@@ -58,7 +59,8 @@ const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n
 /// and flies 20 u straight; a point one, as a Scud's, that flies 5 s, leaves at 50 u/s, flies
 /// 200 u straight and dives within 200 u of its point; a missile that ignites late, one of no fuel
 /// limit, one that flies a frame, one that bursts as its fuel ends, one that kills 3 of a
-/// garrison's infantry but heroes, one that kills of a kind no tag says, and one that walks.
+/// garrison's infantry but heroes, one that kills of a kind no tag says, one that walks, one
+/// that fires a blast as it dies from its creation, and one that fires two.
 const MISSILES: &str = "Object PoisonField\n  Body = ActiveBody ModuleTag_01\n    \
     MaxHealth = 100\n    InitialHealth = 100\n  End\n  Behavior = LifetimeUpdate ModuleTag_02\n    \
     MinLifetime = 1000\n    MaxLifetime = 2000\n  End\nEnd\n\
@@ -84,7 +86,17 @@ const MISSILES: &str = "Object PoisonField\n  Body = ActiveBody ModuleTag_01\n  
     GarrisonHitKillRequiredKindOf = CRATE\n    GarrisonHitKillCount = 1\n  End\n  \
     Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
     Object Walker\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n  End\n  \
-    Locomotor = SET_NORMAL Feet\nEnd\n";
+    Locomotor = SET_NORMAL Feet\nEnd\n\
+    Object Storm\n  Behavior = MissileAIUpdate ModuleTag_01\n  End\n  \
+    Locomotor = SET_NORMAL MissileLocomotor\n  Behavior = FireWeaponWhenDeadBehavior ModuleTag_02\n    \
+    DeathWeapon = StormBlast\n    StartsActive = Yes\n    ConflictsWith = Upgrade_Beta\n  End\n  \
+    Behavior = FireWeaponWhenDeadBehavior ModuleTag_03\n    DeathWeapon = Kin\n    \
+    TriggeredBy = Upgrade_Beta\n  End\nEnd\n\
+    Object Twin\n  Behavior = MissileAIUpdate ModuleTag_01\n  End\n  \
+    Locomotor = SET_NORMAL MissileLocomotor\n  Behavior = FireWeaponWhenDeadBehavior ModuleTag_02\n    \
+    DeathWeapon = StormBlast\n    StartsActive = Yes\n  End\n  \
+    Behavior = FireWeaponWhenDeadBehavior ModuleTag_03\n    DeathWeapon = Kin\n    \
+    StartsActive = Yes\n  End\nEnd\n";
 
 /// The missiles' locomotors: one of 225 u/s, 675 u/s² and 100 °/s, one of 200 u/s, 675 u/s² and
 /// 540 °/s that holds 120 u over the ground, each thrusting, and feet.
@@ -101,7 +113,10 @@ const LOCOMOTORS: &str = "Locomotor MissileLocomotor\n  Speed = 225\n  Accelerat
 /// of a random delay, and of no reload; a radius of no projectile that spares its own type; a
 /// missile that leaves a pair of fields, one whose list no file defines, a weapon that leaves a
 /// field as it fires, one that names a detonation's list but fires no projectile, and a missile
-/// whose blast kills itself and hurts its attacker.
+/// whose blast kills itself and hurts its attacker; a Scud Storm's of a pattern and a range of
+/// delays, a pattern of no clip, one of no projectile, and a range whose most is below its least;
+/// a missile of no damage whose death weapon blasts and leaves a field, the blast, the same
+/// missile of damage of its own, and a missile of no damage that fires two weapons as it dies.
 const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     PrimaryDamageRadius = 5\n  AttackRange = 175\n  MinimumAttackRange = 5\n  \
     DelayBetweenShots = 1000\n  ProjectileObject = Missile\nEnd\n\
@@ -130,6 +145,16 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     ProjectileObject = Walker\nEnd\n\
     Weapon Close\n  PrimaryDamage = 10\n  AttackRange = 50\n  MinimumAttackRange = 50\n  \
     DelayBetweenShots = 100\nEnd\n\
+    Weapon ScudStorm\n  PrimaryDamage = 10\n  AttackRange = 75\n  \
+    DelayBetweenShots = Min:100 Max:1000\n  ClipSize = 3\n  ClipReloadTime = 1000\n  \
+    ProjectileObject = Scud\n  ScatterTargetScalar = 120\n  ScatterTarget = X: 0.5 Y:-1\n  \
+    ScatterTarget = X:-0.25 Y: 0\nEnd\n\
+    Weapon Unclipped\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Scud\n  ScatterTarget = X: 1 Y: 0\nEnd\n\
+    Weapon Spread\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ClipSize = 3\n  ClipReloadTime = 1000\n  ScatterTarget = X: 1 Y: 0\nEnd\n\
+    Weapon Backwards\n  PrimaryDamage = 10\n  AttackRange = 75\n  \
+    DelayBetweenShots = Min:400 Max:200\nEnd\n\
     Weapon OneShot\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 0\n  \
     ClipSize = 1\n  ClipReloadTime = 2000\nEnd\n\
     Weapon RandomShot\n  PrimaryDamage = 10\n  AttackRange = 75\n  \
@@ -149,7 +174,16 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     ProjectileDetonationOCL = OCL_Poison\nEnd\n\
     Weapon Nuker\n  PrimaryDamage = 10\n  PrimaryDamageRadius = 5\n  AttackRange = 75\n  \
     DelayBetweenShots = 100\n  ProjectileObject = Missile\n  \
-    RadiusDamageAffects = SUICIDE SELF ENEMIES\nEnd\n";
+    RadiusDamageAffects = SUICIDE SELF ENEMIES\nEnd\n\
+    Weapon Storming\n  PrimaryDamage = 0\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Storm\nEnd\n\
+    Weapon StormBlast\n  PrimaryDamage = 500\n  PrimaryDamageRadius = 50\n  \
+    SecondaryDamage = 150\n  SecondaryDamageRadius = 200\n  DamageType = POISON\n  \
+    AttackRange = 200\n  FireOCL = OCL_Poison\nEnd\n\
+    Weapon Stinger\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Storm\nEnd\n\
+    Weapon Twinned\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Twin\nEnd\n";
 
 /// The creation lists of the missiles' detonations: a poison field on the ground, and a pair of
 /// fields.
@@ -200,6 +234,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         },
         attack: AttackData {
             rate: WeaponValue::Own(own(100)),
+            period_max: None,
             rate_bonus: Some(every_rate()),
             damage: WeaponValue::Own(decimal(5)),
             damage_bonus: Some(fixed_damage()),
@@ -214,6 +249,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             }),
             splash: None,
             scatter: None,
+            pattern: None,
             pitch_deg: None,
             speed: None,
             streak: None,
@@ -244,6 +280,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             },
             attack: AttackData {
                 rate: WeaponValue::Own(own(2000)),
+                period_max: None,
                 rate_bonus: Some(every_rate()),
                 damage: WeaponValue::Own(decimal(60)),
                 damage_bonus: Some(fixed_damage()),
@@ -257,6 +294,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
                     Num::ZERO,
                     [(RulesNames::default().infantry, Num::int(10))].into()
                 ),
+                pattern: None,
                 pitch_deg: PitchData::new(Num::int(-15), Num::int(15)),
                 speed: None,
                 streak: None,
@@ -322,7 +360,11 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         weapon("Mortar").map(|mortar| mortar.keys.min_range),
         Ok(Some(decimal(50)))
     );
-    assert_eq!(weapon("Pistol"), Err(WeaponDropCause::RandomDelay));
+    // The pistol's shots wait from 200 ms, 6 frames, to 400, 12, each drawn.
+    assert_eq!(
+        weapon("Pistol").map(|pistol| (pistol.attack.rate, pistol.attack.period_max)),
+        Ok((WeaponValue::Own(own(200)), Some(own(400))))
+    );
     assert_eq!(weapon("Marker"), Err(WeaponDropCause::NoDelay));
     // A speed below the default lands the damage after the shot, at 2,400 m a second, but a
     // laser's lands at once.
@@ -571,9 +613,34 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     };
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     rules.creation_lists.read(MISSILE_LISTS.as_bytes()).unwrap();
+    ini.take_death_weapons(&rules.objects);
     let of = |name: &str| converted(&ini, &rules, name);
     let int = |value: i64| Num::int(value);
     let decimal = |value: i64| Ranked::One(Number::Value(Scalar::Decimal(Num::int(value))));
+    // A missile of no damage detonates the one weapon its object fires as it dies from its
+    // creation, its `ConflictsWith` aside and its weapon an upgrade turns on unread: 500 of
+    // poison within 50 m, 150 out to 200 m, of every relation but its source, and its field
+    // where it ends; one of damage of its own, or whose object fires two, keeps its own.
+    let storm = of("Storming").unwrap().weapon;
+    let blast = SplashData::new(int(50), RelationSet::All.into(), true)
+        .unwrap()
+        .with_outer(OuterData::new(int(200), decimal(150)));
+    let field = WeaponSpawn {
+        unit_type: DeclaredName::new("poisonfield").unwrap(),
+        team: DeclaredName::new("neutral").unwrap(),
+        life_ms: Some([1000, 2000]),
+    };
+    assert_eq!(
+        (&storm.attack.damage, &storm.attack.splash, &storm.spawns),
+        (&WeaponValue::Own(decimal(500)), &blast, &vec![field])
+    );
+    let taken = |name: &str| {
+        let weapon = ini.get(name).unwrap();
+        (weapon.damage, weapon.secondary_radius, weapon.damage_type)
+    };
+    assert_eq!(taken("Storming"), (500.0, 200.0, DamageType::Poison));
+    assert_eq!(taken("Stinger"), (10.0, 0.0, DamageType::Explosion));
+    assert_eq!(taken("Twinned"), (0.0, 0.0, DamageType::Explosion));
     // The poisoner's missile leaves a field where it ends, on the neutral team, living from
     // 1,000 ms, 30 frames, to 2,000 ms, 60 frames (04-capabilities/combat.md, A weapon's end may
     // run a list); a list of no projectile runs never, so leaves nothing.
@@ -595,7 +662,8 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     // of 1 u a frame squared, 900 u/s², tracking its target, 2 m wide, striking structures on its
     // way; a splash of 5 m and a minimum range of 5 m.
     let hunter = of("TankHunter").unwrap();
-    let steer = SteerData::builder(int(100), 1266)
+    let steer = SteerData::builder(int(100))
+        .fuel_ms(1266)
         .launch_speed(int(150))
         .acceleration(int(675))
         .straight(int(20))
@@ -624,7 +692,8 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     // 5,000 ms of fuel, 150 frames, 5,000, 2 m wide by the default geometry's radius of 1; its
     // splash of 50 m deals 50 out to 100 m; its minimum range of 200 lies within its 350.
     let scud = of("ScudGun").unwrap();
-    let steer = SteerData::builder(int(540), 5000)
+    let steer = SteerData::builder(int(540))
+        .fuel_ms(5000)
         .launch_speed(int(50))
         .acceleration(int(675))
         .straight(int(200))
@@ -653,7 +722,8 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     // A missile that ignites late coasts its 30 ms, ⌈0.9⌉ = 1 frame, 33 ms: its locomotor's, the
     // default launch of 0 u/s and lock, and its 1,000 ms of fuel, 30 frames, 1,000 ms, after
     // which it falls, striking structures on its way.
-    let steer = SteerData::builder(int(100), 1000)
+    let steer = SteerData::builder(int(100))
+        .fuel_ms(1000)
         .launch_speed(int(0))
         .acceleration(int(675))
         .lock(int(75))
@@ -670,6 +740,17 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     // runs out, falling not; neither it nor a stream's missile kills a garrison's riders.
     let burster = of("Burster").unwrap();
     assert_eq!(burster.fired.unwrap().projectile, steered(steer));
+    // One of no `FuelLifetime`, 0, flies on with no fuel and so no fall, as `MissileAIUpdate`
+    // takes 0 as none.
+    let endless = SteerData::builder(int(100))
+        .launch_speed(int(0))
+        .acceleration(int(675))
+        .lock(int(75))
+        .point_lock(int(75) / 2);
+    assert_eq!(
+        of("Endless").unwrap().fired.unwrap().projectile,
+        steered(endless)
+    );
     assert_eq!(burster.weapon.clear, None);
     assert_eq!(of("Torch").unwrap().weapon.clear, None);
     // A missile that kills a garrison's riders clears 3 of its infantry but heroes, of a garrison
@@ -698,12 +779,14 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         ("Scatterer", WeaponDropCause::DetonationObjects),
         ("Lost", WeaponDropCause::DetonationObjects),
         ("Firer", WeaponDropCause::FireObjects),
-        ("Endless", WeaponDropCause::NoFuel),
         ("Puffer", WeaponDropCause::Sprayer),
         ("Blinder", WeaponDropCause::GarrisonKill),
         ("Walker", WeaponDropCause::NoFlight),
         ("Close", WeaponDropCause::MinRange),
         ("NoReload", WeaponDropCause::NoDelay),
+        ("Unclipped", WeaponDropCause::Pattern),
+        ("Spread", WeaponDropCause::Scatter),
+        ("Backwards", WeaponDropCause::DelayRange),
     ] {
         assert_eq!(dropped(name), Some(cause), "{name}");
     }
@@ -720,6 +803,17 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         let expected = (WeaponValue::Own(own(reload)), Some(clip));
         assert_eq!((attack.rate, attack.clip), expected, "{name}");
     }
+    // The Scud Storm's shots wait from 100 ms, 3 frames, to 1,000 ms, 30, and aim at its points
+    // times 120: the original's (0.5, −1) and (−0.25, 0), north its `−z`.
+    let storm = of("ScudStorm").unwrap().weapon.attack;
+    let pattern = PatternData::new(
+        vec![[Num::HALF, Num::ONE], [-(Num::HALF * Num::HALF), Num::ZERO]],
+        int(120),
+    );
+    assert_eq!(
+        (storm.rate, storm.period_max, storm.pattern),
+        (WeaponValue::Own(own(100)), Some(own(1000)), pattern)
+    );
 }
 
 /// Objects a poison hurts: two whose poison hurts each 100 ms for 3,000 ms, as most of the game's,

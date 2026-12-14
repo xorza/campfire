@@ -24,15 +24,24 @@ pub struct AttackTarget {
 /// (04-capabilities/control.md, A retaliation's target is chased to its leash); or a unit's call
 /// for help, which it chases as an order's and drops once it fired its `shots` left at it
 /// (04-capabilities/combat.md, An attack may ask for help); or an ability's effect, which it
-/// chases as an order's while it holds the modifier `modifier` (04-capabilities/combat.md, An
-/// ability may give its unit a target).
+/// chases as an order's while it holds the modifier `modifier`, and drops once it fired its
+/// `shots` left at it, when the effect counts them (04-capabilities/combat.md, An ability may
+/// give its unit a target).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TargetSource {
     Order,
     Scan,
-    Retaliation { from: Vec3, until: Tick },
-    Assist { shots: NonZeroU8 },
-    Ability { modifier: ModifierId },
+    Retaliation {
+        from: Vec3,
+        until: Tick,
+    },
+    Assist {
+        shots: NonZeroU8,
+    },
+    Ability {
+        modifier: ModifierId,
+        shots: Option<NonZeroU8>,
+    },
 }
 
 impl AttackTarget {
@@ -61,13 +70,36 @@ impl AttackTarget {
         }
     }
 
-    /// The enemy `unit`, as an ability's effect gives it, attacked while its unit holds
-    /// `modifier`.
-    pub const fn given(unit: StableId, modifier: ModifierId) -> Self {
+    /// `aim`, an enemy or the ground, as an ability's effect gives it, attacked while its unit
+    /// holds `modifier`, for `shots` shots when it counts them.
+    pub const fn given(aim: AttackAim, modifier: ModifierId, shots: Option<NonZeroU8>) -> Self {
         Self {
-            aim: AttackAim::Enemy(unit),
-            source: TargetSource::Ability { modifier },
+            aim,
+            source: TargetSource::Ability { modifier, shots },
         }
+    }
+
+    /// The target as its unit holds it after a shot at it: of the shots it counts one fewer, none
+    /// once it fired the last; any other the same.
+    pub const fn fired(self) -> Option<Self> {
+        let source = match self.source {
+            TargetSource::Assist { shots } => match NonZeroU8::new(shots.get() - 1) {
+                Some(shots) => TargetSource::Assist { shots },
+                None => return None,
+            },
+            TargetSource::Ability {
+                modifier,
+                shots: Some(shots),
+            } => match NonZeroU8::new(shots.get() - 1) {
+                Some(shots) => TargetSource::Ability {
+                    modifier,
+                    shots: Some(shots),
+                },
+                None => return None,
+            },
+            source => source,
+        };
+        Some(Self { source, ..self })
     }
 
     /// The enemy `unit`, as a unit's idle scan finds it.

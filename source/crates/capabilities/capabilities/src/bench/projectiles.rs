@@ -64,7 +64,10 @@ fn missiles() -> Match {
         "missile",
         &UnitTypeCore::default(),
     );
-    let steer = SteerData::builder(Num::int(90), 60_000).build().unwrap();
+    let steer = SteerData::builder(Num::int(90))
+        .fuel_ms(60_000)
+        .build()
+        .unwrap();
     let data = ProjectileData::flying_as(Num::int(15), ProjectileFlightData::Steered(steer));
     Projectiles::load_type(&mut world, missile, &data);
     let round = Armed::unarmed(Num::int(100)).load(&mut world);

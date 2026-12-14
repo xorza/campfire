@@ -1,6 +1,6 @@
-data_version 160
+data_version 161
 actions.player_cooldowns e392c93f37f118db
-actions.progress faf2b4e83eecdf70
+actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
 actions.slot_times b3c362cd286a0b86
 actions.slots 77914db4b6a5cde1
@@ -12,7 +12,7 @@ airfields.sortie f4f454fd096ff86a
 areas.area ef43b96412883a9f
 areas.area_trigger ff4ce9e93a2759bd
 combat.barrel_turns 130bbc25e5957965
-combat.clip_shots 121b28f318bff088
+combat.clip_shots f656f3bbf2815bd4
 combat.decay c7e7ff63db8ef8ec
 combat.defense_shots c0a280882e9c1229
 combat.deployment 9f3ba0b654253fe1

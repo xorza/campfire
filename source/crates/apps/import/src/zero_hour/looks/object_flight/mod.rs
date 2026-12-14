@@ -89,33 +89,32 @@ impl<'l> ObjectFlight<'l> {
                     .map_err(|_| WeaponDropCause::BadNumber);
             }
         };
-        if missile.fuel_ms == 0 {
-            return Err(WeaponDropCause::NoFuel);
-        }
-        let fuel_ms = game_time::of_ms(missile.fuel_ms)?;
-        if fuel_ms <= game_time::of_ms(1)? {
-            return Err(WeaponDropCause::Sprayer);
-        }
         let ignition_ms = game_time::of_ms(missile.ignition_ms)?;
         let speed = if missile.use_weapon_speed {
             weapon.speed
         } else {
             locomotor.speed
         };
-        let mut steer = SteerData::builder(
-            number(locomotor.turn_rate)?,
-            u32::try_from(fuel_ms).map_err(|_| WeaponDropCause::BadNumber)?,
-        )
-        .launch_speed(number(missile.initial_velocity)?)
-        .ignition_ms(u32::try_from(ignition_ms).map_err(|_| WeaponDropCause::BadNumber)?)
-        .acceleration(number(locomotor.acceleration)?)
-        .straight(number(missile.straight)?)
-        .lock(number(missile.lock)?)
-        // A missile at a point locks on at half its distance (`MissileAIUpdate::doAttackState`).
-        .point_lock(number(missile.lock / 2.0)?)
-        .tracks(missile.follow);
-        if !missile.detonates_on_no_fuel {
-            steer = steer.fall_gravity(number(-gravity)?);
+        let mut steer = SteerData::builder(number(locomotor.turn_rate)?)
+            .launch_speed(number(missile.initial_velocity)?)
+            .ignition_ms(u32::try_from(ignition_ms).map_err(|_| WeaponDropCause::BadNumber)?)
+            .acceleration(number(locomotor.acceleration)?)
+            .straight(number(missile.straight)?)
+            .lock(number(missile.lock)?)
+            // A missile at a point locks on at half its distance (`MissileAIUpdate::doAttackState`).
+            .point_lock(number(missile.lock / 2.0)?)
+            .tracks(missile.follow);
+        // A fuel of 0 is none, as `MissileAIUpdate` sets its fuel's end past every frame
+        // (superweapons.md, A missile of no fuel flies on).
+        if missile.fuel_ms != 0 {
+            let fuel_ms = game_time::of_ms(missile.fuel_ms)?;
+            if fuel_ms <= game_time::of_ms(1)? {
+                return Err(WeaponDropCause::Sprayer);
+            }
+            steer = steer.fuel_ms(u32::try_from(fuel_ms).map_err(|_| WeaponDropCause::BadNumber)?);
+            if !missile.detonates_on_no_fuel {
+                steer = steer.fall_gravity(number(-gravity)?);
+            }
         }
         if locomotor.preferred_height > 0.0 {
             let cruise =

@@ -6,7 +6,7 @@ use campfire_actions::{
 use campfire_common::DeclaredName;
 use campfire_declarations::Listed;
 use campfire_geometry::MAX_BOUND;
-use campfire_math::Num;
+use campfire_math::{Num, Rounding};
 use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
@@ -28,6 +28,10 @@ pub struct AttackData {
     /// Its attacks a second, a stat `rate`, or its own time from one attack's start to the next,
     /// `period_ms`.
     pub rate: WeaponValue,
+    /// The most of its own time from one attack's start to the next, `period_ms_max`, past
+    /// `period_ms`, of which each attack draws its own whole ticks (superweapons.md, The Scud
+    /// Storm is an attack its power orders).
+    pub period_max: Option<Ranked<Number>>,
     /// The stats whose sum speeds its own period and its clip's reload, divided by 1 plus the
     /// sum (04-capabilities/combat.md, A weapon's own period may speed up by a stat).
     pub rate_bonus: Option<BonusData>,
@@ -49,6 +53,7 @@ pub struct AttackData {
     pub clip: Option<ClipData>,
     pub splash: Option<SplashData>,
     pub scatter: Option<ScatterData>,
+    pub pattern: Option<PatternData>,
     pub pitch_deg: Option<PitchData>,
     /// How fast a weapon of no projectile reaches its target, which delays its hit
     /// (04-capabilities/combat.md, A slow weapon delays its damage).
@@ -102,9 +107,11 @@ impl<'de> Deserialize<'de> for AttackData {
             prefers: Option<TagFilterData>,
             amount: Option<Ranked<Number>>,
             period_ms: Option<Ranked<Number>>,
+            period_ms_max: Option<Ranked<Number>>,
             clip: Option<ClipData>,
             splash: Option<SplashData>,
             scatter: Option<ScatterData>,
+            pattern: Option<PatternData>,
             pitch_deg: Option<PitchData>,
             speed: Option<Speed>,
             streak: Option<StreakData>,
@@ -122,6 +129,11 @@ impl<'de> Deserialize<'de> for AttackData {
                 "a weapon's aim is from 0 to 180 degrees of its target's bearing",
             ));
         }
+        if fields.period_ms_max.is_some() && fields.period_ms.is_none() {
+            return Err(D::Error::custom(
+                "a weapon's `period_ms_max` goes with its own `period_ms`",
+            ));
+        }
         let value = |stat, own, message| match (stat, own) {
             (Some(stat), None) => Ok(WeaponValue::Stat(stat)),
             (None, Some(own)) => Ok(WeaponValue::Own(own)),
@@ -133,6 +145,7 @@ impl<'de> Deserialize<'de> for AttackData {
                 fields.period_ms,
                 "a weapon's rate is a stat, `rate`, or its own `period_ms`: one of them",
             )?,
+            period_max: fields.period_ms_max,
             rate_bonus: fields.rate_bonus,
             damage: value(
                 fields.damage,
@@ -147,6 +160,7 @@ impl<'de> Deserialize<'de> for AttackData {
             clip: fields.clip,
             splash: fields.splash,
             scatter: fields.scatter,
+            pattern: fields.pattern,
             pitch_deg: fields.pitch_deg,
             speed: fields.speed,
             streak: fields.streak,
@@ -182,6 +196,9 @@ impl Serialize for AttackData {
             WeaponValue::Own(period) => map.serialize_entry("period_ms", period)?,
             WeaponValue::Stat(stat) => map.serialize_entry("rate", stat)?,
         }
+        if let Some(most) = &self.period_max {
+            map.serialize_entry("period_ms_max", most)?;
+        }
         if let Some(stat) = &self.rate_bonus {
             map.serialize_entry("rate_bonus", stat)?;
         }
@@ -196,6 +213,9 @@ impl Serialize for AttackData {
         }
         if let Some(scatter) = &self.scatter {
             map.serialize_entry("scatter", scatter)?;
+        }
+        if let Some(pattern) = &self.pattern {
+            map.serialize_entry("pattern", pattern)?;
         }
         if let Some(pitch) = &self.pitch_deg {
             map.serialize_entry("pitch_deg", &[pitch.low, pitch.high])?;
@@ -252,7 +272,7 @@ impl KindSection for AttackData {
 
     fn numbers(&self) -> Vec<&Ranked<Number>> {
         let own = [&self.rate, &self.damage].into_iter();
-        let own = own.filter_map(|value| value.own());
+        let own = own.filter_map(|value| value.own()).chain(&self.period_max);
         let clip = self.clip.iter();
         let clip = clip.flat_map(|clip| [&clip.shots, &clip.reload_ms]);
         let outer = self
@@ -404,6 +424,16 @@ pub struct ScatterData {
     pub(crate) tags: BTreeMap<DeclaredName, Num>,
 }
 
+/// A weapon's `pattern = { points, scale }` (superweapons.md, The Scud Storm is an attack its
+/// power orders): the points about its target, each `[x, z]` times `scale` meters, each shot of a
+/// clip aimed at one its clip has not used, as Zero Hour's `ScatterTarget`s and their
+/// `ScatterTargetScalar`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PatternData {
+    pub(crate) points: Vec<[Num; 2]>,
+    pub(crate) scale: Num,
+}
+
 /// A weapon's `pitch_deg` (04-capabilities/combat.md, An attack may bound its pitch): the
 /// least and the most angle, in degrees above the ground plane, at which its target's center
 /// lies from its attacker's.
@@ -471,6 +501,44 @@ impl ScatterData {
     pub fn new(radius: Num, tags: BTreeMap<DeclaredName, Num>) -> Option<Self> {
         let holds = |radius: &Num| (Num::ZERO..=MAX_BOUND).contains(radius);
         (holds(&radius) && tags.values().all(holds)).then_some(Self { radius, tags })
+    }
+}
+
+impl PatternData {
+    /// The most points a pattern holds, as its clip keeps which it used in 64 bits.
+    pub const MOST_POINTS: usize = 64;
+
+    /// The pattern of `points`, each `[x, z]` times `scale` meters about its target; `None` for
+    /// no point or more than `MOST_POINTS`, a scale below 0, or a point whose offset lies past
+    /// `MAX_BOUND` on an axis.
+    pub fn new(points: Vec<[Num; 2]>, scale: Num) -> Option<Self> {
+        let within = |offset: Option<Num>| offset.is_some_and(|offset| offset.abs() <= MAX_BOUND);
+        let holds = !points.is_empty()
+            && points.len() <= Self::MOST_POINTS
+            && (Num::ZERO..=MAX_BOUND).contains(&scale)
+            && points
+                .iter()
+                .flatten()
+                .all(|&axis| within(axis.checked_mul(scale, Rounding::NearestEven)));
+        holds.then_some(Self { points, scale })
+    }
+}
+
+/// Data is untrusted, so a pattern `PatternData::new` refuses fails to read.
+impl<'de> Deserialize<'de> for PatternData {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            points: Vec<[Num; 2]>,
+            scale: Num,
+        }
+        let Fields { points, scale } = Fields::deserialize(deserializer)?;
+        Self::new(points, scale).ok_or_else(|| {
+            D::Error::custom(
+                "a pattern holds 1 to 64 points and a scale from 0, each offset within the bound",
+            )
+        })
     }
 }
 

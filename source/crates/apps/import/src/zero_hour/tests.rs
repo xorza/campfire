@@ -519,6 +519,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     let garrison_range = BonusData::from(names.garrison_range);
     let rifle_attack = AttackData {
         rate: WeaponValue::Own(one(100)),
+        period_max: None,
         rate_bonus: Some(every_rate()),
         damage: damage(5),
         damage_bonus: Some(fixed_damage.clone()),
@@ -533,6 +534,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         }),
         splash: None,
         scatter: None,
+        pattern: None,
         pitch_deg: None,
         speed: None,
         streak: None,
@@ -541,6 +543,21 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         assist: None,
         suicide: None,
     };
+    // The ranger's pistol of its starting set alone, while it lacks the weapon set's tag: 4
+    // damage of small arms within 90 m, each shot after a draw from 200 ms, 6 frames, to 400 ms,
+    // 12.
+    let pistol = AttackData {
+        rate: WeaponValue::Own(one(200)),
+        period_max: Some(one(400)),
+        damage: damage(4),
+        clip: None,
+        ..rifle_attack.clone()
+    };
+    let mut pistol = ActionData::of(enemies.clone(), pistol);
+    pistol.keys.range = meters(90);
+    pistol.keys.when = Some(TagFilterData::new(
+        FilterData::parse("all:!weapon_upgrade").unwrap().tags,
+    ));
     let rifle = || {
         let mut rifle = ActionData::of(enemies.clone(), rifle_attack.clone());
         rifle.keys.range = meters(100);
@@ -559,6 +576,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     // kills by `EXPLODED`.
     let cannon = AttackData {
         rate: WeaponValue::Own(one(2000)),
+        period_max: None,
         rate_bonus: Some(every_rate()),
         damage: damage(60),
         damage_bonus: Some(fixed_damage),
@@ -572,6 +590,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
             Num::ZERO,
             BTreeMap::from([(declared("infantry"), Num::int(10))]),
         ),
+        pattern: None,
         pitch_deg: PitchData::new(Num::int(-15), Num::int(15)),
         speed: None,
         streak: None,
@@ -588,6 +607,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     // 125 % names the stat of that percent.
     let bolt = AttackData {
         rate: WeaponValue::Own(one(1000)),
+        period_max: None,
         rate_bonus: Some(every_rate()),
         damage: damage(30),
         damage_bonus: BonusData::of([
@@ -602,6 +622,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         clip: None,
         splash: None,
         scatter: None,
+        pattern: None,
         pitch_deg: None,
         speed: Speed::new(Num::int(2400)),
         streak: None,
@@ -677,6 +698,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         ),
         (declared("weapon_bolt_if_u"), bolt),
         (declared("weapon_flamer_if_u"), flamer),
+        (declared("weapon_pistol_if_nu"), pistol),
         (declared("weapon_rangerrifle"), rifle()),
         (declared("weapon_rangerrifle_if_nc1"), crusader_rifle),
         (declared("weapon_tankcannon"), cannon),
@@ -804,15 +826,16 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     );
     assert_eq!(command("americainfantryranger"), Vec::<DeclaredName>::new());
     // Each type's weapons, of its starting set and its upgraded set, in slot order, those
-    // dropped left out: the ranger's rifle, in both of its sets, and its upgraded set's bolt
-    // after its starting set's pistol, which drops, and its flamer; its life, its armor, and the
-    // command center's tag of victory.
+    // dropped left out: the ranger's rifle, in both of its sets, its upgraded set's bolt, its
+    // starting set's pistol, and its flamer; its life, its armor, and the command center's tag of
+    // victory.
     let weapons = |name: &str| slotted(name, "weapon");
     assert_eq!(
         weapons("americainfantryranger"),
         all_declared(&[
             "weapon_rangerrifle",
             "weapon_bolt_if_u",
+            "weapon_pistol_if_nu",
             "weapon_flamer_if_u"
         ])
     );
@@ -932,8 +955,8 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         unit("tankshell").section::<ProjectileData>(),
         Some(&shell_projectile(400))
     );
-    // The weapons dropped, each by its cause, in the order the types are read: the ranger's
-    // pistol of a random delay and the crusader's railgun no file defines. The wall's highlander
+    // The weapons dropped, each by its cause, in the order the types are read: the crusader's
+    // railgun no file defines. The wall's highlander
     // body gives no life; the dozer starts at 200 of its 250, which the engine starts full.
     let dropped: Vec<(&str, WeaponDropCause)> = imported
         .losses
@@ -943,13 +966,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        dropped,
-        [
-            ("Pistol", WeaponDropCause::RandomDelay),
-            ("Railgun", WeaponDropCause::NoWeapon),
-        ]
-    );
+    assert_eq!(dropped, [("Railgun", WeaponDropCause::NoWeapon)]);
     let named_by = |kind: fn(&ImportLoss) -> Option<&str>| {
         imported.losses.iter().filter_map(kind).collect::<Vec<_>>()
     };
@@ -1775,16 +1792,21 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             ),
             ("americafirebase", empty()),
             ("americainfantrypathfinder", empty()),
-            // The Ranger's rifle, of both its sets, in slot A, its upgrade set's bolt in slot B
-            // and its flamer in C, the groups its look's attack conditions test; the Crusader's
-            // cannon in A and its rifle of no crate level in B.
+            // The Ranger's rifle, of both its sets, in slot A, its upgrade set's bolt and its
+            // starting set's pistol in slot B and its flamer in C, the groups its look's attack
+            // conditions test; the Crusader's cannon in A and its rifle of no crate level in B.
             (
                 "americainfantryranger",
-                armed(&[
-                    "weapon_rangerrifle",
-                    "weapon_bolt_if_u",
-                    "weapon_flamer_if_u",
-                ]),
+                ClientUnit {
+                    weapons: [
+                        &["weapon_rangerrifle"][..],
+                        &["weapon_bolt_if_u", "weapon_pistol_if_nu"],
+                        &["weapon_flamer_if_u"],
+                    ]
+                    .map(|group| group.iter().map(|&weapon| declared(weapon)).collect())
+                    .to_vec(),
+                    ..empty()
+                },
             ),
             ("americapowerplant", empty()),
             (
