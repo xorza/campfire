@@ -220,6 +220,9 @@ pub enum StatsSystems {
     GrantAtResolve,
     /// The grants the sources pushed apply.
     GrantAtEnd,
+    /// The modifiers that started since the intervals' run of the starts cast their start
+    /// actions, so a modifier that starts in a tick acts in it.
+    Start,
     /// After the tick's deaths: the dead units' modifiers end.
     ClearDead,
     /// Auras, players and `HeldModifiers` hold their modifiers.
@@ -231,7 +234,7 @@ pub enum StatsSystems {
 
 impl StatsSystems {
     /// The steps in the stages.
-    const STEPS: [Self; 9] = [
+    const STEPS: [Self; 10] = [
         Self::Expire,
         Self::Regenerate,
         Self::GrantAtInputs,
@@ -239,6 +242,7 @@ impl StatsSystems {
         Self::Interval,
         Self::GrantAtResolve,
         Self::GrantAtEnd,
+        Self::Start,
         Self::ClearDead,
         Self::Hold,
     ];
@@ -278,6 +282,9 @@ impl ModuleSystems for StatsSystems {
             Self::ClearDead => stage(SimSystems::Resolve).after(Self::GrantAtResolve),
             Self::Hold => stage(SimSystems::Resolve).after(Self::ClearDead),
             Self::GrantAtEnd => stage(SimSystems::Vision).before(UnitsSystems::End),
+            Self::Start => {
+                (stage(SimSystems::Vision).after(Self::GrantAtEnd)).before(UnitsSystems::End)
+            }
             Self::Refresh(edge) => SetPlace::gap(edge),
         }
     }
@@ -371,7 +378,7 @@ impl Module for Stats {
     /// the living units' pools regenerate. The grants the sources push apply as each tick starts,
     /// before attacks strike, before units die and as the tick ends. With no stat book, as before a
     /// mode loads one, nothing changes. The modifiers' expire and start actions run as the
-    /// intervals come.
+    /// intervals come, and the start actions again once the tick's last grants applied.
     /// The regen, the starts and the intervals install only in a match whose pools and modifiers
     /// have them (02-engine-core.md, Books before the install).
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
@@ -414,32 +421,36 @@ impl Module for Stats {
         cx.add(StatsSystems::ClearDead, ModifierEnds::clear_dead_modifiers);
         if starts {
             // A start comes before the intervals, so a start action acts before its instance's
-            // first interval.
+            // first interval, and after the expiries, so a chain's next instance, which an expire
+            // action applies, starts in the tick its last ends; the starts run again once the
+            // tick's last grants applied.
             let counted = ModifierIntervals::count_intervals;
+            let expired = ModifierCues::<ModifierExpiry>::run;
             cx.scripted(
                 StatsSystems::Interval,
-                ModifierCues::<ModifierStart>::run.before(counted),
+                ModifierCues::<ModifierStart>::run
+                    .after(expired)
+                    .before(counted),
             );
+            cx.scripted(StatsSystems::Start, ModifierCues::<ModifierStart>::run);
+            let expired = ModifierCues::<ModifierExpiry>::clear;
             cx.unscripted(
                 StatsSystems::Interval,
-                ModifierCues::<ModifierStart>::clear.before(counted),
+                ModifierCues::<ModifierStart>::clear
+                    .after(expired)
+                    .before(counted),
             );
+            cx.unscripted(StatsSystems::Start, ModifierCues::<ModifierStart>::clear);
         }
         if expiries {
-            // An expiry comes before the starts, so a chain's next instance, which an expire
-            // action applies, starts in the tick its last ends.
             let counted = ModifierIntervals::count_intervals;
             cx.scripted(
                 StatsSystems::Interval,
-                ModifierCues::<ModifierExpiry>::run
-                    .before(ModifierCues::<ModifierStart>::run)
-                    .before(counted),
+                ModifierCues::<ModifierExpiry>::run.before(counted),
             );
             cx.unscripted(
                 StatsSystems::Interval,
-                ModifierCues::<ModifierExpiry>::clear
-                    .before(ModifierCues::<ModifierStart>::clear)
-                    .before(counted),
+                ModifierCues::<ModifierExpiry>::clear.before(counted),
             );
         }
         if intervals {

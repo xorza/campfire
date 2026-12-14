@@ -1676,12 +1676,13 @@ impl StealthSteps {
 
 impl CaptureSteps {
     /// The play's measures: the capture refused until the research, ready its power's
-    /// `ReloadTime` of 15000 ms after the tick after it, 15033 ms at 30 ticks a second, as a
-    /// modifier's start runs in the tick after the one it starts in, then the derrick America's.
+    /// `ReloadTime` of 15000 ms after it, as the upgrade's start runs in the research's tick
+    /// (04-capabilities/stats.md, A modifier's start may cast an action), then the derrick
+    /// America's.
     pub(crate) const fn expected() -> Self {
         Self {
             refused: true,
-            recharge_ms: 15_033,
+            recharge_ms: 15_000,
             captured: true,
         }
     }

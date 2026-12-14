@@ -293,11 +293,11 @@ taken = 413
 left = 628
 
 [drone]
-launched = 152
+launched = 151
 followed = 1
 mended = 662
-fought = 554
-downed = 181
+fought = 548
+downed = 192
 
 [cannon]
 waited = 2795
