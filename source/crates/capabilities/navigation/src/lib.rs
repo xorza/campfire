@@ -330,6 +330,8 @@ impl Module for Navigation {
             let point = map.map_or(position, |map| map.point(position));
             Some(Altitude::new(point.y))
         });
+        // A flier holds the tags of its height from its spawn on.
+        d.on_insert::<Altitude>(Fliers::tag_height);
         // A flier flies to its height until the capability that parks it holds it on the ground
         // (04-capabilities/airfields.md, A jet takes off and lands on its runway).
         d.part::<BodyUnit, FlightGoal>(|at| at.of_type::<FlightData>().map(|_| FlightGoal::Height));

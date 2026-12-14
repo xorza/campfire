@@ -289,7 +289,7 @@ holding = [false, true]
 
 [drop_zone]
 entered = 3665
-taken = 414
+taken = 413
 left = 628
 
 [drone]

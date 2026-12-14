@@ -1,7 +1,9 @@
 use std::num::NonZeroI64;
 
 use campfire_units::internals::Spawn;
-use campfire_units::{CellSplit, Ground, HeightGrid, MapSpace, MoveStep, StatusTags, UnitTypeCore};
+use campfire_units::{
+    CellSplit, Ground, HeightGrid, MapSpace, MoveStep, OnWings, StatusTags, UnitTypeCore,
+};
 use campfire_values::TypeScope;
 
 use super::*;
@@ -78,6 +80,26 @@ fn a_flier_climbs_to_its_height_at_its_rate_walks_in_the_plane_and_eases_over_th
         assert_eq!(ticks[tick], (place, target), "tick {tick}");
     }
     assert_eq!(game.part::<Altitude>(id).get(), Num::int(8));
+}
+
+#[test]
+fn a_flier_spawned_in_the_air_holds_the_tags_of_its_height_as_it_spawns() {
+    // Before any tick: 8 m up, past its airborne 3 m, an air target, and a winged one on its
+    // wings too; at 3 m, not past it, neither; on the ground, neither.
+    let wings = |game: &Match, id| {
+        let status = game.part::<StatusTags>(id).get();
+        status.contains(OnWings::TAG.tag())
+    };
+    let mut game = walk_match();
+    let high = flier(&mut game, (0, 8, 0), None);
+    let low = flier(&mut game, (5, 3, 0), None);
+    assert_eq!([flown(&game, high).1, wings(&game, high)], [true, false]);
+    assert!(!flown(&game, low).1);
+    let mut game = walk_match();
+    let high = winged(&mut game, (10, 8, 0), None);
+    let low = winged(&mut game, (15, 0, 0), None);
+    assert_eq!([flown(&game, high).1, wings(&game, high)], [true, true]);
+    assert_eq!([flown(&game, low).1, wings(&game, low)], [false, false]);
 }
 
 /// A winged flier of a meter's step a tick, turning 90° a tick, of a flight at 8 m that climbs a

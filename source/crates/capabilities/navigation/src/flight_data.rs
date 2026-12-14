@@ -1,9 +1,12 @@
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId, Section, SectionTable};
 use campfire_math::{Num, Vec3};
 use campfire_script::{ApiVersion, DataSection, DataTable, Status};
+use campfire_units::{OnWings, StatusTags};
 use campfire_values::UnitType;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::Navigation;
 
 /// A unit type's `flight` section: the height above the ground its units fly at, the meters a
 /// second they climb or sink toward it, and the height above the ground past which they are
@@ -67,6 +70,15 @@ impl FlightData {
     /// Its wings, none for a flight that hovers.
     pub const fn wings(&self) -> Option<WingsData> {
         self.wings
+    }
+
+    /// `status` with the tags of a flier `height` above the ground: the engine tag `air_target`
+    /// past its airborne height, and on wings `on_wings` too.
+    pub(crate) fn height_tags(&self, status: StatusTags, height: Num) -> StatusTags {
+        let airborne = height > self.airborne;
+        status
+            .turned(Navigation::AIR_TARGET, airborne)
+            .turned(OnWings::TAG, airborne && self.wings.is_some())
     }
 
     /// The flight of each unit type that stands with a `flight` section.
