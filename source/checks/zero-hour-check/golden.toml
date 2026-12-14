@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "e74541652e5da3ecb9a891467a1e9e95338ec97fb0cacf2797038dda76d910ae"
+game = "3063cb9dd93e2e1fee44a4a066520ef818e0a0f3fccef1056feb0616f9045864"
 rules = "25fca3b5a9011747affa9f45c586d248ab0a7b8e550d05325c1b4d7fad356745"
 
 [map]
@@ -61,8 +61,8 @@ trains = 245
 builds = 180
 sells = 188
 dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 0]
-casts = 199
-powers_dropped = [16, 5, 0, 0, 0, 5, 0, 13, 3, 1, 1, 1, 7, 1, 0, 3, 3, 2, 0, 0, 0, 0, 0, 0, 3, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0, 0, 1, 3, 3, 0, 1, 3, 0, 2, 0, 2, 0, 1]
+casts = 204
+powers_dropped = [16, 5, 0, 0, 0, 5, 0, 13, 3, 1, 1, 1, 7, 1, 0, 3, 3, 2, 0, 0, 0, 0, 0, 0, 1, 2, 0, 27, 0, 1, 0, 0, 0, 11, 0, 0, 0, 1, 3, 3, 0, 1, 3, 0, 2, 0, 2, 0, 3]
 
 [upgraded]
 researches = 72
@@ -120,10 +120,10 @@ bones = 2092
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 11, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 688
-keys = 688
+icons = 693
+keys = 693
 panels = 559
-places = 2927
+places = 2932
 commands = 8
 dropped = [1, 4, 2, 0, 0, 4, 2, 0, 0]
 

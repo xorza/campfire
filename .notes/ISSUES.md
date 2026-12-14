@@ -5,7 +5,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Decide
 
 - **Combat.** A pulse spawns nothing, so the Particle Cannon's beam leaves none of its `ParticleUplinkCannonTrailRemnant`s, which burn where each pulse fell; the options are a pulse's spawn of a unit type at its shot's point, or a spawn of the driven unit's own each step of its drive.
-- **Import.** **Plan: R18.** A power is one action of its first producer's lists, so of GLA's four command centers only the Toxin General's casts the Rebel Ambush, the first the walk visits, and the others drop its button, as other generals' producers drop the Anthrax Bomb's; the options are an action of each producer's lists, all of one cooldown the player keeps by the power, as OpenRA's support powers of one `OrderName` share their timer, or one action whose cases test a tag of each producer's type.
 
 ## Research
 

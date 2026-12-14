@@ -122,6 +122,15 @@ impl PowerNames {
         }])
     }
 
+    /// The id of the cast of its `variant`-th lists: its own for the first, else its id of the
+    /// variant's place from 1; none past the most a name holds.
+    pub(crate) fn variant(&self, variant: usize) -> Option<DeclaredName> {
+        if variant == 0 {
+            return Some(self.id.clone());
+        }
+        DeclaredName::new(&format!("{}_{}", self.id.as_str(), variant + 1))
+    }
+
     /// The names of the power `power`, as the game names it; an error for one past the most a name
     /// holds.
     pub(crate) fn of(power: &str) -> Result<Self, NameError> {

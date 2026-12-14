@@ -85,6 +85,7 @@ impl ActionBookBuilder {
             ranks,
             delivery,
             pays,
+            cooldown_of,
         } = parts;
         assert_eq!(
             data.keys.script.is_some(),
@@ -112,7 +113,7 @@ impl ActionBookBuilder {
             hooks,
             delivery,
             pays,
-            cooldown: data.keys.cooldown(),
+            cooldown: data.keys.cooldown(cooldown_of.unwrap_or(id)),
         });
         id
     }

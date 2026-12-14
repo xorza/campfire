@@ -1298,10 +1298,28 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
         },
         ..ActionData::of(Targeting::None, CastData::default())
     };
+    let twin = ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("cast.rhai").unwrap()),
+            cooldown_ms: Some(Ranked::One(int(1000))),
+            cost: cost("mana", int(10)),
+            cooldown_holder: CooldownHolder::Player,
+            cooldown_of: Some(DeclaredName::new("power").unwrap()),
+            ..ActionData::of(Targeting::None, CastData::default()).keys
+        },
+        ..ActionData::of(Targeting::None, CastData::default())
+    };
     let power = Abilities::load(
         &mut game,
         "power",
         &power,
+        "fn on_resolve(ctx, caster, target) {}",
+    );
+    // Twin keeps its player's cooldown under Power's, one cooldown for both.
+    let twin = Abilities::load(
+        &mut game,
+        "twin",
+        &twin,
         "fn on_resolve(ctx, caster, target) {}",
     );
     // Trim takes 500 ms, 15 ticks, off its caster's Power; Aura is a toggle at no cost, its
@@ -1335,7 +1353,8 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
             .parts((
                 Owner::new(PlayerSlot::new(player_slot)),
                 TimedSlots::new(ActionSlots::new(
-                    [power, trim, aura].map(|action| (action, SlotKind::new(0), Rank::new(1))),
+                    [power, trim, aura, twin]
+                        .map(|action| (action, SlotKind::new(0), Rank::new(1))),
                 )),
             ))
             .place(game)
@@ -1401,6 +1420,15 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
     order(&mut game, second, 2);
     assert!(aura_on(&game, second));
     assert_eq!(held(&game).ready_at(aura), Tick::new(136));
+    // Tick 107: the second's Twin casts for 10 mana and cools Power to tick 137, under which its
+    // player keeps Twin's: in tick 108 the first's Power may not cast, and Twin holds no
+    // cooldown of its own.
+    order(&mut game, second, 3);
+    assert_eq!(mana(&game), [80, 80, 90]);
+    assert_eq!(held(&game).ready_at(power), Tick::new(137));
+    assert_eq!(held(&game).ready_at(twin), Tick::ZERO);
+    Abilities::cast(&mut game, first, ActionTarget::None);
+    assert_eq!(mana(&game), [80, 80, 90]);
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 

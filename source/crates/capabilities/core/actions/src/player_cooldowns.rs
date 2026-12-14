@@ -56,7 +56,7 @@ impl PlayerCooldowns {
     /// these.
     pub(crate) fn any(book: &ActionBook) -> bool {
         book.iter()
-            .any(|action| action.cooldown == ActionCooldown::Player)
+            .any(|action| matches!(action.cooldown, ActionCooldown::Player(_)))
     }
 }
 
@@ -64,13 +64,13 @@ impl SimComponent for PlayerCooldowns {
     const NAME: &'static str = "actions.player_cooldowns";
     type Host = Player;
 
-    // Each an action of the match that keeps its cooldown on its player, once, in order.
+    // Each an action of the match whose player keeps its cooldown under its own, once, in order.
     fn check(&self, world: &World, _: Entity) -> bool {
         let book = world.resource::<ActionBook>();
         self.0.is_sorted_by(|a, b| a.action < b.action)
             && self.0.iter().all(|held| {
                 book.get(held.action)
-                    .is_some_and(|action| action.cooldown == ActionCooldown::Player)
+                    .is_some_and(|action| action.cooldown == ActionCooldown::Player(held.action))
             })
     }
 }

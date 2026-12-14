@@ -468,6 +468,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `charging` | core | since 1.0 |
 | `passive` | core | since 1.0 |
 | `cooldown_holder` | core | since 1.0 |
+| `cooldown_of` | core | since 1.0 |
 | `starts_cooling` | core | since 1.0 |
 | `cooldown_waits` | core | since 1.0 |
 | `public` | core | since 1.0 |

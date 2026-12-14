@@ -111,6 +111,7 @@ impl Actions {
                     units: source.units,
                 };
                 at.kind(action)?;
+                at.cooldown_of(action, actions)?;
                 at.unslotted(action, source.kind)?;
                 at.effects(action)?;
                 if let Some(delivery) = &action.delivery {
@@ -224,6 +225,22 @@ impl ActionAt<'_, '_> {
 
     fn require(self, capability: Capability) -> Result<(), BookError> {
         self.cx.require(capability, || self.at())
+    }
+
+    /// Its share of a cooldown, `cooldown_of`: of an action of its package, `actions`, whose
+    /// player keeps its cooldown and shares none, as its own player keeps it.
+    fn cooldown_of(self, action: &ActionData, actions: &ActionsData) -> Result<(), BookError> {
+        let Some(of) = &action.keys.cooldown_of else {
+            return Ok(());
+        };
+        let Some(shared) = actions.0.get(of) else {
+            return Err(self.unknown(ActionId::NAMES, of));
+        };
+        let player = |action: &ActionData| action.keys.cooldown_holder == CooldownHolder::Player;
+        if !player(action) || !player(shared) || shared.keys.cooldown_of.is_some() {
+            return Err(self.problem(ActionProblem::CooldownOf));
+        }
+        Ok(())
     }
 
     /// Its kind: the pipeline's fields its section takes, and the capabilities its section

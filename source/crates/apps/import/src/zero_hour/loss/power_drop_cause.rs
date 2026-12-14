@@ -85,7 +85,7 @@ pub enum PowerDropCause {
     LongName,
     /// Its building's module of the power holds other lists, or its cannon other times, damage or
     /// speeds, than the module the power was made of, its first producer's, whose one action and
-    /// shared cooldown it would cast.
+    /// shared cooldown it would cast, where only a spawn of units casts each producer's lists.
     OtherLists,
     /// Its producer runs its power by a `SpecialAbilityUpdate` whose effect, of the power's
     /// `Enum`, the import does not convert.

@@ -30,7 +30,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R18. The other powers**, as [its proposal](../docs/design/other-powers.md) ends it, in batches:
-  - [ ] **Batch 3b: a power of each producer's lists.** A power whose producers hold other lists, as each GLA general's Rebel Ambush of its own Rebels, casts each producer's, one cooldown shared (actions, import), taking the issue of the first producer's lists; the ambush's play then casts from GLA's own center.
   - [ ] **Batch 4: Sneak Attack.** A cast may place its unit (actions, client); a start becomes its tunnel (import).
   - [ ] **Batch 5: the disabling strikes.** The Leaflet Drop's and the EMP Pulse's ends disable, a homing bomb falls straight, and a minefield may ring a point (actions, import), so the cluster mines and the MOAB convert.
   - [ ] **Batch 6: money.** A cash hack is a steal, and a bounty is a perk's effect (mode, import).

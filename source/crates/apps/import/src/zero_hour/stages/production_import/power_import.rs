@@ -67,7 +67,7 @@ pub(crate) struct PowerImport {
     pub(crate) stats: BTreeSet<Stat>,
     overcharges: BTreeMap<DeclaredName, ImportedModifier>,
     /// The module each power is made of, its first producer's, by the power's name.
-    lists: BTreeMap<String, IniOclPower>,
+    lists: BTreeMap<String, Vec<IniOclPower>>,
     /// The cannon each power of a beam is made of and its object's name, its first producer's,
     /// by the power's name.
     beams: BTreeMap<String, (String, IniUplinkCannon)>,
@@ -256,11 +256,14 @@ impl PowerImport {
             CreateLocation::EdgeFarthestFromTarget => Some(RunEdge::FarFromTarget),
             _ => return Err(PowerDropCause::NotAtLocation),
         };
-        // A power is one action, of its first producer's lists: a producer of other lists drops
-        // its button, written down (09-zero-hour.md, A power is a cast of its building).
-        if self.lists.get(name).is_some_and(|first| first != module) {
-            return Err(PowerDropCause::OtherLists);
-        }
+        // A power is one action of each producer's lists, of its first producer's alone but for a
+        // spawn of units, whose actions share one cooldown; a producer of other lists drops its
+        // button, written down (09-zero-hour.md, A power is a cast of its building; other-powers.md,
+        // A power's producers share one cooldown).
+        let variants = self.lists.get(name).map_or(&[][..], Vec::as_slice);
+        let variant = variants.iter().position(|made| made == module);
+        let made_before = variant.is_some();
+        let variant = variant.unwrap_or(variants.len());
         let at = PowerAt {
             name,
             power,
@@ -269,27 +272,41 @@ impl PowerImport {
         };
         // A list that orders an attack orders its building's, at the aim wherever the list is
         // made, as `AttackNugget::create` attacks its secondary point.
+        let first = variant == 0;
         let mut made = if let Some(attack) = module.attack(&rules.creation_lists) {
+            if !first {
+                return Err(PowerDropCause::OtherLists);
+            }
             self.attack(cx, needed, producer, &at, *attack)?
         } else if let Some(weapon) = module.fired(&rules.creation_lists) {
+            if !first {
+                return Err(PowerDropCause::OtherLists);
+            }
             Self::fired(cx, needed, producer, &at, weapon)?
         } else if let Some(edge) = edge {
+            if !first {
+                return Err(PowerDropCause::OtherLists);
+            }
             let list = module.list.as_deref().ok_or(PowerDropCause::NoDelivery)?;
             self.strike(cx, needed, producer, &at, (list, edge))?
         } else {
             let list = module.list.as_deref().ok_or(PowerDropCause::NoMarker)?;
             match Marker::of(rules, list) {
+                Some(_) if !first => return Err(PowerDropCause::OtherLists),
                 Some(Marker::Burst(object, heal)) => self.burst(cx, &at, object, heal)?,
                 Some(Marker::Bonus(object, bonus)) => self.bonus(cx, &at, object, bonus)?,
                 Some(Marker::Grant(object, grant)) => self.grant(cx, &at, object, grant)?,
                 Some(Marker::Ping(object)) => Self::ping(cx, needed, producer, &at, object)?,
-                None => self.units(cx, &at, list)?,
+                None => self.units(cx, &at, list, variant)?,
             }
         };
-        // A power is made once, of the first producer that holds its button.
-        if self.lists.insert(name.to_owned(), module.clone()).is_some() {
+        // Each of a power's actions is made once, of the first producer that holds its lists.
+        if made_before {
             made.action = None;
             made.run_actions.clear();
+        } else {
+            let variants = self.lists.entry(name.to_owned()).or_default();
+            variants.push(module.clone());
         }
         Ok(made)
     }
@@ -489,18 +506,22 @@ impl PowerImport {
     /// is a spawn at the aim): of the power's science, whose perk gives the producer the cast's
     /// tag, and each `UpgradeOCL` science's perk its own tag, which picks its level's units, all
     /// of one object, whose type production visits as it does a trained unit; `NoMarker` for a
-    /// list of no units, or levels of another object.
+    /// list of no units, or levels of another object. The power's `variant`-th lists, past its
+    /// first producer's, are a cast of their own, whose player keeps its cooldown under the
+    /// first's (other-powers.md, A power's producers share one cooldown).
     fn units<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
         at: &PowerAt<'r, '_>,
         list: &str,
+        variant: usize,
     ) -> Result<MadePower<'r>, PowerDropCause> {
         let rules = cx.rules;
         let created = |list: &str| Self::created(rules, list).ok_or(PowerDropCause::NoMarker);
         let (object, own) = created(list)?;
         let science = (at.power.science.as_deref()).ok_or(PowerDropCause::NoScience)?;
         let names = PowerNames::of(at.name).map_err(|_| PowerDropCause::LongName)?;
+        let id = names.variant(variant).ok_or(PowerDropCause::LongName)?;
         let perk = |science: &str| {
             let perk = ImportName::latin(science).declared();
             perk.map_err(|_| PowerDropCause::LongName)
@@ -553,14 +574,12 @@ impl PowerImport {
             name: typed.name.clone(),
             object: typed.object,
         };
-        Ok(at.made(
-            cx,
-            names.id.clone(),
-            Some(names.when()),
-            cast,
-            sciences,
-            Some(unit),
-        ))
+        let mut made = at.made(cx, id, Some(names.when()), cast, sciences, Some(unit));
+        let shared = at.reload().holder == CooldownHolder::Player && variant > 0;
+        if let Some(action) = made.action.as_mut().filter(|_| shared) {
+            action.keys.cooldown_of = Some(names.id);
+        }
+        Ok(made)
     }
 
     /// The object the list `list` of `rules` creates, and its creation, of one object that

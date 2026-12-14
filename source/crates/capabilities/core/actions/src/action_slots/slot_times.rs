@@ -245,8 +245,8 @@ impl SlotTimes {
         let charged =
             values.charges.is_none() || time.charges.is_some_and(|charges| charges.count > 0);
         let cooled = match (action.cooldown, player) {
-            (ActionCooldown::Player, Some(player)) => now >= player.ready_at(id),
-            (ActionCooldown::Player, None) | (ActionCooldown::Unit(_), _) => true,
+            (ActionCooldown::Player(kept), Some(player)) => now >= player.ready_at(kept),
+            (ActionCooldown::Player(_), None) | (ActionCooldown::Unit(_), _) => true,
         };
         if now < time.ready_by(now) || !cooled || !affords || !charged {
             return None;

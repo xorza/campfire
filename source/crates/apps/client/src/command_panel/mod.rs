@@ -28,7 +28,9 @@ use bevy::state::state::{NextState, OnExit};
 use bevy::text::TextColor;
 use bevy::ui::widget::{ImageNode, Text};
 use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, Val};
-use campfire_actions::{ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes};
+use campfire_actions::{
+    Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes,
+};
 use campfire_capabilities::Order;
 use campfire_client_files::Chord;
 use campfire_common::Ticks;
@@ -450,22 +452,22 @@ impl CommandPanelPlugin {
                 let held = slots.and_then(|slots| slots.slot(slot));
                 let ranked = held.and_then(|held| Some((book.get(held.action?)?, held.rank?)));
                 let done = making.done(id, player_holds, unit_holds);
-                // A cast waits for its slot's ready tick and its player's, where its player keeps
-                // it.
-                let ready = |action: ActionId| {
+                // A cast waits for its slot's ready tick and its player's, under the action its
+                // player keeps it under, where its player keeps it.
+                let ready = |action: &Action| {
                     let unit = times
                         .and_then(|times| times.slot(slot))
                         .map(|time| time.ready_by(now));
-                    let player = cooldowns
-                        .of_player_slot(player_slot?)
-                        .map(|held| held.ready_at(action));
+                    let player = (action.cooldown.kept())
+                        .zip(cooldowns.of_player_slot(player_slot?))
+                        .map(|(kept, held)| held.ready_at(kept));
                     unit.into_iter().chain(player).max()
                 };
                 match ranked {
                     _ if done => ButtonValue::Done,
-                    Some(_)
+                    Some((action, _))
                         if matches!(making, Makes::Cast(_))
-                            && let Some(ready) = held.and_then(|held| ready(held.action?))
+                            && let Some(ready) = ready(action)
                             && now < ready =>
                     {
                         let left = ready.since(now).map_or(0, Ticks::get);

@@ -2624,7 +2624,12 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
          Behavior = OCLSpecialPower M5\n  SpecialPowerTemplate = Mixed\n  OCL = Drone\n\
           UpgradeOCL = SCIENCE_Ambush2 Ambush2\n  CreateLocation = CREATE_AT_LOCATION\n End\n\
         End\n\
+        Object Demo\n CommandSet = DemoSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Ambush\n  OCL = DemoAmbush\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+        End\n\
         Object Rebel\n Locomotor = SET_NORMAL TankTreads\nEnd\n\
+        Object DemoRebel\n Locomotor = SET_NORMAL TankTreads\nEnd\n\
         Object SpyDrone\n Locomotor = SET_NORMAL JetWings\n\
          Behavior = DynamicShroudClearingRangeUpdate M1\n  FinalVision = 50\n End\nEnd\n";
     const SPREAD: &str = "  SpreadFormation = Yes\n  MinDistanceAFormation = 20.0\n\
@@ -2639,7 +2644,8 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
         SpecialPower Nobody\n ReloadTime = 1000\n RequiredScience = SCIENCE_Drone\nEnd\n\
         SpecialPower Mixed\n ReloadTime = 1000\n RequiredScience = SCIENCE_Drone\nEnd\n";
     const SETS: &str = "CommandSet CenterSet\n 1 = Command_Ambush\n 2 = Command_Drone\n\
-         3 = Command_Pair\n 4 = Command_Nobody\n 5 = Command_Mixed\nEnd\n";
+         3 = Command_Pair\n 4 = Command_Nobody\n 5 = Command_Mixed\nEnd\n\
+         CommandSet DemoSet\n 1 = Command_Ambush\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Ambush\n Command = SPECIAL_POWER\n SpecialPower = Ambush\nEnd\n\
         CommandButton Command_Drone\n Command = SPECIAL_POWER\n SpecialPower = Drone\nEnd\n\
@@ -2653,7 +2659,8 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
          ObjectCreationList Drone\n CreateObject\n  ObjectNames = SpyDrone\n\
           Disposition = LIKE_EXISTING\n  Count = 1\n End\nEnd\n\
          ObjectCreationList Pair\n CreateObject\n  ObjectNames = Rebel SpyDrone\n End\nEnd\n\
-         ObjectCreationList Nobody\n CreateObject\n  ObjectNames = Rebel\n  Count = 0\n End\nEnd\n"
+         ObjectCreationList Nobody\n CreateObject\n  ObjectNames = Rebel\n  Count = 0\n End\nEnd\n\
+         ObjectCreationList DemoAmbush\n CreateObject\n  ObjectNames = DemoRebel\n  Count = 2\n End\nEnd\n"
     );
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
@@ -2662,8 +2669,10 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    let center = rules.objects.named("Center").unwrap();
-    names.unit_type(center, &rules).unwrap();
+    for producer in ["Center", "Demo"] {
+        let producer = rules.objects.named(producer).unwrap();
+        names.unit_type(producer, &rules).unwrap();
+    }
     let produced = Produced::of(&rules, names, Additions::default());
     let import = &produced.import;
     let [ambush, drone] = [declared("power_ambush"), declared("power_drone")];
@@ -2723,6 +2732,32 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
         from += at + line.len();
     }
     assert!(resolve.contains(r#"near = ["20", "30"]"#), "{resolve}");
+    // The demolitions center's own lists, of 2 of its own Rebels at the aim, are a cast of their
+    // own, `power_ambush_2`, whose player keeps its cooldown under the first's.
+    let demo_ambush = declared("power_ambush_2");
+    assert_eq!(
+        produced.stores.additions.commands(&TypeName::named("demo")),
+        std::slice::from_ref(&demo_ambush)
+    );
+    let cast = PowerCast::Spawn(PowerSpawn {
+        own: SpawnedUnits {
+            unit_type: declared("demorebel"),
+            shape: SpawnShape {
+                count: NonZeroU16::new(2).unwrap(),
+                scatter: None,
+            },
+        },
+        levels: Vec::new(),
+    });
+    let keys = ActionKeys {
+        cooldown_of: Some(ambush),
+        ..cast.keys(Some(names.when()), reload(240_000), "action-power-ambush-2")
+    };
+    let expected = ImportedAction {
+        keys,
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(import.actions[&demo_ambush], expected);
     // The drone: one, at its aim, of no scatter, above its aim as the engine flies it.
     let names = PowerNames::of("Drone").unwrap();
     let cast = PowerCast::Spawn(PowerSpawn {

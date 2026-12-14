@@ -587,6 +587,7 @@ impl ActionData {
             PipelineField::Charging => keys.charging.is_some(),
             PipelineField::Passive => keys.passive.is_some(),
             PipelineField::CooldownHolder => keys.cooldown_holder == CooldownHolder::Player,
+            PipelineField::CooldownOf => keys.cooldown_of.is_some(),
             PipelineField::StartsCooling => keys.starts_cooling,
             PipelineField::CooldownWaits => keys.cooldown_waits,
             PipelineField::Public => keys.public,

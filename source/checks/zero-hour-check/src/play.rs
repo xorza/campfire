@@ -106,8 +106,8 @@ pub(crate) enum Play {
     Frenzy,
     /// GLA, at rank 5, learns the GPS Scrambler and casts it at its Rebel, which hides.
     Scrambler,
-    /// GLA's Toxin General, at rank 5, learns the Rebel Ambush and casts it on open ground, where
-    /// 4 Rebels spawn apart.
+    /// GLA, at rank 5, learns the Rebel Ambush and casts it on open ground, where 4 Rebels spawn
+    /// apart.
     Ambush,
     /// America learns the Spy Drone and casts it on open ground, where its drone spawns.
     SpyDrone,

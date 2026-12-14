@@ -36,15 +36,16 @@ pub(crate) struct SpawnPlay {
 }
 
 impl SpawnPlay {
-    /// The Toxin General's Rebel Ambush, whose first level rank 3 lets, from a start at rank 5:
-    /// the power is one action, of the lists of the first of its producers, the Toxin General's
-    /// command center, so GLA's own drops it.
+    /// GLA's Rebel Ambush, whose first level rank 3 lets, from a start at rank 5: the cast of
+    /// GLA's own lists, the fifth of the six command centers' the import's walk visits, whose
+    /// player keeps its cooldown under the first's (other-powers.md, A power's producers share
+    /// one cooldown).
     pub(crate) const AMBUSH: Self = Self {
-        starts: BaseStarts::TOXIN_RANK_5_AMERICA,
-        center: "chem_glacommandcenter",
-        power: "power_superweaponrebelambush",
+        starts: BaseStarts::GLA_RANK_5_AMERICA,
+        center: "glacommandcenter",
+        power: "power_superweaponrebelambush_5",
         science: "science_rebelambush1",
-        unit: "chem_glainfantryrebel",
+        unit: "glainfantryrebel",
     };
 
     /// America's Spy Drone, which rank 1 lets.
