@@ -12,6 +12,7 @@ part BodyUnit WalkPace
 part Player PlayerResources
 part Player CommandedUnits
 part Player PlayerCooldowns
+part Player PublicTimers
 part BodyUnit ActionSlots
 part BodyUnit SlotTimes
 part BodyUnit ActionProgress
@@ -228,6 +229,10 @@ observer Containers::called_out
 observer UseOrders::ordered
 observer NextTurn<Acquire>::revived
 observer NextTurn<Ai>::revived
+removals Owner
+removals Unfinished
+removals Dead
+removals SlotTimes
 removals Dead
 removals Modifiers
 removals Owner

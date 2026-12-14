@@ -38,11 +38,13 @@ pub(crate) enum PowerEffect {
 }
 
 /// When a power's cast may be cast again: `reload_ms` after a use, of a timer its player keeps
-/// for all its casters under `SharedSyncedTimer`, else of its caster's own.
+/// for all its casters under `SharedSyncedTimer`, else of its caster's own; and whether every
+/// player sees it, `PublicTimer`, which a timer its player keeps drops, a loss.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PowerReload {
     pub(crate) reload_ms: u32,
     pub(crate) holder: CooldownHolder,
+    pub(crate) public: bool,
 }
 
 /// The names a power's conversion gives: its cast's id, the tag its building holds while its
@@ -57,7 +59,8 @@ pub(crate) struct PowerNames {
 impl PowerReload {
     /// The keys of a power's cast at a point anywhere, ready again as it says, cast while its
     /// caster's tags pass `when`, its message `message`, of no params. A caster's own timer starts
-    /// as it comes and waits while it is disabled (superweapons.md, An action may start cooling).
+    /// as it comes and waits while it is disabled (superweapons.md, An action may start cooling),
+    /// and every player sees it under `PublicTimer` (superweapons.md, A cooldown may be public).
     pub(crate) fn keys(self, when: Option<TagFilterData>, message: &str) -> ActionKeys {
         let own = self.holder == CooldownHolder::Unit;
         ActionKeys {
@@ -67,6 +70,7 @@ impl PowerReload {
             cooldown_holder: self.holder,
             starts_cooling: own,
             cooldown_waits: own,
+            public: own && self.public,
             when,
             ..ActionKeys::new(Targeting::Point)
         }

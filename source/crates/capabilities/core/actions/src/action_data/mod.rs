@@ -589,6 +589,7 @@ impl ActionData {
             PipelineField::CooldownHolder => keys.cooldown_holder == CooldownHolder::Player,
             PipelineField::StartsCooling => keys.starts_cooling,
             PipelineField::CooldownWaits => keys.cooldown_waits,
+            PipelineField::Public => keys.public,
             PipelineField::Delivery => self.delivery.is_some(),
             PipelineField::Params => !keys.params.is_empty(),
             PipelineField::OnResolve => !self.on_resolve.is_empty(),

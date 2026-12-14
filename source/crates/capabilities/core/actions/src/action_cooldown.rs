@@ -9,12 +9,14 @@ pub enum ActionCooldown {
 }
 
 /// How a unit's slot keeps its action's cooldown: whether it starts cooling as its unit comes
-/// (superweapons.md, An action may start cooling), and whether it stands still while the unit's
-/// tags block the action (superweapons.md, A cooldown may wait while its action is blocked).
+/// (superweapons.md, An action may start cooling), whether it stands still while the unit's
+/// tags block the action (superweapons.md, A cooldown may wait while its action is blocked), and
+/// whether every player sees it (superweapons.md, A cooldown may be public).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SlotCooling {
     pub starts: bool,
     pub waits: bool,
+    pub public: bool,
 }
 
 impl ActionCooldown {
@@ -34,5 +36,10 @@ impl ActionCooldown {
     /// Whether its slot stands still while its action is blocked.
     pub const fn waits(self) -> bool {
         matches!(self, Self::Unit(SlotCooling { waits: true, .. }))
+    }
+
+    /// Whether every player sees its slot's time.
+    pub const fn public(self) -> bool {
+        matches!(self, Self::Unit(SlotCooling { public: true, .. }))
     }
 }

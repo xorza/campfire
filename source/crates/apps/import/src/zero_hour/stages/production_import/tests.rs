@@ -2095,11 +2095,11 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         ObjectCreationList Far\n CreateObject\n  ObjectNames = Far\n  Count = 1\n End\nEnd\n";
     const POWERS: &str = "\
         SpecialPower Repair\n ReloadTime = 240000\n RequiredScience = SCIENCE_Repair1\n\
-         SharedSyncedTimer = Yes\nEnd\n\
+         SharedSyncedTimer = Yes\n PublicTimer = Yes\nEnd\n\
         SpecialPower Twice\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
         SpecialPower Medic\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
         SpecialPower Patch\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
-        SpecialPower Scan\n ReloadTime = 30000\nEnd\n\
+        SpecialPower Scan\n ReloadTime = 30000\n PublicTimer = Yes\nEnd\n\
         SpecialPower Far\n ReloadTime = 30000\nEnd\n";
     const SETS: &str = "\
         CommandSet CenterSet\n 8 = Command_Repair\n 9 = Command_Twice\n 10 = Command_Medic\n\
@@ -2145,6 +2145,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     let shared = PowerReload {
         reload_ms: 240_000,
         holder: CooldownHolder::Player,
+        public: true,
     };
     let expected = ImportedAction {
         keys: cast.keys(Some(names.when()), shared, "action-power-repair"),
@@ -2165,8 +2166,8 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     ] {
         assert!(table.contains(line), "{line} of {table}");
     }
-    // Its player's timer starts ready, and waits on no unit.
-    for absent in ["starts_cooling", "cooldown_waits"] {
+    // Its player's timer starts ready, waits on no unit, and no player sees it, a loss.
+    for absent in ["starts_cooling", "cooldown_waits", "public"] {
         assert!(!table.contains(absent), "{absent} of {table}");
     }
     // The first science's perk gives the tag and 100; each upgrade 100 more than the one below.
@@ -2219,6 +2220,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     let own = PowerReload {
         reload_ms: 30_000,
         holder: CooldownHolder::Unit,
+        public: true,
     };
     let held = TagFilterData::new([FilterTag {
         name: declared("upgrade_scan_held"),
@@ -2234,6 +2236,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         "cooldown_ms = 30000",
         "starts_cooling = true",
         "cooldown_waits = true",
+        "public = true",
         "when = \"all:upgrade_scan_held\"",
         "[delivery]\narea = \"ping\"",
     ] {
@@ -2543,6 +2546,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     let shared = PowerReload {
         reload_ms: 150_000,
         holder: CooldownHolder::Player,
+        public: false,
     };
     let expected = ImportedAction {
         keys: shared.keys(Some(carpet.when()), "action-power-carpet"),

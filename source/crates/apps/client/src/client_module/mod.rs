@@ -31,6 +31,7 @@ use crate::orders::OrdersPlugin;
 use crate::perk_panel::PerkPanelPlugin;
 use crate::pointer::unit_picking::UnitPickingPlugin;
 use crate::power_bar::PowerBarPlugin;
+use crate::public_timers::PublicTimersPlugin;
 use crate::rally_click::RallyClickPlugin;
 use crate::repair_click::RepairClickPlugin;
 use crate::report::ReportPlugin;
@@ -106,6 +107,7 @@ pub(crate) enum ClientModule {
     ActionNames,
     CommandPanel,
     PowerBar,
+    PublicTimers,
     UpgradeConflicts,
     BuildPreview,
 }
@@ -172,6 +174,7 @@ impl ClientModule {
             Self::ActionNames
             | Self::CommandPanel
             | Self::PowerBar
+            | Self::PublicTimers
             | Self::GatherClick
             | Self::RallyClick => &[Capability::Production],
             Self::RepairClick => &[Capability::Production, Capability::Navigation],
@@ -248,6 +251,7 @@ impl ClientModule {
             | Self::ActionNames
             | Self::CommandPanel
             | Self::PowerBar
+            | Self::PublicTimers
             | Self::UpgradeConflicts
             | Self::BuildPreview => true,
         }
@@ -451,6 +455,9 @@ impl ClientModule {
             }
             Self::PowerBar => {
                 app.add_plugins(PowerBarPlugin);
+            }
+            Self::PublicTimers => {
+                app.add_plugins(PublicTimersPlugin);
             }
             Self::UpgradeConflicts => {
                 app.add_plugins(UpgradeConflictsPlugin);

@@ -245,8 +245,9 @@ impl ActionAt<'_, '_> {
         {
             return Err(self.problem(ActionProblem::HoldAlone));
         }
-        let cools = action.keys.starts_cooling || action.keys.cooldown_waits;
-        if cools && action.keys.cooldown_holder == CooldownHolder::Player {
+        let keys = &action.keys;
+        let cools = keys.starts_cooling || keys.cooldown_waits || keys.public;
+        if cools && keys.cooldown_holder == CooldownHolder::Player {
             return Err(self.problem(ActionProblem::PlayerCools));
         }
         action

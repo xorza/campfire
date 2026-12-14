@@ -97,7 +97,7 @@ struct PowerAt<'r, 'b> {
 
 impl<'r> PowerAt<'r, '_> {
     /// When its cast may be cast again: after its `ReloadTime`, on its player's timer under
-    /// `SharedSyncedTimer`, else its caster's.
+    /// `SharedSyncedTimer`, else its caster's, which every player sees under `PublicTimer`.
     const fn reload(&self) -> PowerReload {
         let holder = if self.power.shared {
             CooldownHolder::Player
@@ -107,6 +107,7 @@ impl<'r> PowerAt<'r, '_> {
         PowerReload {
             reload_ms: self.power.reload_ms,
             holder,
+            public: self.power.public,
         }
     }
 

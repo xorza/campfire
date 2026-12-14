@@ -67,7 +67,7 @@ macro_rules! filtered_kinds {
                     $(DataKind::$kind => DataFilter::<$name>::required_by::<C>(self.0),)+
                     // Every client that holds the entity receives these, and vision decides who
                     // holds it; the server's kind is never sent.
-                    DataKind::Unit | DataKind::Match | DataKind::Server => {
+                    DataKind::Unit | DataKind::Match | DataKind::PublicTimers | DataKind::Server => {
                         debug_assert_eq!(C::KIND.settable(), Recipients::NONE);
                     }
                 }

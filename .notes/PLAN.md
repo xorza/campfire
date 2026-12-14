@@ -29,7 +29,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R17. Superweapons**, as [its proposal](../docs/design/superweapons.md) ends it, in the batches left:
-  - [ ] **Batch 2: public timers.** `actions` and `visibility`: an action's `public`, its player's `PublicTimers` of the kind `public`; the client's timers at the top right; the import's `PublicTimer`.
   - [ ] **Batch 3: the limit.** `production`: a type's `limit` and the mode's `[limits]`, of a count or an option; the import's `MaxSimultaneousOfType` and the option `superweapon_limit`.
   - [ ] **Batch 4: the Scud Storm.** `combat`: an attack's `pattern` and `period_ms_max`; the power's attack of its shots; the import of the Scud Storm.
   - [ ] **Batch 5: the Nuclear Missile.** The import of the power's missile, its blasts and its radiation; the client's door by the action's time to ready.

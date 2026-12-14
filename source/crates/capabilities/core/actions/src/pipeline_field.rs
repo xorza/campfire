@@ -23,6 +23,7 @@ pub enum PipelineField {
     CooldownHolder,
     StartsCooling,
     CooldownWaits,
+    Public,
     Delivery,
     Params,
     OnResolve,

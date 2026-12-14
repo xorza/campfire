@@ -81,6 +81,10 @@ pub struct ActionKeys {
     /// (superweapons.md, A cooldown may wait while its action is blocked).
     #[serde(default, skip_serializing_if = "is_off")]
     pub cooldown_waits: bool,
+    /// Every player sees its unit's slot of it, once the unit is no site
+    /// (superweapons.md, A cooldown may be public).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub public: bool,
     /// Values for the script, as `ctx.params` reads them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<DeclaredName, Param>,
@@ -135,6 +139,7 @@ impl ActionKeys {
             cooldown_holder: CooldownHolder::Unit,
             starts_cooling: false,
             cooldown_waits: false,
+            public: false,
             params: BTreeMap::new(),
         }
     }
@@ -146,6 +151,7 @@ impl ActionKeys {
             CooldownHolder::Unit => ActionCooldown::Unit(SlotCooling {
                 starts: self.starts_cooling,
                 waits: self.cooldown_waits,
+                public: self.public,
             }),
             CooldownHolder::Player => ActionCooldown::Player,
         }

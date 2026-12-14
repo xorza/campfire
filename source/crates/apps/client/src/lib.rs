@@ -53,6 +53,7 @@ mod perk_panel;
 mod placing;
 mod pointer;
 mod power_bar;
+mod public_timers;
 mod rally_click;
 mod repair_click;
 mod report;

@@ -11,13 +11,14 @@
 
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::SystemSet;
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use campfire_common::EnumAll;
 use campfire_declarations::{
     ById, Declarations, InstallCx, Module, ModuleSystems, NamedScripts, NamedTexts, SetPlace,
 };
 use campfire_players::Player;
 use campfire_sim::{Capability, SimSystems, SimTick};
-use campfire_units::{BodyUnit, UnitsSystems};
+use campfire_units::{BodyUnit, Dead, Owner, Unfinished, UnitsSystems};
 use campfire_values::{ActionId, UnitType};
 
 use crate::actions_api::ActionsApi;
@@ -76,6 +77,7 @@ mod pipeline_field;
 mod planned_effect;
 mod player_cooldowns;
 mod price;
+mod public_timers;
 mod purse;
 mod range_bonus;
 mod range_field;
@@ -170,6 +172,7 @@ pub use crate::pipeline_field::PipelineField;
 pub use crate::planned_effect::PlannedEffect;
 pub use crate::player_cooldowns::{PlayerCooldown, PlayerCooldowns};
 pub use crate::price::Price;
+pub use crate::public_timers::{PublicTimer, PublicTimers};
 pub use crate::purse::Purse;
 pub use crate::range_bonus::{RangeBonus, Stretch};
 pub use crate::range_field::RangeField;
@@ -298,6 +301,15 @@ impl Module for Actions {
             let book = at.world().get_resource::<ActionBook>()?;
             PlayerCooldowns::any(book).then(PlayerCooldowns::default)
         });
+        d.component::<PublicTimers>();
+        d.removals::<Owner>();
+        d.removals::<Unfinished>();
+        d.removals::<Dead>();
+        d.removals::<SlotTimes>();
+        d.part::<Player, PublicTimers>(|at| {
+            let book = at.world().get_resource::<ActionBook>()?;
+            PublicTimers::any(book).then(PublicTimers::default)
+        });
         d.timed::<Charges>();
         d.timed::<Resolves>();
         d.timed::<ChannelSteps>();
@@ -354,6 +366,13 @@ impl Module for Actions {
         cx.add(
             ActionsSystems::HoldAtInputs,
             Holds::hold_waits.after(Holds::hold_charges),
+        );
+        // A client holds only the units it sees, so the server alone lists their timers.
+        cx.server(
+            ActionsSystems::HoldAtInputs,
+            PublicTimers::list
+                .after(Holds::hold_waits)
+                .run_if(any_with_component::<PublicTimers>),
         );
     }
 }
@@ -519,10 +538,7 @@ pub mod internals {
                 resource_cost: None,
                 delivery: None,
                 cooldown: Ticks::ZERO,
-                cooling: SlotCooling {
-                    starts: false,
-                    waits: false,
-                },
+                cooling: SlotCooling::default(),
             }
         }
 

@@ -71,13 +71,16 @@ fn each_filtered_kinds_scope_holds_the_types_the_lists_give_it() {
         all,
         mask::<SingleComponent<UnitState<AudienceAll>>>(&mut app)
     );
-    // Every kind is filtered once but the three the dispatch names as unfiltered.
+    // Every kind is filtered once but the four the dispatch names as unfiltered.
     for kind in DataKind::ALL {
         let filters = FILTERED
             .iter()
             .filter(|&&filtered| filtered == kind)
             .count();
-        let unfiltered = matches!(kind, DataKind::Unit | DataKind::Match | DataKind::Server);
+        let unfiltered = matches!(
+            kind,
+            DataKind::Unit | DataKind::Match | DataKind::PublicTimers | DataKind::Server
+        );
         assert_eq!(filters, usize::from(!unfiltered), "{kind:?}");
     }
 }

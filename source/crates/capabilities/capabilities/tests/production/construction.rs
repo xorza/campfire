@@ -194,7 +194,7 @@ fn a_build_walks_into_range_pays_and_places_a_site_that_grows_to_its_life() {
         cooldown: Ticks::new(30),
         cooling: SlotCooling {
             starts: true,
-            waits: false,
+            ..SlotCooling::default()
         },
         ..TestAction::new(
             ActionKind::Cast,
