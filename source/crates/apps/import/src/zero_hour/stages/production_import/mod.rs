@@ -38,6 +38,7 @@ use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ability_cast::AbilityCast;
 use crate::zero_hour::stages::production_import::ability_import::{AbilityAt, AbilityImport};
 use crate::zero_hour::stages::production_import::button_plan::{ButtonPlan, Making};
+use crate::zero_hour::stages::production_import::disable_landing::DisableLanding;
 use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::plan_cast::PlanCast;
@@ -153,6 +154,9 @@ enum MadeSection {
     /// A death action that lays a field where its unit died, as the cluster mines' bomb lays its
     /// mines (other-powers.md, A minefield may ring a point).
     Field(LaidField),
+    /// A strike's bomb's death that lands an area that disables, as a leaflet drop and an EMP
+    /// disable (other-powers.md, A leaflet's and a pulse's ends disable).
+    Disable(DisableLanding),
 }
 
 impl ImportedAction {
@@ -191,6 +195,7 @@ impl ImportedAction {
                 table
             }
             MadeSection::Field(field) => field.death_table(&self.keys),
+            MadeSection::Disable(landing) => landing.death_table(&self.keys),
             MadeSection::Becomes(unit_type) => {
                 #[derive(Debug, Serialize)]
                 struct Becomes<'a> {
@@ -240,7 +245,8 @@ impl ImportedAction {
             | MadeSection::Plan(_)
             | MadeSection::Applies(_)
             | MadeSection::Becomes(_)
-            | MadeSection::Field(_) => None,
+            | MadeSection::Field(_)
+            | MadeSection::Disable(_) => None,
         }
     }
 }
@@ -995,7 +1001,9 @@ impl ProductionImport {
 
 mod ability_cast;
 mod ability_import;
+mod bomb_end;
 mod button_plan;
+mod disable_landing;
 pub(crate) mod exit_points;
 pub(crate) mod faction_base;
 mod overcharge_toggle;

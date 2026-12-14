@@ -22,8 +22,9 @@ use crate::zero_hour::format::ini::object_ini::fight_data::IniGarrisonKill;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
+use crate::zero_hour::format::ini::radius_affects::RadiusAffects;
 use crate::zero_hour::format::ini::weapon_ini::{
-    AntiProjectiles, IniWeapon, PrefireType, RadiusAffects, ShotDelay,
+    AntiProjectiles, IniWeapon, PrefireType, ShotDelay,
 };
 use crate::zero_hour::looks::object_flight::ObjectFlight;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;

@@ -39,14 +39,15 @@ use crate::failure::{CheckFailure, Differs};
 use crate::golden::{Golden, Measured};
 use crate::pins::{
     AvengerSteps, BikeSteps, CaptureSteps, CombatSteps, ConstructSteps, ContainedCounts,
-    CrateCounts, CrushSteps, DemolitionsSteps, DrivenCounts, DroneSteps, DropZoneSteps,
-    EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, FrenzySteps,
-    GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts,
-    MinesSteps, OrdersSteps, PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook,
-    RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps, SetsSteps, SkirmishTicks,
-    SoundCounts, SpawnSteps, StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures,
-    SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps,
-    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DrivenCounts, DroneSteps,
+    DropZoneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts,
+    FrenzySteps, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps,
+    LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps, ProducedCounts,
+    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps,
+    SetsSteps, SkirmishTicks, SoundCounts, SpawnSteps, StealSteps, StealthCounts, StealthSteps,
+    SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainCounts,
+    TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts,
+    WorkerSteps,
 };
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
@@ -1424,6 +1425,25 @@ impl ImportCheck<'_> {
                     Differs::of(mines, SpawnSteps::CLUSTER_MINES).map(CheckFailure::SpawnPlay),
                 );
                 info!(steps = ?mines, "player 1 learned the cluster mines at rank 3 and cast them");
+            }
+            PlayOutcome::LeafletDrop(leaflets) => {
+                (self.failures).extend(
+                    Differs::of(leaflets, DisableSteps::LEAFLET_DROP)
+                        .map(CheckFailure::DisablePlay),
+                );
+                info!(
+                    steps = ?leaflets,
+                    "player 1 learned the Leaflet Drop at rank 5 and cast it at a Red Guard"
+                );
+            }
+            PlayOutcome::EmpPulse(pulse) => {
+                (self.failures).extend(
+                    Differs::of(pulse, DisableSteps::EMP_PULSE).map(CheckFailure::DisablePlay),
+                );
+                info!(
+                    steps = ?pulse,
+                    "player 1 learned the EMP Pulse at rank 5 and cast it at a Crusader"
+                );
             }
             PlayOutcome::SneakAttack(sneak) => {
                 self.failures.extend(

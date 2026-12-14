@@ -221,6 +221,14 @@ pub(crate) struct RulesNames {
     pub(crate) parachute: DeclaredName,
     /// The tag of a unit that may attack, of `KindOf = CAN_ATTACK`, which a frenzy takes.
     pub(crate) can_attack: DeclaredName,
+    /// The tags of an object an EMP spares in the air, of `KindOf = EMP_HARDENED`, of one whose
+    /// spawns are its weapons, of `SPAWNS_ARE_THE_WEAPONS`, and of a structure of a faction's
+    /// kind, as `Object::isFactionStructure` tests it, which an EMP disables, by the modifier
+    /// `emp`, of the tag `disabled` (other-powers.md, A leaflet's and a pulse's ends disable).
+    pub(crate) emp_hardened: DeclaredName,
+    pub(crate) spawns_are_the_weapons: DeclaredName,
+    pub(crate) faction_structure: DeclaredName,
+    pub(crate) emp: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
     pub(crate) poisonable: DeclaredName,
     /// The tag of a unit aflame, and of one burned, which flame sets aflame no more, of a
@@ -353,7 +361,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 44] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 46] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -399,6 +407,11 @@ impl RulesNames {
             (ObjectKind::Parachutable, &self.parachutable),
             (ObjectKind::Parachute, &self.parachute),
             (ObjectKind::CanAttack, &self.can_attack),
+            (ObjectKind::EmpHardened, &self.emp_hardened),
+            (
+                ObjectKind::SpawnsAreTheWeapons,
+                &self.spawns_are_the_weapons,
+            ),
         ]
     }
 }
@@ -578,6 +591,10 @@ impl Default for RulesNames {
             parachutable: name("parachutable"),
             parachute: name("parachute"),
             can_attack: name("can_attack"),
+            emp_hardened: name("emp_hardened"),
+            spawns_are_the_weapons: name("spawns_are_the_weapons"),
+            faction_structure: name("faction_structure"),
+            emp: name("emp"),
             poisonable: name("poisonable"),
             aflame: name("aflame"),
             burned: name("burned"),

@@ -44,7 +44,9 @@ pub(crate) struct ObjectKinds(u64);
 /// (04-capabilities/vision.md, A disguise is a look and a pass); and an object that can attack,
 /// which a battle plan's members may be (09-zero-hour.md, A plan's bonuses are its player's
 /// modifier); and a money hacker, which an Internet Center takes (04-capabilities/interaction.md, A
-/// rider may work inside); and a parachute, which takes no crate.
+/// rider may work inside); and a parachute, which takes no crate; and an object an EMP spares in
+/// the air, and one whose spawns are its weapons, which an EMP disables though it is no vehicle
+/// (other-powers.md, A leaflet's and a pulse's ends disable).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -110,6 +112,8 @@ pub(crate) enum ObjectKind {
     CliffJumper,
     CanAttack,
     MoneyHacker,
+    EmpHardened,
+    SpawnsAreTheWeapons,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and

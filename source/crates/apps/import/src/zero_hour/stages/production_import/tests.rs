@@ -2233,11 +2233,13 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         .collect();
     let area = AreaWrite {
         radius: Num::int(100),
+        delay_ms: 0,
         duration_ms: 0,
         affects: Some(AnyOf::from(FilterData::parse("allies:vehicle").unwrap())),
     };
     let ping = AreaWrite {
         radius: Num::int(150),
+        delay_ms: 0,
         duration_ms: 8333,
         affects: None,
     };
@@ -2437,6 +2439,7 @@ fn a_power_of_a_marker_s_weapon_bonus_lands_its_level_s_area_of_a_timed_modifier
     // Each marker an area of 200 m of its allies that may attack, but structures, at once.
     let area = AreaWrite {
         radius: Num::int(200),
+        delay_ms: 0,
         duration_ms: 0,
         affects: Some(AnyOf::from(
             FilterData::parse("allies:can_attack:!structure").unwrap(),
@@ -2570,6 +2573,7 @@ fn a_power_of_a_marker_s_stealth_grant_lands_an_area_of_a_modifier_of_no_end() {
         ["allies:infantry", "allies:vehicle"].map(|text| FilterData::parse(text).unwrap());
     let area = AreaWrite {
         radius: Num::int(100),
+        delay_ms: 0,
         duration_ms: 0,
         affects: AnyOf::new(affects.into()),
     };
@@ -3298,7 +3302,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     // `SCIENCE_Carpet3` Heavy's two, whose first bomb homes and whose second bomber starts at
     // rest, each lost. Daisy's shell makes its gas as it dies, which falls and fires as it dies,
     // its debris and the gas's height over structures lost; Field's cluster lays its mines as it
-    // dies, their scoot lost. Para's troopers ride parachutes to
+    // dies, their scoot lost; Leaflet's container lands its leaflets' area as it dies, and
+    // Pulse's bomb its spheroid's, each reach lost, and Shy's, which spares its player's
+    // buildings, drops. Para's troopers ride parachutes to
     // its point, their free fall lost; Drift's sink straight down, their drift lost. Hog, created
     // at the edge farthest from its target, fires 2 rockets a drop until its 6 bones, which set
     // off its missile's weapon where they end, and dives and strafes with its own gun; their
@@ -3351,6 +3357,33 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
          Behavior = OCLSpecialPower M17\n  SpecialPowerTemplate = Jam\n  OCL = Jam\n End\n\
          Behavior = OCLSpecialPower M18\n  SpecialPowerTemplate = Field\n  OCL = Field\n End\n\
         End\n\
+        Object Base\n CommandSet = BaseSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Leaflet\n  OCL = Leaflet\n\
+          End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Pulse\n  OCL = Pulse\n End\n\
+         Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Shy\n  OCL = Shy\n End\n\
+        End\n\
+        Object Leaflets\n KindOf = PROJECTILE\n Locomotor = SET_NORMAL None\n\
+         Body = ActiveBody M1\n  MaxHealth = 100.0\n  InitialHealth = 100.0\n End\n\
+         Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 1\n End\n\
+         Behavior = HeightDieUpdate M3\n  TargetHeight = 5.0\n End\n\
+         Behavior = LeafletDropBehavior M4\n  DisabledDuration = 20000\n  Delay = 2500\n\
+          AffectRadius = 110.0\n End\nEnd\n\
+        Object Pulse\n KindOf = PROJECTILE\n Locomotor = SET_NORMAL None\n\
+         Body = ActiveBody M1\n  MaxHealth = 100.0\n  InitialHealth = 100.0\n End\n\
+         Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 1\n End\n\
+         Behavior = HeightDieUpdate M3\n  TargetHeight = 15.0\n End\n\
+         Behavior = CreateObjectDie M4\n  CreationList = Spheroids\n End\nEnd\n\
+        Object Spheroid\n KindOf = NO_COLLIDE\n\
+         Behavior = EMPUpdate M1\n  DisabledDuration = 30000\n  Lifetime = 3000\n\
+          StartFadeTime = 300\n End\nEnd\n\
+        Object Shy\n KindOf = PROJECTILE\n Locomotor = SET_NORMAL None\n\
+         Body = ActiveBody M1\n  MaxHealth = 100.0\n  InitialHealth = 100.0\n End\n\
+         Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 1\n End\n\
+         Behavior = HeightDieUpdate M3\n  TargetHeight = 15.0\n End\n\
+         Behavior = CreateObjectDie M4\n  CreationList = ShySpheroids\n End\nEnd\n\
+        Object ShySpheroid\n\
+         Behavior = EMPUpdate M1\n  DoesNotAffectMyOwnBuildings = Yes\n End\nEnd\n\
         Object Cluster\n KindOf = PROJECTILE\n Locomotor = SET_NORMAL None\n\
          Body = ActiveBody M1\n  MaxHealth = 100.0\n  InitialHealth = 100.0\n End\n\
          Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 1\n End\n\
@@ -3431,6 +3464,14 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
           Payload = Bomb\n End\nEnd\n\
         ObjectCreationList Field\n DeliverPayload\n  Transport = Bomber\n  Payload = Cluster\n\
           StartAtMaxSpeed = Yes\n End\nEnd\n\
+        ObjectCreationList Leaflet\n DeliverPayload\n  Transport = Bomber\n  Payload = Leaflets\n\
+          StartAtMaxSpeed = Yes\n End\nEnd\n\
+        ObjectCreationList Pulse\n DeliverPayload\n  Transport = Bomber\n  Payload = Pulse\n\
+          StartAtMaxSpeed = Yes\n End\nEnd\n\
+        ObjectCreationList Shy\n DeliverPayload\n  Transport = Bomber\n  Payload = Shy\n\
+          StartAtMaxSpeed = Yes\n End\nEnd\n\
+        ObjectCreationList Spheroids\n CreateObject\n  ObjectNames = Spheroid\n End\nEnd\n\
+        ObjectCreationList ShySpheroids\n CreateObject\n  ObjectNames = ShySpheroid\n End\nEnd\n\
         ObjectCreationList Daisy\n DeliverPayload\n  Transport = Bomber\n  Payload = Shell\n\
           StartAtMaxSpeed = Yes\n End\nEnd\n\
         ObjectCreationList Fizzle\n DeliverPayload\n  Transport = Bomber\n  Payload = Flung\n\
@@ -3480,12 +3521,16 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         SpecialPower Uneven\n ReloadTime = 1000\nEnd\n\
         SpecialPower Blank\n ReloadTime = 1000\nEnd\n\
         SpecialPower Jam\n ReloadTime = 1000\nEnd\n\
-        SpecialPower Field\n ReloadTime = 1000\nEnd\n";
+        SpecialPower Field\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Leaflet\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Pulse\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Shy\n ReloadTime = 1000\nEnd\n";
     const SETS: &str = "CommandSet CenterSet\n 1 = Command_Carpet\n 2 = Command_Cutter\n\
          3 = Command_Para\n 4 = Command_Above\n 5 = Command_Levels\n 6 = Command_Mixed\n\
          7 = Command_Grounded\n 8 = Command_Lone\n 9 = Command_Leveled\n 10 = Command_Daisy\n\
          11 = Command_Fizzle\n 12 = Command_Drift\n 13 = Command_Boxed\n 14 = Command_Hog\n\
-         15 = Command_Uneven\n 16 = Command_Blank\n 17 = Command_Jam\n 18 = Command_Field\nEnd\n";
+         15 = Command_Uneven\n 16 = Command_Blank\n 17 = Command_Jam\n 18 = Command_Field\nEnd\n\
+        CommandSet BaseSet\n 1 = Command_Leaflet\n 2 = Command_Pulse\n 3 = Command_Shy\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Carpet\n Command = SPECIAL_POWER\n SpecialPower = Carpet\nEnd\n\
         CommandButton Command_Cutter\n Command = SPECIAL_POWER\n SpecialPower = Cutter\nEnd\n\
@@ -3504,7 +3549,10 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         CommandButton Command_Uneven\n Command = SPECIAL_POWER\n SpecialPower = Uneven\nEnd\n\
         CommandButton Command_Blank\n Command = SPECIAL_POWER\n SpecialPower = Blank\nEnd\n\
         CommandButton Command_Jam\n Command = SPECIAL_POWER\n SpecialPower = Jam\nEnd\n\
-        CommandButton Command_Field\n Command = SPECIAL_POWER\n SpecialPower = Field\nEnd\n";
+        CommandButton Command_Field\n Command = SPECIAL_POWER\n SpecialPower = Field\nEnd\n\
+        CommandButton Command_Leaflet\n Command = SPECIAL_POWER\n SpecialPower = Leaflet\nEnd\n\
+        CommandButton Command_Pulse\n Command = SPECIAL_POWER\n SpecialPower = Pulse\nEnd\n\
+        CommandButton Command_Shy\n Command = SPECIAL_POWER\n SpecialPower = Shy\nEnd\n";
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
     };
@@ -3516,7 +3564,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Center", "Zone"] {
+    for object in ["Base", "Center", "Zone"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -3545,6 +3593,13 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             drift.id,
             hog.id.clone(),
             PowerNames::of("Field").unwrap().id,
+        ]
+    );
+    assert_eq!(
+        stores.additions.commands(&TypeName::named("base")),
+        [
+            PowerNames::of("Leaflet").unwrap().id,
+            PowerNames::of("Pulse").unwrap().id,
         ]
     );
     let ms = |ms: i64| Number::from(ms);
@@ -3728,6 +3783,85 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     assert!(!table.contains("tethered"), "{table}");
     let cluster = (stores.additions.iter()).find(|(name, _)| **name == TypeName::named("cluster"));
     assert_eq!(cluster.unwrap().1.deaths, [death]);
+    // Leaflet's container dies with an action of no target that lands, where it died, the area
+    // of the object the import makes of its leaflets: it reaches its enemies' infantry and
+    // vehicles within 110 m at once, and disables each by `emp` for 20000 ms. Pulse's bomb lands
+    // its spheroid's: it reaches any vehicle or unit whose spawns are its weapons, of no
+    // structure, or faction structure, within the default 200 m 300 ms after it lands, and lasts
+    // 3000 ms; it kills each aircraft in the air of no `emp_hardened`, spares each other in the
+    // air, and disables every other by `emp` for 30000 ms.
+    let leaflets = declared("death_leaflets");
+    let table = Toml::write(&import.actions[&leaflets].table());
+    for line in [
+        "kind = \"death\"",
+        "targeting = \"none\"",
+        "[[on_resolve]]\nto = \"source\"",
+        "[on_resolve.land]\narea = \"leafletsleaflets\"",
+        "[on_resolve.land.on_hit.modifier]\nduration_ms = 20000\nid = \"emp\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    assert!(!table.contains("first"), "{table}");
+    let pulse = declared("death_spheroids");
+    let table = Toml::write(&import.actions[&pulse].table());
+    for line in [
+        "kind = \"death\"",
+        "[[on_resolve]]\nto = \"source\"",
+        "[on_resolve.land]\narea = \"spheroid\"",
+        "[[on_resolve.land.on_hit.first]]\nwhen = \"all:aircraft:air_target:!emp_hardened\"",
+        "[on_resolve.land.on_hit.first.then.kill]",
+        "[[on_resolve.land.on_hit.first]]\nthen = []\nwhen = \"all:aircraft:air_target\"",
+        "[on_resolve.land.on_hit.first.then.modifier]\nduration_ms = 30000\nid = \"emp\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    let deaths = |unit: &str| {
+        let added = stores.additions.iter();
+        let mut added = added.filter(|(name, _)| **name == TypeName::named(unit));
+        added.next().map(|(_, added)| added.deaths.clone())
+    };
+    assert_eq!(deaths("leaflets"), Some(vec![leaflets]));
+    assert_eq!(deaths("pulse"), Some(vec![pulse]));
+    let affects = |filters: &[&str]| {
+        let filters = filters
+            .iter()
+            .map(|filter| FilterData::parse(filter).unwrap());
+        AnyOf::new(filters.collect())
+    };
+    let leaflet_area = AreaWrite {
+        radius: Num::int(110),
+        delay_ms: 0,
+        duration_ms: 0,
+        affects: affects(&["hostiles:infantry", "hostiles:vehicle"]),
+    };
+    let pulse_area = AreaWrite {
+        radius: Num::int(200),
+        delay_ms: 300,
+        duration_ms: 3000,
+        affects: affects(&[
+            "all:vehicle:!structure",
+            "all:spawns_are_the_weapons:!structure",
+            "all:faction_structure",
+        ]),
+    };
+    let areas: Vec<(&str, &AreaWrite)> = (stores.additions.iter())
+        .filter_map(|(name, added)| Some((name.as_str(), added.area.as_ref()?)))
+        .collect();
+    assert_eq!(
+        areas,
+        [
+            ("leafletsleaflets", &leaflet_area),
+            ("spheroid", &pulse_area)
+        ]
+    );
+    let emp = stores
+        .modifiers
+        .iter()
+        .find(|(name, _)| name.as_str() == "emp");
+    assert_eq!(
+        emp.map(|(_, modifier)| modifier.clone()),
+        Some(ImportedModifier::tagged(&rules.names.disabled))
+    );
     // Para's drop spawns each trooper inside a chute where its bomber is, which sinks to the
     // point the drop reached; Drift's, inside a canopy, which sinks straight down.
     let paradrop = |parachute: &str, directly| {
@@ -3886,8 +4020,24 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     assert_eq!(
         types,
         [
-            "bomb", "bomber", "canopy", "center", "chute", "cluster", "gas", "mine", "rocket",
-            "shell", "smart", "trooper", "zone"
+            "base",
+            "bomb",
+            "bomber",
+            "canopy",
+            "center",
+            "chute",
+            "cluster",
+            "gas",
+            "leaflets",
+            "leafletsleaflets",
+            "mine",
+            "pulse",
+            "rocket",
+            "shell",
+            "smart",
+            "spheroid",
+            "trooper",
+            "zone"
         ]
     );
     let dropped = stores.losses.dropped(|loss| match loss {
@@ -3897,6 +4047,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     assert_eq!(
         dropped,
         [
+            ("Command_Leaflet", PowerDropCause::DisableReach),
+            ("Command_Pulse", PowerDropCause::DisableReach),
+            ("Command_Shy", PowerDropCause::Bomb),
             ("Command_Carpet", PowerDropCause::DropScatter),
             ("Command_Carpet", PowerDropCause::StructureHeight),
             ("Command_Cutter", PowerDropCause::Bomb),

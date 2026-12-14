@@ -24,6 +24,7 @@ use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
+use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
@@ -32,6 +33,7 @@ use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
+use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
@@ -229,6 +231,10 @@ pub(super) enum ReadBlock {
     WeaponBonus,
     /// A `GrantStealthBehavior`, whose object grants its player's units a stealth.
     GrantStealth,
+    /// A `LeafletDropBehavior`, whose object disables its enemies as it dies.
+    LeafletDrop,
+    /// An `EMPUpdate`, whose object strikes the vehicles and structures about it.
+    Emp,
     /// A `HeightDieUpdate`, whose object dies below a height.
     HeightDie,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
@@ -439,6 +445,14 @@ impl OpenObject {
                 self.object.grant_stealth = Some(IniGrantStealth::default());
                 ReadBlock::GrantStealth
             }
+            ModuleClass::LeafletDrop => {
+                self.object.leaflet_drop = Some(IniLeafletDrop::default());
+                ReadBlock::LeafletDrop
+            }
+            ModuleClass::Emp => {
+                self.object.emp = Some(IniEmp::default());
+                ReadBlock::Emp
+            }
             ModuleClass::HeightDie => {
                 self.object.height_die = Some(IniHeightDie::default());
                 ReadBlock::HeightDie
@@ -615,6 +629,8 @@ impl Reading {
             | ReadBlock::ShroudChange
             | ReadBlock::WeaponBonus
             | ReadBlock::GrantStealth
+            | ReadBlock::LeafletDrop
+            | ReadBlock::Emp
             | ReadBlock::HeightDie
             | ReadBlock::GrantUpgrade
             | ReadBlock::LockWeapon
@@ -1152,6 +1168,22 @@ impl Reading {
                 let grant = open.object.grant_stealth.as_mut();
                 let grant = grant.expect("a stealth's grant's block opened its module");
                 if !grant.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::LeafletDrop => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let leaflets = open.object.leaflet_drop.as_mut();
+                let leaflets = leaflets.expect("a leaflet drop's block opened its module");
+                if !leaflets.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Emp => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let emp = open.object.emp.as_mut();
+                let emp = emp.expect("an EMP's block opened its module");
+                if !emp.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

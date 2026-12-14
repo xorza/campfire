@@ -18,6 +18,7 @@ use crate::crush_play::CrushPlay;
 use crate::defense_play::DefensePlay;
 use crate::demolitions_play::DemolitionsPlay;
 use crate::deploy_play::DeployPlay;
+use crate::disable_play::DisablePlay;
 use crate::drone_play::DronePlay;
 use crate::drop_zone_play::DropZonePlay;
 use crate::entry_play::EntryPlay;
@@ -36,11 +37,12 @@ use crate::orders_play::OrdersPlay;
 use crate::pilot_play::PilotPlay;
 use crate::pins::{
     AvengerSteps, BikeSteps, BotMatchEnd, CaptureSteps, CombatSteps, ConstructSteps, CrushSteps,
-    DefenseTicks, DemolitionsSteps, DeploySteps, DroneSteps, DropZoneSteps, EntrySteps,
-    FrenzySteps, GarrisonSteps, HelicopterSteps, HijackSteps, JetTicks, LineSteps, MinesSteps,
-    MissileTicks, OrdersSteps, PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps,
-    ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps, StealSteps, StealthSteps,
-    SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelSteps, WorkerSteps,
+    DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DroneSteps, DropZoneSteps,
+    EntrySteps, FrenzySteps, GarrisonSteps, HelicopterSteps, HijackSteps, JetTicks, LineSteps,
+    MinesSteps, MissileTicks, OrdersSteps, PilotSteps, PlanSteps, PowerSteps, RepairSteps,
+    SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps, StealSteps,
+    StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelSteps,
+    WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -136,6 +138,8 @@ pub(crate) enum PlayOutcome {
     SpyDrone(SpawnSteps),
     SneakAttack(ConstructSteps),
     ClusterMines(SpawnSteps),
+    LeafletDrop(DisableSteps),
+    EmpPulse(DisableSteps),
     Base(BotMatchEnd),
     Attack(BotMatchEnd),
     Drive(StartDrive),
@@ -300,6 +304,12 @@ impl PlayRunner<'_> {
             Play::ClusterMines => PlayOutcome::ClusterMines(
                 SpawnPlay::CLUSTER_MINES.run(packages, rate, tools, failures)?,
             ),
+            Play::LeafletDrop => PlayOutcome::LeafletDrop(
+                DisablePlay::LEAFLET_DROP.run(packages, rate, tools, failures)?,
+            ),
+            Play::EmpPulse => {
+                PlayOutcome::EmpPulse(DisablePlay::EMP_PULSE.run(packages, rate, tools, failures)?)
+            }
             Play::Base => PlayOutcome::Base(BasePlay::run(packages, rate, tools, failures)?),
             Play::Attack => PlayOutcome::Attack(AttackPlay::run(packages, rate, tools, failures)?),
             Play::Drive => PlayOutcome::Drive(StartDrive::run(packages, rate, tools, failures)?),

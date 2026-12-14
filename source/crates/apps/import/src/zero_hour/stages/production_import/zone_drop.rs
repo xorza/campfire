@@ -93,8 +93,12 @@ impl ZoneDrop {
         let modifier = modifier.map_err(long)?;
         let delivery = ZoneDropCause::Delivery;
         let planned = StrikeList::plan(cx.rules, list, RunEdge::NearSource).map_err(delivery)?;
-        let made = planned.typed(cx.names, &mut cx.stores.additions);
+        let made = planned.typed((cx.names, &cx.rules.names), &mut cx.stores.additions);
         let made = made.map_err(delivery)?;
+        // A zone's drop lands no area, so its list applies no modifier of its own.
+        if !made.modifiers.is_empty() {
+            return Err(delivery(PowerDropCause::Bomb));
+        }
         let interval = ImportedAction {
             keys: ActionKeys::new(Targeting::Unit(vec![FilterData::all()])),
             made: MadeSection::Zone(Self { runs: made.runs }),

@@ -307,6 +307,28 @@ impl BaseStarts {
         ],
     };
 
+    /// China from its base start at rank 5, and America from its own.
+    pub(crate) const CHINA_RANK_5_AMERICA: Self = Self {
+        picks: &[
+            "0:faction=china",
+            "0:start=base",
+            "0:rank=rank_5",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
+
+    /// America from its base start at rank 5, and China from its own.
+    pub(crate) const AMERICA_RANK_5_CHINA: Self = Self {
+        picks: &[
+            "0:faction=america",
+            "0:start=base",
+            "0:rank=rank_5",
+            "1:faction=china",
+            "1:start=base",
+        ],
+    };
+
     /// GLA from its base start at rank 5, and America from its own.
     pub(crate) const GLA_RANK_5_AMERICA: Self = Self {
         picks: &[

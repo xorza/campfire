@@ -26,8 +26,9 @@ pub enum PowerDropCause {
     /// Its delivery's payload is of no file, or no bomb the engine drops: of a locomotor, of no
     /// `HeightDieUpdate`, of no `AerodynamicFriction`, of a fall the engine does not hold, of no
     /// death weapon, nor a gas its `CreateObjectDie` makes where it dies that falls and fires one,
-    /// nor a field it lays as it dies, of another `CreateObjectDie` or `GenerateMinefieldBehavior`,
-    /// or of no unit type.
+    /// nor an EMP it makes there, nor a field it lays as it dies, nor its leaflets, of another
+    /// `CreateObjectDie`, `GenerateMinefieldBehavior` or `LeafletDropBehavior`, of more than one,
+    /// of an EMP that spares its allies or its player's buildings, or of no unit type.
     Bomb,
     /// Its delivery's number is one the engine does not hold: a formation of no transport or of
     /// more than 255, a payload of none, visible items of none a drop, of more than 255, or that
@@ -48,6 +49,10 @@ pub enum PowerDropCause {
     /// Its bomb's field's mine's `ScootFromStartingPointTime`, over which each mine rolls from
     /// the bomb to its place: each stands there at once.
     MineScoot,
+    /// Its bomb's leaflets' or EMP's reach: its area reaches each body within its radius on the
+    /// ground, where the original's reaches each bounding sphere within it in three dimensions,
+    /// and shows no particles where it disables.
+    DisableReach,
     /// Its bomb's `TargetHeightIncludesStructures`: it falls to its height over the ground
     /// alone.
     StructureHeight,

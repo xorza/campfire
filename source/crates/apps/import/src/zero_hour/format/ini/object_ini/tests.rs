@@ -1,6 +1,7 @@
 use campfire_math::Num;
 
 use super::*;
+use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
 };
@@ -15,6 +16,7 @@ use crate::zero_hour::format::ini::object_ini::ini_build::{
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::{CrateGift, IniCrateCollide};
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::CrateChoice;
+use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::{IniExperience, IniStart};
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
@@ -35,6 +37,7 @@ use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKinds;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind};
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetConditions};
+use crate::zero_hour::format::ini::radius_affects::RadiusAffects;
 use crate::zero_hour::format::look_conditions::LookConditions;
 
 /// Objects of each kind a placed object can be, their reskins, and lists of each form.
@@ -804,7 +807,9 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
     // AI, its pause, its idle time and its stranded loss of 10%, a fraction of 1; a transport's
     // delivery AI and its doors' delay, 0 of none; a bomb's air friction, 0 of none, and its
     // height death, its height 0, not counting structures, dying as it rises and of no delay of
-    // none.
+    // none; a container's leaflets, of no disable within 60 of none, and an object the import
+    // makes of their area once the files finish; an EMP's, of no disable at once for a frame
+    // within 200, sparing nothing, of none.
     ini.read(
         b"Object Field\n Behavior = ParkingPlaceBehavior M\n  NumRows = 2\n  NumCols = 3\n  \
           ParkInHangars = Yes\n  HealAmountPerSecond = 10\n  ApproachHeight = 50\n End\nEnd\n\
@@ -816,10 +821,58 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
            Behavior = HeightDieUpdate H\n  TargetHeight = 50.0\n  \
           TargetHeightIncludesStructures = Yes\n  OnlyWhenMovingDown = Yes\n  \
           InitialDelay = 1000\n End\nEnd\n\
-          Object Dud\n Behavior = HeightDieUpdate H\n End\nEnd\n",
+          Object Dud\n Behavior = HeightDieUpdate H\n End\nEnd\n\
+          Object Leaflets\n Behavior = LeafletDropBehavior L\n  DisabledDuration = 20000\n  \
+          Delay = 2500\n  AffectRadius = 110.0\n End\nEnd\n\
+          Object Blank\n Behavior = LeafletDropBehavior L\n End\nEnd\n\
+          Object Pulse\n Behavior = EMPUpdate E\n  DisabledDuration = 30000\n  Lifetime = 3000\n  \
+          StartFadeTime = 300\n  EffectRadius = 10\n  DoesNotAffect = ALLIES\n  \
+          DoesNotAffectMyOwnBuildings = Yes\n End\nEnd\n\
+          Object Spark\n Behavior = EMPUpdate E\n End\nEnd\n",
     )
     .unwrap();
     let named = |name| ini.named(name).unwrap();
+    let leaflets = |disabled_ms, radius| IniLeafletDrop {
+        disabled_ms,
+        radius,
+    };
+    assert_eq!(
+        [
+            named("Leaflets").leaflet_drop(),
+            named("Blank").leaflet_drop(),
+            named("Pulse").leaflet_drop()
+        ],
+        [
+            Some(leaflets(20000.0, 110.0)),
+            Some(leaflets(0.0, 60.0)),
+            None
+        ]
+    );
+    let rejects = RadiusAffects {
+        allies: true,
+        ..RadiusAffects::NONE
+    };
+    assert_eq!(
+        [
+            named("Pulse").emp(),
+            named("Spark").emp(),
+            named("Leaflets").emp()
+        ],
+        [
+            Some(IniEmp {
+                disabled_ms: 30000.0,
+                fade_ms: 300.0,
+                life_ms: 3000.0,
+                radius: 10.0,
+                rejects,
+                spares_own_buildings: true,
+            }),
+            Some(IniEmp::default()),
+            None
+        ]
+    );
+    assert_eq!(IniEmp::default().life_ms, 1.0 / game_frames::PER_MS);
+    assert_eq!(IniEmp::default().radius, 200.0);
     assert_eq!(named("Bomber").fight().delivery, Some(500.0));
     assert_eq!(named("Glider").fight().delivery, Some(0.0));
     assert_eq!(named("Jet").fight().delivery, None);
@@ -916,6 +969,17 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
             "Object A\n Behavior = DefaultProductionExitUpdate M\n  UnitCreatePoint = 1 2 3\n End\nEnd\n"
         ),
         IniError::Coord { line: 3 }
+    );
+    // The files finished, each leaflet drop's object has its leaflets' area beside it.
+    let areas = ini.finish();
+    let area = |name| areas.named(name).map(|area: &IniObject| area.name.as_str());
+    assert_eq!(
+        [
+            area("LeafletsLeaflets"),
+            area("BlankLeaflets"),
+            area("PulseLeaflets")
+        ],
+        [Some("LeafletsLeaflets"), Some("BlankLeaflets"), None]
     );
 }
 

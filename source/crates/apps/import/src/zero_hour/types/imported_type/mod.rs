@@ -28,6 +28,7 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, IniTurretP
 use crate::zero_hour::format::ini::object_ini::geometry::GeometryShape;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSpawn;
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
@@ -636,8 +637,8 @@ impl ImportedType {
         }))
     }
 
-    /// The tags of `object`'s kinds that the rules data declares, a wall's, a garrison's a garrison
-    /// kill clears, a poison's victim's, a vehicle's a car bomb takes, a charge's, and those of the
+    /// The tags of `object`'s kinds that the rules data declares, a faction structure's, a
+    /// wall's, a garrison's a garrison kill clears, a poison's victim's, a vehicle's a car bomb takes, a charge's, and those of the
     /// crushers that crush it, and the condition of a mine clearing set, which it holds for good,
     /// as its type clears mines whenever it is idle or ordered to and its set reaches mines alone
     /// (09-zero-hour.md, A clearer holds its clearing set); a radar is its upgrade's
@@ -650,7 +651,9 @@ impl ImportedType {
             .into_iter()
             .map(|(kind, tag)| (kinds.holds(kind), tag));
         let victory = (object.counts_for_victory(), &names.counts_for_victory);
+        let faction = kinds.holds(ObjectKind::Structure) && kinds.faction();
         let others = [
+            (faction, &names.faction_structure),
             (object.is_wall(), &names.wall),
             (object.experience().trainable, &names.trainable),
             (object.clearable(), &names.clearable),

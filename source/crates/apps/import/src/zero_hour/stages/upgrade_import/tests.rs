@@ -4,6 +4,7 @@ use campfire_codec::Toml;
 use campfire_combat::MineData;
 use campfire_math::Num;
 use campfire_progression::{Thresholds, TrackData};
+use campfire_projectiles::{FreeFallData, ProjectileData, ProjectileFlightData, ProjectileHits};
 use campfire_values::{EngineStat, Share};
 
 use super::*;
@@ -12,6 +13,7 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::supply_import::ImportedGather;
 use crate::zero_hour::types::import_names::ImportNames;
+use crate::zero_hour::types::imported_type::ImportedType;
 
 #[test]
 fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_first_it_fails() {
@@ -448,8 +450,8 @@ End
 
 /// A bunker of a minefield of its upgrade, a second of its trigger and mine that reaches further,
 /// one at its death, one of no circles, and one of a mine no file defines; a wall of a field of
-/// its own upgrade that reaches 80 and clears half a mine's radius; their mine, of a radius of
-/// 30.
+/// its own upgrade that reaches 80 and clears half a mine's radius; a fired cluster of a field at
+/// its death and one of its upgrade; their mine, of a radius of 30.
 #[test]
 fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifier_starts() {
     let field = |lines: &str| {
@@ -481,11 +483,14 @@ fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifi
     )
     .replace("Upgrade_Mines", "Upgrade_Gate");
     let gate = format!("Object Gate\n KindOf = STRUCTURE\n{gate}End\n");
+    let cluster = [field("  GenerateOnlyOnDeath = Yes\n"), field("")].concat();
+    let cluster = format!("Object Cluster\n KindOf = PROJECTILE\n{cluster}End\n");
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[
         &bunker,
         &wall,
         &tower,
         &gate,
+        &cluster,
         "Object Mine\n Geometry = CYLINDER\n GeometryMajorRadius = 30.0\nEnd\n",
         "Object Emp\n Geometry = CYLINDER\n GeometryMajorRadius = 20.0\nEnd\n",
         "Object Dud\n Geometry = CYLINDER\n GeometryMajorRadius = 20.0\nEnd\n",
@@ -503,7 +508,18 @@ fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifi
     // Production plans the mine and the mine laid in its place, which no command set makes.
     let mut names = names.into_production();
     UpgradeImport::plan(&rules, &mut names).unwrap();
-    let names = names.into_projectiles();
+    let mut names = names.into_projectiles();
+    let cluster = rules.objects.named("Cluster").unwrap();
+    let fall = FreeFallData::new(Num::int(64), Num::ONE).unwrap();
+    let flight = ProjectileData::new(
+        Num::int(64),
+        Num::ZERO,
+        ProjectileHits::Nothing,
+        ProjectileFlightData::Fall(fall),
+    )
+    .unwrap();
+    let fired = ImportedType::projectile(flight, cluster, &rules).unwrap();
+    (names.projectile(TypeName::named("cluster"), cluster, fired)).unwrap();
     assert!(names.has(&TypeName::named("mine")));
     assert!(names.has(&TypeName::named("emp")));
     assert!(names.has(&TypeName::named("dud")));
@@ -656,8 +672,9 @@ fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifi
         format!("{ended}{}", spawn("emp", 40, 80, Num::int(10))),
     );
     // The field that reaches further, at its death, of no circles, and of no mine each drop by
-    // their causes, and the upgraded fields of the gate's dud, which is no mine, and of the
-    // tower's field of no upgraded trigger.
+    // their causes, the upgraded fields of the gate's dud, which is no mine, and of the tower's
+    // field of no upgraded trigger, and the cluster's field of its upgrade, as it is fired; its
+    // field at its death is its strike's.
     let dropped = |object: &str, cause| ImportLoss::UpgradeModule {
         object: object.to_owned(),
         class: "GenerateMinefieldBehavior".to_owned(),
@@ -670,6 +687,7 @@ fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifi
             dropped("Bunker", UpgradeDropCause::FieldAtDeath),
             dropped("Bunker", UpgradeDropCause::FieldShape),
             dropped("Bunker", UpgradeDropCause::NoMine),
+            dropped("Cluster", UpgradeDropCause::Projectile),
             dropped("Gate", UpgradeDropCause::NoMine),
             dropped("Tower", UpgradeDropCause::FieldUpgrade),
         ]

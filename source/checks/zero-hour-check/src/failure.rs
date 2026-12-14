@@ -11,14 +11,14 @@ use crate::decal_ground::DecalGround;
 use crate::pins::{
     AvengerSteps, BikeSteps, BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ConstructSteps,
     ContainedCounts, CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps,
-    DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps,
-    Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, HealCounts, HelicopterSteps,
-    HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts, MinesSteps, MissileTicks, OrdersSteps,
-    PanelCounts, PilotSteps, PlanSteps, PowerSteps, ProducedCounts, ProductionSteps, RangerLook,
-    RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps,
-    ShieldSteps, SoundCounts, SpawnSteps, StealSteps, StealthCounts, StealthSteps,
-    SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps,
-    TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    DisableSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps, FactorySteps,
+    FightSteps, Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, HealCounts,
+    HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts, MinesSteps,
+    MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps, ProducedCounts,
+    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps,
+    ScramblerSteps, SetsSteps, ShieldSteps, SoundCounts, SpawnSteps, StealSteps, StealthCounts,
+    StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps,
+    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play::Play;
 
@@ -297,6 +297,9 @@ pub(crate) enum CheckFailure {
     /// A unit power's play's units differ from the expected.
     #[display("it played the unit power as {_0}")]
     SpawnPlay(Box<Differs<SpawnSteps>>),
+    /// A disabling power's play's spared unit or its time differ from the expected.
+    #[display("it played the disabling power as {_0}")]
+    DisablePlay(Box<Differs<DisableSteps>>),
     /// The Sneak Attack play's start or tunnel differ from the expected.
     #[display("it played Sneak Attack as {_0}")]
     ConstructPlay(Box<Differs<ConstructSteps>>),

@@ -964,6 +964,15 @@ pub(crate) struct ScramblerSteps {
     pub(crate) hid_ticks: u64,
 }
 
+/// A disabling power's play's steps (other-powers.md, A leaflet's and a pulse's ends disable):
+/// whether the unit of a kind it spares went without the disable, and the ticks after the struck
+/// unit took it until it ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DisableSteps {
+    pub(crate) spared: bool,
+    pub(crate) held_ticks: u64,
+}
+
 /// A unit power's play's steps (other-powers.md, A spawn may count and scatter): the units it
 /// spawned, whether each stood at least `GAP` from the others on the ground, whether each stood
 /// on the ground as it spawned, and the whole meters on the ground from its aim to the nearest.
@@ -1760,6 +1769,23 @@ impl SpawnSteps {
         apart: true,
         grounded: true,
         near_m: 18,
+    };
+}
+
+impl DisableSteps {
+    /// The Leaflet Drop's steps: China's supply center, a structure, spared, and the Red Guard
+    /// disabled through `LeafletContainer`'s `DisabledDuration`, 20 s, 600 ticks, after the tick
+    /// it took it, as a modifier holds through its tick and its ticks after.
+    pub(crate) const LEAFLET_DROP: Self = Self {
+        spared: true,
+        held_ticks: 20 * HZ,
+    };
+
+    /// The EMP Pulse's steps: America's Ranger, infantry, spared, and the Crusader disabled
+    /// through `EMPPulseEffectSpheroid`'s `DisabledDuration`, 30 s, 900 ticks.
+    pub(crate) const EMP_PULSE: Self = Self {
+        spared: true,
+        held_ticks: 30 * HZ,
     };
 }
 

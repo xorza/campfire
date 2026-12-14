@@ -511,6 +511,24 @@ Object Pilot
     MaxHealth = 100
   End
 End
+Object Stinger
+  KindOf = INFANTRY SPAWNS_ARE_THE_WEAPONS
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
+Object Hardened
+  KindOf = VEHICLE AIRCRAFT EMP_HARDENED
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
+Object Bunker
+  KindOf = VEHICLE FS_FACTORY
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
 Object Cannon
   KindOf = VEHICLE
   Body = ActiveBody ModuleTag_01
@@ -728,7 +746,9 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     let unsteady = ImportedType::of(ini.named("Unsteady").unwrap(), &ZeroHourRules::default());
     assert_eq!(unsteady, Err(TypeError::Deploy));
     // A worker, a hero and a pilot select all passes over take the tags the selection's keys
-    // take by, beside their infantry's; a trainable salvager the tags a salvage crate tests.
+    // take by, beside their infantry's; a trainable salvager the tags a salvage crate tests;
+    // infantry whose spawns are its weapons and an aircraft hardened against an EMP the tags an
+    // EMP tests, and a faction's kind of no structure no faction structure's.
     for (name, tags) in [
         ("Worker", vec!["infantry", "dozer", "harvester"]),
         (
@@ -737,12 +757,15 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         ),
         ("Colonel", vec!["infantry", "hero"]),
         ("Pilot", vec!["infantry", "ignores_select_all"]),
+        ("Stinger", vec!["infantry", "spawns_are_the_weapons"]),
+        ("Hardened", vec!["vehicle", "aircraft", "emp_hardened"]),
+        ("Bunker", vec!["vehicle"]),
     ] {
         assert_eq!(of(name), lives(100, None, tags), "{name}");
     }
     // A command center that counts for victory and defends a base lives by its structure body, of
     // no armor, and of no geometry stands as the game's sphere of radius 1, 1 m tall, of the tags
-    // of the four; an object of the kind that is no structure, of an armor of `None`, counts
+    // of the four and of a faction structure, a structure of a faction's kind; an object of the kind that is no structure, of an armor of `None`, counts
     // for none, and of a fence's width is a wall.
     let shape = BodyShape::circle(Num::ONE)
         .unwrap()
@@ -764,6 +787,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
                 "structure",
                 "base_defense",
                 "command_center",
+                "faction_structure",
             ],
         )
         .into_unit()

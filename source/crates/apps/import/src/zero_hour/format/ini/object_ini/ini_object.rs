@@ -20,6 +20,7 @@ use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
+use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
@@ -29,6 +30,7 @@ use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
+use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
@@ -142,6 +144,9 @@ pub(crate) struct IniObject {
     pub(super) weapon_bonus: Option<IniWeaponBonus>,
     /// Its last `GrantStealthBehavior`, none when it has none.
     pub(super) grant_stealth: Option<IniGrantStealth>,
+    /// Its last `LeafletDropBehavior` and its last `EMPUpdate`, none when it has none.
+    pub(super) leaflet_drop: Option<IniLeafletDrop>,
+    pub(super) emp: Option<IniEmp>,
     /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
     pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
@@ -286,6 +291,8 @@ impl IniObject {
             shroud_change: None,
             weapon_bonus: None,
             grant_stealth: None,
+            leaflet_drop: None,
+            emp: None,
             repair: None,
             voices: IniVoices::default(),
             vision_range: 0.0,
@@ -839,6 +846,16 @@ impl IniObject {
     /// Its last `GrantStealthBehavior`, none when it has none.
     pub(crate) const fn grant_stealth(&self) -> Option<&IniGrantStealth> {
         self.grant_stealth.as_ref()
+    }
+
+    /// Its last `LeafletDropBehavior`, none when it has none.
+    pub(crate) const fn leaflet_drop(&self) -> Option<IniLeafletDrop> {
+        self.leaflet_drop
+    }
+
+    /// Its last `EMPUpdate`, none when it has none.
+    pub(crate) const fn emp(&self) -> Option<IniEmp> {
+        self.emp
     }
 
     /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.

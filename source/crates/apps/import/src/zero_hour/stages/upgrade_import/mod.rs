@@ -237,12 +237,16 @@ impl UpgradeImport {
         {
             let mut entries = Vec::new();
             // A heal is the heals' own stage's (09-zero-hour.md, The import converts every heal of
-            // a unit).
+            // a unit), and a fired type's field at its death its strike's end (other-powers.md, A
+            // minefield may ring a point).
+            let projectile = imported.is_projectile();
             let modules = object.upgrades().iter();
-            for module in
-                modules.filter(|module| !matches!(module.effect, UpgradeEffect::AutoHeal(_)))
-            {
-                let converted = if imported.is_projectile() {
+            for module in modules.filter(|module| match &module.effect {
+                UpgradeEffect::AutoHeal(_) => false,
+                UpgradeEffect::Minefield(field) => !(projectile && field.on_death),
+                _ => true,
+            }) {
+                let converted = if projectile {
                     Err(UpgradeDropCause::Projectile)
                 } else {
                     let holder = ModuleHolder {

@@ -117,6 +117,12 @@ pub(crate) enum Play {
     /// China, at rank 3, learns the cluster mines and casts them on open ground, where its cargo
     /// plane's bomb lays 8 mines apart.
     ClusterMines,
+    /// America, at rank 5, learns the Leaflet Drop and casts it at China's Red Guard, which its
+    /// leaflets disable, while they spare China's supply center.
+    LeafletDrop,
+    /// China, at rank 5, learns the EMP Pulse and casts it at America's Crusader, which its pulse
+    /// disables, while it spares America's Ranger.
+    EmpPulse,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

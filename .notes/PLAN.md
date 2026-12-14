@@ -30,7 +30,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R18. The other powers**, as [its proposal](../docs/design/other-powers.md) ends it, in batches:
-  - [ ] **Batch 5: the disabling strikes.** The Leaflet Drop's and the EMP Pulse's ends disable (areas, import): each lands an area of a type of its own, as a type delivers one way alone, the leaflet's an object the import makes beside its container.
   - [ ] **Batch 6: money.** A cash hack is a steal, and a bounty is a perk's effect (mode, import).
   - [ ] **Batch 7: spies.** A player may spy (vision, stats); the CIA's intelligence and the satellite hacks convert (import).
   - [ ] **Batch 8: the radius cursor.** An aimed action shows its radius (actions, client, import).

@@ -567,6 +567,7 @@ impl PowerImport {
         let area = typed.name.declared().clone();
         cx.stores.additions.type_mut(typed.name).area = Some(AreaWrite {
             radius,
+            delay_ms: 0,
             duration_ms: 0,
             affects: Some(AnyOf::from(
                 FilterData::parse("allies:vehicle").expect("a filter the import gives"),
@@ -816,6 +817,7 @@ impl PowerImport {
         let area = typed.name.declared().clone();
         cx.stores.additions.type_mut(typed.name).area = Some(AreaWrite {
             radius: pulse.range,
+            delay_ms: 0,
             duration_ms: 0,
             affects: Some(pulse.affects),
         });
@@ -853,6 +855,7 @@ impl PowerImport {
         let area = typed.name.declared().clone();
         cx.stores.additions.type_mut(typed.name).area = Some(AreaWrite {
             radius: scan.range,
+            delay_ms: 0,
             duration_ms: scan.duration_ms,
             affects: None,
         });
@@ -1088,13 +1091,15 @@ impl PowerImport {
             let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
             when.map_err(|_| PowerDropCause::LongName)?
         };
-        let mut typed = own.typed(cx.names, &mut cx.stores.additions)?;
+        let names_of = &rules.names;
+        let mut typed = own.typed((cx.names, names_of), &mut cx.stores.additions)?;
         let mut strike_levels = Vec::new();
         let mut sciences: Vec<String> =
             science.iter().map(|(name, _)| (*name).to_owned()).collect();
         for (science, tag, list) in levels {
-            let level = list.typed(cx.names, &mut cx.stores.additions)?;
+            let level = list.typed((cx.names, names_of), &mut cx.stores.additions)?;
             typed.actions.extend(level.actions);
+            typed.modifiers.extend(level.modifiers);
             typed.losses.extend(level.losses);
             sciences.push(science.to_owned());
             strike_levels.push(PowerLevel {
@@ -1104,6 +1109,9 @@ impl PowerImport {
         }
         for &cause in &typed.losses {
             cx.stores.losses.drop(Dropped::of(at.button.name, cause));
+        }
+        for (name, modifier) in typed.modifiers {
+            self.landings.entry(name).or_insert(modifier);
         }
         if !self.lists.contains_key(at.name) {
             if let Some((_, perk)) = &science {
