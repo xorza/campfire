@@ -18,7 +18,7 @@ use crate::zero_hour::types::area_write::AreaWrite;
 /// unit it hits by the modifier `emp` of the tag `disabled` for `disabled_ms`, as a leaflet drop
 /// and an EMP disable by `DISABLED_EMP`; of an EMP, it first kills each aircraft in the air of no
 /// `emp_hardened`, and spares each other aircraft in the air, as `EMPUpdate::doDisableAttack`
-/// does (other-powers.md, A leaflet's and a pulse's ends disable).
+/// does (09-zero-hour.md, A leaflet's and a pulse's ends disable).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DisableLanding {
     pub(crate) area: DeclaredName,

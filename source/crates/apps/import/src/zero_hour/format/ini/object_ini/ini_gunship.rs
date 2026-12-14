@@ -11,7 +11,7 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 /// `HowitzerFiringRate`, none of no line, which starts it at 10 frames; how far its gattling's
 /// shot walks a frame, `StrafingIncrement`, 20; the milliseconds the shot stands before its
 /// howitzer follows, `HowitzerFollowLag`, 0; and the most its howitzer's shot strays on each axis,
-/// `RandomOffsetForHowitzer`, 20 (other-powers.md, The Spectre Gunship is a run that orbits).
+/// `RandomOffsetForHowitzer`, 20 (09-zero-hour.md, The Spectre Gunship is a run that orbits).
 /// Its times are whole milliseconds, as `parseDurationUnsignedInt` reads them.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniGunship {

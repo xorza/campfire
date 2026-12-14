@@ -62,7 +62,7 @@ const MEDIC_APART: i64 = 300;
 /// second Ranger stands there, and the Scud, switched to its toxin warhead, fires at the ground
 /// beside it, out of its splash and within the field the warhead leaves, which kills it. Then the
 /// Scud stops, and an ambulance, which waited away from the middle, sweeps the field's point and
-/// cleans it (other-powers.md, An ambulance cleans what its scan finds).
+/// cleans it (09-zero-hour.md, An ambulance cleans what its scan finds).
 #[derive(Debug)]
 pub(crate) struct ToxinPlay;
 

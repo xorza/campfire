@@ -250,8 +250,8 @@ impl Construction {
                 pay(&mut unit, None);
             }
         }
-        // A build whose player keeps its cooldown cools on the player too (other-powers.md, A
-        // power that constructs is a build).
+        // A build whose player keeps its cooldown cools on the player too
+        // (04-capabilities/production.md, A power that constructs is a build).
         let commit = SlotCommit {
             slot: order.slot,
             now,

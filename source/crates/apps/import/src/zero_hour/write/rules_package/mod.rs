@@ -319,7 +319,7 @@ impl ModeImport<'_> {
             values: ["standard", "base"].map(declared).into(),
         };
         // A start at each rank of the player track, `rank_<n>` from 1, the first alone of a game
-        // of no ranks (other-powers.md, A player slot picks its rank).
+        // of no ranks (09-zero-hour.md, A player slot picks its rank).
         let ranks = (sciences.track.as_ref()).map_or(1, |(_, track)| track.levels.get().len() + 1);
         let rank_choice = ChoiceData {
             name: text("choice-rank"),

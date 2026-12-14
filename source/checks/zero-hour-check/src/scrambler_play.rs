@@ -27,8 +27,8 @@ const GRANTED: &str = "stealth_granted";
 /// The player slot that casts the GPS Scrambler.
 const GLA: u32 = 0;
 
-/// The GPS Scrambler play on Tournament Desert (other-powers.md, A play starts at its power's
-/// rank; other-powers.md, A grant is a modifier of no end): player 1, GLA, from its base start at
+/// The GPS Scrambler play on Tournament Desert (09-zero-hour.md, A play starts at its power's
+/// rank; 09-zero-hour.md, A grant is a modifier of no end): player 1, GLA, from its base start at
 /// rank 5, and player 2, America, from its own, ordered nothing but the play's orders. GLA learns
 /// the GPS Scrambler by its points and casts it at a Rebel, which holds no camouflage: the Rebel
 /// takes the grant and hides, while the command center within its radius, of no kind it grants,

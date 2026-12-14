@@ -19,10 +19,11 @@ const PLAYER: u32 = 0;
 /// base.
 const AIM_M: i64 = 300;
 
-/// GLA's Sneak Attack on Tournament Desert from a start at rank 5 (other-powers.md, A power that
-/// constructs is a build; other-powers.md, A start becomes its tunnel): player 1 learns its
-/// science by its points and places its start from its command center at a point `AIM_M` from
-/// its start toward player 2's, whose start becomes its tunnel where it stood once its life ends.
+/// GLA's Sneak Attack on Tournament Desert from a start at rank 5 (04-capabilities/production.md, A
+/// power that constructs is a build; 04-capabilities/production.md, A start becomes its tunnel):
+/// player 1 learns its science by its points and places its start from its command center at a
+/// point `AIM_M` from its start toward player 2's, whose start becomes its tunnel where it stood
+/// once its life ends.
 #[derive(Debug)]
 pub(crate) struct ConstructPlay;
 

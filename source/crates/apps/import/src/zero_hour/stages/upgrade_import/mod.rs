@@ -240,12 +240,12 @@ impl UpgradeImport {
         {
             let mut entries = Vec::new();
             // A heal is the heals' own stage's (09-zero-hour.md, The import converts every heal of
-            // a unit), and a fired type's field at its death its strike's end (other-powers.md, A
-            // minefield may ring a point).
+            // a unit), and a fired type's field at its death its strike's end
+            // (04-capabilities/actions.md, A minefield may ring a point).
             let projectile = imported.is_projectile();
             let modules = object.upgrades().iter();
             let mut spies = Vec::new();
-            // A spy of no upgrade that waits for its power is the power's (other-powers.md, The
+            // A spy of no upgrade that waits for its power is the power's (09-zero-hour.md, The
             // CIA's intelligence is a timed spy).
             for module in modules.filter(|module| match &module.effect {
                 UpgradeEffect::AutoHeal(_) => false,
@@ -481,7 +481,7 @@ impl UpgradeImport {
             tag.ok_or(UpgradeDropCause::NoCondition)
         };
         // A spy holds by its tag, which its upgrade gives for good or for its times, on its type's
-        // sight (other-powers.md, A satellite hack is its upgrade's spy).
+        // sight (09-zero-hour.md, A satellite hack is its upgrade's spy).
         let spy = match &module.effect {
             UpgradeEffect::SpyVision(spy) => {
                 if !object.sees() {

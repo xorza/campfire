@@ -20,11 +20,11 @@ const SCIENCE: &str = "science_cashbounty1";
 const CENTER: &str = "glacommandcenter";
 const RANGER: &str = "americainfantryranger";
 
-/// The bounty play on Tournament Desert (other-powers.md, A bounty is its center's upgrade;
-/// 04-capabilities/games.md, A kill's bounty): player 1, GLA, from its base start at rank 3, and
-/// player 2, America, from its own, ordered nothing but the play's orders. GLA learns its first
-/// Cash Bounty, which its command center raises its share to, and America's Ranger walks to that
-/// center, where GLA's base, ordered nothing, kills him and GLA takes its share of his cost.
+/// The bounty play on Tournament Desert (04-capabilities/games.md, A bounty is its center's
+/// upgrade; 04-capabilities/games.md, A kill's bounty): player 1, GLA, from its base start at rank
+/// 3, and player 2, America, from its own, ordered nothing but the play's orders. GLA learns its
+/// first Cash Bounty, which its command center raises its share to, and America's Ranger walks to
+/// that center, where GLA's base, ordered nothing, kills him and GLA takes its share of his cost.
 #[derive(Debug)]
 pub(crate) struct BountyPlay;
 

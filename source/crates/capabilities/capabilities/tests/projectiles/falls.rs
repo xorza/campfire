@@ -172,11 +172,11 @@ fn a_bomb_falls_toward_its_speed_and_ends_below_its_height_on_the_ground_or_on_a
 }
 
 /// A bomb of life whose death action lays a centered border of mines, 2 m apart out to 3 m, clear
-/// of projectiles within ½ m, where it dies over the origin, lays it on the ground under it, as
-/// the cluster mines' bomb lays its mines (other-powers.md, A minefield may ring a point): one at
-/// the origin, which the dead bomb above does not clear, as a clearance finds the living alone,
-/// then one ring of radius 1 + 1 = 2 about it, of ⌈2π · 2 / 2⌉ = 7, the first at (2, 0, 0), as the
-/// tick it dies ends.
+/// of projectiles within ½ m, where it dies over the origin, lays it on the ground under it, as the
+/// cluster mines' bomb lays its mines (04-capabilities/actions.md, A minefield may ring a point):
+/// one at the origin, which the dead bomb above does not clear, as a clearance finds the living
+/// alone, then one ring of radius 1 + 1 = 2 about it, of ⌈2π · 2 / 2⌉ = 7, the first at (2, 0, 0),
+/// as the tick it dies ends.
 #[test]
 fn a_bomb_whose_death_lays_a_border_lays_it_on_the_ground_under_it() {
     let at_one = FreeFallData::new(Num::int(450), Num::ONE).unwrap();
@@ -233,7 +233,7 @@ fn a_bomb_whose_death_lays_a_border_lays_it_on_the_ground_under_it() {
 /// A bomb whose death action lands an area of radius 2 and a delay of 300 ms, which kills each
 /// enemy it reaches, lands it where the bomb dies, over the origin, and reaches the enemy whose
 /// body of 1 m stands 2 m off once the delay passes, the bomb dead by then, as the EMP Pulse's
-/// bomb lands its spheroid (other-powers.md, A leaflet's and a pulse's ends disable): the bomb
+/// bomb lands its spheroid (09-zero-hour.md, A leaflet's and a pulse's ends disable): the bomb
 /// dies in the sixth step, as the border's above, its area lands as the next tick's landings
 /// run, which come before its deaths, and triggers ⌈0.3 · 30⌉ = 9 ticks after, so the enemy's
 /// 100 is whole 9 steps after the death and gone the step after.

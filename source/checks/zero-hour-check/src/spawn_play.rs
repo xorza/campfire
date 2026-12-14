@@ -14,10 +14,10 @@ use crate::pins::SpawnSteps;
 /// The player slot that casts the power.
 const PLAYER: u32 = 0;
 
-/// A play of a power that spawns units at its aim on Tournament Desert (other-powers.md, A unit
-/// power is a spawn at the aim; other-powers.md, A spawn may count and scatter): player 1 from
-/// its base start, at the rank its science needs, and player 2 from its own, ordered nothing but
-/// the play's orders. Player 1 learns the science by its points and casts the power from its
+/// A play of a power that spawns units at its aim on Tournament Desert (09-zero-hour.md, A unit
+/// power is a spawn at the aim; 04-capabilities/actions.md, A spawn may count and scatter): player
+/// 1 from its base start, at the rank its science needs, and player 2 from its own, ordered nothing
+/// but the play's orders. Player 1 learns the science by its points and casts the power from its
 /// command center at a point `aim_m` from its start toward player 2's, on open ground past its
 /// base, and the units it spawns stand apart.
 #[derive(Debug)]
@@ -31,9 +31,9 @@ pub(crate) struct SpawnPlay {
 }
 
 impl SpawnPlay {
-    /// GLA's Rebel Ambush, whose first level rank 3 lets, from a start at rank 5: the cast of
-    /// GLA's own lists, the fifth of the six command centers' the import's walk visits, whose
-    /// player keeps its cooldown under the first's (other-powers.md, A power's producers share
+    /// GLA's Rebel Ambush, whose first level rank 3 lets, from a start at rank 5: the cast of GLA's
+    /// own lists, the fifth of the six command centers' the import's walk visits, whose player
+    /// keeps its cooldown under the first's (04-capabilities/actions.md, A power's producers share
     /// one cooldown).
     pub(crate) const AMBUSH: Self = Self {
         starts: BaseStarts::GLA_RANK_5_AMERICA,

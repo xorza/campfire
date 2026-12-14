@@ -15,7 +15,7 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_import::{ImportedAction, MadeSection};
 
 /// The start action of a `CashBountyPower`'s modifier, which raises its player's bounty share to
-/// `share` (other-powers.md, A bounty is its center's upgrade).
+/// `share` (04-capabilities/games.md, A bounty is its center's upgrade).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct CashBounty {
     pub(super) share: Share,

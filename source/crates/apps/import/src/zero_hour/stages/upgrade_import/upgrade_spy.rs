@@ -14,7 +14,7 @@ use crate::zero_hour::stages::upgrade_import::{
 };
 use crate::zero_hour::types::spy_filters;
 
-/// A `SpyVisionUpdate` its upgrade turns on (other-powers.md, A satellite hack is its upgrade's
+/// A `SpyVisionUpdate` its upgrade turns on (09-zero-hour.md, A satellite hack is its upgrade's
 /// spy): its object spies while it holds the tag `<first trigger>_spy`, which its upgrade's
 /// modifier gives for good, or its start gives for a time by the modifier `<tag>_on`, and, of a
 /// `SelfPowered` one, the modifier `<tag>_off` for a time once that runs out, whose own end gives

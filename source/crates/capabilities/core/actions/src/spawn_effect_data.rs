@@ -28,7 +28,7 @@ use crate::spawn_scatter::SpawnScatter;
 
 /// `spawn = { unit_type, count, scatter, team, duration_ms, duration_ms_max, dies, stick, tethered,
 /// border, clear, inherits, inside }`: `count` units, one by default, each scattered under
-/// `scatter` (other-powers.md, A spawn may count and scatter); a
+/// `scatter` (04-capabilities/actions.md, A spawn may count and scatter); a
 /// unit of the type `unit_type` of the action's package, of no box body, where the effect applies,
 /// or at the point the list reached, on the mode's team `team` with no player when that is given,
 /// and despawning `duration_ms` after it spawns when that is given, or a draw from it to
@@ -93,17 +93,17 @@ struct SpawnInside {
     to_reached: bool,
 }
 
-/// `border = { spacing, reach, centered }`: rings of units about a body, `spacing` apart, the
-/// first touching the body's bound and each next `spacing` further out while it lies within
-/// `reach` of the body's center, the first ring however far, each of as many units as its round
-/// holds `spacing` apart, the first at the angle 0, as `GenerateMinefieldBehavior` lays its smart
-/// border, on the ground under the place it rings on a planar map, as `placeMinesAroundCircle`
-/// lays each mine at the ground's height; under `centered`, a unit at the center first, and the
-/// rings about it as a body of half the spacing in place of the place's own, as a smart border
-/// not `SmartBorderSkipInterior` lays a mine at its target and rings the mine (other-powers.md, A
-/// minefield may ring a point); at most `SpawnBorder::MOST` units, the inner rings first, and
-/// none from a ring whose radius, count or point passes what a `Num` holds, which no map
-/// reaches.
+/// `border = { spacing, reach, centered }`: rings of units about a body, `spacing` apart, the first
+/// touching the body's bound and each next `spacing` further out while it lies within `reach` of
+/// the body's center, the first ring however far, each of as many units as its round holds
+/// `spacing` apart, the first at the angle 0, as `GenerateMinefieldBehavior` lays its smart border,
+/// on the ground under the place it rings on a planar map, as `placeMinesAroundCircle` lays each
+/// mine at the ground's height; under `centered`, a unit at the center first, and the rings about
+/// it as a body of half the spacing in place of the place's own, as a smart border not
+/// `SmartBorderSkipInterior` lays a mine at its target and rings the mine
+/// (04-capabilities/actions.md, A minefield may ring a point); at most `SpawnBorder::MOST` units,
+/// the inner rings first, and none from a ring whose radius, count or point passes what a `Num`
+/// holds, which no map reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnBorder {

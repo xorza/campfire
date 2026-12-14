@@ -228,10 +228,10 @@ impl<'r, M> PowerAt<'r, '_, M> {
     }
 }
 
-/// How the object a construct button places ends (other-powers.md, A start becomes its tunnel):
-/// its fixed `LifetimeUpdate` time, `life_ms`, after which it becomes the one object `becomes`
-/// that its one `CreateObjectDie`, of every death, makes by its list `list` where it died, and
-/// whether that takes the damage it had, `TransferPreviousHealth`.
+/// How the object a construct button places ends (04-capabilities/production.md, A start becomes
+/// its tunnel): its fixed `LifetimeUpdate` time, `life_ms`, after which it becomes the one object
+/// `becomes` that its one `CreateObjectDie`, of every death, makes by its list `list` where it
+/// died, and whether that takes the damage it had, `TransferPreviousHealth`.
 #[derive(Debug, Clone, Copy)]
 struct StartEnd<'r> {
     life_ms: NonZeroU32,
@@ -318,9 +318,9 @@ impl PowerImport {
     }
 
     /// Converts the special power construct button `named` of the set of `producer` to a build of
-    /// its producer, made once (other-powers.md, A power that constructs is a build): of an
-    /// `OCLSpecialPower` made where its player aims, whose list makes one object, which the build
-    /// places as a builder's order places its building, whole at once, on its player's timer
+    /// its producer, made once (04-capabilities/production.md, A power that constructs is a build):
+    /// of an `OCLSpecialPower` made where its player aims, whose list makes one object, which the
+    /// build places as a builder's order places its building, whole at once, on its player's timer
     /// under `SharedSyncedTimer`, while its producer holds the tag of the power's science; its
     /// action and the object, unless it drops the button.
     pub(super) fn construct<'r>(
@@ -536,7 +536,7 @@ impl PowerImport {
             };
             return self.cleanup_area(cx, needed, producer, &at);
         }
-        // A gunship's deployments send its run (other-powers.md, The Spectre Gunship is a run
+        // A gunship's deployments send its run (09-zero-hour.md, The Spectre Gunship is a run
         // that orbits).
         let deployments: Vec<_> = (producer.object.deployments().iter())
             .filter(|deployment| deployment.power.as_deref() == Some(name))
@@ -566,8 +566,8 @@ impl PowerImport {
         };
         // A power is one action of each producer's lists, of its first producer's alone but for a
         // spawn of units, whose actions share one cooldown; a producer of other lists drops its
-        // button, written down (09-zero-hour.md, A power is a cast of its building; other-powers.md,
-        // A power's producers share one cooldown).
+        // button, written down (09-zero-hour.md, A power is a cast of its building;
+        // 04-capabilities/actions.md, A power's producers share one cooldown).
         let variants = self.lists.get(name).map_or(&[][..], Vec::as_slice);
         let variant = variants.iter().position(|made| made == module);
         let made_before = variant.is_some();
@@ -619,7 +619,7 @@ impl PowerImport {
         Ok(made)
     }
 
-    /// The cast of the cash hack `at` (other-powers.md, A cash hack is a steal): at an enemy's
+    /// The cast of the cash hack `at` (09-zero-hour.md, A cash hack is a steal): at an enemy's
     /// cash generating structure anywhere, of the power's science, whose perk gives the producer
     /// the cast's tag, and each `UpgradeMoneyAmount` science's perk its own tag, which picks its
     /// amount, in the order the module gives them, as `findAmountToSteal` takes the first; of the
@@ -688,7 +688,7 @@ impl PowerImport {
         Ok(made)
     }
 
-    /// The cast of the spy `at` (other-powers.md, The CIA's intelligence is a timed spy): of no
+    /// The cast of the spy `at` (09-zero-hour.md, The CIA's intelligence is a timed spy): of no
     /// target, which gives its caster the modifier of the tag `<power>_spy` for its time, for good
     /// of a time of 0, as `activateSpyVision` holds forever, and its producer's type the spies of
     /// its kinds by that tag, while its producer holds the tag of `needed` of the upgrade its
@@ -743,7 +743,7 @@ impl PowerImport {
     }
 
     /// The cast of the cleanup's area `at`, whose module scans as much farther as it says
-    /// (other-powers.md, An ambulance cleans what its scan finds): at a point anywhere, which its
+    /// (09-zero-hour.md, An ambulance cleans what its scan finds): at a point anywhere, which its
     /// caster sweeps, scanning as its `CleanupHazardUpdate` does, as far as that scan's reach and
     /// the module's past it, as `CleanupHazardUpdate::update` scans about the point, while its
     /// producer holds the tag of `needed` of the upgrade its button needs, if any; of the power's
@@ -866,7 +866,7 @@ impl PowerImport {
     }
 
     /// The cast of the power `at`, whose marker `object` gives the bonus `own`, a frenzy
-    /// (other-powers.md, A frenzy is an area's timed modifier): of the power's science, whose
+    /// (09-zero-hour.md, A frenzy is an area's timed modifier): of the power's science, whose
     /// perk gives the producer the cast's tag, and each `UpgradeOCL` science's perk its own tag,
     /// which picks its marker; each marker an area of the allies of its kinds that applies its
     /// condition's modifier for its time, the modifier made once.
@@ -933,7 +933,7 @@ impl PowerImport {
     }
 
     /// The cast of the power `at`, whose marker `object` grants a stealth by `grant`
-    /// (other-powers.md, A grant is a modifier of no end): of the power's science, whose perk
+    /// (09-zero-hour.md, A grant is a modifier of no end): of the power's science, whose perk
     /// gives the producer the cast's tag; its marker an area of the allies of its kinds that
     /// applies the grant's modifier for good, the modifier made once.
     fn grant<'r>(
@@ -972,13 +972,13 @@ impl PowerImport {
         ))
     }
 
-    /// The cast of the power `at`, whose list `list` creates units (other-powers.md, A unit power
+    /// The cast of the power `at`, whose list `list` creates units (09-zero-hour.md, A unit power
     /// is a spawn at the aim): of the power's science, whose perk gives the producer the cast's
     /// tag, and each `UpgradeOCL` science's perk its own tag, which picks its level's units, all
     /// of one object, whose type production visits as it does a trained unit; `NoMarker` for a
     /// list of no units, or levels of another object. The power's `variant`-th lists, past its
     /// first producer's, are a cast of their own, whose player keeps its cooldown under the
-    /// first's (other-powers.md, A power's producers share one cooldown).
+    /// first's (04-capabilities/actions.md, A power's producers share one cooldown).
     fn units<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
@@ -1068,8 +1068,8 @@ impl PowerImport {
 
     /// Whether `creation` loses some of what it does: its objects' fade in, which the engine's
     /// spawn shows at once, a spread whose search the engine runs on bodies alone, and a death on
-    /// water or a cliff, which no spawn holds (other-powers.md, A scatter is free of bodies
-    /// alone).
+    /// water or a cliff, which no spawn holds (04-capabilities/actions.md, A scatter is free of
+    /// bodies alone).
     const fn leftovers(creation: &Creation) -> bool {
         creation.fade_in || creation.spread.spreads || creation.dies_on_bad_land
     }
@@ -1407,7 +1407,7 @@ impl PowerImport {
     }
 
     /// The strike of the gunship power `at`, of its producer's deployments of it, in their order
-    /// (other-powers.md, The Spectre Gunship is a run that orbits): the run of the first that acts
+    /// (09-zero-hour.md, The Spectre Gunship is a run that orbits): the run of the first that acts
     /// whatever its player's sciences, of no `RequiredScience` or the power's own, and before it
     /// each of a science of its own a level, whose science's perk gives its producer the level's
     /// tag, as `SpecialPowerModule::initiateIntentToDoSpecialPower` runs the first deployment

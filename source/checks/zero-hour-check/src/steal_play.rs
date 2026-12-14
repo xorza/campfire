@@ -49,7 +49,7 @@ impl StealPlay {
     };
 
     /// China's Cash Hack from its command center, at rank 3 of its second science, which the
-    /// Black Lotus's sight aims (other-powers.md, A cash hack is a steal).
+    /// Black Lotus's sight aims (09-zero-hour.md, A cash hack is a steal).
     pub(crate) const CASH_HACK: Self = Self {
         starts: BaseStarts::STANDARD_AMERICA_RANK_3_CHINA,
         sciences: &["science_cashhack1", "science_cashhack2"],

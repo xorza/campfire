@@ -4,7 +4,7 @@ use crate::cooldown_holder::CooldownHolder;
 
 /// Who keeps an action's cooldown, as a match runs it: its unit, in its slot, as the slot's
 /// cooling says, or its unit's player, under the action it names, its own or the one it shares
-/// (other-powers.md, A power's producers share one cooldown).
+/// (04-capabilities/actions.md, A power's producers share one cooldown).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionCooldown {
     Unit(SlotCooling),

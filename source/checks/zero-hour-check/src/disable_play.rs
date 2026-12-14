@@ -22,7 +22,7 @@ const STRUCK: u32 = 1;
 const DISABLED: &str = "disabled";
 
 /// A play of a power whose cargo plane's bomb disables the units about the point it ends over, on
-/// Tournament Desert (other-powers.md, A leaflet's and a pulse's ends disable): player 1 from its
+/// Tournament Desert (09-zero-hour.md, A leaflet's and a pulse's ends disable): player 1 from its
 /// base start at rank 5, and player 2 from its own, ordered nothing but the play's orders. Player 1
 /// learns the science by its points and casts the power from its command center at player 2's
 /// unit `struck`, which the bomb disables for its time, while player 2's nearest `spared`, of a

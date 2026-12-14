@@ -26,7 +26,7 @@ use crate::zero_hour::stages::production_import::{ImportedAction, MadeSection};
 use crate::zero_hour::types::import_names::{PlannedType, ProductionNames};
 
 /// The run of a gunship power's deployment as its conversion plans it, before it types anything
-/// (other-powers.md, The Spectre Gunship is a run that orbits): the run, its gunship's type, and
+/// (09-zero-hour.md, The Spectre Gunship is a run that orbits): the run, its gunship's type, and
 /// its howitzer, if it fires one.
 #[derive(Debug)]
 pub(crate) struct GunshipRun<'r> {

@@ -112,7 +112,7 @@ pub(crate) struct RulesNames {
     pub(crate) hacked_vehicles: FilterData,
     pub(crate) robbed: FilterData,
     /// What a cash hack takes money of, an enemy's cash generating structure, as
-    /// `ActionManager::canDoSpecialPowerAtObject` tests it (other-powers.md, A cash hack is a
+    /// `ActionManager::canDoSpecialPowerAtObject` tests it (09-zero-hour.md, A cash hack is a
     /// steal).
     pub(crate) cash_hacked: FilterData,
     /// What a laser lock targets, an enemy vehicle (09-zero-hour.md, A laser lock is
@@ -150,7 +150,7 @@ pub(crate) struct RulesNames {
     pub(crate) plan_range: Stat,
     pub(crate) plan_rate: Stat,
     /// The stat Frenzy's modifiers add to every weapon's damage, of `GameData.ini`'s
-    /// `FRENZY_ONE`, `FRENZY_TWO` and `FRENZY_THREE` bonuses (other-powers.md, A frenzy is an
+    /// `FRENZY_ONE`, `FRENZY_TWO` and `FRENZY_THREE` bonuses (09-zero-hour.md, A frenzy is an
     /// area's timed modifier).
     pub(crate) frenzy_damage: Stat,
     pub(crate) damage_taken: Stat,
@@ -228,12 +228,12 @@ pub(crate) struct RulesNames {
     /// The tags of an object an EMP spares in the air, of `KindOf = EMP_HARDENED`, of one whose
     /// spawns are its weapons, of `SPAWNS_ARE_THE_WEAPONS`, and of a structure of a faction's
     /// kind, as `Object::isFactionStructure` tests it, which an EMP disables, by the modifier
-    /// `emp`, of the tag `disabled` (other-powers.md, A leaflet's and a pulse's ends disable).
+    /// `emp`, of the tag `disabled` (09-zero-hour.md, A leaflet's and a pulse's ends disable).
     pub(crate) emp_hardened: DeclaredName,
     pub(crate) spawns_are_the_weapons: DeclaredName,
     /// The tag of `CLEANUP_HAZARD`, a toxin's or a radiation's field, and the filter a cleanup
     /// scans and fires by, of the enemies and the neutral, as each field is the neutral team's
-    /// (other-powers.md, An ambulance cleans what its scan finds).
+    /// (09-zero-hour.md, An ambulance cleans what its scan finds).
     pub(crate) cleanup_hazard: DeclaredName,
     pub(crate) hazards: FilterData,
     pub(crate) faction_structure: DeclaredName,
@@ -254,7 +254,7 @@ pub(crate) struct RulesNames {
     pub(crate) can_stealth: DeclaredName,
     pub(crate) detector: DeclaredName,
     /// The tag of a unit a power granted its stealth, which a stealth of `InnateStealth = No`
-    /// requires as it does `can_stealth` (other-powers.md, A grant is a modifier of no end).
+    /// requires as it does `can_stealth` (09-zero-hour.md, A grant is a modifier of no end).
     pub(crate) stealth_granted: DeclaredName,
     /// The test of a unit that holds `can_stealth` or `stealth_granted`, which a stealth of
     /// `InnateStealth = No` requires; and of a unit that does not hide, of no engine tag `hiding`, which the idle scan

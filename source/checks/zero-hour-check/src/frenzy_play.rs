@@ -30,8 +30,8 @@ const CHINA: u32 = 0;
 /// area's kinds, not its range, spare it.
 const RANGE: Num = Num::int(200);
 
-/// The Frenzy play on Tournament Desert (other-powers.md, A play starts at its power's rank;
-/// other-powers.md, A frenzy is an area's timed modifier): player 1, China, from its base start at
+/// The Frenzy play on Tournament Desert (09-zero-hour.md, A play starts at its power's rank;
+/// 09-zero-hour.md, A frenzy is an area's timed modifier): player 1, China, from its base start at
 /// rank 3, and player 2, America, from its own, ordered nothing but the play's orders. China
 /// learns Frenzy by its points and casts it at a Red Guard: the Red Guard's damage rises by
 /// Frenzy's first level for its time, while a dozer within its range, which may not attack, takes

@@ -7,7 +7,7 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 /// power's for it to act, `RequiredScience`, none, as the first of an object's modules of one
 /// power that passes acts (`SpecialPowerModule::initiateIntentToDoSpecialPower`); and the point of
 /// the map's edge it makes its object at, `CreateLocation`, the farthest from the aim
-/// (other-powers.md, The Spectre Gunship is a run that orbits).
+/// (09-zero-hour.md, The Spectre Gunship is a run that orbits).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct IniGunshipDeployment {
     pub(crate) power: Option<String>,

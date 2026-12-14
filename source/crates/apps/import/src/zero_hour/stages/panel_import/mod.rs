@@ -110,7 +110,7 @@ impl PanelButtons {
 
     /// The radius of the cursor that aims each action whose button's cursor sizes by its power,
     /// that power's `RadiusCursorRadius` in `powers`, as `InGameUI::setRadiusCursor` sizes it
-    /// (other-powers.md, An aimed action shows its radius); none for a power of none past 0, as
+    /// (02-engine-core.md, An aimed action shows its radius); none for a power of none past 0, as
     /// it draws none, or of one no number holds, written to `losses`.
     pub(crate) fn cursor_radii(
         &self,

@@ -829,9 +829,9 @@ fn a_build_whose_player_keeps_its_cooldown_cools_for_each_of_its_builders_and_it
     // A build of a cooldown of 30 ticks that its player keeps, whose building lives 40 ticks:
     // player 0's first builder builds as its order applies in tick 0, and its second's order at
     // another point in tick 1 ends with nothing placed, the player's cooldown on to tick 30; in
-    // tick 30 the second builds (other-powers.md, A power that constructs is a build). The first
-    // building dies in tick 0 + 40, the second lives on to its tick 70 (other-powers.md, A start
-    // becomes its tunnel).
+    // tick 30 the second builds (04-capabilities/production.md, A power that constructs is a
+    // build). The first building dies in tick 0 + 40, the second lives on to its tick 70
+    // (04-capabilities/production.md, A start becomes its tunnel).
     let mut game = ordering_match();
     let shop = Shop::place(&mut game);
     let rules = Rules {

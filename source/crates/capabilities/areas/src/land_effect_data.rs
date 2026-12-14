@@ -119,9 +119,9 @@ impl ListedEffect for LandEffectData {
 impl ListedSpec for LandEffectSpec {
     /// Queues an area of its type, of the call's action at its rank from its acting unit, which
     /// runs the launch's lists, at the point its list reached, or where the unit it applies to
-    /// stands as `view` reads it, on the ground under it on a planar map, whose area reaches by
-    /// the ground alone; none when that unit is gone (other-powers.md, A landing may land at a
-    /// point).
+    /// stands as `view` reads it, on the ground under it on a planar map, whose area reaches by the
+    /// ground alone; none when that unit is gone (04-capabilities/actions.md, A landing may land at
+    /// a point).
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let (Some(source), Some(action)) = (frame.acting(), frame.action()) else {
             unreachable!("a list runs for its action's acting unit")

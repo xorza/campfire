@@ -31,7 +31,7 @@ const LOOK_TICKS: u64 = 9;
 const AMERICA: u32 = 0;
 const CHINA: u32 = 1;
 
-/// The Spectre Gunship's play on Tournament Desert (other-powers.md, The Spectre Gunship is a run
+/// The Spectre Gunship's play on Tournament Desert (09-zero-hour.md, The Spectre Gunship is a run
 /// that orbits): player 1, America, from its base start at rank 5, and player 2, China, from its
 /// standard start, which no base defends, ordered nothing but the play's orders. America learns the
 /// gunship's science and casts it from its command center at China's dozer; its one gunship flies

@@ -65,7 +65,7 @@ impl<'r> BombEnd<'r> {
     /// What `bomb`, of `rules`, makes as it dies, of one `CreateObjectDie`, of every death, level
     /// and status, whose list makes one object where the bomb dies and at rest, its death
     /// action's id `death_<list>`: of an `EMPUpdate`, made on the ground under it, its area, as
-    /// `DisableArea::emp` converts it, which lands there (other-powers.md, A leaflet's and a
+    /// `DisableArea::emp` converts it, which lands there (09-zero-hour.md, A leaflet's and a
     /// pulse's ends disable); else, made `LIKE_EXISTING`, a
     /// gas that falls by itself and fires a weapon as it dies, as `OCL_DaisyCutterExplode` makes
     /// the Daisy Cutter's gas (09-zero-hour.md, A bomb's gas is its death's delivery); `losses`
@@ -150,8 +150,8 @@ impl<'r> BombEnd<'r> {
     /// The field `bomb`, of `rules`, lays as it dies: of one `GenerateMinefieldBehavior`,
     /// `GenerateOnlyOnDeath`, of a smart border always circular, of a mine of a unit type and of no
     /// upgraded field, laid as `LaidField::of` lays it where the bomb died, its death action's id
-    /// `death_<bomb>` (other-powers.md, A minefield may ring a point); `losses` takes its mine's
-    /// scoot. `Bomb` for a bomb that lays other than that.
+    /// `death_<bomb>` (04-capabilities/actions.md, A minefield may ring a point); `losses` takes
+    /// its mine's scoot. `Bomb` for a bomb that lays other than that.
     fn field(
         bomb: &IniObject,
         rules: &'r ZeroHourRules,
@@ -187,7 +187,7 @@ impl<'r> BombEnd<'r> {
 
     /// The leaflets `bomb`, of `rules`, drops as it dies, of its `leaflets`: an area of the object
     /// the import makes of them, as `DisableArea::leaflets` converts it, its death action's id
-    /// `death_<bomb>` (other-powers.md, A leaflet's and a pulse's ends disable); `losses` takes
+    /// `death_<bomb>` (09-zero-hour.md, A leaflet's and a pulse's ends disable); `losses` takes
     /// its reach. `Bomb` for an area of no object or of no unit type.
     fn leaflets(
         bomb: &IniObject,

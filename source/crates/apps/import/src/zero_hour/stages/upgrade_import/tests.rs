@@ -321,7 +321,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     // A satellite hack's spy holds while its object holds the first trigger's tag suffixed `spy`
     // and is not disabled: for good of the first hack, on command centers alone; for 20 s of each
     // 260 s of the second, on every unit, its start giving the modifier on, whose end gives the
-    // modifier off for 240 s, whose end gives it on again (other-powers.md, A satellite hack is its
+    // modifier off for 240 s, whose end gives it on again (09-zero-hour.md, A satellite hack is its
     // upgrade's spy).
     let spy = |kinds, self_powered, duration_ms, interval_ms| IniSpyVision {
         needs_upgrade: true,

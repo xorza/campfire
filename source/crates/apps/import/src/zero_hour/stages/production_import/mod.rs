@@ -142,7 +142,7 @@ enum MadeSection {
     Paradrop(StrikeParadrop),
     Missile(StrikeMissile),
     /// A drop that fires a weapon's own projectile at its point, whose end sets off the weapon,
-    /// as an orbit's second fires `SpectreGunshipUpdate`'s howitzer (other-powers.md, The Spectre
+    /// as an orbit's second fires `SpectreGunshipUpdate`'s howitzer (09-zero-hour.md, The Spectre
     /// Gunship is a run that orbits).
     Shell(StrikeMissile),
     Strafe(StrafeShot),
@@ -156,16 +156,17 @@ enum MadeSection {
     /// steps (09-zero-hour.md, A battle plan is a cast and a chain of modifiers).
     Applies(DeclaredName),
     /// A death action that spawns a unit of the type it names where its unit died, as Sneak
-    /// Attack's start becomes its tunnel (other-powers.md, A start becomes its tunnel).
+    /// Attack's start becomes its tunnel (04-capabilities/production.md, A start becomes its
+    /// tunnel).
     Becomes(DeclaredName),
     /// A death action that lays a field where its unit died, as the cluster mines' bomb lays its
-    /// mines (other-powers.md, A minefield may ring a point).
+    /// mines (04-capabilities/actions.md, A minefield may ring a point).
     Field(LaidField),
     /// A strike's bomb's death that lands an area that disables, as a leaflet drop and an EMP
-    /// disable (other-powers.md, A leaflet's and a pulse's ends disable).
+    /// disable (09-zero-hour.md, A leaflet's and a pulse's ends disable).
     Disable(DisableLanding),
     /// A start action that raises its carrier's player's bounty share, as a `CashBountyPower`
-    /// does (other-powers.md, A bounty is its center's upgrade).
+    /// does (04-capabilities/games.md, A bounty is its center's upgrade).
     Bounty(CashBounty),
 }
 

@@ -2136,7 +2136,7 @@ End
 #[test]
 fn a_gunships_gattling_arms_it_in_place_of_its_own_set_and_its_howitzers_shell_detonates() {
     // A gunship's own set goes unused, as its update fires the gattling in its contain and the
-    // howitzer itself, so only the gattling's gun arms it, always (other-powers.md, The Spectre
+    // howitzer itself, so only the gattling's gun arms it, always (09-zero-hour.md, The Spectre
     // Gunship is a run that orbits). Its howitzer's attack, which an orbit's shell sets off where
     // it ends, is the weapon's own of 80 within 25 m, its projectile left to the shell's drop.
     let objects = "Object Gunship
@@ -3332,7 +3332,7 @@ fn a_neutron_blast_goes_off_where_its_mine_places_it_and_where_its_shell_dies() 
 #[test]
 fn a_cleanups_weapon_fires_at_hazards_alone_and_arms_no_fighter() {
     // The ambulance's weapon, which no source chooses but its cleanup, stays in its slot as a
-    // cleanup's, at hazards alone (other-powers.md, An ambulance cleans what its scan finds); the
+    // cleanup's, at hazards alone (09-zero-hour.md, An ambulance cleans what its scan finds); the
     // medic's cleanup scans 120 m past its weapon's 100, so it scans as far as its weapon; the
     // gunner's locked weapon, of no cleanup, drops.
     let object = |name: &str, cleanup: &str| {

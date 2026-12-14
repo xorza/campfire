@@ -41,22 +41,6 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - eight saved views (Ctrl+F1 to F8, then F1 to F8).
   - *Takes:* the original's `CommandMap.ini`, which the import writes as the mode's keys.
 
-## Phase 3: generals' powers
-
-- **R18. The other powers.**
-  - *End:* every remaining power works, each with its cursor of its radius:
-    - the Spy Drone, and the CIA's intelligence and China's satellite hacks;
-    - Cash Hack and Cash Bounty;
-    - Leaflet Drop;
-    - Frenzy;
-    - the EMP pulse;
-    - the GPS Scrambler;
-    - Sneak Attack;
-    - the Spectre Gunship;
-    - Cleanup Area;
-    - the Rebel ambush.
-  - *Takes:* `SpyVisionSpecialPower`, `SpyVisionUpdate`, `GrantStealthBehavior`, `WeaponBonusUpdate`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
-
 ## Phase 4: the map
 
 - **R19. Bridges.**

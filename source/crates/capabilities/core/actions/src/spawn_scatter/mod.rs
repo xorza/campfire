@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// angles to either side of it, `gap` apart on the ring, as Zero Hour's `findPositionAround`
 /// places a `SpreadFormation`'s objects; a point is free when no targetable body comes within
 /// `gap` of it, nor a unit the spawn placed before; with none free within `PROBES_MOST` points,
-/// it stands at the place (other-powers.md, A spawn may count and scatter).
+/// it stands at the place (04-capabilities/actions.md, A spawn may count and scatter).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnScatter {

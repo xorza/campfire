@@ -367,10 +367,10 @@ impl CombatImport {
             // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
             // (09-zero-hour.md, The import converts a mob); so does a gunship's, which its update
             // fires apart, as `SpectreGunshipUpdate` fires its howitzer as a weapon of no slot
-            // (other-powers.md, The Spectre Gunship is a run that orbits). A portable structure it carries adds
-            // its starting set, of the slots past its own, armed by its upgrade's tag, or always
-            // as its payload (09-zero-hour.md, A portable structure is a part of its carrier;
-            // 09-zero-hour.md, A payload's portable structure is a part of its carrier).
+            // (09-zero-hour.md, The Spectre Gunship is a run that orbits). A portable structure it
+            // carries adds its starting set, of the slots past its own, armed by its upgrade's tag,
+            // or always as its payload (09-zero-hour.md, A portable structure is a part of its
+            // carrier; 09-zero-hour.md, A payload's portable structure is a part of its carrier).
             let sets = &fight.weapon_sets;
             let switch = WeaponSwitch::of(object, rules);
             let ability = AbilityLock::of(object, rules);
@@ -463,7 +463,7 @@ impl CombatImport {
                 });
                 let lock = lock.flatten();
                 // A cleanup's slot holds a weapon no other source chooses, which fires at the
-                // hazards its scan finds (other-powers.md, An ambulance cleans what its scan
+                // hazards its scan finds (09-zero-hour.md, An ambulance cleans what its scan
                 // finds).
                 let cleanup = (object.cleanup()).filter(|cleanup| cleanup.slot == slot);
                 let cleans = locked && lock.is_none() && carried.is_none() && cleanup.is_some();

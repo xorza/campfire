@@ -498,15 +498,15 @@ fn a_replace_takes_its_unit_out_with_no_death_and_spawns_its_type_whole_in_its_p
 }
 
 /// Player 0's caster lays a border of combatants about an enemy combatant 3 m over (10, 0, 0), of
-/// no body, a bound of 0, 2 m apart out to 4 m, clear of enemies within 0.5 m, on the ground
-/// under it (other-powers.md, A minefield may ring a point). Its first ring of radius 0 + 2 / 2 = 1
-/// holds ⌈2π · 1 / 2⌉ = 4, at 0°, 90°, 180° and 270°, turned counter-clockwise seen from above, but
-/// the one at (9, 0, 0), where an enemy stands; the one at (11, 0, 0), where an ally of the caster
-/// stands, spawns. Its second of radius 3, within the reach of 4, holds ⌈2π · 3 / 2⌉ = 10; a
-/// third, of radius 5, lies past the reach (04-capabilities/actions.md, A minefield is a border of
-/// spawns). Centered, it lays one at (10, 0, 0) first, which the host above clears, and rings it
-/// as a body of half the spacing: one ring of radius 1 + 1 = 2, of ⌈2π · 2 / 2⌉ = 7, the next, of
-/// radius 4, not within the reach.
+/// no body, a bound of 0, 2 m apart out to 4 m, clear of enemies within 0.5 m, on the ground under
+/// it (04-capabilities/actions.md, A minefield may ring a point). Its first ring of radius 0 + 2 /
+/// 2 = 1 holds ⌈2π · 1 / 2⌉ = 4, at 0°, 90°, 180° and 270°, turned counter-clockwise seen from
+/// above, but the one at (9, 0, 0), where an enemy stands; the one at (11, 0, 0), where an ally of
+/// the caster stands, spawns. Its second of radius 3, within the reach of 4, holds ⌈2π · 3 / 2⌉ =
+/// 10; a third, of radius 5, lies past the reach (04-capabilities/actions.md, A minefield is a
+/// border of spawns). Centered, it lays one at (10, 0, 0) first, which the host above clears, and
+/// rings it as a body of half the spacing: one ring of radius 1 + 1 = 2, of ⌈2π · 2 / 2⌉ = 7, the
+/// next, of radius 4, not within the reach.
 #[test]
 fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit() {
     for centered in [false, true] {

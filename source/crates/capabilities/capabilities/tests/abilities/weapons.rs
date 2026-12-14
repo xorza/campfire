@@ -424,9 +424,9 @@ fn a_weapons_end_spawns_where_its_projectile_ends() {
     assert_eq!(game.allegiance_of(ended[0].0), game.allegiance_of(attacker));
 }
 
-/// A spawn of a count makes its units at its point, or, scattered, each at the first point of
-/// its rings free of bodies (other-powers.md, A spawn may count and scatter): the bolt ends on
-/// its target 4 m out in tick 4, and three fighters spawn there; scattered on rings 1 apart from
+/// A spawn of a count makes its units at its point, or, scattered, each at the first point of its
+/// rings free of bodies (04-capabilities/actions.md, A spawn may count and scatter): the bolt ends
+/// on its target 4 m out in tick 4, and three fighters spawn there; scattered on rings 1 apart from
 /// 2 m out to 4, each stands on a ring, clear of the target's body and of the others by the gap.
 #[test]
 fn a_spawn_makes_its_count_at_its_point_or_scattered_clear_of_bodies() {

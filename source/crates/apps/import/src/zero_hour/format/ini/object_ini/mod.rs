@@ -178,7 +178,7 @@ impl ObjectFiles {
     }
 
     /// Adds the area object of the leaflets of each object of a `LeafletDropBehavior`, of no
-    /// field of its own, which the object's death lands (other-powers.md, A leaflet's and a
+    /// field of its own, which the object's death lands (09-zero-hour.md, A leaflet's and a
     /// pulse's ends disable), unless an object of its name is read, which no install holds.
     fn add_leaflet_areas(&mut self) {
         let areas: Vec<IniObject> = (self.objects())

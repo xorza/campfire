@@ -715,7 +715,7 @@ pub(crate) struct ToxinSteps {
     pub(crate) sweep: SweepSteps,
 }
 
-/// An ambulance's sweep of the toxin fields (other-powers.md, An ambulance cleans what its scan
+/// An ambulance's sweep of the toxin fields (09-zero-hour.md, An ambulance cleans what its scan
 /// finds): whether it took a field as its target, the fields it cleaned of those its sweep
 /// started with, and the fields left as its sweep ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -763,14 +763,14 @@ pub(crate) struct StealSteps {
     pub(crate) stolen: i64,
 }
 
-/// The bounty play's steps (other-powers.md, A bounty is its center's upgrade): the money GLA
-/// took for the Ranger's death.
+/// The bounty play's steps (04-capabilities/games.md, A bounty is its center's upgrade): the money
+/// GLA took for the Ranger's death.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BountySteps {
     pub(crate) paid: i64,
 }
 
-/// The spy play's steps (other-powers.md, The CIA's intelligence is a timed spy): how many of
+/// The spy play's steps (09-zero-hour.md, The CIA's intelligence is a timed spy): how many of
 /// China's living units America saw before its intelligence, and as it began, and the ticks its
 /// spy held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -975,7 +975,7 @@ pub(crate) struct SuperweaponMeasures {
     pub(crate) killed: u32,
 }
 
-/// The Frenzy play's steps (other-powers.md, A frenzy is an area's timed modifier): what Frenzy
+/// The Frenzy play's steps (09-zero-hour.md, A frenzy is an area's timed modifier): what Frenzy
 /// added to the Red Guard's damage and to the dozer's as it landed, and the ticks after it landed
 /// that the Red Guard's held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -985,7 +985,7 @@ pub(crate) struct FrenzySteps {
     pub(crate) held_ticks: u64,
 }
 
-/// The GPS Scrambler play's steps (other-powers.md, A grant is a modifier of no end): whether the
+/// The GPS Scrambler play's steps (09-zero-hour.md, A grant is a modifier of no end): whether the
 /// Rebel hid before the cast, whether the command center within the grant's radius went without
 /// it, and the ticks after the Rebel took the grant until it hid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -995,7 +995,7 @@ pub(crate) struct ScramblerSteps {
     pub(crate) hid_ticks: u64,
 }
 
-/// A disabling power's play's steps (other-powers.md, A leaflet's and a pulse's ends disable):
+/// A disabling power's play's steps (09-zero-hour.md, A leaflet's and a pulse's ends disable):
 /// whether the unit of a kind it spares went without the disable, and the ticks after the struck
 /// unit took it until it ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1004,7 +1004,7 @@ pub(crate) struct DisableSteps {
     pub(crate) held_ticks: u64,
 }
 
-/// The Spectre Gunship's play's steps (other-powers.md, The Spectre Gunship is a run that orbits):
+/// The Spectre Gunship's play's steps (09-zero-hour.md, The Spectre Gunship is a run that orbits):
 /// the gunships it sent, the ticks it circled for, whether it flew off on the tick its circle
 /// ended, whether its first look fell on a tick its look's interval divides, its gun aimed the tick
 /// after it, player 2's units it killed, and the whole life its shells took of player 2's command
@@ -1019,9 +1019,10 @@ pub(crate) struct GunshipSteps {
     pub(crate) shelled_life: i64,
 }
 
-/// A unit power's play's steps (other-powers.md, A spawn may count and scatter): the units it
-/// spawned, whether each stood at least `GAP` from the others on the ground, whether each stood
-/// on the ground as it spawned, and the whole meters on the ground from its aim to the nearest.
+/// A unit power's play's steps (04-capabilities/actions.md, A spawn may count and scatter): the
+/// units it spawned, whether each stood at least `GAP` from the others on the ground, whether each
+/// stood on the ground as it spawned, and the whole meters on the ground from its aim to the
+/// nearest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SpawnSteps {
     pub(crate) spawned: usize,
@@ -1032,7 +1033,7 @@ pub(crate) struct SpawnSteps {
 
 /// The Sneak Attack play's steps: whether its start stood at its aim, the milliseconds from the
 /// tick its start stood to the tick its tunnel stood, and whether the tunnel stood where the start
-/// did (other-powers.md, A start becomes its tunnel).
+/// did (04-capabilities/production.md, A start becomes its tunnel).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ConstructSteps {
     pub(crate) at_aim: bool,
@@ -1382,7 +1383,7 @@ pub(crate) struct EffectCounts {
 /// How many actions the import gives an icon, a key and a cursor's radius, how many unit looks
 /// place buttons on their panels and how many buttons they place, how many commands the grid gives
 /// an icon, and how many buttons it drops or shows in part for each cause, in the order of
-/// `PanelDropCause::ALL` (02-engine-core.md, A look places its buttons; other-powers.md, An aimed
+/// `PanelDropCause::ALL` (02-engine-core.md, A look places its buttons; 02-engine-core.md, An aimed
 /// action shows its radius).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
@@ -1837,7 +1838,7 @@ impl SpawnSteps {
     /// the ground, one at its center and 7 ringing it 2 × 30 = 60 m out, as its
     /// `DistanceAroundObject` of 80 holds one ring of ⌈2π · 60 ÷ 60⌉ = 7, each on the ground under
     /// it, the nearest, at its center, 18 m from the aim, where its cargo plane dropped it and it
-    /// fell straight (other-powers.md, A minefield may ring a point).
+    /// fell straight (04-capabilities/actions.md, A minefield may ring a point).
     pub(crate) const CLUSTER_MINES: Self = Self {
         spawned: 8,
         apart: true,

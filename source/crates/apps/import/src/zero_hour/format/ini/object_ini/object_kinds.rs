@@ -46,8 +46,8 @@ pub(crate) struct ObjectKinds(u128);
 /// modifier); and a money hacker, which an Internet Center takes (04-capabilities/interaction.md, A
 /// rider may work inside); and a parachute, which takes no crate; and an object an EMP spares in
 /// the air, and one whose spawns are its weapons, which an EMP disables though it is no vehicle
-/// (other-powers.md, A leaflet's and a pulse's ends disable); and a hazard, which a cleanup scans
-/// for (other-powers.md, An ambulance cleans what its scan finds).
+/// (09-zero-hour.md, A leaflet's and a pulse's ends disable); and a hazard, which a cleanup scans
+/// for (09-zero-hour.md, An ambulance cleans what its scan finds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,

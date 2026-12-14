@@ -781,7 +781,7 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         },
     ),
     // Only a cooldown its player keeps shares another's, of a cooldown its player keeps
-    // (other-powers.md, A power's producers share one cooldown).
+    // (04-capabilities/actions.md, A power's producers share one cooldown).
     Flaw::of(
         "moba/spells/data/loadout.toml",
         Edit::Replace(

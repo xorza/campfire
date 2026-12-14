@@ -960,7 +960,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     // A dozer scans for nothing, as its scan would take it from its builds.
     assert_eq!(scans("Digger"), None);
     // A cleanup scans for the hazards each second, 30 frames, hidden or not, though its type
-    // scans for no enemy (other-powers.md, An ambulance cleans what its scan finds).
+    // scans for no enemy (09-zero-hour.md, An ambulance cleans what its scan finds).
     let hazards = FilterData::parse("enemies:cleanup_hazard").unwrap();
     assert_eq!(scans("Cleaner"), scan(1000, Some(vec![hazards]), None));
     // A missile of a living body flies with its life of 100, the tag of its kind, its armor and

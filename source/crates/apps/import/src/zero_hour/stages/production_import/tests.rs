@@ -2900,7 +2900,7 @@ fn a_spy_power_gives_its_caster_the_tag_of_its_spy_for_its_base_time() {
 #[test]
 fn a_cleanups_area_power_sweeps_its_point_past_its_scan() {
     // The ambulance's area cleanup sweeps the point its player aims at, as far as its scan's 100
-    // and the module's 300 past it, each second its scan's rate, 30 frames (other-powers.md, An
+    // and the module's 300 past it, each second its scan's rate, 30 frames (09-zero-hour.md, An
     // ambulance cleans what its scan finds). Another producer's of another reach drops, and so
     // does one of no `CleanupHazardUpdate`.
     const OBJECTS: &str = "\
@@ -4463,7 +4463,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
 fn a_gunship_power_is_a_cast_of_a_run_that_orbits_and_fires_its_howitzers_shell() {
     // Spectre's deployments, in their order: at `SCIENCE_Spectre2` Gunship2, else of the power's
     // own science Gunship, each alone from the edge its deployment names, of no lead, as the
-    // deployment's orbit radius is 0 (other-powers.md, The Spectre Gunship is a run that orbits).
+    // deployment's orbit radius is 0 (09-zero-hour.md, The Spectre Gunship is a run that orbits).
     // Gunship circles 250 m out, led by its slope of 0.9 held to 0.8, for 20000 ms; its mark goes
     // up to 200 − 25 = 175 m from its target, its look every 300 ms, 9 frames, sees 25 m about it,
     // past 0.75 × 250 = 187.5 m from it, its shot walks 20 m a frame, 600 m a second, and its

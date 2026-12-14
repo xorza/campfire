@@ -17,12 +17,12 @@ use crate::placement_data::PlacementData;
 use crate::requires_data::RequiresData;
 
 /// The section of an action of kind `build`: the unit type of its package it places, what its
-/// player must hold for it to start, how its site grows, when it starts, as its builder arrives
-/// by default, the share of its life pool's maximum its site starts with, the share of the player
+/// player must hold for it to start, how its site grows, when it starts, as its builder arrives by
+/// default, the share of its life pool's maximum its site starts with, the share of the player
 /// resources it paid that a cancel returns, all when absent, where it may place its box, and the
-/// time after its placing that its building dies, `life_ms`, as a timed spawn's `dies`, none for
-/// a building that lasts (04-capabilities/actions.md, Each kind owns its section; other-powers.md,
-/// A start becomes its tunnel).
+/// time after its placing that its building dies, `life_ms`, as a timed spawn's `dies`, none for a
+/// building that lasts (04-capabilities/actions.md, Each kind owns its section;
+/// 04-capabilities/production.md, A start becomes its tunnel).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildData {
@@ -54,7 +54,7 @@ impl KindSection for BuildData {
 
     /// A build aims at a point within its range in meters, and its windup is its site's time; one
     /// that starts as it is ordered and grows alone, whose builder never comes to its site, may
-    /// reach anywhere (other-powers.md, A power that constructs is a build).
+    /// reach anywhere (04-capabilities/production.md, A power that constructs is a build).
     fn takes(&self) -> KindTakes {
         let range = if self.start == BuildStart::Order && self.construct == ConstructData::Alone {
             Takes::May

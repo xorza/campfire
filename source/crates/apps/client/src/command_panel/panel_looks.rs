@@ -222,7 +222,7 @@ impl PanelLooks {
     }
 
     /// The radius of the ring that follows the cursor while the player aims `action`, none for
-    /// an action whose look gives none (other-powers.md, An aimed action shows its radius).
+    /// an action whose look gives none (02-engine-core.md, An aimed action shows its radius).
     pub(super) fn cursor_radius(&self, action: ActionId) -> Option<Distance> {
         self.cursor_radii.get(&action).copied()
     }

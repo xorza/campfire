@@ -87,7 +87,7 @@ pub enum ImportLoss {
     /// for help).
     Unassisting(String),
     /// An object's `CleanupHazardUpdate` whose `ScanRange` is not its weapon's range, by the
-    /// object's name, which scans as far as its weapon reaches (other-powers.md, An ambulance
+    /// object's name, which scans as far as its weapon reaches (09-zero-hour.md, An ambulance
     /// cleans what its scan finds).
     CleanupReach(String),
     /// A weapon whose `PreferredAgainst` names a kind of no tag, by its name, which prefers no

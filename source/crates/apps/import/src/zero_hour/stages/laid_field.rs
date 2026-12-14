@@ -15,9 +15,9 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 /// A `GenerateMinefieldBehavior`'s field as a spawn lays it, `spawn = { unit_type, border, clear,
 /// tethered }`: its mine in rings a mine's width apart out to its distance, the shipped
 /// `StandardMinefieldDistance` for none, about its unit's body, or about a mine at its center
-/// unless `SmartBorderSkipInterior`, and none where a structure stands within its share of a
-/// mine's radius, `SkipIfThisMuchUnderStructure`, as `placeMinesAroundCircle` and `placeMineAt` lay
-/// them (04-capabilities/actions.md, A minefield is a border of spawns; other-powers.md, A
+/// unless `SmartBorderSkipInterior`, and none where a structure stands within its share of a mine's
+/// radius, `SkipIfThisMuchUnderStructure`, as `placeMinesAroundCircle` and `placeMineAt` lay them
+/// (04-capabilities/actions.md, A minefield is a border of spawns; 04-capabilities/actions.md, A
 /// minefield may ring a point); tethered as the field's holder says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct LaidField {

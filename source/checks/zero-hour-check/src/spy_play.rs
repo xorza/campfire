@@ -20,7 +20,7 @@ const INTELLIGENCE: &str = "power_superweaponciaintelligence";
 const AMERICA: u32 = 0;
 const CHINA: u32 = 1;
 
-/// The spy play on Tournament Desert (other-powers.md, The CIA's intelligence is a timed spy;
+/// The spy play on Tournament Desert (09-zero-hour.md, The CIA's intelligence is a timed spy;
 /// 04-capabilities/vision.md, A type may spy): player 1, America, and player 2, China, each from
 /// its base start, ordered nothing but the play's orders. America sees only the units about China's
 /// nuclear missile launcher across the map; once its strategy center's power reloads, it casts the

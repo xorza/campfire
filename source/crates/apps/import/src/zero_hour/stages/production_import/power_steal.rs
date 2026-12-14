@@ -6,7 +6,7 @@ use crate::zero_hour::stages::production_import::power_level::{self, PowerLevel}
 
 /// A cast that takes the player resource `resource` from the player of the unit it is cast at
 /// and gives it to its own: its own amount, or the first of `levels` whose tag its caster holds,
-/// or all that player holds when it holds less (other-powers.md, A cash hack is a steal).
+/// or all that player holds when it holds less (09-zero-hour.md, A cash hack is a steal).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PowerSteal {
     pub(crate) resource: DeclaredName,

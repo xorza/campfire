@@ -387,7 +387,8 @@ fn a_landing_lands_at_the_point_its_list_reached_or_where_its_unit_stands() {
     // A cast at (4, 0, 0), of no delivery, whose `on_resolve` lands a blast of radius 2 that deals
     // 50 to each enemy it reaches: to the point the cast reached, it lands there, and reaches the
     // enemy at (4, 0, 1) alone; to the caster at (0, 0, 0), it lands where the caster stands, and
-    // reaches the enemy at (0, 0, 1) alone (other-powers.md, A landing may land at a point).
+    // reaches the enemy at (0, 0, 1) alone (04-capabilities/actions.md, A landing may land at a
+    // point).
     for (to, healths) in [
         (EffectTo::Reached, [450, 500]),
         (EffectTo::Source, [500, 450]),

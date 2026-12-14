@@ -30,7 +30,7 @@ pub(super) struct WeaponKey<'a> {
 /// which it fires at what its scan tracks, a `PointDefenseLaserUpdate`'s; as a strike's
 /// payload, which its missile detonates where it ends, a `VisiblePayloadWeaponTemplate`; or as a
 /// cleanup's, in its own sets under a test of its set conditions, which it fires at the hazards
-/// its scan finds alone, a `CleanupHazardUpdate`'s (other-powers.md, An ambulance cleans what
+/// its scan finds alone, a `CleanupHazardUpdate`'s (09-zero-hour.md, An ambulance cleans what
 /// its scan finds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WeaponForm<'a> {

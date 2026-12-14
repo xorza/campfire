@@ -455,7 +455,7 @@ impl ImportedType {
             })
             .transpose()?;
         // A cleanup scans for the hazards each `ScanRate`, hidden or not, in place of an idle
-        // scan, which no type of the install has beside it (other-powers.md, An ambulance cleans
+        // scan, which no type of the install has beside it (09-zero-hour.md, An ambulance cleans
         // what its scan finds).
         let acquire = match object.cleanup() {
             Some(cleanup) => {

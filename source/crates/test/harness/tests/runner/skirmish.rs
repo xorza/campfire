@@ -225,7 +225,7 @@ fn a_player_slot_that_picks_a_base_start_gets_its_factions_base_beside_its_start
     // center and `base_count` dozers, 2; the bot of slot 2 picked none, and starts as standard
     // (09-zero-hour.md, A player slot picks its start; 09-zero-hour.md, A base start). The bot
     // picked the rank `rank_2`, and starts at the track's level 2, its experience 100; player 1
-    // picked none, and starts at level 1 (other-powers.md, A player slot picks its rank).
+    // picked none, and starts at level 1 (09-zero-hour.md, A player slot picks its rank).
     let plan = [
         PlayerSlotPlan::Player,
         PlayerSlotPlan::Bot,

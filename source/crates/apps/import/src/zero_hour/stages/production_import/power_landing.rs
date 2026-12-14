@@ -17,8 +17,8 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_import::power_level::{self, PowerLevel};
 
 /// A cast that lands an area of a modifier at the point it is cast at: of its own level, or of the
-/// first of `levels` whose tag its caster holds, as a frenzy's (other-powers.md, A frenzy is an
-/// area's timed modifier) and a grant's, of no level (other-powers.md, A grant is a modifier of no
+/// first of `levels` whose tag its caster holds, as a frenzy's (09-zero-hour.md, A frenzy is an
+/// area's timed modifier) and a grant's, of no level (09-zero-hour.md, A grant is a modifier of no
 /// end).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PowerLanding {
@@ -92,7 +92,7 @@ impl LandingPulse {
 
     /// The pulse of a stealth's `grant`, at its final radius on the allies of any of its kinds,
     /// which take the tag `stealth_granted` of `names` for good, as `receiveGrant` of no frames
-    /// enables a stealth (other-powers.md, A grant is a modifier of no end); `Grant` for a kind of
+    /// enables a stealth (09-zero-hour.md, A grant is a modifier of no end); `Grant` for a kind of
     /// no tag, or a radius the engine does not hold.
     pub(crate) fn grant(
         names: &RulesNames,

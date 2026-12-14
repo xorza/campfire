@@ -13,11 +13,11 @@ use crate::error::ModeRefusal;
 use crate::mode_call::ModeCall;
 use crate::mode_effect::ModeEffect;
 
-/// `bounty_share = { share }`: raises the bounty share of the player of the unit it applies to
-/// to `share`, and lowers it never, as `CashBountyPower` sets a bounty only above the one held;
+/// `bounty_share = { share }`: raises the bounty share of the player of the unit it applies to to
+/// `share`, and lowers it never, as `CashBountyPower` sets a bounty only above the one held;
 /// nothing for a unit of no player, and a refusal in a mode of no `[bounty]`
-/// (other-powers.md, A bounty is its center's upgrade; 04-capabilities/games.md, A bounty's share
-/// is exact). It gives scripts no call, as `ctx.set_bounty_share` sets a share.
+/// (04-capabilities/games.md, A bounty is its center's upgrade; 04-capabilities/games.md, A
+/// bounty's share is exact). It gives scripts no call, as `ctx.set_bounty_share` sets a share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BountyShareEffectData {

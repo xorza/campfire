@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// A unit type's `stealth` section, which hides its units from their enemies while none of
 /// `breaks` has held for `delay_ms`, counted from the unit's spawn too, and only while its tags
 /// pass any filter of `requires`, all of them when absent (04-capabilities/vision.md, A type may
-/// hide; other-powers.md, A stealth may need any of its tags); of
+/// hide; 04-capabilities/vision.md, A stealth may need any of its tags); of
 /// `rider`, while one rides it, by its first rider's delay, breaks and tags instead
 /// (04-capabilities/vision.md, A container may hide as its rider does).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

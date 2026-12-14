@@ -7,10 +7,9 @@ use campfire_values::{AnyOf, FilterData};
 use serde::{Deserialize, Deserializer};
 
 /// A unit type's `area` section, which makes its units areas: they reach the units any filter of
-/// `affects` selects, `enemies` by default (other-powers.md, An area may affect by any of its
-/// filters), whose bodies come within `radius` meters, once `delay_ms` after
-/// they land; they last `duration_ms`, and hold the modifiers `inside` names on the units inside
-/// meanwhile.
+/// `affects` selects, `enemies` by default (04-capabilities/actions.md, An area may affect by any
+/// of its filters), whose bodies come within `radius` meters, once `delay_ms` after they land; they
+/// last `duration_ms`, and hold the modifiers `inside` names on the units inside meanwhile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AreaData {
     pub radius: Distance,

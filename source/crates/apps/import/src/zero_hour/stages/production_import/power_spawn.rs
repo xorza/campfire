@@ -12,7 +12,7 @@ use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::stages::production_import::power_level::{self, PowerLevel};
 
 /// A cast that spawns units of its player at the point it is cast at: of its own level, or of the
-/// first of `levels` whose tag its caster holds (other-powers.md, A unit power is a spawn at the
+/// first of `levels` whose tag its caster holds (09-zero-hour.md, A unit power is a spawn at the
 /// aim).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PowerSpawn {

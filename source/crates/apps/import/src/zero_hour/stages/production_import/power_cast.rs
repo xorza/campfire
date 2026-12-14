@@ -36,10 +36,10 @@ const HEAL: &str = "heal";
 /// slot's lock; a missile of its game's weapon `weapon`, of its projectile type `missile`, whose
 /// end spawns `blast`; or a beam of the type `beam` at the point, tied to its building, which
 /// leaves after `life_ms` (09-zero-hour.md, The Particle Cannon's beam is a unit its building
-/// drives); or a frenzy's area at the point, of its level (other-powers.md, A frenzy is an area's
+/// drives); or a frenzy's area at the point, of its level (09-zero-hour.md, A frenzy is an area's
 /// timed modifier); or a steal from the player of a unit of `targets` anywhere, of its level
-/// (other-powers.md, A cash hack is a steal); or a sweep of the point by its caster
-/// (other-powers.md, An ambulance cleans what its scan finds).
+/// (09-zero-hour.md, A cash hack is a steal); or a sweep of the point by its caster
+/// (09-zero-hour.md, An ambulance cleans what its scan finds).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PowerCast {
     Heal {

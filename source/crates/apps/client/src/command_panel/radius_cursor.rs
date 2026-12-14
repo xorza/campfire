@@ -25,7 +25,7 @@ use crate::view::float_num::FloatNum;
 
 /// The ring that follows the ground point under the cursor while the player aims a cast at a point
 /// whose action's look gives the radius of its cursor, as `InGameUI::handleRadiusCursor` moves
-/// the original's radius decal (other-powers.md, An aimed action shows its radius).
+/// the original's radius decal (02-engine-core.md, An aimed action shows its radius).
 #[derive(Component, Debug)]
 pub(super) struct RadiusCursor;
 

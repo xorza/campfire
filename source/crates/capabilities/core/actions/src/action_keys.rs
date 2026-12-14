@@ -74,7 +74,7 @@ pub struct ActionKeys {
     #[serde(default, skip_serializing_if = "CooldownHolder::is_unit")]
     pub cooldown_holder: CooldownHolder,
     /// The action of its package whose cooldown its player keeps for it too, one cooldown for
-    /// both (other-powers.md, A power's producers share one cooldown).
+    /// both (04-capabilities/actions.md, A power's producers share one cooldown).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cooldown_of: Option<DeclaredName>,
     /// Its unit's slot of it is ready its cooldown after the unit comes, by its spawn or its
