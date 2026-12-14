@@ -154,7 +154,11 @@ fn every_pair_of_capabilities_with_only_what_they_need_orders_every_pair_of_thei
     // server that runs scripts, one that runs none, and a predicting client, the builder adding
     // each need. Production and navigation alone are such a pair: production's builds and
     // gathers, which navigation brings, order against the actions' steps with no stats to order
-    // through. The matches build on every core (02-engine-core.md, A sweep runs on every core).
+    // through. Bevy's sync points order the systems they lie between, so a pair only one keeps
+    // apart passes until the systems around it change: each match also builds its tick again
+    // with none, which refuses such a pair, as does the match of every capability, which holds
+    // the systems of three or more together, as no test mode does. The matches build on every
+    // core (02-engine-core.md, A sweep runs on every core).
     let limits = ScriptLimits::new(ScriptLimitsData {
         per_call: NonZeroU64::MIN,
         player: 1,
@@ -175,18 +179,21 @@ fn every_pair_of_capabilities_with_only_what_they_need_orders_every_pair_of_thei
             pairs.push(declared);
         }
     }
+    pairs.push(built.clone());
     let roles = [Role::Server(scripts), Role::Rules, Role::Client];
     let stepped = Parallel::map(pairs.len() * roles.len(), |at| {
         let declared = &pairs[at / roles.len()];
-        let mut game = Match::builder(declared)
-            .role(roles[at % roles.len()].clone())
-            .build();
+        let role = &roles[at % roles.len()];
+        let mut game = Match::builder(declared).role(role.clone()).build();
         game.step();
+        if let Err(error) = game.build_without_sync_points() {
+            panic!("{declared:?} as {role:?}: {error}");
+        }
     });
-    // 13 capabilities a manifest declares: 13 alone and 13 * 12 / 2 = 78 pairs, three matches
-    // each.
+    // 13 capabilities a manifest declares: 13 alone, 13 * 12 / 2 = 78 pairs and all 13, three
+    // matches each.
     assert_eq!(built.len(), 13);
-    assert_eq!(stepped.len(), (13 + 78) * 3);
+    assert_eq!(stepped.len(), (13 + 78 + 1) * 3);
 }
 
 #[test]
