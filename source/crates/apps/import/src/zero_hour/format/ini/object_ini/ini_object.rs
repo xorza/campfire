@@ -54,6 +54,7 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
 };
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
+use crate::zero_hour::format::ini::object_ini::ini_weapon_bonus::IniWeaponBonus;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::SetCondition;
 use crate::zero_hour::format::ini::object_ini::{IniFile, ObjectId};
@@ -136,6 +137,8 @@ pub(crate) struct IniObject {
     pub(super) detector: Option<IniDetector>,
     /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.
     pub(super) shroud_change: Option<IniShroudChange>,
+    /// Its last `WeaponBonusUpdate`, none when it has none.
+    pub(super) weapon_bonus: Option<IniWeaponBonus>,
     /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
     pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
@@ -278,6 +281,7 @@ impl IniObject {
             stealth: None,
             detector: None,
             shroud_change: None,
+            weapon_bonus: None,
             repair: None,
             voices: IniVoices::default(),
             vision_range: 0.0,
@@ -821,6 +825,11 @@ impl IniObject {
     /// falls.
     pub(crate) const fn homes(&self) -> bool {
         self.homes
+    }
+
+    /// Its last `WeaponBonusUpdate`, none when it has none.
+    pub(crate) const fn weapon_bonus(&self) -> Option<&IniWeaponBonus> {
+        self.weapon_bonus.as_ref()
     }
 
     /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.

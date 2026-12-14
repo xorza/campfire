@@ -223,12 +223,12 @@ impl AgainstAmerica {
 /// starts): their factions' and their starts' picks.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BaseStarts {
-    picks: [&'static str; 4],
+    picks: &'static [&'static str],
 }
 
 impl BaseStarts {
     pub(crate) const GLA_AMERICA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=gla",
             "0:start=base",
             "1:faction=america",
@@ -236,7 +236,7 @@ impl BaseStarts {
         ],
     };
     pub(crate) const AMERICA_GLA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=base",
             "1:faction=gla",
@@ -244,7 +244,7 @@ impl BaseStarts {
         ],
     };
     pub(crate) const AMERICA_CHINA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=base",
             "1:faction=china",
@@ -252,7 +252,7 @@ impl BaseStarts {
         ],
     };
     pub(crate) const AMERICA_AMERICA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=base",
             "1:faction=america",
@@ -260,7 +260,7 @@ impl BaseStarts {
         ],
     };
     pub(crate) const AMERICA_STEALTH_GLA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=base",
             "1:faction=glastealthgeneral",
@@ -268,7 +268,7 @@ impl BaseStarts {
         ],
     };
     pub(crate) const CHINA_AMERICA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=china",
             "0:start=base",
             "1:faction=america",
@@ -277,7 +277,7 @@ impl BaseStarts {
     };
     /// America from its standard start, which no base defends, and China from its base start.
     pub(crate) const STANDARD_AMERICA_CHINA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=standard",
             "1:faction=china",
@@ -288,7 +288,7 @@ impl BaseStarts {
     /// GLA from its standard start, whose command center no unit defends, and America from its
     /// own.
     pub(crate) const STANDARD_GLA_AMERICA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=gla",
             "0:start=standard",
             "1:faction=america",
@@ -296,10 +296,21 @@ impl BaseStarts {
         ],
     };
 
+    /// China from its base start at rank 3, and America from its own.
+    pub(crate) const CHINA_RANK_3_AMERICA: Self = Self {
+        picks: &[
+            "0:faction=china",
+            "0:start=base",
+            "0:rank=rank_3",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
+
     /// America from its base start, and China from its standard start, whose command center no
     /// unit defends.
     pub(crate) const AMERICA_STANDARD_CHINA: Self = Self {
-        picks: [
+        picks: &[
             "0:faction=america",
             "0:start=base",
             "1:faction=china",
@@ -320,10 +331,9 @@ impl BaseStarts {
         let start_money: OptionValue = START_MONEY.parse().expect("the play's option");
         let picks = OptionPicks::named(&packages.data().options, &[start_money])
             .map_err(CheckFailure::Options)?;
-        let player_slot_picks: Vec<PlayerSlotPick> = self
-            .picks
+        let player_slot_picks: Vec<PlayerSlotPick> = (self.picks.iter())
             .map(|pick| pick.parse().expect("the play's pick"))
-            .into();
+            .collect();
         let session = FixedSession::planned(packages, [PlayerSlotPlan::Player; 2])
             .rate(rate)
             .picked(picks.places())

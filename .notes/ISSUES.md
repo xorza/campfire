@@ -5,7 +5,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Decide
 
 - **Combat.** A pulse spawns nothing, so the Particle Cannon's beam leaves none of its `ParticleUplinkCannonTrailRemnant`s, which burn where each pulse fell; the options are a pulse's spawn of a unit type at its shot's point, or a spawn of the driven unit's own each step of its drive.
-- **Zero Hour check.** **Plan: R18.** No play casts a strike from the air: each needs a general's rank of 3 or 5, which a play reaches only by its kills, as a skirmish of the original starts every player at rank 1 and only a campaign or a map script adds rank; the options are a play that earns the rank by kills, or a rank a map's script grants once R31 runs them.
 
 ## Research
 
@@ -42,3 +41,4 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Testing.** The tests of `campfire-test-packages` call `ModePackages::tag_names`, an `internals` item of `campfire-package`, whose dependency there enables no `internals`, so `cargo xtask test --in campfire-test-packages` fails to build them while the gate's unified features pass.
 - **Testing.** No test mode installs every capability, so `every_order_each_mode_relies_on_in_each_role_is_stated` checks no pair of systems of two capabilities that no one test mode holds together: the order production's `Finish` needed against vision's `Hide` showed first in the Zero Hour check.
 - **Tools.** The game tools start a game in the repository's root, where `game_start` says a command line's paths are read from the workspace's `source` directory, so a path from `source` fails, and the error the tool gives back names only that the client does not start, not why.
+- **Zero Hour check.** **Plan: R18.** No play casts a strike from the air, though a play may now start at the rank its power needs.

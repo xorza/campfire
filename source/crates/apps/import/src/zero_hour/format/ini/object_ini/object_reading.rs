@@ -53,6 +53,7 @@ use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
+use crate::zero_hour::format::ini::object_ini::ini_weapon_bonus::IniWeaponBonus;
 use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
@@ -223,6 +224,8 @@ pub(super) enum ReadBlock {
     Collapse,
     /// A `DynamicShroudClearingRangeUpdate`, whose object's clearing range changes.
     ShroudChange,
+    /// A `WeaponBonusUpdate`, whose object gives its allies a weapon bonus.
+    WeaponBonus,
     /// A `HeightDieUpdate`, whose object dies below a height.
     HeightDie,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
@@ -425,6 +428,10 @@ impl OpenObject {
                 self.object.shroud_change = Some(IniShroudChange::default());
                 ReadBlock::ShroudChange
             }
+            ModuleClass::WeaponBonus => {
+                self.object.weapon_bonus = Some(IniWeaponBonus::default());
+                ReadBlock::WeaponBonus
+            }
             ModuleClass::HeightDie => {
                 self.object.height_die = Some(IniHeightDie::default());
                 ReadBlock::HeightDie
@@ -599,6 +606,7 @@ impl Reading {
             | ReadBlock::Minefield
             | ReadBlock::Collapse
             | ReadBlock::ShroudChange
+            | ReadBlock::WeaponBonus
             | ReadBlock::HeightDie
             | ReadBlock::GrantUpgrade
             | ReadBlock::LockWeapon
@@ -1120,6 +1128,14 @@ impl Reading {
                 let change = open.object.shroud_change.as_mut();
                 let change = change.expect("a shroud change's block opened its module");
                 if !change.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::WeaponBonus => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let bonus = open.object.weapon_bonus.as_mut();
+                let bonus = bonus.expect("a weapon bonus's block opened its module");
+                if !bonus.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

@@ -5,13 +5,15 @@ use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
 use campfire_players::Player;
 use campfire_script::{CallError, CallExtension, CallStart, Commit};
-use campfire_values::PerkId;
+use campfire_values::{PerkId, TrackId};
 
 use crate::player_perks::PlayerPerks;
 use crate::player_points::PlayerPoints;
+use crate::tracks::track_book::TrackBook;
+use crate::tracks::track_set::TrackSet;
 
 /// Progression's part of a call: each player's points, none for a player of no track of points, and
-/// its perks, by player slot, as the call reads them (09-zero-hour.md, A bot buys its skill set).
+/// its perks, by player slot, and the mode's player tracks, as the call reads them (09-zero-hour.md, A bot buys its skill set).
 /// It reads them as each call begins, as an earlier call's grant changes the perks, through one
 /// query of the players, its buffers kept, so a call allocates none once they hold every player.
 #[derive(Debug, Default)]
@@ -22,6 +24,8 @@ pub struct ProgressionCall {
     /// at `runs[player]`.
     perks: Vec<PerkId>,
     runs: Vec<Range<u32>>,
+    /// The mode's player tracks, none in a mode of no tracks.
+    player_tracks: TrackSet,
 }
 
 /// The parts of a player the call reads.
@@ -36,6 +40,11 @@ impl ProgressionCall {
     /// track of points.
     pub(crate) fn points(&self, player_slot: PlayerSlot) -> Option<u32> {
         self.points.get(player_slot.index()).copied().flatten()
+    }
+
+    /// Whether every player holds `track`.
+    pub(crate) const fn holds_track(&self, track: TrackId) -> bool {
+        self.player_tracks.contains(track)
     }
 
     /// Whether player `player_slot` has `perk`; false for a player the session lacks.
@@ -62,7 +71,8 @@ impl CallExtension for ProgressionCall {
 
     fn begin_batch(&mut self, _: &World) {}
 
-    /// Reads the players' points and perks, which an earlier call's effects of the batch change.
+    /// Reads the players' points and perks, which an earlier call's effects of the batch change,
+    /// and the mode's player tracks.
     fn begin(&mut self, world: &World, _: &CallStart) -> Result<(), CallError> {
         let (mut points, mut perks, mut runs) = (
             std::mem::take(&mut self.points),
@@ -93,6 +103,8 @@ impl CallExtension for ProgressionCall {
         self.points = points;
         self.perks = perks;
         self.runs = runs;
+        let book = world.get_resource::<TrackBook>();
+        self.player_tracks = book.map_or_else(TrackSet::default, TrackBook::player_tracks);
         Ok(())
     }
 

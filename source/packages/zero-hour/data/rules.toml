@@ -41,6 +41,7 @@ power = {}
 plan_damage = {}
 plan_range = {}
 plan_rate = {}
+frenzy_damage = {}
 damage_taken = {}
 sight_scale = {}
 cost_scale = {}
@@ -271,6 +272,9 @@ blocks = ["target"]
 [tags.weapon_salvager]
 
 [tags.armor_salvager]
+
+# A unit that may attack, of `KindOf = CAN_ATTACK`, which a frenzy takes.
+[tags.can_attack]
 
 # Shrubbery, of `KindOf = SHRUBBERY`, which a projectile of `ProjectileCollidesWith = SHRUBBERY`
 # meets.

@@ -66,6 +66,7 @@ pub(crate) mod ini_upgrade_die;
 pub(crate) mod ini_upgrade_module;
 pub(crate) mod ini_uplink_cannon;
 pub(crate) mod ini_voices;
+pub(crate) mod ini_weapon_bonus;
 pub(crate) mod module_class;
 pub(crate) mod neutron_blast;
 pub(crate) mod object_kinds;

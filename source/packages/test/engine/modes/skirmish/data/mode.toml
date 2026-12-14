@@ -60,6 +60,17 @@ name = "choice-start"
 offers = "values"
 values = ["standard", "base"]
 
+# The rank each player slot starts at, which the session's host picks, of the players' track
+# `rank`; a player slot with no pick starts at the first.
+[choices.rank]
+name = "choice-rank"
+offers = "values"
+values = ["rank_1", "rank_2"]
+
+[tracks.rank]
+holder = "player"
+levels = [100]
+
 # The money each player starts with, which the session's host picks.
 [options.start_money]
 values = [100, 5000]

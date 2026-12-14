@@ -30,7 +30,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R18. The other powers**, as [its proposal](../docs/design/other-powers.md) ends it, in batches:
-  - [ ] **Batch 1: Frenzy.** The check's play starts at its power's rank (Testing, the check); a frenzy is an area's timed modifier (import); the Zero Hour check plays Frenzy. It comes first, as every later play needs a rank.
   - [ ] **Batch 2: the GPS Scrambler.** An area may affect by any of its filters (areas); a stealth may need any of its tags (vision); a grant is a modifier of no end (import).
   - [ ] **Batch 3: the units at the aim.** A spawn may count and scatter (actions); the Rebel Ambush and the Spy Drone convert (import).
   - [ ] **Batch 4: Sneak Attack.** A cast may place its unit (actions, client); a start becomes its tunnel (import).

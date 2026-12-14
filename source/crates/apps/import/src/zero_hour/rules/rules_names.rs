@@ -145,6 +145,10 @@ pub(crate) struct RulesNames {
     pub(crate) plan_damage: Stat,
     pub(crate) plan_range: Stat,
     pub(crate) plan_rate: Stat,
+    /// The stat Frenzy's modifiers add to every weapon's damage, of `GameData.ini`'s
+    /// `FRENZY_ONE`, `FRENZY_TWO` and `FRENZY_THREE` bonuses (other-powers.md, A frenzy is an
+    /// area's timed modifier).
+    pub(crate) frenzy_damage: Stat,
     pub(crate) damage_taken: Stat,
     pub(crate) sight_scale: Stat,
     /// The engine's stat of the share a player pays over a cost, which a `CostModifierUpgrade`'s
@@ -215,6 +219,8 @@ pub(crate) struct RulesNames {
     /// The tag of a parachute, of `KindOf = PARACHUTE`, which no crate's pickup takes, as
     /// `CrateCollide::isValidToExecute` refuses it.
     pub(crate) parachute: DeclaredName,
+    /// The tag of a unit that may attack, of `KindOf = CAN_ATTACK`, which a frenzy takes.
+    pub(crate) can_attack: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
     pub(crate) poisonable: DeclaredName,
     /// The tag of a unit aflame, and of one burned, which flame sets aflame no more, of a
@@ -344,7 +350,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 43] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 44] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -389,6 +395,7 @@ impl RulesNames {
             (ObjectKind::MoneyHacker, &self.money_hacker),
             (ObjectKind::Parachutable, &self.parachutable),
             (ObjectKind::Parachute, &self.parachute),
+            (ObjectKind::CanAttack, &self.can_attack),
         ]
     }
 }
@@ -515,6 +522,7 @@ impl Default for RulesNames {
             plan_damage: stat(&name("plan_damage")),
             plan_range: stat(&name("plan_range")),
             plan_rate: stat(&name("plan_rate")),
+            frenzy_damage: stat(&name("frenzy_damage")),
             damage_taken: stat(&name("damage_taken")),
             sight_scale: stat(&name("sight_scale")),
             cost_scale: stat(&name("cost_scale")),
@@ -561,6 +569,7 @@ impl Default for RulesNames {
             money_hacker: name("money_hacker"),
             parachutable: name("parachutable"),
             parachute: name("parachute"),
+            can_attack: name("can_attack"),
             poisonable: name("poisonable"),
             aflame: name("aflame"),
             burned: name("burned"),

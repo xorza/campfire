@@ -103,6 +103,18 @@ End
     )
     .unwrap();
     assert_eq!(ini.morale_rates, morale(1.5, 1.25, 1.3));
+    // Frenzy's damage by level, each 1 until it reads; a frenzy's rate of fire changes none.
+    assert_eq!(ini.frenzy_damage, [1.0; 3]);
+    ini.read(
+        b"GameData
+  WeaponBonus = FRENZY_ONE DAMAGE 110%
+  WeaponBonus = FRENZY_THREE DAMAGE 130%
+  WeaponBonus = FRENZY_TWO RATE_OF_FIRE 200%
+End
+",
+    )
+    .unwrap();
+    assert_eq!(ini.frenzy_damage, [1.1, 1.0, 1.3]);
     // A box pays 100 by default, the shipped file's 75 once it reads; none of no money.
     assert_eq!(ini.box_value.get(), 100);
     ini.read(b"GameData\n  ValuePerSupplyBox = 75\nEnd\n")

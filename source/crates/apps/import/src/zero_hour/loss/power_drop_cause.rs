@@ -156,4 +156,13 @@ pub enum PowerDropCause {
     /// 04-capabilities/production.md, A tied unit may be driven; 02-engine-core.md, A beam may fall
     /// from orbit).
     BeamLeftovers,
+    /// Its marker's weapon bonus is of no frenzy's condition, which no stat of the mode holds, of
+    /// a kind the import does not read or of no tag, or of a range or a time the engine does not
+    /// hold (other-powers.md, A frenzy is an area's timed modifier).
+    Bonus,
+    /// Its frenzy's reach: no rider of an ally within its range takes it, a unit holds two
+    /// levels' at once where the original's newer clears the other, and its area reaches each
+    /// body that comes within it where the original's reaches each center (other-powers.md, A
+    /// frenzy is an area's timed modifier).
+    BonusReach,
 }

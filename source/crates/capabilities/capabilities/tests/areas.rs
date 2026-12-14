@@ -2,12 +2,14 @@ use std::collections::BTreeMap;
 
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionData, ActionError, ActionKeys, ActionProblem, ActionTarget, Actions, LaunchId, Targeting,
+    ActionData, ActionError, ActionKeys, ActionProblem, ActionTarget, Actions, EffectTo, LaunchId,
+    LaunchLists, ListedEffect, Targeting,
 };
 use campfire_areas::*;
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
 use campfire_codec::Binary;
+use campfire_combat::DamageEffectData;
 use campfire_common::{DeclaredName, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_deliveries::{Deliveries, Delivering};
@@ -28,7 +30,7 @@ use campfire_values::{
     Scalar, TagSet, Team, TypeScope, VisionShare,
 };
 
-use crate::abilities::{changing, half_meters};
+use crate::abilities::{changing, effect, half_meters, int};
 
 #[test]
 fn a_filter_selects_a_delivery_unit_only_when_it_names_its_tag() {
@@ -377,6 +379,80 @@ fn an_area_reaches_the_bodies_within_its_radius_once_at_its_delay_and_ends() {
         assert_eq!(healths, [450, 500, 450, 450, 500, 493], "{delay_ms}");
         assert_eq!(areas(&mut game), 0);
         assert_eq!(Abilities::failed_calls(&mut game), []);
+    }
+}
+
+#[test]
+fn a_landing_lands_at_the_point_its_list_reached_or_where_its_unit_stands() {
+    // A cast at (4, 0, 0), of no delivery, whose `on_resolve` lands a blast of radius 2 that deals
+    // 50 to each enemy it reaches: to the point the cast reached, it lands there, and reaches the
+    // enemy at (4, 0, 1) alone; to the caster at (0, 0, 0), it lands where the caster stands, and
+    // reaches the enemy at (0, 0, 1) alone (other-powers.md, A landing may land at a point).
+    for (to, healths) in [
+        (EffectTo::Reached, [450, 500]),
+        (EffectTo::Source, [500, 450]),
+    ] {
+        let declared = [
+            Capability::Stats,
+            Capability::Combat,
+            Capability::Abilities,
+            Capability::Areas,
+        ];
+        let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
+        let blast = Units::load_type(
+            &mut game,
+            TypeScope::Mode,
+            "blast",
+            &UnitTypeCore::default(),
+        );
+        let data = AreaData {
+            radius: Distance::new(Num::int(2)).unwrap(),
+            delay_ms: 0,
+            duration_ms: 0,
+            affects: None,
+            inside: AreaInsideData::default(),
+        };
+        Areas::load_type(&mut game, blast, PackageIndex::MODE, &data);
+        let damage: Box<dyn ListedEffect> = Box::new(DamageEffectData {
+            amount: int(50),
+            kind: DeclaredName::new("true").unwrap(),
+            death: None,
+        });
+        let land: Box<dyn ListedEffect> = Box::new(LandEffectData {
+            area: DeclaredName::new("blast").unwrap(),
+            lists: LaunchLists {
+                on_hit: vec![effect(damage, EffectTo::Reached)],
+                on_end: Vec::new(),
+            },
+        });
+        let shot = ActionData {
+            keys: ActionKeys {
+                targeting: Targeting::Point,
+                ..Abilities::strike().keys
+            },
+            on_resolve: vec![effect(land, to)],
+            ..Abilities::strike()
+        };
+        let action = Abilities::load(&mut game, "shot", &shot, "");
+        Actions::load_effect_lists(&mut game, action, PackageIndex::MODE, &shot);
+        let caster = Abilities::caster(&mut game, action, 1);
+        let enemies = [(4, 0, 1), (0, 0, 1)].map(|at| {
+            Spawn::named(&game, "combatant", Vec3::from(at))
+                .team(Team::new(1))
+                .place(&mut game)
+        });
+        Abilities::cast(
+            &mut game,
+            caster,
+            ActionTarget::Point(Vec3::from((4, 0, 0))),
+        );
+        game.run_until(2);
+        assert_eq!(Abilities::failed_calls(&mut game), [], "{to:?}");
+        assert_eq!(
+            enemies.map(|id| Stats::health(&game, id)),
+            healths,
+            "{to:?}"
+        );
     }
 }
 

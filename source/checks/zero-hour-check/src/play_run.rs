@@ -22,6 +22,7 @@ use crate::drop_zone_play::DropZonePlay;
 use crate::entry_play::EntryPlay;
 use crate::error::CheckError;
 use crate::failure::CheckFailure;
+use crate::frenzy_play::FrenzyPlay;
 use crate::garrison_play::GarrisonPlay;
 use crate::helicopter_play::HelicopterPlay;
 use crate::hijack_play::HijackPlay;
@@ -34,10 +35,10 @@ use crate::orders_play::OrdersPlay;
 use crate::pilot_play::PilotPlay;
 use crate::pins::{
     AvengerSteps, BikeSteps, BotMatchEnd, CaptureSteps, CombatSteps, CrushSteps, DefenseTicks,
-    DemolitionsSteps, DeploySteps, DroneSteps, DropZoneSteps, EntrySteps, GarrisonSteps,
-    HelicopterSteps, HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks, OrdersSteps,
-    PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, SetsSteps,
-    ShieldSteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps,
+    DemolitionsSteps, DeploySteps, DroneSteps, DropZoneSteps, EntrySteps, FrenzySteps,
+    GarrisonSteps, HelicopterSteps, HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks,
+    OrdersSteps, PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps,
+    SetsSteps, ShieldSteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps,
     TransportSteps, TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
@@ -126,6 +127,7 @@ pub(crate) enum PlayOutcome {
     Cannon(SuperweaponSteps),
     Nuke(SuperweaponSteps),
     ScudStorm(SuperweaponSteps),
+    Frenzy(FrenzySteps),
     Base(BotMatchEnd),
     Attack(BotMatchEnd),
     Drive(StartDrive),
@@ -274,6 +276,7 @@ impl PlayRunner<'_> {
             Play::ScudStorm => PlayOutcome::ScudStorm(
                 SuperweaponPlay::SCUD_STORM.run(packages, rate, tools, failures)?,
             ),
+            Play::Frenzy => PlayOutcome::Frenzy(FrenzyPlay::run(packages, rate, tools, failures)?),
             Play::Base => PlayOutcome::Base(BasePlay::run(packages, rate, tools, failures)?),
             Play::Attack => PlayOutcome::Attack(AttackPlay::run(packages, rate, tools, failures)?),
             Play::Drive => PlayOutcome::Drive(StartDrive::run(packages, rate, tools, failures)?),

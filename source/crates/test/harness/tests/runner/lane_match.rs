@@ -497,8 +497,9 @@ fn a_share_s_filters_leave_a_death_out_and_two_shares_each_give() {
 /// 1 + 2 points. The player pays them for perks: `drill` of cost 1 at once; `march` of cost 2, which
 /// requires `drill` and level 2, once the kill gave both; `aim` of cost 1 not in the tick `drill`
 /// spent the one point; `free`, of no cost, by the mode's grant alone; and `gift`, by the start
-/// of the walker's modifier `gifted`, whose listed `perk` gives it the walker's player. A save and
-/// a restore keep the track, the points and the perks.
+/// of the walker's modifier `gifted`, whose listed `perk` gives it the walker's player. The mode's
+/// start gives player 2 five levels on `rank`, of which it reaches the last, 2. A save and a restore
+/// keep the track, the points and the perks.
 #[test]
 fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     const RANK: &str = "[tracks.rank]\nholder = \"player\"\nlevels = [50]\npoints = [1, 2]\n\n\
@@ -523,7 +524,9 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
             "modes/lane/scripts/mode.rhai",
             Edit::Replace(
                 "    ctx.after(\"first_wave\", 1);\n",
-                "    ctx.grant_perk(ctx.players[0], \"free\");\n    ctx.after(\"first_wave\", 1);\n",
+                "    ctx.grant_perk(ctx.players[0], \"free\");\n\
+                 ctx.add_player_levels(ctx.players[1], \"rank\", 5);\n\
+                 ctx.after(\"first_wave\", 1);\n",
             ),
         );
     let mut target = MatchBuild::test_target(&tree.load().unwrap(), 2);
@@ -576,6 +579,10 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     };
     let free_only = [false, false, true, false, false];
     assert_eq!(held(fixed.game(), player), (Num::ZERO, 1, 1, free_only));
+    // Player 2 holds the experience of level 2, 50, and the points of both levels, 1 + 2.
+    assert_eq!(owner, PlayerSlot::new(0));
+    let other = fixed.game().player_entity(PlayerSlot::new(1)).unwrap();
+    assert_eq!(held(fixed.game(), other), (Num::int(50), 2, 3, [false; 5]));
     for perk in [march, free, drill, aim] {
         learn_perk(&mut fixed, 1, perk);
     }

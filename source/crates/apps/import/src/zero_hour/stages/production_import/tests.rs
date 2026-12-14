@@ -35,11 +35,13 @@ use crate::zero_hour::stages::production_import::ability_cast::{
 };
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
+use crate::zero_hour::stages::production_import::power_bonus::{BonusLanding, PowerBonus};
 use crate::zero_hour::stages::production_import::power_cast::{
     BlastSpawn, PowerNames, PowerReload,
 };
+use crate::zero_hour::stages::production_import::power_level::PowerLevel;
 use crate::zero_hour::stages::production_import::power_strike::{
-    StrikeDive, StrikeDrops, StrikeFormation, StrikeLevel, StrikeRun, StrikeStrafe,
+    StrikeDive, StrikeDrops, StrikeFormation, StrikeRun, StrikeStrafe,
 };
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::stages::supply_import::ImportedGather;
@@ -2307,6 +2309,181 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
 }
 
 #[test]
+fn a_power_of_a_marker_s_weapon_bonus_lands_its_level_s_area_of_a_timed_modifier() {
+    // Frenzy: the center's power of `SCIENCE_Frenzy1` makes a marker whose one pulse, as it is
+    // deleted before its next, gives its allies that may attack, but structures, `FRENZY_ONE`
+    // within 200 m for 10 s; `SCIENCE_Frenzy2`'s and `SCIENCE_Frenzy3`'s lists, 20 s of
+    // `FRENZY_TWO` and 30 s of `FRENZY_THREE`. `GameData.ini` raises damage by 25%, 50% and 100%
+    // at the three levels. A marker that pulses again before it goes, and one of a horde's
+    // condition, drop their buttons.
+    const OBJECTS: &str = "\
+        Object Center\n CommandSet = CenterSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Frenzy\n\
+          UpgradeOCL = SCIENCE_Frenzy3 Frenzy3\n  UpgradeOCL = SCIENCE_Frenzy2 Frenzy2\n\
+          OCL = Frenzy1\n  CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Pulsing\n  OCL = Pulsing\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Horde\n  OCL = Horde\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n\
+        Object Frenzy1\n Behavior = WeaponBonusUpdate M1\n  RequiredAffectKindOf = CAN_ATTACK\n\
+          ForbiddenAffectKindOf = STRUCTURE\n  BonusDuration = 10000\n  BonusDelay = 100000\n\
+          BonusRange = 200\n  BonusConditionType = FRENZY_ONE\n End\n\
+         Behavior = DeletionUpdate M2\n  MinLifetime = 1\n  MaxLifetime = 1\n End\nEnd\n\
+        Object Frenzy2\n Behavior = WeaponBonusUpdate M1\n  RequiredAffectKindOf = CAN_ATTACK\n\
+          ForbiddenAffectKindOf = STRUCTURE\n  BonusDuration = 20000\n  BonusDelay = 100000\n\
+          BonusRange = 200\n  BonusConditionType = FRENZY_TWO\n End\n\
+         Behavior = DeletionUpdate M2\n  MinLifetime = 1\n  MaxLifetime = 1\n End\nEnd\n\
+        Object Frenzy3\n Behavior = WeaponBonusUpdate M1\n  RequiredAffectKindOf = CAN_ATTACK\n\
+          ForbiddenAffectKindOf = STRUCTURE\n  BonusDuration = 30000\n  BonusDelay = 100000\n\
+          BonusRange = 200\n  BonusConditionType = FRENZY_THREE\n End\n\
+         Behavior = DeletionUpdate M2\n  MinLifetime = 1\n  MaxLifetime = 1\n End\nEnd\n\
+        Object Pulsing\n Behavior = WeaponBonusUpdate M1\n  BonusDuration = 10000\n\
+          BonusDelay = 1000\n  BonusRange = 200\n  BonusConditionType = FRENZY_ONE\n End\n\
+         Behavior = DeletionUpdate M2\n  MinLifetime = 5000\n  MaxLifetime = 5000\n End\nEnd\n\
+        Object Horde\n Behavior = WeaponBonusUpdate M1\n  BonusDuration = 10000\n\
+          BonusDelay = 100000\n  BonusRange = 200\n  BonusConditionType = HORDE\n End\n\
+         Behavior = DeletionUpdate M2\n  MinLifetime = 1\n  MaxLifetime = 1\n End\nEnd\n";
+    const LISTS: &str = "\
+        ObjectCreationList Frenzy1\n CreateObject\n  ObjectNames = Frenzy1\n  Count = 1\n End\n\
+         End\n\
+        ObjectCreationList Frenzy2\n CreateObject\n  ObjectNames = Frenzy2\n  Count = 1\n End\n\
+         End\n\
+        ObjectCreationList Frenzy3\n CreateObject\n  ObjectNames = Frenzy3\n  Count = 1\n End\n\
+         End\n\
+        ObjectCreationList Pulsing\n CreateObject\n  ObjectNames = Pulsing\n  Count = 1\n End\n\
+         End\n\
+        ObjectCreationList Horde\n CreateObject\n  ObjectNames = Horde\n  Count = 1\n End\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Frenzy\n ReloadTime = 240000\n RequiredScience = SCIENCE_Frenzy1\n\
+         SharedSyncedTimer = Yes\nEnd\n\
+        SpecialPower Pulsing\n ReloadTime = 1000\n RequiredScience = SCIENCE_Frenzy1\nEnd\n\
+        SpecialPower Horde\n ReloadTime = 1000\n RequiredScience = SCIENCE_Frenzy1\nEnd\n";
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Frenzy\n 2 = Command_Pulsing\n\
+         3 = Command_Horde\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Frenzy\n Command = SPECIAL_POWER\n SpecialPower = Frenzy\nEnd\n\
+        CommandButton Command_Pulsing\n Command = SPECIAL_POWER\n SpecialPower = Pulsing\nEnd\n\
+        CommandButton Command_Horde\n Command = SPECIAL_POWER\n SpecialPower = Horde\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.creation_lists.read(LISTS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    rules.game_data.frenzy_damage = [1.25, 1.5, 2.0];
+    let mut names = ImportNames::default();
+    let center = rules.objects.named("Center").unwrap();
+    names.unit_type(center, &rules).unwrap();
+    let produced = Produced::of(&rules, names, Additions::default());
+    let import = &produced.import;
+    let names = PowerNames::of("Frenzy").unwrap();
+    let id = declared("power_frenzy");
+    let center = TypeName::named("center");
+    assert_eq!(
+        produced.stores.additions.commands(&center),
+        std::slice::from_ref(&id)
+    );
+    let landing = |level: u8, condition: &str, duration_ms| BonusLanding {
+        area: declared(&format!("frenzy{level}")),
+        modifier: declared(condition),
+        duration_ms,
+    };
+    let level = |level: u8, condition: &str, duration_ms| PowerLevel {
+        tag: declared(&format!("science_frenzy{level}")),
+        then: landing(level, condition, duration_ms),
+    };
+    let cast = PowerCast::Bonus(PowerBonus {
+        own: landing(1, "frenzy_one", 10_000),
+        levels: vec![
+            level(3, "frenzy_three", 30_000),
+            level(2, "frenzy_two", 20_000),
+        ],
+    });
+    let reload = PowerReload {
+        reload_ms: 240_000,
+        holder: CooldownHolder::Player,
+        public: false,
+    };
+    let expected = ImportedAction {
+        keys: cast.keys(Some(names.when()), reload, "action-power-frenzy"),
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(import.actions[&id], expected);
+    // Its table: the first case its caster's tags hold, the third level's before the second's,
+    // then its own.
+    let table = Toml::write(&import.actions[&id].table());
+    let resolve = &table[table.find("[[on_resolve]]").unwrap()..];
+    let order = [
+        "[[on_resolve]]\nto = \"source\"",
+        "when = \"all:science_frenzy3\"",
+        "area = \"frenzy3\"",
+        "duration_ms = 30000\nid = \"frenzy_three\"",
+        "when = \"all:science_frenzy2\"",
+        "area = \"frenzy2\"",
+        "duration_ms = 20000\nid = \"frenzy_two\"",
+        "area = \"frenzy1\"",
+        "duration_ms = 10000\nid = \"frenzy_one\"",
+    ];
+    let mut from = 0;
+    for line in order {
+        let at = resolve[from..].find(line);
+        let at = at.unwrap_or_else(|| panic!("{line} after {from} of {resolve}"));
+        from += at + line.len();
+    }
+    assert!(table.contains("when = \"all:power_frenzy\""), "{table}");
+    // Each marker an area of 200 m of its allies that may attack, but structures, at once.
+    let area = AreaWrite {
+        radius: Num::int(200),
+        duration_ms: 0,
+        affects: Some(FilterData::parse("allies:can_attack:!structure").unwrap()),
+    };
+    let areas: Vec<(&str, &AreaWrite)> = produced
+        .stores
+        .additions
+        .iter()
+        .filter_map(|(name, added)| Some((name.as_str(), added.area.as_ref()?)))
+        .collect();
+    assert_eq!(
+        areas,
+        [("frenzy1", &area), ("frenzy2", &area), ("frenzy3", &area)]
+    );
+    // The first science's perk gives the power's tag, each level's its own; each condition's
+    // modifier adds its damage past 1 to Frenzy's stat: 0.25, 0.5 and 1.
+    let tagged = |tag: &str| ImportedModifier::tagged(&declared(tag));
+    assert_eq!(
+        import.powers.modifiers,
+        BTreeMap::from([
+            (declared("science_frenzy1"), tagged("power_frenzy")),
+            (declared("science_frenzy2"), tagged("science_frenzy2")),
+            (declared("science_frenzy3"), tagged("science_frenzy3")),
+        ])
+    );
+    let frenzy = rules.names.frenzy_damage.clone();
+    let modifiers = &produced.stores.modifiers;
+    for (condition, added) in [
+        ("frenzy_one", Num::QUARTER),
+        ("frenzy_two", Num::HALF),
+        ("frenzy_three", Num::ONE),
+    ] {
+        let expected = ImportedModifier::adding([(frenzy.clone(), Number::from(added))]);
+        assert_eq!(modifiers.of(condition), &expected, "{condition}");
+    }
+    // A marker that pulses again finds no marker; a horde's condition no frenzy's stat. The
+    // power that lands is short of what the original reaches.
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Frenzy", PowerDropCause::BonusReach),
+            ("Command_Pulsing", PowerDropCause::NoMarker),
+            ("Command_Horde", PowerDropCause::Bonus),
+        ]
+    );
+}
+
+#[test]
 fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_its_slots_lock() {
     // A storm's power, of no `CreateLocation`, at the edge near its building by default, orders
     // its building's attack of its point with `PRIMARY` for 9 shots, as `AttackNugget::create`
@@ -2997,9 +3174,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         dive: None,
         delay_ms_max: None,
     };
-    let heavy = StrikeLevel {
+    let heavy = PowerLevel {
         tag: declared("science_carpet3"),
-        runs: vec![lone("drop_heavy", 2), lone("drop2_heavy", 4)],
+        then: vec![lone("drop_heavy", 2), lone("drop2_heavy", 4)],
     };
     let strike = PowerStrike::new(vec![run], vec![heavy]);
     assert_eq!(import.actions[&levels.id].made, MadeSection::Strike(strike));

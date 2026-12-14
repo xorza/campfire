@@ -81,6 +81,8 @@ pub(crate) enum ModuleClass {
     Stealth,
     StealthDetector,
     ShroudChange,
+    /// A `WeaponBonusUpdate`, which gives a weapon bonus to the allies about its object.
+    WeaponBonus,
     HeightDie,
     /// A `SmartBombTargetHomingUpdate`, which steers its bomb toward its target.
     SmartBombHoming,
@@ -294,6 +296,7 @@ impl ModuleClass {
         ("stealthupdate", Self::Stealth),
         ("stealthdetectorupdate", Self::StealthDetector),
         ("dynamicshroudclearingrangeupdate", Self::ShroudChange),
+        ("weaponbonusupdate", Self::WeaponBonus),
         ("heightdieupdate", Self::HeightDie),
         ("smartbombtargethomingupdate", Self::SmartBombHoming),
         ("physicsbehavior", Self::Physics),

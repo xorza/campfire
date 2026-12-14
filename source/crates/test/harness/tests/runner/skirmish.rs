@@ -11,6 +11,7 @@ use campfire_math::Num;
 use campfire_mode::{Choices, MatchEnd, ModeWorld, Offer, PlayerSlotPick};
 use campfire_players::{HeldOut, PlayersWorld};
 use campfire_production::Production;
+use campfire_progression::PlayerExperience;
 use campfire_protocol::{Outcome, PlayerSlotPlan, SessionLog};
 use campfire_runner::{Replay, SessionWorld};
 use campfire_sim::StableId;
@@ -195,10 +196,10 @@ fn a_slot_starts_as_its_hosts_pick_and_one_of_no_pick_draws_its_faction_and_keep
     let outpost: PlayerSlotPick = "0:faction=outpost".parse().unwrap();
     let fixed = unpicked(plan).player_slot_picked(&[outpost]).start();
     let world = fixed.game();
-    // Each player slot's row holds its faction, then its start, which none picked.
+    // Each player slot's row holds its faction, then its rank and its start, which none picked.
     let chosen = world.resource::<Choices>().offers();
-    let faction = |player_slot: usize| chosen[2 * player_slot];
-    assert_eq!(chosen[..2], [Some(Offer::new(1)), None]);
+    let faction = |player_slot: usize| chosen[3 * player_slot];
+    assert_eq!(chosen[..3], [Some(Offer::new(1)), None, None]);
     assert_eq!(owned(world, "center", 0).len(), 1);
     assert!(owned(world, "dozer", 0).is_empty());
     for player_slot in [1, 2] {
@@ -221,7 +222,9 @@ fn a_slot_starts_as_its_hosts_pick_and_one_of_no_pick_draws_its_faction_and_keep
 fn a_player_slot_that_picks_a_base_start_gets_its_factions_base_beside_its_start() {
     // Player 1 picked the start `base`: beside its center and dozer, its faction's base, a second
     // center and `base_count` dozers, 2; the bot of slot 2 picked none, and starts as standard
-    // (09-zero-hour.md, A player slot picks its start; 09-zero-hour.md, A base start).
+    // (09-zero-hour.md, A player slot picks its start; 09-zero-hour.md, A base start). The bot
+    // picked the rank `rank_2`, and starts at the track's level 2, its experience 100; player 1
+    // picked none, and starts at level 1 (other-powers.md, A player slot picks its rank).
     let plan = [
         PlayerSlotPlan::Player,
         PlayerSlotPlan::Bot,
@@ -232,6 +235,7 @@ fn a_player_slot_that_picks_a_base_start_gets_its_factions_base_beside_its_start
         "1:faction=base",
         "2:faction=base",
         "0:start=base",
+        "1:rank=rank_2",
     ]
     .map(|pick| pick.parse::<PlayerSlotPick>().unwrap());
     let fixed = unpicked(plan).player_slot_picked(&picks).start();
@@ -244,6 +248,13 @@ fn a_player_slot_that_picks_a_base_start_gets_its_factions_base_beside_its_start
     };
     assert_eq!(counts(0), [2, 3]);
     assert_eq!(counts(1), [1, 1]);
+    let rank = |player_slot| {
+        let player = world.player_entity(PlayerSlot::new(player_slot)).unwrap();
+        let experience = world.get::<PlayerExperience>(player).unwrap();
+        let rank = experience.get().iter().next().unwrap();
+        (rank.xp, rank.level.get())
+    };
+    assert_eq!([rank(0), rank(1)], [(Num::ZERO, 1), (Num::int(100), 2)]);
 }
 
 #[test]

@@ -12,12 +12,12 @@ use crate::pins::{
     AvengerSteps, BikeSteps, BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ContainedCounts,
     CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DrivenCounts, DroneSteps,
     DropZoneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts,
-    GarrisonSteps, HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts,
-    MapCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps,
-    PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
-    SalvageSteps, ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts,
-    StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps,
-    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    FrenzySteps, GarrisonSteps, HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps,
+    LookCounts, MapCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps,
+    PlanSteps, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
+    SaleSteps, SalvageSteps, ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps,
+    StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn,
+    ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play::Play;
 
@@ -287,6 +287,9 @@ pub(crate) enum CheckFailure {
     /// The mines play's field or its mine differ from the expected.
     #[display("it played the mines as {_0}")]
     MinesPlay(Box<Differs<MinesSteps>>),
+    /// The Frenzy play's damage, its spared dozer or its time differ from the expected.
+    #[display("it played Frenzy as {_0}")]
+    FrenzyPlay(Box<Differs<FrenzySteps>>),
     /// A superweapon play's timers or strike differ from the expected.
     #[display("it played the superweapon as {_0}")]
     SuperweaponPlay(Box<Differs<SuperweaponSteps>>),

@@ -944,6 +944,16 @@ pub(crate) struct SuperweaponMeasures {
     pub(crate) killed: u32,
 }
 
+/// The Frenzy play's steps (other-powers.md, A frenzy is an area's timed modifier): what Frenzy
+/// added to the Red Guard's damage and to the dozer's as it landed, and the ticks after it landed
+/// that the Red Guard's held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FrenzySteps {
+    pub(crate) raised: Num,
+    pub(crate) spared: Num,
+    pub(crate) held_ticks: u64,
+}
+
 /// A weapon of the Technical the salvage play tells apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TechnicalWeapon {
@@ -1654,6 +1664,21 @@ impl SuperweaponSteps {
             measures,
             timer_ms,
             again_ms: timer_ms,
+        }
+    }
+}
+
+impl FrenzySteps {
+    /// The play's steps: the Red Guard's damage up by `FRENZY_ONE`'s 110%, the `f32` 1.1 less 1,
+    /// 0.10000002384185791015625, which is 1,677,722 steps of 2⁻²⁴ exactly; the dozer's, which
+    /// may not attack, by none; and the Red Guard's through the marker's `BonusDuration`, 10 s,
+    /// 300 ticks, after the tick it landed, as a modifier holds through its tick and its ticks
+    /// after.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            raised: Num::from_bits(1_677_722),
+            spared: Num::ZERO,
+            held_ticks: 10 * HZ,
         }
     }
 }

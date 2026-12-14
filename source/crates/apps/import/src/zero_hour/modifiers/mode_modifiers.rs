@@ -79,6 +79,8 @@ pub enum ModifierSource {
     Rider,
     #[display("a battle plan")]
     BattlePlan,
+    #[display("a frenzy")]
+    Frenzy,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

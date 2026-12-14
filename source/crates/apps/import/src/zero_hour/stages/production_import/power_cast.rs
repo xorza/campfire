@@ -18,6 +18,7 @@ use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::stages::production_import::power_bonus::PowerBonus;
 
 /// The param of a power's cast that its heal reads, its building's stat of the power's heal.
 const HEAL: &str = "heal";
@@ -32,7 +33,8 @@ const HEAL: &str = "heal";
 /// slot's lock; a missile of its game's weapon `weapon`, of its projectile type `missile`, whose
 /// end spawns `blast`; or a beam of the type `beam` at the point, tied to its building, which
 /// leaves after `life_ms` (09-zero-hour.md, The Particle Cannon's beam is a unit its building
-/// drives).
+/// drives); or a frenzy's area at the point, of its level (other-powers.md, A frenzy is an area's
+/// timed modifier).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PowerCast {
     Heal {
@@ -55,6 +57,7 @@ pub(crate) enum PowerCast {
         beam: DeclaredName,
         life_ms: u64,
     },
+    Bonus(PowerBonus),
 }
 
 /// The blast a neutron missile's end spawns on its caster's team: a unit of the type `unit_type`
@@ -202,9 +205,11 @@ impl PowerCast {
                     Param::Scaling(heal),
                 )])
             }
-            Self::Scan { .. } | Self::Attack { .. } | Self::Missile { .. } | Self::Beam { .. } => {
-                BTreeMap::new()
-            }
+            Self::Scan { .. }
+            | Self::Attack { .. }
+            | Self::Missile { .. }
+            | Self::Beam { .. }
+            | Self::Bonus(_) => BTreeMap::new(),
         };
         ActionKeys {
             params,
@@ -282,6 +287,11 @@ impl PowerCast {
                     },
                 }];
                 table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+                return table;
+            }
+            Self::Bonus(bonus) => {
+                let mut table = keys.table(&CastData {});
+                table.insert("on_resolve".to_owned(), bonus.on_resolve());
                 return table;
             }
             Self::Attack { modifier, shots } => {

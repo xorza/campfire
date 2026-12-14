@@ -101,6 +101,9 @@ pub(crate) enum Play {
     Nuke,
     /// GLA's Scud Storm waits its timer and fires at America's command center.
     ScudStorm,
+    /// China, at rank 3, learns Frenzy and casts it at its Red Guard, whose damage rises for its
+    /// time.
+    Frenzy,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

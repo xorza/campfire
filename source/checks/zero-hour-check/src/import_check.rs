@@ -40,13 +40,13 @@ use crate::golden::{Golden, Measured};
 use crate::pins::{
     AvengerSteps, BikeSteps, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
     DemolitionsSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps,
-    FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
-    HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps,
-    PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
-    SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts,
-    StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps,
-    TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps,
-    UpgradedCounts, WorkerSteps,
+    FactorySteps, FightSteps, Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, HZ,
+    HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps,
+    OrdersSteps, PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
+    RoadCounts, SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps,
+    StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
+    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
+    UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
@@ -1385,6 +1385,15 @@ impl ImportCheck<'_> {
                 self.measured.scud_storm = Some(steps.measures);
                 self.superweapon(steps, expected, 300_000);
                 info!(steps = ?steps, "player 1's Scud Storm waited its timer and fired");
+            }
+            PlayOutcome::Frenzy(frenzy) => {
+                self.failures.extend(
+                    Differs::of(frenzy, FrenzySteps::expected()).map(CheckFailure::FrenzyPlay),
+                );
+                info!(
+                    steps = ?frenzy,
+                    "player 1 learned Frenzy at rank 3 and cast it at its Red Guard"
+                );
             }
             PlayOutcome::Base(base) => {
                 let expected = self.pinned(|golden| golden.base, base);

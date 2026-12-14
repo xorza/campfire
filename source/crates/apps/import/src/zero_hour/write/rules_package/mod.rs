@@ -318,6 +318,19 @@ impl ModeImport<'_> {
             slot: None,
             values: ["standard", "base"].map(declared).into(),
         };
+        // A start at each rank of the player track, `rank_<n>` from 1, the first alone of a game
+        // of no ranks (other-powers.md, A player slot picks its rank).
+        let ranks = (sciences.track.as_ref()).map_or(1, |(_, track)| track.levels.get().len() + 1);
+        let rank_choice = ChoiceData {
+            name: text("choice-rank"),
+            offers: Offers::Values,
+            unique: false,
+            count: NonZeroU8::MIN,
+            slot: None,
+            values: (1..=ranks)
+                .map(|rank| declared(&format!("rank_{rank}")))
+                .collect(),
+        };
         let faction = ChoiceData {
             name: text("choice-faction"),
             offers: Offers::Values,
@@ -369,6 +382,7 @@ impl ModeImport<'_> {
             choices: Some(BTreeMap::from([
                 (declared(FACTION), faction),
                 (declared("start"), start_choice),
+                (declared("rank"), rank_choice),
             ])),
             ..ModePatch::default()
         });
@@ -539,8 +553,9 @@ pub(crate) fn guard(ai: HumanAi) -> Result<ModeGuardPatch, ZeroHourError> {
 /// The imported package's text in its own language: the names its mode data gives, and each of
 /// `texts`, an action's name by its message.
 pub(crate) fn mode_text(texts: &BTreeMap<String, String>) -> String {
-    let mut text =
-        String::from("mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\n");
+    let mut text = String::from(
+        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n",
+    );
     for team in ImportTeam::all() {
         writeln!(text, "{} = {}", team.text_id(), team.text()).expect("text writes into a string");
     }

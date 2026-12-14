@@ -783,17 +783,23 @@ impl<'a> ConvertedWeapon<'a> {
         BonusData::of(stats).expect("the garrison's stat")
     }
 
-    /// The stats a weapon's damage takes: the veterancy's, the garrison's, the battle plans' when
-    /// one changes it, and its upgrade's `bonus`.
+    /// The stats a weapon's damage takes: the veterancy's, the garrison's, the battle plans' and
+    /// Frenzy's when one changes it, and its upgrade's `bonus`.
     fn damage_bonus_stats(rules: &ZeroHourRules, bonus: Option<&DamageBonus>) -> BonusData {
         let names = &rules.names;
         let plan = Self::planned(rules, |bonus| bonus.damage).then(|| names.plan_damage.clone());
+        let frenzied = rules
+            .game_data
+            .frenzy_damage
+            .iter()
+            .any(|&factor| factor != 1.0);
+        let frenzy = frenzied.then(|| names.frenzy_damage.clone());
         let upgrade = bonus.map(|bonus| bonus.stat.clone());
         let fixed = [
             names.veterancy_damage.clone(),
             names.garrison_damage.clone(),
         ];
-        let stats = fixed.into_iter().chain(plan).chain(upgrade);
+        let stats = fixed.into_iter().chain(plan).chain(frenzy).chain(upgrade);
         BonusData::of(stats).expect("the veterancy's stat at least")
     }
 
