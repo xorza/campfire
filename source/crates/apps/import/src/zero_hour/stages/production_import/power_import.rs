@@ -1,16 +1,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU32};
 
-use campfire_actions::CooldownHolder;
+use campfire_actions::{ActionKeys, CooldownHolder, Targeting};
 use campfire_airfields::RunEdge;
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num};
-use campfire_production::{DriveData, DriveFastData, DrivenData};
-use campfire_values::{AnyOf, FilterData, Stat, TagFilterData};
+use campfire_production::{
+    BuildData, BuildStart, ConstructData, DriveData, DriveFastData, DrivenData,
+};
+use campfire_values::{AnyOf, FilterData, Number, Ranked, Share, Stat, TagFilterData};
 
 use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::ini::creation_list_ini::{Creation, CreationNugget, IniAttack};
+use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
@@ -166,12 +169,28 @@ impl<'r, M> PowerAt<'r, '_, M> {
         unit: Option<NamedObject<'r>>,
     ) -> MadePower<'r> {
         let message = action_message(&id);
+        let keys = cast.keys(when, self.reload(), &message);
+        let action = ImportedAction {
+            keys,
+            made: MadeSection::Cast(cast),
+        };
+        self.made_action(cx, id, action, sciences, unit)
+    }
+
+    /// What its button made: `action` of the id `id`, of `sciences`, and its `unit`, if it has
+    /// one.
+    fn made_action(
+        &self,
+        cx: &ProductionCx<'r, '_>,
+        id: DeclaredName,
+        action: ImportedAction,
+        sciences: Vec<String>,
+        unit: Option<NamedObject<'r>>,
+    ) -> MadePower<'r> {
+        let message = action_message(&id);
         let text = ProductionImport::text(&cx.rules.strings, self.button.button, self.name);
         MadePower {
-            action: Some(ImportedAction {
-                keys: cast.keys(when, self.reload(), &message),
-                made: MadeSection::Cast(cast),
-            }),
+            action: Some(action),
             run_actions: BTreeMap::new(),
             id,
             message,
@@ -179,6 +198,59 @@ impl<'r, M> PowerAt<'r, '_, M> {
             sciences,
             unit,
         }
+    }
+}
+
+/// How the object a construct button places ends (other-powers.md, A start becomes its tunnel):
+/// its fixed `LifetimeUpdate` time, `life_ms`, after which it becomes the one object `becomes`
+/// that its one `CreateObjectDie`, of every death, makes by its list `list` where it died, and
+/// whether that takes the damage it had, `TransferPreviousHealth`.
+#[derive(Debug, Clone, Copy)]
+struct StartEnd<'r> {
+    life_ms: NonZeroU32,
+    becomes: &'r IniObject,
+    list: &'r str,
+    transfers_health: bool,
+}
+
+impl<'r> StartEnd<'r> {
+    /// How `start` ends, of `rules`; `Construct` for a start of no fixed life, or one that
+    /// becomes other than one object where it died, for every death, at any level and status.
+    fn of(start: &'r IniObject, rules: &'r ZeroHourRules) -> Result<Self, PowerDropCause> {
+        let [least, most] = start.lifetime_ms().ok_or(PowerDropCause::Construct)?;
+        if least != most {
+            return Err(PowerDropCause::Construct);
+        }
+        let ms = game_time::of_duration(least).map_err(|_| PowerDropCause::Construct)?;
+        let life_ms = u32::try_from(ms).ok().and_then(NonZeroU32::new);
+        let life_ms = life_ms.ok_or(PowerDropCause::Construct)?;
+        let [die] = start.create_dies() else {
+            return Err(PowerDropCause::Construct);
+        };
+        if die.deaths != DeathTypes::ALL || die.filtered {
+            return Err(PowerDropCause::Construct);
+        }
+        let list = die.list.as_deref().ok_or(PowerDropCause::Construct)?;
+        let nuggets = rules.creation_lists.lists().get(list);
+        let Some([CreationNugget::Objects(creation)]) = nuggets.map(|nuggets| &**nuggets) else {
+            return Err(PowerDropCause::Construct);
+        };
+        let [becomes] = &*creation.names else {
+            return Err(PowerDropCause::Construct);
+        };
+        if creation.count != 1 || creation.offset != [0.0; 3] || creation.inside {
+            return Err(PowerDropCause::Construct);
+        }
+        let becomes = rules
+            .objects
+            .named(becomes)
+            .ok_or(PowerDropCause::Construct)?;
+        Ok(Self {
+            life_ms,
+            becomes,
+            list,
+            transfers_health: die.transfers_health,
+        })
     }
 }
 
@@ -216,6 +288,134 @@ impl PowerImport {
         let made = self.convert(cx, needed, producer, named);
         made.map_err(|cause| cx.stores.losses.drop(Dropped::of(named.name, cause)))
             .ok()
+    }
+
+    /// Converts the special power construct button `named` of the set of `producer` to a build of
+    /// its producer, made once (other-powers.md, A power that constructs is a build): of an
+    /// `OCLSpecialPower` made where its player aims, whose list makes one object, which the build
+    /// places as a builder's order places its building, whole at once, on its player's timer
+    /// under `SharedSyncedTimer`, while its producer holds the tag of the power's science; its
+    /// action and the object, unless it drops the button.
+    pub(super) fn construct<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+    ) -> Option<MadePower<'r>> {
+        let made = self.constructed(cx, producer, named);
+        made.map_err(|cause| cx.stores.losses.drop(Dropped::of(named.name, cause)))
+            .ok()
+    }
+
+    /// What the construct button `named` makes, or why it drops the button.
+    fn constructed<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let power = named.button.power.as_deref();
+        let held = power.and_then(|name| Some((name, rules.powers.named(name)?)));
+        let (name, power) = held.ok_or(PowerDropCause::NoPower)?;
+        let mut modules = producer.object.powers().ocl.iter();
+        let module = modules.find(|module| module.power.as_deref() == Some(name));
+        let module = module.ok_or(PowerDropCause::NoPower)?;
+        if !matches!(
+            module.location,
+            CreateLocation::AtLocation | CreateLocation::AboveLocation
+        ) {
+            return Err(PowerDropCause::NotAtLocation);
+        }
+        let variants = self.lists.get(name).map_or(&[][..], Vec::as_slice);
+        let made_before = match variants.iter().position(|made| made == module) {
+            Some(_) => true,
+            None if variants.is_empty() => false,
+            None => return Err(PowerDropCause::OtherLists),
+        };
+        let at = PowerAt {
+            name,
+            power,
+            module,
+            button: named,
+        };
+        let list = module.list.as_deref().ok_or(PowerDropCause::Construct)?;
+        let nuggets = rules.creation_lists.lists().get(list);
+        let Some([CreationNugget::Objects(creation)]) = nuggets.map(|nuggets| &**nuggets) else {
+            return Err(PowerDropCause::Construct);
+        };
+        let [object] = &*creation.names else {
+            return Err(PowerDropCause::Construct);
+        };
+        let object = rules
+            .objects
+            .named(object)
+            .ok_or(PowerDropCause::Construct)?;
+        if creation.count != 1 || creation.offset != [0.0; 3] || !module.upgrades.is_empty() {
+            return Err(PowerDropCause::Construct);
+        }
+        let science = (power.science.as_deref()).ok_or(PowerDropCause::NoScience)?;
+        let names = PowerNames::of(name).map_err(|_| PowerDropCause::LongName)?;
+        let perk = ImportName::latin(science).declared();
+        let perk = perk.map_err(|_| PowerDropCause::LongName)?;
+        let typed = cx.names.unit_type(object, rules);
+        let typed = typed.map_err(|_| PowerDropCause::Construct)?;
+        if !made_before {
+            names.grant(&mut self.modifiers, perk);
+        }
+        let reload = at.reload();
+        let message = action_message(&names.id);
+        let keys = ActionKeys {
+            windup_ms: Some(Ranked::One(Number::from(0))),
+            ..reload.keys(Some(names.when()), &message)
+        };
+        let unit = NamedObject {
+            name: typed.name.clone(),
+            object: typed.object,
+        };
+        let end = StartEnd::of(object, rules)?;
+        let becomes = cx.names.unit_type(end.becomes, rules);
+        let becomes = becomes.map_err(|_| PowerDropCause::Construct)?.name.clone();
+        let death = ImportName::latin(end.list).id("death");
+        let death = death.map_err(|_| PowerDropCause::LongName)?;
+        let build = BuildData {
+            unit_type: unit.name.declared().clone(),
+            requires: None,
+            construct: ConstructData::Alone,
+            start: BuildStart::Order,
+            start_life: Some(Share::ALL),
+            cancel_refund: None,
+            placement: None,
+            life_ms: Some(end.life_ms),
+        };
+        let action = ImportedAction {
+            keys,
+            made: MadeSection::Build(build),
+        };
+        let deaths = &mut cx.stores.additions.type_mut(&unit.name).deaths;
+        if !deaths.contains(&death) {
+            deaths.push(death.clone());
+        }
+        if end.transfers_health {
+            let lost = Dropped::of(&unit.object.name, PowerDropCause::ConstructHealth);
+            cx.stores.losses.drop(lost);
+        }
+        let id = names.id.clone();
+        let mut made = at.made_action(cx, id, action, vec![science.to_owned()], Some(unit));
+        if made_before {
+            made.action = None;
+        } else {
+            self.lists
+                .entry(name.to_owned())
+                .or_default()
+                .push(module.clone());
+            let becomes = ImportedAction {
+                keys: ActionKeys::new(Targeting::None),
+                made: MadeSection::Becomes(becomes.declared().clone()),
+            };
+            made.run_actions.insert(death, becomes);
+        }
+        Ok(made)
     }
 
     /// What `power` makes, or why it drops the button.

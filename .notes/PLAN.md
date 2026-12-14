@@ -30,7 +30,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R18. The other powers**, as [its proposal](../docs/design/other-powers.md) ends it, in batches:
-  - [ ] **Batch 4: Sneak Attack.** A cast may place its unit (actions, client); a start becomes its tunnel (import).
   - [ ] **Batch 5: the disabling strikes.** The Leaflet Drop's and the EMP Pulse's ends disable, a homing bomb falls straight, and a minefield may ring a point (actions, import), so the cluster mines and the MOAB convert.
   - [ ] **Batch 6: money.** A cash hack is a steal, and a bounty is a perk's effect (mode, import).
   - [ ] **Batch 7: spies.** A player may spy (vision, stats); the CIA's intelligence and the satellite hacks convert (import).

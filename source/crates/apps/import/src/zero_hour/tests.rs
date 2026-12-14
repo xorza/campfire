@@ -472,6 +472,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         start_life: Share::billionths(833_334),
         cancel_refund: None,
         placement: None,
+        life_ms: None,
     };
     let mut barracks = ActionData::of(Targeting::Point, barracks);
     barracks.keys.range = meters(10);
@@ -488,6 +489,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         start_life: None,
         cancel_refund: None,
         placement: None,
+        life_ms: None,
     };
     let mut power_plant = ActionData::of(Targeting::Point, power_plant);
     power_plant.keys.range = meters(10);

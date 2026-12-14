@@ -38,6 +38,7 @@ mod capture_play;
 mod cause_counts;
 mod combat_play;
 mod command_line;
+mod construct_play;
 mod crush_play;
 mod decal_ground;
 mod defense_play;

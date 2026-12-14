@@ -4,7 +4,7 @@ use bevy_ecs::query::{Added, QueryState, Without};
 use bevy_ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut, SystemState};
 use bevy_ecs::world::{EntityMut, Mut, World};
 use campfire_actions::{
-    ActionBook, ActionKind, ActionSlots, Cooldowns, Payer, SlotCommit, SlotTimes,
+    ActionBook, ActionKind, ActionSlots, Cooldowns, Payer, PlayerCooldowns, SlotCommit, SlotTimes,
 };
 use campfire_common::Tick;
 use campfire_declarations::{ById, RoleForm};
@@ -18,7 +18,7 @@ use campfire_sim::{
 use campfire_stats::{StatsWorld, UnitPools};
 use campfire_units::{
     Body, BuildTarget, Dead, GridBuild, Life, MapBook, Owner, SpawnAt, Spawner, StatusTags,
-    Unfinished, Walk,
+    TimedDeath, Unfinished, Walk,
 };
 use campfire_values::{Allegiance, Team, UnitTags, UnitType};
 use campfire_vision::TeamSight;
@@ -226,6 +226,7 @@ impl Construction {
             .expect("a build's slot holds its action");
         let book = world.resource::<ActionBook>();
         let build = book.get(action).expect("a build in the book");
+        let kept = build.cooldown.kept();
         start.price.of_all(build.resource_cost(start.rank), paid);
         let time = build
             .windup_ticks(start.rank)
@@ -249,17 +250,29 @@ impl Construction {
                 pay(&mut unit, None);
             }
         }
-        let mut times = world
-            .get_mut::<SlotTimes>(entity)
-            .expect("a builder has slot times");
-        Cooldowns::of(&mut times, None).commit(SlotCommit {
+        // A build whose player keeps its cooldown cools on the player too (other-powers.md, A
+        // power that constructs is a build).
+        let commit = SlotCommit {
             slot: order.slot,
             now,
             ready_at: now.after(start.cooldown),
             charges: start.charges,
             toggle: false,
-            player: None,
-        });
+            player: kept,
+        };
+        if let Some(player) = player.filter(|_| kept.is_some()) {
+            let [mut unit, mut player] = world.entity_mut([entity, player]);
+            let mut times = unit
+                .get_mut::<SlotTimes>()
+                .expect("a builder has slot times");
+            let held = player.get_mut::<PlayerCooldowns>().map(Mut::into_inner);
+            Cooldowns::of(&mut times, held).commit(commit);
+        } else {
+            let mut times = world
+                .get_mut::<SlotTimes>(entity)
+                .expect("a builder has slot times");
+            Cooldowns::of(&mut times, None).commit(commit);
+        }
         // The site is the server's, which a client predicts no spawn of: the order ends, so the
         // build starts once, and the server's, turned to the site, comes back by replication.
         if F::PREDICTS {
@@ -283,6 +296,7 @@ impl Construction {
             .of(action)
             .expect("a build's spec is in the book");
         let start_life = spec.start_life;
+        let life = spec.life;
         let one_holds = matches!(spec.style, Style::Builder);
         let stays = !matches!(spec.style, Style::Alone);
         // The site's life starts at its share of the most its type's life holds, as it spawns; a
@@ -307,7 +321,14 @@ impl Construction {
             holder,
         });
         let status = StatusTags::from([Production::CONSTRUCTING]);
-        let site = Spawner::spawn(world, at, (site_part, status));
+        let site = match life {
+            None => Spawner::spawn(world, at, (site_part, status)),
+            Some(life) => {
+                let now = world.resource::<SimTick>().start();
+                let dies = TimedDeath::at(now.after(life));
+                Spawner::spawn(world, at, (site_part, status, dies))
+            }
+        };
         if let Some(mut life) = world.get_mut::<Life>(site) {
             life.take(gain);
         }
@@ -399,8 +420,8 @@ impl Construction {
                 continue;
             };
             let range = slots
-                .meters_in(&book, slot)
-                .expect("a build order's slot is learned and reaches in meters");
+                .range_in(&book, slot)
+                .expect("a build order's slot is learned");
             let placed = BuildFootprint {
                 position: at.get(),
                 body: *site_body,

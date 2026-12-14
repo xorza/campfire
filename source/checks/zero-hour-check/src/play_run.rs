@@ -13,6 +13,7 @@ use crate::base_play::BasePlay;
 use crate::bike_play::BikePlay;
 use crate::capture_play::CapturePlay;
 use crate::combat_play::CombatPlay;
+use crate::construct_play::ConstructPlay;
 use crate::crush_play::CrushPlay;
 use crate::defense_play::DefensePlay;
 use crate::demolitions_play::DemolitionsPlay;
@@ -34,12 +35,12 @@ use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
 use crate::pilot_play::PilotPlay;
 use crate::pins::{
-    AvengerSteps, BikeSteps, BotMatchEnd, CaptureSteps, CombatSteps, CrushSteps, DefenseTicks,
-    DemolitionsSteps, DeploySteps, DroneSteps, DropZoneSteps, EntrySteps, FrenzySteps,
-    GarrisonSteps, HelicopterSteps, HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks,
-    OrdersSteps, PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps,
-    ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps, StealSteps, StealthSteps, SuperweaponSteps,
-    SupplySteps, ToxinSteps, TransportSteps, TunnelSteps, WorkerSteps,
+    AvengerSteps, BikeSteps, BotMatchEnd, CaptureSteps, CombatSteps, ConstructSteps, CrushSteps,
+    DefenseTicks, DemolitionsSteps, DeploySteps, DroneSteps, DropZoneSteps, EntrySteps,
+    FrenzySteps, GarrisonSteps, HelicopterSteps, HijackSteps, JetTicks, LineSteps, MinesSteps,
+    MissileTicks, OrdersSteps, PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps,
+    ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps, StealSteps, StealthSteps,
+    SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -133,6 +134,7 @@ pub(crate) enum PlayOutcome {
     Scrambler(ScramblerSteps),
     Ambush(SpawnSteps),
     SpyDrone(SpawnSteps),
+    SneakAttack(ConstructSteps),
     Base(BotMatchEnd),
     Attack(BotMatchEnd),
     Drive(StartDrive),
@@ -290,6 +292,9 @@ impl PlayRunner<'_> {
             }
             Play::SpyDrone => {
                 PlayOutcome::SpyDrone(SpawnPlay::SPY_DRONE.run(packages, rate, tools, failures)?)
+            }
+            Play::SneakAttack => {
+                PlayOutcome::SneakAttack(ConstructPlay::run(packages, rate, tools, failures)?)
             }
             Play::Base => PlayOutcome::Base(BasePlay::run(packages, rate, tools, failures)?),
             Play::Attack => PlayOutcome::Attack(AttackPlay::run(packages, rate, tools, failures)?),

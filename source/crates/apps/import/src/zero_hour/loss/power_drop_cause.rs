@@ -183,4 +183,14 @@ pub enum PowerDropCause {
     /// skips them, and their death on such ground (other-powers.md, A scatter is free of bodies
     /// alone).
     SpawnLeftovers,
+    /// Its construct button's list places other than one object of a unit type where its player
+    /// aims, of no science's other list, or that object lives other than a fixed time and then
+    /// becomes one object its `CreateObjectDie` makes where it died, of every death
+    /// (other-powers.md, A power that constructs is a build; other-powers.md, A start becomes its
+    /// tunnel).
+    Construct,
+    /// What its placed object becomes takes none of the damage the object had before it died,
+    /// which the original's `TransferPreviousHealth` moves to it (other-powers.md, A start
+    /// becomes its tunnel).
+    ConstructHealth,
 }

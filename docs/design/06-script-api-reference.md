@@ -509,6 +509,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `start_life` | production | since 1.0 |
 | `cancel_refund` | production | since 1.0 |
 | `placement` | production | since 1.0 |
+| `life_ms` | production | since 1.0 |
 | `resource` | production | since 1.0 |
 | `take` | production | since 1.0 |
 | `unit` | production | since 1.0 |

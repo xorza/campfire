@@ -137,6 +137,7 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
             start_life: None,
             cancel_refund: None,
             placement: None,
+            life_ms: None,
         }),
     };
     let mut import = ProductionImport::default();
@@ -2789,6 +2790,111 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
             ("Command_Pair", PowerDropCause::NoMarker),
             ("Command_Nobody", PowerDropCause::Spawn),
             ("Command_Mixed", PowerDropCause::NoMarker),
+        ]
+    );
+}
+
+#[test]
+fn a_construct_power_is_a_build_of_its_start_that_lives_its_time_and_becomes_its_tunnel() {
+    // Sneak Attack: the center's construct button places its start as a build at once, anywhere,
+    // whole, on its player's timer, while the center holds the science's tag; the start lives its
+    // 5000 ms and becomes its tunnel where it died, which keeps none of its damage. A start of no
+    // fixed life drops its button.
+    const OBJECTS: &str = "\
+        Object Center\n CommandSet = CenterSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Sneak\n  OCL = SneakStart\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Fleeting\n  OCL = FleetingStart\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+        End\n\
+        Object Start\n\
+         Behavior = LifetimeUpdate M1\n  MinLifetime = 5000\n  MaxLifetime = 5000\n End\n\
+         Behavior = CreateObjectDie M2\n  CreationList = SneakTunnel\n\
+          TransferPreviousHealth = Yes\n End\n\
+        End\n\
+        Object Fleeting\n\
+         Behavior = LifetimeUpdate M1\n  MinLifetime = 1000\n  MaxLifetime = 2000\n End\n\
+         Behavior = CreateObjectDie M2\n  CreationList = SneakTunnel\n End\n\
+        End\n\
+        Object Tunnel\nEnd\n";
+    const LISTS: &str = "\
+        ObjectCreationList SneakStart\n CreateObject\n  ObjectNames = Start\n End\nEnd\n\
+        ObjectCreationList FleetingStart\n CreateObject\n  ObjectNames = Fleeting\n End\nEnd\n\
+        ObjectCreationList SneakTunnel\n CreateObject\n  ObjectNames = Tunnel\n End\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Sneak\n ReloadTime = 150000\n RequiredScience = SCIENCE_Sneak\n\
+         SharedSyncedTimer = Yes\nEnd\n\
+        SpecialPower Fleeting\n ReloadTime = 1000\n RequiredScience = SCIENCE_Sneak\nEnd\n";
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Sneak\n 2 = Command_Fleeting\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Sneak\n Command = SPECIAL_POWER_CONSTRUCT\n SpecialPower = Sneak\nEnd\n\
+        CommandButton Command_Fleeting\n Command = SPECIAL_POWER_CONSTRUCT\n\
+         SpecialPower = Fleeting\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.creation_lists.read(LISTS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let center = rules.objects.named("Center").unwrap();
+    names.unit_type(center, &rules).unwrap();
+    let produced = Produced::of(&rules, names, Additions::default());
+    let import = &produced.import;
+    let sneak = declared("power_sneak");
+    let additions = &produced.stores.additions;
+    assert_eq!(
+        additions.commands(&TypeName::named("center")),
+        std::slice::from_ref(&sneak)
+    );
+    let reload = PowerReload {
+        reload_ms: 150_000,
+        holder: CooldownHolder::Player,
+        public: false,
+    };
+    let names = PowerNames::of("Sneak").unwrap();
+    let keys = ActionKeys {
+        windup_ms: Some(Ranked::One(Number::from(0))),
+        ..reload.keys(Some(names.when()), "action-power-sneak")
+    };
+    let build = BuildData {
+        unit_type: declared("start"),
+        requires: None,
+        construct: ConstructData::Alone,
+        start: BuildStart::Order,
+        start_life: Some(Share::ALL),
+        cancel_refund: None,
+        placement: None,
+        life_ms: NonZeroU32::new(5000),
+    };
+    let expected = ImportedAction {
+        keys,
+        made: MadeSection::Build(build),
+    };
+    assert_eq!(import.actions[&sneak], expected);
+    let table = Toml::write(&import.actions[&sneak].table());
+    assert!(table.contains("range = \"global\""), "{table}");
+    // The start's one death action spawns its tunnel where it died.
+    let death = declared("death_sneaktunnel");
+    let deaths = &additions.get(&TypeName::named("start")).unwrap().deaths;
+    assert_eq!(deaths, std::slice::from_ref(&death));
+    let becomes = ImportedAction {
+        keys: ActionKeys::new(Targeting::None),
+        made: MadeSection::Becomes(declared("tunnel")),
+    };
+    assert_eq!(import.actions[&death], becomes);
+    let table = Toml::write(&import.actions[&death].table());
+    assert!(table.contains("kind = \"death\""), "{table}");
+    assert!(table.contains("to = \"source\""), "{table}");
+    assert!(table.contains("unit_type = \"tunnel\""), "{table}");
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Start", PowerDropCause::ConstructHealth),
+            ("Command_Fleeting", PowerDropCause::Construct),
         ]
     );
 }

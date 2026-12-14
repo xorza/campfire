@@ -974,6 +974,16 @@ pub(crate) struct SpawnSteps {
     pub(crate) near_m: i64,
 }
 
+/// The Sneak Attack play's steps: whether its start stood at its aim, the milliseconds from the
+/// tick its start stood to the tick its tunnel stood, and whether the tunnel stood where the start
+/// did (other-powers.md, A start becomes its tunnel).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ConstructSteps {
+    pub(crate) at_aim: bool,
+    pub(crate) lived_ms: u64,
+    pub(crate) in_place: bool,
+}
+
 /// A weapon of the Technical the salvage play tells apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TechnicalWeapon {
@@ -1735,6 +1745,16 @@ impl SpawnSteps {
         spawned: 1,
         apart: true,
         near_m: 0,
+    };
+}
+
+impl ConstructSteps {
+    /// Sneak Attack's steps: its start at its aim, its tunnel where it stood after the start's
+    /// `LifetimeUpdate` of 5000 ms, 150 ticks at 30 a second.
+    pub(crate) const SNEAK_ATTACK: Self = Self {
+        at_aim: true,
+        lived_ms: 5000,
+        in_place: true,
     };
 }
 

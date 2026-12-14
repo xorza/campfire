@@ -47,6 +47,7 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
     let build = TestBuild {
         range: Num::int(10),
         time: Ticks::new(300),
+        cooldown: Ticks::ZERO,
         resource_cost: None,
         build: NewBuild {
             unit_type: barracks,
@@ -58,6 +59,7 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
             style: Style::Builder,
             start_life: None,
             refund: Share::ALL,
+            life: None,
             near: Vec::new(),
             away: Vec::new(),
         },

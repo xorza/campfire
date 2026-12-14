@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
 use campfire_client_files::{ActionDoor, DoorDrive};
 use campfire_codec::{TomlTable, TomlValue};
+use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
 use campfire_production::{
@@ -145,6 +146,9 @@ enum MadeSection {
     /// A start action that applies the modifier it names at its carrier, as a battle plan's chain
     /// steps (09-zero-hour.md, A battle plan is a cast and a chain of modifiers).
     Applies(DeclaredName),
+    /// A death action that spawns a unit of the type it names where its unit died, as Sneak
+    /// Attack's start becomes its tunnel (other-powers.md, A start becomes its tunnel).
+    Becomes(DeclaredName),
 }
 
 impl ImportedAction {
@@ -182,6 +186,24 @@ impl ImportedAction {
                 table.insert("on_resolve".to_owned(), TomlValue::of(&[applied]));
                 table
             }
+            MadeSection::Becomes(unit_type) => {
+                #[derive(Debug, Serialize)]
+                struct Becomes<'a> {
+                    spawn: Spawned<'a>,
+                    to: &'static str,
+                }
+                #[derive(Debug, Serialize)]
+                struct Spawned<'a> {
+                    unit_type: &'a DeclaredName,
+                }
+                let mut table = self.keys.table(&DeathActionData::default());
+                let becomes = Becomes {
+                    spawn: Spawned { unit_type },
+                    to: "source",
+                };
+                table.insert("on_resolve".to_owned(), TomlValue::of(&[becomes]));
+                table
+            }
         }
     }
 
@@ -211,7 +233,8 @@ impl ImportedAction {
             | MadeSection::Switch(_)
             | MadeSection::Ability(_)
             | MadeSection::Plan(_)
-            | MadeSection::Applies(_) => None,
+            | MadeSection::Applies(_)
+            | MadeSection::Becomes(_) => None,
         }
     }
 }
@@ -553,6 +576,12 @@ impl ProductionImport {
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
                 );
             }
+            ButtonCommand::SpecialPowerConstruct => {
+                let made = self.powers.construct(cx, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
             ButtonCommand::ToggleOvercharge => {
                 let made = self.powers.overcharge(cx, producer, named);
                 return Ok(
@@ -673,6 +702,7 @@ impl ProductionImport {
                 start: BuildStart::Order,
                 cancel_refund: None,
                 placement: None,
+                life_ms: None,
             }),
         };
         let money = rules.names.money.clone();

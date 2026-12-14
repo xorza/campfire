@@ -170,6 +170,7 @@ impl PanelButtons {
             | ButtonCommand::ObjectUpgrade
             | ButtonCommand::PurchaseScience
             | ButtonCommand::SpecialPower
+            | ButtonCommand::SpecialPowerConstruct
             | ButtonCommand::ToggleOvercharge
             | ButtonCommand::SwitchWeapon
             | ButtonCommand::SabotageBuilding

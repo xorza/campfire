@@ -38,15 +38,15 @@ use crate::error::CheckError;
 use crate::failure::{CheckFailure, Differs};
 use crate::golden::{Golden, Measured};
 use crate::pins::{
-    AvengerSteps, BikeSteps, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
-    DemolitionsSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps,
-    FactorySteps, FightSteps, Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, HZ,
-    HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps,
-    OrdersSteps, PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
-    RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps, SetsSteps, SkirmishTicks, SoundCounts,
-    SpawnSteps, StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps,
-    SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps,
-    TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    AvengerSteps, BikeSteps, CaptureSteps, CombatSteps, ConstructSteps, ContainedCounts,
+    CrateCounts, CrushSteps, DemolitionsSteps, DrivenCounts, DroneSteps, DropZoneSteps,
+    EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, FrenzySteps,
+    GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts,
+    MinesSteps, OrdersSteps, PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook,
+    RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps, SetsSteps, SkirmishTicks,
+    SoundCounts, SpawnSteps, StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures,
+    SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps,
+    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
@@ -1418,6 +1418,13 @@ impl ImportCheck<'_> {
                 self.failures
                     .extend(Differs::of(drone, SpawnSteps::SPY_DRONE).map(CheckFailure::SpawnPlay));
                 info!(steps = ?drone, "player 1 learned the Spy Drone and cast it");
+            }
+            PlayOutcome::SneakAttack(sneak) => {
+                self.failures.extend(
+                    Differs::of(sneak, ConstructSteps::SNEAK_ATTACK)
+                        .map(CheckFailure::ConstructPlay),
+                );
+                info!(steps = ?sneak, "player 1 learned Sneak Attack at rank 5 and placed it");
             }
             PlayOutcome::Base(base) => {
                 let expected = self.pinned(|golden| golden.base, base);
