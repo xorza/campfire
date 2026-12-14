@@ -407,11 +407,14 @@ impl Module for Stats {
                 (ActionPassives::want, TypePassive::want, GrantPass::run).chain(),
             );
         }
+        // The carriers are kept again right before the player grants read the givers among them,
+        // so a giver that came this tick gives its player modifier in it.
         cx.add(
             StatsSystems::GrantAtResolve,
             (
                 ActionPassives::want,
                 TypePassive::want,
+                ModifierCarriers::track,
                 PlayerGrants::want,
                 UpgradeGrants::want,
                 GrantPass::run,

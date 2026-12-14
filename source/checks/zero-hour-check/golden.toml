@@ -280,11 +280,11 @@ packed = 101
 packed_where_it_stood = true
 
 [plan]
-bombardment = 213
+bombardment = 212
 bombarding = [true, false]
 paralyzed = true
 paralysis = 152
-hold = 424
+hold = 423
 holding = [false, true]
 
 [drop_zone]
