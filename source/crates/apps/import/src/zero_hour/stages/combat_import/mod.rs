@@ -280,6 +280,7 @@ impl CombatImport {
                         let pulse = PulseData {
                             weapon: id,
                             delay_ms,
+                            swell: None,
                         };
                         additions.type_mut(type_name).pulses.push(pulse);
                     }

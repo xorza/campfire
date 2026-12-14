@@ -61,6 +61,8 @@ part BodyUnit Gatherer
 part BodyUnit Repairer
 part BodyUnit RepairWait
 part BodyUnit Follower
+part BodyUnit TieDriver
+part BodyUnit Driving
 part BodyUnit Docker
 part BodyUnit Leader
 part BodyUnit Runways
@@ -175,6 +177,8 @@ book production ById<UnitType, Builder>
 book production ById<UnitType, Node>
 book production ById<UnitType, Gatherer>
 book production ById<UnitType, RepairSpec>
+book production ById<UnitType, DriveSpec>
+book production ById<UnitType, DrivenSpec>
 book production ById<UnitType, FollowSpec>
 book production ById<UnitType, DockSpec>
 book production ById<UnitType, Docker>
@@ -224,6 +228,7 @@ observer TrainQueue::revived
 observer Holdings::inserted
 observer Holdings::removed
 observer Holdings::aged
+observer Drives::ordered
 observer ShopIndex::typed
 observer ShopIndex::untyped
 observer Containers::ordered

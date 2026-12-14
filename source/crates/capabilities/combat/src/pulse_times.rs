@@ -16,7 +16,7 @@ use campfire_sim::{
 };
 use campfire_states::{NotSent, Replication};
 use campfire_stats::UnitStats;
-use campfire_units::{Acting, Body, Dead, Due, Owner, Unfinished, UnitEntity, UnitsNear};
+use campfire_units::{Acting, Body, Dead, Due, Lifespan, Owner, Unfinished, UnitEntity, UnitsNear};
 use campfire_values::{ActionId, Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 use campfire_visibility::DataKind;
 use campfire_vision::{ByVision, SeenTargets};
@@ -28,6 +28,7 @@ use crate::own_shot::{OwnShot, ShotAt};
 use crate::pass_queue::PassQueue;
 use crate::pulses::{Pulse, PulseAim, Pulses};
 use crate::splash_shot::SplashShot;
+use crate::swell::SwellShare;
 use crate::weapon::{ClipRule, PeriodAsk, Weapon};
 
 /// The random stream a pulse's roll draws from, for its unit in its tick, apart from its attacks'
@@ -45,10 +46,12 @@ const PULSE_STREAM: RngStream = RngStream::new("combat.pulse");
 #[serde(transparent)]
 pub struct PulseTimes(Vec<PulseTime>);
 
-/// A pulse's next shot, its shots since its clip was last full, 0 for a weapon of no clip, and,
-/// for a defense alone, its scans and the unit it tracks.
+/// A pulse's first shot, from which its splash swells, its next shot, its shots since its clip was
+/// last full, 0 for a weapon of no clip, and, for a defense alone, its scans and the unit it
+/// tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct PulseTime {
+    start: Tick,
     next: Tick,
     fired: u16,
     track: Option<Track>,
@@ -91,6 +94,7 @@ impl PulseTimes {
     /// later, and each defense's first scan now.
     pub fn start(pulses: &Pulses, now: Tick) -> Self {
         let times = pulses.iter().map(|pulse| PulseTime {
+            start: now.after(pulse.delay),
             next: now.after(pulse.delay),
             fired: 0,
             track: match pulse.aim {
@@ -116,10 +120,12 @@ impl PulseTimes {
     /// (04-capabilities/combat.md, A pulse fires under its attack's when). A shot is the weapon's
     /// splash about where it strikes, as a hit of no projectile struck there, or a defense's weapon
     /// of no splash's damage to its target, its damage for its unit's stats at the first rank with
-    /// the roll it draws; then the pulse is ready again (`PulseTime::shot`), and a defense's shot
-    /// is its unit's last of it. A unit that died, is unfinished or is out of the world leaves the
-    /// index, which its life, its completion or its return pushes it into again; one of no team
-    /// leaves it for good, as it acts for no allegiance.
+    /// the roll it draws, a swelling pulse's rings the share its swell reaches of its first shot
+    /// and its unit's timed life (superweapons.md, A pulse may swell); then the pulse is ready
+    /// again (`PulseTime::shot`), and a defense's shot is its unit's last of it. A unit that died,
+    /// is unfinished or is out of the world leaves the index, which its life, its completion or its
+    /// return pushes it into again; one of no team leaves it for good, as it acts for no
+    /// allegiance.
     pub(crate) fn fire(
         (clock, rng, (actions, weapons), pulses): (
             TickClock<'_>,
@@ -142,7 +148,12 @@ impl PulseTimes {
             '_,
             '_,
             (
-                (&Position, Option<&Body>, Option<&UnitTags>),
+                (
+                    &Position,
+                    Option<&Body>,
+                    Option<&UnitTags>,
+                    Option<&Lifespan>,
+                ),
                 &UnitType,
                 &Team,
                 Option<&Owner>,
@@ -158,8 +169,15 @@ impl PulseTimes {
         due.clear();
         index.take_due(now, &mut due);
         for &DueUnit { id, entity } in &*due {
-            let Ok(((position, body, tags), &unit_type, &team, owner, stats, mut times, mut shots)) =
-                units.get_mut(entity)
+            let Ok((
+                (position, body, tags, life),
+                &unit_type,
+                &team,
+                owner,
+                stats,
+                mut times,
+                mut shots,
+            )) = units.get_mut(entity)
             else {
                 continue;
             };
@@ -182,7 +200,10 @@ impl PulseTimes {
             };
             let mut rolls = rng.open(PULSE_STREAM, id);
             let mut defense = 0;
-            for (Pulse { action, aim, .. }, time) in pulses.iter().zip(&mut times.0) {
+            for (pulse, time) in pulses.iter().zip(&mut times.0) {
+                let Pulse {
+                    action, aim, swell, ..
+                } = pulse;
                 let attack = actions
                     .get(*action)
                     .expect("a pulse's attack is in the book");
@@ -224,6 +245,9 @@ impl PulseTimes {
                     weapon: weapons.get(*action).expect("a pulse's attack has a weapon"),
                     stats,
                     roll: rolls.fraction(),
+                    swell: swell.map_or(SwellShare::WHOLE, |swell| {
+                        swell.share(time.start, life.map(|life| life.ends()), now)
+                    }),
                 };
                 shot.fire(struck, &mut splashes, &mut queue, now);
                 let ask = PeriodAsk {
@@ -296,8 +320,8 @@ impl SimComponent for PulseTimes {
     type Host = UnitEntity;
 
     // A unit's times are its type's pulses', one each, each clip's shots stay below its clip's
-    // at the first rank, and a defense's alone tracks; its decode keeps each tick within the
-    // limit.
+    // at the first rank, a defense's alone tracks, and none is next before it started; its decode
+    // keeps each tick within the limit.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let pulses = world.get::<UnitType>(entity).and_then(|&unit_type| {
             world
@@ -314,7 +338,7 @@ impl SimComponent for PulseTimes {
                 .and_then(|weapon| weapon.clip_shots(Rank::FIRST));
             let defends = matches!(pulse.aim, PulseAim::Defense(_));
             let fired = shots.map_or(time.fired == 0, |shots| time.fired < shots.get());
-            fired && defends == time.track.is_some()
+            fired && defends == time.track.is_some() && time.start <= time.next
         };
         pulses.len() == self.0.len() && pulses.iter().zip(&self.0).all(holds)
     }

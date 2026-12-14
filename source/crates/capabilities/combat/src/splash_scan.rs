@@ -70,10 +70,11 @@ impl SplashScan<'_, '_> {
     /// of its position's point in space, or whose body lies within it of its shape's edge on the
     /// ground, as every range counts, for a shape other than a point, by stable id, then its
     /// outer ring's amount to each such unit beyond its radius and within the ring's, or more of
-    /// a ring that falls by its center's distance on the ground, by stable id
-    /// (04-capabilities/combat.md, An attack may splash; 04-capabilities/combat.md, A splash may
-    /// have an outer ring; superweapons.md, A ring may fall off; 04-capabilities/actions.md, A
-    /// booby trap goes off as its building is used).
+    /// a ring that falls by its center's distance on the ground, by stable id, each ring the share
+    /// of it the shot's swell reaches (04-capabilities/combat.md, An attack may splash;
+    /// 04-capabilities/combat.md, A splash may have an outer ring; superweapons.md, A ring may fall
+    /// off; 04-capabilities/actions.md, A booby trap goes off as its building is used;
+    /// superweapons.md, A pulse may swell).
     pub(crate) fn go_off(
         &mut self,
         shot: SplashShot,
@@ -86,8 +87,9 @@ impl SplashScan<'_, '_> {
             .and_then(Weapon::splash)
             .expect("a splash's shot is of a weapon of a splash");
         let point = self.targets.map().point(shot.position);
-        let inner = splash.radius;
-        let outer = (splash.outer.as_ref().zip(shot.damage.outer)).map(|(ring, _)| ring.radius);
+        let inner = shot.swell.of_radius(splash.radius);
+        let outer = (splash.outer.as_ref().zip(shot.damage.outer))
+            .map(|(ring, _)| shot.swell.of_radius(ring.radius));
         let splashed = &mut *self.splashed;
         splashed.clear();
         let targets = &self.targets;
@@ -96,7 +98,7 @@ impl SplashScan<'_, '_> {
             shape: shot.shape,
             metric: targets.metric(),
         };
-        let reach = splash.reach().get() + shot.shape.bound();
+        let reach = shot.swell.of_radius(splash.reach()).get() + shot.shape.bound();
         self.near.current().visit_near(point, reach, |body| {
             let Some(unit) = targets.living_at(body.key) else {
                 return ControlFlow::Continue(());
@@ -125,11 +127,14 @@ impl SplashScan<'_, '_> {
                         full: shot.damage.amount,
                         ring: shot.damage.outer.expect("a ring's shot carries its amount"),
                     };
+                    // A swelling ring falls over its share of the way, as its distance over the
+                    // whole way.
                     let distance = || {
                         let offset = point.ground_offset(volume.base().position);
-                        offset.checked_length().unwrap_or(Num::MAX)
+                        let distance = offset.checked_length().unwrap_or(Num::MAX);
+                        shot.swell.unscale(distance)
                     };
-                    outer.amount_at(distance, inner, amounts)
+                    outer.amount_at(distance, splash.radius, amounts)
                 }
             };
             splashed.push((ring, unit.id, amount));

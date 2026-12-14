@@ -2204,6 +2204,7 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
     let pulse = |weapon: &str, delay_ms| PulseData {
         weapon: declared(weapon),
         delay_ms,
+        swell: None,
     };
     assert_eq!(
         pulses("Field"),

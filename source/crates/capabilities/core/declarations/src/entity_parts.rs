@@ -82,8 +82,8 @@ impl<H: Component> EntityParts<H> {
     /// Pushes onto `writer` each part the modules declare for the host that the entity it
     /// writes, which spawns with `core`, lacks, but a part the write or the entity holds, which
     /// its spawn's caller gave; none in a match whose modules declare none. Each part is made
-    /// from the core and its type's books, never from another declared part, so their order
-    /// changes none.
+    /// from the core, its type's books and what its spawn's caller gave it, as a tie to its maker,
+    /// never from another declared part, so their order changes none.
     pub fn push(writer: &mut PartWriter<'_, '_>, core: Option<SpawnCore>) {
         let world = writer.world();
         let Some(parts) = world.get_resource::<Self>() else {

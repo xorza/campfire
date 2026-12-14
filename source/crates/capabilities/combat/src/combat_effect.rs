@@ -26,6 +26,7 @@ use crate::mines::Mines;
 use crate::pass_queue::PassEntry;
 use crate::respawn::Respawn;
 use crate::splash_shot::SplashShot;
+use crate::swell::SwellShare;
 use crate::weapon::Weapon;
 
 /// A change to units' pools that a call queued, from its acting unit.
@@ -223,6 +224,7 @@ impl Effect for CombatEffect {
                     position,
                     shape,
                     kin: shot.kin(acting.and_then(|acting| world.get::<UnitType>(acting).copied())),
+                    swell: SwellShare::WHOLE,
                 };
                 let cause = DamageCause::Attack {
                     roll,

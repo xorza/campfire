@@ -21,12 +21,13 @@ use campfire_sim::{Capability, SimEdgeSystems, SimSystems, SimTick, SimWorld, St
 use campfire_stats::{ModifierAppliers, StatsSystems};
 use campfire_units::{
     AtWork, BodyUnit, Leader, LeaveCallbacks, LeaveCause, LivingSpawns, OpenCellRun, Owner,
-    SpawnCallbacks, SpawnOf, UnitGrid, UnitTypes, UnitsSystems,
+    SpawnCallbacks, SpawnOf, TieDriver, UnitGrid, UnitTypes, UnitsSystems,
 };
 use campfire_values::{ActionId, Block, EngineTag, TagProperties, UnitType};
 use campfire_vision::{ByHolding, ByVision, TeamSight, VisionSystems};
 
 use crate::docks::Docks;
+use crate::drives::Drives;
 use crate::followers::Followers;
 use crate::held_places::ProducerPlaces;
 use crate::holdings::Holdings;
@@ -55,6 +56,12 @@ mod docks;
 mod door_times;
 mod doors;
 mod doors_data;
+mod drive_data;
+mod drive_spec;
+mod driven_data;
+mod driven_spec;
+mod drives;
+mod driving;
 mod drop_off_data;
 mod error;
 mod follow_data;
@@ -155,6 +162,11 @@ pub use crate::docking::{DockAim, Docking};
 pub use crate::door_times::DoorTimes;
 pub use crate::doors::{DoorPhase, Doors, OpenedDoor};
 pub use crate::doors_data::DoorsData;
+pub use crate::drive_data::{DriveData, DriveFastData};
+pub use crate::drive_spec::{DriveSpec, FastDrive};
+pub use crate::driven_data::DrivenData;
+pub use crate::driven_spec::DrivenSpec;
+pub use crate::driving::Driving;
 pub use crate::drop_off_data::DropOffData;
 pub use crate::error::{PointPastBound, ProductionDataError, ProductionRefusal};
 pub use crate::follow_data::{FollowData, FollowGuardData, FollowMendData, FollowReachData};
@@ -244,7 +256,8 @@ pub enum ProductionSystems {
     /// Each player's supply and power are counted again, and the emptied nodes go.
     Supply,
     /// After the actions run and before units move: each builder and repairer shows whether it
-    /// holds an order, for what moves idle units aside as they move.
+    /// holds an order, for what moves idle units aside as they move, and each unit its maker
+    /// drives goes.
     Work,
     /// After the Mode stage's spawns and before vision: each leader stands at its spawns' centre.
     Lead,
@@ -270,7 +283,10 @@ impl ModuleSystems for ProductionSystems {
             // After the stealth's pass, as both write the units' status tags.
             Self::Finish => SetPlace::stage(SimSystems::Mode).after(VisionSystems::Hide),
             Self::Supply => SetPlace::at(UnitsSystems::End),
-            Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
+            // After the stats refreshed, as the drive reads its drivers' tags.
+            Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)).after(
+                StatsSystems::Refresh(SimEdgeSystems::After(SimSystems::Act)),
+            ),
             Self::Lead => SetPlace::gap(SimEdgeSystems::After(SimSystems::Mode)),
             // After the stats refreshed, as the search reads the life and tags they derive.
             Self::Search => SetPlace::gap(SimEdgeSystems::After(SimSystems::Mode))
@@ -387,6 +403,13 @@ impl Module for Production {
         d.server_part::<Repairer, AtWork>();
         d.component::<RepairWait>();
         d.timed::<RepairWait>();
+        d.section::<DriveData>();
+        d.book::<ById<UnitType, DriveSpec>>(DriveSpec::book);
+        d.section::<DrivenData>();
+        d.book::<ById<UnitType, DrivenSpec>>(DrivenSpec::book);
+        d.component::<Driving>();
+        d.component::<TieDriver>();
+        d.observer(Drives::ordered);
         d.section::<FollowData>();
         d.book::<ById<UnitType, FollowSpec>>(FollowSpec::book);
         d.component::<Follower>();
@@ -424,6 +447,14 @@ impl Module for Production {
                 .map(|_| RepairWait::default())
         });
         d.part::<BodyUnit, Follower>(|at| at.of_type::<FollowSpec>().map(|_| Follower::default()));
+        // A unit of a drive drives the units of a driven type tied to it, each of which goes from
+        // its delay after its spawn on, on a server (superweapons.md, A tied unit may be driven).
+        d.part::<BodyUnit, TieDriver>(|at| at.of_type::<DriveSpec>().map(|_| TieDriver));
+        d.part::<BodyUnit, Driving>(|at| {
+            let now = at.world().get_resource::<SimTick>()?.start();
+            let spec = at.of_type::<DrivenSpec>()?;
+            Some(Driving::start(now.after(spec.delay)))
+        });
         d.part::<BodyUnit, Docker>(|at| at.of_type::<Docker>().copied());
         d.part::<BodyUnit, Leader>(|at| {
             at.of_type::<SpawnSpec>()
@@ -520,6 +551,12 @@ impl Module for Production {
                 .after(GatherLoop::tag_gatherers)
                 .before(Repairs::forget_dead),
         );
+        if cx
+            .book::<ById<UnitType, DriveSpec>>()
+            .is_some_and(|drives| !drives.is_empty())
+        {
+            cx.server(ProductionSystems::Work, Drives::drive);
+        }
         cx.server(ProductionSystems::Work, Builder::show_work);
         cx.server(
             ProductionSystems::Search,

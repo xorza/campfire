@@ -202,6 +202,7 @@ impl Stage {
         let defense = Pulse {
             action: zap,
             delay: Ticks::ZERO,
+            swell: None,
             aim: PulseAim::Defense(Defense {
                 targets: Box::new([Filters::from([])]),
                 scan: Ticks::new(1),

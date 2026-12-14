@@ -4,6 +4,7 @@ use campfire_math::Vec3;
 use campfire_sim::StableId;
 
 use crate::contracts::build_target::BuildTarget;
+use crate::map::ground_point::GroundPoint;
 
 /// An order given to a unit: `orders`, which gives every order of every source, triggers it once
 /// it gave the order, and each capability that keeps a loop of the unit's sets or ends its own
@@ -45,6 +46,10 @@ pub enum OrderKind {
     /// does, and lets an assault transport's riders out to fight (04-capabilities/interaction.md,
     /// A transport may assault).
     Attack,
+    /// Move to the ground point `to`, within the map's bounds, which ends every loop, as any
+    /// other order does, and is the goal of what the unit drives (superweapons.md, A tied unit
+    /// may be driven).
+    Move { to: GroundPoint },
     /// Any other order, which ends every loop.
     Other,
 }

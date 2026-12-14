@@ -30,6 +30,7 @@ use crate::mine_spec::MineSpec;
 use crate::own_shot::{OwnShot, ShotAt};
 use crate::pass_queue::{PassEntry, PassQueue};
 use crate::splash_shot::SplashShot;
+use crate::swell::SwellShare;
 use crate::weapon::Weapon;
 
 /// The random stream the shots its touchers set off draw their rolls from, for its mine in its
@@ -195,6 +196,7 @@ impl Mines {
                     .expect("a mine's attack has a weapon"),
                 stats: stats.map_or(&[][..], UnitStats::values),
                 roll: Num::ZERO,
+                swell: SwellShare::WHOLE,
             };
             let mut rolls = rng.open(TOUCH_STREAM, id);
             let mut life = life.copied();
@@ -390,6 +392,7 @@ impl Mines {
                         .expect("a mine's attack has a weapon"),
                     stats: stats.map_or(&[][..], UnitStats::values),
                     roll: Num::ZERO,
+                    swell: SwellShare::WHOLE,
                 };
                 let mut rolls = rng.open(FALL_STREAM, id);
                 for _ in 0..lost {

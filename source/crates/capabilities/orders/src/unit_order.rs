@@ -373,8 +373,8 @@ impl UnitOrder {
     }
 
     /// What the order asks of the capabilities that keep the unit's loops: a build's, its point
-    /// taken into `bounds`, a gather's, aimed at its node from `position`, a repair's, a use's, or
-    /// any other's.
+    /// taken into `bounds`, a gather's, aimed at its node from `position`, a repair's, a use's, a
+    /// move's, its point taken into `bounds`, or any other's.
     fn kind(self, bounds: &Bounds, position: Vec3) -> OrderKind {
         match self {
             Self::Build { slot, target } => {
@@ -405,8 +405,13 @@ impl UnitOrder {
             Self::Exit { rider } => OrderKind::Exit { rider },
             Self::Evacuate => OrderKind::Evacuate,
             Self::AttackMove { .. } | Self::Attack { .. } => OrderKind::Attack,
-            Self::Move { .. }
-            | Self::Waypoint { .. }
+            Self::Move { x, z, .. } => {
+                let [x, z] = bounds.clamp_ground([x, z]);
+                OrderKind::Move {
+                    to: GroundPoint { x, z },
+                }
+            }
+            Self::Waypoint { .. }
             | Self::Formation { .. }
             | Self::Guard { .. }
             | Self::Slot { .. }

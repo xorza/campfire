@@ -332,6 +332,8 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `limit` | production | since 1.0 |
 | `sell` | production | since 1.0 |
 | `repair` | production | since 1.0 |
+| `drive` | production | since 1.0 |
+| `driven` | production | since 1.0 |
 | `follow` | production | since 1.0 |
 | `dock` | production | since 1.0 |
 | `airfield` | airfields | since 1.0 |

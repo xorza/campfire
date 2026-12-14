@@ -20,6 +20,7 @@ use crate::held_hits::{HeldHits, HeldStrike};
 use crate::pass_queue::PassQueue;
 use crate::splash_shot::SplashShot;
 use crate::streak_shots::{FiredShot, StreakShot, StreakShots};
+use crate::swell::SwellShare;
 use crate::volley::{GoingOff, Volley};
 use crate::weapon::{PeriodAsk, Weapon};
 use crate::wielded::Wielded;
@@ -362,6 +363,7 @@ impl Striking {
                         position,
                         shape: Shape::POINT,
                         kin: weapon.kin(unit_type.copied()),
+                        swell: SwellShare::WHOLE,
                     })),
                     // A suicide of no splash strikes its unit alone.
                     (None, _, Some(target)) if suicide.is_none() => {

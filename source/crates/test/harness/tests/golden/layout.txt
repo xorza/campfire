@@ -1,4 +1,4 @@
-data_version 161
+data_version 162
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -16,12 +16,12 @@ combat.clip_shots f656f3bbf2815bd4
 combat.decay c7e7ff63db8ef8ec
 combat.defense_shots c0a280882e9c1229
 combat.deployment 9f3ba0b654253fe1
-combat.held_hits 80bced8d4abed0b7
+combat.held_hits 7f6e70dfd755d988
 combat.in_second_life 38f27f78ec03c9db
 combat.kept 38f27f78ec03c9db
 combat.mines ab112cfe19512f7a
 combat.next_damage 055c3b2206955a85
-combat.pulse_times da1ed8f5b71fca37
+combat.pulse_times a1d5b7c0dc36a51b
 combat.recent_attackers 2d636b06899c6163
 combat.respawn b5032795d09dab8f
 combat.response_limits 42021c6d3feb1558
@@ -81,6 +81,7 @@ production.builder 26e6fd92ccae1e7e
 production.completed_sites a418e571afbca2f9
 production.docker 39d65649305b8d0c
 production.doors 84cdc2ec5b713bf5
+production.driving a3c48b5bcf2abe8e
 production.follower 7a57930e113e2eb0
 production.gatherer d610187bdebae0ad
 production.held_places 4232d80591188070
@@ -155,6 +156,7 @@ units.stealth_rider 402d44c594358f96
 units.stuck 91699282da09600c
 units.team f240546704223ad0
 units.tethered 7320edd1b38a938e
+units.tie_driver 38f27f78ec03c9db
 units.timed_death 032f229cb7a6c352
 units.turn_step 7804eda888eebc63
 units.unit 38f27f78ec03c9db

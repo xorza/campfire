@@ -5,7 +5,7 @@ use campfire_actions::ActionBook;
 use campfire_math::Distance;
 use campfire_names::Filters;
 use campfire_stats::Applier;
-use campfire_units::Unfinished;
+use campfire_units::{Lifespan, Unfinished};
 
 use super::*;
 
@@ -93,6 +93,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     let pulse = Pulse {
         action: weapon,
         delay: Ticks::ZERO,
+        swell: None,
         aim: PulseAim::Place,
     };
     let [field, near, ally, far] = place_field(&mut game, Pulses::from([pulse]));
@@ -112,11 +113,35 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     let pulse = Pulse {
         action: weapon,
         delay: Ticks::new(3),
+        swell: None,
         aim: PulseAim::Place,
     };
     let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
     assert_eq!(hurt_ticks(&mut game, [near], 0, 32), [[3, 7, 27, 31]]);
     assert_eq!(Stats::health(&game, field), 100);
+
+    // A pulse that swells over 5 ticks each way, every 2 ticks, of a field whose life ends at tick
+    // 20: its 3 m reach 0.6 m a tick from tick 0 on, first past the enemy 2 m off at tick 4, 2.4 m,
+    // and the last 5 ticks of its life shrink it by as much, 2.4 m left at tick 16 and 1.2 m at
+    // tick 18, short of the enemy: 7 shots, 70 of its 100 (superweapons.md, A pulse may swell).
+    let mut game = fight_match();
+    let weapon = pulse_weapon(&mut game, 2, None, "all");
+    let pulse = Pulse {
+        action: weapon,
+        delay: Ticks::ZERO,
+        swell: Some(Swell {
+            grow: Ticks::new(5),
+            shrink: Ticks::new(5),
+        }),
+        aim: PulseAim::Place,
+    };
+    let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
+    game.insert_parts(field, Lifespan::until(Tick::new(20)));
+    assert_eq!(
+        hurt_ticks(&mut game, [near], 0, 21),
+        [[4, 6, 8, 10, 12, 14, 16]]
+    );
+    assert_eq!(Stats::health(&game, near), 30);
 
     // A splash spares a unit of a tag its filter refuses: of `all:!sheltered`, a sheltered enemy
     // 2 m off keeps its 100 as the plain one takes 10 a shot (04-capabilities/combat.md, A splash
@@ -128,6 +153,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     let pulse = Pulse {
         action: weapon,
         delay: Ticks::ZERO,
+        swell: None,
         aim: PulseAim::Place,
     };
     let [_, near, ..] = place_field(&mut game, Pulses::from([pulse]));
@@ -173,6 +199,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     let pulse = Pulse {
         action: weapon,
         delay: Ticks::ZERO,
+        swell: None,
         aim: PulseAim::Place,
     };
     let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
@@ -185,6 +212,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         let pulse = Pulse {
             action: weapon,
             delay: Ticks::ZERO,
+            swell: None,
             aim: PulseAim::Place,
         };
         let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
@@ -227,6 +255,7 @@ fn defense(game: &mut Match, scan: u64, suicide: Option<i64>) -> (Pulse, [UnitTy
     let pulse = Pulse {
         action,
         delay: Ticks::ZERO,
+        swell: None,
         aim: PulseAim::Defense(defense),
     };
     (pulse, [missile, soldier])
