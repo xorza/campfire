@@ -124,6 +124,10 @@ pub enum PulseError {
     /// A pulse of a weapon whose clip refills at a home, which a pulse has not.
     #[error("`combat.pulses` names {0}, a weapon whose clip refills at home")]
     HomeClip(DeclaredName),
+    /// A swelling pulse of another swell or delay than its type's first swelling pulse, where a
+    /// unit swells once.
+    #[error("`combat.pulses` swells {0} apart from its first swelling pulse")]
+    Swells(DeclaredName),
     /// A pulse that spreads its shots, of a weapon of a clip, whose reload its spread does not
     /// time.
     #[error("`combat.pulses` spreads the shots of {0}, a weapon of a clip")]

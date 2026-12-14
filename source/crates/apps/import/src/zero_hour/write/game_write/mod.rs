@@ -705,6 +705,12 @@ impl<'r> GameWrite<'r> {
         };
         let actions =
             effects.action_looks(action_sources, &mut sounds, &mut looks.units, losses)?;
+        effects.orbit_looks(
+            &game.objects,
+            &|name: &str| art.texture(name),
+            &mut looks.units,
+            losses,
+        )?;
         // A look of no unit type is drawn by nothing, and its models, animations and textures go
         // with it, unless another look draws them (09-zero-hour.md, A look is a unit type's).
         let looked = looks.units.len();

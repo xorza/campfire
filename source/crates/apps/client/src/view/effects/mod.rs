@@ -56,6 +56,7 @@ pub(crate) mod fall_run;
 mod fire_plays;
 mod group_mesh;
 pub(crate) mod muzzle_flashes;
+mod orbit_beams;
 pub(crate) mod particle_quads;
 pub(crate) mod particle_run;
 pub(crate) mod seen_deaths;
@@ -134,6 +135,7 @@ impl Plugin for EffectsPlugin {
                     Self::drive,
                     Self::step,
                     Self::draw,
+                    Self::stand_orbits,
                     Self::draw_beams,
                 )
                     .chain()
@@ -214,15 +216,18 @@ impl EffectsPlugin {
             address_mode_v: ImageAddressMode::Repeat,
             ..ImageSamplerDescriptor::linear()
         });
-        let mut additive = |path| {
-            let texture = mode_texture(&assets, path, repeated.clone());
+        let mut additive = |texture: Handle<Image>| {
             let material = materials.add(FileBlend::particles(texture, Blend::Add));
             GroupMesh::new(material, GroupKind::Particles)
         };
-        let stream_meshes: Vec<GroupMesh> =
-            plays.stream_textures().iter().map(&mut additive).collect();
-        // And a beam its texture, as `W3DLaserDraw` draws with the same shader.
-        let beam_meshes: Vec<GroupMesh> = plays.beam_textures().iter().map(additive).collect();
+        let texture = |path| mode_texture(&assets, path, repeated.clone());
+        let stream_meshes: Vec<GroupMesh> = (plays.stream_textures().iter())
+            .map(|path| additive(texture(path)))
+            .collect();
+        // And a beam its texture, as `W3DLaserDraw` draws with the same shader, whose shape its
+        // strips may tile by.
+        let beam_textures: Vec<Handle<Image>> = plays.beam_textures().iter().map(texture).collect();
+        let beam_meshes: Vec<GroupMesh> = beam_textures.iter().cloned().map(additive).collect();
         commands.insert_resource(ParticleRun::new(SEED));
         commands.insert_resource(WreckRun::new(SEED));
         commands.insert_resource(FallRun::default());
@@ -235,7 +240,7 @@ impl EffectsPlugin {
         commands.insert_resource(StreamRun::new(stream_meshes.len()));
         commands.insert_resource(StreamMeshes::new(stream_meshes));
         commands.insert_resource(BeamRun::new(beam_meshes.len()));
-        commands.insert_resource(BeamMeshes::new(beam_meshes));
+        commands.insert_resource(BeamMeshes::new(beam_meshes, beam_textures));
         commands.insert_resource(DrawingFollows::default());
         commands.insert_resource(DeathsUnderWay::default());
         commands.insert_resource(plays);

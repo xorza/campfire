@@ -82,6 +82,12 @@ impl Pulses {
         self.0.iter()
     }
 
+    /// Its first pulse that swells, whose delay and swell each of them shares, so its unit swells
+    /// once (superweapons.md, A pulse may swell).
+    pub fn swelling(&self) -> Option<&Pulse> {
+        self.iter().find(|pulse| pulse.swell.is_some())
+    }
+
     /// Its defenses, in its type's order.
     pub fn defenses(&self) -> impl Iterator<Item = &Pulse> {
         let defends = |pulse: &&Pulse| matches!(pulse.aim, PulseAim::Defense(_));
@@ -194,10 +200,18 @@ impl Pulses {
             };
             let pulses = data.pulses.iter().map(pulse);
             let defenses = data.defenses.iter().map(defense);
-            book.set(
-                unit.unit_type,
-                pulses.chain(defenses).collect::<Result<_, _>>()?,
-            );
+            let pulses: Self = pulses.chain(defenses).collect::<Result<_, _>>()?;
+            if let Some(first) = pulses.swelling() {
+                let apart = |(pulse, _): &(&Pulse, &PulseData)| {
+                    pulse.swell.is_some()
+                        && (pulse.swell, pulse.delay) != (first.swell, first.delay)
+                };
+                if let Some((_, data)) = pulses.iter().zip(&data.pulses).find(apart) {
+                    let weapon = data.weapon.clone();
+                    return Err(unit.at().rule(PulseError::Swells(weapon)));
+                }
+            }
+            book.set(unit.unit_type, pulses);
         }
         Ok(book.build())
     }

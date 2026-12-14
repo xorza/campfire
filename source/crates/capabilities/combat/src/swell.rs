@@ -14,7 +14,7 @@ pub struct Swell {
 /// The share of its whole radius a splash reaches, `part` of `whole`, exactly: at most all of it,
 /// and of a `whole` above 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct SwellShare {
+pub struct SwellShare {
     part: u64,
     whole: u64,
 }
@@ -34,6 +34,16 @@ impl Swell {
 }
 
 impl SwellShare {
+    /// Its part of its whole.
+    pub const fn part(self) -> u64 {
+        self.part
+    }
+
+    /// The whole its part is of, above 0.
+    pub const fn whole(self) -> u64 {
+        self.whole
+    }
+
     /// The whole radius.
     pub(crate) const WHOLE: Self = Self { part: 1, whole: 1 };
 

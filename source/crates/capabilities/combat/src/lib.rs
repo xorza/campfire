@@ -115,6 +115,7 @@ mod splash_scan;
 mod splash_shot;
 mod streak_shots;
 mod swell;
+mod swelling;
 mod target_gains;
 mod target_modifier_book;
 mod target_modifier_data;
@@ -196,7 +197,8 @@ pub use crate::second_life::SecondLife;
 pub use crate::second_life_data::SecondLifeData;
 pub use crate::shot_source::ShotSource;
 pub use crate::shot_streak::ShotStreak;
-pub use crate::swell::Swell;
+pub use crate::swell::{Swell, SwellShare};
+pub use crate::swelling::Swelling;
 pub use crate::target_gains::TargetGains;
 pub use crate::target_modifier_book::{TargetModifier, TargetModifierBook};
 pub use crate::target_modifier_data::TargetModifierData;
@@ -443,6 +445,15 @@ impl Module for Combat {
             let now = at.world().get_resource::<SimTick>()?.start();
             at.of_type::<Pulses>()
                 .map(|pulses| PulseTimes::start(pulses, now))
+        });
+        // And a unit of a type of a swelling pulse its swell's clock, which every client draws its
+        // width by (superweapons.md, A pulse may swell).
+        d.component::<Swelling>();
+        d.observer(Swelling::lived);
+        d.part::<BodyUnit, Swelling>(|at| {
+            let now = at.world().get_resource::<SimTick>()?.start();
+            let pulse = at.of_type::<Pulses>()?.swelling()?;
+            Some(Swelling::start(now.after(pulse.delay)))
         });
         // And a unit of a type of defenses holds their last shots, which its clients draw.
         d.component::<DefenseShots>();

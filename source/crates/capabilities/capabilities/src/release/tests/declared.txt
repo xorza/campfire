@@ -29,6 +29,7 @@ part BodyUnit Points
 part BodyUnit TurretAim
 part UnitEntity Life
 part BodyUnit PulseTimes
+part BodyUnit Swelling
 part BodyUnit DefenseShots
 part BodyUnit Mines
 part BodyUnit Deployment
@@ -214,6 +215,7 @@ observer Aiming::revived
 observer HeldHits::drop_died
 observer PulseTimes::revived
 observer PulseTimes::finished
+observer Swelling::lived
 observer UnitTracker<StaticBodies>::aged
 observer UnitTracker<StaticBodies>::disabled
 observer UnitTracker<StaticBodies>::enabled

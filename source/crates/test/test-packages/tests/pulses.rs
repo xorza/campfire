@@ -59,7 +59,7 @@ fn wolf() -> Place {
     Place::UnitType(name("wolf"))
 }
 
-const FLAWS: [Flaw; 11] = [
+const FLAWS: [Flaw; 12] = [
     // A pulse names an attack of its package of a splash, of no projectile and of no clip that
     // refills at home, and a delay a match counts in ticks.
     Flaw::of(
@@ -120,6 +120,19 @@ const FLAWS: [Flaw; 11] = [
         |problem| {
             let ember = Place::UnitType(name("ember"));
             rule_at(problem, &ember, &PulseError::Time(TimeTooLarge))
+        },
+    ),
+    // A unit swells once: its swelling pulses share one swell and one delay.
+    Flaw::of(
+        UNITS,
+        Edit::Set(
+            "units.ember.combat.pulses",
+            r#"[{ weapon = "ember_burn", swell = { grow_ms = 1000, shrink_ms = 500 } }, { weapon = "burn", swell = { grow_ms = 1000, shrink_ms = 0 } }]"#,
+        ),
+        MODE,
+        |problem| {
+            let ember = Place::UnitType(name("ember"));
+            rule_at(problem, &ember, &PulseError::Swells(name("burn")))
         },
     ),
     // A spread counts a shot at least, in a time a match counts, of a weapon of no clip.

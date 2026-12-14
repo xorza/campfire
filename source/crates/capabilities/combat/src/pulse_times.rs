@@ -16,7 +16,7 @@ use campfire_sim::{
 };
 use campfire_states::{NotSent, Replication};
 use campfire_stats::UnitStats;
-use campfire_units::{Acting, Body, Dead, Due, Lifespan, Owner, Unfinished, UnitEntity, UnitsNear};
+use campfire_units::{Acting, Body, Dead, Due, Owner, Unfinished, UnitEntity, UnitsNear};
 use campfire_values::{ActionId, Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 use campfire_visibility::DataKind;
 use campfire_vision::{ByVision, SeenTargets};
@@ -30,6 +30,7 @@ use crate::pulse_spread::PulseSpread;
 use crate::pulses::{Pulse, PulseAim, Pulses};
 use crate::splash_shot::SplashShot;
 use crate::swell::SwellShare;
+use crate::swelling::Swelling;
 use crate::weapon::{ClipRule, PeriodAsk, Weapon};
 
 /// The random stream a pulse's roll draws from, for its unit in its tick, apart from its attacks'
@@ -47,9 +48,9 @@ const PULSE_STREAM: RngStream = RngStream::new("combat.pulse");
 #[serde(transparent)]
 pub struct PulseTimes(Vec<PulseTime>);
 
-/// A pulse's first shot, from which its splash swells and its shots spread, its next shot, none
-/// once a spread fired its count, its shots since its clip was last full, 0 for a weapon of no
-/// clip, or a spread's shots, and, for a defense alone, its scans and the unit it tracks.
+/// A pulse's first shot, from which its shots spread, its next shot, none once a spread fired its
+/// count, its shots since its clip was last full, 0 for a weapon of no clip, or a spread's shots,
+/// and, for a defense alone, its scans and the unit it tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct PulseTime {
     start: Tick,
@@ -128,12 +129,12 @@ impl PulseTimes {
     /// (04-capabilities/combat.md, A pulse fires under its attack's when). A shot is the weapon's
     /// splash about where it strikes, as a hit of no projectile struck there, or a defense's weapon
     /// of no splash's damage to its target, its damage for its unit's stats at the first rank with
-    /// the roll it draws, a swelling pulse's rings the share its swell reaches of its first shot
-    /// and its unit's timed life (superweapons.md, A pulse may swell); then the pulse is ready
-    /// again (`PulseTime::shot`), and a defense's shot is its unit's last of it. A unit that died,
-    /// is unfinished or is out of the world leaves the index, which its life, its completion or its
-    /// return pushes it into again; one of no team leaves it for good, as it acts for no
-    /// allegiance.
+    /// the roll it draws, a swelling pulse's rings the share its swell reaches by its unit's
+    /// swell's clock (superweapons.md, A pulse may swell); then the pulse is ready again
+    /// (`PulseTime::shot`), or its spread's next shot comes, and a defense's shot is its unit's
+    /// last of it. A unit that died, is unfinished or is out of the world leaves the index, which
+    /// its life, its completion or its return pushes it into again; one of no team leaves it for
+    /// good, as it acts for no allegiance.
     pub(crate) fn fire(
         (clock, rng, (actions, weapons), pulses): (
             TickClock<'_>,
@@ -160,7 +161,7 @@ impl PulseTimes {
                     &Position,
                     Option<&Body>,
                     Option<&UnitTags>,
-                    Option<&Lifespan>,
+                    Option<&Swelling>,
                 ),
                 &UnitType,
                 &Team,
@@ -178,7 +179,7 @@ impl PulseTimes {
         index.take_due(now, &mut due);
         for &DueUnit { id, entity } in &*due {
             let Ok((
-                (position, body, tags, life),
+                (position, body, tags, swelling),
                 &unit_type,
                 &team,
                 owner,
@@ -258,7 +259,8 @@ impl PulseTimes {
                     stats,
                     roll: rolls.fraction(),
                     swell: swell.map_or(SwellShare::WHOLE, |swell| {
-                        swell.share(time.start, life.map(|life| life.ends()), now)
+                        let swelling = swelling.expect("a unit of a swelling pulse swells");
+                        swelling.share(swell, now)
                     }),
                 };
                 shot.fire(struck, &mut splashes, &mut queue, now);

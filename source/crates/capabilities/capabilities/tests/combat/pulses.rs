@@ -139,7 +139,14 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         aim: PulseAim::Place,
     };
     let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
+    let clock = |game: &Match| *game.part::<Swelling>(field);
+    assert_eq!(
+        (clock(&game).starts(), clock(&game).ends()),
+        (Tick::ZERO, None)
+    );
     game.insert_parts(field, Lifespan::until(Tick::new(20)));
+    // Its clock takes the life's end, which its clients draw its width by.
+    assert_eq!(clock(&game).ends(), Some(Tick::new(20)));
     assert_eq!(
         hurt_ticks(&mut game, [near], 0, 21),
         [[4, 6, 8, 10, 12, 14, 16]]

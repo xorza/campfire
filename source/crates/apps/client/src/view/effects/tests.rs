@@ -20,7 +20,9 @@ use campfire_actions::{
 };
 use campfire_client_files::{ClientUnits, EffectsFile};
 use campfire_codec::Toml;
-use campfire_combat::{Decay, Defense, DefenseShot, DefenseShots, Pulse, PulseAim, Pulses};
+use campfire_combat::{
+    Decay, Defense, DefenseShot, DefenseShots, Pulse, PulseAim, Pulses, Swell, Swelling,
+};
 use campfire_common::{Tick, Ticks};
 use campfire_declarations::ByIdBuilder;
 use campfire_host::ReceivedTick;
@@ -123,7 +125,8 @@ fn effects() -> EffectsFile {
 /// defense's zap draws a beam of a strip 2 m wide for 100 ms, whose death
 /// plays a blast as it starts and as it ends and sinks it 2 m/s at once, and which falls once
 /// felled at 0.0625 rad/s² for each m/s of its feller's speed to lie at 1 rad; and a shell that
-/// trails the smoke and ends in a blast.
+/// trails the smoke and ends in a blast, and draws a beam of the zap's texture from 100 m above it
+/// as it swells.
 const UNITS: &str = r#"
     [units.tank]
     weapons = [["cannon"]]
@@ -136,10 +139,11 @@ const UNITS: &str = r#"
     draws = []
     end = "blast"
     trail = "smoke"
+    orbit = { strips = { texture = "beam.png", layers = [{ width = "4", color = ["1", "1", "1"] }], tiles = { along = "1" }, scroll = "0" }, height = "100" }
     [actions.cannon]
     fire = "burst"
     [actions.zap]
-    beam = { texture = "beam.png", layers = [{ width = "2", color = ["1", "0", "0"] }], tiles = "0", scroll = "0", ms = 100 }
+    beam = { strips = { texture = "beam.png", layers = [{ width = "2", color = ["1", "0", "0"] }], tiles = { along = "0" }, scroll = "0" }, ms = 100 }
 "#;
 
 /// A frame of one step of the effects.
@@ -210,8 +214,20 @@ impl Stage {
                 scan_range: Distance::new(Num::ZERO).unwrap(),
             }),
         };
+        // The shell's cannon swells over 4 ticks.
+        let swelling = Pulse {
+            action: cannon,
+            delay: Ticks::ZERO,
+            swell: Some(Swell {
+                grow: Ticks::new(4),
+                shrink: Ticks::ZERO,
+            }),
+            spread: None,
+            aim: PulseAim::Place,
+        };
         let mut pulses = ByIdBuilder::default();
         pulses.set(tank, Pulses::from([defense]));
+        pulses.set(shell, Pulses::from([swelling]));
         app.insert_resource(pulses.build());
         app.world_mut().spawn(Camera3d::default());
         let mut stage = Self {
@@ -429,6 +445,31 @@ fn a_defenses_shot_draws_its_beam_to_the_unit_it_struck_for_its_time() {
     }
     // Its group's mesh, holding none, is hidden.
     assert_eq!(stage.hidden(), 0);
+    stage.frame();
+    assert_eq!(stage.hidden(), 1);
+}
+
+#[test]
+fn a_swelling_unit_draws_its_beam_from_orbit_from_its_swell_s_start() {
+    let mut stage = Stage::new(Some(effects()));
+    let id = stage.ids.allocate();
+    let parts = (id, BodyUnit, Position::from((10, 0, 0)), Team::new(1));
+    let later = Swelling::start(Tick::new(1000));
+    let world = stage.app.world_mut();
+    let beam = world.spawn((parts, stage.shell, Unpredicted, later)).id();
+    stage.frame();
+    let meshes = stage.meshes();
+    // Before its swell starts it draws nothing; from its start, its one strip, 4 vertices and 2
+    // triangles, each frame while it stands; once it is gone, none.
+    let world = stage.app.world_mut();
+    world.entity_mut(beam).insert(Swelling::start(Tick::ZERO));
+    stage.frame();
+    let strip = [[4, 6]];
+    assert_eq!(stage.meshes(), [strip.as_slice(), &meshes].concat());
+    stage.frame();
+    assert_eq!(stage.meshes(), [strip.as_slice(), &meshes].concat());
+    assert_eq!(stage.hidden(), 0);
+    stage.app.world_mut().entity_mut(beam).despawn();
     stage.frame();
     assert_eq!(stage.hidden(), 1);
 }

@@ -6,6 +6,7 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::query::{With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, Query, Res, ResMut, Single};
+use bevy::image::Image;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::math::Vec3;
 use bevy::mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology, VertexAttributeValues};
@@ -40,9 +41,14 @@ pub(super) struct TrackMeshes(Vec<GroupMesh>);
 #[derive(Resource, Debug)]
 pub(super) struct StreamMeshes(Vec<GroupMesh>);
 
-/// The beams' draw groups, by their textures' places: each group's mesh.
+/// The beams' draw groups, by their textures' places: each group's mesh, its texture, and the
+/// frame's width over height of each texture, which a strip that tiles by its width reads.
 #[derive(Resource, Debug)]
-pub(super) struct BeamMeshes(Vec<GroupMesh>);
+pub(super) struct BeamMeshes {
+    groups: Vec<GroupMesh>,
+    textures: Vec<Handle<Image>>,
+    aspects: Vec<f32>,
+}
 
 /// A draw group: its material, what it draws, by its place among the groups, and its mesh.
 #[derive(Debug)]
@@ -99,8 +105,18 @@ impl StreamMeshes {
 }
 
 impl BeamMeshes {
-    pub(super) const fn new(groups: Vec<GroupMesh>) -> Self {
-        Self(groups)
+    /// The groups `groups`, of the textures `textures`, one each.
+    pub(super) fn new(groups: Vec<GroupMesh>, textures: Vec<Handle<Image>>) -> Self {
+        assert_eq!(
+            groups.len(),
+            textures.len(),
+            "each beam group has its texture"
+        );
+        Self {
+            aspects: vec![1.0; groups.len()],
+            groups,
+            textures,
+        }
     }
 }
 
@@ -159,17 +175,28 @@ impl EffectsPlugin {
         (mut beams, mut beam_meshes): (ResMut<'_, BeamRun>, ResMut<'_, BeamMeshes>),
         camera: Single<'_, '_, &Transform, With<Camera3d>>,
         nodes: Query<'_, '_, &GlobalTransform>,
-        mut meshes: ResMut<'_, Assets<Mesh>>,
+        (mut meshes, images): (ResMut<'_, Assets<Mesh>>, Res<'_, Assets<Image>>),
         mut commands: Commands<'_, '_>,
     ) {
+        let BeamMeshes {
+            groups,
+            textures,
+            aspects,
+        } = &mut *beam_meshes;
+        for (aspect, texture) in aspects.iter_mut().zip(&*textures) {
+            if let Some(image) = images.get(texture) {
+                *aspect = image.aspect_ratio().ratio();
+            }
+        }
         let view = BeamView {
             eye: camera.translation,
             now: time.elapsed(),
+            aspects,
         };
         beams.build(plays.beams(), view, |node| {
             nodes.get(node).ok().map(GlobalTransform::translation)
         });
-        for (at, group) in beam_meshes.0.iter_mut().enumerate() {
+        for (at, group) in groups.iter_mut().enumerate() {
             group.show(beams.group_mut(at), &mut meshes, &mut commands);
         }
     }

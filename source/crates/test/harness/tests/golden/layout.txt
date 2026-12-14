@@ -1,4 +1,4 @@
-data_version 163
+data_version 164
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -26,6 +26,7 @@ combat.recent_attackers 2d636b06899c6163
 combat.respawn b5032795d09dab8f
 combat.response_limits 42021c6d3feb1558
 combat.shot_streak ce041905abf7adb4
+combat.swelling b7ee376e231ab6a1
 combat.target_gains 7522fb5301ce7972
 combat.turret_aim fa45bc37a1eb10aa
 combat.unanswered_deaths 3c226b7314e31a07
