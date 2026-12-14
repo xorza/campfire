@@ -8,6 +8,7 @@ use crate::view::match_scene::MatchScene;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::shot_drawings::ShotDrawings;
 use crate::view::shot_stand_ins::ShotStandIns;
+use crate::view::trailing::Trailing;
 use crate::view::unit_drawings::UnitDrawings;
 use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::view_systems::{DrawSystems, ViewSystems};
@@ -56,6 +57,7 @@ pub(crate) mod sounds;
 pub(crate) mod tag_marks;
 pub(crate) mod terrain_meshes;
 pub(crate) mod terrain_view;
+pub(crate) mod trailing;
 pub(crate) mod unit_drawings;
 pub(crate) mod unit_looks;
 pub(crate) mod unit_models;
@@ -105,6 +107,6 @@ impl Plugin for ViewPlugin {
         app.add_observer(UnitDrawings::hide);
         app.add_observer(UnitDrawings::unhide);
         app.add_observer(Ghost::leave);
-        app.add_systems(Update, (Ghost::forget_dying, Ghost::clear));
+        app.add_systems(Update, (Ghost::forget_dying, Ghost::clear, Trailing::end));
     }
 }

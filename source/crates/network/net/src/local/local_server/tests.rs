@@ -22,13 +22,13 @@ use campfire_host::JournalCommand;
 use campfire_host::Os;
 use campfire_host::Pace;
 use campfire_host::PaceSpeed;
-use campfire_host::ReceivedTick;
 use campfire_host::ReportKey;
 use campfire_host::ServerDir;
 use campfire_host::ServerPin;
 use campfire_host::SessionDir;
 use campfire_host::SessionSigner;
 use campfire_host::UnixClock;
+use campfire_host::{ReceivedTick, ShownTick};
 use campfire_net_connection::Connect;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{Entropy, Outcome, SessionLog};
@@ -163,6 +163,11 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
     let received = client.world().resource::<ReceivedTick>().get();
     let received = received.expect("a playing client received a state");
     assert!(received <= client.world().resource::<SimTick>().start());
+    // It shows the units it only receives at an instant of its interpolation timeline, which
+    // trails its newest state.
+    let shown = client.world().resource::<ShownTick>().get();
+    let shown = shown.expect("a playing client's timeline synced");
+    assert!(shown.tick() <= received, "{shown:?} {received:?}");
 
     // A save, then a load of it: the server starts again on its data, and the client loses its
     // link, takes the new one, and plays on.

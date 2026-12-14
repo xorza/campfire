@@ -2,7 +2,6 @@ use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::query::{Allow, Changed, Has, With, Without};
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
-use bevy::time::Time;
 use bevy::transform::components::Transform;
 use campfire_host::ReceivedTick;
 use campfire_projectiles::Projectile;
@@ -11,7 +10,8 @@ use campfire_units::Variation;
 use campfire_values::UnitType;
 
 use crate::view::drawing::{Drawing, DrawingOf};
-use crate::view::glide::{Follows, Glide, Spot};
+use crate::view::glide::state_track::StateStop;
+use crate::view::glide::{Follows, FrameClocks, Glide, Spot};
 use crate::view::map_metric::{self, Lifts};
 use crate::view::shot_dress::ShotDress;
 use crate::view::shot_heading::ShotHeading;
@@ -49,10 +49,10 @@ type MovedShots<'w, 's> = Query<
 impl ShotDrawings {
     /// Gives each projectile the client received a drawing at its place, its height included,
     /// which glides as a unit's drawing does, dressed as `ShotDress` dresses it; one a stand-in
-    /// stood for starts at the stand-in's place and turn, which it glides from as its place
-    /// arrives, and the stand-in goes (02-engine-core.md, A predicted shot draws a stand-in).
+    /// stood for starts at the stand-in's place and turn, which it glides from at the instant
+    /// shown to its first state, and the stand-in goes (02-engine-core.md, A predicted shot draws
+    /// a stand-in; 02-engine-core.md, A received unit is drawn on the interpolation timeline).
     pub(super) fn draw_new(
-        time: Res<'_, Time>,
         shots: NewShots<'_, '_>,
         mut dress: ShotDress<'_>,
         (mut stand_ins, state_tick, places): (
@@ -60,17 +60,20 @@ impl ShotDrawings {
             Res<'_, ReceivedTick>,
             Query<'_, '_, &Transform>,
         ),
-        lifts: Lifts<'_>,
+        (lifts, clocks): (Lifts<'_>, FrameClocks<'_>),
         mut commands: Commands<'_, '_>,
     ) {
         let heights = lifts.get();
         for (shot, projectile, &position, &unit_type, variation, received) in &shots {
+            let Some(follows) = Follows::of(received, *state_tick) else {
+                continue;
+            };
             let at = map_metric::ground(position, heights);
             let spot = Spot {
                 point: at,
                 yaw: 0.0,
             };
-            let glide = Glide::rest(spot, Follows::of(received), time.elapsed());
+            let mut glide = Glide::rest(spot, follows);
             let mut transform = Transform::from_translation(at);
             let stand_in = state_tick
                 .get()
@@ -78,6 +81,13 @@ impl ShotDrawings {
             if let Some(stand_in) = stand_in {
                 if let Ok(&stood) = places.get(stand_in) {
                     transform = stood;
+                    if let Follows::Receipts(tick) = follows {
+                        let from = Spot {
+                            point: stood.translation,
+                            yaw: 0.0,
+                        };
+                        glide = Glide::handed(from, StateStop { tick, spot }, clocks.get());
+                    }
                 }
                 commands.entity(stand_in).despawn();
             }

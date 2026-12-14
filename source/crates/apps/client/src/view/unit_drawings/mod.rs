@@ -15,10 +15,11 @@ use bevy::math::{Quat, Vec3};
 use bevy::mesh::{Mesh, Mesh3d, Meshable};
 use bevy::pbr::{MeshMaterial3d, StandardMaterial};
 use bevy::shape::{Capsule3d, Cuboid};
-use bevy::time::{Fixed, Time};
+use bevy::time::Time;
 use bevy::transform::components::Transform;
 use campfire_actions::{ActionProgress, AttackAim, SlotTimes};
 use campfire_combat::DefenseShots;
+use campfire_host::ReceivedTick;
 use campfire_sim::{EntityIndex, Position, Unpredicted};
 use campfire_units::{Avatar, Body, BodyUnit, Dead, Facing, MoveStep, Variation};
 use campfire_values::{Team, UnitType};
@@ -30,7 +31,8 @@ use crate::view::fire_seen::FireSeen;
 use crate::view::float_num::FloatNum;
 use crate::view::footing::Footing;
 use crate::view::ghost::LeavesGhost;
-use crate::view::glide::{Follows, FrameClock, Glide, Spot};
+use crate::view::glide::state_track::StateStop;
+use crate::view::glide::{Follows, FrameClocks, Glide, Spot};
 use crate::view::guise::Guise;
 use crate::view::look::{Condition, Look, Pose, ShapeKind, UnitShape};
 use crate::view::look_states::LookStates;
@@ -129,7 +131,7 @@ impl UnitDrawings {
     )]
     pub(super) fn draw_new(
         palette: Res<'_, Palette>,
-        time: Res<'_, Time>,
+        newest: Res<'_, ReceivedTick>,
         units: NewUnits<'_, '_>,
         looks: Res<'_, UnitLooks>,
         (lifts, colors): (Lifts<'_>, Res<'_, MatchColors>),
@@ -156,6 +158,9 @@ impl UnitDrawings {
             guise,
         ) in &units
         {
+            let Some(follows) = Follows::of(received, *newest) else {
+                continue;
+            };
             let (unit_type, team) = match guise {
                 Some(guise) => (guise.unit_type, guise.team),
                 None => (unit_type, *team),
@@ -174,7 +179,7 @@ impl UnitDrawings {
                         DrawingOf(unit),
                         Transform::from_translation(at),
                         Visibility::default(),
-                        Glide::rest(spot, Follows::of(received), time.elapsed()),
+                        Glide::rest(spot, follows),
                     );
                     Self::spawn_root(&mut commands, root, (times, shots));
                     continue;
@@ -192,7 +197,7 @@ impl UnitDrawings {
                         Transform::from_translation(at)
                             .with_rotation(Quat::from_rotation_y(spot.yaw)),
                         Visibility::default(),
-                        Glide::rest(spot, Follows::of(received), time.elapsed()),
+                        Glide::rest(spot, follows),
                         shape,
                         LookStates::new(unit_type, variation, draws, unit.to_bits()),
                     );
@@ -242,8 +247,7 @@ impl UnitDrawings {
                         point: at,
                         yaw: 0.0,
                     },
-                    Follows::of(received),
-                    time.elapsed(),
+                    follows,
                 ),
                 look,
                 shape,
@@ -368,46 +372,45 @@ impl UnitDrawings {
         }
     }
 
-    /// Starts a glide to each received unit's new sim place and facing, from where its drawing
-    /// stands and the way it faces: the yaw of its facing, its model's `x`, on the ground, which a
-    /// chassis's pitch and roll leave as they are.
+    /// Adds each received unit's new sim place and facing to its drawing's track, at the tick of
+    /// the newest state the client holds, after a stop at its last spot through the newest it held
+    /// the frame before, as the unit stood until then (02-engine-core.md, A received unit is
+    /// drawn on the interpolation timeline).
     pub(super) fn follow(
-        time: Res<'_, Time>,
+        (newest, mut held): (Res<'_, ReceivedTick>, Local<'_, ReceivedTick>),
+        clocks: FrameClocks<'_>,
         units: MovedUnits<'_, '_>,
         lifts: Lifts<'_>,
-        mut roots: Query<'_, '_, (&Transform, &mut Glide)>,
+        mut roots: Query<'_, '_, &mut Glide>,
     ) {
+        let before = std::mem::replace(&mut *held, *newest).get();
+        let Some(tick) = newest.get() else {
+            return;
+        };
+        let clock = clocks.get();
         let heights = lifts.get();
         for (&position, facing, drawing) in &units {
-            if let Ok((transform, mut glide)) = roots.get_mut(drawing.root()) {
-                let forward = transform.rotation * Vec3::X;
-                let drawn = Spot {
-                    point: transform.translation,
-                    yaw: (-forward.z).atan2(forward.x),
-                };
-                let to = Spot {
+            if let Ok(mut glide) = roots.get_mut(drawing.root()) {
+                let spot = Spot {
                     point: map_metric::ground(position, heights),
                     yaw: yaw(facing),
                 };
-                glide.head(drawn, to, time.elapsed());
+                glide.receive(StateStop { tick, spot }, before, clock);
             }
         }
     }
 
-    /// Moves each root along its glide, by the fixed clock as it runs now, at any speed of a
+    /// Moves each root along its glide, by the frame's clocks as they run now, at any speed of a
     /// local match, and a dying one by its dying's pose from there.
     pub(super) fn glide(
         time: Res<'_, Time>,
-        fixed: Res<'_, Time<Fixed>>,
+        clocks: FrameClocks<'_>,
         mut roots: Query<'_, '_, GlidedRoot>,
     ) {
         let now = time.elapsed();
-        let clock = FrameClock {
-            timestep: fixed.timestep(),
-            fraction: fixed.overstep_fraction(),
-        };
+        let clock = clocks.get();
         for (glide, mut transform, turns, tilts, dying) in &mut roots {
-            let spot = glide.at(now, clock);
+            let spot = glide.at(clock);
             let pose = dying.map_or(DyingPose::STILL, |dying| dying.pose(now));
             let point = spot.point + pose.offset;
             // A drawing at rest keeps its transform, unchanged, until it glides again.

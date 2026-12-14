@@ -22,8 +22,9 @@ use bevy::world_serialization::WorldAsset;
 use campfire_actions::{ActionBook, SlotKindBook};
 use campfire_app_threads::OneThreadPlugins;
 use campfire_client_files::{HudFile, PickingFile, SelectingFile, TeamColors};
+use campfire_common::Tick;
 use campfire_geometry::Metric;
-use campfire_host::{JoinState, ReceivedTick, TickRun};
+use campfire_host::{JoinState, ReceivedTick, ShownTick, TickRun};
 use campfire_sim::{EntityIndex, SimTick, Unpredicted};
 use campfire_test_packages::TestMode;
 use campfire_units::MapBook;
@@ -97,13 +98,14 @@ pub(crate) fn headless() -> App {
 }
 
 /// Adds to `app` what a client's match holds before any plugin of the client's end: the match's
-/// books and tick, empty, a tick predicted the first time, no state received, the world's bounds
-/// for its map, the client's join, waiting for its offer, no looks, an empty selection, the
+/// books and tick, empty, a tick predicted the first time, a state received before the first
+/// tick, which the client shows, the world's bounds for its map, the client's join, waiting for its offer, no looks, an empty selection, the
 /// engine's keys, none held, and a clock that moves only as a test sets it.
 pub(crate) fn add_match(app: &mut App) {
     app.init_resource::<EntityIndex>();
     app.init_resource::<SimTick>();
-    app.init_resource::<ReceivedTick>();
+    app.insert_resource(ReceivedTick::new(Some(Tick::new(0))));
+    app.init_resource::<ShownTick>();
     app.init_resource::<TickRun>();
     app.init_resource::<MapBook>();
     app.init_resource::<ActionBook>();
