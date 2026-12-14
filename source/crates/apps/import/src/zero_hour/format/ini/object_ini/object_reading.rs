@@ -29,6 +29,8 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
+use crate::zero_hour::format::ini::object_ini::ini_gunship::IniGunship;
+use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshipDeployment;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
@@ -182,6 +184,10 @@ pub(super) enum ReadBlock {
     NeutronBlast,
     /// A `ParticleUplinkCannonUpdate`, whose object fires its power's beam.
     UplinkCannon,
+    /// A `SpectreGunshipUpdate`, whose object circles its power's aim.
+    Gunship,
+    /// A `SpectreGunshipDeploymentUpdate`, whose object makes its power's gunship.
+    GunshipDeployment,
     /// A `PowerPlantUpdate`, whose rods' time its upgrade reads.
     PowerPlant,
     /// A `RepairDockUpdate`, whose dock mends.
@@ -416,6 +422,14 @@ impl OpenObject {
                 self.object.uplink_cannon = Some(IniUplinkCannon::default());
                 ReadBlock::UplinkCannon
             }
+            ModuleClass::Gunship => {
+                self.object.gunship = Some(IniGunship::default());
+                ReadBlock::Gunship
+            }
+            ModuleClass::GunshipDeployment => {
+                (self.object.deployments).push(IniGunshipDeployment::default());
+                ReadBlock::GunshipDeployment
+            }
             // `PowerPlantUpdateModuleData` starts its `RodsExtendTime` at 0.
             ModuleClass::PowerPlant => {
                 self.object.rods_ms = Some(0);
@@ -605,6 +619,8 @@ impl Reading {
             | ReadBlock::LauncherDoor
             | ReadBlock::NeutronBlast
             | ReadBlock::UplinkCannon
+            | ReadBlock::Gunship
+            | ReadBlock::GunshipDeployment
             | ReadBlock::PowerPlant
             | ReadBlock::RepairDock
             | ReadBlock::Stealth
@@ -972,6 +988,22 @@ impl Reading {
                 let cannon = open.object.uplink_cannon.as_mut();
                 let cannon = cannon.expect("a cannon's block opened its module");
                 if !cannon.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Gunship => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let gunship = open.object.gunship.as_mut();
+                let gunship = gunship.expect("a gunship's block opened its module");
+                if !gunship.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::GunshipDeployment => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let deployment = open.object.deployments.last_mut();
+                let deployment = deployment.expect("a deployment's block opened its module");
+                if !deployment.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

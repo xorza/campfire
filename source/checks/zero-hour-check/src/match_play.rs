@@ -331,6 +331,18 @@ impl BaseStarts {
         ],
     };
 
+    /// America from its base start at rank 5, and China from its standard start, which no base
+    /// defends.
+    pub(crate) const AMERICA_RANK_5_STANDARD_CHINA: Self = Self {
+        picks: &[
+            "0:faction=america",
+            "0:start=base",
+            "0:rank=rank_5",
+            "1:faction=china",
+            "1:start=standard",
+        ],
+    };
+
     /// America from its standard start, which no base defends, and China from its base start at
     /// rank 3.
     pub(crate) const STANDARD_AMERICA_RANK_3_CHINA: Self = Self {

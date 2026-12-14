@@ -1258,7 +1258,8 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
     let production = ProductionImport::of(cx).unwrap();
     let crates = CrateImport::plan(&rules, &mut names, &mut stores.losses).unwrap();
     let mut names = names.into_projectiles();
-    let combat = CombatImport::of(&rules, &mut names, &mut stores, &production.payloads()).unwrap();
+    let combat =
+        CombatImport::of(&rules, &mut names, &mut stores, &production.detonations()).unwrap();
     let veterancy = VeterancyImport::of(&rules, &names, &mut stores).unwrap();
     let sources = UpgradeSources {
         rules: &rules,

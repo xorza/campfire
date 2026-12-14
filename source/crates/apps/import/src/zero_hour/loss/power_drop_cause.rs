@@ -213,4 +213,22 @@ pub enum PowerDropCause {
     /// which the original's `TransferPreviousHealth` moves to it (other-powers.md, A start
     /// becomes its tunnel).
     ConstructHealth,
+    /// Its building's `SpectreGunshipDeploymentUpdate`s of it hold none that acts whatever its
+    /// player's sciences beside the power's, or one makes its gunship at the edge farthest from
+    /// the building or nearest the aim, which no run enters at, of no object, of no
+    /// `SpectreGunshipUpdate` of the power, of no portable structure in its contain, that flies on
+    /// no wings, or of a number the engine does not hold (other-powers.md, The Spectre Gunship is
+    /// a run that orbits).
+    Gunship,
+    /// Its gunship's `HowitzerWeaponTemplate` is of no file, or neither a detonation nor a shell
+    /// the engine fires: of no splash or of an upgrade's bonus, or of a projectile that flies as
+    /// none the engine flies, sets off more than its weapon where it ends, or is of an object
+    /// another stage typed as a unit (other-powers.md, The Spectre Gunship is a run that orbits).
+    Howitzer,
+    /// Its gunship's leftovers: its transit locomotor, `SET_PANIC`, at whose speed it flies in and
+    /// out where the engine's flies at its orbit's; the decals of its attack area and its reticle,
+    /// and its gattling's strafing smoke; its selection as it deploys, so its player selects it
+    /// to aim it; and a computer player's search of its whole attack area when no unit stands in
+    /// its reticle (other-powers.md, The Spectre Gunship is a run that orbits).
+    GunshipLeftovers,
 }

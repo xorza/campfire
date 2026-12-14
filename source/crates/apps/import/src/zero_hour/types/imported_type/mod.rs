@@ -246,9 +246,12 @@ impl ImportedType {
                 .locomotors
                 .get(name)
                 .ok_or_else(|| TypeError::NoLocomotor(name.clone()))?;
-            // A jet and a delivery's transport fly their wings; another winged object flies none.
+            // A jet, a delivery's transport and a gunship fly their wings; another winged object
+            // flies none.
             let fight = object.fight();
-            let flies = locomotor.wings() && (fight.jet.is_some() || fight.delivery.is_some());
+            let flown =
+                fight.jet.is_some() || fight.delivery.is_some() || object.gunship().is_some();
+            let flies = locomotor.wings() && flown;
             if drive.is_none() && (locomotor.drives() || locomotor.hovers() || flies) {
                 drive = Some(locomotor);
             }

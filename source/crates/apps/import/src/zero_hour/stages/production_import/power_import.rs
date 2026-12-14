@@ -17,6 +17,7 @@ use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_cash_hack::IniCashHack;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
+use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshipDeployment;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_power::{CreateLocation, IniOclPower};
 use crate::zero_hour::format::ini::object_ini::ini_power_module::PowerFields;
@@ -41,6 +42,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::uplink_frames::UplinkFrames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
+use crate::zero_hour::stages::production_import::gunship_run::GunshipRun;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::ping_scan::PingScan;
 use crate::zero_hour::stages::production_import::power_cast::{
@@ -91,6 +93,9 @@ pub(crate) struct PowerImport {
     /// the modifiers the spies give their casters, by their names.
     spies: BTreeMap<String, SpyPower>,
     spied: BTreeMap<DeclaredName, ImportedModifier>,
+    /// The deployments each power of a gunship is made of, its first producer's, by the power's
+    /// name.
+    gunships: BTreeMap<String, Vec<IniGunshipDeployment>>,
 }
 
 /// A `SpyVisionSpecialPower` as its cast takes it: how long its spy stays on, and the kinds its
@@ -512,6 +517,20 @@ impl PowerImport {
                 button: named,
             };
             return self.spy(cx, needed, producer, &at);
+        }
+        // A gunship's deployments send its run (other-powers.md, The Spectre Gunship is a run
+        // that orbits).
+        let deployments: Vec<_> = (producer.object.deployments().iter())
+            .filter(|deployment| deployment.power.as_deref() == Some(name))
+            .collect();
+        if !deployments.is_empty() {
+            let at = PowerAt {
+                name,
+                power,
+                module: deployments.as_slice(),
+                button: named,
+            };
+            return self.gunship(cx, &at);
         }
         let module = producer.object.powers().ocl.iter();
         let module = module
@@ -1329,6 +1348,88 @@ impl PowerImport {
             sciences,
             unit: None,
         })
+    }
+
+    /// The strike of the gunship power `at`, of its producer's deployments of it, in their order
+    /// (other-powers.md, The Spectre Gunship is a run that orbits): the run of the first that acts
+    /// whatever its player's sciences, of no `RequiredScience` or the power's own, and before it
+    /// each of a science of its own a level, whose science's perk gives its producer the level's
+    /// tag, as `SpecialPowerModule::initiateIntentToDoSpecialPower` runs the first deployment
+    /// whose science its player holds; of the power's first producer's deployments alone, as a
+    /// power is one action.
+    fn gunship<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        at: &PowerAt<'r, '_, &[&'r IniGunshipDeployment]>,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let deployments: Vec<_> = at.module.iter().map(|&module| module.clone()).collect();
+        let made_before = self.gunships.get(at.name);
+        if made_before.is_some_and(|made| *made != deployments) {
+            return Err(PowerDropCause::OtherLists);
+        }
+        let made_before = made_before.is_some();
+        let science = (at.power.science.as_deref()).ok_or(PowerDropCause::NoScience)?;
+        let perk = |science: &str| {
+            let perk = ImportName::latin(science).declared();
+            perk.map_err(|_| PowerDropCause::LongName)
+        };
+        // Nothing is typed until every run converts, so a dropped power leaves no type.
+        let mut levels = Vec::new();
+        let mut own = None;
+        for &deployment in at.module {
+            let run = GunshipRun::plan(rules, deployment)?;
+            match deployment.science.as_deref() {
+                Some(level) if level != science => levels.push((level, perk(level)?, run)),
+                _ => {
+                    own = Some(run);
+                    break;
+                }
+            }
+        }
+        let own = own.ok_or(PowerDropCause::Gunship)?;
+        let names = PowerNames::of(at.name).map_err(|_| PowerDropCause::LongName)?;
+        let mut run_actions = BTreeMap::new();
+        let run = own.typed(cx.names, &mut run_actions)?;
+        let mut sciences = vec![science.to_owned()];
+        let mut strike_levels = Vec::new();
+        for (level, tag, planned) in levels {
+            let run = planned.typed(cx.names, &mut run_actions)?;
+            sciences.push(level.to_owned());
+            strike_levels.push(PowerLevel {
+                tag,
+                then: vec![run],
+            });
+        }
+        let lost = Dropped::of(at.button.name, PowerDropCause::GunshipLeftovers);
+        cx.stores.losses.drop(lost);
+        if !made_before {
+            names.grant(&mut self.modifiers, perk(science)?);
+            for level in &strike_levels {
+                level.grant(&mut self.modifiers);
+            }
+        }
+        let message = action_message(&names.id);
+        let text = ProductionImport::text(&rules.strings, at.button.button, at.name);
+        let mut made = MadePower {
+            action: Some(ImportedAction {
+                keys: at.reload().keys(Some(names.when()), &message),
+                made: MadeSection::Strike(PowerStrike::new(vec![run], strike_levels)),
+            }),
+            run_actions,
+            id: names.id,
+            message,
+            text,
+            sciences,
+            unit: None,
+        };
+        if made_before {
+            made.action = None;
+            made.run_actions.clear();
+        } else {
+            self.gunships.insert(at.name.to_owned(), deployments);
+        }
+        Ok(made)
     }
 
     /// Converts the overcharge button `named` of the set of `producer` to a toggle of it, made

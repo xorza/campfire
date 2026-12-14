@@ -54,6 +54,7 @@ mod failure;
 mod frenzy_play;
 mod garrison_play;
 mod golden;
+mod gunship_play;
 mod helicopter_play;
 mod hijack_play;
 mod import_check;

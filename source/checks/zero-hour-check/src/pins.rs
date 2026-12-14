@@ -357,6 +357,7 @@ pub(crate) struct DroppedCounts {
     pub(crate) path_full: u64,
     pub(crate) no_rule: u64,
     pub(crate) no_scan: u64,
+    pub(crate) aim_only: u64,
 }
 
 impl UnsentCounts {
@@ -400,6 +401,7 @@ impl DropCause for OrderDropCause {
             Self::PathFull => &mut counts.path_full,
             Self::NoRule => &mut counts.no_rule,
             Self::NoScan => &mut counts.no_scan,
+            Self::AimOnly => &mut counts.aim_only,
         };
         *counted += 1;
     }
@@ -988,6 +990,21 @@ pub(crate) struct ScramblerSteps {
 pub(crate) struct DisableSteps {
     pub(crate) spared: bool,
     pub(crate) held_ticks: u64,
+}
+
+/// The Spectre Gunship's play's steps (other-powers.md, The Spectre Gunship is a run that orbits):
+/// the gunships it sent, the ticks it circled for, whether it flew off on the tick its circle
+/// ended, whether its first look fell on a tick its look's interval divides, its gun aimed the tick
+/// after it, player 2's units it killed, and the whole life its shells took of player 2's command
+/// center.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GunshipSteps {
+    pub(crate) gunships: usize,
+    pub(crate) circled_ticks: u64,
+    pub(crate) departed_on_time: bool,
+    pub(crate) first_look: bool,
+    pub(crate) killed: usize,
+    pub(crate) shelled_life: i64,
 }
 
 /// A unit power's play's steps (other-powers.md, A spawn may count and scatter): the units it
@@ -1809,6 +1826,23 @@ impl SpawnSteps {
         apart: true,
         grounded: true,
         near_m: 18,
+    };
+}
+
+impl GunshipSteps {
+    /// The Spectre Gunship's steps: its one gunship, circling for `SpectreGunshipDeploymentUpdate`'s
+    /// `OrbitTime` of 15 s, 450 ticks, then flying off, its first look on a frame its
+    /// `HowitzerFiringRate` of 9 frames divides, as `SpectreGunshipUpdate` counts its frames,
+    /// killing the dozer it was cast at, and 18 of its howitzer's shells taking 64 each of the
+    /// command center beside it, 1152, `SpectreHowitzerGun`'s 80 at the 80 % `StructureArmorTough` takes of an
+    /// explosion.
+    pub(crate) const SPECTRE_GUNSHIP: Self = Self {
+        gunships: 1,
+        circled_ticks: 15 * HZ,
+        departed_on_time: true,
+        first_look: true,
+        killed: 1,
+        shelled_life: 18 * 64,
     };
 }
 

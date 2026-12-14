@@ -26,6 +26,8 @@ use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
+use crate::zero_hour::format::ini::object_ini::ini_gunship::IniGunship;
+use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshipDeployment;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
@@ -128,6 +130,10 @@ pub(crate) struct IniObject {
     pub(super) neutron_blast: Option<IniNeutronBlast>,
     /// Its `ParticleUplinkCannonUpdate`, none when it has none.
     pub(super) uplink_cannon: Option<IniUplinkCannon>,
+    /// Its last `SpectreGunshipUpdate`, none when it has none.
+    pub(super) gunship: Option<IniGunship>,
+    /// Its `SpectreGunshipDeploymentUpdate`s, in their order.
+    pub(super) deployments: Vec<IniGunshipDeployment>,
     /// Of the object the import makes of a cannon's beam, the cannon it is the beam of; none for
     /// an object the game defines (09-zero-hour.md, The Particle Cannon's beam is a unit its
     /// building drives).
@@ -284,6 +290,8 @@ impl IniObject {
             launcher_door: None,
             neutron_blast: None,
             uplink_cannon: None,
+            gunship: None,
+            deployments: Vec::new(),
             beam_of: None,
             repair_dock: None,
             stealth: None,
@@ -803,6 +811,16 @@ impl IniObject {
     /// Its `ParticleUplinkCannonUpdate`, none for an object of none.
     pub(crate) const fn uplink_cannon(&self) -> Option<&IniUplinkCannon> {
         self.uplink_cannon.as_ref()
+    }
+
+    /// Its last `SpectreGunshipUpdate`, none for an object of none.
+    pub(crate) const fn gunship(&self) -> Option<&IniGunship> {
+        self.gunship.as_ref()
+    }
+
+    /// Its `SpectreGunshipDeploymentUpdate`s, in their order.
+    pub(crate) fn deployments(&self) -> &[IniGunshipDeployment] {
+        &self.deployments
     }
 
     /// Its `RepairDockUpdate`, none when it has none.

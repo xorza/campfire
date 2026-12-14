@@ -33,6 +33,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::uplink_frames::UplinkFrames;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
+use crate::zero_hour::stages::combat_import::strike_detonations::StrikeDetonations;
 use crate::zero_hour::stages::laid_field::LaidField;
 use crate::zero_hour::stages::panel_import::PanelButtons;
 use crate::zero_hour::stages::production_cx::ProductionCx;
@@ -140,6 +141,10 @@ enum MadeSection {
     Drop(StrikeDrop),
     Paradrop(StrikeParadrop),
     Missile(StrikeMissile),
+    /// A drop that fires a weapon's own projectile at its point, whose end sets off the weapon,
+    /// as an orbit's second fires `SpectreGunshipUpdate`'s howitzer (other-powers.md, The Spectre
+    /// Gunship is a run that orbits).
+    Shell(StrikeMissile),
     Strafe(StrafeShot),
     Gas(StrikeGas),
     Zone(ZoneDrop),
@@ -175,7 +180,7 @@ impl ImportedAction {
             MadeSection::Strike(strike) => strike.table(&self.keys),
             MadeSection::Drop(drop) => drop.table(&self.keys),
             MadeSection::Paradrop(drop) => drop.table(&self.keys),
-            MadeSection::Missile(drop) => drop.table(&self.keys),
+            MadeSection::Missile(drop) | MadeSection::Shell(drop) => drop.table(&self.keys),
             MadeSection::Strafe(shot) => shot.table(&self.keys),
             MadeSection::Gas(gas) => gas.table(&self.keys),
             MadeSection::Zone(zone) => zone.table(&self.keys),
@@ -242,6 +247,7 @@ impl ImportedAction {
             | MadeSection::Drop(_)
             | MadeSection::Paradrop(_)
             | MadeSection::Missile(_)
+            | MadeSection::Shell(_)
             | MadeSection::Strafe(_)
             | MadeSection::Gas(_)
             | MadeSection::Zone(_)
@@ -885,16 +891,19 @@ impl ProductionImport {
             })
     }
 
-    /// The game's weapons its strikes' missiles set off where they end, each once
+    /// The game's weapons its strikes' drops set off where they end, each once
     /// (04-capabilities/combat.md, A detonation may go off at a point).
-    pub(crate) fn payloads(&self) -> BTreeSet<&str> {
-        let made = self.actions.values().map(|action| &action.made);
-        let payloads = made.filter_map(|made| match made {
-            MadeSection::Missile(drop) => Some(drop.payload.as_str()),
-            MadeSection::Strafe(shot) => Some(shot.payload.as_str()),
-            _ => None,
-        });
-        payloads.collect()
+    pub(crate) fn detonations(&self) -> StrikeDetonations<'_> {
+        let mut detonations = StrikeDetonations::default();
+        for action in self.actions.values() {
+            match &action.made {
+                MadeSection::Missile(drop) => detonations.payloads.insert(drop.payload.as_str()),
+                MadeSection::Strafe(shot) => detonations.payloads.insert(shot.payload.as_str()),
+                MadeSection::Shell(drop) => detonations.shells.insert(drop.payload.as_str()),
+                _ => continue,
+            };
+        }
+        detonations
     }
 
     /// The action of the power `power` of the producer `producer` made, as the game names the
@@ -1052,6 +1061,7 @@ mod cash_bounty;
 mod disable_landing;
 pub(crate) mod exit_points;
 pub(crate) mod faction_base;
+mod gunship_run;
 mod overcharge_toggle;
 mod ping_scan;
 mod plan_cast;

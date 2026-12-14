@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::num::{NonZeroI64, NonZeroUsize};
 
 use campfire_actions::{
     ActionKind, ActionTarget, Amount, EffectData, EffectError, EffectResolveCx, EffectRuleCx,
@@ -6,7 +6,7 @@ use campfire_actions::{
 };
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookError, Listed};
-use campfire_math::{Num, SinCos, Vec3};
+use campfire_math::{Num, Rounding, SinCos, Vec3};
 use campfire_navigation::FlightData;
 use campfire_script::{ApiBuilder, ApiVersion, CallError, Frame, ScriptCall, Status, View};
 use campfire_sim::Capability;
@@ -18,18 +18,20 @@ use crate::dive_data::DiveData;
 use crate::drops_data::DropsData;
 use crate::error::RunError;
 use crate::formation_data::FormationData;
+use crate::orbit_data::{OrbitData, OrbitFireData, SecondData};
 use crate::run_dive::{DivePlan, RunStrafe};
 use crate::run_drops::RunDrops;
 use crate::run_edge::RunEdge;
 use crate::run_end::RunEnd;
+use crate::run_orbit::{FirePlan, OrbitPlan, SecondPlan};
 
-/// `run = { unit_type, edge, lead, formation, drops, dive, delay_ms_max }`: aircraft of the type
-/// `unit_type` of the action's package, a winged flier, fly in from the play area's `edge`, the
-/// side nearest the acting unit by default, `lead` meters back, toward the point the list reached
-/// or the unit it applies to, in
-/// their `formation`, each after a wait of whole ticks drawn from none to `delay_ms_max`, as
-/// `DelayDeliveryMax` disables each transport, deliver their `drops`, `dive` at where they drop,
-/// and fly on off the map, as Zero Hour's `DeliverPayloadNugget` makes its transports
+/// `run = { unit_type, edge, lead, formation, drops, dive, orbit, delay_ms_max }`: aircraft of the
+/// type `unit_type` of the action's package, a winged flier, fly in from the play area's `edge`,
+/// the side nearest the acting unit by default, `lead` meters back, toward the point the list
+/// reached or the unit it applies to, in their `formation`, each after a wait of whole ticks drawn
+/// from none to `delay_ms_max`, as `DelayDeliveryMax` disables each transport, deliver their
+/// `drops`, `dive` at where they drop, or `orbit` the point, and fly on off the map, as Zero
+/// Hour's `DeliverPayloadNugget` makes its transports
 /// (04-capabilities/airfields.md, A run is an effect of airfields). It gives scripts no call, as a
 /// spawn gives none.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -47,6 +49,8 @@ pub struct RunEffectData {
     #[serde(default)]
     pub dive: Option<DiveData>,
     #[serde(default)]
+    pub orbit: Option<OrbitData>,
+    #[serde(default)]
     pub delay_ms_max: Option<Number>,
 }
 
@@ -59,7 +63,30 @@ struct RunEffectSpec {
     formation: FormationData,
     drops: Option<DropsSpec>,
     dive: Option<DiveSpec>,
+    orbit: Option<OrbitSpec>,
     delay: Option<Amount>,
+}
+
+/// A listed run's orbit, its durations and its second's action resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OrbitSpec {
+    radius: Num,
+    lead: Num,
+    time: Amount,
+    reach: Num,
+    sight: Num,
+    clear: Num,
+    every: Amount,
+    speed: Num,
+    lag: Amount,
+    second: Option<SecondSpec>,
+}
+
+/// A listed orbit's second, its action resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SecondSpec {
+    action: ActionId,
+    spread: Num,
 }
 
 /// A listed run's dive, its strafe's action resolved.
@@ -116,8 +143,13 @@ impl ListedEffect for RunEffectData {
         let drops = self.drops.iter();
         let times = drops.flat_map(|drops| [Some(&drops.every_ms), drops.door_ms.as_ref()]);
         let strafe = self.dive.iter().filter_map(|dive| dive.strafe.as_ref());
+        let orbit = self
+            .orbit
+            .iter()
+            .flat_map(|orbit| [&orbit.time_ms, &orbit.fire.every_ms, &orbit.fire.lag_ms].map(Some));
         times
             .chain(strafe.map(|strafe| Some(&strafe.every_ms)))
+            .chain(orbit)
             .chain([self.delay_ms_max.as_ref()])
             .flatten()
             .collect()
@@ -142,10 +174,11 @@ impl ListedEffect for RunEffectData {
     }
 
     /// The rules of a run: its type is a unit type of the action's package that flies on wings;
-    /// its lead, its spacing, its scatter, its drops' reaches, and its dive's start, end and
-    /// strafe's length lie from 0 to the world's bound, its convergence from 0 to 1, and its
-    /// dive's end below its start; and its drops' and its strafe's actions are of the package, of
-    /// the `drop` kind.
+    /// its lead, its spacing, its scatter, its drops' reaches, its dive's start, end and strafe's
+    /// length, and its orbit's radius, reach, sight, clearance, speed and spread lie from 0 to the
+    /// world's bound, its convergence and its orbit's lead from 0 to 1, and its dive's end below
+    /// its start; an orbit is of a run of no drops and no dive; and its drops', its strafe's and
+    /// its orbit's second's actions are of the package, of the `drop` kind.
     fn rule(&self, cx: &dyn EffectRuleCx) -> Result<(), BookError> {
         let flying = cx.package_type(&self.unit_type);
         let Some(flying) = flying.filter(|unit| !unit.delivers()) else {
@@ -172,16 +205,41 @@ impl ListedEffect for RunEffectData {
                 .into_iter()
                 .flatten()
         });
+        let orbits = self.orbit.iter().flat_map(|orbit| {
+            let OrbitFireData {
+                reach,
+                sight,
+                clear,
+                speed,
+                ..
+            } = orbit.fire;
+            let spread = orbit.fire.second.as_ref().map(|second| second.spread);
+            [
+                Some(orbit.radius),
+                Some(reach),
+                Some(sight),
+                Some(clear),
+                Some(speed),
+                spread,
+            ]
+            .into_iter()
+            .flatten()
+        });
         if ![self.lead, spacing, scatter]
             .into_iter()
             .chain(reaches)
             .chain(dives)
+            .chain(orbits)
             .all(within)
         {
             return Err(cx.at().rule(RunError::Reach));
         }
-        if !(Num::ZERO..=Num::ONE).contains(&converge) {
+        let share = |share: &Num| (Num::ZERO..=Num::ONE).contains(share);
+        if !share(&converge) || self.orbit.as_ref().is_some_and(|orbit| !share(&orbit.lead)) {
             return Err(cx.at().rule(RunError::Converge));
+        }
+        if self.orbit.is_some() && (self.drops.is_some() || self.dive.is_some()) {
+            return Err(cx.at().rule(RunError::Orbit));
         }
         if self
             .dive
@@ -192,7 +250,14 @@ impl ListedEffect for RunEffectData {
         }
         let drops = self.drops.iter().map(|drops| &drops.action);
         let strafe = self.dive.iter().filter_map(|dive| dive.strafe.as_ref());
-        for action in drops.chain(strafe.map(|strafe| &strafe.action)) {
+        let second = self
+            .orbit
+            .iter()
+            .filter_map(|orbit| orbit.fire.second.as_ref());
+        let actions = drops
+            .chain(strafe.map(|strafe| &strafe.action))
+            .chain(second.map(|second| &second.action));
+        for action in actions {
             let Some(kind) = cx.package_action(action) else {
                 return Err(cx.unknown(ActionId::NAMES, action));
             };
@@ -241,6 +306,34 @@ impl ListedEffect for RunEffectData {
             }),
             None => None,
         };
+        let orbit = match &self.orbit {
+            Some(OrbitData {
+                radius,
+                lead,
+                time_ms,
+                fire,
+            }) => Some(OrbitSpec {
+                radius: *radius,
+                lead: *lead,
+                time: cx.amount(time_ms)?,
+                reach: fire.reach,
+                sight: fire.sight,
+                clear: fire.clear,
+                every: cx.amount(&fire.every_ms)?,
+                speed: fire.speed,
+                lag: cx.amount(&fire.lag_ms)?,
+                second: match &fire.second {
+                    Some(SecondData { action, spread }) => Some(SecondSpec {
+                        action: cx
+                            .names()
+                            .try_named::<ActionId>((cx.names().package(), action.as_str()))?,
+                        spread: *spread,
+                    }),
+                    None => None,
+                },
+            }),
+            None => None,
+        };
         Ok(Box::new(RunEffectSpec {
             unit_type,
             edge: self.edge,
@@ -248,6 +341,7 @@ impl ListedEffect for RunEffectData {
             formation: self.formation,
             drops,
             dive,
+            orbit,
             delay: cx.amount_if(self.delay_ms_max.as_ref())?,
         }))
     }
@@ -300,6 +394,28 @@ impl ListedSpec for RunEffectSpec {
                 length: strafe.length,
             }),
         });
+        let hz = NonZeroI64::from(rate.hz()).get();
+        let orbit = self.orbit.map(|orbit| OrbitPlan {
+            radius: orbit.radius,
+            lead: orbit.lead,
+            time: orbit.time.duration(frame, rate),
+            fire: FirePlan {
+                reach: orbit.reach,
+                sight: orbit.sight,
+                clear: orbit.clear,
+                every: orbit.every.duration(frame, rate),
+                step: orbit
+                    .speed
+                    .checked_div_int(hz, Rounding::NearestEven)
+                    .expect("a speed over a rate above 0 fits"),
+                lag: orbit.lag.duration(frame, rate),
+                second: orbit.second.map(|second| SecondPlan {
+                    action: second.action,
+                    rank: frame.rank(),
+                    spread: second.spread,
+                }),
+            },
+        });
         let delay = self.delay.map(|delay| {
             let ms = u64::try_from(delay.number(frame).floor());
             let ms = ms.expect("a duration's book holds it not negative");
@@ -341,6 +457,7 @@ impl ListedSpec for RunEffectSpec {
             target,
             drops,
             dive,
+            orbit,
             draws,
         });
         Ok(())

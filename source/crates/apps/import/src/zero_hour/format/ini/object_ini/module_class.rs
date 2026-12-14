@@ -53,6 +53,10 @@ pub(crate) enum ModuleClass {
     NeutronBlast,
     /// A `ParticleUplinkCannonUpdate`, whose object fires its power's beam.
     UplinkCannon,
+    /// A `SpectreGunshipUpdate`, whose object circles its power's aim.
+    Gunship,
+    /// A `SpectreGunshipDeploymentUpdate`, whose object makes its power's gunship.
+    GunshipDeployment,
     /// A `PowerPlantUpdate`, whose plant's rods its upgrade extends.
     PowerPlant,
     RepairDock,
@@ -321,6 +325,8 @@ impl ModuleClass {
         ("missilelauncherbuildingupdate", Self::LauncherDoor),
         ("neutronblastbehavior", Self::NeutronBlast),
         ("particleuplinkcannonupdate", Self::UplinkCannon),
+        ("spectregunshipupdate", Self::Gunship),
+        ("spectregunshipdeploymentupdate", Self::GunshipDeployment),
         ("powerplantupdate", Self::PowerPlant),
         ("repairdockupdate", Self::RepairDock),
         ("grantupgradecreate", Self::GrantUpgradeCreate),

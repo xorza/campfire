@@ -3,12 +3,13 @@ use bevy_ecs::world::World;
 use campfire_common::Tick;
 use campfire_math::Vec3;
 use campfire_sim::{SimResource, StableId};
-use campfire_units::{Facing, FliesOff, SpawnAt, Spawner};
+use campfire_units::{AimOnly, Facing, FliesOff, SpawnAt, Spawner};
 use campfire_values::{Allegiance, UnitType};
 use serde::{Deserialize, Serialize};
 
 use crate::run::{Run, RunDelivery};
 use crate::run_dive::RunDive;
+use crate::run_orbit::RunOrbit;
 
 /// The aircraft of runs yet to enter the map, each where its flight from its start would be, by
 /// the tick each is due, in the order made on a tie. Bounded by the
@@ -44,7 +45,9 @@ impl RunEntries {
 }
 
 impl RunEntry {
-    /// Spawns the aircraft, which flies on along its heading as it approaches.
+    /// Spawns the aircraft, which flies on along its heading as it approaches, or, of an orbit,
+    /// which its orbit flies from this tick on and its player commands only by aims
+    /// (04-capabilities/airfields.md, An orbit fires at its mark).
     pub(crate) fn enter(self, world: &mut World) {
         let at = SpawnAt {
             id: self.id,
@@ -54,7 +57,11 @@ impl RunEntry {
             angle: self.facing.degrees(),
             variation: None,
         };
-        Spawner::spawn(world, at, (self.run, FliesOff));
+        if self.run.orbit.is_some() {
+            Spawner::spawn(world, at, (self.run, AimOnly));
+        } else {
+            Spawner::spawn(world, at, (self.run, FliesOff));
+        }
     }
 }
 
@@ -62,8 +69,8 @@ impl SimResource for RunEntries {
     const NAME: &'static str = "airfields.run_entries";
 
     /// Its entries go by their ticks, each at a place within the world's bound, delivering at
-    /// places within it, with all its drops and no new approach, and diving at a place within
-    /// it, its dive not started.
+    /// places within it, with all its drops and no new approach, diving at a place within it, its
+    /// dive not started, and orbiting a place within it, flying in.
     fn check(&self, _: &World) -> bool {
         self.0.is_sorted_by_key(|entry| entry.due)
             && self.0.iter().all(|entry| {
@@ -75,6 +82,9 @@ impl SimResource for RunEntries {
                     })
                     && entry.run.dive.is_none_or(|dive| {
                         dive == RunDive::new(dive.plan, dive.target) && dive.target.within_bound()
+                    })
+                    && entry.run.orbit.is_none_or(|orbit| {
+                        orbit == RunOrbit::new(orbit.plan, orbit.target) && orbit.holds()
                     })
             })
     }

@@ -9,11 +9,12 @@ use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_production::ProductionSystems;
 use campfire_sim::{Capability, SimSystems};
-use campfire_units::{BodyUnit, LeaveCallbacks, SpawnCallbacks};
+use campfire_units::{AimOnly, BodyUnit, LeaveCallbacks, SpawnCallbacks};
 use campfire_values::{Block, EngineTag, TagProperties, UnitType};
 
 use crate::run_entries::RunEntries;
 use crate::run_flights::RunFlights;
+use crate::run_orbits::RunOrbits;
 use crate::sorties::Sorties;
 
 mod airfield_data;
@@ -24,6 +25,7 @@ mod drop_action_data;
 mod drops_data;
 mod error;
 mod formation_data;
+mod orbit_data;
 mod run;
 mod run_course;
 mod run_dive;
@@ -33,6 +35,8 @@ mod run_effect_data;
 mod run_end;
 mod run_entries;
 mod run_flights;
+mod run_orbit;
+mod run_orbits;
 mod runways;
 mod sortie;
 mod sortie_data;
@@ -45,6 +49,7 @@ pub use crate::drop_action_data::DropActionData;
 pub use crate::drops_data::DropsData;
 pub use crate::error::{AirfieldDataError, RunError};
 pub use crate::formation_data::FormationData;
+pub use crate::orbit_data::{OrbitData, OrbitFireData, SecondData};
 pub use crate::run::Run;
 pub use crate::run_edge::RunEdge;
 pub use crate::run_effect_data::RunEffectData;
@@ -83,7 +88,11 @@ impl ModuleSystems for AirfieldsSystems {
 impl Module for Airfields {
     const CAPABILITY: Option<Capability> = Some(Capability::Airfields);
     const NEEDS: &'static [Capability] = &[Capability::Production, Capability::Navigation];
-    const USES: &'static [Capability] = &[Capability::Combat, Capability::Projectiles];
+    const USES: &'static [Capability] = &[
+        Capability::Combat,
+        Capability::Projectiles,
+        Capability::Vision,
+    ];
     type Systems = AirfieldsSystems;
 
     fn declare<D: Declarations>(d: &mut D) {
@@ -95,6 +104,8 @@ impl Module for Airfields {
         d.component::<Runways>();
         d.component::<Sortie>();
         d.component::<Run>();
+        d.component::<AimOnly>();
+        d.observer(RunOrbits::aimed);
         d.resource::<RunEntries>();
         d.listed::<RunEffectData>();
         d.listed::<DropActionData>();
@@ -113,7 +124,7 @@ impl Module for Airfields {
     /// server, the units an airfield held as it died or as its sale started die, and each airfield
     /// heals the units that rest at it while each stranded unit loses its life; then, on the
     /// server, the runs' aircraft that fly off past the bounds leave, those due enter, and each
-    /// steps its delivery and drops.
+    /// steps its delivery and drops, then its orbit.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.add(
             AirfieldsSystems::Sorties,
@@ -127,7 +138,13 @@ impl Module for Airfields {
         );
         cx.server(
             AirfieldsSystems::Runs,
-            (RunFlights::leave, RunFlights::enter, RunFlights::deliver).chain(),
+            (
+                RunFlights::leave,
+                RunFlights::enter,
+                RunFlights::deliver,
+                RunOrbits::orbit,
+            )
+                .chain(),
         );
     }
 }

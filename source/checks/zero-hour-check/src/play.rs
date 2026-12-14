@@ -132,6 +132,9 @@ pub(crate) enum Play {
     /// China, at rank 5, learns the EMP Pulse and casts it at America's Crusader, which its pulse
     /// disables, while it spares America's Ranger.
     EmpPulse,
+    /// America, at rank 5, learns the Spectre Gunship and casts it at China's Red Guard, which its
+    /// gunship circles, its guns aimed for its orbit's time, then flies off.
+    SpectreGunship,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

@@ -232,6 +232,7 @@ observer Holdings::inserted
 observer Holdings::removed
 observer Holdings::aged
 observer Drives::ordered
+observer RunOrbits::aimed
 observer ShopIndex::typed
 observer ShopIndex::untyped
 observer Containers::ordered

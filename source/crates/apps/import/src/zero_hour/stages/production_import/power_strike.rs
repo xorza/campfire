@@ -34,9 +34,9 @@ pub(crate) struct PowerStrike {
 }
 
 /// A strike's run as data writes it, `run = { unit_type, edge, lead, formation, drops, dive,
-/// delay_ms_max }`: its transport's type, the point of the play area's edge it enters at, the
-/// side nearest its source left out, how far back of it, its formation, its drops, its dive, none
-/// for none, and the most a transport waits, none for none.
+/// orbit, delay_ms_max }`: its transport's type, the point of the play area's edge it enters at,
+/// the side nearest its source left out, how far back of it, its formation, its drops, its dive,
+/// its orbit, each none for none, and the most a transport waits, none for none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct StrikeRun {
     pub(crate) unit_type: DeclaredName,
@@ -44,9 +44,12 @@ pub(crate) struct StrikeRun {
     pub(crate) edge: RunEdge,
     pub(crate) lead: Num,
     pub(crate) formation: StrikeFormation,
-    pub(crate) drops: StrikeDrops,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) drops: Option<StrikeDrops>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) dive: Option<StrikeDive>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) orbit: Option<StrikeOrbit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) delay_ms_max: Option<Number>,
 }
@@ -59,6 +62,41 @@ pub(crate) struct StrikeDive {
     pub(crate) end: Num,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) strafe: Option<StrikeStrafe>,
+}
+
+/// A run's orbit as data writes it: the radius of the circle its aircraft flies about its target,
+/// the share of the way out it leads it by, how long it circles, and its fire
+/// (04-capabilities/airfields.md, A run may orbit).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StrikeOrbit {
+    pub(crate) radius: Num,
+    pub(crate) lead: Num,
+    pub(crate) time_ms: Number,
+    pub(crate) fire: StrikeFire,
+}
+
+/// An orbit's fire as data writes it: how far its mark goes from its target, how far about it its
+/// aircraft looks, how near the aircraft it passes a unit over, the time between two looks, the
+/// meters a second its shot walks, the time its shot stands before its second fires, and its
+/// second, none for none (04-capabilities/airfields.md, An orbit fires at its mark).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StrikeFire {
+    pub(crate) reach: Num,
+    pub(crate) sight: Num,
+    pub(crate) clear: Num,
+    pub(crate) every_ms: Number,
+    pub(crate) speed: Num,
+    pub(crate) lag_ms: Number,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) second: Option<StrikeSecond>,
+}
+
+/// An orbit's second weapon as data writes it: the drop its aircraft casts at its shot, and the
+/// most whole meters the cast strays on each axis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StrikeSecond {
+    pub(crate) action: DeclaredName,
+    pub(crate) spread: Num,
 }
 
 /// A dive's strafe as data writes it: the action each transport casts as it dives, the time
@@ -271,8 +309,9 @@ impl StrikeRun {
             edge,
             lead: number(1.5 * deliver.distance)?,
             formation,
-            drops,
+            drops: Some(drops),
             dive: None,
+            orbit: None,
             delay_ms_max: Some(ms(deliver.delay_max_ms)?).filter(|most| *most != Number::from(0)),
         })
     }

@@ -16,8 +16,8 @@ use crate::driving::Driving;
 pub(crate) struct Drives;
 
 impl Drives {
-    /// The observer that gives each living unit tied to a unit of a drive that is moved the
-    /// move's point, at its own height, as its goal, unless the moved unit's tags block casting,
+    /// The observer that gives each living unit tied to a unit of a drive that aims the aim's
+    /// point, at its own height, as its goal, unless the moved unit's tags block casting,
     /// as `setSpecialPowerOverridableDestination` takes no click of a disabled building.
     pub(crate) fn ordered(
         ordered: On<'_, '_, UnitOrdered>,
@@ -25,7 +25,7 @@ impl Drives {
         makers: Query<'_, '_, (&StableId, &UnitType, Option<&UnitTags>)>,
         mut driven: Query<'_, '_, (&Tethered, &Position, &mut Driving), Without<Dead>>,
     ) {
-        let OrderKind::Move { to } = ordered.order else {
+        let OrderKind::Aim { to } = ordered.order else {
             return;
         };
         let Ok((&maker, &unit_type, tags)) = makers.get(ordered.entity) else {

@@ -39,6 +39,11 @@ pub enum UnitOrder {
         party: Option<Party>,
         pace: Option<Distance>,
     },
+    /// Aim at the ground point `x`, `z`, which no walk takes and which changes nothing of the
+    /// unit's own: what the unit drives goes there, or its orbit's mark does
+    /// (04-capabilities/production.md, A tied unit may be driven; 04-capabilities/airfields.md, An
+    /// orbit fires at its mark).
+    Aim { x: Num, z: Num },
     /// Attack what `aim` names: a living enemy, a forced unit or a point of the ground within the
     /// world's bounds, that a weapon of the unit selects.
     Attack { aim: AttackAim },
@@ -184,7 +189,8 @@ impl UnitOrder {
     /// an evacuation drops the path (04-capabilities/control.md, Any order other than a waypoint
     /// drops the path). A formation's move walks at its pace, and any other walk an order sets at
     /// the unit's own step; a formation takes the unit's place in it at once, held or not, and is
-    /// not announced, as it changes no loop of the unit. A guard walks the unit to its point, which
+    /// not announced, as it changes no loop of the unit; an aim is given at once, held or not,
+    /// and changes nothing of the unit's but its announce. A guard walks the unit to its point, which
     /// its announce gives it until any other order but an exit, an evacuation or a formation,
     /// scanning first in this tick (04-capabilities/control.md, A guard is a standing order at a
     /// point). What it does to the unit's progress, its route and its path makes the unit due in
@@ -224,6 +230,15 @@ impl UnitOrder {
                 formation.set_if_neq(Formation::of(place));
             }
             return None;
+        }
+        if let Self::Aim { .. } = self {
+            return Some(GivenOrder {
+                entity,
+                id,
+                order: self,
+                kind: self.kind(bounds, at.get()),
+                guard: None,
+            });
         }
         if let Some(mut held) = held {
             if self == Self::Stop {
@@ -333,6 +348,7 @@ impl UnitOrder {
                 None
             }
             Self::Formation { .. } => unreachable!("a formation was given before any loop"),
+            Self::Aim { .. } => unreachable!("an aim was given before any loop"),
         };
         if let Some(underway) = &mut underway {
             underway.set_attack_target(None, dues);
@@ -408,6 +424,12 @@ impl UnitOrder {
             Self::Move { x, z, .. } => {
                 let [x, z] = bounds.clamp_ground([x, z]);
                 OrderKind::Move {
+                    to: GroundPoint { x, z },
+                }
+            }
+            Self::Aim { x, z } => {
+                let [x, z] = bounds.clamp_ground([x, z]);
+                OrderKind::Aim {
                     to: GroundPoint { x, z },
                 }
             }

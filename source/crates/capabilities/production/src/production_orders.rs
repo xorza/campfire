@@ -97,6 +97,7 @@ impl ProductionOrders {
             | OrderKind::Enter { .. }
             | OrderKind::Attack
             | OrderKind::Move { .. }
+            | OrderKind::Aim { .. }
             | OrderKind::Other => {}
             OrderKind::Exit { .. } | OrderKind::Evacuate => return,
         }

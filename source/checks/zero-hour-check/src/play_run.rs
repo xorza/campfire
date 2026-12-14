@@ -27,6 +27,7 @@ use crate::error::CheckError;
 use crate::failure::CheckFailure;
 use crate::frenzy_play::FrenzyPlay;
 use crate::garrison_play::GarrisonPlay;
+use crate::gunship_play::GunshipPlay;
 use crate::helicopter_play::HelicopterPlay;
 use crate::hijack_play::HijackPlay;
 use crate::jet_play::JetPlay;
@@ -39,11 +40,11 @@ use crate::pilot_play::PilotPlay;
 use crate::pins::{
     AvengerSteps, BikeSteps, BotMatchEnd, BountySteps, CaptureSteps, CombatSteps, ConstructSteps,
     CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DroneSteps,
-    DropZoneSteps, EntrySteps, FrenzySteps, GarrisonSteps, HelicopterSteps, HijackSteps, JetTicks,
-    LineSteps, MinesSteps, MissileTicks, OrdersSteps, PilotSteps, PlanSteps, PowerSteps,
-    RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps,
-    SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps,
-    TunnelSteps, WorkerSteps,
+    DropZoneSteps, EntrySteps, FrenzySteps, GarrisonSteps, GunshipSteps, HelicopterSteps,
+    HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks, OrdersSteps, PilotSteps, PlanSteps,
+    PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps,
+    SpawnSteps, SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps,
+    TransportSteps, TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -145,6 +146,7 @@ pub(crate) enum PlayOutcome {
     ClusterMines(SpawnSteps),
     LeafletDrop(DisableSteps),
     EmpPulse(DisableSteps),
+    SpectreGunship(GunshipSteps),
     Base(BotMatchEnd),
     Attack(BotMatchEnd),
     Drive(StartDrive),
@@ -323,6 +325,9 @@ impl PlayRunner<'_> {
             ),
             Play::EmpPulse => {
                 PlayOutcome::EmpPulse(DisablePlay::EMP_PULSE.run(packages, rate, tools, failures)?)
+            }
+            Play::SpectreGunship => {
+                PlayOutcome::SpectreGunship(GunshipPlay::run(packages, rate, tools, failures)?)
             }
             Play::Base => PlayOutcome::Base(BasePlay::run(packages, rate, tools, failures)?),
             Play::Attack => PlayOutcome::Attack(AttackPlay::run(packages, rate, tools, failures)?),

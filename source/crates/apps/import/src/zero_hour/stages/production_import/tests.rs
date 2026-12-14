@@ -46,7 +46,8 @@ use crate::zero_hour::stages::production_import::power_spawn::{
 };
 use crate::zero_hour::stages::production_import::power_steal::PowerSteal;
 use crate::zero_hour::stages::production_import::power_strike::{
-    StrikeDive, StrikeDrops, StrikeFormation, StrikeRun, StrikeStrafe,
+    StrikeDive, StrikeDrops, StrikeFire, StrikeFormation, StrikeOrbit, StrikeRun, StrikeSecond,
+    StrikeStrafe,
 };
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::stages::supply_import::ImportedGather;
@@ -3911,7 +3912,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             converge: Num::ONE / Num::int(2),
             scatter: Num::int(100),
         },
-        drops: StrikeDrops {
+        drops: Some(StrikeDrops {
             action: drop.clone(),
             count: Number::from(15),
             every_ms: ms(300),
@@ -3920,8 +3921,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             early: Num::int(50),
             tries: Number::from(2),
             ends: RunEnd::Vanishes,
-        },
+        }),
         dive: None,
+        orbit: None,
         delay_ms_max: Some(ms(3000)),
     };
     let shared = PowerReload {
@@ -3947,7 +3949,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             converge: Num::ZERO,
             scatter: Num::ZERO,
         },
-        drops: StrikeDrops {
+        drops: Some(StrikeDrops {
             action: declared(drop),
             count: Number::from(count),
             every_ms: ms(0),
@@ -3956,8 +3958,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             early: Num::ZERO,
             tries: Number::from(1),
             ends: RunEnd::FliesOff,
-        },
+        }),
         dive: None,
+        orbit: None,
         delay_ms_max: None,
     };
     let heavy = PowerLevel {
@@ -4241,7 +4244,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     });
     let drop_hog = declared("drop_hog");
     assert_eq!(import.actions[&drop_hog].made, missile);
-    assert_eq!(import.payloads(), BTreeSet::from(["HogMissile", "Vulcan"]));
+    let detonated = import.detonations();
+    assert_eq!(detonated.payloads, BTreeSet::from(["HogMissile", "Vulcan"]));
+    assert_eq!(detonated.shells, BTreeSet::new());
     let table = Toml::write(&import.actions[&drop_hog].table());
     for line in [
         "kind = \"drop\"",
@@ -4391,4 +4396,186 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             ("Zone", SupplyDropCause::BadNumber),
         ]
     );
+}
+
+#[test]
+fn a_gunship_power_is_a_cast_of_a_run_that_orbits_and_fires_its_howitzers_shell() {
+    // Spectre's deployments, in their order: at `SCIENCE_Spectre2` Gunship2, else of the power's
+    // own science Gunship, each alone from the edge its deployment names, of no lead, as the
+    // deployment's orbit radius is 0 (other-powers.md, The Spectre Gunship is a run that orbits).
+    // Gunship circles 250 m out, led by its slope of 0.9 held to 0.8, for 20000 ms; its mark goes
+    // up to 200 − 25 = 175 m from its target, its look every 300 ms, 9 frames, sees 25 m about it,
+    // past 0.75 × 250 = 187.5 m from it, its shot walks 20 m a frame, 600 m a second, and its
+    // howitzer fires after 400 ms, 12 frames, within its spread of 20.7 cut to 20 m. Gunship2
+    // looks every 10 frames by default, 333 ms. The howitzer's drop flies its weapon's shell,
+    // which sets the weapon off where it ends; Burst's weapon, of no projectile, goes off at its
+    // point. A gunship near the target, a gunship of no gattling and a gunship of another
+    // power's update drop, and the gunships' leftovers are lost.
+    const OBJECTS: &str = "\
+        Object Center\n CommandSet = CenterSet\n\
+         Behavior = SpectreGunshipDeploymentUpdate M1\n  SpecialPowerTemplate = Spectre\n\
+          RequiredScience = SCIENCE_Spectre2\n  GunshipTemplateName = Gunship2\n End\n\
+         Behavior = SpectreGunshipDeploymentUpdate M2\n  SpecialPowerTemplate = Spectre\n\
+          RequiredScience = SCIENCE_Spectre\n  GunshipTemplateName = Gunship\n\
+          CreateLocation = CREATE_AT_EDGE_NEAR_SOURCE\n End\n\
+         Behavior = SpectreGunshipDeploymentUpdate M3\n  SpecialPowerTemplate = Near\n\
+          GunshipTemplateName = Gunship\n  CreateLocation = CREATE_AT_EDGE_NEAR_TARGET\n End\n\
+         Behavior = SpectreGunshipDeploymentUpdate M4\n  SpecialPowerTemplate = Bare\n\
+          GunshipTemplateName = Bare\n End\n\
+         Behavior = SpectreGunshipDeploymentUpdate M5\n  SpecialPowerTemplate = Other\n\
+          GunshipTemplateName = Gunship\n End\n\
+         Behavior = SpectreGunshipDeploymentUpdate M6\n  SpecialPowerTemplate = Burst\n\
+          GunshipTemplateName = Burster\n End\n\
+        End\n\
+        Object Gunship\n KindOf = VEHICLE AIRCRAFT\n Locomotor = SET_NORMAL RaptorWings\n\
+         Behavior = SpectreGunshipUpdate M1\n  SpecialPowerTemplate = Spectre\n\
+          GattlingTemplateName = Gattling\n  HowitzerWeaponTemplate = Howitzer\n\
+          RandomOffsetForHowitzer = 20.7\n  TargetingReticleRadius = 25\n\
+          OrbitInsertionSlope = 0.9\n  GunshipOrbitRadius = 250\n  HowitzerFiringRate = 300\n\
+          HowitzerFollowLag = 400\n  StrafingIncrement = 20\n  AttackAreaRadius = 200\n\
+          OrbitTime = 20000\n End\n\
+         Behavior = TransportContain M2\n  Slots = 1\n End\nEnd\n\
+        Object Gunship2\n KindOf = VEHICLE AIRCRAFT\n Locomotor = SET_NORMAL RaptorWings\n\
+         Behavior = SpectreGunshipUpdate M1\n  SpecialPowerTemplate = Spectre\n\
+          GattlingTemplateName = Gattling\n  HowitzerWeaponTemplate = Howitzer\n\
+          OrbitTime = 30000\n End\n\
+         Behavior = TransportContain M2\n  Slots = 1\n End\nEnd\n\
+        Object Bare\n KindOf = VEHICLE AIRCRAFT\n Locomotor = SET_NORMAL RaptorWings\n\
+         Behavior = SpectreGunshipUpdate M1\n  SpecialPowerTemplate = Bare\n End\n\
+         Behavior = TransportContain M2\n  Slots = 1\n End\nEnd\n\
+        Object Burster\n KindOf = VEHICLE AIRCRAFT\n Locomotor = SET_NORMAL RaptorWings\n\
+         Behavior = SpectreGunshipUpdate M1\n  SpecialPowerTemplate = Burst\n\
+          GattlingTemplateName = Gattling\n  HowitzerWeaponTemplate = Blast\n End\n\
+         Behavior = TransportContain M2\n  Slots = 1\n End\nEnd\n\
+        Object Gattling\n KindOf = PORTABLE_STRUCTURE\nEnd\n\
+        Object HowitzerShell\n KindOf = PROJECTILE\n Behavior = DumbProjectileBehavior M1\n End\n\
+        End\n";
+    const WEAPONS: &str = "Weapon Howitzer\n PrimaryDamage = 80.0\n PrimaryDamageRadius = 25.0\n\
+         AttackRange = 2222.0\n WeaponSpeed = 999.0\n ProjectileObject = HowitzerShell\nEnd\n\
+        Weapon Blast\n PrimaryDamage = 50.0\n PrimaryDamageRadius = 10.0\n\
+         AttackRange = 2222.0\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Spectre\n ReloadTime = 240000\n RequiredScience = SCIENCE_Spectre\nEnd\n\
+        SpecialPower Near\n ReloadTime = 1000\n RequiredScience = SCIENCE_Near\nEnd\n\
+        SpecialPower Bare\n ReloadTime = 1000\n RequiredScience = SCIENCE_Bare\nEnd\n\
+        SpecialPower Other\n ReloadTime = 1000\n RequiredScience = SCIENCE_Other\nEnd\n\
+        SpecialPower Burst\n ReloadTime = 1000\n RequiredScience = SCIENCE_Burst\nEnd\n";
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Spectre\n 2 = Command_Near\n\
+         3 = Command_Bare\n 4 = Command_Other\n 5 = Command_Burst\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Spectre\n Command = SPECIAL_POWER\n SpecialPower = Spectre\nEnd\n\
+        CommandButton Command_Near\n Command = SPECIAL_POWER\n SpecialPower = Near\nEnd\n\
+        CommandButton Command_Bare\n Command = SPECIAL_POWER\n SpecialPower = Bare\nEnd\n\
+        CommandButton Command_Other\n Command = SPECIAL_POWER\n SpecialPower = Other\nEnd\n\
+        CommandButton Command_Burst\n Command = SPECIAL_POWER\n SpecialPower = Burst\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    rules.game_data.gravity = -64.0;
+    rules.weapons.read(WEAPONS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let center = rules.objects.named("Center").unwrap();
+    names.unit_type(center, &rules).unwrap();
+    let mut names = names.into_production();
+    let mut stores = Stores::default();
+    let cx = ProductionCx {
+        rules: &rules,
+        names: &mut names,
+        stores: &mut stores,
+    };
+    let import = ProductionImport::of(cx).unwrap();
+    let dropped = stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Spectre", PowerDropCause::GunshipLeftovers),
+            ("Command_Near", PowerDropCause::NotAtLocation),
+            ("Command_Bare", PowerDropCause::Gunship),
+            ("Command_Other", PowerDropCause::Gunship),
+            ("Command_Burst", PowerDropCause::GunshipLeftovers),
+        ]
+    );
+    let spectre = PowerNames::of("Spectre").unwrap();
+    let burst = PowerNames::of("Burst").unwrap();
+    assert_eq!(
+        stores.additions.commands(&TypeName::named("center")),
+        [spectre.id.clone(), burst.id]
+    );
+    let ms = |ms: i64| Number::from(ms);
+    let shell = declared("shell_howitzer");
+    let fire = StrikeFire {
+        reach: Num::int(175),
+        sight: Num::int(25),
+        clear: Num::int(375) / Num::int(2),
+        every_ms: ms(300),
+        speed: Num::int(600),
+        lag_ms: ms(400),
+        second: Some(StrikeSecond {
+            action: shell.clone(),
+            spread: Num::int(20),
+        }),
+    };
+    let lead = game_float::to_num(0.8).unwrap();
+    let run = |unit: &str, edge: RunEdge, orbit: StrikeOrbit| StrikeRun {
+        unit_type: declared(unit),
+        edge,
+        lead: Num::ZERO,
+        formation: StrikeFormation {
+            count: NonZeroU8::MIN,
+            spacing: Num::ZERO,
+            converge: Num::ZERO,
+            scatter: Num::ZERO,
+        },
+        drops: None,
+        dive: None,
+        orbit: Some(orbit),
+        delay_ms_max: None,
+    };
+    let own = StrikeOrbit {
+        radius: Num::int(250),
+        lead,
+        time_ms: ms(20000),
+        fire: fire.clone(),
+    };
+    let level = StrikeOrbit {
+        time_ms: ms(30000),
+        fire: StrikeFire {
+            every_ms: ms(333),
+            lag_ms: ms(0),
+            ..fire
+        },
+        lead: game_float::to_num(0.7).unwrap(),
+        ..own
+    };
+    let strike = PowerStrike::new(
+        vec![run("gunship", RunEdge::NearSource, own)],
+        vec![PowerLevel {
+            tag: declared("science_spectre2"),
+            then: vec![run("gunship2", RunEdge::FarFromTarget, level)],
+        }],
+    );
+    assert_eq!(
+        import.actions[&spectre.id].made,
+        MadeSection::Strike(strike)
+    );
+    let shelled = StrikeMissile {
+        missile: declared("howitzershell"),
+        count: NonZeroU8::MIN,
+        weapon: declared("weapon_howitzer_payload"),
+        payload: "Howitzer".to_owned(),
+    };
+    assert_eq!(import.actions[&shell].made, MadeSection::Shell(shelled));
+    let blast = MadeSection::Strafe(StrafeShot {
+        weapon: declared("weapon_blast_payload"),
+        payload: "Blast".to_owned(),
+    });
+    assert_eq!(import.actions[&declared("shell_blast")].made, blast);
+    let detonated = import.detonations();
+    assert_eq!(detonated.payloads, BTreeSet::from(["Blast"]));
+    assert_eq!(detonated.shells, BTreeSet::from(["Howitzer"]));
 }

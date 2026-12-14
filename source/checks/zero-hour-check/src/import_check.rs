@@ -41,11 +41,11 @@ use crate::pins::{
     AvengerSteps, BikeSteps, BountySteps, CaptureSteps, CombatSteps, ConstructSteps,
     ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DrivenCounts,
     DroneSteps, DropZoneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints,
-    FoughtCounts, FrenzySteps, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps,
-    LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps,
-    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
-    ScramblerSteps, SetsSteps, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps, StealSteps,
-    StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
+    FoughtCounts, FrenzySteps, GarrisonSteps, GunshipSteps, HZ, HealCounts, HelicopterSteps,
+    HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts,
+    PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
+    SalvageSteps, ScramblerSteps, SetsSteps, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps,
+    StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
     SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
     UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
@@ -1473,6 +1473,16 @@ impl ImportCheck<'_> {
                 info!(
                     steps = ?pulse,
                     "player 1 learned the EMP Pulse at rank 5 and cast it at a Crusader"
+                );
+            }
+            PlayOutcome::SpectreGunship(gunship) => {
+                (self.failures).extend(
+                    Differs::of(gunship, GunshipSteps::SPECTRE_GUNSHIP)
+                        .map(CheckFailure::GunshipPlay),
+                );
+                info!(
+                    steps = ?gunship,
+                    "player 1 learned the Spectre Gunship at rank 5 and cast it at a dozer"
                 );
             }
             PlayOutcome::SneakAttack(sneak) => {

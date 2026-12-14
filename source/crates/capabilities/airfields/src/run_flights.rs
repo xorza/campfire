@@ -236,7 +236,12 @@ impl RunFlights {
 
     /// The cast of `action` at `rank` from the aircraft `id`, for its allegiance; none for one of
     /// no team.
-    fn cast(world: &World, id: StableId, action: ActionId, rank: Rank) -> Option<ActionCast> {
+    pub(crate) fn cast(
+        world: &World,
+        id: StableId,
+        action: ActionId,
+        rank: Rank,
+    ) -> Option<ActionCast> {
         let allegiance = world.allegiance_of(id)?;
         let package = world
             .resource::<ActionBook>()

@@ -12,13 +12,14 @@ use crate::pins::{
     AvengerSteps, BikeSteps, BotBase, BotMatchEnd, BountySteps, CaptureSteps, CombatSteps,
     ConstructSteps, ContainedCounts, CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps,
     DeploySteps, DisableSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps,
-    FactorySteps, FightSteps, Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, HealCounts,
-    HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts, MinesSteps,
-    MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps, ProducedCounts,
-    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps,
-    ScramblerSteps, SetsSteps, ShieldSteps, SoundCounts, SpawnSteps, SpySteps, StealSteps,
-    StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn,
-    ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    FactorySteps, FightSteps, Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, GunshipSteps,
+    HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts,
+    MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps,
+    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
+    ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SoundCounts, SpawnSteps, SpySteps,
+    StealSteps, StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps,
+    TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts,
+    WorkerSteps,
 };
 use crate::play::Play;
 
@@ -306,6 +307,9 @@ pub(crate) enum CheckFailure {
     /// A disabling power's play's spared unit or its time differ from the expected.
     #[display("it played the disabling power as {_0}")]
     DisablePlay(Box<Differs<DisableSteps>>),
+    /// The Spectre Gunship play's gunships, its aim or its kills differ from the expected.
+    #[display("it played the Spectre Gunship as {_0}")]
+    GunshipPlay(Box<Differs<GunshipSteps>>),
     /// The Sneak Attack play's start or tunnel differ from the expected.
     #[display("it played Sneak Attack as {_0}")]
     ConstructPlay(Box<Differs<ConstructSteps>>),

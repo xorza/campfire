@@ -52,6 +52,7 @@ use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, Wea
 use crate::zero_hour::stages::combat_import::converted_shots::ConvertedShots;
 use crate::zero_hour::stages::combat_import::death_fire::DeathFire;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
+use crate::zero_hour::stages::combat_import::strike_detonations::StrikeDetonations;
 use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::carried_look::CarriedLook;
@@ -71,6 +72,7 @@ pub(crate) mod ejection;
 pub(crate) mod imported_weapon;
 pub(crate) mod object_fire;
 mod set_weapon;
+pub(crate) mod strike_detonations;
 pub(crate) mod weapon_designation;
 pub(crate) mod weapon_end;
 mod weapon_key;
@@ -176,8 +178,9 @@ impl CombatImport {
     }
 
     /// The combat of `rules`, of the unit types `names` made, each type's weapons given it in the
-    /// additions of `stores`, and the weapons the strikes' missiles set off, `payloads`, each a
-    /// weapon `CombatImport::payload_id` converts; the projectile types its weapons fire join
+    /// additions of `stores`, and the weapons the strikes' drops set off, `detonations`, as
+    /// `CombatImport::payload_id` and `CombatImport::shell_id` convert them; the projectile types
+    /// its weapons fire join
     /// `names`. An error for a
     /// type whose armor no file defines by the name of its case, which the game's debug build
     /// stops at as wrong data and its release build takes as no armor
@@ -186,7 +189,7 @@ impl CombatImport {
         rules: &'r ZeroHourRules,
         names: &mut ProjectileNames<'r>,
         stores: &mut Stores,
-        payloads: &BTreeSet<&str>,
+        detonations: &StrikeDetonations<'_>,
     ) -> Result<Self, ZeroHourError> {
         let Stores {
             additions,
@@ -362,7 +365,9 @@ impl CombatImport {
             // ejection is a death action).
             import.ejections(holder, additions, losses)?;
             // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
-            // (09-zero-hour.md, The import converts a mob). A portable structure it carries adds
+            // (09-zero-hour.md, The import converts a mob); so does a gunship's, which its update
+            // fires apart, as `SpectreGunshipUpdate` fires its howitzer as a weapon of no slot
+            // (other-powers.md, The Spectre Gunship is a run that orbits). A portable structure it carries adds
             // its starting set, of the slots past its own, armed by its upgrade's tag, or always
             // as its payload (09-zero-hour.md, A portable structure is a part of its carrier;
             // 09-zero-hour.md, A payload's portable structure is a part of its carrier).
@@ -375,7 +380,7 @@ impl CombatImport {
             let bombardment = &rules.names.plans[BattlePlan::Bombardment.index()];
             let armed = object.battle_plan().map(|_| bombardment);
             let mut sources = Vec::new();
-            if !typed.leads() && !sets.is_empty() {
+            if !typed.leads() && object.gunship().is_none() && !sets.is_empty() {
                 let Some(choice) = SetChoice::of(&fight.weapon_conditions()) else {
                     losses.drop(Dropped::of(&object.name, UpgradeDropCause::Set));
                     continue;
@@ -531,11 +536,16 @@ impl CombatImport {
                 }
             }
         }
-        // The weapons the strikes' missiles set off where they end (04-capabilities/combat.md, A
-        // detonation may go off at a point).
-        for &weapon in payloads {
+        // The weapons the strikes' missiles set off where they end, and those the orbits' shells
+        // do (04-capabilities/combat.md, A detonation may go off at a point).
+        for &weapon in &detonations.payloads {
             let converted = Self::payload(weapon, rules);
             let converted = converted.expect("a strike's payload converts, as its strike checks");
+            import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
+        }
+        for &weapon in &detonations.shells {
+            let converted = Self::shell(weapon, rules);
+            let converted = converted.expect("an orbit's shell converts, as its run checks");
             import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
         }
         for (from, name, modifier) in import.needed.take_modifiers() {
@@ -720,6 +730,32 @@ impl CombatImport {
         let detonates = converted.weapon.attack.splash.is_some()
             && converted.fired.is_none()
             && converted.bonus.is_none();
+        detonates.then_some(converted)
+    }
+
+    /// The id of the attack of `weapon`, of `rules`, that its projectile sets off where it ends,
+    /// as a shell an orbit's second fires, `SpectreGunshipUpdate`'s howitzer, whose drop flies
+    /// the projectile; none for a weapon that does not convert, of no projectile, of no splash, of
+    /// an upgrade's bonus, or whose projectile's end sets off more than the weapon
+    /// (04-capabilities/combat.md, A detonation may go off at a point).
+    pub(crate) fn shell_id(weapon: &str, rules: &ZeroHourRules) -> Option<DeclaredName> {
+        Self::shell(weapon, rules).map(|converted| converted.id)
+    }
+
+    /// The attack `CombatImport::shell_id` names: the weapon's own, its projectile left to the
+    /// drop that flies it.
+    fn shell<'r>(weapon: &str, rules: &'r ZeroHourRules) -> Option<ConvertedWeapon<'r>> {
+        let ini = rules.weapons.get(weapon)?;
+        let key = WeaponKey::new(weapon, WeaponForm::Payload, None);
+        let mut converted = ConvertedWeapon::of(&key, ini, rules).ok()?;
+        let detonates = converted.weapon.attack.splash.is_some()
+            && converted.fired.is_some()
+            && converted.bonus.is_none()
+            && converted.blast.is_none()
+            && converted.weapon.spawns.is_empty()
+            && converted.weapon.detonates.is_none();
+        converted.fired = None;
+        converted.weapon.delivery = None;
         detonates.then_some(converted)
     }
 
