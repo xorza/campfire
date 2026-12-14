@@ -4,8 +4,9 @@ use campfire_values::{TimeTooLarge, UnitType};
 
 use crate::driven_data::DrivenData;
 
-/// A unit type's `driven` as a match reads it, package data and not state (superweapons.md, A tied
-/// unit may be driven): the ticks from its unit's spawn before it first goes.
+/// A unit type's `driven` as a match reads it, package data and not state
+/// (04-capabilities/production.md, A tied unit may be driven): the ticks from its unit's spawn
+/// before it first goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DrivenSpec {
     pub delay: Ticks,

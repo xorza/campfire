@@ -298,6 +298,24 @@ mended = 662
 fought = 554
 downed = 181
 
+[cannon]
+waited = 2795
+struck = 76
+dealt = "1057.5"
+killed = 0
+
+[nuke]
+waited = 769
+struck = 126
+dealt = "3110.000042617321014404296875"
+killed = 24
+
+[scud_storm]
+waited = 0
+struck = 325
+dealt = "2135.60001671314239501953125"
+killed = 22
+
 [bot]
 built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517

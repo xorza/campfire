@@ -53,8 +53,8 @@ pub(crate) struct TypeAdditions {
     pub(crate) repair: Option<RepairData>,
     /// The `follow` of a slave (09-zero-hour.md, A `SlavedUpdate` is a follow).
     pub(crate) follow: Option<FollowData>,
-    /// The `drive` of a cannon's building and the `driven` of its beam (superweapons.md, A tied
-    /// unit may be driven).
+    /// The `drive` of a cannon's building and the `driven` of its beam
+    /// (04-capabilities/production.md, A tied unit may be driven).
     pub(crate) drive: Option<DriveData>,
     pub(crate) driven: Option<DrivenData>,
     /// The `dock` of a repair dock (04-capabilities/production.md, A dock mends one unit at a
@@ -119,8 +119,8 @@ pub(crate) struct TypeAdditions {
     /// throw decoys).
     pub(crate) decoys: Option<DecoysData>,
     pub(crate) pickup: Option<PickupData>,
-    /// The key of the mode's limit that counts its units (superweapons.md, A type may be
-    /// limited).
+    /// The key of the mode's limit that counts its units (04-capabilities/production.md, A type may
+    /// be limited).
     pub(crate) limit: Option<TypeLimitData>,
     /// The uses of an object others use, in their order, as infantry crews an unmanned vehicle
     /// and a pilot enters a manned one (09-zero-hour.md, A pilot's death leaves its vehicle to any

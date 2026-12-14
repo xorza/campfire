@@ -84,7 +84,7 @@ pub(crate) struct ProductionImport {
     /// in the game, which an unpause names.
     powered: BTreeMap<(TypeName, String), DeclaredName>,
     /// The door of each producer whose `MissileLauncherBuildingUpdate` a power it converts drives
-    /// (superweapons.md, A door may follow its action's cooldown).
+    /// (02-engine-core.md, A door may follow its action's cooldown).
     pub(crate) doors: BTreeMap<TypeName, ActionDoor>,
     /// The switches it converts to casts.
     switches: SwitchImport,
@@ -712,7 +712,7 @@ impl ProductionImport {
     /// antenna, its deploy, which rises over its `RaiseAntennaTime` up to its `ReadyDelayTime`
     /// before the power is ready, stands deployed through its beam's firing and shrink from the
     /// fire, and packs over its beam's travel, as `setLogicalStatus` sets `UNPACKING`, `DEPLOYED`
-    /// and `PACKING` (superweapons.md, A door may follow its action's cooldown); none for a
+    /// and `PACKING` (02-engine-core.md, A door may follow its action's cooldown); none for a
     /// producer of neither, or an antenna of times past what a door holds.
     fn door(producer: &NamedObject<'_>, power: &str, action: &DeclaredName) -> Option<ActionDoor> {
         let of_power = |of: Option<&str>| of == Some(power);
@@ -777,7 +777,7 @@ impl ProductionImport {
     }
 
     /// The action of each power whose list fires a game's weapon, by the weapon's name, and the
-    /// projectile type it fires (superweapons.md, The Nuclear Missile is a cast of its missile).
+    /// projectile type it fires (09-zero-hour.md, The Nuclear Missile is a cast of its missile).
     pub(crate) fn fired_shots(&self) -> impl Iterator<Item = (&str, ConvertedShot<'_>)> {
         self.actions
             .iter()

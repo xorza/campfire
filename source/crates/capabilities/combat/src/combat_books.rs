@@ -199,7 +199,7 @@ impl OnDeath {
     /// projectile type's among them (04-capabilities/actions.md, A projectile type may have life),
     /// an avatar staying; an error for a type with `combat` of more than pulses and not the life
     /// pool, or the life pool and not `combat`: a unit that can die is one that combat kills, and
-    /// one of no life may pulse alone (superweapons.md, A type of no life may pulse).
+    /// one of no life may pulse alone (04-capabilities/combat.md, A type of no life may pulse).
     pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let life = cx.fact_if::<LifePool>()?.and_then(|life| life.0);
         let pools = cx.names_if::<PoolId>()?;

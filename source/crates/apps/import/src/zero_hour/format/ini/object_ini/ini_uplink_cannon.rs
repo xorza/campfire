@@ -14,7 +14,7 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 /// `DamageRadiusScalar`, 1; its beam's object, `ParticleBeamLaserName`, and the object each pulse
 /// leaves, `DamagePulseRemnantObjectName`, each none when it names none; and its drive's speeds a
 /// second, `ManualDrivingSpeed` and `ManualFastDrivingSpeed`, 0, and `DoubleClickToFastDriveDelay`,
-/// 500 ms (superweapons.md, The Particle Cannon's beam is a unit its building drives).
+/// 500 ms (09-zero-hour.md, The Particle Cannon's beam is a unit its building drives).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniUplinkCannon {
     pub(crate) power: Option<String>,

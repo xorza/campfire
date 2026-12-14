@@ -50,7 +50,7 @@ pub struct Construction;
 
 impl Construction {
     /// Starts the cooldown of each action of the building of `entity` that starts cooling, as
-    /// its site completes (superweapons.md, An action may start cooling).
+    /// its site completes (04-capabilities/actions.md, An action may start cooling).
     fn start_cooling(world: &mut World, entity: Entity) {
         let now = world.resource::<SimTick>().start();
         world.resource_scope(|world, book: Mut<'_, ActionBook>| {

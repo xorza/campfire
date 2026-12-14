@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// A pulse's swell as the match runs it: the ticks its splash grows over from its first shot, and
 /// those it shrinks over before its unit's timed life ends, none for no growth or no shrink
-/// (superweapons.md, A pulse may swell).
+/// (04-capabilities/combat.md, A pulse may swell).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Swell {
     pub grow: Ticks,

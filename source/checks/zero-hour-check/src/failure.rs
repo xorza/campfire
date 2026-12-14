@@ -16,8 +16,8 @@ use crate::pins::{
     MapCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps,
     PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
     SalvageSteps, ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts,
-    StealthSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps,
-    TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps,
+    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play::Play;
 
@@ -287,6 +287,9 @@ pub(crate) enum CheckFailure {
     /// The mines play's field or its mine differ from the expected.
     #[display("it played the mines as {_0}")]
     MinesPlay(Box<Differs<MinesSteps>>),
+    /// A superweapon play's timers or strike differ from the expected.
+    #[display("it played the superweapon as {_0}")]
+    SuperweaponPlay(Box<Differs<SuperweaponSteps>>),
     /// The hijack play's hijack differs from the expected.
     #[display("it played the hijack as {_0}")]
     HijackPlay(Box<Differs<HijackSteps>>),

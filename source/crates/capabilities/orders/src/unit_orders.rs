@@ -161,7 +161,7 @@ impl UnitOrders {
                 for (id, entity, (_, &at, walks, _, _, walking, _, _)) in controlled {
                     let (step, flies, body, formation, path) = walking;
                     // A move of a unit that walks not but drives the units tied to it is their
-                    // goal, alone (superweapons.md, A tied unit may be driven).
+                    // goal, alone (04-capabilities/production.md, A tied unit may be driven).
                     match grouped {
                         _ if walks => {}
                         GroupOrder::Walk {

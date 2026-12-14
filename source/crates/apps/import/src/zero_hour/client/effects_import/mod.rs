@@ -398,7 +398,7 @@ impl EffectsImport {
                             None => None,
                         };
                         // A neutron missile's weapon detonates nothing: it ends with its slow
-                        // death's effect (superweapons.md, The Nuclear Missile is a cast of its
+                        // death's effect (09-zero-hour.md, The Nuclear Missile is a cast of its
                         // missile).
                         let end = if let Some(hit) = &hit {
                             Some(hit.clone())
@@ -522,7 +522,7 @@ impl EffectsImport {
 
     /// The beam each cannon's beam object of `objects` draws from orbit, `ORBITAL_BEAM_Z_OFFSET`
     /// above it, of its laser's strips, set in `units`, the looks by their types' names
-    /// (superweapons.md, A beam may fall from orbit).
+    /// (02-engine-core.md, A beam may fall from orbit).
     pub(crate) fn orbit_looks(
         &mut self,
         objects: &ObjectIni,

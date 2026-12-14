@@ -39,7 +39,7 @@ pub struct SlotTimes(Vec<SlotTime>);
 
 /// A slot's times: the first tick it may start again, its charges, for an action with charges
 /// once it has a rank, whether its toggle is on, and the tick its cooldown began to wait, while it
-/// waits (superweapons.md, A cooldown may wait while its action is blocked).
+/// waits (04-capabilities/actions.md, A cooldown may wait while its action is blocked).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlotTime {
     pub ready_at: Tick,
@@ -270,7 +270,7 @@ impl SlotTimes {
 
     /// The times of `slots` as their unit spawns at `now`: each ready at once, but each whose
     /// action, by `book`, starts cooling, ready its cooldown after `now`
-    /// (superweapons.md, An action may start cooling).
+    /// (04-capabilities/actions.md, An action may start cooling).
     pub fn spawned(slots: &ActionSlots, book: &ActionBook, now: Tick) -> Self {
         let mut times = Self::ready(slots);
         times.start_cooling(slots, book, now);
@@ -278,8 +278,8 @@ impl SlotTimes {
     }
 
     /// Starts at `now` the cooldown of each slot of `slots` whose action, by `book`, starts
-    /// cooling, at the slot's rank, as its unit comes (superweapons.md, An action may start
-    /// cooling); a slot that waits waits from `now`, as its cooldown begins anew.
+    /// cooling, at the slot's rank, as its unit comes (04-capabilities/actions.md, An action may
+    /// start cooling); a slot that waits waits from `now`, as its cooldown begins anew.
     pub(crate) fn start_cooling(&mut self, slots: &ActionSlots, book: &ActionBook, now: Tick) {
         for (held, time) in self.paired_mut(slots) {
             let action = held.action.and_then(|action| book.get(action));
@@ -295,7 +295,7 @@ impl SlotTimes {
 
     /// Holds the wait of each slot of `slots` whose action, by `book`, waits while blocked, as
     /// the unit's `tags` block it at `now` or not, `used` its use group
-    /// (superweapons.md, A cooldown may wait while its action is blocked). Whether a
+    /// (04-capabilities/actions.md, A cooldown may wait while its action is blocked). Whether a
     /// time changed.
     pub(crate) fn hold_waits(
         &mut self,

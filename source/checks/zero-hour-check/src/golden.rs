@@ -14,7 +14,8 @@ use crate::pins::{
     GarrisonTicks, HealCounts, HelicopterTicks, JetTicks, LookCounts, MapCounts, MissileTicks,
     OrdersTicks, PanelCounts, PlanSteps, PowerSteps, ProducedCounts, RangerLook, RepairTicks,
     RoadCounts, ScienceSteps, ShieldSteps, SkirmishTicks, SoundCounts, StealthCounts,
-    SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks, UpgradedCounts,
+    SuperweaponMeasures, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks,
+    UpgradedCounts,
 };
 
 /// What the check measured of the known version and this importer, each a value no closed form
@@ -27,7 +28,8 @@ use crate::pins::{
 /// hit and leave, the defense plays' hits and kills, the missile play's shot, hit and kill, the
 /// shield play's missiles shot down among them, the deploy play's unpack, shot and pack, the battle
 /// plan play's plans and paralysis, the drop zone play's build, plane, landing and leaving, and the
-/// drone play's launch, guard, weld, fight and fall; the bot's base; and how the base play's and
+/// drone play's launch, guard, weld, fight and fall; the superweapon plays' waits and strikes; the
+/// bot's base; and how the base play's and
 /// the attack play's matches stood. A run pins them, and a run that blesses writes them again
 /// (09-zero-hour.md, The check's measures are a golden file).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +76,9 @@ pub(crate) struct Golden {
     pub(crate) plan: PlanSteps,
     pub(crate) drop_zone: DropZoneTicks,
     pub(crate) drone: DroneTicks,
+    pub(crate) cannon: SuperweaponMeasures,
+    pub(crate) nuke: SuperweaponMeasures,
+    pub(crate) scud_storm: SuperweaponMeasures,
     pub(crate) bot: BotBase,
     pub(crate) base: BotMatchEnd,
     pub(crate) attack: BotMatchEnd,
@@ -123,6 +128,9 @@ pub(crate) struct Measured {
     pub(crate) plan: Option<PlanSteps>,
     pub(crate) drop_zone: Option<DropZoneTicks>,
     pub(crate) drone: Option<DroneTicks>,
+    pub(crate) cannon: Option<SuperweaponMeasures>,
+    pub(crate) nuke: Option<SuperweaponMeasures>,
+    pub(crate) scud_storm: Option<SuperweaponMeasures>,
     pub(crate) bot: Option<BotBase>,
     pub(crate) base: Option<BotMatchEnd>,
     pub(crate) attack: Option<BotMatchEnd>,
@@ -210,6 +218,9 @@ impl Measured {
             plan: self.plan?,
             drop_zone: self.drop_zone?,
             drone: self.drone?,
+            cannon: self.cannon?,
+            nuke: self.nuke?,
+            scud_storm: self.scud_storm?,
             bot: self.bot?,
             base: self.base?,
             attack: self.attack?,

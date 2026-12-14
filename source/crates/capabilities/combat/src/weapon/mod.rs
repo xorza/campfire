@@ -73,7 +73,7 @@ pub struct Splash {
 
 /// A splash's outer ring (04-capabilities/combat.md, A splash may have an outer ring): its radius,
 /// past its splash's, its amount at each rank, and the radius at which its splash's amount falls
-/// to 0, if it falls (superweapons.md, A ring may fall off).
+/// to 0, if it falls (04-capabilities/combat.md, A ring may fall off).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OuterRing {
     pub(crate) radius: Distance,
@@ -204,7 +204,7 @@ pub(crate) struct StreakStage {
 /// own time from one attack's start to the next at each rank, a tick at least, of which each
 /// attack draws its own up to its most when it has one, at least its least at each rank, with the
 /// stats that speed it, if any does (04-capabilities/combat.md, A weapon's own period may speed up
-/// by a stat; superweapons.md, The Scud Storm is an attack its power orders).
+/// by a stat; 09-zero-hour.md, The Scud Storm is an attack its power orders).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rate {
     Stat(StatId),
@@ -250,7 +250,7 @@ pub struct PeriodAsk<'a> {
     pub hz: u32,
 }
 
-/// A weapon's pattern as the match runs it (superweapons.md, The Scud Storm is an attack its
+/// A weapon's pattern as the match runs it (09-zero-hour.md, The Scud Storm is an attack its
 /// power orders): the offsets about its target on the ground, each its point times its scale,
 /// rounded once at the load, at most `PatternData::MOST_POINTS`.
 #[derive(Debug, Clone, PartialEq, Eq)]

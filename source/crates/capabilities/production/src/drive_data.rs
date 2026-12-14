@@ -4,11 +4,11 @@ use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use serde::{Deserialize, Serialize};
 
 /// A unit type's `drive` section, which makes each unit of a `driven` type tied to one of its
-/// units go where that unit is moved, though it walks not (superweapons.md, A tied unit may be
-/// driven): straight to its maker's last move at `speed` meters a second, or at `fast`'s after two
-/// moves within its window, as Zero Hour's `ParticleUplinkCannonUpdate` drives its beam at its
-/// building's speeds; once its maker's tags block casting, its life ends within `cut_ms`, if that
-/// is given.
+/// units go where that unit is moved, though it walks not (04-capabilities/production.md, A tied
+/// unit may be driven): straight to its maker's last move at `speed` meters a second, or at
+/// `fast`'s after two moves within its window, as Zero Hour's `ParticleUplinkCannonUpdate` drives
+/// its beam at its building's speeds; once its maker's tags block casting, its life ends within
+/// `cut_ms`, if that is given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DriveData {

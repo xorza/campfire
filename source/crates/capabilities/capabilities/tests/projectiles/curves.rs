@@ -473,7 +473,8 @@ fn a_shells_splash_damages_the_units_of_its_relations_within_its_radius_once_eac
     // one a bit past 4 m nothing. Of a splash of 0 m in the same ring, the target, whose volume
     // holds the end, takes the 30, and the others within the ring its 10. A ring of a splash of
     // 2 m that falls to 0 at 6 m deals 30 × (6 − d) ÷ 4 at a center d m away on the ground, at
-    // least its 10: 15 at 4 m, and 7.5 at 5 m, so 10 (superweapons.md, A ring may fall off).
+    // least its 10: 15 at 4 m, and 7.5 at 5 m, so 10 (04-capabilities/combat.md, A ring may fall
+    // off).
     let ringed = |radius: Num, fall: Option<Num>| {
         let splash = Splash::new(
             radius,
@@ -622,7 +623,7 @@ fn a_patterns_shots_aim_at_the_places_their_clip_has_not_used_then_at_the_target
     // ticks: shots in ticks 2, 12 and 22, and after the reload from tick 20, in 42. Tick 2's
     // draw on its own stream picks below 2, tick 12's takes the place left, tick 22's aims at
     // the target, as the clip used both; the reload frees them, and tick 42 picks below 2 again
-    // (superweapons.md, The Scud Storm is an attack its power orders).
+    // (09-zero-hour.md, The Scud Storm is an attack its power orders).
     let offsets = [[Num::ZERO, Num::int(3)], [Num::ZERO, Num::int(-3)]];
     let clip = ClipRule {
         shots: NonZeroU16::new(3).unwrap(),

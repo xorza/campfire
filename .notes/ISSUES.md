@@ -41,4 +41,4 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Navigation.** A flier spawned at its height holds neither `air_target` nor `on_wings` until the flight pass of its first tick ends, so in that tick it is no air target and a winged one stands still in the air.
 - **Testing.** The tests of `campfire-test-packages` call `ModePackages::tag_names`, an `internals` item of `campfire-package`, whose dependency there enables no `internals`, so `cargo xtask test --in campfire-test-packages` fails to build them while the gate's unified features pass.
 - **Testing.** No test mode installs every capability, so `every_order_each_mode_relies_on_in_each_role_is_stated` checks no pair of systems of two capabilities that no one test mode holds together: the order production's `Finish` needed against vision's `Hide` showed first in the Zero Hour check.
-
+- **Tools.** The game tools start a game in the repository's root, where `game_start` says a command line's paths are read from the workspace's `source` directory, so a path from `source` fails, and the error the tool gives back names only that the client does not start, not why.

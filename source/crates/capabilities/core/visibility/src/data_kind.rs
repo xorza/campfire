@@ -66,7 +66,7 @@ pub enum DataKind {
     /// A container keeps its riders in order).
     Riders,
     /// The public cooldowns of a player's units, on its entity, which every client shows
-    /// (superweapons.md, A cooldown may be public).
+    /// (04-capabilities/actions.md, A cooldown may be public).
     PublicTimers,
 }
 

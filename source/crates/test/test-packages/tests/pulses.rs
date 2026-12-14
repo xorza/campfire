@@ -1,8 +1,8 @@
 //! A type's pulses in the 3v3: a wolf that burns about it and an ember of no life that burns
 //! alone, swelling and spreading its shots, which load, and each flaw of a pulse, which fails the
 //! load with its own problem (04-capabilities/combat.md, A type may fire at its place;
-//! superweapons.md, A type of no life may pulse; superweapons.md, A pulse may swell;
-//! superweapons.md, A pulse may spread its shots).
+//! 04-capabilities/combat.md, A type of no life may pulse; 04-capabilities/combat.md, A pulse may
+//! swell; 04-capabilities/combat.md, A pulse may spread its shots).
 use campfire_combat::PulseError;
 use campfire_package::{LoadProblem, Place};
 use campfire_package_format::ContentError;

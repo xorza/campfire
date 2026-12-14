@@ -11,7 +11,7 @@ use campfire_values::{Block, UnitTags, UnitType};
 use crate::drive_spec::DriveSpec;
 use crate::driving::Driving;
 
-/// The units their makers drive (superweapons.md, A tied unit may be driven).
+/// The units their makers drive (04-capabilities/production.md, A tied unit may be driven).
 #[derive(Debug)]
 pub(crate) struct Drives;
 

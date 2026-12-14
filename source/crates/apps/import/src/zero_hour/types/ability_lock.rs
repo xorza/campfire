@@ -9,7 +9,7 @@ use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 /// target, as `SpecialAbilityUpdate::triggerAbilityEffect` locks the Missile Defender's
 /// `SECONDARY_WEAPON` (09-zero-hour.md, A laser lock is an assist of the unit's
 /// own), or that an `Attack` its power's list orders locks, as `AttackNugget::create` locks the
-/// Scud Storm's `PRIMARY` (superweapons.md, The Scud Storm is an attack its power orders): held
+/// Scud Storm's `PRIMARY` (09-zero-hour.md, The Scud Storm is an attack its power orders): held
 /// by its slot's lock tag, as an assist's (09-zero-hour.md, A lock is a tag of a slot).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AbilityLock {

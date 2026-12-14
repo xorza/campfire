@@ -125,7 +125,8 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
     // A pulse that swells over 5 ticks each way, every 2 ticks, of a field whose life ends at tick
     // 20: its 3 m reach 0.6 m a tick from tick 0 on, first past the enemy 2 m off at tick 4, 2.4 m,
     // and the last 5 ticks of its life shrink it by as much, 2.4 m left at tick 16 and 1.2 m at
-    // tick 18, short of the enemy: 7 shots, 70 of its 100 (superweapons.md, A pulse may swell).
+    // tick 18, short of the enemy: 7 shots, 70 of its 100 (04-capabilities/combat.md, A pulse may
+    // swell).
     let mut game = fight_match();
     let weapon = pulse_weapon(&mut game, 2, None, "all");
     let pulse = Pulse {
@@ -155,7 +156,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
 
     // A pulse that spreads 3 shots over 10 ticks from its delay of 1 fires in ticks 1, 1 + ⌊10 / 3⌋
     // = 4 and 1 + ⌊20 / 3⌋ = 7, whatever its weapon's period of 2, and none after its count
-    // (superweapons.md, A pulse may spread its shots).
+    // (04-capabilities/combat.md, A pulse may spread its shots).
     let mut game = fight_match();
     let weapon = pulse_weapon(&mut game, 2, None, "all");
     let pulse = Pulse {

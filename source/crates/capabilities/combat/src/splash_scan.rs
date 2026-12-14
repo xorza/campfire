@@ -72,9 +72,9 @@ impl SplashScan<'_, '_> {
     /// outer ring's amount to each such unit beyond its radius and within the ring's, or more of
     /// a ring that falls by its center's distance on the ground, by stable id, each ring the share
     /// of it the shot's swell reaches (04-capabilities/combat.md, An attack may splash;
-    /// 04-capabilities/combat.md, A splash may have an outer ring; superweapons.md, A ring may fall
-    /// off; 04-capabilities/actions.md, A booby trap goes off as its building is used;
-    /// superweapons.md, A pulse may swell).
+    /// 04-capabilities/combat.md, A splash may have an outer ring; 04-capabilities/combat.md, A
+    /// ring may fall off; 04-capabilities/actions.md, A booby trap goes off as its building is
+    /// used; 04-capabilities/combat.md, A pulse may swell).
     pub(crate) fn go_off(
         &mut self,
         shot: SplashShot,

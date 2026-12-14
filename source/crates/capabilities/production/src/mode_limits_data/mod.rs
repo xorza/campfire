@@ -8,7 +8,7 @@ use campfire_script::{DataSection, DataTable};
 use serde::{Deserialize, Serialize};
 
 /// The mode's `[limits]`: each key a unit type's `limit` names, with the most units of its types
-/// a player holds (superweapons.md, A type may be limited).
+/// a player holds (04-capabilities/production.md, A type may be limited).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ModeLimitsData(pub BTreeMap<DeclaredName, LimitData>);

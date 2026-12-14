@@ -118,7 +118,7 @@ pub enum PowerDropCause {
     /// converts (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     FireWeapon,
     /// Its list's `Attack` fires no shot or more than 255, or its building has a switch or an
-    /// assist, or no weapon set of its own fills the slot its attack locks (superweapons.md, The
+    /// assist, or no weapon set of its own fills the slot its attack locks (09-zero-hour.md, The
     /// Scud Storm is an attack its power orders).
     Attack,
     /// Its laser lock's producer has a switch or an assist, or no weapon set of its own fills the
@@ -131,28 +131,29 @@ pub enum PowerDropCause {
     /// Its list's `FireWeapon` names no weapon a file defines, or one whose projectile is of no
     /// file, flies as no projectile the engine flies, dies by no neutron missile's slow death,
     /// whose blast its end spawns, or is of an object another stage typed as a unit
-    /// (superweapons.md, The Nuclear Missile is a cast of its missile).
+    /// (09-zero-hour.md, The Nuclear Missile is a cast of its missile).
     Fired,
     /// Its neutron missile's climb by its `SpecialSpeedHeight` and its fall at half its speed
     /// from over its target, and its `HeightDieUpdate`'s death over the ground: it flies as a
-    /// steer from its building's center to its target (superweapons.md, The Nuclear Missile is a
+    /// steer from its building's center to its target (09-zero-hour.md, The Nuclear Missile is a
     /// cast of its missile).
     NeutronFlight,
     /// Its neutron missile's blasts' topple and push, which no splash holds, its scorches and its
     /// `FXList`, and its slow death's lists past its `MIDPOINT` list, which its blast's death runs
-    /// (superweapons.md, A neutron missile's death is an object of its blasts).
+    /// (09-zero-hour.md, A neutron missile's death is an object of its blasts).
     NeutronBlast,
     /// Its cannon's beam is not made: of no laser's object of a laser's draw, of no damage pulse
     /// or of more than a spread counts, of a time or a speed the engine does not hold, or of an
     /// object another stage typed as a unit
-    /// (superweapons.md, The Particle Cannon's beam is a unit its building drives).
+    /// (09-zero-hour.md, The Particle Cannon's beam is a unit its building drives).
     Beam,
     /// Its cannon's laser differs from the first producer's, whose beam it fires.
     BeamLook,
     /// Its beam's leftovers: the remnant each pulse leaves to burn where it fell, its pulses'
     /// reach of units whose centers lie within it alone, its sweep at a computer's or a script's
     /// command, its width's jump to whole as a disabled building's beam starts to narrow, and its
-    /// uplink's lights, lists and sounds (superweapons.md, A pulse may swell; superweapons.md, A
-    /// tied unit may be driven; superweapons.md, A beam may fall from orbit).
+    /// uplink's lights, lists and sounds (04-capabilities/combat.md, A pulse may swell;
+    /// 04-capabilities/production.md, A tied unit may be driven; 02-engine-core.md, A beam may fall
+    /// from orbit).
     BeamLeftovers,
 }

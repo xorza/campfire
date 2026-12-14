@@ -319,8 +319,8 @@ impl AbilityCast {
             wind_down_ms: ms(persists.pack_ms),
             pays: None,
         });
-        // A unit's power charges as it comes and waits while it is disabled (superweapons.md, An
-        // action may start cooling).
+        // A unit's power charges as it comes and waits while it is disabled
+        // (04-capabilities/actions.md, An action may start cooling).
         let charges = self.reload_ms > 0 && self.kind == AbilityKind::Cast;
         ActionKeys {
             name: message.and_then(TextId::new),

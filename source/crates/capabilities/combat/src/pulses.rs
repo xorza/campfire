@@ -83,7 +83,7 @@ impl Pulses {
     }
 
     /// Its first pulse that swells, whose delay and swell each of them shares, so its unit swells
-    /// once (superweapons.md, A pulse may swell).
+    /// once (04-capabilities/combat.md, A pulse may swell).
     pub fn swelling(&self) -> Option<&Pulse> {
         self.iter().find(|pulse| pulse.swell.is_some())
     }

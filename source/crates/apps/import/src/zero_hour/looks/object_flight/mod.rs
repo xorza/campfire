@@ -1,6 +1,6 @@
 //! How the import flies a projectile object a weapon fires (09-zero-hour.md, The import converts
 //! shells, splash, scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile converts to
-//! a steered projectile; superweapons.md, The Nuclear Missile is a cast of its missile).
+//! a steered projectile; 09-zero-hour.md, The Nuclear Missile is a cast of its missile).
 
 use campfire_math::Num;
 use campfire_projectiles::{
@@ -121,7 +121,7 @@ impl<'l> ObjectFlight<'l> {
             .point_lock(number(missile.lock / 2.0)?)
             .tracks(missile.follow);
         // A fuel of 0 is none, as `MissileAIUpdate` sets its fuel's end past every frame
-        // (superweapons.md, A missile of no fuel flies on).
+        // (04-capabilities/actions.md, A missile of no fuel flies on).
         if missile.fuel_ms != 0 {
             let fuel_ms = game_time::of_ms(missile.fuel_ms)?;
             if fuel_ms <= game_time::of_ms(1)? {
@@ -154,7 +154,7 @@ impl ObjectFlight<'_> {
     /// `TargetFromDirectlyAbove` over its target, which it reaches within its object's bounding
     /// sphere, and from there straight at its target, as `NeutronMissileUpdate::update` sets it on
     /// that point and drops it; its speed, where its `ForwardDamping` holds it, is its projectile's
-    /// (superweapons.md, The Nuclear Missile is a cast of its missile). `BadNumber` for a missile
+    /// (09-zero-hour.md, The Nuclear Missile is a cast of its missile). `BadNumber` for a missile
     /// of no damping, which holds no speed, or a number past what the engine holds.
     fn neutron(
         neutron: IniNeutronMissile,

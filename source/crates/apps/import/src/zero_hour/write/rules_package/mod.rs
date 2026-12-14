@@ -337,8 +337,8 @@ impl ModeImport<'_> {
         let money = OptionData::new(money.collect(), Scalar::Int(i64::from(start_money.default)))
             .expect("the multiplayer settings' read checks that their choices make an option");
         let mut options = BTreeMap::from([(declared("start_money"), money)]);
-        // The skirmish's restriction of no limit, or of one (superweapons.md, A type may be
-        // limited).
+        // The skirmish's restriction of no limit, or of one (04-capabilities/production.md, A type
+        // may be limited).
         if limits.optioned() {
             let none = Scalar::Int(0);
             let restricted = OptionData::new(vec![none, Scalar::Int(1)], none);

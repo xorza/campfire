@@ -733,7 +733,7 @@ impl AbilityImport {
 
     /// Notes that vehicles may be left unmanned when an object of `rules` sets off a neutron
     /// blast as it dies, as one blast unmans each vehicle it reaches as the shot at a pilot does
-    /// (superweapons.md, The neutron blast is a detonation of cases).
+    /// (09-zero-hour.md, The neutron blast is a detonation of cases).
     pub(super) fn unman_by_blasts(&mut self, rules: &ZeroHourRules) {
         let mut blasts = rules.objects.objects();
         self.unmans |= blasts.any(|object| object.neutron_blast().is_some());

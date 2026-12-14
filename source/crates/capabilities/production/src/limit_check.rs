@@ -9,8 +9,8 @@ use crate::limit_book::{LimitBook, LimitKey};
 use crate::type_limits::TypeLimits;
 
 /// What a limit refuses: the keys of the trains and builds, and the match's limits, which a match
-/// with no mode, or a client before the server sends them, holds none of (superweapons.md, A type
-/// may be limited).
+/// with no mode, or a client before the server sends them, holds none of
+/// (04-capabilities/production.md, A type may be limited).
 #[derive(SystemParam, Debug)]
 pub(crate) struct LimitCheck<'w, 's> {
     book: Res<'w, LimitBook>,

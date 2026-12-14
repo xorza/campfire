@@ -4,7 +4,7 @@ use crate::zero_hour::rules::game_time;
 
 /// A cannon's times in the frames the game counts them in: its antenna's rise and its wait after
 /// it for its power, its beam's travel, its firing and its width's grow, which its shrink takes
-/// again (superweapons.md, The Particle Cannon's beam is a unit its building drives).
+/// again (09-zero-hour.md, The Particle Cannon's beam is a unit its building drives).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct UplinkFrames {
     pub(crate) raise: u64,

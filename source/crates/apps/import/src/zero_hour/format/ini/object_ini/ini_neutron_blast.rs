@@ -4,7 +4,7 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 /// An object's `NeutronBlastBehavior`, as `NeutronBlastBehaviorModuleData` reads it, each its
 /// default when absent: the reach of the blast its death sets off, `BlastRadius`, 10, and whether
 /// it reaches what is airborne, `AffectAirborne`, and its allies, `AffectAllies`, each yes
-/// (superweapons.md, The neutron blast is a detonation of cases).
+/// (09-zero-hour.md, The neutron blast is a detonation of cases).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniNeutronBlast {
     pub(crate) radius: f32,

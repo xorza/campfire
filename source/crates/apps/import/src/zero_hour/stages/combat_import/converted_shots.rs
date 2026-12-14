@@ -5,7 +5,7 @@ use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, Wea
 
 /// Each action the import converts a game's weapon to, and how it shoots, by the weapon's name:
 /// combat's, one weapon to an action of each set it serves, and a power's whose list fires the
-/// weapon (09-zero-hour.md, A look follows its converted action; superweapons.md, The Nuclear
+/// weapon (09-zero-hour.md, A look follows its converted action; 09-zero-hour.md, The Nuclear
 /// Missile is a cast of its missile).
 #[derive(Debug, Default)]
 pub(crate) struct ConvertedShots<'a>(BTreeMap<&'a str, Vec<ConvertedShot<'a>>>);

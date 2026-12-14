@@ -52,7 +52,7 @@ pub struct HomeReload {
 }
 
 /// A weapon's shots since its clip was last full, at least one, and the places of its pattern
-/// they aimed at, a bit each (superweapons.md, The Scud Storm is an attack its power orders).
+/// they aimed at, a bit each (09-zero-hour.md, The Scud Storm is an attack its power orders).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct Fired {
     action: ActionId,
@@ -84,8 +84,8 @@ impl ClipShots {
     /// Counts a shot of `action`, of `clip` at its rank, aimed at the place `place` of its pattern
     /// when it has one: whether the shot emptied a clip that refills by time, which is then full
     /// again, so the weapon reloads and its pattern's places are free again. A clip that refills
-    /// at home stays empty, its shots counted, until its home refills it (04-capabilities/combat.md,
-    /// A clip may reload at home).
+    /// at home stays empty, its shots counted, until its home refills it
+    /// (04-capabilities/combat.md, A clip may reload at home).
     pub(crate) fn shoot(&mut self, action: ActionId, clip: ClipRule, place: Option<u8>) -> bool {
         let shots = self.fired(action) + 1;
         let reloads = shots >= clip.shots.get() && clip.refill == ClipRefill::Time;

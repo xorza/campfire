@@ -13,8 +13,8 @@ use crate::queued_spec::QueuedSpec;
 use crate::type_limit_data::TypeLimitData;
 
 /// The mode's `[limits]`, each by its place among their names, the key of each limited unit type,
-/// and the key of each train's and build's unit, by action: what a limit counts (superweapons.md,
-/// A type may be limited). Package data, not state.
+/// and the key of each train's and build's unit, by action: what a limit counts
+/// (04-capabilities/production.md, A type may be limited). Package data, not state.
 #[derive(Resource, Debug, Default, PartialEq, Eq)]
 #[component(immutable)]
 pub struct LimitBook {

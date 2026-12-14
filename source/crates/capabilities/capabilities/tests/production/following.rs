@@ -100,8 +100,8 @@ fn a_tied_follower_guards_round_its_maker_and_mends_it_by_its_amount_below_its_s
 fn a_driven_unit_goes_straight_to_its_makers_moves_and_ends_as_its_maker_is_blocked() {
     // A post of no walk at the origin, of a drive of a meter a tick, 2 m after two moves within 3
     // ticks, its tied unit's life ending within 4 ticks of the post's block, and its beam 10 m off
-    // along x, tied to it, driven from 2 ticks after its spawn on (superweapons.md, A tied unit
-    // may be driven).
+    // along x, tied to it, driven from 2 ticks after its spawn on (04-capabilities/production.md, A
+    // tied unit may be driven).
     let Building { mut game, .. } = Building::new(Rules::of(Style::Alone));
     let core = UnitTypeCore::default();
     let post = Units::load_type(&mut game, TypeScope::Mode, "post", &core);

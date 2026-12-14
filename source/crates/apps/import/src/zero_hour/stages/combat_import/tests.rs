@@ -342,7 +342,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         Ok(shotgun.clone().with_outer(ring.clone()))
     );
     // A blast's ring falls to 0 a hundredth past it, 4 + 0.01 in `f32`, 4.010000228…, the bits
-    // 67,276,640 · 2⁻²⁴ (superweapons.md, A ring may fall off).
+    // 67,276,640 · 2⁻²⁴ (04-capabilities/combat.md, A ring may fall off).
     let blasting = IniWeapon {
         falls_off: true,
         ..ini.get("Shotgun").unwrap().clone()
@@ -2172,11 +2172,11 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
     // A field of 100 life whose first module fires a burn of 5 within 10 from 1,010 ms on, ⌈30.3⌉
     // = 31 frames, 1,033 ms; whose second fires a gun of no radius; whose third fires an emitter
     // dealt at its own place, held after its field's own shots; and whose fourth names no weapon.
-    // A ghost of no body fires the burn too, a pulse of a type of no life (superweapons.md, A
-    // type of no life may pulse). A cannon's beam pulses from its travel on, 2,500 ms, swells over
-    // its grow of 2,000 ms either way and spreads its 40 pulses over its firing and shrink of
-    // 12,000 ms (superweapons.md, A pulse may swell; superweapons.md, A pulse may spread its
-    // shots).
+    // A ghost of no body fires the burn too, a pulse of a type of no life
+    // (04-capabilities/combat.md, A type of no life may pulse). A cannon's beam pulses from its
+    // travel on, 2,500 ms, swells over its grow of 2,000 ms either way and spreads its 40 pulses
+    // over its firing and shrink of 12,000 ms (04-capabilities/combat.md, A pulse may swell;
+    // 04-capabilities/combat.md, A pulse may spread its shots).
     let objects = "Object Field\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
         InitialHealth = 100\n  End\n  \
         Behavior = FireWeaponUpdate ModuleTag_02\n    Weapon = Burn\n    InitialDelay = 1010\n  \
@@ -3039,7 +3039,7 @@ fn a_neutron_blast_goes_off_where_its_mine_places_it_and_where_its_shell_dies() 
     // unmanned yet to the neutral team, unmanned. The dud's object dies only as it falls, which
     // a placed one never does, so the dud's weapon flies nothing and drops. The neutron gun's
     // shell dies as it detonates, so its end sets off its blast of 70 m, of its allies too; the
-    // plain gun's shell, destroyed as it detonates, sets off none (superweapons.md, The neutron
+    // plain gun's shell, destroyed as it detonates, sets off none (09-zero-hour.md, The neutron
     // blast is a detonation of cases).
     let field = |name: &str, weapon: &str| {
         format!(

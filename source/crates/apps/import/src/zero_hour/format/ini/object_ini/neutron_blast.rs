@@ -11,7 +11,7 @@ use crate::zero_hour::format::ini::object_ini::{IniFile, ObjectFiles};
 /// weapons: of the missile's kinds, geometry, body and armor, firing each blast that deals damage,
 /// `<missile>NeutronBlast<n>`, at its place at its delay, and, as it dies at its death's midpoint,
 /// `<missile>NeutronBlastMidpoint`, of no damage, which runs the death's one `MIDPOINT` list
-/// (superweapons.md, A neutron missile's death is an object of its blasts).
+/// (09-zero-hour.md, A neutron missile's death is an object of its blasts).
 #[derive(Debug)]
 pub(crate) struct NeutronBlast {
     /// The object, of the missile's id and of no file, which `ObjectFiles::add` gives it.

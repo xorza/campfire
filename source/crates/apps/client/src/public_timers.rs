@@ -8,7 +8,7 @@ use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
-use bevy::ecs::query::With;
+use bevy::ecs::query::{Allow, With};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut};
@@ -17,10 +17,9 @@ use bevy::ui::widget::Text;
 use bevy::ui::{AlignItems, FlexDirection, Node, PositionType, Val};
 use campfire_actions::{PublicTimer, PublicTimers};
 use campfire_common::{PlayerSlot, Tick, Ticks};
-use campfire_names::MatchNames;
-use campfire_players::PlayerRows;
-use campfire_sim::{MatchRate, SimTick};
-use campfire_values::ActionId;
+use campfire_players::Player;
+use campfire_sim::{MatchRate, SimTick, Unpredicted};
+use campfire_values::{ActionId, Team};
 
 use crate::name_texts::NameTexts;
 use crate::ui_style::font;
@@ -29,8 +28,8 @@ use crate::view::view_systems::ViewSystems;
 
 /// Every player's public cooldowns at the window's top right, one line each, the action's name
 /// and the whole minutes and seconds left, in its player's team color, bold and flashing every
-/// 500 ms once ready, as `InGameUI::draw` draws Zero Hour's superweapon timers (superweapons.md,
-/// A cooldown may be public).
+/// 500 ms once ready, as `InGameUI::draw` draws Zero Hour's superweapon timers
+/// (04-capabilities/actions.md, A cooldown may be public).
 #[derive(Debug)]
 pub(crate) struct PublicTimersPlugin;
 
@@ -87,16 +86,18 @@ impl PublicTimersPlugin {
         });
     }
 
-    /// Writes each player's timers, in the order of their players and then of their units and
-    /// slots, into the lines, and hides the lines left over.
+    /// Writes each player's timers, in the order of their player slots and then of their units
+    /// and slots, into the lines, and hides the lines left over. A client knows the players by
+    /// their entities, as the server sends them, the mode's teams being the server's alone.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a system takes each query and resource it reads as its own parameter"
+    )]
     fn show(
         (tick, rate): (Res<'_, SimTick>, Res<'_, MatchRate>),
-        (names, match_names, colors): (
-            Res<'_, NameTexts<ActionId>>,
-            Res<'_, MatchNames>,
-            Res<'_, MatchColors>,
-        ),
-        players: PlayerRows<'_, '_, PublicTimers>,
+        (names, colors): (Res<'_, NameTexts<ActionId>>, Res<'_, MatchColors>),
+        players: Query<'_, '_, (Entity, &Player, &Team, &PublicTimers), Allow<Unpredicted>>,
+        mut order: Local<'_, Vec<(PlayerSlot, Entity)>>,
         mut lines: ResMut<'_, TimerLines>,
         mut texts: Query<
             '_,
@@ -107,19 +108,14 @@ impl PublicTimersPlugin {
         mut line: Local<'_, String>,
         mut commands: Commands<'_, '_>,
     ) {
-        let Some(teams) = match_names.teams() else {
-            return;
-        };
+        order.clear();
+        order.extend((players.iter()).map(|(entity, player, ..)| (player.player_slot(), entity)));
+        order.sort_unstable_by_key(|&(player_slot, ..)| player_slot);
         let now = tick.start();
         let hz = NonZeroU64::from(rate.hz());
         let mut at = 0;
-        for player_slot in (0..teams.players()).map(PlayerSlot::new) {
-            let Some(timers) = players.of_player_slot(player_slot) else {
-                continue;
-            };
-            let team = teams
-                .of(player_slot)
-                .expect("a player of the match has a team");
+        for &(_, player) in &*order {
+            let (.., &team, timers) = players.get(player).expect("a player the frame listed");
             let color = colors
                 .teams()
                 .nth(colors.place(team))
@@ -194,10 +190,14 @@ impl TimerLook {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
+
     use campfire_actions::SlotTime;
+    use campfire_client_files::TeamColors;
     use campfire_sim::StableId;
 
     use super::*;
+    use crate::test_app;
 
     #[test]
     fn a_timer_reads_its_minutes_and_seconds_left_rounded_up_and_flashes_once_ready() {
@@ -243,5 +243,56 @@ mod tests {
         line.clear();
         look(30).write("Scud Storm", &mut line);
         assert_eq!(line, "Scud Storm: 0:00");
+    }
+
+    #[test]
+    fn each_players_timers_show_in_the_order_of_their_slots_in_their_teams_colors() {
+        // A client holds no mode's teams, only the players' entities: player 1, of team 1, spawns
+        // before player 0, of team 0, and its line still comes second. At tick 0 and 30 ticks a
+        // second, 2910 ticks are 97 s, 1:37, and 7200 are 240 s, 4:00.
+        let mut app = test_app::view();
+        app.insert_resource(MatchRate::new(NonZeroU32::new(30).unwrap()));
+        let names = ["Scud Storm", "Particle Cannon"].map(String::from);
+        app.insert_resource(names.into_iter().collect::<NameTexts<ActionId>>());
+        app.add_plugins(PublicTimersPlugin);
+        let timer = |unit: u32, action: u32, ready_at: u64| PublicTimer {
+            unit: StableId::of_player(PlayerSlot::new(unit)),
+            slot: 0,
+            action: ActionId::new(action),
+            time: SlotTime {
+                ready_at: Tick::new(ready_at),
+                charges: None,
+                toggle: false,
+                waits_from: None,
+            },
+        };
+        let player = |slot: u32, team: u8, timers: Vec<PublicTimer>| {
+            let player = Player::new(PlayerSlot::new(slot));
+            (player, Team::new(team), PublicTimers::sorted(timers))
+        };
+        let world = app.world_mut();
+        world.spawn(player(1, 1, vec![timer(20, 1, 7200)]));
+        world.spawn(player(0, 0, vec![timer(10, 0, 2910)]));
+        // The lines spawn with the first frame's commands and are written from the second.
+        app.update();
+        app.update();
+        let lines = app.world().resource::<TimerLines>().lines.clone();
+        let shown = lines.iter().map(|&line| {
+            let line = app.world().entity(line);
+            let text = line.get::<Text>().unwrap().0.clone();
+            (text, line.get::<TextColor>().unwrap().0)
+        });
+        let colors = TeamColors::default();
+        let color = |team: usize| {
+            let [r, g, b] = colors.colors()[team];
+            Color::srgb_u8(r, g, b)
+        };
+        assert_eq!(
+            shown.collect::<Vec<_>>(),
+            [
+                ("Scud Storm: 1:37".to_owned(), color(0)),
+                ("Particle Cannon: 4:00".to_owned(), color(1)),
+            ]
+        );
     }
 }

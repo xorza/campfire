@@ -7,10 +7,11 @@ use campfire_values::{TimeTooLarge, UnitType};
 
 use crate::drive_data::{DriveData, DriveFastData};
 
-/// A unit type's `drive` as a match reads it, package data and not state (superweapons.md, A tied
-/// unit may be driven): the meters a unit tied to its unit goes a tick, those it goes a tick when
-/// its maker's last two moves came within `fast.within` ticks of each other, and those within which
-/// its life ends once its maker's tags block casting, if it ends so.
+/// A unit type's `drive` as a match reads it, package data and not state
+/// (04-capabilities/production.md, A tied unit may be driven): the meters a unit tied to its unit
+/// goes a tick, those it goes a tick when its maker's last two moves came within `fast.within`
+/// ticks of each other, and those within which its life ends once its maker's tags block casting,
+/// if it ends so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DriveSpec {
     pub step: Num,

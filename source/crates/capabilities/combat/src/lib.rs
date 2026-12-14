@@ -225,11 +225,11 @@ pub const ROLL_STREAM: RngStream = RngStream::new("combat.roll");
 pub const SCATTER_STREAM: RngStream = RngStream::new("combat.scatter");
 
 /// The random stream an attack's period draws from, for its attacker in its tick, of a weapon of
-/// a most period (superweapons.md, The Scud Storm is an attack its power orders).
+/// a most period (09-zero-hour.md, The Scud Storm is an attack its power orders).
 pub const PERIOD_STREAM: RngStream = RngStream::new("combat.period");
 
 /// The random stream an attack's pattern draws its place from, for its attacker in its tick
-/// (superweapons.md, The Scud Storm is an attack its power orders).
+/// (09-zero-hour.md, The Scud Storm is an attack its power orders).
 pub const PATTERN_STREAM: RngStream = RngStream::new("combat.pattern");
 
 /// The `combat` capability: teams, the life pool, attacks, damage and deaths.
@@ -450,7 +450,7 @@ impl Module for Combat {
                 .map(|pulses| PulseTimes::start(pulses, now))
         });
         // And a unit of a type of a swelling pulse its swell's clock, which every client draws its
-        // width by (superweapons.md, A pulse may swell).
+        // width by (04-capabilities/combat.md, A pulse may swell).
         d.component::<Swelling>();
         d.observer(Swelling::lived);
         d.part::<BodyUnit, Swelling>(|at| {

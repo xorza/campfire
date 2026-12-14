@@ -448,7 +448,8 @@ impl Module for Production {
         });
         d.part::<BodyUnit, Follower>(|at| at.of_type::<FollowSpec>().map(|_| Follower::default()));
         // A unit of a drive drives the units of a driven type tied to it, each of which goes from
-        // its delay after its spawn on, on a server (superweapons.md, A tied unit may be driven).
+        // its delay after its spawn on, on a server (04-capabilities/production.md, A tied unit may
+        // be driven).
         d.part::<BodyUnit, TieDriver>(|at| at.of_type::<DriveSpec>().map(|_| TieDriver));
         d.part::<BodyUnit, Driving>(|at| {
             let now = at.world().get_resource::<SimTick>()?.start();

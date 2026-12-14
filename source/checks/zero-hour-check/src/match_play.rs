@@ -267,6 +267,14 @@ impl BaseStarts {
             "1:start=base",
         ],
     };
+    pub(crate) const CHINA_AMERICA: Self = Self {
+        picks: [
+            "0:faction=china",
+            "0:start=base",
+            "1:faction=america",
+            "1:start=base",
+        ],
+    };
     /// America from its standard start, which no base defends, and China from its base start.
     pub(crate) const STANDARD_AMERICA_CHINA: Self = Self {
         picks: [

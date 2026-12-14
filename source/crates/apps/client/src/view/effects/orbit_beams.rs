@@ -16,7 +16,7 @@ use crate::view::effects::effect_plays::EffectPlays;
 
 impl EffectsPlugin {
     /// Stands the beam of each unit whose type falls one from orbit, as its swell gives it
-    /// (superweapons.md, A beam may fall from orbit): from its height above its drawing down to
+    /// (02-engine-core.md, A beam may fall from orbit): from its height above its drawing down to
     /// it, its strips scaled across by its swell's share at the frame's share of the tick, as
     /// `W3DLaserDraw` scales its lines by `LaserUpdate::getWidthScale`, and scrolled since the
     /// swell's start; none before it starts.
@@ -66,7 +66,7 @@ impl EffectsPlugin {
 /// The share of its whole width a swell draws at `fraction` of the way through the tick `now`:
 /// the share the server's pulses reach at `now`, moved towards the next tick's by `fraction`, as
 /// the share runs straight between two ticks but where its growth and its shrink meet
-/// (superweapons.md, A pulse may swell).
+/// (04-capabilities/combat.md, A pulse may swell).
 #[expect(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,

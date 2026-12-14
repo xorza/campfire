@@ -15,9 +15,10 @@ use serde::{Deserialize, Serialize};
 use crate::swell::{Swell, SwellShare};
 
 /// The clock of a unit's swell, a part of each unit of a type of a swelling pulse, which its
-/// clients draw its width by (superweapons.md, A pulse may swell): the tick its swelling pulses
-/// first fire, from which it grows, and the end of its timed life, if it has one, before which it
-/// shrinks, which its insert observer of the life keeps, as the life comes or a drive cuts it.
+/// clients draw its width by (04-capabilities/combat.md, A pulse may swell): the tick its swelling
+/// pulses first fire, from which it grows, and the end of its timed life, if it has one, before
+/// which it shrinks, which its insert observer of the life keeps, as the life comes or a drive cuts
+/// it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Swelling {
     start: Tick,

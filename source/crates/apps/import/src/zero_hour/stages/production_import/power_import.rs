@@ -204,7 +204,7 @@ impl PowerImport {
         let power = named.button.power.as_deref();
         let held = power.and_then(|name| Some((name, rules.powers.named(name)?)));
         let (name, power) = held.ok_or(PowerDropCause::NoPower)?;
-        // A cannon's power fires its beam (superweapons.md, The Particle Cannon's beam is a unit
+        // A cannon's power fires its beam (09-zero-hour.md, The Particle Cannon's beam is a unit
         // its building drives).
         let cannon = producer.object.uplink_cannon();
         if let Some(cannon) = cannon.filter(|cannon| cannon.power.as_deref() == Some(name)) {
@@ -382,7 +382,7 @@ impl PowerImport {
         Ok(at.made(cx, id, when, cast, Vec::new(), Some(unit)))
     }
 
-    /// The cast of the power `at`, whose list orders its building's `attack` (superweapons.md,
+    /// The cast of the power `at`, whose list orders its building's `attack` (09-zero-hour.md,
     /// The Scud Storm is an attack its power orders): of the point it is cast at, for the
     /// attack's shots, holding the lock of its slot, which the building's own weapons of the
     /// slot fire under alone, while its producer holds the tag of `needed` of the upgrade its
@@ -414,7 +414,7 @@ impl PowerImport {
         Ok(at.made(cx, id, when, cast, Vec::new(), None))
     }
 
-    /// The cast of the power `at`, whose list fires `weapon` (superweapons.md, The Nuclear Missile
+    /// The cast of the power `at`, whose list fires `weapon` (09-zero-hour.md, The Nuclear Missile
     /// is a cast of its missile): of the point it is cast at, delivering the weapon's projectile
     /// from the producer, whose end spawns the blast of its neutron slow death, while its producer
     /// holds the tag of `needed` of the upgrade its button needs, if any; the losses of its flight
@@ -472,15 +472,15 @@ impl PowerImport {
         Ok(at.made(cx, id, when, cast, Vec::new(), None))
     }
 
-    /// The cast of the power `at`, whose producer's cannon fires its beam (superweapons.md, The
+    /// The cast of the power `at`, whose producer's cannon fires its beam (09-zero-hour.md, The
     /// Particle Cannon's beam is a unit its building drives): of the point it is cast at, which
     /// spawns there the beam of the power's first producer's cannon, tied to its caster, for its
     /// travel, its firing and its shrink, while its producer holds the tag of `needed` of the
     /// upgrade its button needs, if any; the producer drives its beam at its cannon's speeds and
     /// ends it within its travel and shrink as it is disabled, and the beam goes from its travel
-    /// on (superweapons.md, A tied unit may be driven). A producer of a cannon other than the
-    /// first's but for its laser and its antenna drops its button; one of another laser fires the
-    /// first's, a loss, and so are each beam's leftovers.
+    /// on (04-capabilities/production.md, A tied unit may be driven). A producer of a cannon other
+    /// than the first's but for its laser and its antenna drops its button; one of another laser
+    /// fires the first's, a loss, and so are each beam's leftovers.
     fn beam<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,

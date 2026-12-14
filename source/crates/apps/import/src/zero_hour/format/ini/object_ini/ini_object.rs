@@ -125,7 +125,7 @@ pub(crate) struct IniObject {
     /// Its `ParticleUplinkCannonUpdate`, none when it has none.
     pub(super) uplink_cannon: Option<IniUplinkCannon>,
     /// Of the object the import makes of a cannon's beam, the cannon it is the beam of; none for
-    /// an object the game defines (superweapons.md, The Particle Cannon's beam is a unit its
+    /// an object the game defines (09-zero-hour.md, The Particle Cannon's beam is a unit its
     /// building drives).
     pub(crate) beam_of: Option<IniUplinkCannon>,
     /// Its `RepairDockUpdate`, none when it has none.

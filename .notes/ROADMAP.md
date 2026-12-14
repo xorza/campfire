@@ -160,12 +160,6 @@ The commands and mechanics a player meets within the first minutes of any skirmi
 
 ## Phase 3: generals' powers
 
-- **R17. Superweapons.**
-  - *End:*
-    - the Particle Cannon, the Nuclear Missile and the Scud Storm charge, fire and strike;
-    - every player sees their public timers;
-    - the lobby's option limits superweapons.
-  - *Takes:* `ParticleUplinkCannonUpdate`, `NeutronMissileUpdate`, `NeutronBlastBehavior`, with it China's EMP mines, whose weapon fires a neutron blast, `NeutronMissileSlowDeathBehavior`, `MissileLauncherBuildingUpdate`, `SpecialPowerCompletionDie`, the public timers of the loss *Veterancy and generals*.
 - **R18. The other powers.**
   - *End:* every remaining power works, each with its cursor of its radius:
     - the Spy Drone, and the CIA's intelligence and China's satellite hacks;
@@ -294,7 +288,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
 
 - **R31. Map scripts.**
   - *End:* a multiplayer map's own scripts run, such as triggers, areas, reinforcements and messages.
-  - *Takes:* the map's `PlayerScriptsList` and `PolygonTriggers`, as Rhai or data of a capability, `CommandButtonHuntUpdate`.
+  - *Takes:* the map's `PlayerScriptsList` and `PolygonTriggers`, as Rhai or data of a capability, `CommandButtonHuntUpdate`, `SpecialPowerCompletionDie`, which tells the scripts a power's object died.
 - **R32. The campaign.**
   - *End:* a player plays the USA, China and GLA campaigns, with:
     - their objectives;

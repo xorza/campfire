@@ -16,7 +16,7 @@ use crate::swell::SwellShare;
 /// splash that spares its kin spares, none for one that spares none, and the share of its rings it
 /// reaches, a swelling pulse's (04-capabilities/combat.md, An attack may splash;
 /// 04-capabilities/combat.md, A splash may spare its kin; 04-capabilities/actions.md, A booby trap
-/// goes off as its building is used; superweapons.md, A pulse may swell).
+/// goes off as its building is used; 04-capabilities/combat.md, A pulse may swell).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SplashShot {
     pub(crate) source: StableId,

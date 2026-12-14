@@ -141,7 +141,7 @@ impl Button {
     }
 
     /// Whether its action, if it does one, is within its player's limits, as `admits` says
-    /// (superweapons.md, A type may be limited).
+    /// (04-capabilities/production.md, A type may be limited).
     pub(super) fn within(self, admits: impl Fn(ActionId) -> bool) -> bool {
         match self.does {
             Does::Action { action, .. } => admits(action),

@@ -38,7 +38,7 @@ pub enum ConditionTest {
     /// producer's door opens before its unit leaves).
     Door { door: u8, stage: DoorStage },
     /// The unit's deploy is at `stage`, as Zero Hour's `UNPACKING`, `DEPLOYED` and `PACKING`
-    /// hold (superweapons.md, A door may follow its action's cooldown).
+    /// hold (02-engine-core.md, A door may follow its action's cooldown).
     Deploy { stage: DoorStage },
 }
 

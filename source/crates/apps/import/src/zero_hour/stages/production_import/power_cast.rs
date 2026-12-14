@@ -24,14 +24,14 @@ const HEAL: &str = "heal";
 
 /// The section of a special power the import converts to a cast of its building (09-zero-hour.md, A
 /// power is a cast of its building; 09-zero-hour.md, The import converts a marker's burst;
-/// 09-zero-hour.md, A ping is a scan; superweapons.md, The Scud Storm is an attack its power
-/// orders; superweapons.md, The Nuclear Missile is a cast of its missile), its keys cast at a
+/// 09-zero-hour.md, A ping is a scan; 09-zero-hour.md, The Scud Storm is an attack its power
+/// orders; 09-zero-hour.md, The Nuclear Missile is a cast of its missile), its keys cast at a
 /// point anywhere, of its `ReloadTime`: an area of its marker's type that heals each unit it
 /// reaches by its building's stat of the power's heal, or that only sees, by its type's sight, as
 /// a scan; its building's attack of the point for `shots`, holding the modifier `modifier`, its
 /// slot's lock; a missile of its game's weapon `weapon`, of its projectile type `missile`, whose
 /// end spawns `blast`; or a beam of the type `beam` at the point, tied to its building, which
-/// leaves after `life_ms` (superweapons.md, The Particle Cannon's beam is a unit its building
+/// leaves after `life_ms` (09-zero-hour.md, The Particle Cannon's beam is a unit its building
 /// drives).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PowerCast {
@@ -59,7 +59,7 @@ pub(crate) enum PowerCast {
 
 /// The blast a neutron missile's end spawns on its caster's team: a unit of the type `unit_type`
 /// that dies after a life drawn from the least to the most of `life_ms`, its slow death's
-/// midpoint, as `SlowDeathBehavior::beginSlowDeath` draws it (superweapons.md, A neutron
+/// midpoint, as `SlowDeathBehavior::beginSlowDeath` draws it (09-zero-hour.md, A neutron
 /// missile's death is an object of its blasts).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BlastSpawn {
@@ -89,8 +89,9 @@ pub(crate) struct PowerNames {
 impl PowerReload {
     /// The keys of a power's cast at a point anywhere, ready again as it says, cast while its
     /// caster's tags pass `when`, its message `message`, of no params. A caster's own timer starts
-    /// as it comes and waits while it is disabled (superweapons.md, An action may start cooling),
-    /// and every player sees it under `PublicTimer` (superweapons.md, A cooldown may be public).
+    /// as it comes and waits while it is disabled (04-capabilities/actions.md, An action may start
+    /// cooling), and every player sees it under `PublicTimer` (04-capabilities/actions.md, A
+    /// cooldown may be public).
     pub(crate) fn keys(self, when: Option<TagFilterData>, message: &str) -> ActionKeys {
         let own = self.holder == CooldownHolder::Unit;
         ActionKeys {

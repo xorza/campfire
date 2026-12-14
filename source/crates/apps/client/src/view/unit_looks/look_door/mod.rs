@@ -5,7 +5,7 @@ use campfire_sim::MatchRate;
 use campfire_values::ActionId;
 
 /// A type's first door or its deploy, `drives`, which its unit's slot of `action` drives, its
-/// times in milliseconds (superweapons.md, A door may follow its action's cooldown).
+/// times in milliseconds (02-engine-core.md, A door may follow its action's cooldown).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LookDoor {
     pub(crate) action: ActionId,

@@ -28,7 +28,7 @@ impl TimedSlots {
     }
 
     /// `slots` of a unit that spawns with them at `now`, each whose action, by `book`, starts
-    /// cooling on its cooldown (superweapons.md, An action may start cooling).
+    /// cooling on its cooldown (04-capabilities/actions.md, An action may start cooling).
     pub fn spawned(slots: ActionSlots, book: &ActionBook, now: Tick) -> Self {
         Self {
             times: SlotTimes::spawned(&slots, book, now),

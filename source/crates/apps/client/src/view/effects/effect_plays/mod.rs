@@ -66,7 +66,7 @@ pub(crate) struct ShotBeamPlay {
     pub(crate) time: Duration,
 }
 
-/// A type's beam from orbit (superweapons.md, A beam may fall from orbit): its strips, by their
+/// A type's beam from orbit (02-engine-core.md, A beam may fall from orbit): its strips, by their
 /// place among the plays' beams, and the metres above its unit it falls from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct OrbitPlay {

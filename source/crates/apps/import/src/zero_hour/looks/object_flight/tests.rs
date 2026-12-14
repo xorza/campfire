@@ -66,7 +66,7 @@ fn a_neutron_missile_steers_from_rest_to_over_its_target_and_drops_onto_it() {
     // at 7,200° a second toward 500 over its target, which it reaches within its cylinder's
     // bounding sphere, the more of its radius and half its height, 60 ÷ 2 = 30, and then falls
     // onto its target, locked within 30, at a point it tracks no unit to. Of no damping it holds
-    // no speed, and drops (superweapons.md, The Nuclear Missile is a cast of its missile).
+    // no speed, and drops (09-zero-hour.md, The Nuclear Missile is a cast of its missile).
     let missile = |damping: &str| {
         format!(
             "Object Nuke\n  Behavior = NeutronMissileUpdate M\n    \

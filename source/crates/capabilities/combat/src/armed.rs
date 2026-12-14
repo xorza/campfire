@@ -304,7 +304,7 @@ pub(crate) mod internals {
         }
 
         /// The same unit, its weapon's shots in clips of `clip`, each aimed at one of `offsets`
-        /// about its target its clip has not used (superweapons.md, The Scud Storm is an attack
+        /// about its target its clip has not used (09-zero-hour.md, The Scud Storm is an attack
         /// its power orders).
         #[must_use]
         pub fn patterned(self, offsets: &[[Num; 2]], clip: ClipRule) -> Self {

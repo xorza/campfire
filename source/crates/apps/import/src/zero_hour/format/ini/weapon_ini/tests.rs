@@ -253,7 +253,7 @@ fn a_neutron_missiles_death_is_an_object_that_fires_its_blasts_and_runs_its_midp
     // ⌊1,180 × 0.03⌋ + 1 = 36 frames, which an initial delay of ⌈35.5⌉ frames gives; each waits
     // the whole death, 3,501 ms, so it fires once. Its one `MIDPOINT` list is a death weapon's of
     // no damage. A missile of two slow deaths, of which the game draws one, makes none
-    // (superweapons.md, A neutron missile's death is an object of its blasts).
+    // (09-zero-hour.md, A neutron missile's death is an object of its blasts).
     const MISSILES: &str = "\
         Object Nuke\n KindOf = UNATTACKABLE\n\
          Body = ActiveBody M1\n  MaxHealth = 100\n End\n\
@@ -332,7 +332,7 @@ fn a_cannons_beam_is_its_lasers_object_that_pulses_its_damage_at_its_place() {
     // 10 s × 400 / 40 = 100 within half its laser's outer width of 26 times 3.4, 44.2, and waits
     // its firing and shrink, 12 s, as its spread times it. Its beam is its laser's object, which
     // fires the pulse from its travel on. A cannon of no pulse, and one
-    // of no laser, make none (superweapons.md, The Particle Cannon's beam is a unit its building
+    // of no laser, make none (09-zero-hour.md, The Particle Cannon's beam is a unit its building
     // drives).
     const CANNONS: &str = "\
         Object Laser\n KindOf = IMMOBILE\n VisionRange = 100\n\

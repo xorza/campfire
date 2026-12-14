@@ -6,7 +6,7 @@ use crate::holdings::Holdings;
 use crate::limit_check::LimitCheck;
 
 /// Whether a player's limits leave room for a train or a build, as a client's panel dims its
-/// button (superweapons.md, A type may be limited).
+/// button (04-capabilities/production.md, A type may be limited).
 #[derive(SystemParam, Debug)]
 pub struct PlayerLimits<'w, 's> {
     limits: LimitCheck<'w, 's>,

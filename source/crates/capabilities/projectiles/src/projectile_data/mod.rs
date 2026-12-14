@@ -54,8 +54,8 @@ pub struct StraightData {
 /// holds `cruise`'s height over its target until within its dive; as `fuel_ms` from its ignition
 /// runs out, if it has a fuel, it ends, or falls by `fall_gravity` m/s² when it has one, and one of
 /// no fuel flies until it ends otherwise, as Zero Hour's `MissileAIUpdate` takes a `FuelLifetime`
-/// of 0 as none (superweapons.md, A missile of no fuel flies on); and, unless it `tracks` its
-/// target, it flies to the point where its target stood as it launched.
+/// of 0 as none (04-capabilities/actions.md, A missile of no fuel flies on); and, unless it
+/// `tracks` its target, it flies to the point where its target stood as it launched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SteerData {
     pub(crate) launch_speed: Option<Num>,

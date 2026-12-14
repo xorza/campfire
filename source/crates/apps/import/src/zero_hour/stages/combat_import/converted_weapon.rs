@@ -146,7 +146,7 @@ impl<'a> ConvertedWeapon<'a> {
         let spawns = WeaponEnd::spawns(weapon, rules)?;
         // A projectile whose detonation kills it sets off its neutron blast where it ends, as its
         // death does, which a destroyed projectile does not (`DumbProjectileBehavior::detonate`;
-        // superweapons.md, The neutron blast is a detonation of cases).
+        // 09-zero-hour.md, The neutron blast is a detonation of cases).
         let blast = match object {
             Some((object, _)) if object.fight().detonation_kills() => object
                 .neutron_blast()
@@ -226,7 +226,7 @@ impl<'a> ConvertedWeapon<'a> {
         // dies or a mine of it goes off, or one that spends it, fires once, so its period is a
         // frame, the least.
         // A range of delays is the least and the most of the frames each shot draws from, both
-        // inclusive, as `getDelayBetweenShots` draws its `GameLogicRandomValue` (superweapons.md,
+        // inclusive, as `getDelayBetweenShots` draws its `GameLogicRandomValue` (09-zero-hour.md,
         // The Scud Storm is an attack its power orders).
         let (period, most) = match weapon.delay {
             _ if key.fires_once() || suicide.is_some() => (1, None),
@@ -318,7 +318,7 @@ impl<'a> ConvertedWeapon<'a> {
                     let mut outer =
                         OuterData::new(number(weapon.secondary_radius)?, Ranked::One(amount));
                     // A blast's percent falls by `outer − inner + 0.01`, so it reaches 0 a hundredth
-                    // past its outer radius (superweapons.md, A ring may fall off).
+                    // past its outer radius (04-capabilities/combat.md, A ring may fall off).
                     if weapon.falls_off {
                         outer = outer.falling(number(weapon.secondary_radius + 0.01)?);
                     }
@@ -559,7 +559,7 @@ impl<'a> ConvertedWeapon<'a> {
     /// The attack of the neutron blast `weapon` sets off by `rules`, when it fires a projectile of
     /// no flight, which stands where it is fired, that dies there at once by its height, below
     /// a height above 0 it may die at as it stands and with no delay, and sets off a neutron
-    /// blast as it dies, all the weapon does (`Weapon::privateFireWeapon`; superweapons.md, The
+    /// blast as it dies, all the weapon does (`Weapon::privateFireWeapon`; 09-zero-hour.md, The
     /// neutron blast is a detonation of cases); none for another weapon. Why it drops, when the
     /// blast's attack does not convert.
     pub(super) fn placed_blast(
@@ -585,7 +585,7 @@ impl<'a> ConvertedWeapon<'a> {
     }
 
     /// The attack of `object`'s neutron blast `blast`, `<object>_blast`, which its death sets off
-    /// where it stands (superweapons.md, The neutron blast is a detonation of cases): of no damage,
+    /// where it stands (09-zero-hour.md, The neutron blast is a detonation of cases): of no damage,
     /// its hit the blast, splashing over its radius about its source too, which the original's
     /// blast skips only as it is the object itself, and about the units of every relation, or of
     /// all but its allies of no `AffectAllies`, and with no `AffectAirborne` those on the ground

@@ -6,7 +6,7 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 /// `parseDurationUnsignedInt` reads them, each 0 when absent: `DoorOpenTime`, the opening that
 /// ends as the power is ready, `DoorWaitOpenTime`, open from the power's use, and `DoorCloseTime`,
 /// the closing after that (`MissileLauncherBuildingUpdate::switchToState`). Its effect lists and
-/// its sound while open are lost (superweapons.md, A door may follow its action's cooldown).
+/// its sound while open are lost (02-engine-core.md, A door may follow its action's cooldown).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct IniLauncherDoor {
     pub(crate) power: Option<String>,

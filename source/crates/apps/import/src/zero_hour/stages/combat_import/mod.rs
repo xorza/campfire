@@ -265,7 +265,8 @@ impl CombatImport {
             // its place). A module of no weapon fires nothing. A cannon's beam widens over its
             // grow from its first pulse and narrows over as long before it dies, as
             // `LaserRadiusUpdate` scales it, and spreads its pulses over its firing and shrink
-            // (superweapons.md, A pulse may swell; superweapons.md, A pulse may spread its shots).
+            // (04-capabilities/combat.md, A pulse may swell; 04-capabilities/combat.md, A pulse may
+            // spread its shots).
             let beam = object.beam_of.as_ref().map(|cannon| {
                 let frames = UplinkFrames::of(cannon)
                     .expect("a beam is typed by its power alone, whose conversion its times pass");
@@ -659,8 +660,8 @@ impl CombatImport {
     /// The pulse of `module`, a `FireWeaponUpdate` of an object of `rules`, of life or none: its
     /// weapon's attack, converted once for every holder, with its delay; why the import drops the
     /// weapon, when it does not convert, or it would strike no unit at its holder's place
-    /// (04-capabilities/combat.md, A type may fire at its place; superweapons.md, A type of no
-    /// life may pulse).
+    /// (04-capabilities/combat.md, A type may fire at its place; 04-capabilities/combat.md, A type
+    /// of no life may pulse).
     fn pulse<'r>(
         &mut self,
         module: &IniFireWeapon,

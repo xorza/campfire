@@ -39,7 +39,7 @@ pub(crate) struct ImportedWeapon {
 /// unit killed of no killer when one of `killed` selects it, infantry or a vehicle of
 /// `CLIFF_JUMPER`, or, when `manned` selects it, a vehicle no drone that is not unmanned yet,
 /// given to the team `team` and the modifier `unmanned`, as the shot at a pilot leaves its vehicle
-/// (superweapons.md, The neutron blast is a detonation of cases; 09-zero-hour.md, A pilot's death
+/// (09-zero-hour.md, The neutron blast is a detonation of cases; 09-zero-hour.md, A pilot's death
 /// leaves its vehicle to any infantry).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NeutronHit {

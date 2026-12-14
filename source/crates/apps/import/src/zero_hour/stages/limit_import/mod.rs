@@ -10,8 +10,8 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::types::import_names::ProjectileNames;
 use crate::zero_hour::types::stores::Stores;
 
-/// Zero Hour's limits of how many units of a type a player holds at once (superweapons.md, A type
-/// may be limited): the mode's `[limits]`, one for each
+/// Zero Hour's limits of how many units of a type a player holds at once
+/// (04-capabilities/production.md, A type may be limited): the mode's `[limits]`, one for each
 /// `MaxSimultaneousLinkKey` and one for each other type of a `MaxSimultaneousOfType`, which counts
 /// it alone, as `Player::canBuildMoreOfType` counts the objects of its template or of its link key;
 /// and each type's `limit`, given to the additions. A `DeterminedBySuperweaponRestriction` is the

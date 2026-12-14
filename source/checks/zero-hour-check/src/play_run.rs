@@ -37,8 +37,8 @@ use crate::pins::{
     DemolitionsSteps, DeploySteps, DroneSteps, DropZoneSteps, EntrySteps, GarrisonSteps,
     HelicopterSteps, HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks, OrdersSteps,
     PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, SetsSteps,
-    ShieldSteps, StealSteps, StealthSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelSteps,
-    WorkerSteps,
+    ShieldSteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps,
+    TransportSteps, TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -53,6 +53,7 @@ use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::start_drive::StartDrive;
 use crate::steal_play::StealPlay;
 use crate::stealth_play::StealthPlay;
+use crate::superweapon_play::SuperweaponPlay;
 use crate::supply_play::SupplyPlay;
 use crate::toxin_play::ToxinPlay;
 use crate::transport_play::TransportPlay;
@@ -122,6 +123,9 @@ pub(crate) enum PlayOutcome {
     Line(LineSteps),
     Crush(CrushSteps),
     Toxin(ToxinSteps),
+    Cannon(SuperweaponSteps),
+    Nuke(SuperweaponSteps),
+    ScudStorm(SuperweaponSteps),
     Base(BotMatchEnd),
     Attack(BotMatchEnd),
     Drive(StartDrive),
@@ -261,6 +265,15 @@ impl PlayRunner<'_> {
             Play::Line => PlayOutcome::Line(LinePlay::run(packages, rate, tools, failures)?),
             Play::Crush => PlayOutcome::Crush(CrushPlay::run(packages, rate, tools, failures)?),
             Play::Toxin => PlayOutcome::Toxin(ToxinPlay::run(packages, rate, tools, failures)?),
+            Play::Cannon => {
+                PlayOutcome::Cannon(SuperweaponPlay::CANNON.run(packages, rate, tools, failures)?)
+            }
+            Play::Nuke => {
+                PlayOutcome::Nuke(SuperweaponPlay::NUKE.run(packages, rate, tools, failures)?)
+            }
+            Play::ScudStorm => PlayOutcome::ScudStorm(
+                SuperweaponPlay::SCUD_STORM.run(packages, rate, tools, failures)?,
+            ),
             Play::Base => PlayOutcome::Base(BasePlay::run(packages, rate, tools, failures)?),
             Play::Attack => PlayOutcome::Attack(AttackPlay::run(packages, rate, tools, failures)?),
             Play::Drive => PlayOutcome::Drive(StartDrive::run(packages, rate, tools, failures)?),

@@ -44,8 +44,9 @@ use crate::pins::{
     HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps,
     PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
     SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts,
-    StealthSteps, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps,
-    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps,
+    TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps,
+    UpgradedCounts, WorkerSteps,
 };
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
@@ -831,6 +832,19 @@ impl ImportCheck<'_> {
         Ok(self.failures)
     }
 
+    /// A superweapon play's `steps`, against the measures the golden file pins, `measures`, and
+    /// the timer of its power's `ReloadTime`, `timer_ms`.
+    fn superweapon(
+        &mut self,
+        steps: SuperweaponSteps,
+        measures: SuperweaponMeasures,
+        timer_ms: u64,
+    ) {
+        let expected = SuperweaponSteps::expected(measures, timer_ms);
+        self.failures
+            .extend(Differs::of(steps, expected).map(CheckFailure::SuperweaponPlay));
+    }
+
     /// What a play measured, against what the golden file pins of it or the play expects.
     fn judge(&mut self, outcome: PlayOutcome) {
         match outcome {
@@ -1353,6 +1367,24 @@ impl ImportCheck<'_> {
                     "player 2's Toxin Tractor sprayed player 1's Ranger, and its Scud's toxin warhead \
                      left a field beside another"
                 );
+            }
+            PlayOutcome::Cannon(steps) => {
+                let expected = self.pinned(|golden| golden.cannon, steps.measures);
+                self.measured.cannon = Some(steps.measures);
+                self.superweapon(steps, expected, 240_000);
+                info!(steps = ?steps, "player 1's Particle Cannon waited its timer and fired");
+            }
+            PlayOutcome::Nuke(steps) => {
+                let expected = self.pinned(|golden| golden.nuke, steps.measures);
+                self.measured.nuke = Some(steps.measures);
+                self.superweapon(steps, expected, 360_000);
+                info!(steps = ?steps, "player 1's Nuclear Missile waited its timer and fired");
+            }
+            PlayOutcome::ScudStorm(steps) => {
+                let expected = self.pinned(|golden| golden.scud_storm, steps.measures);
+                self.measured.scud_storm = Some(steps.measures);
+                self.superweapon(steps, expected, 300_000);
+                info!(steps = ?steps, "player 1's Scud Storm waited its timer and fired");
             }
             PlayOutcome::Base(base) => {
                 let expected = self.pinned(|golden| golden.base, base);

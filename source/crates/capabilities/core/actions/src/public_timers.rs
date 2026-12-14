@@ -19,7 +19,8 @@ use crate::action_slots::slot_times::{SlotTime, SlotTimes};
 
 /// The public cooldowns of a player's units, on its entity: each slot of a public action of each
 /// of its units that is no site and lives, by unit and slot, each once, in order, which every
-/// client receives (superweapons.md, A cooldown may be public). State, sent to every client.
+/// client receives (04-capabilities/actions.md, A cooldown may be public). State, sent to every
+/// client.
 #[derive(Component, Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PublicTimers(Vec<PublicTimer>);
@@ -194,4 +195,20 @@ impl SimComponent for PublicTimers {
 impl Replication for PublicTimers {
     const KIND: DataKind = DataKind::PublicTimers;
     type Sending = SentOnChange;
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use crate::public_timers::{PublicTimer, PublicTimers};
+
+    impl PublicTimers {
+        /// The timers `timers`, which go by unit and slot, as a player's list holds them.
+        pub fn sorted(timers: Vec<PublicTimer>) -> Self {
+            assert!(
+                timers.is_sorted_by(|a, b| (a.unit, a.slot) < (b.unit, b.slot)),
+                "a player's timers go by unit and slot"
+            );
+            Self(timers)
+        }
+    }
 }

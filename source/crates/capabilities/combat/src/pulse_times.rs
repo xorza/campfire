@@ -130,7 +130,7 @@ impl PulseTimes {
     /// splash about where it strikes, as a hit of no projectile struck there, or a defense's weapon
     /// of no splash's damage to its target, its damage for its unit's stats at the first rank with
     /// the roll it draws, a swelling pulse's rings the share its swell reaches by its unit's
-    /// swell's clock (superweapons.md, A pulse may swell); then the pulse is ready again
+    /// swell's clock (04-capabilities/combat.md, A pulse may swell); then the pulse is ready again
     /// (`PulseTime::shot`), or its spread's next shot comes, and a defense's shot is its unit's
     /// last of it. A unit that died, is unfinished or is out of the world leaves the index, which
     /// its life, its completion or its return pushes it into again; one of no team leaves it for

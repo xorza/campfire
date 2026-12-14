@@ -15,9 +15,10 @@ use crate::drive_spec::DriveSpec;
 use crate::driven_spec::DrivenSpec;
 
 /// A unit its maker drives, a part of each unit of a type of `driven`, the server's alone
-/// (superweapons.md, A tied unit may be driven): the first tick it goes, where it goes, none until
-/// its maker is first moved, the tick of its maker's last move, and whether it goes at its fast
-/// step, as `ParticleUplinkCannonUpdate` keeps its beam's destination and its last two clicks.
+/// (04-capabilities/production.md, A tied unit may be driven): the first tick it goes, where it
+/// goes, none until its maker is first moved, the tick of its maker's last move, and whether it
+/// goes at its fast step, as `ParticleUplinkCannonUpdate` keeps its beam's destination and its last
+/// two clicks.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Driving {
     from: Tick,

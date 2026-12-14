@@ -16,8 +16,8 @@ use crate::kind::unit_entity::UnitEntity;
 
 /// A timed life, as a ward's or a felled tree's: the first tick the unit no longer lives, at the
 /// end of the tick before which it despawns. It comes with a spawn or after it, a later write only
-/// ever sooner, as a drive cuts it (superweapons.md, A tied unit may be driven), and its hook
-/// pushes its unit into the index of the lives that end, at each insert, a spawn's and a
+/// ever sooner, as a drive cuts it (04-capabilities/production.md, A tied unit may be driven), and
+/// its hook pushes its unit into the index of the lives that end, at each insert, a spawn's and a
 /// restore's alike. State of the core.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable, on_insert = DueIndex::<Self>::pushed)]

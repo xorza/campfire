@@ -36,7 +36,7 @@ pub enum ModeDataError {
     #[error("choices of loadout entries fill slot kinds of other ranks")]
     LoadoutRanks,
     /// A limit of an option the mode lacks, or of one of a value that is no whole count
-    /// (superweapons.md, A type may be limited).
+    /// (04-capabilities/production.md, A type may be limited).
     #[error("the limits' option {0} is one of the mode's, each value a whole count")]
     LimitOption(DeclaredName),
 }

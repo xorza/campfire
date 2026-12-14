@@ -29,7 +29,7 @@ pub struct AttackData {
     /// `period_ms`.
     pub rate: WeaponValue,
     /// The most of its own time from one attack's start to the next, `period_ms_max`, past
-    /// `period_ms`, of which each attack draws its own whole ticks (superweapons.md, The Scud
+    /// `period_ms`, of which each attack draws its own whole ticks (09-zero-hour.md, The Scud
     /// Storm is an attack its power orders).
     pub period_max: Option<Ranked<Number>>,
     /// The stats whose sum speeds its own period and its clip's reload, divided by 1 plus the
@@ -409,7 +409,7 @@ pub struct SplashData {
 /// in meters, past its splash's, the amount it deals at each rank, at least 0, and, with
 /// `fall_radius`, past its splash's too, the meters from its point at which its splash's amount,
 /// falling in a line from its splash's radius, reaches 0, of which a unit in the ring takes the
-/// more and the ring's amount (superweapons.md, A ring may fall off).
+/// more and the ring's amount (04-capabilities/combat.md, A ring may fall off).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OuterData {
@@ -429,7 +429,7 @@ pub struct ScatterData {
     pub(crate) tags: BTreeMap<DeclaredName, Num>,
 }
 
-/// A weapon's `pattern = { points, scale }` (superweapons.md, The Scud Storm is an attack its
+/// A weapon's `pattern = { points, scale }` (09-zero-hour.md, The Scud Storm is an attack its
 /// power orders): the points about its target, each `[x, z]` times `scale` meters, each shot of a
 /// clip aimed at one its clip has not used, as Zero Hour's `ScatterTarget`s and their
 /// `ScatterTargetScalar`.

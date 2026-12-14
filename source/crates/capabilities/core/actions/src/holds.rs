@@ -34,8 +34,8 @@ impl TimedProcess for Charges {
 impl Holds {
     /// Keeps the wait of each unit's cooldowns that wait while blocked, as each tick starts, after
     /// the charges: a unit whose tags, slots or times changed since the last run begins or ends
-    /// each wait as its tags now block its action or not (superweapons.md, A cooldown may wait
-    /// while its action is blocked). A unit of no tags is never blocked.
+    /// each wait as its tags now block its action or not (04-capabilities/actions.md, A cooldown
+    /// may wait while its action is blocked). A unit of no tags is never blocked.
     pub(super) fn hold_waits(
         actions: Res<'_, ActionBook>,
         tick: Res<'_, SimTick>,

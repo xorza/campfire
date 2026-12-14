@@ -44,7 +44,8 @@ pub(crate) struct Holdings {
     /// then type.
     held: Vec<HeldCount>,
     /// The living units of each key of the limits each player holds, sites among them, with the
-    /// trains of them it queues, by owner, then key (superweapons.md, A type may be limited).
+    /// trains of them it queues, by owner, then key (04-capabilities/production.md, A type may be
+    /// limited).
     limited: Vec<LimitCount>,
     /// What each unit counts for of the limits, itself and its queued trains, by its entity's
     /// index, then key.

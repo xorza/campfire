@@ -390,7 +390,7 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
     };
     assert!(scatters(&error.problem), "{error:?}");
     // A pattern aims a curve's shots of a clip; of a homing bolt it is refused as a scatter, and
-    // of no clip, which keeps the places its shots used (superweapons.md, The Scud Storm is an
+    // of no clip, which keeps the places its shots used (09-zero-hour.md, The Scud Storm is an
     // attack its power orders).
     let pattern = (
         "actions.tower_attack.pattern",

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// before the slot is ready, stays open from then while the slot is ready and for `open_ms` from
 /// its use, and then closes over `closing_ms`, as Zero Hour's `MissileLauncherBuildingUpdate`
 /// drives a silo's door by its power's ready frame and `ParticleUplinkCannonUpdate` an uplink's
-/// antenna (superweapons.md, A door may follow its action's cooldown).
+/// antenna (02-engine-core.md, A door may follow its action's cooldown).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionDoor {

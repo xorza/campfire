@@ -23,7 +23,7 @@ pub enum CombatDataError {
     /// A weapon's own period that is not whole milliseconds above 0 at a rank.
     #[error("a weapon's own period is whole milliseconds above 0")]
     Period,
-    /// A weapon's most period below its least at a rank (superweapons.md, The Scud Storm is an
+    /// A weapon's most period below its least at a rank (09-zero-hour.md, The Scud Storm is an
     /// attack its power orders).
     #[error("a weapon's `period_ms_max` is at least its `period_ms`")]
     PeriodMax,

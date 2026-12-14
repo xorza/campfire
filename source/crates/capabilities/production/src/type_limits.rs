@@ -15,8 +15,8 @@ use crate::mode_limits_data::LimitData;
 
 /// The most units of each key of the mode's `[limits]` a player holds, none for no limit, by
 /// key, as the session's picks set the keys of an option, on the match's entity: every client
-/// reads it, as none holds the picks (superweapons.md, A type may be limited). State, sent to every
-/// client.
+/// reads it, as none holds the picks (04-capabilities/production.md, A type may be limited). State,
+/// sent to every client.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct TypeLimits(Vec<Option<NonZeroU32>>);

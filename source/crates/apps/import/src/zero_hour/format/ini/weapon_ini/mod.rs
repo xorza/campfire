@@ -101,7 +101,7 @@ pub(crate) struct IniWeapon {
     pub(crate) fire_sound_loop_ms: i32,
     /// Whether its primary damage falls to 0 past its primary radius at its secondary radius,
     /// its secondary damage the least it deals there, as a neutron missile's blast deals it,
-    /// which no weapon's line writes (superweapons.md, A ring may fall off).
+    /// which no weapon's line writes (04-capabilities/combat.md, A ring may fall off).
     pub(crate) falls_off: bool,
 }
 
@@ -295,7 +295,7 @@ impl WeaponIni {
 
     /// Adds to `objects` the beam object of each object of a cannon, and its weapon to these,
     /// unless an object or a weapon of the name is read, which no install holds
-    /// (superweapons.md, The Particle Cannon's beam is a unit its building drives).
+    /// (09-zero-hour.md, The Particle Cannon's beam is a unit its building drives).
     pub(crate) fn add_uplink_beams(&mut self, objects: &mut ObjectFiles) {
         for beam in UplinkBeam::of_all(objects) {
             let free = objects.named(&beam.object.name).is_none()
@@ -316,7 +316,7 @@ impl WeaponIni {
     /// Gives each weapon that deals nothing of its own, by neither damage nor a detonation's
     /// list, and fires a projectile whose object, of `objects`, fires one weapon as it dies, of
     /// every death and from its creation, that death weapon's blast as its own detonation's
-    /// (superweapons.md, A missile of no damage detonates its death weapon).
+    /// (09-zero-hour.md, A missile of no damage detonates its death weapon).
     pub(crate) fn take_death_weapons(&mut self, objects: &ObjectIni) {
         let mut taken = Vec::new();
         for (name, weapon) in &self.weapons {
@@ -361,7 +361,7 @@ impl WeaponIni {
 impl IniWeapon {
     /// The weapon of a neutron blast object's `shot`: a blast deals its most within its inner
     /// radius and falls off to 0 a hundredth past its outer, at least its least, as an explosion
-    /// (superweapons.md, A ring may fall off); the midpoint makes its list.
+    /// (04-capabilities/combat.md, A ring may fall off); the midpoint makes its list.
     fn of_blast(shot: &BlastShot) -> Self {
         match shot {
             BlastShot::Blast { blast, wait_ms } => Self {
@@ -382,7 +382,7 @@ impl IniWeapon {
         }
     }
 
-    /// The weapon of a beam's `pulse`, its radius its range (superweapons.md, The Particle
+    /// The weapon of a beam's `pulse`, its radius its range (09-zero-hour.md, The Particle
     /// Cannon's beam is a unit its building drives).
     fn of_beam(pulse: BeamPulse) -> Self {
         Self {

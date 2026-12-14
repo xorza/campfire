@@ -698,7 +698,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         shot: WeaponShot::Projectile(&rocket),
     }];
     // A power's neutron missile, whose weapon detonates nothing, ends with its slow death's effect
-    // (superweapons.md, The Nuclear Missile is a cast of its missile).
+    // (09-zero-hour.md, The Nuclear Missile is a cast of its missile).
     weapons
         .read(b"Weapon Silo\n  ProjectileObject = Nuke\nEnd\n")
         .unwrap();

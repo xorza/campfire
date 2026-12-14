@@ -1925,7 +1925,7 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
     // infantry runs while it is unmanned, within a cell's 10 m, capturing it, purging its
     // modifier and spending its user; a drone gets none. With no shot at a pilot, a neutron blast
     // leaves a vehicle unmanned too, so a tank still gets the crew's use and the mode the
-    // modifier; with neither, none (superweapons.md, The neutron blast is a detonation of cases).
+    // modifier; with neither, none (09-zero-hour.md, The neutron blast is a detonation of cases).
     const OBJECTS: &str = "\
         Object Sniper\n CommandSet = SnipeSet\n KindOf = INFANTRY\n\
          WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rifle\n  Weapon = SECONDARY Snipe\n\
@@ -2421,7 +2421,7 @@ fn a_power_whose_list_fires_a_neutron_missile_is_a_cast_of_the_missile_whose_end
     // ⌈3,501 × 0.03⌉ = 106 frames, from ⌊0.35 × 106⌋ = 37 frames, 1,233 ms, to ⌊0.65 × 106⌋ =
     // 68 frames, 2,266 ms. Its flight and its blasts' topple are losses. A list that fires a
     // weapon of no neutron missile, and one that fires none, drop their buttons
-    // (superweapons.md, The Nuclear Missile is a cast of its missile).
+    // (09-zero-hour.md, The Nuclear Missile is a cast of its missile).
     const OBJECTS: &str = "\
         Object Silo\n CommandSet = SiloSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Nuke\n  OCL = Nuke\n\
@@ -2483,7 +2483,7 @@ fn a_power_whose_list_fires_a_neutron_missile_is_a_cast_of_the_missile_whose_end
     let silo = produced.stores.additions.commands(&TypeName::named("silo"));
     assert_eq!(silo, std::slice::from_ref(&id));
     // The silo's door follows the power's action, its times as its module gives them
-    // (superweapons.md, A door may follow its action's cooldown).
+    // (02-engine-core.md, A door may follow its action's cooldown).
     let door = ActionDoor {
         action: id.clone(),
         drives: DoorDrive::FirstDoor,
@@ -2562,9 +2562,9 @@ fn a_cannons_power_is_a_cast_of_its_beam_which_its_building_drives() {
     // leftovers are a loss. Each building's antenna deploys by the power: it rises over its
     // 4,667 ms, ⌈140.01⌉ = 141 frames, 4,700 ms, the x-ray's over 3,000, up to 2,000 before the
     // power is ready, stands through the beam's firing and shrink, 12 s, and packs over its
-    // travel (superweapons.md, The Particle Cannon's beam is a unit its building drives;
-    // superweapons.md, A tied unit may be driven; superweapons.md, A door may follow its action's
-    // cooldown).
+    // travel (09-zero-hour.md, The Particle Cannon's beam is a unit its building drives;
+    // 04-capabilities/production.md, A tied unit may be driven; 02-engine-core.md, A door may
+    // follow its action's cooldown).
     const POWERS: &str = "SpecialPower Uplink\n ReloadTime = 240000\n PublicTimer = Yes\nEnd\n";
     const SETS: &str = "CommandSet UplinkSet\n 1 = Command_Uplink\nEnd\n";
     const BUTTONS: &str =

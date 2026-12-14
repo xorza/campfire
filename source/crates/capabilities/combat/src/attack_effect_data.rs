@@ -20,7 +20,7 @@ use crate::combat_effect::CombatEffect;
 /// it fired its `shots` at it, when given, or another order comes, while it holds the modifier
 /// `modifier` of the action's package, as Zero Hour's Missile Defender locks its weapon at its
 /// laser's target and the Scud Storm fires its nine missiles at its power's point
-/// (04-capabilities/combat.md, An ability may give its unit a target; superweapons.md, The Scud
+/// (04-capabilities/combat.md, An ability may give its unit a target; 09-zero-hour.md, The Scud
 /// Storm is an attack its power orders).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

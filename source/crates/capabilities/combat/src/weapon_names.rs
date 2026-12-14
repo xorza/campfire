@@ -57,7 +57,7 @@ impl WeaponNames<'_> {
                     self.ticks(ms.filter(|&ms| ms > 0).ok_or(CombatDataError::Period)?)
                 };
                 let least = self.at_ranks(|rank| ticks(rank, periods))?;
-                // Each rank's most is at least its least (superweapons.md, The Scud Storm is an
+                // Each rank's most is at least its least (09-zero-hour.md, The Scud Storm is an
                 // attack its power orders).
                 let most = data.period_max.as_ref().map(|most| {
                     self.at_ranks(|rank| {

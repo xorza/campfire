@@ -30,7 +30,7 @@ use crate::zero_hour::types::upgrade_tag;
 /// `CONTINUOUS_FIRE_FAST` and `CONTINUOUS_FIRE_SLOW` the tags of a streak's stages and of its fall,
 /// which their modifiers give; `AFLAME` and `SMOLDERING` the tags of a burning and of a unit
 /// burned out, as `FlammableUpdate` sets them (09-zero-hour.md, Aflame is a modifier,
-/// burned a tag); `UNPACKING`, `DEPLOYED` and `PACKING` its deploy's stages (superweapons.md, A
+/// burned a tag); `UNPACKING`, `DEPLOYED` and `PACKING` its deploy's stages (02-engine-core.md, A
 /// door may follow its action's cooldown); a flag an upgrade module of an object sets the tag of
 /// its name,
 /// which the module's modifier gives, and `POWER_PLANT_UPGRADING`, which a plant's rods hold before

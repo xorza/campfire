@@ -453,7 +453,7 @@ impl Mode {
     }
 
     /// The rule of the limits of options: each names an option of the mode, each of whose values
-    /// is a whole count (superweapons.md, A type may be limited).
+    /// is a whole count (04-capabilities/production.md, A type may be limited).
     fn limits_picked(cx: &BookCx<'_>) -> Result<(), BookError> {
         let (Some(data), Some(book)) = (cx.given::<ModeData>(), cx.book_if::<LimitBook>()?) else {
             return Ok(());

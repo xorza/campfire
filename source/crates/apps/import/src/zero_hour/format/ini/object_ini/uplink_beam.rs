@@ -7,11 +7,11 @@ use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 
 /// The object the import makes of a cannon's beam, `<cannon>Beam`, and its weapon,
-/// `<cannon>BeamPulse` (superweapons.md, The Particle Cannon's beam is a unit its building
+/// `<cannon>BeamPulse` (09-zero-hour.md, The Particle Cannon's beam is a unit its building
 /// drives): its laser's object, of its draws, kinds and sight, which fires the weapon at its place
 /// from the beam's travel on, and is the beam of its cannon; and its weapon, each damage pulse of
 /// the cannon, as `ParticleUplinkCannonUpdate::update` deals them, which its pulse spreads over
-/// the beam's firing and shrink (superweapons.md, A pulse may spread its shots).
+/// the beam's firing and shrink (04-capabilities/combat.md, A pulse may spread its shots).
 #[derive(Debug)]
 pub(crate) struct UplinkBeam {
     pub(crate) object: IniObject,

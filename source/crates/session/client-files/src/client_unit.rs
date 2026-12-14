@@ -76,7 +76,7 @@ pub struct ClientUnit {
     /// The buttons its unit's command panel places, none for a panel that lays its actions in
     /// slot order (02-engine-core.md, A look places its buttons).
     /// The door its unit's action drives, of a type whose first door its producing does not
-    /// (superweapons.md, A door may follow its action's cooldown).
+    /// (02-engine-core.md, A door may follow its action's cooldown).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub door: Option<ActionDoor>,
     #[serde(default, skip_serializing_if = "PanelPlaces::is_empty")]

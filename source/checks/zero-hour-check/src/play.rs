@@ -94,6 +94,13 @@ pub(crate) enum Play {
     /// GLA's Toxin Tractor poisons and kills America's Ranger, and its Scud's toxin warhead leaves
     /// a field that kills another.
     Toxin,
+    /// America's Particle Cannon waits its timer, the ticks its player stood short of power
+    /// added, and fires at China's command center.
+    Cannon,
+    /// China's Nuclear Missile waits its timer, alike, and fires at America's command center.
+    Nuke,
+    /// GLA's Scud Storm waits its timer and fires at America's command center.
+    ScudStorm,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

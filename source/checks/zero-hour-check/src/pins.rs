@@ -920,6 +920,30 @@ pub(crate) struct MinesSteps {
     pub(crate) set_off: bool,
 }
 
+/// A superweapon play's steps (04-capabilities/actions.md, An action may start cooling;
+/// 04-capabilities/actions.md, A cooldown may wait while its action is blocked): its measures; the
+/// timer its slot held from the match's first tick, in which its base spawned it whole; and the
+/// timer the slot held again from the tick it was ordered to fire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SuperweaponSteps {
+    pub(crate) measures: SuperweaponMeasures,
+    pub(crate) timer_ms: u64,
+    pub(crate) again_ms: u64,
+}
+
+/// The measures of a superweapon play no closed form gives: the ticks its timer waited while its
+/// player stood short of power, which its plants' builds give; the ticks from its order to fire
+/// until player 2's command center lost life; the life the center lost, and player 2's units
+/// killed, within the strike's watch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SuperweaponMeasures {
+    pub(crate) waited: u64,
+    pub(crate) struck: u64,
+    pub(crate) dealt: Num,
+    pub(crate) killed: u32,
+}
+
 /// A weapon of the Technical the salvage play tells apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TechnicalWeapon {
@@ -1618,6 +1642,18 @@ impl DemolitionsSteps {
             spared: true,
             revealed: true,
             crusader_struck: true,
+        }
+    }
+}
+
+impl SuperweaponSteps {
+    /// The steps of `measures` when the superweapon's slot holds `timer_ms`, its power's
+    /// `ReloadTime`, from the tick its base spawns it, and again from its order to fire.
+    pub(crate) const fn expected(measures: SuperweaponMeasures, timer_ms: u64) -> Self {
+        Self {
+            measures,
+            timer_ms,
+            again_ms: timer_ms,
         }
     }
 }

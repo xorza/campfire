@@ -74,15 +74,15 @@ pub struct ActionKeys {
     #[serde(default, skip_serializing_if = "CooldownHolder::is_unit")]
     pub cooldown_holder: CooldownHolder,
     /// Its unit's slot of it is ready its cooldown after the unit comes, by its spawn or its
-    /// site's completion (superweapons.md, An action may start cooling).
+    /// site's completion (04-capabilities/actions.md, An action may start cooling).
     #[serde(default, skip_serializing_if = "is_off")]
     pub starts_cooling: bool,
     /// Its unit's slot of it stands still while the unit's tags block it
-    /// (superweapons.md, A cooldown may wait while its action is blocked).
+    /// (04-capabilities/actions.md, A cooldown may wait while its action is blocked).
     #[serde(default, skip_serializing_if = "is_off")]
     pub cooldown_waits: bool,
     /// Every player sees its unit's slot of it, once the unit is no site
-    /// (superweapons.md, A cooldown may be public).
+    /// (04-capabilities/actions.md, A cooldown may be public).
     #[serde(default, skip_serializing_if = "is_off")]
     pub public: bool,
     /// Values for the script, as `ctx.params` reads them.

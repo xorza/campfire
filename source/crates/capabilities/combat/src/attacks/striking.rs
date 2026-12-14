@@ -209,7 +209,7 @@ impl Striking {
                 .and_then(InProgress::started)
                 .expect("an attack going off started");
             // The place of its pattern the shot aims at, drawn among those its clip has not
-            // used, which the clip keeps, on every host (superweapons.md, The Scud Storm is an
+            // used, which the clip keeps, on every host (09-zero-hour.md, The Scud Storm is an
             // attack its power orders).
             let place = weapon.pattern().and_then(|pattern| {
                 pattern.place(clips.used(action), |count| {

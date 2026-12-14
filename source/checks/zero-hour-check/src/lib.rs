@@ -77,6 +77,7 @@ mod skirmish_play;
 mod start_drive;
 mod steal_play;
 mod stealth_play;
+mod superweapon_play;
 mod supply_play;
 mod toxin_play;
 mod transport_play;

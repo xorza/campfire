@@ -762,8 +762,8 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
             )
         },
     ),
-    // Only a unit's cooldown starts cooling or waits (superweapons.md, An action may start
-    // cooling).
+    // Only a unit's cooldown starts cooling or waits (04-capabilities/actions.md, An action may
+    // start cooling).
     Flaw::of(
         "moba/spells/data/loadout.toml",
         Edit::Replace(

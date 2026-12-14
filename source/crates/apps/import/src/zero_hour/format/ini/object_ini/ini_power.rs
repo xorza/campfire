@@ -46,7 +46,7 @@ pub(crate) struct UpgradeList {
 
 impl IniOclPower {
     /// The attack its list orders its building, of `lists`: of a list of one `Attack` nugget and
-    /// no upgrade of it (superweapons.md, The Scud Storm is an attack its power orders).
+    /// no upgrade of it (09-zero-hour.md, The Scud Storm is an attack its power orders).
     pub(crate) fn attack<'r>(&self, lists: &'r CreationListIni) -> Option<&'r IniAttack> {
         let nuggets = lists.lists().get(self.list.as_deref()?)?;
         match nuggets.as_slice() {
@@ -56,7 +56,7 @@ impl IniOclPower {
     }
 
     /// The weapon its list fires at its point, of `lists`: of a list of one `FireWeapon` nugget
-    /// that names one, and no upgrade of it (superweapons.md, The Nuclear Missile is a cast of its
+    /// that names one, and no upgrade of it (09-zero-hour.md, The Nuclear Missile is a cast of its
     /// missile).
     pub(crate) fn fired<'r>(&self, lists: &'r CreationListIni) -> Option<&'r str> {
         let nuggets = lists.lists().get(self.list.as_deref()?)?;

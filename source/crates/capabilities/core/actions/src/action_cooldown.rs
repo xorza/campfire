@@ -9,9 +9,10 @@ pub enum ActionCooldown {
 }
 
 /// How a unit's slot keeps its action's cooldown: whether it starts cooling as its unit comes
-/// (superweapons.md, An action may start cooling), whether it stands still while the unit's
-/// tags block the action (superweapons.md, A cooldown may wait while its action is blocked), and
-/// whether every player sees it (superweapons.md, A cooldown may be public).
+/// (04-capabilities/actions.md, An action may start cooling), whether it stands still while the
+/// unit's tags block the action (04-capabilities/actions.md, A cooldown may wait while its action
+/// is blocked), and whether every player sees it (04-capabilities/actions.md, A cooldown may be
+/// public).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SlotCooling {
     pub starts: bool,
