@@ -14,7 +14,8 @@ use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 /// `VisibleItemsDroppedPerInterval` and `VisibleNumBones`, 0, the bone they leave from,
 /// `VisibleDropBoneBaseName`, `VisiblePayloadTemplateName` and `VisiblePayloadWeaponTemplate`; whether it goes at once as it ends, `SelfDestructObject`, no;
 /// and its dive, `DiveStartDistance` and `DiveEndDistance`, 0, its strafe's
-/// `StrafingWeaponSlot`, none, and `StrafeLength`, 0. The rest it skips.
+/// `StrafingWeaponSlot`, none, and whether it names a `StrafeWeaponFX`. The rest it skips, as
+/// `StrafeLength`, which `DeliverPayloadAIUpdate` reads and uses nowhere.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniDeliverPayload {
     pub(crate) transport: Option<String>,
@@ -43,7 +44,7 @@ pub(crate) struct IniDeliverPayload {
     pub(crate) self_destructs: bool,
     pub(crate) dive: [f32; 2],
     pub(crate) strafe_slot: Option<WeaponSlot>,
-    pub(crate) strafe_length: f32,
+    pub(crate) strafe_effect: bool,
 }
 
 /// A `Payload` line: the object it drops, and how many, 1 when it names none.
@@ -84,7 +85,7 @@ impl IniDeliverPayload {
             self_destructs: false,
             dive: [0.0; 2],
             strafe_slot: None,
-            strafe_length: 0.0,
+            strafe_effect: false,
         }
     }
 
@@ -136,7 +137,7 @@ impl IniDeliverPayload {
                 let slot = WeaponSlot::of(line.value()?);
                 self.strafe_slot = Some(slot.ok_or(IniError::WeaponSlot { line: line.number })?);
             }
-            "strafelength" => self.strafe_length = line.real()?,
+            "strafeweaponfx" => self.strafe_effect = true,
             _ => {}
         }
         Ok(())

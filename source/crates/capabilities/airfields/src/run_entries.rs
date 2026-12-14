@@ -8,6 +8,7 @@ use campfire_values::{Allegiance, UnitType};
 use serde::{Deserialize, Serialize};
 
 use crate::run::{Run, RunDelivery};
+use crate::run_dive::RunDive;
 
 /// The aircraft of runs yet to enter the map, each where its flight from its start would be, by
 /// the tick each is due, in the order made on a tie. Bounded by the
@@ -30,9 +31,9 @@ pub(crate) struct RunEntry {
 
 impl RunEntries {
     /// Holds `entry` until its tick, after every entry due by then.
-    pub(crate) fn push(&mut self, entry: RunEntry) {
+    pub(crate) fn push(&mut self, entry: &RunEntry) {
         let at = self.0.partition_point(|held| held.due <= entry.due);
-        self.0.insert(at, entry);
+        self.0.insert(at, *entry);
     }
 
     /// Takes each entry due by `now` into `due`, in their order.
@@ -61,15 +62,19 @@ impl SimResource for RunEntries {
     const NAME: &'static str = "airfields.run_entries";
 
     /// Its entries go by their ticks, each at a place within the world's bound, delivering at
-    /// places within it, with all its drops and no new approach.
+    /// places within it, with all its drops and no new approach, and diving at a place within
+    /// it, its dive not started.
     fn check(&self, _: &World) -> bool {
         self.0.is_sorted_by_key(|entry| entry.due)
             && self.0.iter().all(|entry| {
                 entry.at.within_bound()
-                    && entry.run.0.is_none_or(|delivery| {
+                    && entry.run.delivery.is_none_or(|delivery| {
                         delivery == RunDelivery::new(delivery.drops, delivery.target, delivery.aim)
                             && delivery.target.within_bound()
                             && delivery.aim.within_bound()
+                    })
+                    && entry.run.dive.is_none_or(|dive| {
+                        dive == RunDive::new(dive.plan, dive.target) && dive.target.within_bound()
                     })
             })
     }

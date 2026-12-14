@@ -42,10 +42,10 @@ pub(crate) struct StrikeLevel {
     pub(crate) runs: Vec<StrikeRun>,
 }
 
-/// A strike's run as data writes it, `run = { unit_type, edge, lead, formation, drops,
+/// A strike's run as data writes it, `run = { unit_type, edge, lead, formation, drops, dive,
 /// delay_ms_max }`: its transport's type, the point of the play area's edge it enters at, the
-/// side nearest its source left out, how far back of it, its formation, its drops, and the most a
-/// transport waits, none for none.
+/// side nearest its source left out, how far back of it, its formation, its drops, its dive, none
+/// for none, and the most a transport waits, none for none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct StrikeRun {
     pub(crate) unit_type: DeclaredName,
@@ -55,7 +55,37 @@ pub(crate) struct StrikeRun {
     pub(crate) formation: StrikeFormation,
     pub(crate) drops: StrikeDrops,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) dive: Option<StrikeDive>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) delay_ms_max: Option<Number>,
+}
+
+/// A run's dive as data writes it: from how far off its target it dives to how far, and its
+/// strafe, none for none (strikes-from-the-air.md, A run may dive and strafe).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StrikeDive {
+    pub(crate) start: Num,
+    pub(crate) end: Num,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) strafe: Option<StrikeStrafe>,
+}
+
+/// A dive's strafe as data writes it: the action each transport casts as it dives, the time
+/// between two, and how far along its heading the strafe walks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StrikeStrafe {
+    pub(crate) action: DeclaredName,
+    pub(crate) every_ms: Number,
+    pub(crate) length: Num,
+}
+
+/// The strafe action of a strike's transport, which it casts at each strafe's point: a drop whose
+/// resolve sets off `weapon`, the attack of the game's weapon `payload`, there, as
+/// `DeliverPayloadAIUpdate` fires its `StrafingWeaponSlot` at the point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StrafeShot {
+    pub(crate) weapon: DeclaredName,
+    pub(crate) payload: String,
 }
 
 /// A run's formation as data writes it: its count of transports, their spacing, how far their
@@ -296,6 +326,7 @@ impl StrikeRun {
             lead: number(1.5 * deliver.distance)?,
             formation,
             drops,
+            dive: None,
             delay_ms_max: Some(ms(deliver.delay_max_ms)?).filter(|most| *most != Number::from(0)),
         })
     }
@@ -343,6 +374,17 @@ impl StrikeMissile {
         let mut table = keys.table_delivering(&DropActionData {}, &delivery);
         let detonation = Detonation::of(&self.weapon, false);
         table.insert("on_end".to_owned(), TomlValue::of(&[detonation]));
+        table
+    }
+}
+
+impl StrafeShot {
+    /// Its table under `[actions]`: `keys`, a drop's section, and the detonation of its weapon
+    /// at the point it reached.
+    pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
+        let mut table = keys.table(&DropActionData {});
+        let detonation = Detonation::of(&self.weapon, false);
+        table.insert("on_resolve".to_owned(), TomlValue::of(&[detonation]));
         table
     }
 }

@@ -14,20 +14,22 @@ use campfire_values::{ActionId, Named, Number, TypeScope, UnitType};
 use serde::Deserialize;
 
 use crate::airfields_effect::{AirfieldsEffect, RunDraw};
+use crate::dive_data::DiveData;
 use crate::drops_data::DropsData;
 use crate::error::RunError;
 use crate::formation_data::FormationData;
+use crate::run_dive::{DivePlan, RunStrafe};
 use crate::run_drops::RunDrops;
 use crate::run_edge::RunEdge;
 use crate::run_end::RunEnd;
 
-/// `run = { unit_type, edge, lead, formation, drops, delay_ms_max }`: aircraft of the type
+/// `run = { unit_type, edge, lead, formation, drops, dive, delay_ms_max }`: aircraft of the type
 /// `unit_type` of the action's package, a winged flier, fly in from the play area's `edge`, the
 /// side nearest the acting unit by default, `lead` meters back, toward the point the list reached
 /// or the unit it applies to, in
 /// their `formation`, each after a wait of whole ticks drawn from none to `delay_ms_max`, as
-/// `DelayDeliveryMax` disables each transport, deliver their `drops`, and
-/// fly on off the map, as Zero Hour's `DeliverPayloadNugget` makes its transports
+/// `DelayDeliveryMax` disables each transport, deliver their `drops`, `dive` at where they drop,
+/// and fly on off the map, as Zero Hour's `DeliverPayloadNugget` makes its transports
 /// (strikes-from-the-air.md, A run is an effect of airfields). It gives scripts no call, as a
 /// spawn gives none.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -43,6 +45,8 @@ pub struct RunEffectData {
     #[serde(default)]
     pub drops: Option<DropsData>,
     #[serde(default)]
+    pub dive: Option<DiveData>,
+    #[serde(default)]
     pub delay_ms_max: Option<Number>,
 }
 
@@ -54,7 +58,24 @@ struct RunEffectSpec {
     lead: Num,
     formation: FormationData,
     drops: Option<DropsSpec>,
+    dive: Option<DiveSpec>,
     delay: Option<Amount>,
+}
+
+/// A listed run's dive, its strafe's action resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DiveSpec {
+    start: Num,
+    end: Num,
+    strafe: Option<StrafeSpec>,
+}
+
+/// A listed dive's strafe, its action resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StrafeSpec {
+    action: ActionId,
+    every: Amount,
+    length: Num,
 }
 
 /// A listed run's drops, its action resolved.
@@ -94,7 +115,9 @@ impl ListedEffect for RunEffectData {
     fn durations(&self) -> Vec<&Number> {
         let drops = self.drops.iter();
         let times = drops.flat_map(|drops| [Some(&drops.every_ms), drops.door_ms.as_ref()]);
+        let strafe = self.dive.iter().filter_map(|dive| dive.strafe.as_ref());
         times
+            .chain(strafe.map(|strafe| Some(&strafe.every_ms)))
             .chain([self.delay_ms_max.as_ref()])
             .flatten()
             .collect()
@@ -119,9 +142,10 @@ impl ListedEffect for RunEffectData {
     }
 
     /// The rules of a run: its type is a unit type of the action's package that flies on wings;
-    /// its lead, its spacing, its scatter and its drops' reaches lie from 0 to the world's
-    /// bound, its convergence from 0 to 1; and its drops' action is one of the package of the
-    /// `drop` kind.
+    /// its lead, its spacing, its scatter, its drops' reaches, and its dive's start, end and
+    /// strafe's length lie from 0 to the world's bound, its convergence from 0 to 1, and its
+    /// dive's end below its start; and its drops' and its strafe's actions are of the package, of
+    /// the `drop` kind.
     fn rule(&self, cx: &dyn EffectRuleCx) -> Result<(), BookError> {
         let flying = cx.package_type(&self.unit_type);
         let Some(flying) = flying.filter(|unit| !unit.delivers()) else {
@@ -142,9 +166,16 @@ impl ListedEffect for RunEffectData {
             .drops
             .iter()
             .flat_map(|drops| [drops.reach, drops.early]);
+        let dives = self.dive.iter().flat_map(|dive| {
+            let length = dive.strafe.as_ref().map(|strafe| strafe.length);
+            [Some(dive.start), Some(dive.end), length]
+                .into_iter()
+                .flatten()
+        });
         if ![self.lead, spacing, scatter]
             .into_iter()
             .chain(reaches)
+            .chain(dives)
             .all(within)
         {
             return Err(cx.at().rule(RunError::Reach));
@@ -152,12 +183,21 @@ impl ListedEffect for RunEffectData {
         if !(Num::ZERO..=Num::ONE).contains(&converge) {
             return Err(cx.at().rule(RunError::Converge));
         }
-        if let Some(drops) = &self.drops {
-            let Some(kind) = cx.package_action(&drops.action) else {
-                return Err(cx.unknown(ActionId::NAMES, &drops.action));
+        if self
+            .dive
+            .as_ref()
+            .is_some_and(|dive| dive.end >= dive.start)
+        {
+            return Err(cx.at().rule(RunError::Dive));
+        }
+        let drops = self.drops.iter().map(|drops| &drops.action);
+        let strafe = self.dive.iter().filter_map(|dive| dive.strafe.as_ref());
+        for action in drops.chain(strafe.map(|strafe| &strafe.action)) {
+            let Some(kind) = cx.package_action(action) else {
+                return Err(cx.unknown(ActionId::NAMES, action));
             };
             if kind != ActionKind::Drop {
-                return Err(cx.at().rule(RunError::NotDrop(drops.action.clone())));
+                return Err(cx.at().rule(RunError::NotDrop(action.clone())));
             }
         }
         Ok(())
@@ -183,12 +223,31 @@ impl ListedEffect for RunEffectData {
             }),
             None => None,
         };
+        let dive = match &self.dive {
+            Some(dive) => Some(DiveSpec {
+                start: dive.start,
+                end: dive.end,
+                strafe: match &dive.strafe {
+                    Some(strafe) => Some(StrafeSpec {
+                        action: cx.names().try_named::<ActionId>((
+                            cx.names().package(),
+                            strafe.action.as_str(),
+                        ))?,
+                        every: cx.amount(&strafe.every_ms)?,
+                        length: strafe.length,
+                    }),
+                    None => None,
+                },
+            }),
+            None => None,
+        };
         Ok(Box::new(RunEffectSpec {
             unit_type,
             edge: self.edge,
             lead: self.lead,
             formation: self.formation,
             drops,
+            dive,
             delay: cx.amount_if(self.delay_ms_max.as_ref())?,
         }))
     }
@@ -231,6 +290,16 @@ impl ListedSpec for RunEffectSpec {
             tries: drops.tries.map_or(0, |tries| Self::whole(tries, frame)),
             ends: drops.ends,
         });
+        let dive = self.dive.map(|dive| DivePlan {
+            start: dive.start,
+            end: dive.end,
+            strafe: dive.strafe.map(|strafe| RunStrafe {
+                action: strafe.action,
+                rank: frame.rank(),
+                every: strafe.every.duration(frame, rate),
+                length: strafe.length,
+            }),
+        });
         let delay = self.delay.map(|delay| {
             let ms = u64::try_from(delay.number(frame).floor());
             let ms = ms.expect("a duration's book holds it not negative");
@@ -271,6 +340,7 @@ impl ListedSpec for RunEffectSpec {
             source: source.position,
             target,
             drops,
+            dive,
             draws,
         });
         Ok(())

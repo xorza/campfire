@@ -11,6 +11,7 @@ use campfire_values::{Allegiance, UnitType};
 use crate::formation_data::FormationData;
 use crate::run::{Run, RunDelivery};
 use crate::run_course::{Laid, RunCourse};
+use crate::run_dive::{DivePlan, RunDive};
 use crate::run_drops::RunDrops;
 use crate::run_edge::RunEdge;
 use crate::run_entries::{RunEntries, RunEntry};
@@ -19,9 +20,9 @@ use crate::run_entries::{RunEntries, RunEntry};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AirfieldsEffect {
     /// A run of `unit_type`, from the play area's `edge`, `lead` meters back in `formation`, for
-    /// `side`, from the acting unit's place `source` toward `target`, of `drops`, each aircraft
-    /// with its draw in the formation's order (strikes-from-the-air.md, A run is an effect of
-    /// airfields).
+    /// `side`, from the acting unit's place `source` toward `target`, of `drops` and `dive`, each
+    /// aircraft with its draw in the formation's order (strikes-from-the-air.md, A run is an
+    /// effect of airfields).
     Run {
         unit_type: UnitType,
         edge: RunEdge,
@@ -31,6 +32,7 @@ pub(crate) enum AirfieldsEffect {
         source: Vec3,
         target: Vec3,
         drops: Option<RunDrops>,
+        dive: Option<DivePlan>,
         draws: Vec<RunDraw>,
     },
 }
@@ -55,7 +57,7 @@ impl Effect for AirfieldsEffect {
     /// would; strikes-from-the-air.md, A run may wait). Each flies to the target plus its offset
     /// in the formation, and drops at the target plus its offset times `1 − converge` plus its
     /// scatter, both held to the map's bounds (strikes-from-the-air.md, A formation is a V behind
-    /// its lead).
+    /// its lead); each dives at where it drops.
     fn apply(self, world: &mut World, _: &mut Frame) {
         let Self::Run {
             unit_type,
@@ -66,6 +68,7 @@ impl Effect for AirfieldsEffect {
             source,
             target,
             drops,
+            dive,
             draws,
         } = self;
         let map = world.resource::<MapBook>();
@@ -101,8 +104,8 @@ impl Effect for AirfieldsEffect {
                 let [x, z] = bounds.clamp_ground([target.x + x, target.z + z]);
                 Vec3::new(x, target.y, z)
             };
-            let landing = [0, 1].map(|axis| offset[axis] * off + draw.scatter[axis]);
-            let run = drops.map(|drops| RunDelivery::new(drops, place(landing), place(offset)));
+            let landing = place([0, 1].map(|axis| offset[axis] * off + draw.scatter[axis]));
+            let delivery = drops.map(|drops| RunDelivery::new(drops, landing, place(offset)));
             let entry = RunEntry {
                 due: now.after(Ticks::new(ticks + 1 + draw.wait.get())),
                 id: draw.id,
@@ -110,9 +113,12 @@ impl Effect for AirfieldsEffect {
                 side,
                 at: Vec3::new(at[0], height, at[1]),
                 facing,
-                run: Run(run),
+                run: Run {
+                    delivery,
+                    dive: dive.map(|plan| RunDive::new(plan, landing)),
+                },
             };
-            world.resource_mut::<RunEntries>().push(entry);
+            world.resource_mut::<RunEntries>().push(&entry);
         }
     }
 }

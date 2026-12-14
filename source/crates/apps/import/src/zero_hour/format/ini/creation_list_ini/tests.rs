@@ -1,5 +1,6 @@
 use super::*;
 use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliveryPayload;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// A tank's death of its hulk and a debris piece, a turret's of a random force, and a payload.
 const LISTS: &str = "ObjectCreationList OCL_TankDeath
@@ -39,6 +40,11 @@ ObjectCreationList OCL_TankTurret
     VisibleItemsDroppedPerInterval = 2
     VisibleNumBones = 6
     VisibleDropBoneBaseName = Wing
+    DiveStartDistance = 500
+    DiveEndDistance = 300
+    StrafingWeaponSlot = SECONDARY
+    StrafeLength = 450
+    StrafeWeaponFX = FX_Hit
     DeliveryDecal
       Texture = Scorch
     End
@@ -93,8 +99,9 @@ fn a_list_reads_its_creations_and_counts_the_rest_by_kind() {
             ..Creation::new()
         })
     );
-    // A delivery reads its transport, each payload of its count or of 1, its drop's offset and
-    // its visible items; the rest stays as the nugget starts it.
+    // A delivery reads its transport, each payload of its count or of 1, its drop's offset, its
+    // visible items, its dive, its strafe's slot and whether it names an effect, but not its
+    // strafe's length, which the game uses nowhere; the rest stays as the nugget starts it.
     let payload = |object: &str, count| IniDeliveryPayload {
         object: object.to_owned(),
         count,
@@ -110,6 +117,9 @@ fn a_list_reads_its_creations_and_counts_the_rest_by_kind() {
             visible_per_drop: 2,
             visible_bones: 6,
             visible_bone: Some("Wing".to_owned()),
+            dive: [500.0, 300.0],
+            strafe_slot: Some(WeaponSlot::Secondary),
+            strafe_effect: true,
             ..IniDeliverPayload::new()
         })
     );

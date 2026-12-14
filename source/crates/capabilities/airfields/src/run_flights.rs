@@ -12,11 +12,12 @@ use campfire_navigation::FlightData;
 use campfire_script::{ActionCast, ScriptsWorld};
 use campfire_sim::{MatchRate, Position, SimTick, StableId};
 use campfire_units::{
-    Dead, Destination, Facing, FliesOff, MapBook, MoveStep, TurnStep, UnitsWorld, Walk,
+    Dead, Destination, Facing, FliesOff, FlightGoal, MapBook, MoveStep, TurnStep, UnitsWorld, Walk,
 };
-use campfire_values::UnitType;
+use campfire_values::{ActionId, Rank, UnitType};
 
-use crate::run::{Run, RunDelivery, RunStep};
+use crate::run::{Run, RunStep};
+use crate::run_dive::{DiveStep, DiveTurn};
 use crate::run_end::RunEnd;
 use crate::run_entries::{RunEntries, RunEntry};
 
@@ -45,14 +46,15 @@ type RunAircraft<'w> = QueryState<
     Without<Dead>,
 >;
 
-/// An aircraft whose delivery stepped: its entity and id, its delivery as it now stands, and its
-/// step.
+/// An aircraft whose run stepped: its entity and id, its run as it now stands, its delivery's
+/// step, and its dive's.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Stepped {
     entity: Entity,
     id: StableId,
-    delivery: RunDelivery,
+    run: Run,
     step: RunStep,
+    dive: DiveStep,
 }
 
 impl RunFlights {
@@ -95,7 +97,11 @@ impl RunFlights {
     /// action from the aircraft at its target, for the aircraft's allegiance, none for one of no
     /// team; and each drop's delivery, of an action that has one, sets out from the aircraft at
     /// the target, as a slotted cast's sets out from its caster (strikes-from-the-air.md, A drop is
-    /// an action cast at the run's target; strikes-from-the-air.md, A run tries again).
+    /// an action cast at the run's target; strikes-from-the-air.md, A run tries again). Each dive
+    /// steps alike, whatever its delivery does: one that starts flies toward the ground, one that
+    /// ends back to its height, and each strafe casts its action from the aircraft at its point,
+    /// held to the bounds, in the same batch (strikes-from-the-air.md, A run may
+    /// dive and strafe).
     pub(crate) fn deliver(
         world: &mut World,
         aircraft: &mut RunAircraft<'_>,
@@ -106,12 +112,9 @@ impl RunFlights {
         let flights = world.resource::<ById<UnitType, FlightData>>();
         let hz = NonZeroI64::from(world.resource::<MatchRate>().hz()).get();
         stepped.clear();
-        for ((entity, &id, run, unit_type), (position, facing, turn, destination), flies_off) in
+        for ((entity, &id, &held, unit_type), (position, facing, turn, destination), flies_off) in
             aircraft.iter(world)
         {
-            let Some(held) = run.0 else {
-                continue;
-            };
             let at = position.get();
             let ahead = || {
                 let Some(turn) = turn else {
@@ -137,23 +140,30 @@ impl RunFlights {
                 let [x, z] = bounds.clamp_ground([at.x + x * distance, at.z + z * distance]);
                 Some(Vec3::new(x, at.y, z))
             };
-            // One that flies off arrives as it passes its aim along its heading, one that walks
-            // as its walk ends.
-            let arrived = if flies_off {
-                let [x, z] = facing.way();
-                let to_aim = at.ground_offset(held.aim);
-                to_aim.x * x + to_aim.z * z <= Num::ZERO
-            } else {
-                destination.get().is_none()
-            };
-            let mut delivery = held;
-            let step = delivery.step(now, at, arrived, ahead);
-            if step != RunStep::Holds || delivery != held {
+            let mut run = held;
+            let step = run.delivery.as_mut().map_or(RunStep::Holds, |delivery| {
+                // One that flies off arrives as it passes its aim along its heading, one that
+                // walks as its walk ends.
+                let arrived = if flies_off {
+                    let [x, z] = facing.way();
+                    let to_aim = at.ground_offset(delivery.aim);
+                    to_aim.x * x + to_aim.z * z <= Num::ZERO
+                } else {
+                    destination.get().is_none()
+                };
+                delivery.step(now, at, arrived, ahead)
+            });
+            let dive = run
+                .dive
+                .as_mut()
+                .map_or(DiveStep::HOLDS, |dive| dive.step(now, at, facing.way()));
+            if step != RunStep::Holds || dive != DiveStep::HOLDS || run != held {
                 stepped.push(Stepped {
                     entity,
                     id,
-                    delivery,
+                    run,
                     step,
+                    dive,
                 });
             }
         }
@@ -161,18 +171,33 @@ impl RunFlights {
         for &Stepped {
             entity,
             id,
-            delivery,
+            mut run,
             step,
+            dive,
         } in &*stepped
         {
-            let left = match step {
-                RunStep::Ends(_) => None,
-                _ => Some(delivery),
-            };
-            world
+            if let RunStep::Ends(_) = step {
+                run.delivery = None;
+            }
+            *world
                 .get_mut::<Run>(entity)
-                .expect("an aircraft of a run holds its run")
-                .0 = left;
+                .expect("an aircraft of a run holds its run") = run;
+            if let Some(turn) = dive.turn {
+                *world
+                    .get_mut::<FlightGoal>(entity)
+                    .expect("a run's aircraft flies") = match turn {
+                    DiveTurn::Starts => FlightGoal::Ground,
+                    DiveTurn::Ends => FlightGoal::Height,
+                };
+            }
+            let strafe = run.dive.and_then(|dive| dive.plan.strafe);
+            if let Some((at, strafe)) = dive.strafe.zip(strafe)
+                && let Some(cast) = Self::cast(world, id, strafe.action, strafe.rank)
+            {
+                let [x, z] = bounds.clamp_ground([at.x, at.z]);
+                let reached = ActionTarget::Point(Vec3::new(x, at.y, z));
+                casts.push(UnslottedCast { cast, reached, now });
+            }
             match step {
                 RunStep::Holds => {}
                 RunStep::Delivers | RunStep::Ends(RunEnd::FliesOff) => {
@@ -180,30 +205,21 @@ impl RunFlights {
                     Walk::go_to(world, entity, None);
                 }
                 RunStep::Drops => {
+                    let delivery = run.delivery.expect("a delivery that drops stays");
                     let drops = delivery.drops;
-                    let Some(allegiance) = world.allegiance_of(id) else {
-                        continue;
-                    };
-                    let package = world
-                        .resource::<ActionBook>()
-                        .get(drops.action)
-                        .expect("a run's drop is in the book")
-                        .package;
-                    let cast = ActionCast {
-                        action: drops.action,
-                        rank: drops.rank,
-                        caster: id,
-                        allegiance,
-                        package,
-                    };
-                    let reached = ActionTarget::Point(delivery.target);
-                    casts.push(UnslottedCast { cast, reached, now });
+                    if let Some(cast) = Self::cast(world, id, drops.action, drops.rank) {
+                        let reached = ActionTarget::Point(delivery.target);
+                        casts.push(UnslottedCast { cast, reached, now });
+                    }
                 }
                 RunStep::Turns { ahead } => {
                     world.entity_mut(entity).remove::<FliesOff>();
                     Walk::go_to(world, entity, Some(ahead));
                 }
-                RunStep::Returns => Walk::go_to(world, entity, Some(delivery.aim)),
+                RunStep::Returns => {
+                    let delivery = run.delivery.expect("a delivery that returns stays");
+                    Walk::go_to(world, entity, Some(delivery.aim));
+                }
                 RunStep::Ends(RunEnd::Vanishes) => world.end_life(entity, now),
             }
         }
@@ -217,6 +233,24 @@ impl RunFlights {
             }
         });
         Deliveries::set_out(world, &casts);
+    }
+
+    /// The cast of `action` at `rank` from the aircraft `id`, for its allegiance; none for one of
+    /// no team.
+    fn cast(world: &World, id: StableId, action: ActionId, rank: Rank) -> Option<ActionCast> {
+        let allegiance = world.allegiance_of(id)?;
+        let package = world
+            .resource::<ActionBook>()
+            .get(action)
+            .expect("a run's action is in the book")
+            .package;
+        Some(ActionCast {
+            action,
+            rank,
+            caster: id,
+            allegiance,
+            package,
+        })
     }
 
     /// Spawns each aircraft of a run whose entry is due, in the entries' order.

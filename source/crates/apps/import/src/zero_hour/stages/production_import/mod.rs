@@ -40,7 +40,7 @@ use crate::zero_hour::stages::production_import::plan_import::PlanImport;
 use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
 use crate::zero_hour::stages::production_import::power_strike::{
-    PowerStrike, StrikeDrop, StrikeGas, StrikeMissile, StrikeParadrop,
+    PowerStrike, StrafeShot, StrikeDrop, StrikeGas, StrikeMissile, StrikeParadrop,
 };
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
@@ -129,6 +129,7 @@ enum MadeSection {
     Drop(StrikeDrop),
     Paradrop(StrikeParadrop),
     Missile(StrikeMissile),
+    Strafe(StrafeShot),
     Gas(StrikeGas),
     Zone(ZoneDrop),
     Toggle,
@@ -152,6 +153,7 @@ impl ImportedAction {
             MadeSection::Drop(drop) => drop.table(&self.keys),
             MadeSection::Paradrop(drop) => drop.table(&self.keys),
             MadeSection::Missile(drop) => drop.table(&self.keys),
+            MadeSection::Strafe(shot) => shot.table(&self.keys),
             MadeSection::Gas(gas) => gas.table(&self.keys),
             MadeSection::Zone(zone) => zone.table(&self.keys),
             MadeSection::Toggle => OverchargeToggle::table(&self.keys),
@@ -196,6 +198,7 @@ impl ImportedAction {
             | MadeSection::Drop(_)
             | MadeSection::Paradrop(_)
             | MadeSection::Missile(_)
+            | MadeSection::Strafe(_)
             | MadeSection::Gas(_)
             | MadeSection::Zone(_)
             | MadeSection::Toggle
@@ -733,6 +736,7 @@ impl ProductionImport {
         let made = self.actions.values().map(|action| &action.made);
         let payloads = made.filter_map(|made| match made {
             MadeSection::Missile(drop) => Some(drop.payload.as_str()),
+            MadeSection::Strafe(shot) => Some(shot.payload.as_str()),
             _ => None,
         });
         payloads.collect()

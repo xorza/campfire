@@ -4,7 +4,8 @@ use bevy_ecs::query::{With, Without};
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{ActionData, ActionTarget, EffectTo, SpawnEffectData, Targeting};
 use campfire_airfields::{
-    DropActionData, DropsData, FormationData, Run, RunEdge, RunEffectData, RunEnd,
+    DiveData, DropActionData, DropsData, FormationData, Run, RunEdge, RunEffectData, RunEnd,
+    StrafeData,
 };
 use campfire_geometry::Bounds;
 use campfire_names::MatchNames;
@@ -54,6 +55,7 @@ fn hawks(converge: Num, drops: Option<DropsData>) -> RunEffectData {
             scatter: Num::ZERO,
         },
         drops,
+        dive: None,
         delay_ms_max: None,
     }
 }
@@ -242,6 +244,49 @@ fn a_run_flies_in_from_the_edge_nearest_its_caster_in_its_v_and_leaves_past_the_
         assert_eq!(entered.collect::<Vec<_>>(), [Vec3::from(corner)], "{aim:?}");
         assert_eq!(Abilities::failed_calls(&mut game), []);
     }
+}
+
+#[test]
+fn a_run_dives_toward_the_ground_within_its_start_and_strafes_ahead_of_its_target() {
+    // A lone hawk of no drops dives from 30 m of its target to 10, strafing a bomb every 166 ms,
+    // 5 ticks, up to 40 m along its heading. Entered in tick 1 at z = 96, it flies from tick 2,
+    // at 104 − 4t in tick t, 124 − 4t off its target at (0, −20) on the ground plane: within 30
+    // in tick 24, 28 off, it starts, sinking a meter a tick from its 8 m. In tick 25, 24 off and
+    // 7 up, 25 off in the world, it strafes 40 × (30 − 25) ÷ (30 − 10) = 10 m past its target,
+    // at (0, −30); its next is due in tick 30, but in tick 29, 8 off and 3 up, √73 off in the
+    // world, it ends, and climbs back to its height.
+    let dive = DiveData {
+        start: Num::int(30),
+        end: Num::int(10),
+        strafe: Some(StrafeData {
+            action: DeclaredName::new("bomb").unwrap(),
+            every_ms: Number::Value(Scalar::Int(166)),
+            length: Num::int(40),
+        }),
+    };
+    let lone = RunEffectData {
+        formation: FormationData::default(),
+        dive: Some(dive),
+        ..hawks(Num::ZERO, None)
+    };
+    let mut game = cast_run(lone, AIM);
+    let mut heights = Vec::new();
+    let mut strafed = Vec::new();
+    for tick in 1..=31 {
+        let before = craters(&mut game).len();
+        game.step();
+        let after = craters(&mut game);
+        if after.len() > before {
+            strafed.push((tick, after[before..].to_vec()));
+        }
+        if tick >= 23 {
+            heights.push(aircraft(&mut game)[0].0.y);
+        }
+    }
+    assert_eq!(strafed, [(25, vec![[Num::ZERO, Num::int(-30)]])]);
+    let heights_expected = [8, 7, 6, 5, 4, 3, 4, 5, 6].map(Num::int);
+    assert_eq!(heights, heights_expected);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 
 #[test]

@@ -37,7 +37,7 @@ use crate::zero_hour::stages::production_import::power_cast::{
     PowerEffect, PowerNames, PowerReload,
 };
 use crate::zero_hour::stages::production_import::power_strike::{
-    StrikeDrops, StrikeFormation, StrikeLevel, StrikeRun,
+    StrikeDive, StrikeDrops, StrikeFormation, StrikeLevel, StrikeRun, StrikeStrafe,
 };
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::stages::supply_import::ImportedGather;
@@ -2278,11 +2278,12 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     // its debris and the gas's height over structures lost. Para's troopers ride parachutes to
     // its point, their free fall lost; Drift's sink straight down, their drift lost. Hog, created
     // at the edge farthest from its target, fires 2 rockets a drop until its 6 bones, which set
-    // off its missile's weapon where they end; their bones, their inherited velocity and its
-    // dive lost. A dud of no death weapon, a payload in a container of no parachute, a power
+    // off its missile's weapon where they end, and dives and strafes with its own gun; their
+    // bones, their inherited velocity and its strafe's effect lost. A dud of no death weapon, a payload in a container of no parachute, a power
     // above its point, a level of a list that makes more than its delivery, a list that does, a
     // transport of no delivery, a formation of no aircraft, a shell whose gas is thrown, rockets
-    // that do not divide their bones and rockets of no weapon drop. The zone sends Para's run at
+    // that do not divide their bones, rockets of no weapon and a strafe of a slot of no weapon
+    // drop. The zone sends Para's run at
     // itself each 120000 ms once built, and Drift's each 3000 ms, its interval run on while it is
     // disabled; its list of no delivery, its delays that spread, its list made where it stands, its
     // faction's list that waits for a player and its delay of no frame drop, each cause once.
@@ -2324,6 +2325,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
          Behavior = OCLSpecialPower M15\n  SpecialPowerTemplate = Uneven\n  OCL = Uneven\n\
           CreateLocation = CREATE_AT_EDGE_FARTHEST_FROM_TARGET\n End\n\
          Behavior = OCLSpecialPower M16\n  SpecialPowerTemplate = Blank\n  OCL = Blank\n End\n\
+         Behavior = OCLSpecialPower M17\n  SpecialPowerTemplate = Jam\n  OCL = Jam\n End\n\
         End\n\
         Object Rocket\n KindOf = PROJECTILE\n Behavior = DumbProjectileBehavior M1\n End\nEnd\n\
         Object Trooper\n KindOf = INFANTRY\n Locomotor = SET_NORMAL TankTreads\nEnd\n\
@@ -2333,6 +2335,8 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         Object Canopy\n Locomotor = SET_NORMAL ChuteCanopy\n\
          Behavior = ParachuteContain M1\n  AllowInsideKindOf = INFANTRY\n End\nEnd\n\
         Object Bomber\n KindOf = VEHICLE AIRCRAFT\n Locomotor = SET_NORMAL RaptorWings\n\
+         WeaponSet\n  Conditions = PLAYER_UPGRADE\n  Weapon = PRIMARY HogMissile\n End\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Vulcan\n End\n\
          Behavior = DeliverPayloadAIUpdate M1\n  DoorDelay = 500\n End\n\
          Geometry = CYLINDER\n GeometryMajorRadius = 6.5\n GeometryHeight = 20.0\nEnd\n\
         Object Bomb\n KindOf = PROJECTILE\n Locomotor = SET_NORMAL None\n\
@@ -2404,7 +2408,11 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
           VisibleItemsDroppedPerInterval = 2\n  VisibleNumBones = 6\n\
           VisibleDropBoneBaseName = WeaponA\n  VisiblePayloadTemplateName = Rocket\n\
           VisiblePayloadWeaponTemplate = HogMissile\n  InheritTransportVelocity = Yes\n\
-          DiveStartDistance = 500\n End\nEnd\n\
+          DiveStartDistance = 500\n  DiveEndDistance = 300\n  StrafingWeaponSlot = PRIMARY\n\
+          StrafeLength = 450\n  StrafeWeaponFX = FX_Hit\n End\nEnd\n\
+        ObjectCreationList Jam\n DeliverPayload\n  Transport = Bomber\n  Payload = Bomb\n\
+          DiveStartDistance = 500\n  DiveEndDistance = 300\n  StrafingWeaponSlot = SECONDARY\n\
+         End\nEnd\n\
         ObjectCreationList Uneven\n DeliverPayload\n  Transport = Bomber\n\
           VisibleItemsDroppedPerInterval = 2\n  VisibleNumBones = 5\n\
           VisiblePayloadTemplateName = Rocket\n  VisiblePayloadWeaponTemplate = HogMissile\n\
@@ -2414,7 +2422,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
           VisiblePayloadTemplateName = Rocket\n  VisiblePayloadWeaponTemplate = Nothing\n\
          End\nEnd\n";
     const WEAPONS: &str = "Weapon HogMissile\n PrimaryDamage = 200.0\n PrimaryDamageRadius = 50.0\n\
-         AttackRange = 350.0\n WeaponSpeed = 99999.0\nEnd\n";
+         AttackRange = 350.0\n WeaponSpeed = 99999.0\nEnd\n\
+        Weapon Vulcan\n PrimaryDamage = 10.0\n PrimaryDamageRadius = 4.0\n AttackRange = 450.0\n\
+         WeaponSpeed = 999999.0\n DelayBetweenShots = 60\nEnd\n";
     const POWERS: &str = "\
         SpecialPower Carpet\n ReloadTime = 150000\n RequiredScience = SCIENCE_Carpet\n\
          SharedSyncedTimer = Yes\nEnd\n\
@@ -2432,12 +2442,13 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         SpecialPower Boxed\n ReloadTime = 1000\nEnd\n\
         SpecialPower Hog\n ReloadTime = 1000\nEnd\n\
         SpecialPower Uneven\n ReloadTime = 1000\nEnd\n\
-        SpecialPower Blank\n ReloadTime = 1000\nEnd\n";
+        SpecialPower Blank\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Jam\n ReloadTime = 1000\nEnd\n";
     const SETS: &str = "CommandSet CenterSet\n 1 = Command_Carpet\n 2 = Command_Cutter\n\
          3 = Command_Para\n 4 = Command_Above\n 5 = Command_Levels\n 6 = Command_Mixed\n\
          7 = Command_Grounded\n 8 = Command_Lone\n 9 = Command_Leveled\n 10 = Command_Daisy\n\
          11 = Command_Fizzle\n 12 = Command_Drift\n 13 = Command_Boxed\n 14 = Command_Hog\n\
-         15 = Command_Uneven\n 16 = Command_Blank\nEnd\n";
+         15 = Command_Uneven\n 16 = Command_Blank\n 17 = Command_Jam\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Carpet\n Command = SPECIAL_POWER\n SpecialPower = Carpet\nEnd\n\
         CommandButton Command_Cutter\n Command = SPECIAL_POWER\n SpecialPower = Cutter\nEnd\n\
@@ -2454,7 +2465,8 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         CommandButton Command_Boxed\n Command = SPECIAL_POWER\n SpecialPower = Boxed\nEnd\n\
         CommandButton Command_Hog\n Command = SPECIAL_POWER\n SpecialPower = Hog\nEnd\n\
         CommandButton Command_Uneven\n Command = SPECIAL_POWER\n SpecialPower = Uneven\nEnd\n\
-        CommandButton Command_Blank\n Command = SPECIAL_POWER\n SpecialPower = Blank\nEnd\n";
+        CommandButton Command_Blank\n Command = SPECIAL_POWER\n SpecialPower = Blank\nEnd\n\
+        CommandButton Command_Jam\n Command = SPECIAL_POWER\n SpecialPower = Jam\nEnd\n";
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
     };
@@ -2517,6 +2529,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             tries: Number::from(2),
             ends: RunEnd::Vanishes,
         },
+        dive: None,
         delay_ms_max: Some(ms(3000)),
     };
     let shared = PowerReload {
@@ -2551,6 +2564,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             tries: Number::from(1),
             ends: RunEnd::FliesOff,
         },
+        dive: None,
         delay_ms_max: None,
     };
     let heavy = StrikeLevel {
@@ -2685,9 +2699,20 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     assert!(!table.contains("delivery"), "{table}");
     // Hog's lone bomber enters at the corner farthest from its aim and drops 6 ÷ 2 = 3 times;
     // each drop fires 2 rockets of their own type, flying as a shell, toward the drop's point,
-    // where each sets off the missile's weapon as an attack of its own.
+    // where each sets off the missile's weapon as an attack of its own. It dives from 500 m of
+    // its target to 300, strafing with the Vulcan of its set of no condition, not the missile of
+    // its upgrade's, every 60 ms, 2 frames, 66 ms, a strafe walking 100 × (1 − 0.33) = 67 m.
     let hog_run = StrikeRun {
         edge: RunEdge::FarFromTarget,
+        dive: Some(StrikeDive {
+            start: Num::int(500),
+            end: Num::int(300),
+            strafe: Some(StrikeStrafe {
+                action: declared("strafe_hog"),
+                every_ms: ms(66),
+                length: Num::int(67),
+            }),
+        }),
         ..lone("drop_hog", 3)
     };
     let hog_strike = PowerStrike::new(vec![hog_run], Vec::new());
@@ -2697,6 +2722,26 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     );
     let table = Toml::write(&import.actions[&hog.id].table());
     assert!(table.contains("edge = \"far_from_target\""), "{table}");
+    let dive = "[on_resolve.run.dive]\nend = \"300\"\nstart = \"500\"\n\n\
+                [on_resolve.run.dive.strafe]\naction = \"strafe_hog\"\nevery_ms = 66\nlength = \"67\"";
+    assert!(table.contains(dive), "{table}");
+    // Its strafe sets off the Vulcan's attack at its point.
+    let vulcan = CombatImport::payload_id("Vulcan", &rules).unwrap();
+    assert_eq!(vulcan, declared("weapon_vulcan_payload"));
+    let shot = MadeSection::Strafe(StrafeShot {
+        weapon: vulcan,
+        payload: "Vulcan".to_owned(),
+    });
+    let strafe_hog = declared("strafe_hog");
+    assert_eq!(import.actions[&strafe_hog].made, shot);
+    let table = Toml::write(&import.actions[&strafe_hog].table());
+    for line in [
+        "kind = \"drop\"",
+        "targeting = \"point\"",
+        "[[on_resolve]]\n\n[on_resolve.detonate]\nweapon = \"weapon_vulcan_payload\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
     let payload = CombatImport::payload_id("HogMissile", &rules).unwrap();
     assert_eq!(payload, declared("weapon_hogmissile_payload"));
     let missile = MadeSection::Missile(StrikeMissile {
@@ -2707,7 +2752,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     });
     let drop_hog = declared("drop_hog");
     assert_eq!(import.actions[&drop_hog].made, missile);
-    assert_eq!(import.payloads(), BTreeSet::from(["HogMissile"]));
+    assert_eq!(import.payloads(), BTreeSet::from(["HogMissile", "Vulcan"]));
     let table = Toml::write(&import.actions[&drop_hog].table());
     for line in [
         "kind = \"drop\"",
@@ -2815,9 +2860,10 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             ("Command_Boxed", PowerDropCause::Payload),
             ("Command_Hog", PowerDropCause::Bones),
             ("Command_Hog", PowerDropCause::Inherited),
-            ("Command_Hog", PowerDropCause::Dive),
+            ("Command_Hog", PowerDropCause::StrafeEffect),
             ("Command_Uneven", PowerDropCause::StrikeNumber),
             ("Command_Blank", PowerDropCause::Missile),
+            ("Command_Jam", PowerDropCause::Strafe),
             ("Zone", PowerDropCause::FreeFall),
             ("Zone", PowerDropCause::Drift),
             ("Zone", PowerDropCause::Transport),

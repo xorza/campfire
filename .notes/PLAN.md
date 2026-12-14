@@ -27,8 +27,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R16. Strikes from the air**, as [its proposal](../docs/design/strikes-from-the-air.md) ends it, in 7 batches, 2 left:
-  - [ ] **Batch 6: dive and strafe.** The A-10's dive and its Vulcan's strafe.
+- [ ] **R16. Strikes from the air**, as [its proposal](../docs/design/strikes-from-the-air.md) ends it, in 7 batches, 1 left:
   - [ ] **Batch 7: the end.** The Zero Hour check plays each strike of the end and the drop zone; the slice's decisions fold.
 - [ ] **R17. Superweapons**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R18. The other powers**, as [the roadmap](ROADMAP.md) ends it.

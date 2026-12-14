@@ -63,10 +63,13 @@ pub enum PowerDropCause {
     /// Its delivery's `InheritTransportVelocity` for its visible items, which pushes each by its
     /// transport's velocity: each leaves at its own launch speed.
     Inherited,
-    /// Its delivery's dive and strafe, `DiveStartDistance`, `DiveEndDistance` and
-    /// `StrafingWeaponSlot`: its transport flies level and fires no weapon of its own
-    /// (strikes-from-the-air.md, The A-10 dives and strafes, planned with its batch).
-    Dive,
+    /// Its delivery's `StrafeWeaponFX`, which plays at each strafe's point: the strafe's attack
+    /// plays its weapon's own (strikes-from-the-air.md, A run may dive and strafe).
+    StrafeEffect,
+    /// Its delivery's strafe names a slot its transport's weapon set of no condition holds no
+    /// weapon in, or a weapon of no file, of a clip or of a random delay, or of no attack the
+    /// import makes, or its dive does not end within its start.
+    Strafe,
     /// A list of its power makes other than one object of a single-burst `AutoHealBehavior`, or,
     /// alone, of a `DynamicShroudClearingRangeUpdate` and a clearing range above 0.
     NoMarker,

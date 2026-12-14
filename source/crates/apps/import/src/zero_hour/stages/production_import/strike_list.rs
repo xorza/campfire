@@ -4,19 +4,26 @@ use std::num::{NonZeroI32, NonZeroU8};
 use campfire_actions::{ActionKeys, Targeting};
 use campfire_airfields::RunEdge;
 use campfire_common::DeclaredName;
+use campfire_math::Num;
+use campfire_values::Number;
 
+use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::creation_list_ini::{Creation, CreationNugget, Disposition};
 use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::set_condition::SetConditions;
+use crate::zero_hour::format::ini::weapon_ini::ShotDelay;
 use crate::zero_hour::looks::object_flight::ObjectFlight;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_import::power_strike::{
-    StrikeDrop, StrikeGas, StrikeMissile, StrikeParadrop, StrikeRun, StrikeTransport,
+    StrafeShot, StrikeDive, StrikeDrop, StrikeGas, StrikeMissile, StrikeParadrop, StrikeRun,
+    StrikeStrafe, StrikeTransport,
 };
 use crate::zero_hour::stages::production_import::{ImportedAction, MadeSection};
 use crate::zero_hour::types::additions::Additions;
@@ -31,14 +38,31 @@ pub(crate) struct StrikeList<'r> {
 }
 
 /// A run of a strike's list as its conversion plans it: the run, its drop's id, its transport's
-/// type, what its drops deliver, and what it loses.
+/// type, what its drops deliver, its strafe's action, whose id its run's dive holds, and what it
+/// loses.
 #[derive(Debug)]
 struct PlannedRun<'r> {
     run: StrikeRun,
     drop: DeclaredName,
     flier: PlannedType<'r>,
     payload: PlannedPayload<'r>,
+    shot: Option<StrafeShot>,
     losses: Vec<PowerDropCause>,
+}
+
+/// A run's dive as its conversion plans it: the dive, and its strafe's action, of a dive that
+/// strafes.
+#[derive(Debug)]
+struct PlannedDive {
+    dive: StrikeDive,
+    shot: Option<StrafeShot>,
+}
+
+/// The ids of a run's actions: its drop's and its strafe's.
+#[derive(Debug)]
+struct RunActions {
+    drop: DeclaredName,
+    strafe: DeclaredName,
 }
 
 /// What a run's drop delivers, as its conversion plans it: a bomb, its drop action, its falling
@@ -83,8 +107,9 @@ pub(crate) struct StrikeMade {
 impl<'r> StrikeList<'r> {
     /// The list `list` of `rules`, made at the play area's `edge`, each nugget a run of a
     /// transport that flies on wings and drops one payload, as `PlannedRun::of` converts it, its
-    /// drop's id `drop_<list>`, `drop<n>_<list>` for its `n`th nugget past the first. The cause as
-    /// an error for a list it does not convert.
+    /// drop's id `drop_<list>` and its strafe's `strafe_<list>`, `drop<n>_<list>` and
+    /// `strafe<n>_<list>` for its `n`th nugget past the first. The cause as an error for a list
+    /// it does not convert.
     pub(crate) fn plan(
         rules: &'r ZeroHourRules,
         list: &str,
@@ -97,13 +122,19 @@ impl<'r> StrikeList<'r> {
             let CreationNugget::Deliver(deliver) = nugget else {
                 return Err(PowerDropCause::NoDelivery);
             };
-            let kind = match at {
-                0 => "drop".to_owned(),
-                at => format!("drop{}", at + 1),
+            let id = |kind: &str| {
+                let kind = match at {
+                    0 => kind.to_owned(),
+                    at => format!("{kind}{}", at + 1),
+                };
+                let id = ImportName::latin(list).id(&kind);
+                id.map_err(|_| PowerDropCause::LongName)
             };
-            let drop = ImportName::latin(list).id(&kind);
-            let drop = drop.map_err(|_| PowerDropCause::LongName)?;
-            PlannedRun::of(rules, deliver, drop, edge)
+            let actions = RunActions {
+                drop: id("drop")?,
+                strafe: id("strafe")?,
+            };
+            PlannedRun::of(rules, deliver, actions, edge)
         });
         Ok(Self {
             runs: runs.collect::<Result<_, _>>()?,
@@ -178,6 +209,18 @@ impl<'r> StrikeList<'r> {
                 made,
             };
             typed.actions.insert(planned.drop, action);
+            let strafe = planned
+                .run
+                .dive
+                .as_ref()
+                .and_then(|dive| dive.strafe.as_ref());
+            if let Some((strafe, shot)) = strafe.zip(planned.shot) {
+                let action = ImportedAction {
+                    keys: ActionKeys::new(Targeting::Point),
+                    made: MadeSection::Strafe(shot),
+                };
+                typed.actions.insert(strafe.action.clone(), action);
+            }
             typed.runs.push(planned.run);
             typed.losses.extend(planned.losses);
         }
@@ -189,16 +232,17 @@ impl<'r> PlannedRun<'r> {
     /// The run of `deliver`, of `rules`, made at the play area's `edge`, whose drop action is
     /// `drop`: of one payload, of bombs as `PlannedPayload::bomb` plans them, or in a parachute as
     /// `PlannedPayload::parachute` does, a drop for each item; or of visible items alone, as
-    /// `PlannedPayload::missile` plans them. Its losses: a drop's offset and variance, a transport
-    /// that starts below its height or speed, a dive and a strafe, and its payload's. `Payload`
-    /// for a nugget of both, of other payloads, or of contained items that take the transport's
-    /// velocity.
+    /// `PlannedPayload::missile` plans them; and its dive, as `PlannedRun::dive` plans it. Its
+    /// losses: a drop's offset and variance, a transport that starts below its height or speed,
+    /// its strafe's effect, and its payload's. `Payload` for a nugget of both, of other payloads,
+    /// or of contained items that take the transport's velocity.
     fn of(
         rules: &'r ZeroHourRules,
         deliver: &IniDeliverPayload,
-        drop: DeclaredName,
+        actions: RunActions,
         edge: RunEdge,
     ) -> Result<Self, PowerDropCause> {
+        let RunActions { drop, strafe } = actions;
         let transport = deliver.transport.as_deref();
         let transport = transport.and_then(|name| rules.objects.named(name));
         let transport = transport.ok_or(PowerDropCause::Transport)?;
@@ -206,6 +250,7 @@ impl<'r> PlannedRun<'r> {
             .fight()
             .delivery
             .ok_or(PowerDropCause::Transport)?;
+        let planned_dive = Self::dive(rules, deliver, transport, strafe)?;
         let visible = deliver.visible_payload.is_some() || deliver.visible_per_drop > 0;
         let mut losses = Vec::new();
         let (planned, count) = match (deliver.payloads.as_slice(), visible) {
@@ -237,23 +282,104 @@ impl<'r> PlannedRun<'r> {
             door_ms,
             drop: drop.clone(),
         };
-        let run = StrikeRun::of(deliver, count, transport, edge)?;
+        let mut run = StrikeRun::of(deliver, count, transport, edge)?;
+        let shot = planned_dive.and_then(|planned| {
+            run.dive = Some(planned.dive);
+            planned.shot
+        });
         if deliver.drop_offset != [0.0; 3] || deliver.drop_variance != [0.0; 3] {
             losses.push(PowerDropCause::DropScatter);
         }
         if !deliver.starts_at_height || !deliver.starts_at_speed {
             losses.push(PowerDropCause::Start);
         }
-        if deliver.dive != [0.0; 2] || deliver.strafe_slot.is_some() {
-            losses.push(PowerDropCause::Dive);
+        if deliver.strafe_effect && shot.is_some() {
+            losses.push(PowerDropCause::StrafeEffect);
         }
         Ok(Self {
             run,
             drop,
             flier,
             payload: planned,
+            shot,
             losses,
         })
+    }
+
+    /// The meters a strafe walks along its transport's heading over its dive: `100 × (1 − 0.33)`,
+    /// as `DeliverPayloadAIUpdate::update` scales its heading by the dive's share and 100, then
+    /// takes 0.33 of it back, whatever its `StrafeLength`; its `f32` steps round each axis at a
+    /// millionth of a meter, which the closed form leaves out.
+    const STRAFE_WALK: Num = Num::int(67);
+
+    /// The dive of `deliver`, none of a `DiveStartDistance` of none, as `DeliverPayloadAIUpdate`
+    /// starts a transport past its dive then: from that distance to `DiveEndDistance`, and, of a
+    /// `StrafingWeaponSlot`, a strafe `strafe` of the weapon `transport`'s weapon set of no
+    /// condition holds there, a detonation of its attack every delay between its shots, walking
+    /// `100 × (1 − 0.33)` along its heading, the length `DeliverPayloadAIUpdate::update` walks
+    /// its strafe point whatever its `StrafeLength` (strikes-from-the-air.md, A run may dive and
+    /// strafe). `Strafe` for a dive that does not end within its start, a slot of no weapon, or
+    /// a weapon of no file, of a clip, of a random delay, or of no attack the import makes;
+    /// `StrikeNumber` for a distance the engine does not hold.
+    fn dive(
+        rules: &ZeroHourRules,
+        deliver: &IniDeliverPayload,
+        transport: &IniObject,
+        strafe: DeclaredName,
+    ) -> Result<Option<PlannedDive>, PowerDropCause> {
+        let [start, end] = deliver.dive;
+        if start <= 0.0 {
+            return Ok(None);
+        }
+        let distance = |value: f32| {
+            let value = game_float::to_num(value)
+                .ok()
+                .filter(|&value| value >= Num::ZERO);
+            value.ok_or(PowerDropCause::StrikeNumber)
+        };
+        let [start, end] = [distance(start)?, distance(end)?];
+        if end >= start {
+            return Err(PowerDropCause::Strafe);
+        }
+        let Some(slot) = deliver.strafe_slot else {
+            let dive = StrikeDive {
+                start,
+                end,
+                strafe: None,
+            };
+            return Ok(Some(PlannedDive { dive, shot: None }));
+        };
+        let mut sets = transport.fight().weapon_sets.iter();
+        let plain = sets.find(|set| set.conditions == SetConditions::NONE);
+        let named = plain.and_then(|set| set.weapons[slot.index()].as_deref());
+        let payload = named.ok_or(PowerDropCause::Strafe)?;
+        let weapon = rules.weapons.get(payload).ok_or(PowerDropCause::Strafe)?;
+        let ShotDelay::Fixed(every_ms) = weapon.delay else {
+            return Err(PowerDropCause::Strafe);
+        };
+        if weapon.clip_size > 0 {
+            return Err(PowerDropCause::Strafe);
+        }
+        let every_ms = game_time::of_ms(every_ms).map_err(|_| PowerDropCause::Strafe)?;
+        let every_ms = i64::try_from(every_ms).expect("a time of an `Int` of frames fits");
+        let id = CombatImport::payload_id(payload, rules).ok_or(PowerDropCause::Strafe)?;
+        let dive = StrikeDive {
+            start,
+            end,
+            strafe: Some(StrikeStrafe {
+                action: strafe,
+                every_ms: Number::from(every_ms),
+                length: Self::STRAFE_WALK,
+            }),
+        };
+        let shot = StrafeShot {
+            weapon: id,
+            payload: payload.to_owned(),
+        };
+        Ok(Some(PlannedDive {
+            dive,
+            shot: Some(shot),
+        }))
     }
 }
 
