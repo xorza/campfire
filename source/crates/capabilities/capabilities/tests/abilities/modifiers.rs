@@ -6,7 +6,8 @@ use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
 use campfire_actions::{
     ActionData, ActionKeys, ActionPassiveData, ActionRange, ActionSlots, ActionTarget, Actions,
-    Cooldowns, EffectTo, ListedEffect, RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
+    Cooldowns, EffectTo, ListedEffect, RangeField, SlotCommit, SlotKind, SlotTimes, Targeting,
+    TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -103,7 +104,7 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     game.entity_mut(entity).insert(Unpredicted);
     let now = game.now();
     let mut times = game.get_mut::<SlotTimes>(entity).unwrap();
-    Cooldowns::of(&mut times, None).cool_down(0, None, now.after(Ticks::new(100)));
+    Cooldowns::of(&mut times, None).commit(SlotCommit::cooling(0, now, now.after(Ticks::new(100))));
     game.step();
     assert_eq!(shield(&game), Some(Num::int(100)));
     game.entity_mut(entity).remove::<Unpredicted>();
@@ -202,8 +203,8 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     {
         let mut times = game.get_mut::<SlotTimes>(entity).unwrap();
         let mut cooldowns = Cooldowns::of(&mut times, None);
-        cooldowns.cool_down(0, None, now.after(Ticks::new(10)));
-        cooldowns.cool_down(1, None, now.after(Ticks::new(50)));
+        cooldowns.commit(SlotCommit::cooling(0, now, now.after(Ticks::new(10))));
+        cooldowns.commit(SlotCommit::cooling(1, now, now.after(Ticks::new(50))));
     }
     game.step();
     assert!(!held(&game, guard));

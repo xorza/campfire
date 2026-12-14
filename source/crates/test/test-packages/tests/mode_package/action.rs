@@ -762,6 +762,24 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // Only a unit's cooldown starts cooling or waits (superweapons.md, An action may start
+    // cooling).
+    Flaw::of(
+        "moba/spells/data/loadout.toml",
+        Edit::Replace(
+            "cooldown_ms = 210000\n\n[modifiers.haste]",
+            "cooldown_ms = 210000\ncooldown_holder = \"player\"\ncooldown_waits = true\n\n\
+             [modifiers.haste]",
+        ),
+        "player-spells",
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "haste"),
+                &ActionProblem::PlayerCools,
+            )
+        },
+    ),
     // A stat change names one operation; a scaling param scales with declared stats alone.
     Flaw::of(
         "moba/spells/data/loadout.toml",

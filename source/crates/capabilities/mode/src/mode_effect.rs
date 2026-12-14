@@ -1,7 +1,7 @@
 use std::slice;
 
 use bevy_ecs::world::World;
-use campfire_actions::{ActionSlots, SlotKind, SlotsMut, SlotsMutItem, TimedSlots};
+use campfire_actions::{ActionBook, ActionSlots, SlotKind, SlotsMut, SlotsMutItem, TimedSlots};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
 use campfire_math::Num;
@@ -78,13 +78,11 @@ impl SlotGrant {
     }
 }
 
-/// `slots` with each of `grants`, in order, every slot ready and nothing under way.
-fn granted(slots: ActionSlots, grants: &[SlotGrant]) -> TimedSlots {
-    TimedSlots::new(
-        grants
-            .iter()
-            .fold(slots, |slots, grant| grant.add_to(slots)),
-    )
+/// `slots` with each of `grants`, in order.
+fn granted(slots: ActionSlots, grants: &[SlotGrant]) -> ActionSlots {
+    grants
+        .iter()
+        .fold(slots, |slots, grant| grant.add_to(slots))
 }
 
 impl Effect for ModeEffect {
@@ -117,7 +115,9 @@ impl Effect for ModeEffect {
                         .and_then(|book| book.get(at.unit_type))
                         .cloned()
                         .unwrap_or_else(|| ActionSlots::new([]));
-                    Spawner::spawn(world, at, granted(slots, &grants));
+                    let slots = granted(slots, &grants);
+                    let slots = TimedSlots::spawned(slots, world.resource::<ActionBook>(), now);
+                    Spawner::spawn(world, at, slots);
                 }
             }
             Self::SpawnGroup(group) => group.spawn(world),
@@ -130,7 +130,7 @@ impl Effect for ModeEffect {
                     grant.apply(&mut held);
                 } else {
                     let granted = granted(ActionSlots::new([]), slice::from_ref(&grant));
-                    unit.insert(granted);
+                    unit.insert(TimedSlots::new(granted));
                 }
             }
             Self::SetRelation { a, b, relation } => {

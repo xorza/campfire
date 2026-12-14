@@ -56,13 +56,17 @@ pub(crate) struct PowerNames {
 
 impl PowerReload {
     /// The keys of a power's cast at a point anywhere, ready again as it says, cast while its
-    /// caster's tags pass `when`, its message `message`, of no params.
+    /// caster's tags pass `when`, its message `message`, of no params. A caster's own timer starts
+    /// as it comes and waits while it is disabled (superweapons.md, An action may start cooling).
     pub(crate) fn keys(self, when: Option<TagFilterData>, message: &str) -> ActionKeys {
+        let own = self.holder == CooldownHolder::Unit;
         ActionKeys {
             name: TextId::new(message),
             range: Some(Ranked::One(RangeField::Range(ActionRange::Global))),
             cooldown_ms: Some(Ranked::One(Number::from(i64::from(self.reload_ms)))),
             cooldown_holder: self.holder,
+            starts_cooling: own,
+            cooldown_waits: own,
             when,
             ..ActionKeys::new(Targeting::Point)
         }

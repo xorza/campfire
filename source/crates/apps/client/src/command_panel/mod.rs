@@ -454,7 +454,7 @@ impl CommandPanelPlugin {
                 let ready = |action: ActionId| {
                     let unit = times
                         .and_then(|times| times.slot(slot))
-                        .map(|time| time.ready_at);
+                        .map(|time| time.ready_by(now));
                     let player = cooldowns
                         .of_player_slot(player_slot?)
                         .map(|held| held.ready_at(action));

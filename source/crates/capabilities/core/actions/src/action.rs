@@ -5,11 +5,11 @@ use campfire_script::{Hook, HookSet, ScriptId};
 use campfire_sim::StableId;
 use campfire_values::{ModifierId, PackageIndex, Rank, Relation, TagSet};
 
+use crate::action_cooldown::ActionCooldown;
 use crate::action_kind::ActionKind;
 use crate::action_target::ActionTarget;
 use crate::attack_aim::AttackAim;
 use crate::channel_pay::ChannelPay;
-use crate::cooldown_holder::CooldownHolder;
 use crate::delivery::Delivery;
 use crate::rank_toggle::RankToggle;
 use crate::rank_values::RankValues;
@@ -40,8 +40,8 @@ pub struct Action {
     pub delivery: Option<Delivery>,
     /// What each tick of its channel pays its unit's owner.
     pub pays: Option<ChannelPay>,
-    /// Who keeps its cooldown.
-    pub cooldown_holder: CooldownHolder,
+    /// Who keeps its cooldown, and how.
+    pub cooldown: ActionCooldown,
 }
 
 /// An action's passive modifier, and whether its unit holds it only while the action is off

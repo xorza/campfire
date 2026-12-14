@@ -31,7 +31,9 @@ impl TimedProcess for ActionPassives {
         let waits = slots.filter_map(|(slot, time)| {
             let action = book.get(slot.action?)?;
             let waits = action.passive.is_some_and(|passive| passive.while_ready);
-            (waits && slot.rank.is_some()).then_some(time.ready_at)
+            // A waiting cooldown is due as its wait ends, when its times change.
+            let due = waits && slot.rank.is_some() && time.waits_from.is_none();
+            due.then_some(time.ready_at)
         });
         waits.min()
     }
@@ -95,9 +97,9 @@ impl ActionPassives {
                     .get(action_id)
                     .expect("a slot's action is in the book");
                 if let Some(passive) = action.passive {
-                    let cooling = passive.while_ready && time.ready_at > now;
+                    let cooling = passive.while_ready && time.ready_by(now) > now;
                     let rank = slot.rank.filter(|_| action.usable_by(holder));
-                    if rank.is_some() && cooling {
+                    if rank.is_some() && cooling && time.waits_from.is_none() {
                         index.push(time.ready_at, id, entity);
                     }
                     run.push(Grant {

@@ -1391,6 +1391,8 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     for line in [
         "windup_ms = 23000",
         "cooldown_ms = 15000",
+        "starts_cooling = true",
+        "cooldown_waits = true",
         "range = \"5\"",
         "when = \"all:upgrade_capture_held\"",
         "[[on_resolve]]\n\n[on_resolve.capture]",
@@ -2163,6 +2165,10 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     ] {
         assert!(table.contains(line), "{line} of {table}");
     }
+    // Its player's timer starts ready, and waits on no unit.
+    for absent in ["starts_cooling", "cooldown_waits"] {
+        assert!(!table.contains(absent), "{absent} of {table}");
+    }
     // The first science's perk gives the tag and 100; each upgrade 100 more than the one below.
     // The perk of the science both powers name keeps what each gives: both tags, in the order
     // of their buttons, and both heals. The power is made once, of the center, and the outpost's
@@ -2226,6 +2232,8 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     let table = Toml::write(&import.actions[&scan].table());
     for line in [
         "cooldown_ms = 30000",
+        "starts_cooling = true",
+        "cooldown_waits = true",
         "when = \"all:upgrade_scan_held\"",
         "[delivery]\narea = \"ping\"",
     ] {

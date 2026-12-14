@@ -2,7 +2,8 @@ use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
 use bevy_ecs::system::SystemState;
-use campfire_actions::ActionKind;
+use campfire_actions::internals::TestAction;
+use campfire_actions::{ActionKind, ActionRange, Actions, Aim, SlotCooling, SlotTimes};
 use campfire_combat::{Combat, DamageCause};
 use campfire_geometry::{Bounds, Grid, GridReach, Polygon};
 use campfire_names::Filter;
@@ -182,12 +183,29 @@ fn a_build_walks_into_range_pays_and_places_a_site_that_grows_to_its_life() {
     // a tick, from tick 0, and stands at −3 as tick 7 begins. Tick 7 pays 15 gold, spawns the
     // site at 10 of its 100 life, and ends the order: an `alone` site grows by itself. Its gain
     // is 90 over 4 ticks: 22.5 in each Mode stage, 32.5, 55, 77.5 and 100, which completes it in
-    // tick 10.
+    // tick 10. The depot holds Charge, a cast of a cooldown of 30 ticks that starts cooling:
+    // ready at tick 37 as its site spawns, and again at tick 40 as the site completes.
     let Building {
         mut game,
         shop,
         yard,
     } = Building::new(Rules::of(Style::Alone));
+    let charge = TestAction {
+        cooldown: Ticks::new(30),
+        cooling: SlotCooling {
+            starts: true,
+            waits: false,
+        },
+        ..TestAction::new(
+            ActionKind::Cast,
+            Aim::None,
+            ActionRange::Global,
+            Ticks::ZERO,
+        )
+    };
+    let charge = Actions::add(&mut game, "charge", charge);
+    let held = ActionSlots::new([(charge, SlotKind::new(0), Rank::new(1))]);
+    Shop::give(&mut game, shop.depot, held);
     let builder = yard.builder(&mut game, halves(-20, 0), Team::new(0), 0);
     Production::build_at(&mut game, builder, 0, 0);
     for _ in 1..7 {
@@ -238,6 +256,9 @@ fn a_build_walks_into_range_pays_and_places_a_site_that_grows_to_its_life() {
             restored.grow(&longer, Num::EPSILON);
             assert!(!restored.check(&game, entity));
         }
+        let ready = game.part::<SlotTimes>(depot).slot(0).unwrap().ready_at;
+        let ready_at = if tick < 10 { 37 } else { 40 };
+        assert_eq!(ready, Tick::new(ready_at), "tick {tick}");
         let progress = (tick < 10).then(|| Num::int(tick - 6));
         assert_eq!(
             Production::site(&game, depot),

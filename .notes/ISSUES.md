@@ -8,7 +8,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Research
 
-- **Abilities.** A cast is ready as its unit spawns, where Zero Hour's special powers start their recharge as their object is made (`SpecialPowerModule::onObjectCreated`), so a new Black Lotus's hack waits its whole `ReloadTime` in the original and none in the import.
 - **Combat.** An ambulance's `CleanupHazardUpdate` does not import, so it clears no toxin or radiation field.
 - **Combat.** An object of a `HighlanderBody` or an `ImmortalBody` imports with no life, so Zero Hour's trees take no damage and flame never sets them aflame, and their `FireSpreadUpdate` and `FireWeaponCollide` do not import.
 - **Combat.** A weapon of no projectile that scatters, by its `ScatterRadius` or `ScatterRadiusVsInfantry`, drops, so the Laser General's Crusader and Paladin, of `Lazr_CrusaderTankGun` and `Lazr_PaladinTankGun`, and its Patriot battery's ground weapon import unarmed.
@@ -32,6 +31,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Ready
 
 - **Actions.** A pickup, crush, interval or start action loads with a delivery, which none of its casts sets out: only a death's and a drop's do.
+- **Client.** The gauged HUD's cooldown gauge reads a slot's ready tick and not its wait, so the gauge of a cooldown that waits while its action is blocked fills on through the block, and steps back as it ends.
 - **Import.** The heal import's healed kinds (`HealImport`'s filter of a mask) and the combat import's point defense targets (`CombatImport::defense_targets`) each turn a `KindOf` mask into tags by their own walk of `RulesNames::kind_tags`, beside `RulesNames::mask_tags`.
 - **Navigation.** A crusher crushes no static body: a wall, a sandbag pile or a news stand its crush selects parts it and brakes it, where Zero Hour's crusher drives over them.
 - **Navigation.** A flier spawned at its height holds neither `air_target` nor `on_wings` until the flight pass of its first tick ends, so in that tick it is no air target and a winged one stands still in the air.

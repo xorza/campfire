@@ -5,6 +5,7 @@ use campfire_common::DeclaredName;
 use campfire_values::{Number, PackagePath, Param, Ranked, TagFilterData, TextId};
 use serde::{Deserialize, Serialize};
 
+use crate::action_cooldown::{ActionCooldown, SlotCooling};
 use crate::action_kind::ActionKind;
 use crate::cooldown_holder::CooldownHolder;
 use crate::delivery_section::DeliverySection;
@@ -72,6 +73,14 @@ pub struct ActionKeys {
     /// Who keeps its cooldown, its unit by default.
     #[serde(default, skip_serializing_if = "CooldownHolder::is_unit")]
     pub cooldown_holder: CooldownHolder,
+    /// Its unit's slot of it is ready its cooldown after the unit comes, by its spawn or its
+    /// site's completion (superweapons.md, An action may start cooling).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub starts_cooling: bool,
+    /// Its unit's slot of it stands still while the unit's tags block it
+    /// (superweapons.md, A cooldown may wait while its action is blocked).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub cooldown_waits: bool,
     /// Values for the script, as `ctx.params` reads them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<DeclaredName, Param>,
@@ -124,7 +133,21 @@ impl ActionKeys {
             charging: None,
             passive: None,
             cooldown_holder: CooldownHolder::Unit,
+            starts_cooling: false,
+            cooldown_waits: false,
             params: BTreeMap::new(),
+        }
+    }
+
+    /// Who keeps its cooldown, and how: a unit's slot cools as its flags say, which the load
+    /// refuses on its player's.
+    pub(crate) const fn cooldown(&self) -> ActionCooldown {
+        match self.cooldown_holder {
+            CooldownHolder::Unit => ActionCooldown::Unit(SlotCooling {
+                starts: self.starts_cooling,
+                waits: self.cooldown_waits,
+            }),
+            CooldownHolder::Player => ActionCooldown::Player,
         }
     }
 

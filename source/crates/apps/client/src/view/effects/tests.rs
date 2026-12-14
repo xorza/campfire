@@ -15,7 +15,9 @@ use bevy::render::storage::ShaderBuffer;
 use bevy::time::TimeUpdateStrategy;
 use bevy::transform::components::GlobalTransform;
 use bevy::world_serialization::WorldAsset;
-use campfire_actions::{ActionProgress, ActionSlots, Cooldowns, ShotDamage, SlotKind, SlotTimes};
+use campfire_actions::{
+    ActionProgress, ActionSlots, Cooldowns, ShotDamage, SlotCommit, SlotKind, SlotTimes,
+};
 use campfire_client_files::{ClientUnits, EffectsFile};
 use campfire_codec::Toml;
 use campfire_combat::{Decay, Defense, DefenseShot, DefenseShots, Pulse, PulseAim, Pulses};
@@ -265,7 +267,11 @@ impl Stage {
     /// Fires the slot of `unit`, ready again at `ready`, and runs a frame, which sees its shot.
     fn fire(&mut self, unit: Entity, ready: u64) {
         let mut times = self.app.world_mut().get_mut::<SlotTimes>(unit).unwrap();
-        Cooldowns::of(&mut times, None).cool_down(0, None, Tick::new(ready));
+        Cooldowns::of(&mut times, None).commit(SlotCommit::cooling(
+            0,
+            Tick::ZERO,
+            Tick::new(ready),
+        ));
         self.frame();
     }
 

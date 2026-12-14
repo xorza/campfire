@@ -17,6 +17,7 @@ use crate::Actions;
 use crate::action_data::ActionData;
 use crate::action_kind::ActionKind;
 use crate::actions_data::ActionsData;
+use crate::cooldown_holder::CooldownHolder;
 use crate::cost_target::CostTarget;
 use crate::delivery_section::DeliverySection;
 use crate::error::{ActionProblem, SlotError};
@@ -243,6 +244,10 @@ impl ActionAt<'_, '_> {
             && action.keys.channel.is_none()
         {
             return Err(self.problem(ActionProblem::HoldAlone));
+        }
+        let cools = action.keys.starts_cooling || action.keys.cooldown_waits;
+        if cools && action.keys.cooldown_holder == CooldownHolder::Player {
+            return Err(self.problem(ActionProblem::PlayerCools));
         }
         action
             .section

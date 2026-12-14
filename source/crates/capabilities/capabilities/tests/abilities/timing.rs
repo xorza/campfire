@@ -1119,6 +1119,70 @@ fn a_reset_held_through_a_wind_down_marks_its_unit_as_it_is_given() {
 }
 
 #[test]
+fn a_starting_cooldown_runs_from_its_units_start_and_a_waiting_one_stands_still_while_blocked() {
+    // Power: a cast of a cooldown of 1000 ms, 30 ticks, that starts cooling and waits while
+    // blocked; Plain the same of neither. A caster of both comes in tick 0: its start puts Power
+    // on cooldown to tick 30, and leaves Plain ready.
+    let mut game = Abilities::match_of(ScriptLimits::ROOMY, &[Capability::Abilities]);
+    let data = |cools: bool| {
+        let cast = ActionData::of(Targeting::None, CastData::default());
+        ActionData {
+            keys: ActionKeys {
+                script: Some(PackagePath::parse("cast.rhai").unwrap()),
+                cooldown_ms: Some(Ranked::One(int(1000))),
+                starts_cooling: cools,
+                cooldown_waits: cools,
+                ..cast.keys
+            },
+            ..cast
+        }
+    };
+    let idle = "fn on_resolve(ctx, caster, target) {}";
+    let power = Abilities::load(&mut game, "power", &data(true), idle);
+    let plain = Abilities::load(&mut game, "plain", &data(false), idle);
+    let book = game.resource::<ActionBook>().clone();
+    let slots =
+        ActionSlots::new([power, plain].map(|action| (action, SlotKind::new(0), Rank::new(1))));
+    let caster = Spawn::named(&game, "caster", Vec3::ZERO)
+        .parts((
+            Owner::new(PlayerSlot::new(0)),
+            TimedSlots::spawned(slots, &book, Tick::ZERO),
+        ))
+        .place(&mut game);
+    let time = |game: &Match, slot| game.part::<SlotTimes>(caster).slot(slot).unwrap();
+    assert_eq!(time(&game, 0).ready_at, Tick::new(30));
+    assert_eq!(time(&game, 1).ready_at, Tick::ZERO);
+    // Blocked from casting in ticks 10 to 19, Power waits from tick 10: in tick 15 it is ready by
+    // tick 35, and as the block ends in tick 20 its ready tick moves back by the 10 ticks it
+    // waited, to 40; Plain, ready, waits for nothing.
+    game.run_until(10);
+    Units::set_blocks(&mut game, caster, &[Block::Cast]);
+    game.step();
+    assert_eq!(time(&game, 0).waits_from, Some(Tick::new(10)));
+    assert_eq!(time(&game, 1).waits_from, None);
+    game.run_until(15);
+    assert_eq!(time(&game, 0).ready_by(Tick::new(15)), Tick::new(35));
+    game.run_until(20);
+    Units::set_blocks(&mut game, caster, &[]);
+    game.step();
+    assert_eq!(time(&game, 0).ready_at, Tick::new(40));
+    assert_eq!(time(&game, 0).waits_from, None);
+    // A cast of it in tick 39 fails; in tick 40 it goes, to tick 70.
+    game.run_until(39);
+    let cast = |game: &mut Match| {
+        ProgressDues::change_unit(game, caster, |progress, dues| {
+            progress.order(0, ActionTarget::None, dues);
+        });
+        game.step();
+    };
+    cast(&mut game);
+    assert_eq!(time(&game, 0).ready_at, Tick::new(40));
+    cast(&mut game);
+    assert_eq!(time(&game, 0).ready_at, Tick::new(70));
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+#[test]
 fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_and_a_toggle() {
     // Power: a cooldown of 1000 ms, 30 ticks, its player's, at 10 mana a cast. Player 0's two
     // casters share it, and player 1's caster has its own: in tick 0 the first of player 0 casts,

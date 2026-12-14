@@ -6,9 +6,9 @@ use campfire_values::{ActionId, PackageIndex, Rank};
 use super::*;
 use crate::action::{Action, Aim};
 use crate::action_call::{ActionCall, DueCast};
+use crate::action_cooldown::{ActionCooldown, SlotCooling};
 use crate::action_range::ActionRange;
 use crate::channel_call::ChannelCall;
-use crate::cooldown_holder::CooldownHolder;
 use crate::internals::LooseDues;
 use crate::rank_values::{ChannelRule, CostRun};
 use crate::slot_kind::SlotKind;
@@ -352,7 +352,7 @@ fn book_of(
         hooks: HookSet::default(),
         delivery: None,
         pays: None,
-        cooldown_holder: CooldownHolder::Unit,
+        cooldown: ActionCooldown::Unit(SlotCooling::default()),
     };
     let mut book = ActionBook::default();
     let id = book.push("action", action);

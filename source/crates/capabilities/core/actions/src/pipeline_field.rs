@@ -21,6 +21,8 @@ pub enum PipelineField {
     Charging,
     Passive,
     CooldownHolder,
+    StartsCooling,
+    CooldownWaits,
     Delivery,
     Params,
     OnResolve,
