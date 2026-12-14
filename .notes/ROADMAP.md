@@ -54,9 +54,8 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - Sneak Attack;
     - the Spectre Gunship;
     - Cleanup Area;
-    - Defector;
     - the Rebel ambush.
-  - *Takes:* `SpyVisionSpecialPower`, `SpyVisionUpdate`, `GrantStealthBehavior`, `WeaponBonusUpdate`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `DefectorSpecialPower`, `DemoralizeSpecialPower`, `FireWeaponPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
+  - *Takes:* `SpyVisionSpecialPower`, `SpyVisionUpdate`, `GrantStealthBehavior`, `WeaponBonusUpdate`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
 
 ## Phase 4: the map
 
@@ -178,7 +177,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - briefings;
     - cinematics;
     - campaign-only objects such as dams, railroads, prisons and the Baikonur launch.
-  - *Takes:* the quests capability planned in [Quests](../docs/design/04-capabilities/quests.md); `DamDie`, `RailroadBehavior`, `RailedTransportAIUpdate`, `RailedTransportDockUpdate`, `PrisonBehavior`, `PrisonDockUpdate`, `POWTruckAIUpdate`, `POWTruckBehavior`, `CheckpointUpdate`, `BaikonurLaunchPower`, `FlightDeckBehavior`, `TensileFormationUpdate`, `PropagandaCenterBehavior`.
+  - *Takes:* the quests capability planned in [Quests](../docs/design/04-capabilities/quests.md); `DamDie`, `RailroadBehavior`, `RailedTransportAIUpdate`, `RailedTransportDockUpdate`, `PrisonBehavior`, `PrisonDockUpdate`, `POWTruckAIUpdate`, `POWTruckBehavior`, `CheckpointUpdate`, `BaikonurLaunchPower`, `FlightDeckBehavior`, `TensileFormationUpdate`, `PropagandaCenterBehavior`; the battleships' `FireWeaponPower`.
 - **R33. Generals' Challenge.**
   - *End:* a player fights the challenge's generals in their order, with their maps, scripts and taunts.
   - *Takes:* the challenge's maps and its AI personalities. It needs R30 and R31.

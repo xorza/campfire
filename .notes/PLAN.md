@@ -29,7 +29,18 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R18. The other powers**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R18. The other powers**, as [its proposal](../docs/design/other-powers.md) ends it, in batches:
+  - [ ] **Batch 1: Frenzy.** The check's play starts at its power's rank (Testing, the check); a frenzy is an area's timed modifier (import); the Zero Hour check plays Frenzy. It comes first, as every later play needs a rank.
+  - [ ] **Batch 2: the GPS Scrambler.** An area may affect by any of its filters (areas); a stealth may need any of its tags (vision); a grant is a modifier of no end (import).
+  - [ ] **Batch 3: the units at the aim.** A spawn may count and scatter (actions); the Rebel Ambush and the Spy Drone convert (import).
+  - [ ] **Batch 4: Sneak Attack.** A cast may place its unit (actions, client); a start becomes its tunnel (import).
+  - [ ] **Batch 5: the disabling strikes.** The Leaflet Drop's and the EMP Pulse's ends disable, a homing bomb falls straight, and a minefield may ring a point (actions, import), so the cluster mines and the MOAB convert.
+  - [ ] **Batch 6: money.** A cash hack is a steal, and a bounty is a perk's effect (mode, import).
+  - [ ] **Batch 7: spies.** A player may spy (vision, stats); the CIA's intelligence and the satellite hacks convert (import).
+  - [ ] **Batch 8: the radius cursor.** An aimed action shows its radius (actions, client, import).
+  - [ ] **Batch 9: the Spectre Gunship.** A run may orbit, and an orbit fires at its mark (airfields, import).
+  - [ ] **Batch 10: the cleanup.** The research of a hazard's cleanup, then an ambulance cleans what its scan finds (combat, import).
+  - [ ] **Batch 11: the end.** The Zero Hour check plays each power; the slice's decisions fold.
 - [ ] **R19. Bridges**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R20. Tech buildings and holes**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R21. The original's pathfinder**, as [the roadmap](ROADMAP.md) ends it.

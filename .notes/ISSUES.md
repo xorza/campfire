@@ -5,11 +5,11 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Decide
 
 - **Combat.** A pulse spawns nothing, so the Particle Cannon's beam leaves none of its `ParticleUplinkCannonTrailRemnant`s, which burn where each pulse fell; the options are a pulse's spawn of a unit type at its shot's point, or a spawn of the driven unit's own each step of its drive.
-- **Zero Hour check.** No play casts a strike from the air: each needs a general's rank of 3 or 5, which a play reaches only by its kills, as a skirmish of the original starts every player at rank 1 and only a campaign or a map script adds rank; the options are a play that earns the rank by kills, or a rank a map's script grants once R31 runs them.
+- **Zero Hour check.** **Plan: R18.** No play casts a strike from the air: each needs a general's rank of 3 or 5, which a play reaches only by its kills, as a skirmish of the original starts every player at rank 1 and only a campaign or a map script adds rank; the options are a play that earns the rank by kills, or a rank a map's script grants once R31 runs them.
 
 ## Research
 
-- **Combat.** An ambulance's `CleanupHazardUpdate` does not import, so it clears no toxin or radiation field.
+- **Combat.** **Plan: R18.** An ambulance's `CleanupHazardUpdate` does not import, so it clears no toxin or radiation field.
 - **Combat.** An object of a `HighlanderBody` or an `ImmortalBody` imports with no life, so Zero Hour's trees take no damage and flame never sets them aflame, and their `FireSpreadUpdate` and `FireWeaponCollide` do not import.
 - **Combat.** A weapon of no projectile that scatters, by its `ScatterRadius` or `ScatterRadiusVsInfantry`, drops, so the Laser General's Crusader and Paladin, of `Lazr_CrusaderTankGun` and `Lazr_PaladinTankGun`, and its Patriot battery's ground weapon import unarmed.
 - **Combat.** The Dragon Tank's fire wall, a `FIRE_WEAPON` button of its secondary weapon, whose detonations create a `FireWallSegment` of a `LIKE_EXISTING` disposition, an `ImmortalBody`, a `DeletionUpdate` and a `WanderAIUpdate`, does not import.
