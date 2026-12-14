@@ -195,10 +195,11 @@ impl WeaponNames<'_> {
 }
 
 impl OnDeath {
-    /// What each unit type with a `combat` section does at its death, a projectile type's among
-    /// them (04-capabilities/actions.md, A projectile type may have life), an avatar
-    /// staying; an error for a type with `combat` and not the life pool, or the life pool and not
-    /// `combat`: a unit that can die is one that combat kills.
+    /// What each unit type with a `combat` section and the life pool does at its death, a
+    /// projectile type's among them (04-capabilities/actions.md, A projectile type may have life),
+    /// an avatar staying; an error for a type with `combat` of more than pulses and not the life
+    /// pool, or the life pool and not `combat`: a unit that can die is one that combat kills, and
+    /// one of no life may pulse alone (superweapons.md, A type of no life may pulse).
     pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let life = cx.fact_if::<LifePool>()?.and_then(|life| life.0);
         let pools = cx.names_if::<PoolId>()?;
@@ -214,6 +215,7 @@ impl OnDeath {
             let on_death = match (unit.data.section::<CombatData>(), lives) {
                 (Some(_), true) if unit.is_avatar() => Self::Stay,
                 (Some(combat), true) => combat.on_death,
+                (Some(combat), false) if Self::pulses_alone(combat) => continue,
                 (Some(_), false) => return Err(fail(UnitStartError::NoLifePool)),
                 (None, true) => return Err(fail(UnitStartError::NoCombat)),
                 (None, false) => continue,
@@ -221,5 +223,14 @@ impl OnDeath {
             book.set(unit.unit_type, on_death);
         }
         Ok(book.build())
+    }
+
+    /// Whether `combat` holds pulses and nothing else, of which a type of no life holds no more.
+    fn pulses_alone(combat: &CombatData) -> bool {
+        let rest = CombatData {
+            pulses: Vec::new(),
+            ..combat.clone()
+        };
+        !combat.pulses.is_empty() && rest == CombatData::default()
     }
 }

@@ -8,8 +8,8 @@ use campfire_common::DeclaredName;
 use campfire_interaction::{EnterData, PickupData, RidesData, TypeUsesData};
 use campfire_math::Distance;
 use campfire_production::{
-    DockData, DropOffData, FollowData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
-    TypeLimitData,
+    DockData, DriveData, DrivenData, DropOffData, FollowData, NodeData, ProductionData, RepairData,
+    SellData, SpawnsData, TypeLimitData,
 };
 use campfire_progression::{ExperienceData, TypeTracksData};
 use campfire_projectiles::DecoysData;
@@ -53,6 +53,10 @@ pub(crate) struct TypeAdditions {
     pub(crate) repair: Option<RepairData>,
     /// The `follow` of a slave (09-zero-hour.md, A `SlavedUpdate` is a follow).
     pub(crate) follow: Option<FollowData>,
+    /// The `drive` of a cannon's building and the `driven` of its beam (superweapons.md, A tied
+    /// unit may be driven).
+    pub(crate) drive: Option<DriveData>,
+    pub(crate) driven: Option<DrivenData>,
     /// The `dock` of a repair dock (04-capabilities/production.md, A dock mends one unit at a
     /// time).
     pub(crate) repair_dock: Option<DockData>,

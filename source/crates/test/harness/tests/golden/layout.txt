@@ -1,4 +1,4 @@
-data_version 162
+data_version 163
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -21,7 +21,7 @@ combat.in_second_life 38f27f78ec03c9db
 combat.kept 38f27f78ec03c9db
 combat.mines ab112cfe19512f7a
 combat.next_damage 055c3b2206955a85
-combat.pulse_times a1d5b7c0dc36a51b
+combat.pulse_times a4a7cc2a336c02bf
 combat.recent_attackers 2d636b06899c6163
 combat.respawn b5032795d09dab8f
 combat.response_limits 42021c6d3feb1558

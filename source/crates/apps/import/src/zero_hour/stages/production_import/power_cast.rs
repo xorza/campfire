@@ -8,6 +8,7 @@ use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_projectiles::ProjectileDeliveryData;
+use campfire_units::Tether;
 use campfire_values::{
     FilterTag, Number, Param, ParamRef, Ranked, Scalar, Scaling, Stat, TagFilterData, TextId,
 };
@@ -28,8 +29,10 @@ const HEAL: &str = "heal";
 /// point anywhere, of its `ReloadTime`: an area of its marker's type that heals each unit it
 /// reaches by its building's stat of the power's heal, or that only sees, by its type's sight, as
 /// a scan; its building's attack of the point for `shots`, holding the modifier `modifier`, its
-/// slot's lock; or a missile of its game's weapon `weapon`, of its projectile type `missile`,
-/// whose end spawns `blast`.
+/// slot's lock; a missile of its game's weapon `weapon`, of its projectile type `missile`, whose
+/// end spawns `blast`; or a beam of the type `beam` at the point, tied to its building, which
+/// leaves after `life_ms` (superweapons.md, The Particle Cannon's beam is a unit its building
+/// drives).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PowerCast {
     Heal {
@@ -47,6 +50,10 @@ pub(crate) enum PowerCast {
         weapon: String,
         missile: DeclaredName,
         blast: BlastSpawn,
+    },
+    Beam {
+        beam: DeclaredName,
+        life_ms: u64,
     },
 }
 
@@ -194,7 +201,9 @@ impl PowerCast {
                     Param::Scaling(heal),
                 )])
             }
-            Self::Scan { .. } | Self::Attack { .. } | Self::Missile { .. } => BTreeMap::new(),
+            Self::Scan { .. } | Self::Attack { .. } | Self::Missile { .. } | Self::Beam { .. } => {
+                BTreeMap::new()
+            }
         };
         ActionKeys {
             params,
@@ -204,7 +213,8 @@ impl PowerCast {
 
     /// Its table under `[actions]`: `keys`, a cast's section, and of an area its delivery, and of
     /// a heal, the heal each unit its area reaches takes; of an attack, the attack of its point;
-    /// of a missile, its delivery and its blast's spawn where it ends.
+    /// of a missile, its delivery and its blast's spawn where it ends; of a beam, its spawn at its
+    /// point, tied to its caster.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         #[derive(Debug, Serialize)]
         struct OnHit<'a> {
@@ -234,6 +244,12 @@ impl PowerCast {
             #[serde(skip_serializing_if = "Option::is_none")]
             duration_ms_max: Option<u64>,
             dies: bool,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            tethered: Option<Tether>,
+        }
+        #[derive(Debug, Serialize)]
+        struct OnSpawn<'a> {
+            spawn: Spawn<'a>,
         }
         let area = match self {
             Self::Heal { area, .. } | Self::Scan { area } => area,
@@ -247,9 +263,24 @@ impl PowerCast {
                         duration_ms: least,
                         duration_ms_max: (most > least).then_some(most),
                         dies: true,
+                        tethered: None,
                     },
                 }];
                 table.insert("on_end".to_owned(), TomlValue::of(&on_end));
+                return table;
+            }
+            Self::Beam { beam, life_ms } => {
+                let mut table = keys.table(&CastData {});
+                let on_resolve = [OnSpawn {
+                    spawn: Spawn {
+                        unit_type: beam,
+                        duration_ms: *life_ms,
+                        duration_ms_max: None,
+                        dies: false,
+                        tethered: Some(Tether::Leaves),
+                    },
+                }];
+                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
                 return table;
             }
             Self::Attack { modifier, shots } => {

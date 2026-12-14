@@ -51,6 +51,7 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
+use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::SetCondition;
@@ -118,6 +119,12 @@ pub(crate) struct IniObject {
     pub(super) overcharge: Option<IniOvercharge>,
     /// Its `MissileLauncherBuildingUpdate`, none when it has none.
     pub(super) launcher_door: Option<IniLauncherDoor>,
+    /// Its `ParticleUplinkCannonUpdate`, none when it has none.
+    pub(super) uplink_cannon: Option<IniUplinkCannon>,
+    /// Of the object the import makes of a cannon's beam, the cannon it is the beam of; none for
+    /// an object the game defines (superweapons.md, The Particle Cannon's beam is a unit its
+    /// building drives).
+    pub(crate) beam_of: Option<IniUplinkCannon>,
     /// Its `RepairDockUpdate`, none when it has none.
     pub(super) repair_dock: Option<IniRepairDock>,
     /// Its last `StealthUpdate` and its last `StealthDetectorUpdate`, none when it has none, as
@@ -261,6 +268,8 @@ impl IniObject {
             create_dies: Vec::new(),
             overcharge: None,
             launcher_door: None,
+            uplink_cannon: None,
+            beam_of: None,
             repair_dock: None,
             stealth: None,
             detector: None,
@@ -759,6 +768,11 @@ impl IniObject {
     /// Its `MissileLauncherBuildingUpdate`, none for an object of none.
     pub(crate) const fn launcher_door(&self) -> Option<&IniLauncherDoor> {
         self.launcher_door.as_ref()
+    }
+
+    /// Its `ParticleUplinkCannonUpdate`, none for an object of none.
+    pub(crate) const fn uplink_cannon(&self) -> Option<&IniUplinkCannon> {
+        self.uplink_cannon.as_ref()
     }
 
     /// Its `RepairDockUpdate`, none when it has none.

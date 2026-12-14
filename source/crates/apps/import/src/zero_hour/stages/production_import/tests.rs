@@ -7,7 +7,8 @@ use campfire_codec::Toml;
 use campfire_interaction::{EnterData, FireData, RiderCount, UseData};
 use campfire_math::Distance;
 use campfire_production::{
-    DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
+    DriveData, DriveFastData, DrivenData, DropOffData, EmptyNode, FramePoint, GatherData, NodeData,
+    PlaceData, SpawnsData,
 };
 use campfire_projectiles::{FreeFallData, ProjectileData, ProjectileFlightData, ProjectileHits};
 use campfire_stats::{UpgradeData, UpgradesData};
@@ -2526,6 +2527,127 @@ fn a_power_whose_list_fires_a_neutron_missile_is_a_cast_of_the_missile_whose_end
             ("Command_Nuke", PowerDropCause::NeutronBlast),
             ("Command_Dud", PowerDropCause::Fired),
             ("Command_Empty", PowerDropCause::NoMarker),
+        ]
+    );
+}
+
+#[test]
+fn a_cannons_power_is_a_cast_of_its_beam_which_its_building_drives() {
+    // The uplink's power spawns its beam at its point, tied to it, for its travel of 2.5 s, its
+    // firing of 10 s and its shrink of 2 s, 14.5 s; the uplink drives it at 20 m a second, or 40
+    // after two moves within 500 ms, and ends it within its travel and shrink, 4.5 s, as it is
+    // disabled; the beam goes from its travel on. The violet, of another laser, fires the uplink's
+    // beam, a loss, and drives its own; the wide, of another firing, drops its button; the x-ray,
+    // of the uplink's cannon after them, fires the uplink's beam. Each beam's leftovers are a loss (superweapons.md, The Particle Cannon's beam is a unit its building
+    // drives; superweapons.md, A tied unit may be driven).
+    const POWERS: &str = "SpecialPower Uplink\n ReloadTime = 240000\n PublicTimer = Yes\nEnd\n";
+    const SETS: &str = "CommandSet UplinkSet\n 1 = Command_Uplink\nEnd\n";
+    const BUTTONS: &str =
+        "CommandButton Command_Uplink\n Command = SPECIAL_POWER\n SpecialPower = Uplink\nEnd\n";
+    let cannon = |firing, laser| {
+        format!(
+            " CommandSet = UplinkSet\n\
+             Behavior = ParticleUplinkCannonUpdate M1\n  SpecialPowerTemplate = Uplink\n\
+              TotalFiringTime = {firing}\n  DamagePerSecond = 400\n  TotalDamagePulses = 40\n\
+              WidthGrowTime = 2000\n  BeamTravelTime = 2500\n  ParticleBeamLaserName = {laser}\n\
+              ManualDrivingSpeed = 20\n  ManualFastDrivingSpeed = 40\n\
+              DoubleClickToFastDriveDelay = 500\n End\n"
+        )
+    };
+    let laser = |name| {
+        format!("Object {name}\n Draw = W3DLaserDraw M1\n  OuterBeamWidth = 26.0\n End\nEnd\n")
+    };
+    let objects = [
+        format!("Object Uplink\n{}End\n", cannon(10000, "Laser")),
+        format!("Object Violet\n{}End\n", cannon(10000, "Purple")),
+        format!("Object Wide\n{}End\n", cannon(6000, "Laser")),
+        format!("Object Xray\n{}End\n", cannon(10000, "Laser")),
+        laser("Laser"),
+        laser("Purple"),
+    ]
+    .concat();
+    let mut files = ObjectFiles::default();
+    files.read(objects.as_bytes()).unwrap();
+    let mut weapons = WeaponIni::default();
+    weapons.add_uplink_beams(&mut files);
+    let mut rules = ZeroHourRules::of_objects(files.finish());
+    rules.weapons = weapons;
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for building in ["Uplink", "Violet", "Wide", "Xray"] {
+        let building = rules.objects.named(building).unwrap();
+        names.unit_type(building, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let id = declared("power_uplink");
+    for building in ["uplink", "violet", "xray"] {
+        let commands = produced
+            .stores
+            .additions
+            .commands(&TypeName::named(building));
+        assert_eq!(commands, std::slice::from_ref(&id), "{building}");
+    }
+    assert!(
+        produced
+            .stores
+            .additions
+            .commands(&TypeName::named("wide"))
+            .is_empty()
+    );
+    let cast = PowerCast::Beam {
+        beam: declared("uplinkbeam"),
+        life_ms: 14_500,
+    };
+    let own = PowerReload {
+        reload_ms: 240_000,
+        holder: CooldownHolder::Unit,
+        public: true,
+    };
+    let expected = ImportedAction {
+        keys: cast.keys(None, own, "action-power-uplink"),
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(produced.import.actions[&id], expected);
+    let table = Toml::write(&produced.import.actions[&id].table());
+    for line in [
+        "targeting = \"point\"",
+        "[on_resolve.spawn]\ndies = false\nduration_ms = 14500\ntethered = \"leaves\"\n\
+         unit_type = \"uplinkbeam\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    let meters = |meters| Distance::new(Num::int(meters)).unwrap();
+    let drive = DriveData {
+        speed: meters(20),
+        fast: Some(DriveFastData {
+            speed: meters(40),
+            within_ms: 500,
+        }),
+        cut_ms: Some(4500),
+    };
+    for building in ["uplink", "violet", "xray"] {
+        let added = produced.added(&TypeName::named(building));
+        assert_eq!(added.drive, Some(drive), "{building}");
+    }
+    assert_eq!(produced.added(&TypeName::named("wide")).drive, None);
+    let beam = produced.added(&TypeName::named("uplinkbeam"));
+    assert_eq!(beam.driven, Some(DrivenData { delay_ms: 2500 }));
+    assert_eq!(
+        produced.types,
+        ["uplink", "uplinkbeam", "violet", "wide", "xray"].map(TypeName::named)
+    );
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Uplink", PowerDropCause::BeamLeftovers),
+            ("Command_Uplink", PowerDropCause::BeamLook),
+            ("Command_Uplink", PowerDropCause::OtherLists),
         ]
     );
 }

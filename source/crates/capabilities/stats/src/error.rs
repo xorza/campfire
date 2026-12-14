@@ -169,8 +169,8 @@ pub enum UnitStartError {
     /// A pool's maximum is not positive at level 1.
     #[error("stat {0} is not positive")]
     NotPositive(Stat),
-    /// It has a `combat` section but not the life pool.
-    #[error("a unit type with combat lacks the life pool")]
+    /// It has a `combat` section of more than pulses but not the life pool.
+    #[error("a unit type with combat of more than pulses lacks the life pool")]
     NoLifePool,
     /// It has the life pool but no `combat` section.
     #[error("a unit type with the life pool lacks combat")]

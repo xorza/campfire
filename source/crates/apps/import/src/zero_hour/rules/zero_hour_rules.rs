@@ -74,6 +74,7 @@ impl ZeroHourRules {
         let mut objects = install.read_inis("Crate", objects, ObjectFiles::read)?;
         let mut weapons = install.read_inis("Weapon", WeaponIni::default(), WeaponIni::read)?;
         weapons.add_neutron_blasts(&mut objects);
+        weapons.add_uplink_beams(&mut objects);
         let objects = objects.finish();
         weapons.take_death_weapons(&objects);
         Ok(Self {

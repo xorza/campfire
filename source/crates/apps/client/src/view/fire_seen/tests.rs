@@ -168,6 +168,7 @@ fn a_defenses_shot_is_seen_as_its_last_shot_changes() {
         action: ActionId::new(action),
         delay: Ticks::ZERO,
         swell: None,
+        spread: None,
         aim,
     };
     let defense = || {

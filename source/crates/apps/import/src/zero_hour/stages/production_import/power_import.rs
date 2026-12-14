@@ -5,7 +5,8 @@ use std::num::NonZeroU8;
 use campfire_actions::CooldownHolder;
 use campfire_airfields::RunEdge;
 use campfire_common::DeclaredName;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
+use campfire_production::{DriveData, DriveFastData, DrivenData};
 use campfire_values::{FilterData, Stat, TagFilterData};
 
 use crate::zero_hour::error::NameError;
@@ -13,8 +14,10 @@ use crate::zero_hour::format::ini::creation_list_ini::{CreationNugget, IniAttack
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_power::{CreateLocation, IniOclPower};
+use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::neutron_blast::NeutronBlast;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
+use crate::zero_hour::format::ini::object_ini::uplink_beam::UplinkBeam;
 use crate::zero_hour::format::ini::special_power_ini::IniSpecialPower;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::format::{game_float, game_frames};
@@ -27,6 +30,7 @@ use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::rules::uplink_frames::UplinkFrames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
@@ -55,6 +59,9 @@ pub(crate) struct PowerImport {
     overcharges: BTreeMap<DeclaredName, ImportedModifier>,
     /// The module each power is made of, its first producer's, by the power's name.
     lists: BTreeMap<String, IniOclPower>,
+    /// The cannon each power of a beam is made of and its object's name, its first producer's,
+    /// by the power's name.
+    beams: BTreeMap<String, (String, IniUplinkCannon)>,
     /// The overcharges' toggles made, by their ids.
     toggles: BTreeSet<DeclaredName>,
     /// The slots the attacks of powers lock.
@@ -96,16 +103,16 @@ impl<'r> Marker<'r> {
 }
 
 /// A special power's button as its conversion finds it: the power's name and its template, the
-/// producer's module of it, and the button.
+/// producer's module of it, an `OCLSpecialPower` or a cannon, and the button.
 #[derive(Debug)]
-struct PowerAt<'r, 'b> {
+struct PowerAt<'r, 'b, M = &'r IniOclPower> {
     name: &'b str,
     power: &'r IniSpecialPower,
-    module: &'r IniOclPower,
+    module: M,
     button: NamedButton<'b>,
 }
 
-impl<'r> PowerAt<'r, '_> {
+impl<'r, M> PowerAt<'r, '_, M> {
     /// When its cast may be cast again: after its `ReloadTime`, on its player's timer under
     /// `SharedSyncedTimer`, else its caster's, which every player sees under `PublicTimer`.
     const fn reload(&self) -> PowerReload {
@@ -197,6 +204,18 @@ impl PowerImport {
         let power = named.button.power.as_deref();
         let held = power.and_then(|name| Some((name, rules.powers.named(name)?)));
         let (name, power) = held.ok_or(PowerDropCause::NoPower)?;
+        // A cannon's power fires its beam (superweapons.md, The Particle Cannon's beam is a unit
+        // its building drives).
+        let cannon = producer.object.uplink_cannon();
+        if let Some(cannon) = cannon.filter(|cannon| cannon.power.as_deref() == Some(name)) {
+            let at = PowerAt {
+                name,
+                power,
+                module: cannon,
+                button: named,
+            };
+            return self.beam(cx, needed, producer, &at);
+        }
         let module = producer.object.powers().ocl.iter();
         let module = module
             .into_iter()
@@ -451,6 +470,82 @@ impl PowerImport {
             },
         };
         Ok(at.made(cx, id, when, cast, Vec::new(), None))
+    }
+
+    /// The cast of the power `at`, whose producer's cannon fires its beam (superweapons.md, The
+    /// Particle Cannon's beam is a unit its building drives): of the point it is cast at, which
+    /// spawns there the beam of the power's first producer's cannon, tied to its caster, for its
+    /// travel, its firing and its shrink, while its producer holds the tag of `needed` of the
+    /// upgrade its button needs, if any; the producer drives its beam at its cannon's speeds and
+    /// ends it within its travel and shrink as it is disabled, and the beam goes from its travel
+    /// on (superweapons.md, A tied unit may be driven). A producer of a cannon other than the
+    /// first's but for its laser drops its button; one of another laser fires the first's, a
+    /// loss, and so are each beam's leftovers.
+    fn beam<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        at: &PowerAt<'r, '_, &'r IniUplinkCannon>,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let cannon = at.module;
+        let first = (producer.object.name.clone(), cannon.clone());
+        let (first_name, first) = self.beams.get(at.name).unwrap_or(&first);
+        let unlit = |cannon: &IniUplinkCannon| IniUplinkCannon {
+            laser: None,
+            ..cannon.clone()
+        };
+        if unlit(first) != unlit(cannon) {
+            return Err(PowerDropCause::OtherLists);
+        }
+        let beam = rules.objects.named(&UplinkBeam::name(first_name));
+        let beam = beam.ok_or(PowerDropCause::Beam)?;
+        let frames = UplinkFrames::of(cannon).map_err(|_| PowerDropCause::Beam)?;
+        let speed = |speed: f32| {
+            let speed = game_float::to_num(speed).ok();
+            speed.and_then(Distance::new).ok_or(PowerDropCause::Beam)
+        };
+        let drive = DriveData {
+            speed: speed(cannon.speed)?,
+            fast: Some(DriveFastData {
+                speed: speed(cannon.fast_speed)?,
+                within_ms: game_time::of_duration(cannon.double_click_ms)
+                    .map_err(|_| PowerDropCause::Beam)?,
+            }),
+            cut_ms: Some(UplinkFrames::ms(frames.travel + frames.grow)),
+        };
+        let id = ImportName::latin(at.name).id("power");
+        let id = id.map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        let typed = cx.names.unit_type(beam, rules);
+        let typed = typed.map_err(|_| PowerDropCause::Beam)?;
+        let additions = &mut cx.stores.additions;
+        additions.type_mut(typed.name).driven = Some(DrivenData {
+            delay_ms: UplinkFrames::ms(frames.travel),
+        });
+        let beam = typed.name.declared().clone();
+        additions.type_mut(&producer.name).drive = Some(drive);
+        if first.laser != cannon.laser {
+            let loss = Dropped::of(at.button.name, PowerDropCause::BeamLook);
+            cx.stores.losses.drop(loss);
+        }
+        let loss = Dropped::of(at.button.name, PowerDropCause::BeamLeftovers);
+        cx.stores.losses.drop(loss);
+        let cast = PowerCast::Beam {
+            beam,
+            life_ms: UplinkFrames::ms(frames.life()),
+        };
+        let mut made = at.made(cx, id, when, cast, Vec::new(), None);
+        // A power is made once, of the first producer that holds its button.
+        if self.beams.contains_key(at.name) {
+            made.action = None;
+        } else {
+            let first = (producer.object.name.clone(), cannon.clone());
+            self.beams.insert(at.name.to_owned(), first);
+        }
+        Ok(made)
     }
 
     /// The least and the most milliseconds of a slow death's midpoint, of its `DestructionDelay`

@@ -51,6 +51,7 @@ use crate::zero_hour::format::ini::object_ini::ini_supply::{GathererClass, Suppl
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
+use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
@@ -172,6 +173,8 @@ pub(super) enum ReadBlock {
     Overcharge,
     /// A `MissileLauncherBuildingUpdate`, whose door its power drives.
     LauncherDoor,
+    /// A `ParticleUplinkCannonUpdate`, whose object fires its power's beam.
+    UplinkCannon,
     /// A `PowerPlantUpdate`, whose rods' time its upgrade reads.
     PowerPlant,
     /// A `RepairDockUpdate`, whose dock mends.
@@ -390,6 +393,10 @@ impl OpenObject {
                 self.object.launcher_door = Some(IniLauncherDoor::default());
                 ReadBlock::LauncherDoor
             }
+            ModuleClass::UplinkCannon => {
+                self.object.uplink_cannon = Some(IniUplinkCannon::default());
+                ReadBlock::UplinkCannon
+            }
             // `PowerPlantUpdateModuleData` starts its `RodsExtendTime` at 0.
             ModuleClass::PowerPlant => {
                 self.object.rods_ms = Some(0);
@@ -561,6 +568,7 @@ impl Reading {
             | ReadBlock::CreateDie
             | ReadBlock::Overcharge
             | ReadBlock::LauncherDoor
+            | ReadBlock::UplinkCannon
             | ReadBlock::PowerPlant
             | ReadBlock::RepairDock
             | ReadBlock::Stealth
@@ -908,6 +916,14 @@ impl Reading {
                 let door = open.object.launcher_door.as_mut();
                 let door = door.expect("a launcher's door block opened its module");
                 if !door.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::UplinkCannon => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let cannon = open.object.uplink_cannon.as_mut();
+                let cannon = cannon.expect("a cannon's block opened its module");
+                if !cannon.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

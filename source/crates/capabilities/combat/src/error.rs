@@ -124,7 +124,11 @@ pub enum PulseError {
     /// A pulse of a weapon whose clip refills at a home, which a pulse has not.
     #[error("`combat.pulses` names {0}, a weapon whose clip refills at home")]
     HomeClip(DeclaredName),
-    /// A pulse's delay too large to count in ticks at the match's rate.
+    /// A pulse that spreads its shots, of a weapon of a clip, whose reload its spread does not
+    /// time.
+    #[error("`combat.pulses` spreads the shots of {0}, a weapon of a clip")]
+    SpreadClip(DeclaredName),
+    /// A pulse's delay, swell or spread too large to count in ticks at the match's rate.
     #[error(transparent)]
     Time(#[from] TimeTooLarge),
 }

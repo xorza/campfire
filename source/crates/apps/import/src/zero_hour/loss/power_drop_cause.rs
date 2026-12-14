@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 /// (09-zero-hour.md, A drop zone's run is an interval).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum PowerDropCause {
-    /// No file defines its power, or its building holds no `OCLSpecialPower` of it.
+    /// No file defines its power, or its building holds no `OCLSpecialPower` nor
+    /// `ParticleUplinkCannonUpdate` of it.
     NoPower,
     /// Its power is of another module than an `OCLSpecialPower`'s list made where its player
     /// aims or at the play area's edge nearest its building, as a unit's or a bounty.
@@ -82,8 +83,9 @@ pub enum PowerDropCause {
     NoScience,
     /// Its name, as the package names it, passes the bytes a name holds.
     LongName,
-    /// Its building's module of the power holds other lists than the module the power was made
-    /// of, its first producer's, whose one action and shared cooldown it would cast.
+    /// Its building's module of the power holds other lists, or its cannon other times, damage or
+    /// speeds, than the module the power was made of, its first producer's, whose one action and
+    /// shared cooldown it would cast.
     OtherLists,
     /// Its producer runs its power by a `SpecialAbilityUpdate` whose effect, of the power's
     /// `Enum`, the import does not convert.
@@ -140,4 +142,16 @@ pub enum PowerDropCause {
     /// `FXList`, and its slow death's lists past its `MIDPOINT` list, which its blast's death runs
     /// (superweapons.md, A neutron missile's death is an object of its blasts).
     NeutronBlast,
+    /// Its cannon's beam is not made: of no laser's object of a laser's draw, of no damage pulse
+    /// or of more than a spread counts, of a time or a speed the engine does not hold, or of an
+    /// object another stage typed as a unit
+    /// (superweapons.md, The Particle Cannon's beam is a unit its building drives).
+    Beam,
+    /// Its cannon's laser differs from the first producer's, whose beam it fires.
+    BeamLook,
+    /// Its beam's leftovers: the remnant each pulse leaves to burn where it fell, its pulses'
+    /// reach of units whose centers lie within it alone, its sweep at a computer's or a script's
+    /// command, and its width's jump to whole as a disabled building's beam starts to narrow
+    /// (superweapons.md, A pulse may swell; superweapons.md, A tied unit may be driven).
+    BeamLeftovers,
 }

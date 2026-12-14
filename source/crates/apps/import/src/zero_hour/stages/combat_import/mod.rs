@@ -6,7 +6,7 @@ use campfire_client_files::{ClientUnit, FireBarrel, FireBone, LookDraw};
 use campfire_codec::TomlTable;
 use campfire_combat::{
     ArmorShare, AssistsData, BarrelData, BarrelsData, ClipRefill, DefenseData, MineData, PulseData,
-    TargetModifierData,
+    SpreadData, SwellData, TargetModifierData,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -46,6 +46,7 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
+use crate::zero_hour::rules::uplink_frames::UplinkFrames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
 use crate::zero_hour::stages::combat_import::converted_shots::ConvertedShots;
@@ -261,12 +262,32 @@ impl CombatImport {
                 }
             }
             // A type's pulses, in its modules' order (04-capabilities/combat.md, A type may fire at
-            // its place). A module of no weapon fires nothing.
+            // its place). A module of no weapon fires nothing. A cannon's beam widens over its
+            // grow from its first pulse and narrows over as long before it dies, as
+            // `LaserRadiusUpdate` scales it, and spreads its pulses over its firing and shrink
+            // (superweapons.md, A pulse may swell; superweapons.md, A pulse may spread its shots).
+            let beam = object.beam_of.as_ref().map(|cannon| {
+                let frames = UplinkFrames::of(cannon)
+                    .expect("a beam is typed by its power alone, whose conversion its times pass");
+                let grow_ms = UplinkFrames::ms(frames.grow);
+                let swell = SwellData {
+                    grow_ms,
+                    shrink_ms: grow_ms,
+                };
+                let spread = SpreadData {
+                    count: u16::try_from(cannon.pulses)
+                        .ok()
+                        .and_then(NonZeroU16::new)
+                        .expect("a beam is made of a cannon of pulses a spread counts"),
+                    over_ms: UplinkFrames::ms(frames.beam()),
+                };
+                (swell, spread)
+            });
             for module in object.fire_weapons() {
                 let Some(weapon) = module.weapon.as_deref() else {
                     continue;
                 };
-                match import.pulse(module, weapon, typed.life().is_some(), rules) {
+                match import.pulse(module, weapon, rules) {
                     Ok((converted, delay_ms)) => {
                         if module.exclusive_ms > 0.0 {
                             losses.drop(ImportLoss::Exclusive(object.name.clone()));
@@ -280,7 +301,8 @@ impl CombatImport {
                         let pulse = PulseData {
                             weapon: id,
                             delay_ms,
-                            swell: None,
+                            swell: beam.map(|(swell, _)| swell),
+                            spread: beam.map(|(_, spread)| spread),
                         };
                         additions.type_mut(type_name).pulses.push(pulse);
                     }
@@ -627,20 +649,17 @@ impl CombatImport {
         Ok(())
     }
 
-    /// The pulse of `module`, a `FireWeaponUpdate` of an object of `rules` whose type `lives`:
-    /// its weapon's attack, converted once for every holder, with its delay; why the import drops
-    /// the weapon, when its holder has no life, it does not convert, or it would strike no unit at
-    /// its holder's place (04-capabilities/combat.md, A type may fire at its place).
+    /// The pulse of `module`, a `FireWeaponUpdate` of an object of `rules`, of life or none: its
+    /// weapon's attack, converted once for every holder, with its delay; why the import drops the
+    /// weapon, when it does not convert, or it would strike no unit at its holder's place
+    /// (04-capabilities/combat.md, A type may fire at its place; superweapons.md, A type of no
+    /// life may pulse).
     fn pulse<'r>(
         &mut self,
         module: &IniFireWeapon,
         weapon: &str,
-        lives: bool,
         rules: &'r ZeroHourRules,
     ) -> Result<(ConvertedWeapon<'r>, u64), WeaponDropCause> {
-        if !lives {
-            return Err(WeaponDropCause::PulseHolder);
-        }
         let delay_ms = game_time::of_duration(module.delay_ms)?;
         let at_place = AtPlace {
             weapon,

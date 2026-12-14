@@ -37,8 +37,8 @@ use super::*;
 use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
 use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::locomotor_ini::samples;
-use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
+use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::ini::weapon_ini::{AntiProjectiles, RadiusAffects};
@@ -2168,7 +2168,11 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
     // A field of 100 life whose first module fires a burn of 5 within 10 from 1,010 ms on, ⌈30.3⌉
     // = 31 frames, 1,033 ms; whose second fires a gun of no radius; whose third fires an emitter
     // dealt at its own place, held after its field's own shots; and whose fourth names no weapon.
-    // A ghost of no body fires the burn too.
+    // A ghost of no body fires the burn too, a pulse of a type of no life (superweapons.md, A
+    // type of no life may pulse). A cannon's beam pulses from its travel on, 2,500 ms, swells over
+    // its grow of 2,000 ms either way and spreads its 40 pulses over its firing and shrink of
+    // 12,000 ms (superweapons.md, A pulse may swell; superweapons.md, A pulse may spread its
+    // shots).
     let objects = "Object Field\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
         InitialHealth = 100\n  End\n  \
         Behavior = FireWeaponUpdate ModuleTag_02\n    Weapon = Burn\n    InitialDelay = 1010\n  \
@@ -2176,7 +2180,12 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
         Behavior = FireWeaponUpdate ModuleTag_04\n    Weapon = Emitter\n    \
         ExclusiveWeaponDelay = 1000\n  End\n  Behavior = FireWeaponUpdate ModuleTag_05\n  End\n\
         End\nObject Ghost\n  Behavior = FireWeaponUpdate ModuleTag_01\n    Weapon = Burn\n  \
-        End\nEnd\n";
+        End\nEnd\n\
+        Object Cannon\n  Behavior = ParticleUplinkCannonUpdate ModuleTag_01\n    \
+        TotalFiringTime = 10000\n    DamagePerSecond = 400\n    TotalDamagePulses = 40\n    \
+        WidthGrowTime = 2000\n    BeamTravelTime = 2500\n    ParticleBeamLaserName = Laser\n  \
+        End\nEnd\n\
+        Object Laser\n  Draw = W3DLaserDraw ModuleTag_01\n    OuterBeamWidth = 26.0\n  End\nEnd\n";
     let weapons = "Weapon Burn\n  PrimaryDamage = 5\n  PrimaryDamageRadius = 10\n  \
         RadiusDamageAffects = ALLIES ENEMIES NEUTRALS\n  AttackRange = 15\n  \
         DelayBetweenShots = 250\nEnd\n\
@@ -2184,10 +2193,15 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
         Weapon Emitter\n  PrimaryDamage = 8\n  PrimaryDamageRadius = 100\n  \
         DamageDealtAtSelfPosition = Yes\n  RadiusDamageAffects = ENEMIES\n  AttackRange = 100\n  \
         DelayBetweenShots = 250\nEnd\n";
-    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[objects]));
-    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut files = ObjectFiles::default();
+    files.read(objects.as_bytes()).unwrap();
+    let mut ini = WeaponIni::default();
+    ini.read(weapons.as_bytes()).unwrap();
+    ini.add_uplink_beams(&mut files);
+    let mut rules = ZeroHourRules::of_objects(files.finish());
+    rules.weapons = ini;
     let mut names = ImportNames::default();
-    for object in ["Field", "Ghost"] {
+    for object in ["Field", "Ghost", "CannonBeam"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -2205,6 +2219,7 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
         weapon: declared(weapon),
         delay_ms,
         swell: None,
+        spread: None,
     };
     assert_eq!(
         pulses("Field"),
@@ -2213,10 +2228,29 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
             pulse("weapon_emitter_pulse", 0)
         ])
     );
-    assert_eq!(pulses("Ghost"), None);
+    assert_eq!(pulses("Ghost"), Some(vec![pulse("weapon_burn_pulse", 0)]));
+    let beam = PulseData {
+        swell: Some(SwellData {
+            grow_ms: 2000,
+            shrink_ms: 2000,
+        }),
+        spread: Some(SpreadData {
+            count: NonZeroU16::new(40).unwrap(),
+            over_ms: 12000,
+        }),
+        ..pulse("weapon_cannonbeampulse_pulse", 2500)
+    };
+    assert_eq!(pulses("CannonBeam"), Some(vec![beam]));
     // Each is an attack of no slot's test, splashing about its holder, its own unit spared.
     let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
-    assert_eq!(ids, ["weapon_burn_pulse", "weapon_emitter_pulse"]);
+    assert_eq!(
+        ids,
+        [
+            "weapon_burn_pulse",
+            "weapon_cannonbeampulse_pulse",
+            "weapon_emitter_pulse"
+        ]
+    );
     let burn = &import.actions[&declared("weapon_burn_pulse")];
     assert_eq!(burn.keys.when, None);
     assert_eq!(
@@ -2233,7 +2267,6 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
         [
             ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::PulseStrike)),
             ImportLoss::Exclusive("Field".to_owned()),
-            ImportLoss::Weapon(Dropped::of("Burn", WeaponDropCause::PulseHolder)),
         ]
     );
 }

@@ -68,8 +68,8 @@ pub enum WeaponDropCause {
     /// It is a portable structure's, whose slots would pass the 256 a carrier's weapon slots
     /// number, as a carrier of 85 such upgrades or more gives.
     Slots,
-    /// Its holder fires it by itself, a `FireWeaponUpdate`, a `PointDefenseLaserUpdate`, a
-    /// `DemoTrapUpdate` or a `MinefieldBehavior`, and has no life, which a type of combat has.
+    /// Its holder fires it by itself, a `PointDefenseLaserUpdate`, a `DemoTrapUpdate` or a
+    /// `MinefieldBehavior`, and has no life, which a type of combat of more than pulses has.
     PulseHolder,
     /// Its holder fires it at its own place, and it has no radius, fires a projectile, or refills
     /// its clip at home, so as a pulse it strikes no unit.

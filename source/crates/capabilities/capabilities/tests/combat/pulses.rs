@@ -94,6 +94,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         action: weapon,
         delay: Ticks::ZERO,
         swell: None,
+        spread: None,
         aim: PulseAim::Place,
     };
     let [field, near, ally, far] = place_field(&mut game, Pulses::from([pulse]));
@@ -114,6 +115,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         action: weapon,
         delay: Ticks::new(3),
         swell: None,
+        spread: None,
         aim: PulseAim::Place,
     };
     let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
@@ -133,6 +135,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
             grow: Ticks::new(5),
             shrink: Ticks::new(5),
         }),
+        spread: None,
         aim: PulseAim::Place,
     };
     let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
@@ -142,6 +145,25 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         [[4, 6, 8, 10, 12, 14, 16]]
     );
     assert_eq!(Stats::health(&game, near), 30);
+
+    // A pulse that spreads 3 shots over 10 ticks from its delay of 1 fires in ticks 1, 1 + ⌊10 / 3⌋
+    // = 4 and 1 + ⌊20 / 3⌋ = 7, whatever its weapon's period of 2, and none after its count
+    // (superweapons.md, A pulse may spread its shots).
+    let mut game = fight_match();
+    let weapon = pulse_weapon(&mut game, 2, None, "all");
+    let pulse = Pulse {
+        action: weapon,
+        delay: Ticks::ONE,
+        swell: None,
+        spread: Some(PulseSpread {
+            count: NonZeroU16::new(3).unwrap(),
+            over: Ticks::new(10),
+        }),
+        aim: PulseAim::Place,
+    };
+    let [_, near, ..] = place_field(&mut game, Pulses::from([pulse]));
+    assert_eq!(hurt_ticks(&mut game, [near], 0, 21), [[1, 4, 7]]);
+    assert_eq!(Stats::health(&game, near), 70);
 
     // A splash spares a unit of a tag its filter refuses: of `all:!sheltered`, a sheltered enemy
     // 2 m off keeps its 100 as the plain one takes 10 a shot (04-capabilities/combat.md, A splash
@@ -154,6 +176,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         action: weapon,
         delay: Ticks::ZERO,
         swell: None,
+        spread: None,
         aim: PulseAim::Place,
     };
     let [_, near, ..] = place_field(&mut game, Pulses::from([pulse]));
@@ -200,6 +223,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
         action: weapon,
         delay: Ticks::ZERO,
         swell: None,
+        spread: None,
         aim: PulseAim::Place,
     };
     let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
@@ -213,6 +237,7 @@ fn a_pulse_splashes_about_its_unit_each_period_from_its_delay() {
             action: weapon,
             delay: Ticks::ZERO,
             swell: None,
+            spread: None,
             aim: PulseAim::Place,
         };
         let [field, near, ..] = place_field(&mut game, Pulses::from([pulse]));
@@ -256,6 +281,7 @@ fn defense(game: &mut Match, scan: u64, suicide: Option<i64>) -> (Pulse, [UnitTy
         action,
         delay: Ticks::ZERO,
         swell: None,
+        spread: None,
         aim: PulseAim::Defense(defense),
     };
     (pulse, [missile, soldier])

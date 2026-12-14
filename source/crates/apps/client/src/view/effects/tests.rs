@@ -203,6 +203,7 @@ impl Stage {
             action: zap,
             delay: Ticks::ZERO,
             swell: None,
+            spread: None,
             aim: PulseAim::Defense(Defense {
                 targets: Box::new([Filters::from([])]),
                 scan: Ticks::new(1),

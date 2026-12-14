@@ -29,7 +29,7 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R17. Superweapons**, as [its proposal](../docs/design/superweapons.md) ends it, in the batches left:
-  - [ ] **Batch 6: the Particle Cannon.** The import of the cannon's beam: its cast, its pulses and their swell, its drive and its trail's remnants; the client's charge states and its beam drawn from orbit.
+  - [ ] **Batch 6: the Particle Cannon's look.** The client's charge states of the uplink and the beam drawn from orbit, of its laser's draw, its width by its pulse's swell.
   - [ ] **Batch 7: the neutron blast.** The EMP mines' and the neutron shells' blast.
   - [ ] **Batch 8: the end.** The Zero Hour check plays each superweapon; the slice's decisions fold.
 - [ ] **R18. The other powers**, as [the roadmap](ROADMAP.md) ends it.

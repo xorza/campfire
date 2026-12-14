@@ -1,6 +1,8 @@
 use super::*;
 use crate::zero_hour::format::ini::object_ini::fight_data::IniNeutronMissile;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::rules::game_time;
 
 #[test]
@@ -322,4 +324,92 @@ fn a_neutron_missiles_death_is_an_object_that_fires_its_blasts_and_runs_its_midp
     );
     assert!(objects.named("TwiceNeutronBlast").is_none());
     assert!(weapons.get("TwiceNeutronBlast1").is_none());
+}
+
+#[test]
+fn a_cannons_beam_is_its_lasers_object_that_pulses_its_damage_at_its_place() {
+    // The cannon's beam travels 2.5 s, fires 10 s and grows 2 s: each of its 40 pulses deals
+    // 10 s × 400 / 40 = 100 within half its laser's outer width of 26 times 3.4, 44.2, and waits
+    // its firing and shrink, 12 s, as its spread times it. Its beam is its laser's object, which
+    // fires the pulse from its travel on. A cannon of no pulse, and one
+    // of no laser, make none (superweapons.md, The Particle Cannon's beam is a unit its building
+    // drives).
+    const CANNONS: &str = "\
+        Object Laser\n KindOf = IMMOBILE\n VisionRange = 100\n\
+         Draw = W3DLaserDraw M1\n  OuterBeamWidth = 26.0\n End\n\
+        End\n\
+        Object Cannon\n\
+         Behavior = ParticleUplinkCannonUpdate M1\n  SpecialPowerTemplate = Uplink\n\
+          TotalFiringTime = 10000\n  DamagePerSecond = 400\n  TotalDamagePulses = 40\n\
+          WidthGrowTime = 2000\n  BeamTravelTime = 2500\n  DamageType = PARTICLE_BEAM\n\
+          DamageRadiusScalar = 3.4\n  ParticleBeamLaserName = Laser\n\
+          DamagePulseRemnantObjectName = Remnant\n  ManualDrivingSpeed = 20\n\
+          ManualFastDrivingSpeed = 40\n  DoubleClickToFastDriveDelay = 500\n End\n\
+        End\n\
+        Object Pulseless\n\
+         Behavior = ParticleUplinkCannonUpdate M1\n  TotalFiringTime = 10000\n\
+          WidthGrowTime = 2000\n  ParticleBeamLaserName = Laser\n End\n\
+        End\n\
+        Object Unlit\n\
+         Behavior = ParticleUplinkCannonUpdate M1\n  TotalDamagePulses = 40\n End\n\
+        End\n";
+    let mut files = ObjectFiles::default();
+    files.read(CANNONS.as_bytes()).unwrap();
+    let mut weapons = WeaponIni::default();
+    weapons.add_uplink_beams(&mut files);
+    let objects = files.finish();
+    let cannon = IniUplinkCannon {
+        power: Some("Uplink".to_owned()),
+        travel_ms: 2500.0,
+        firing_ms: 10000.0,
+        grow_ms: 2000.0,
+        pulses: 40,
+        damage_per_second: 400.0,
+        damage_type: DamageType::ParticleBeam,
+        death_type: DeathType::Lasered,
+        radius_scalar: 3.4,
+        laser: Some("Laser".to_owned()),
+        remnant: Some("Remnant".to_owned()),
+        speed: 20.0,
+        fast_speed: 40.0,
+        double_click_ms: 500.0,
+    };
+    assert_eq!(
+        objects.named("Cannon").unwrap().uplink_cannon(),
+        Some(&cannon)
+    );
+    let laser = objects.named("Laser").unwrap();
+    let beam = objects.named("CannonBeam").unwrap();
+    assert_eq!(beam.kinds(), laser.kinds());
+    assert_eq!(beam.draws(), laser.draws());
+    assert_eq!(beam.beam_of.as_ref(), Some(&cannon));
+    let pulse = IniFireWeapon {
+        weapon: Some("CannonBeamPulse".to_owned()),
+        delay_ms: 2500.0,
+        exclusive_ms: 0.0,
+    };
+    assert_eq!(beam.fire_weapons(), [pulse]);
+    let radius = 26.0_f32 * 0.5 * 3.4;
+    assert_eq!(
+        weapons.get("CannonBeamPulse"),
+        Some(&IniWeapon {
+            damage: 100.0,
+            radius,
+            range: radius,
+            damage_type: DamageType::ParticleBeam,
+            death_type: DeathType::Lasered,
+            delay: ShotDelay::Fixed(12000),
+            ..IniWeapon::default()
+        })
+    );
+    for cannon in ["Pulseless", "Unlit"] {
+        assert!(
+            objects.named(&format!("{cannon}Beam")).is_none(),
+            "{cannon}"
+        );
+        assert!(
+            weapons.get(&format!("{cannon}BeamPulse")).is_none(),
+            "{cannon}"
+        );
+    }
 }

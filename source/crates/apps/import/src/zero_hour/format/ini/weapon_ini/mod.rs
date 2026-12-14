@@ -5,6 +5,7 @@ use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniLine, IniText};
 use crate::zero_hour::format::ini::object_ini::neutron_blast::{BlastShot, NeutronBlast};
+use crate::zero_hour::format::ini::object_ini::uplink_beam::{BeamPulse, UplinkBeam};
 use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
 
@@ -292,6 +293,21 @@ impl WeaponIni {
         }
     }
 
+    /// Adds to `objects` the beam object of each object of a cannon, and its weapon to these,
+    /// unless an object or a weapon of the name is read, which no install holds
+    /// (superweapons.md, The Particle Cannon's beam is a unit its building drives).
+    pub(crate) fn add_uplink_beams(&mut self, objects: &mut ObjectFiles) {
+        for beam in UplinkBeam::of_all(objects) {
+            let free = objects.named(&beam.object.name).is_none()
+                && !self.weapons.contains_key(&beam.weapon);
+            if free {
+                self.weapons
+                    .insert(beam.weapon, IniWeapon::of_beam(beam.pulse));
+                objects.add(beam.object);
+            }
+        }
+    }
+
     /// Its weapons, by their names.
     pub(crate) const fn weapons(&self) -> &BTreeMap<String, IniWeapon> {
         &self.weapons
@@ -363,6 +379,20 @@ impl IniWeapon {
                 fire_list: Some(list.clone()),
                 ..Self::default()
             },
+        }
+    }
+
+    /// The weapon of a beam's `pulse`, its radius its range (superweapons.md, The Particle
+    /// Cannon's beam is a unit its building drives).
+    fn of_beam(pulse: BeamPulse) -> Self {
+        Self {
+            damage: pulse.damage,
+            radius: pulse.radius,
+            range: pulse.radius,
+            damage_type: pulse.damage_type,
+            death_type: pulse.death_type,
+            delay: ShotDelay::Fixed(pulse.wait_ms.ceil() as i32),
+            ..Self::default()
         }
     }
 

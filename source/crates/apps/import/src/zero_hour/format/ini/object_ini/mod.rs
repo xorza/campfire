@@ -63,12 +63,14 @@ pub(crate) mod ini_supply;
 pub(crate) mod ini_topple;
 pub(crate) mod ini_upgrade_die;
 pub(crate) mod ini_upgrade_module;
+pub(crate) mod ini_uplink_cannon;
 pub(crate) mod ini_voices;
 pub(crate) mod module_class;
 pub(crate) mod neutron_blast;
 pub(crate) mod object_kinds;
 pub(crate) mod object_reading;
 pub(crate) mod set_condition;
+pub(crate) mod uplink_beam;
 
 /// The objects of Zero Hour's object INI files, as `ThingFactory` reads them, each with what its
 /// draw modules show by default, every file read.

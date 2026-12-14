@@ -12,7 +12,8 @@ use crate::attack_data::ClipRefill;
 use crate::combat_data::CombatData;
 use crate::defense_data::DefenseData;
 use crate::error::{DefenseError, PulseError};
-use crate::pulse_data::{PulseData, SwellData};
+use crate::pulse_data::{PulseData, SpreadData, SwellData};
+use crate::pulse_spread::PulseSpread;
 use crate::swell::Swell;
 use crate::weapon::Weapon;
 
@@ -23,14 +24,15 @@ use crate::weapon::Weapon;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulses(Box<[Pulse]>);
 
-/// A pulse: its attack, the ticks from its unit's spawn to its first shot, what it fires at, and
-/// how its splash swells, if it does.
+/// A pulse: its attack, the ticks from its unit's spawn to its first shot, what it fires at, how
+/// its splash swells and how its shots spread, if they do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulse {
     pub action: ActionId,
     pub delay: Ticks,
     pub aim: PulseAim,
     pub swell: Option<Swell>,
+    pub spread: Option<PulseSpread>,
 }
 
 /// What a pulse fires at: its unit's place, or, for a defense, the unit its scan tracks.
@@ -123,11 +125,16 @@ impl Pulses {
                     weapon,
                     delay_ms,
                     swell,
+                    spread,
                 } = data;
                 let action = named(weapon)?;
                 let broken = |problem| unit.at().rule(problem);
-                if let Some(problem) = Self::problem(weapon, weapons.get(action)) {
+                let held = weapons.get(action);
+                if let Some(problem) = Self::problem(weapon, held) {
                     return Err(broken(problem));
+                }
+                if spread.is_some() && held.is_some_and(|held| held.clip_rules().is_some()) {
+                    return Err(broken(PulseError::SpreadClip(weapon.clone())));
                 }
                 let ticks = |ms| cx.rate().ticks(ms).ok_or(TimeTooLarge);
                 let delay = ticks(*delay_ms).map_err(|time| broken(PulseError::from(time)))?;
@@ -139,11 +146,16 @@ impl Pulses {
                 });
                 let swell = swell.transpose();
                 let swell = swell.map_err(|time| broken(PulseError::from(time)))?;
+                let spread = spread.map(|SpreadData { count, over_ms }| {
+                    let over = ticks(over_ms).map_err(|time| broken(PulseError::from(time)))?;
+                    Ok(PulseSpread { count, over })
+                });
                 Ok(Pulse {
                     action,
                     delay,
                     aim: PulseAim::Place,
                     swell,
+                    spread: spread.transpose()?,
                 })
             };
             let defense = |data: &DefenseData| {
@@ -172,6 +184,7 @@ impl Pulses {
                     action,
                     delay: Ticks::ZERO,
                     swell: None,
+                    spread: None,
                     aim: PulseAim::Defense(Defense {
                         targets: targets.collect::<Result<_, _>>()?,
                         scan,

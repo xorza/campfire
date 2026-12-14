@@ -10,10 +10,15 @@ pub(crate) fn of_ms(ms: i32) -> Result<u64, TimeError> {
     of_duration(ms as f32)
 }
 
-/// The milliseconds of the frames the game turns `ms` into: its `ceil(ms × 0.03)` in its `f32`
+/// The milliseconds of the frames the game turns `ms` into (`frames_of_duration`).
+pub(crate) fn of_duration(ms: f32) -> Result<u64, TimeError> {
+    frames_of_duration(ms).map(frames_ms)
+}
+
+/// The frames the game turns `ms` into: its `ceil(ms × 0.03)` in its `f32`
 /// (`INI::parseDurationUnsignedInt`); `Negative` for a time below 0, and `PastInt` for one not
 /// finite or of more frames than the game's `Int` holds.
-pub(crate) fn of_duration(ms: f32) -> Result<u64, TimeError> {
+pub(crate) fn frames_of_duration(ms: f32) -> Result<u64, TimeError> {
     /// 2³¹, the least count of frames past an `Int`.
     const PAST_INT: f64 = 2_147_483_648.0;
     if ms < 0.0 {
@@ -29,8 +34,7 @@ pub(crate) fn of_duration(ms: f32) -> Result<u64, TimeError> {
         clippy::cast_sign_loss,
         reason = "a whole count of frames at least 0 and below 2³¹"
     )]
-    let frames = frames as u64;
-    Ok(frames_ms(frames))
+    Ok(frames as u64)
 }
 
 /// The milliseconds of a wait of `ms`, a real time the game keeps in frames
