@@ -44,6 +44,7 @@ mod defense_play;
 mod demolitions_play;
 mod deploy_play;
 mod drone_play;
+mod drop_zone_play;
 mod entry_play;
 mod error;
 mod failure;

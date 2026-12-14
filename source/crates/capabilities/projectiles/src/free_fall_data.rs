@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::ProjectileDataError;
 
-/// A projectile's `fall`, a free fall (strikes-from-the-air.md, A dropped bomb falls from rest):
+/// A projectile's `fall`, a free fall (04-capabilities/actions.md, A dropped bomb falls from rest):
 /// from rest where it launches, it falls by `gravity` m/s², slowed by the air in proportion to its
 /// speed so that it tends to its projectile's speed, until its height is below `end_height`
 /// meters, or it meets the ground or a unit its `hits` selects.

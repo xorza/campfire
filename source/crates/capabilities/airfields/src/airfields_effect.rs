@@ -21,7 +21,7 @@ use crate::run_entries::{RunEntries, RunEntry};
 pub(crate) enum AirfieldsEffect {
     /// A run of `unit_type`, from the play area's `edge`, `lead` meters back in `formation`, for
     /// `side`, from the acting unit's place `source` toward `target`, of `drops` and `dive`, each
-    /// aircraft with its draw in the formation's order (strikes-from-the-air.md, A run is an
+    /// aircraft with its draw in the formation's order (04-capabilities/airfields.md, A run is an
     /// effect of airfields).
     Run {
         unit_type: UnitType,
@@ -51,13 +51,13 @@ impl Effect for AirfieldsEffect {
     const KIND: EffectKind = EffectKind::Change;
 
     /// Lays a run's aircraft over the map, each at its flight's height and at its top speed, as
-    /// entries due the tick after the call's, its wait later, and as many more as its flight
-    /// takes from its start to the bounds, so each enters where it would be, whatever stage the
-    /// call ran in (strikes-from-the-air.md, A run's aircraft enter the bounds as their flight
-    /// would; strikes-from-the-air.md, A run may wait). Each flies to the target plus its offset
-    /// in the formation, and drops at the target plus its offset times `1 − converge` plus its
-    /// scatter, both held to the map's bounds (strikes-from-the-air.md, A formation is a V behind
-    /// its lead); each dives at where it drops.
+    /// entries due the tick after the call's, its wait later, and as many more as its flight takes
+    /// from its start to the bounds, so each enters where it would be, whatever stage the call ran
+    /// in (04-capabilities/airfields.md, A run's aircraft enter the bounds as their flight would;
+    /// 04-capabilities/airfields.md, A run may wait). Each flies to the target plus its offset in
+    /// the formation, and drops at the target plus its offset times `1 − converge` plus its
+    /// scatter, both held to the map's bounds (04-capabilities/airfields.md, A formation is a V
+    /// behind its lead); each dives at where it drops.
     fn apply(self, world: &mut World, _: &mut Frame) {
         let Self::Run {
             unit_type,

@@ -31,7 +31,7 @@ use crate::zero_hour::types::import_names::{PlannedType, ProductionNames};
 
 /// A list of a strike power as its conversion plans it, before it types anything: a run of each
 /// of its `DeliverPayload` nuggets, in their order, as `ObjectCreationList::create` runs each
-/// nugget (strikes-from-the-air.md, A strike power is a cast of a run).
+/// nugget (09-zero-hour.md, A strike power is a cast of a run).
 #[derive(Debug)]
 pub(crate) struct StrikeList<'r> {
     runs: Vec<PlannedRun<'r>>,
@@ -316,10 +316,10 @@ impl<'r> PlannedRun<'r> {
     /// starts a transport past its dive then: from that distance to `DiveEndDistance`, and, of a
     /// `StrafingWeaponSlot`, a strafe `strafe` of the weapon `transport`'s weapon set of no
     /// condition holds there, a detonation of its attack every delay between its shots, walking
-    /// `100 × (1 − 0.33)` along its heading, the length `DeliverPayloadAIUpdate::update` walks
-    /// its strafe point whatever its `StrafeLength` (strikes-from-the-air.md, A run may dive and
-    /// strafe). `Strafe` for a dive that does not end within its start, a slot of no weapon, or
-    /// a weapon of no file, of a clip, of a random delay, or of no attack the import makes;
+    /// `100 × (1 − 0.33)` along its heading, the length `DeliverPayloadAIUpdate::update` walks its
+    /// strafe point whatever its `StrafeLength` (04-capabilities/airfields.md, A run may dive and
+    /// strafe). `Strafe` for a dive that does not end within its start, a slot of no weapon, or a
+    /// weapon of no file, of a clip, of a random delay, or of no attack the import makes;
     /// `StrikeNumber` for a distance the engine does not hold.
     fn dive(
         rules: &ZeroHourRules,
@@ -417,8 +417,8 @@ impl<'r> PlannedPayload<'r> {
     }
 
     /// The rider `object` of `rules`, each in a new `container` of a `ParachuteContain`, which
-    /// sinks to the run's target of `deliver`'s `ParachuteDirectly`, as `DeliverPayloadNugget`
-    /// puts each item in a new `PutInContainer` object (strikes-from-the-air.md, A parachute is a
+    /// sinks to the run's target of `deliver`'s `ParachuteDirectly`, as `DeliverPayloadNugget` puts
+    /// each item in a new `PutInContainer` object (04-capabilities/interaction.md, A parachute is a
     /// flying container); `losses` takes its free fall and its drift. `Payload` for another
     /// container, or an object of no unit type.
     fn parachute(
@@ -456,13 +456,14 @@ impl<'r> PlannedPayload<'r> {
     }
 
     /// The visible items of `deliver`, of `rules`: missiles of `VisiblePayloadTemplateName`,
-    /// `VisibleItemsDroppedPerInterval` a drop, which divides `VisibleNumBones`, each of the projectile type its object flies as the weapon
-    /// `VisiblePayloadWeaponTemplate` fires it, whose end sets off that weapon's attack, as
-    /// `DeliverPayloadAIUpdate` fires each at its target (strikes-from-the-air.md, A visible
-    /// payload is the drop's missiles); `losses` takes the bones they leave from, and the
-    /// transport's velocity they take. `StrikeNumber` for a count of none a drop, of more than
-    /// 255, or that does not divide the count of bones; `Missile` for an object of no file or that
-    /// flies as no projectile, or a weapon of no file or that its missile does not set off.
+    /// `VisibleItemsDroppedPerInterval` a drop, which divides `VisibleNumBones`, each of the
+    /// projectile type its object flies as the weapon `VisiblePayloadWeaponTemplate` fires it,
+    /// whose end sets off that weapon's attack, as `DeliverPayloadAIUpdate` fires each at its
+    /// target (09-zero-hour.md, A visible payload is the drop's missiles); `losses` takes the bones
+    /// they leave from, and the transport's velocity they take. `StrikeNumber` for a count of none
+    /// a drop, of more than 255, or that does not divide the count of bones; `Missile` for an
+    /// object of no file or that flies as no projectile, or a weapon of no file or that its missile
+    /// does not set off.
     fn missile(
         rules: &'r ZeroHourRules,
         deliver: &IniDeliverPayload,

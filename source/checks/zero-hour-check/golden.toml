@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "ad81c3bb8050f9bc794481a14fb462699748f1845d87b494578d57eccb5fc717"
+game = "f2094c2eabc8a6b3b57021e0405333a204dacd750112210d3099c19bf2ac9864"
 rules = "867de3e22375eff41560da6c719e5e12624ba136dedfb0af6954749561d59eee"
 
 [map]
@@ -285,6 +285,11 @@ paralyzed = true
 paralysis = 152
 hold = 424
 holding = [false, true]
+
+[drop_zone]
+entered = 3665
+taken = 414
+left = 628
 
 [drone]
 launched = 152

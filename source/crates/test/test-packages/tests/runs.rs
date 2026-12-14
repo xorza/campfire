@@ -1,5 +1,5 @@
 //! A run in the 3v3: hawks that fly in from the map's edge at a point, which loads, and each flaw
-//! of a run, which fails the load with its own problem (strikes-from-the-air.md, A run is an
+//! of a run, which fails the load with its own problem (04-capabilities/airfields.md, A run is an
 //! effect of airfields).
 use campfire_actions::{ActionProblem, SlotError};
 use campfire_airfields::RunError;
@@ -23,7 +23,7 @@ const MODE: &str = "moba-3v3";
 /// converge halfway and scatter 5 m, each dropping two bombs a second apart within 30 m and
 /// diving from 60 m to 20, strafing a bomb every 100 ms up to 40 m ahead; and a
 /// death that aims at nothing and lets a gas fall from where its unit died
-/// (strikes-from-the-air.md, A bomb's gas is its death's delivery).
+/// (09-zero-hour.md, A bomb's gas is its death's delivery).
 const HAWKS: [(&str, Edit<'static>); 6] = [
     (
         MANIFEST,
@@ -70,9 +70,9 @@ const fn run(written: &'static str) -> Edit<'static> {
 
 const FLAWS: [Flaw; 13] = [
     // A run's type is one of its package that flies on wings; its lead, spacing, scatter and
-    // reaches lie from 0 to the world's bound, its convergence from 0 to 1; and it drops an
-    // action of its package of the `drop` kind (strikes-from-the-air.md, A drop is an action cast
-    // at the run's target).
+    // reaches lie from 0 to the world's bound, its convergence from 0 to 1; and it drops an action
+    // of its package of the `drop` kind (04-capabilities/airfields.md, A drop is an action cast at
+    // the run's target).
     Flaw::of(
         MODE_DATA,
         run(r#"[{ run = { unit_type = "kraken" } }]"#),
@@ -148,7 +148,7 @@ const FLAWS: [Flaw; 13] = [
         },
     ),
     // A dive ends within its start, and strafes an action of the `drop` kind
-    // (strikes-from-the-air.md, A run may dive and strafe).
+    // (04-capabilities/airfields.md, A run may dive and strafe).
     Flaw::of(
         MODE_DATA,
         run(r#"[{ run = { unit_type = "hawk", dive = { start = "10", end = "10" } } }]"#),

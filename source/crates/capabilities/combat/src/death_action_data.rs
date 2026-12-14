@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// death kinds it runs for, `deaths`, every kind when empty. It sits in no slot, so it takes a
 /// script, params, the `on_resolve` list and a delivery with its `on_hit` and `on_end` lists
 /// alone (04-capabilities/combat.md, A death action tests its unit and its killer;
-/// 04-capabilities/combat.md, A death action may test the kind; strikes-from-the-air.md, A bomb's
+/// 04-capabilities/combat.md, A death action may test the kind; 09-zero-hour.md, A bomb's
 /// gas is its death's delivery).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

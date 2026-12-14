@@ -77,6 +77,8 @@ pub(crate) enum Play {
     Deploy,
     /// America's strategy center unpacks Bombardment, then changes to Hold the Line.
     Plan,
+    /// America's supply drop zone takes a cargo plane's crates, and another an interval later.
+    DropZone,
     /// America's Crusader buys a Battle drone, which follows it, welds it and fights beside it,
     /// frees it to buy another as it is shot down, and falls with it.
     Drone,

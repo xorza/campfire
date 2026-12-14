@@ -415,7 +415,7 @@ impl MapImport {
 
     /// The play area: the first boundary's, from the world's corner, as `getExtent` gives it, a
     /// point at the corner for a map of none, its `y` the engine's `−z`; held to `bounds`, as a
-    /// boundary may reach past the heights (strikes-from-the-air.md, A run enters at the play
+    /// boundary may reach past the heights (04-capabilities/airfields.md, A run enters at the play
     /// area's edge nearest its source).
     fn play(heights: &MapHeights, bounds: Bounds) -> Bounds {
         let [x, y] = heights.boundary.unwrap_or([0, 0]);

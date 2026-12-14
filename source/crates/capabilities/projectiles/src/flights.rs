@@ -476,12 +476,12 @@ impl TickFlights<'_> {
     /// its `LAUNCH` state (04-capabilities/actions.md, A steered flight may coast before it
     /// ignites). As its fuel from its ignition runs out it ends where it stands, or, of a steer
     /// that falls, falls from where it stood along its last step's velocity by its gravity, each
-    /// point computed from that start (04-capabilities/actions.md, A steered flight may
-    /// fall). Else its speed gains its acceleration up to its type's speed. Within its lock of its
-    /// goal on the ground, its tracked unit's center, or within its point's lock of its point, it
-    /// steps straight at it; else it turns toward its goal, raised to its cruise height over the
-    /// goal's ground until its dive, by at most its turn, none within its straight run, and steps
-    /// along its heading. It ends where it leaves the world's bound, or meets the ground of a planar map.
+    /// point computed from that start (04-capabilities/actions.md, A steered flight may fall). Else
+    /// its speed gains its acceleration up to its type's speed. Within its lock of its goal on the
+    /// ground, its tracked unit's center, or within its point's lock of its point, it steps
+    /// straight at it; else it turns toward its goal, raised to its cruise height over the goal's
+    /// ground until its dive, by at most its turn, none within its straight run, and steps along
+    /// its heading. It ends where it leaves the world's bound, or meets the ground of a planar map.
     /// At its point, unless it coasts, its sphere of half its width meets the volumes of the living
     /// units its type's `hits` selects, and of the unit it aimed at, never its source's
     /// (04-capabilities/actions.md, A steered flight meets the units on its way): the one of the
@@ -634,7 +634,7 @@ impl TickFlights<'_> {
         false
     }
 
-    /// Drops `aloft` a tick of its fall (strikes-from-the-air.md, A dropped bomb falls from
+    /// Drops `aloft` a tick of its fall (04-capabilities/actions.md, A dropped bomb falls from
     /// rest): it stands below where it fell from by its drop over the ticks it fell, each tick's
     /// point computed from the start. Its sphere of half its width there meets the volumes of the
     /// living units its type's `hits` selects, and of the unit it aimed at, never its source's,

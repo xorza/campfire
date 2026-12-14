@@ -30,7 +30,7 @@ pub(crate) enum ActionsEffect {
     },
     /// A unit a listed `spawn` makes inside a new container, `at` its place: the container spawns
     /// there as `container` says, the unit inside it as its rider, and walks to `to` when it is
-    /// given (strikes-from-the-air.md, A parachute is a flying container).
+    /// given (04-capabilities/interaction.md, A parachute is a flying container).
     SpawnInside {
         at: SpawnAt,
         container: SpawnAt,

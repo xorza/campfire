@@ -4,6 +4,8 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Decide
 
+- **Zero Hour check.** No play casts a strike from the air: each needs a general's rank of 3 or 5, which a play reaches only by its kills, as a skirmish of the original starts every player at rank 1 and only a campaign or a map script adds rank; the options are a play that earns the rank by kills, or a rank a map's script grants once R31 runs them.
+
 ## Research
 
 - **Abilities.** A cast is ready as its unit spawns, where Zero Hour's special powers start their recharge as their object is made (`SpecialPowerModule::onObjectCreated`), so a new Black Lotus's hack waits its whole `ReloadTime` in the original and none in the import.
@@ -15,6 +17,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Game tools.** `game_start` of the client with `local --data target/il21-data … target/zh-check/game`, paths relative to `source/` as its description gives them, ends at once with "the client does not start" and no cause, where the same paths made absolute start the match, and the same relative command in a shell from `source/` starts it too.
 - **Import.** A combat cycle ridden by a Terrorist sets off no bomb as it dies: its `FireWeaponWhenDeadBehavior` of `RequiredStatus = STATUS_RIDER5`, the status the rider gives, drops, as a death action tests no tag.
 - **Import.** A slow death's `ExemptStatus` is not read, so a slow death that the original skips for its status, as a demo trap's `ExemptStatus = UNDER_CONSTRUCTION`, still fires its phase weapons as a death action, which tests no status.
+- **Interaction.** Under `cargo zero-hour --record`, the state copy that follows a match misses a write to `interaction.riding`: the entry play fails after tick 1, and the drop zone play after the tick its first crate leaves its parachute.
 - **Navigation.** America's start dozer on Tournament Desert's base start, at (1004.8, −475.9) by its command center, ordered to repair the barracks at (874.8, −583.6), drives 10 m and arrives short at (995, −495), where no route leaves the buildings round it; ordered to (1007.8, −1243.2) by the map's middle, it stops at (1005, −495), and the dozers its command center trained, at (944.8, −395.9) and (894.8, −395.9), take no goal at all.
 - **Navigation.** China's Nuke Cannon, trained by its war factory on Tournament Desert's base start, leaves the factory to (985, −2295), and ordered to (1007.8, −1343.2) by the map's middle, takes a step and stops, with no route out of the buildings round it.
 - **Navigation.** Two Crusaders ordered in one tick from America's base start on Tournament Desert to points 40 m or 100 m apart west of the map's middle: the second stops at a cell's center 32 m short of its goal, while ordered alone it stands at its goal.

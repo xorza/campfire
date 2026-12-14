@@ -208,6 +208,7 @@ impl CrateCx<'_> {
         if !collide.building_pickup && !collide.required.kinds.holds(ObjectKind::Structure) {
             tags.push(tag(&names.structure, true));
         }
+        tags.push(tag(&names.parachute, true));
         if let Some(science) = &science {
             tags.push(tag(science, false));
         }

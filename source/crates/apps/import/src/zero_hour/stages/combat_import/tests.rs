@@ -2453,7 +2453,7 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
          SecondaryTargetTypes = INFANTRY\n    ScanRate = 500\n    ScanRange = 120.0\n    \
          PredictTargetVelocityFactor = 3.0\n  End\n",
         &defense("ModuleTag_03", "Gun", "SMALL_MISSILE"),
-        &defense("ModuleTag_04", "Laser", "PARACHUTE"),
+        &defense("ModuleTag_04", "Laser", "HULK"),
         &defense("ModuleTag_05", "Skyward", "SMALL_MISSILE"),
         "  Behavior = PointDefenseLaserUpdate ModuleTag_06\n  End\nEnd\nObject Ghost\n",
         &defense("ModuleTag_01", "Laser", "SMALL_MISSILE"),

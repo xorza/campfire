@@ -44,7 +44,7 @@ pub(crate) struct ObjectKinds(u64);
 /// (04-capabilities/vision.md, A disguise is a look and a pass); and an object that can attack,
 /// which a battle plan's members may be (09-zero-hour.md, A plan's bonuses are its player's
 /// modifier); and a money hacker, which an Internet Center takes (04-capabilities/interaction.md, A
-/// rider may work inside).
+/// rider may work inside); and a parachute, which takes no crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -70,6 +70,7 @@ pub(crate) enum ObjectKind {
     HugeVehicle,
     Dozer,
     Parachutable,
+    Parachute,
     Projectile,
     PortableStructure,
     #[name = "forceattackable"]

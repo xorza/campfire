@@ -839,6 +839,29 @@ pub(crate) struct DroneTicks {
     pub(crate) downed: u64,
 }
 
+/// The drop zone play's steps (09-zero-hour.md, A drop zone's run is an interval;
+/// 09-zero-hour.md, A crate object is a pickup): its ticks, the crates the first cargo plane
+/// brought, the money the ticks the zone took them in paid, and the ticks from the first plane's
+/// entry to the next's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DropZoneSteps {
+    pub(crate) ticks: DropZoneTicks,
+    pub(crate) crates: usize,
+    pub(crate) paid: i64,
+    pub(crate) again: u64,
+}
+
+/// The ticks of the drop zone play's steps no closed form gives: the cargo plane's entry from the
+/// match's first tick, and, from its entry, the zone's take of
+/// the last of its crates and its leaving past the map's bounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DropZoneTicks {
+    pub(crate) entered: u64,
+    pub(crate) taken: u64,
+    pub(crate) left: u64,
+}
+
 /// The deploy play's steps (04-capabilities/combat.md, A type may deploy to attack): the ticks the
 /// Nuke Cannon took to stand deployed from its order to fire, then to fire, then to stand packed
 /// from its order to walk, and whether it packed where it stood.
@@ -1619,6 +1642,21 @@ impl HijackSteps {
             hijacked: true,
             spent: true,
             scales: [Num::ZERO, Num::ONE, Num::ONE],
+        }
+    }
+}
+
+impl DropZoneSteps {
+    /// The steps of `ticks` when the plane brings its 6 crates, one a drop, each the zone takes
+    /// paying its `MoneyProvided` of 250, 6 × 250 = 1,500 in all, and the next plane enters an
+    /// interval of 120 s after the first, as the drop zone's `MinDelay` and `MaxDelay` of
+    /// 120,000 ms set it, its run alike.
+    pub(crate) const fn expected(ticks: DropZoneTicks) -> Self {
+        Self {
+            ticks,
+            crates: 6,
+            paid: 6 * 250,
+            again: 120 * HZ,
         }
     }
 }

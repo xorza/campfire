@@ -233,7 +233,7 @@ fn a_run_flies_in_from_the_edge_nearest_its_caster_in_its_v_and_leaves_past_the_
     };
     // A run cast at a unit aims at its place: at (−20, 0, 20), it enters at the corner of most x
     // and least z, (50, −50), as a drop zone's interval casts its run at the zone
-    // (strikes-from-the-air.md, A drop zone's run is an interval).
+    // (09-zero-hour.md, A drop zone's run is an interval).
     for (aim, corner) in [
         (RunAim::Point((20, 0, -20)), (-50, 8, 50)),
         (RunAim::Unit((-20, 0, 20)), (50, 8, -50)),

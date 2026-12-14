@@ -204,10 +204,15 @@ Object Empty
   Behavior = TransportContain ModuleTag_06
   End
 End
+Object Wreck
+  KindOf = HULK
+  Locomotor = SET_NORMAL TankTreads
+  TransportSlotCount = 1
+End
 Object Odd
   Behavior = TransportContain ModuleTag_06
     Slots = 2
-    AllowInsideKindOf = INFANTRY PARACHUTE
+    AllowInsideKindOf = INFANTRY HULK
   End
 End
 Object Fortress
@@ -350,6 +355,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         ("nerd", 1),
         ("overlord", 3),
         ("ranger", 1),
+        ("wreck", 1),
     ]
     .map(|(name, room)| (type_name(name), size(room)));
     let riders: Vec<(TypeName, RidesData)> = additions
@@ -663,8 +669,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     );
     // Each other module, and each container no tag of the mode can say who rides, goes: the clinic,
     // which heals in no time; the bomber, which takes no unit that rides; the locked, which takes
-    // no ally; the empty, of no room; the odd, of a kind the import does not read. The fire base's
-    // station points, the overfull's payload and the Chinook's two exit paths are lost.
+    // no ally; the empty, of no room; the odd, of a rider kind no tag says, the wreck's. The fire
+    // base's station points, the overfull's payload and the Chinook's two exit paths are lost.
     let dropped = losses.dropped(|loss| match loss {
         ImportLoss::Contain(dropped) => Some(dropped),
         _ => None,

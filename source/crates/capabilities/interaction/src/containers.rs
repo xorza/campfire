@@ -440,7 +440,7 @@ impl Containers {
 
     /// Starts the exit of every rider of each container that lands its riders and stood on the
     /// ground this tick, as Zero Hour's parachute lets its rider out as it touches the ground
-    /// (`ParachuteContain::onCollide`) (strikes-from-the-air.md, A parachute is a flying
+    /// (`ParachuteContain::onCollide`) (04-capabilities/interaction.md, A parachute is a flying
     /// container).
     pub(crate) fn alight(
         mut containers: Alighting<'_, '_>,
@@ -828,7 +828,7 @@ impl Containers {
     /// Spawns the rider a spawn put inside the container of `entity`, which the spawner spawned,
     /// then the riders of its payload, inside it, in their order, each of its team and its
     /// player, as it comes full (04-capabilities/interaction.md, A container may come full;
-    /// strikes-from-the-air.md, A parachute is a flying container).
+    /// 04-capabilities/interaction.md, A parachute is a flying container).
     pub(crate) fn fill(world: &mut World, entities: &[Entity]) {
         for &entity in entities {
             let Some(container_id) = world.get::<StableId>(entity).copied() else {

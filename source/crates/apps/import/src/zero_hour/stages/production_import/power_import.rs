@@ -161,7 +161,7 @@ impl PowerImport {
     /// aim, whose list delivers a strike from the air, and of the power's first producer's lists
     /// alone; its action and the
     /// marker's object, which the cast's area is, unless it drops the button
-    /// (strikes-from-the-air.md, A strike power is a cast of a run).
+    /// (09-zero-hour.md, A strike power is a cast of a run).
     pub(super) fn power<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
@@ -192,7 +192,7 @@ impl PowerImport {
             .find(|module| module.power.as_deref() == Some(name))
             .ok_or(PowerDropCause::NoPower)?;
         // A list at the play area's edge is a strike's, from the side nearest the building or
-        // the corner farthest from the aim (strikes-from-the-air.md, A run may enter at the
+        // the corner farthest from the aim (04-capabilities/airfields.md, A run may enter at the
         // corner farthest from its target).
         let edge = match module.location {
             CreateLocation::AtLocation => None,
@@ -344,9 +344,9 @@ impl PowerImport {
     }
 
     /// The strike of the power `at`, whose list `list` delivers it from the play area's `edge`
-    /// (strikes-from-the-air.md, A strike power is a cast of a run), as
+    /// (09-zero-hour.md, A strike power is a cast of a run), as
     /// `StrikeList` converts it, and each `UpgradeOCL` a level of its list, whose science's perk
-    /// gives its producer the level's tag, the perk's name (strikes-from-the-air.md, A strike's
+    /// gives its producer the level's tag, the perk's name (09-zero-hour.md, A strike's
     /// level is the first case its caster's tags hold); while its producer holds the tag of the
     /// power's science's perk, or else of the upgrade its button needs, if any. `losses` takes
     /// what each list loses.

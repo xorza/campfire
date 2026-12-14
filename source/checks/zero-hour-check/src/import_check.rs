@@ -39,13 +39,13 @@ use crate::failure::{CheckFailure, Differs};
 use crate::golden::{Golden, Measured};
 use crate::pins::{
     AvengerSteps, BikeSteps, CaptureSteps, CombatSteps, ContainedCounts, CrateCounts, CrushSteps,
-    DemolitionsSteps, DrivenCounts, DroneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps,
-    Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps,
-    LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps,
-    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
-    SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts, StealthSteps, SuppliedCounts,
-    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
-    UpgradeSteps, UpgradedCounts, WorkerSteps,
+    DemolitionsSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps,
+    FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts,
+    HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps,
+    PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
+    SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps, StealthCounts,
+    StealthSteps, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps,
+    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
@@ -1272,6 +1272,19 @@ impl ImportCheck<'_> {
                 info!(
                     steps = ?plan,
                     "player 1's strategy center unpacked Bombardment, then changed to Hold the Line"
+                );
+            }
+            PlayOutcome::DropZone(zone) => {
+                let ticks = zone.ticks;
+                let expected =
+                    DropZoneSteps::expected(self.pinned(|golden| golden.drop_zone, ticks));
+                self.failures
+                    .extend(Differs::of(zone, expected).map(CheckFailure::DropZonePlay));
+                self.measured.drop_zone = Some(ticks);
+                info!(
+                    steps = ?zone,
+                    "player 1's supply drop zone took a cargo plane's crates, and another plane an \
+                     interval later"
                 );
             }
             PlayOutcome::Drone(drone) => {

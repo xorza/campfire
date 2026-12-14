@@ -21,7 +21,7 @@ pub enum SupplyDropCause {
     LongName,
     /// An `OCLUpdate` the import does not convert to a drop zone: of a faction's lists or one
     /// that waits for a player to take it, as the reinforcement pad's, or that makes its list at
-    /// its own place (strikes-from-the-air.md, A drop zone's run is an interval).
+    /// its own place (09-zero-hour.md, A drop zone's run is an interval).
     ObjectsOverTime,
     /// An `OCLUpdate` whose `MaxDelay` is not its `MinDelay`, as a modifier's interval is one
     /// time.

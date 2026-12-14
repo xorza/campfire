@@ -6,8 +6,8 @@ use campfire_values::{ActionId, Rank};
 use serde::{Deserialize, Serialize};
 
 /// An aircraft's dive: its plan, the `target` it dives at, and how it stands, as Zero Hour's
-/// `DeliverPayloadAIUpdate` keeps its `m_diveState` (strikes-from-the-air.md, A run may dive and
-/// strafe).
+/// `DeliverPayloadAIUpdate` keeps its `m_diveState` (04-capabilities/airfields.md, A run may dive
+/// and strafe).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct RunDive {
     pub(crate) plan: DivePlan,

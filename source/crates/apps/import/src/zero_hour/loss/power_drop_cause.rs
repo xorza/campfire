@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Why the import drops a special power's button, which converts to no cast (09-zero-hour.md, A
 /// power is a cast of its building), or a drop zone's delivery, or what either loses
-/// (strikes-from-the-air.md, A drop zone's run is an interval).
+/// (09-zero-hour.md, A drop zone's run is an interval).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum PowerDropCause {
     /// No file defines its power, or its building holds no `OCLSpecialPower` of it.
@@ -64,7 +64,7 @@ pub enum PowerDropCause {
     /// transport's velocity: each leaves at its own launch speed.
     Inherited,
     /// Its delivery's `StrafeWeaponFX`, which plays at each strafe's point: the strafe's attack
-    /// plays its weapon's own (strikes-from-the-air.md, A run may dive and strafe).
+    /// plays its weapon's own (04-capabilities/airfields.md, A run may dive and strafe).
     StrafeEffect,
     /// Its delivery's strafe names a slot its transport's weapon set of no condition holds no
     /// weapon in, or a weapon of no file, of a clip or of a random delay, or of no attack the

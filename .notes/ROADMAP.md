@@ -160,16 +160,6 @@ The commands and mechanics a player meets within the first minutes of any skirmi
 
 ## Phase 3: generals' powers
 
-- **R16. Strikes from the air.**
-  - *End:* a player aims a power at a point, and its aircraft fly in from the map's edge and deliver it:
-    - the A-10 strike;
-    - the Carpet Bomb;
-    - the Fuel Air Bomb;
-    - the Paradrop;
-    - the Anthrax Bomb;
-    - the Artillery Barrage;
-    - the cargo plane's supply drop.
-  - *Takes:* `DeliverPayloadAIUpdate`, `ParachuteContain`, `OCLSpecialPower` of a delivery (25 of another module than a list made where its player aims), the supply drop zone's crates of an `OCLUpdate`.
 - **R17. Superweapons.**
   - *End:*
     - the Particle Cannon, the Nuclear Missile and the Scud Storm charge, fire and strike;
@@ -324,7 +314,6 @@ The commands and mechanics a player meets within the first minutes of any skirmi
 ## Order
 
 - **Phases 1 and 2 come first.** They change every match a player plays.
-- **Phase 3 needs R16's delivery for its strikes.**
 - **Phase 4's pathfinder, R21, replaces the routing every unit takes.** It stands after the mechanics, so its routes meet every unit kind they must carry.
 - **Phase 5 can start at any point.** It touches the session and the client more than the sim.
 - **Phase 7 waits for the powers**, as the original's AI fires them.

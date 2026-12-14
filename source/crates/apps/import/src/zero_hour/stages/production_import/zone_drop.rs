@@ -22,7 +22,7 @@ use crate::zero_hour::types::import_names::NamedObject;
 
 /// The interval action of a drop zone, which its modifier's interval casts at its unit: its runs,
 /// sent at the unit's place, as an `OCLUpdate` of `CreateAtEdge` makes its list from the edge
-/// nearest its object at the object (strikes-from-the-air.md, A drop zone's run is an interval).
+/// nearest its object at the object (09-zero-hour.md, A drop zone's run is an interval).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ZoneDrop {
     pub(super) runs: Vec<StrikeRun>,
@@ -60,7 +60,7 @@ impl ZoneDrop {
     /// `deliver<index + 1>_<object>` past the first, whose interval of its `MinDelay` sends its
     /// list's runs from the play area's edge nearest it to its place, as `OCLUpdate::update` makes
     /// its list at `findClosestEdgePoint` of its object once each delay passes, the first a delay
-    /// after its construction ends (strikes-from-the-air.md, A drop zone's run is an interval);
+    /// after its construction ends (09-zero-hour.md, A drop zone's run is an interval);
     /// its list's types made, as a strike's are. `ObjectsOverTime` for a module of a faction's
     /// lists or one that waits for a player to take it, or that makes its list at its own place;
     /// `OverTimeSpread` for a `MaxDelay` that is not its `MinDelay`; `BadNumber` for a delay of no

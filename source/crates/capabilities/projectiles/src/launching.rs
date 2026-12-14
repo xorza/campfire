@@ -22,8 +22,9 @@ impl Launching {
     /// its target from where its attacker stood, or for a type that flies a curve, is steered or
     /// falls, from its attacker's center: at its target's center, none when its target no longer
     /// lives, or at the point it scattered to (04-capabilities/actions.md, A projectile may fly a
-    /// curve; 04-capabilities/actions.md, A projectile may be steered; strikes-from-the-air.md,
-    /// A dropped bomb falls from rest; 04-capabilities/combat.md, A shot leaves its weapon's barrel).
+    /// curve; 04-capabilities/actions.md, A projectile may be steered; 04-capabilities/actions.md,
+    /// A dropped bomb falls from rest; 04-capabilities/combat.md, A shot leaves its weapon's
+    /// barrel).
     pub(super) fn take_shots(
         (mut shots, mut launches): (ResMut<'_, Shots>, ResMut<'_, ProjectileLaunches>),
         specs: Res<'_, ById<UnitType, ProjectileSpec>>,
@@ -106,9 +107,9 @@ impl Launching {
 
     /// Spawns the tick's launches, in the order of their source's stable id and then the order
     /// launched, so each takes the same id in every run: a unit of its type, of its source's team
-    /// and player, with its type's tags, and the turn its target's decoys drew for it, if one. A cast's projectiles share the id of its first as their
-    /// group: a cast is one source's, and the stable sort keeps its launches together. A launch
-    /// whose source is gone launches nothing.
+    /// and player, with its type's tags, and the turn its target's decoys drew for it, if one. A
+    /// cast's projectiles share the id of its first as their group: a cast is one source's, and the
+    /// stable sort keeps its launches together. A launch whose source is gone launches nothing.
     pub(super) fn launch(
         mut spawner: DeliverySpawner<'_, '_>,
         mut launches: ResMut<'_, ProjectileLaunches>,

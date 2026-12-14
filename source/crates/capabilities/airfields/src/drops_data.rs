@@ -10,8 +10,8 @@ use crate::run_end::RunEnd;
 /// target on the ground plane, a tick if none, or within `reach + early` while it closes in, and
 /// each next `every_ms` after the last while it stays within reach; one that falls out of reach
 /// with drops left approaches again, `tries` times at most; and once its drops are done, or it
-/// gives up, it `ends` (strikes-from-the-air.md, A drop is an action cast at the run's target;
-/// strikes-from-the-air.md, A run tries again).
+/// gives up, it `ends` (04-capabilities/airfields.md, A drop is an action cast at the run's target;
+/// 04-capabilities/airfields.md, A run tries again).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DropsData {

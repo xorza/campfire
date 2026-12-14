@@ -11,13 +11,13 @@ use crate::decal_ground::DecalGround;
 use crate::pins::{
     AvengerSteps, BikeSteps, BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ContainedCounts,
     CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DrivenCounts, DroneSteps,
-    EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
-    HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts,
-    MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps,
-    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
-    ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts, StealthSteps,
-    SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
-    UpgradeSteps, UpgradedCounts, WorkerSteps,
+    DropZoneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts,
+    GarrisonSteps, HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts,
+    MapCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps,
+    PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
+    SalvageSteps, ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps, StealthCounts,
+    StealthSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps,
+    TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play::Play;
 
@@ -296,6 +296,9 @@ pub(crate) enum CheckFailure {
     /// The deploy play's unpack, shot or pack differ from the expected.
     #[display("it played the deploy as {_0}")]
     DeployPlay(Box<Differs<DeploySteps>>),
+    /// The drop zone play's build, planes, crates or interval differ from the expected.
+    #[display("it played the drop zone as {_0}")]
+    DropZonePlay(Box<Differs<DropZoneSteps>>),
     /// The drone play's launches, follow, weld, fire or fall differ from the expected.
     #[display("it played the drone as {_0}")]
     DronePlay(Box<Differs<DroneSteps>>),

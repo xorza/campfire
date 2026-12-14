@@ -16,9 +16,9 @@ use crate::run_drops::RunDrops;
 use crate::run_end::RunEnd;
 
 /// An aircraft of a run: its delivery while it has one, none once it flies off for good, as it
-/// leaves the match with no death past the map's bounds (strikes-from-the-air.md, A run flies
+/// leaves the match with no death past the map's bounds (04-capabilities/airfields.md, A run flies
 /// straight and leaves past the map's bounds), and its dive, of a run that dives, which goes on
-/// whatever its delivery does (strikes-from-the-air.md, A run may dive and strafe).
+/// whatever its delivery does (04-capabilities/airfields.md, A run may dive and strafe).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
     pub(crate) delivery: Option<RunDelivery>,

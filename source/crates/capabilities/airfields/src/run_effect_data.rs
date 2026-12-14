@@ -30,7 +30,7 @@ use crate::run_end::RunEnd;
 /// their `formation`, each after a wait of whole ticks drawn from none to `delay_ms_max`, as
 /// `DelayDeliveryMax` disables each transport, deliver their `drops`, `dive` at where they drop,
 /// and fly on off the map, as Zero Hour's `DeliverPayloadNugget` makes its transports
-/// (strikes-from-the-air.md, A run is an effect of airfields). It gives scripts no call, as a
+/// (04-capabilities/airfields.md, A run is an effect of airfields). It gives scripts no call, as a
 /// spawn gives none.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -255,12 +255,12 @@ impl ListedEffect for RunEffectData {
 
 impl ListedSpec for RunEffectSpec {
     /// Queues the run from where the acting unit stands toward the point the list reached, or the
-    /// unit it applies to, for the caster's allegiance as its action began, its drops at the
-    /// call's rank, and each aircraft's stable id and draws from the acting unit's sequence in the
-    /// formation's order: for each but the lead, of a scatter, a distance within it and a direction, then,
-    /// of a delay, its wait, from none to the delay, as `DeliverPayloadNugget` draws them. None
-    /// for an acting unit gone, which has no place to fly from, as a spawn to the source of a
-    /// caster gone spawns nothing.
+    /// unit it applies to, for the caster's allegiance as its action began, its drops at the call's
+    /// rank, and each aircraft's stable id and draws from the acting unit's sequence in the
+    /// formation's order: for each but the lead, of a scatter, a distance within it and a
+    /// direction, then, of a delay, its wait, from none to the delay, as `DeliverPayloadNugget`
+    /// draws them. None for an acting unit gone, which has no place to fly from, as a spawn to the
+    /// source of a caster gone spawns nothing.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let Some(source) = frame.acting().and_then(|id| view.row(id)) else {
             return Ok(());

@@ -23,10 +23,10 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::stages::combat_import::death_fire::Detonation;
 
 /// The section of a special power the import converts to a strike from the air
-/// (strikes-from-the-air.md, A strike power is a cast of a run): a cast at a point anywhere whose
+/// (09-zero-hour.md, A strike power is a cast of a run): a cast at a point anywhere whose
 /// list sends its runs there, as `DeliverPayloadNugget` sends its transports, those of the first
 /// of its levels whose tag its caster holds, else its own, as `OCLSpecialPower::findOCL` takes
-/// the first `UpgradeOCL` whose science its player has (strikes-from-the-air.md, A strike's level
+/// the first `UpgradeOCL` whose science its player has (09-zero-hour.md, A strike's level
 /// is the first case its caster's tags hold).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PowerStrike {
@@ -61,7 +61,7 @@ pub(crate) struct StrikeRun {
 }
 
 /// A run's dive as data writes it: from how far off its target it dives to how far, and its
-/// strafe, none for none (strikes-from-the-air.md, A run may dive and strafe).
+/// strafe, none for none (04-capabilities/airfields.md, A run may dive and strafe).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct StrikeDive {
     pub(crate) start: Num,
@@ -116,7 +116,7 @@ pub(crate) struct StrikeDrops {
 
 /// The drop action of a strike, which a transport casts at each drop: of no field but its
 /// delivery, a projectile of the bomb's type that falls from the transport
-/// (strikes-from-the-air.md, A drop is an action cast at the run's target).
+/// (04-capabilities/airfields.md, A drop is an action cast at the run's target).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StrikeDrop {
     pub(crate) bomb: DeclaredName,
@@ -125,7 +125,7 @@ pub(crate) struct StrikeDrop {
 /// The drop action of a strike whose payload rides parachutes: of no delivery, its `on_resolve`
 /// spawns its rider inside a new parachute where its transport is, which sinks to the point the
 /// drop reached when `directly`, else straight down, as `DeliverPayloadNugget` puts each item in a
-/// new `PutInContainer` object and `ParachuteDirectly` aims it (strikes-from-the-air.md, A
+/// new `PutInContainer` object and `ParachuteDirectly` aims it (04-capabilities/interaction.md, A
 /// parachute is a flying container).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StrikeParadrop {
@@ -137,7 +137,7 @@ pub(crate) struct StrikeParadrop {
 /// The drop action of a strike whose payload is visible missiles: its delivery, `count`
 /// projectiles of the type `missile` from the transport toward the drop's point, whose end sets
 /// off `weapon`, the attack of the game's weapon `payload`, as `DeliverPayloadAIUpdate` fires each
-/// visible item at the target with `VisiblePayloadWeaponTemplate` (strikes-from-the-air.md, A
+/// visible item at the target with `VisiblePayloadWeaponTemplate` (09-zero-hour.md, A
 /// visible payload is the drop's missiles).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StrikeMissile {
@@ -265,7 +265,7 @@ impl StrikeRun {
     /// drop `count` times, every `DropDelay`, within
     /// `DeliveryDistance`, or `PreOpenDistance` more as they close in, trying `MaxAttempts` times,
     /// then go at once at `SelfDestructObject`, else fly off, as `DeliverPayloadNugget::create`
-    /// and `DeliverPayloadAIUpdate` fly them (strikes-from-the-air.md, A strike power is a cast of
+    /// and `DeliverPayloadAIUpdate` fly them (09-zero-hour.md, A strike power is a cast of
     /// a run). `StrikeNumber` for a number the engine does not hold: a count of no transport or
     /// of more than 255, of no drop, a negative distance or count of tries, or a time of no
     /// count of frames.
@@ -347,7 +347,7 @@ impl StrikeRun {
     }
 }
 
-/// The death action of a strike's bomb that makes a gas as it dies (strikes-from-the-air.md, A
+/// The death action of a strike's bomb that makes a gas as it dies (09-zero-hour.md, A
 /// bomb's gas is its death's delivery): of no target, of every death, delivering the gas's falling
 /// projectile type from where the bomb died, as `CreateObjectDie` makes it there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -409,12 +409,12 @@ impl StrikeParadrop {
 }
 
 impl StrikeDrop {
-    /// The flight of `bomb`, an object that falls by itself, under the game's `gravity`, in units
-    /// a second squared: from rest, its speed tending to its gravity over its
-    /// `AerodynamicFriction`, until it is below its `HeightDieUpdate`'s `TargetHeight`, hitting
-    /// nothing on its way, as `PhysicsBehavior` drops it (strikes-from-the-air.md, A dropped bomb
-    /// falls from rest); `Bomb` for an object of a locomotor, of no height death, of no air
-    /// friction, or of a fall the engine does not hold.
+    /// The flight of `bomb`, an object that falls by itself, under the game's `gravity`, in units a
+    /// second squared: from rest, its speed tending to its gravity over its `AerodynamicFriction`,
+    /// until it is below its `HeightDieUpdate`'s `TargetHeight`, hitting nothing on its way, as
+    /// `PhysicsBehavior` drops it (04-capabilities/actions.md, A dropped bomb falls from rest);
+    /// `Bomb` for an object of a locomotor, of no height death, of no air friction, or of a fall
+    /// the engine does not hold.
     pub(crate) fn fall(bomb: &IniObject, gravity: f32) -> Result<ProjectileData, PowerDropCause> {
         let die = bomb.height_die().ok_or(PowerDropCause::Bomb)?;
         let friction = bomb.aerodynamic_friction();

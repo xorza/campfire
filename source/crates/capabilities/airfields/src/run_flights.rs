@@ -61,7 +61,7 @@ impl RunFlights {
     /// Ends, as the tick ends, the life of each living aircraft of a run that flies off whose
     /// next step along its facing would take it past the bounds, so it leaves with no death, as
     /// Zero Hour's `CleanUpState` removes a transport past `getExtentIncludingBorder`
-    /// (strikes-from-the-air.md, A run flies straight and leaves past the map's bounds).
+    /// (04-capabilities/airfields.md, A run flies straight and leaves past the map's bounds).
     pub(crate) fn leave(
         world: &mut World,
         aircraft: &mut FlyingOff<'_>,
@@ -87,21 +87,20 @@ impl RunFlights {
     }
 
     /// Steps the delivery of each living aircraft of a run in the query's order, at its place as
-    /// the tick starts, before it moves, as `DeliverPayloadAIUpdate::update` runs its states
-    /// before its locomotor, one that flies on along its heading arriving as it passes its aim:
-    /// one that comes within reach flies on along its heading; one that
-    /// turns for a new approach flies to the point `2.2 ×` its turn radius ahead, its least speed
-    /// over its turn rate, held to the bounds, as `ConsiderNewApproachState` does, and one that
-    /// turns at once to its place; one that returns flies to its aim; one whose drops end flies
-    /// off for good or leaves as the tick ends. Then, in one batch, each drop casts its delivery's
-    /// action from the aircraft at its target, for the aircraft's allegiance, none for one of no
-    /// team; and each drop's delivery, of an action that has one, sets out from the aircraft at
-    /// the target, as a slotted cast's sets out from its caster (strikes-from-the-air.md, A drop is
-    /// an action cast at the run's target; strikes-from-the-air.md, A run tries again). Each dive
-    /// steps alike, whatever its delivery does: one that starts flies toward the ground, one that
-    /// ends back to its height, and each strafe casts its action from the aircraft at its point,
-    /// held to the bounds, in the same batch (strikes-from-the-air.md, A run may
-    /// dive and strafe).
+    /// the tick starts, before it moves, as `DeliverPayloadAIUpdate::update` runs its states before
+    /// its locomotor, one that flies on along its heading arriving as it passes its aim: one that
+    /// comes within reach flies on along its heading; one that turns for a new approach flies to
+    /// the point `2.2 ×` its turn radius ahead, its least speed over its turn rate, held to the
+    /// bounds, as `ConsiderNewApproachState` does, and one that turns at once to its place; one
+    /// that returns flies to its aim; one whose drops end flies off for good or leaves as the tick
+    /// ends. Then, in one batch, each drop casts its delivery's action from the aircraft at its
+    /// target, for the aircraft's allegiance, none for one of no team; and each drop's delivery, of
+    /// an action that has one, sets out from the aircraft at the target, as a slotted cast's sets
+    /// out from its caster (04-capabilities/airfields.md, A drop is an action cast at the run's
+    /// target; 04-capabilities/airfields.md, A run tries again). Each dive steps alike, whatever
+    /// its delivery does: one that starts flies toward the ground, one that ends back to its
+    /// height, and each strafe casts its action from the aircraft at its point, held to the bounds,
+    /// in the same batch (04-capabilities/airfields.md, A run may dive and strafe).
     pub(crate) fn deliver(
         world: &mut World,
         aircraft: &mut RunAircraft<'_>,

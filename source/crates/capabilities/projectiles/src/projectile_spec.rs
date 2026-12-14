@@ -66,9 +66,9 @@ pub(crate) struct SteerSpec {
     pub(crate) tracks: bool,
 }
 
-/// A fall as a match runs it (strikes-from-the-air.md, A dropped bomb falls from rest): the share
-/// of its speed it keeps each tick, `1 − gravity ÷ (speed × rate)`, 0 for a gravity that reaches
-/// its speed within a tick; its lag, in meters, behind a fall at its speed from the start,
+/// A fall as a match runs it (04-capabilities/actions.md, A dropped bomb falls from rest): the
+/// share of its speed it keeps each tick, `1 − gravity ÷ (speed × rate)`, 0 for a gravity that
+/// reaches its speed within a tick; its lag, in meters, behind a fall at its speed from the start,
 /// `speed² ÷ gravity`, 0 when it keeps none; and its end height. Each is rounded once from its
 /// data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

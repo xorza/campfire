@@ -103,7 +103,7 @@ impl ContainImport {
             let room = room.and_then(NonZeroU32::new);
             // A unit a parachute takes rides it though it does not walk, as `ParachuteContain`
             // takes its rider by its kinds alone, the supply drop zone's crate one of a room
-            // (strikes-from-the-air.md, A parachute is a flying container).
+            // (04-capabilities/interaction.md, A parachute is a flying container).
             let size = if typed.imported.walks() {
                 room
             } else if typed.object.kinds().holds(ObjectKind::Parachutable) {
@@ -489,8 +489,8 @@ impl ContainImport {
             network,
             changes: Vec::new(),
             // A parachute lets its rider out as it lands and goes once empty, as
-            // `ParachuteContain::onCollide` does (strikes-from-the-air.md, A parachute is a flying
-            // container).
+            // `ParachuteContain::onCollide` does (04-capabilities/interaction.md, A parachute is a
+            // flying container).
             scuttle_ms: parachute.then_some(0),
             work: Vec::new(),
             exit_paths: Vec::new(),

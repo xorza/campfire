@@ -18,6 +18,7 @@ use crate::defense_play::DefensePlay;
 use crate::demolitions_play::DemolitionsPlay;
 use crate::deploy_play::DeployPlay;
 use crate::drone_play::DronePlay;
+use crate::drop_zone_play::DropZonePlay;
 use crate::entry_play::EntryPlay;
 use crate::error::CheckError;
 use crate::failure::CheckFailure;
@@ -33,10 +34,11 @@ use crate::orders_play::OrdersPlay;
 use crate::pilot_play::PilotPlay;
 use crate::pins::{
     AvengerSteps, BikeSteps, BotMatchEnd, CaptureSteps, CombatSteps, CrushSteps, DefenseTicks,
-    DemolitionsSteps, DeploySteps, DroneSteps, EntrySteps, GarrisonSteps, HelicopterSteps,
-    HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks, OrdersSteps, PilotSteps, PlanSteps,
-    PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, SetsSteps, ShieldSteps, StealSteps,
-    StealthSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelSteps, WorkerSteps,
+    DemolitionsSteps, DeploySteps, DroneSteps, DropZoneSteps, EntrySteps, GarrisonSteps,
+    HelicopterSteps, HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks, OrdersSteps,
+    PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, SetsSteps,
+    ShieldSteps, StealSteps, StealthSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelSteps,
+    WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -113,6 +115,7 @@ pub(crate) enum PlayOutcome {
     Pilot(PilotSteps),
     Deploy(DeploySteps),
     Plan(PlanSteps),
+    DropZone(DropZoneSteps),
     Drone(DroneSteps),
     Demolitions(DemolitionsSteps),
     Mines(MinesSteps),
@@ -247,6 +250,9 @@ impl PlayRunner<'_> {
             Play::Pilot => PlayOutcome::Pilot(PilotPlay::run(packages, rate, tools, failures)?),
             Play::Deploy => PlayOutcome::Deploy(DeployPlay::run(packages, rate, tools, failures)?),
             Play::Plan => PlayOutcome::Plan(PlanPlay::run(packages, rate, tools, failures)?),
+            Play::DropZone => {
+                PlayOutcome::DropZone(DropZonePlay::run(packages, rate, tools, failures)?)
+            }
             Play::Drone => PlayOutcome::Drone(DronePlay::run(packages, rate, tools, failures)?),
             Play::Demolitions => {
                 PlayOutcome::Demolitions(DemolitionsPlay::run(packages, rate, tools, failures)?)

@@ -558,7 +558,7 @@ impl ImportedType {
 
     /// The radius winged `locomotor` circles at: its `CirclingRadius`, or for 0 the least it
     /// turns at, its least speed over its turn rate, each a frame's, as
-    /// `maintainCurrentPositionWings` takes `calcMinTurnRadius` (strikes-from-the-air.md, Wings of
+    /// `maintainCurrentPositionWings` takes `calcMinTurnRadius` (09-zero-hour.md, Wings of
     /// no circling radius circle at their least turn); `Flight` for one below 0, which circles the
     /// other way, or of no turn, which the engine's wings do not hold.
     fn circling(locomotor: &Locomotor) -> Result<f32, TypeError> {
