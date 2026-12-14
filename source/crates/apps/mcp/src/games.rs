@@ -111,7 +111,8 @@ impl Games {
         args: &[OsString],
     ) -> Result<Launched, GameFailure> {
         self.table().room(self.limits.games)?;
-        let StartedGame { game, opening } = GameClient::start(binary, args, self.limits).await?;
+        let StartedGame { game, opening } =
+            GameClient::start(binary, args, &self.source, self.limits).await?;
         let own = Output::fingerprint();
         if opening.fingerprint != own {
             game.stop().await;

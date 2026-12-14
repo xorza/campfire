@@ -4,6 +4,7 @@
 )]
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -42,4 +43,33 @@ pub enum FieldValue {
     Unsigned(u64),
     Float(f64),
     Text(String),
+}
+
+impl fmt::Display for ConsoleEvent {
+    /// Its module, its message and each other field as `name=value`, as a reader of the log
+    /// takes it: what it says, but its level and its tick.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}: {}",
+            self.target,
+            self.message.as_deref().unwrap_or("")
+        )?;
+        for (name, value) in &self.fields {
+            write!(f, " {name}={value}")?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for FieldValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bool(value) => value.fmt(f),
+            Self::Integer(value) => value.fmt(f),
+            Self::Unsigned(value) => value.fmt(f),
+            Self::Float(value) => value.fmt(f),
+            Self::Text(value) => f.write_str(value),
+        }
+    }
 }

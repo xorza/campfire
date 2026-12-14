@@ -4,7 +4,7 @@ use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num, Rounding};
 use campfire_production::{DockData, FramePoint, RepairData, RepairIdleData};
 use campfire_stats::{HeldSources, UpgradeData};
-use campfire_values::{FilterData, FilterTag, Number, RelationSet, TagFilterData};
+use campfire_values::{FilterData, Number, RelationSet, TagFilterData};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
@@ -14,7 +14,7 @@ use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
-use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
+use crate::zero_hour::format::ini::object_ini::object_kinds::KindMask;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
 use crate::zero_hour::modifiers::imported_modifier::{ImportedAura, ImportedModifier};
@@ -414,30 +414,16 @@ impl HealImport {
         forbidden: KindMask,
         names: &RulesNames,
     ) -> Result<FilterData, HealDropCause> {
-        if kinds.unread || forbidden.unread {
+        let taken = names.mask_tags(kinds, false).ok_or(HealDropCause::Kinds)?;
+        let refused = names
+            .mask_tags(forbidden, true)
+            .ok_or(HealDropCause::Kinds)?;
+        let [taken] = &*taken else {
             return Err(HealDropCause::Kinds);
-        }
-        let tags = names.kind_tags();
-        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
-        let untagged = |mask: ObjectKinds| mask.intersection(tagged) != mask;
-        if untagged(kinds.kinds) || untagged(forbidden.kinds) {
-            return Err(HealDropCause::Kinds);
-        }
-        let taken = tags.iter().filter(|(kind, _)| kinds.kinds.holds(*kind));
-        let [(_, taken)] = taken.collect::<Vec<_>>()[..] else {
-            return Err(HealDropCause::Kinds);
-        };
-        let refused = tags.iter().filter(|(kind, _)| forbidden.kinds.holds(*kind));
-        let tag = |name: &DeclaredName, negated| FilterTag {
-            name: name.clone(),
-            negated,
         };
         Ok(FilterData {
             relations: RelationSet::Allies,
-            tags: [tag(taken, false)]
-                .into_iter()
-                .chain(refused.map(|(_, name)| tag(name, true)))
-                .collect(),
+            tags: [taken.clone()].into_iter().chain(refused).collect(),
         })
     }
 }

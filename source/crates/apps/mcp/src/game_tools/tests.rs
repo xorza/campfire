@@ -290,7 +290,14 @@ async fn a_game_that_fails_its_start_names_its_standard_error_and_a_full_table_t
         panic!("{failed:?}");
     };
     assert_eq!(status, ProcessExit::Code(2));
-    assert_eq!(errors, "error: no such mode");
+    // It ran in the workspace's `source`, the parent of its target directory, whence a command
+    // line's paths are read: three folders over this crate's.
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let source = manifest.ancestors().nth(3).unwrap();
+    assert_eq!(
+        errors,
+        format!("error: no such mode in {}", source.display())
+    );
 
     // A game that failed took no room; a game that runs takes the one there is.
     let first = launch(&games, FakeGame::IsSilent).await.unwrap();

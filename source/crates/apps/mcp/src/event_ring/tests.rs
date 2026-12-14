@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use campfire_console::FieldValue;
+
 use super::*;
 
 fn event(level: EventLevel, target: &str, tick: Option<u64>, message: &str) -> ConsoleEvent {
@@ -54,7 +56,13 @@ fn a_read_takes_the_latest_events_its_filter_passes() {
         (EventLevel::Debug, "a", Some(9), "last, too low"),
     ];
     for (level, target, tick, message) in table {
-        ring.push(event(level, target, tick, message));
+        let mut event = event(level, target, tick, message);
+        // An error's fields, the cause of a failure among them, which its text says.
+        if message == "third" {
+            let cause = FieldValue::Text("no such mode".to_owned());
+            event.fields.insert("error".to_owned(), cause);
+        }
+        ring.push(event);
     }
     let filter = |limit| EventFilter {
         level: EventLevel::Warn,
@@ -79,7 +87,7 @@ fn a_read_takes_the_latest_events_its_filter_passes() {
     // Its last errors are its errors alone, the oldest first.
     assert_eq!(
         ring.last_errors(),
-        "a: too early\nb::a: another target\nab: third"
+        "a: too early\nb::a: another target\nab: third error=no such mode"
     );
     assert_eq!(EventRing::default().last_errors(), "");
 }

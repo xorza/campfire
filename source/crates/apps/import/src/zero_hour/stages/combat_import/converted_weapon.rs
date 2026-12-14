@@ -21,7 +21,6 @@ use crate::zero_hour::format::ini::game_data_ini::PlanBonus;
 use crate::zero_hour::format::ini::object_ini::fight_data::IniGarrisonKill;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
-use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
 use crate::zero_hour::format::ini::radius_affects::RadiusAffects;
 use crate::zero_hour::format::ini::weapon_ini::{
     AntiProjectiles, IniWeapon, PrefireType, ShotDelay,
@@ -701,25 +700,13 @@ impl<'a> ConvertedWeapon<'a> {
         let Some(count) = u32::try_from(kill.count).ok().and_then(NonZeroU32::new) else {
             return Ok(None);
         };
-        let tags = names.kind_tags();
-        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
-        let read = |mask: KindMask| !mask.unread && mask.kinds.intersection(tagged) == mask.kinds;
-        if !read(kill.required) || !read(kill.forbidden) {
-            return Err(WeaponDropCause::GarrisonKill);
-        }
-        let terms = tags.iter().filter_map(|&(kind, name)| {
-            let negated = if kill.required.kinds.holds(kind) {
-                false
-            } else if kill.forbidden.kinds.holds(kind) {
-                true
-            } else {
-                return None;
-            };
-            Some(FilterTag {
-                name: name.clone(),
-                negated,
-            })
-        });
+        let terms = |mask, negated| {
+            names
+                .mask_tags(mask, negated)
+                .ok_or(WeaponDropCause::GarrisonKill)
+        };
+        let required = terms(kill.required, false)?;
+        let forbidden = terms(kill.forbidden, true)?;
         let garrison = FilterTag {
             name: names.clearable.clone(),
             negated: false,
@@ -727,7 +714,7 @@ impl<'a> ConvertedWeapon<'a> {
         Ok(Some(GarrisonClear {
             garrison: TagFilterData::new([garrison]),
             count,
-            riders: TagFilterData::new(terms),
+            riders: TagFilterData::new(required.into_iter().chain(forbidden)),
         }))
     }
 

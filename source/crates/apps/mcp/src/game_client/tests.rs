@@ -1,3 +1,4 @@
+use std::env;
 use std::time::Duration;
 
 use campfire_console::{EventLevel, RunAsk, RunTo};
@@ -16,7 +17,8 @@ const IMPATIENT: GameLimits = GameLimits {
 };
 
 async fn start(fake: FakeGame, limits: GameLimits) -> Result<StartedGame, GameFailure> {
-    GameClient::start(&fake_games::binary(), &fake.args(), limits).await
+    let dir = env::current_dir().unwrap();
+    GameClient::start(&fake_games::binary(), &fake.args(), &dir, limits).await
 }
 
 /// The one test a fake game's process runs: with a game's name among its arguments it plays that

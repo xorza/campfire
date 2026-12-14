@@ -352,20 +352,31 @@ pub(crate) struct RulesNames {
 }
 
 impl RulesNames {
-    /// The tags of the kinds of `mask`, each `negated` or not; none for a mask of a kind the
-    /// import does not read or of no tag.
-    pub(crate) fn mask_tags(&self, mask: KindMask, negated: bool) -> Option<Vec<FilterTag>> {
+    /// The kinds of `mask`, each with the tag that says it, in the order of `kind_tags`; none
+    /// for a mask of a kind the import does not read or of no tag.
+    pub(crate) fn mask_kinds(
+        &self,
+        mask: KindMask,
+    ) -> Option<impl Iterator<Item = (ObjectKind, &DeclaredName)>> {
         let tags = self.kind_tags();
         let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
         if mask.unread || mask.kinds.intersection(tagged) != mask.kinds {
             return None;
         }
-        let held = tags.into_iter().filter(|&(kind, _)| mask.kinds.holds(kind));
+        Some(
+            tags.into_iter()
+                .filter(move |&(kind, _)| mask.kinds.holds(kind)),
+        )
+    }
+
+    /// The tags of the kinds of `mask`, each `negated` or not; none for a mask of a kind the
+    /// import does not read or of no tag.
+    pub(crate) fn mask_tags(&self, mask: KindMask, negated: bool) -> Option<Vec<FilterTag>> {
         let tag = |(_, name): (ObjectKind, &DeclaredName)| FilterTag {
             name: name.clone(),
             negated,
         };
-        Some(held.map(tag).collect())
+        Some(self.mask_kinds(mask)?.map(tag).collect())
     }
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind

@@ -1219,29 +1219,30 @@ impl CombatImport {
         mask: KindMask,
         names: &RulesNames,
     ) -> Result<Vec<FilterData>, WeaponDropCause> {
-        let tags = names.kind_tags();
-        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
-        let read = !mask.unread && mask.kinds.intersection(tagged) == mask.kinds;
-        if !read || mask.kinds == ObjectKinds::default() {
-            return Err(WeaponDropCause::DefenseTargets);
-        }
+        let kinds = names
+            .mask_kinds(mask)
+            .ok_or(WeaponDropCause::DefenseTargets)?;
         let tag = |name: &DeclaredName| FilterTag {
             name: name.clone(),
             negated: false,
         };
-        let filters = tags.iter().filter(|(kind, _)| mask.kinds.holds(*kind));
-        let filters = filters.map(|&(kind, name)| {
-            let missile = matches!(
-                kind,
-                ObjectKind::SmallMissile | ObjectKind::BallisticMissile
-            );
-            let projectile = missile.then(|| tag(&names.projectile));
-            FilterData {
-                relations: RelationSet::Enemies,
-                tags: projectile.into_iter().chain([tag(name)]).collect(),
-            }
-        });
-        Ok(filters.collect())
+        let filters: Vec<FilterData> = kinds
+            .map(|(kind, name)| {
+                let missile = matches!(
+                    kind,
+                    ObjectKind::SmallMissile | ObjectKind::BallisticMissile
+                );
+                let projectile = missile.then(|| tag(&names.projectile));
+                FilterData {
+                    relations: RelationSet::Enemies,
+                    tags: projectile.into_iter().chain([tag(name)]).collect(),
+                }
+            })
+            .collect();
+        if filters.is_empty() {
+            return Err(WeaponDropCause::DefenseTargets);
+        }
+        Ok(filters)
     }
 
     /// Keeps the stat of `bonus`, a weapon's, with what an upgrade adds to it; a bad number for a

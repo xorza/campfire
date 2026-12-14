@@ -34,16 +34,18 @@ impl GameClient {
     /// The commands a game's task has not taken, past which a caller's send waits.
     const COMMANDS: usize = 16;
 
-    /// Starts `binary` with `args` and its console on its standard streams, and gives it once its
-    /// opening line came. A game that exits before fails with its exit status, and one whose
+    /// Starts `binary` with `args` and its console on its standard streams, in the directory
+    /// `dir`, whence its command line's paths are read, and gives it once its opening line came. A game that exits before fails with its exit status, and one whose
     /// opening does not come within `limits.opening_wait` is stopped.
     pub(crate) async fn start(
         binary: &Path,
         args: &[OsString],
+        dir: &Path,
         limits: GameLimits,
     ) -> Result<StartedGame, GameFailure> {
         let child = Command::new(binary)
             .args(args)
+            .current_dir(dir)
             .arg("--console")
             .arg("stdio")
             .stdin(Stdio::piped())
