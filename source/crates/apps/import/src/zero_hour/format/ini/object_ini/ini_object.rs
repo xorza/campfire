@@ -30,6 +30,7 @@ use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
+use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
@@ -119,6 +120,8 @@ pub(crate) struct IniObject {
     pub(super) overcharge: Option<IniOvercharge>,
     /// Its `MissileLauncherBuildingUpdate`, none when it has none.
     pub(super) launcher_door: Option<IniLauncherDoor>,
+    /// Its last `NeutronBlastBehavior`, none when it has none.
+    pub(super) neutron_blast: Option<IniNeutronBlast>,
     /// Its `ParticleUplinkCannonUpdate`, none when it has none.
     pub(super) uplink_cannon: Option<IniUplinkCannon>,
     /// Of the object the import makes of a cannon's beam, the cannon it is the beam of; none for
@@ -268,6 +271,7 @@ impl IniObject {
             create_dies: Vec::new(),
             overcharge: None,
             launcher_door: None,
+            neutron_blast: None,
             uplink_cannon: None,
             beam_of: None,
             repair_dock: None,
@@ -768,6 +772,11 @@ impl IniObject {
     /// Its `MissileLauncherBuildingUpdate`, none for an object of none.
     pub(crate) const fn launcher_door(&self) -> Option<&IniLauncherDoor> {
         self.launcher_door.as_ref()
+    }
+
+    /// Its last `NeutronBlastBehavior`, none for an object of none.
+    pub(crate) const fn neutron_blast(&self) -> Option<IniNeutronBlast> {
+        self.neutron_blast
     }
 
     /// Its `ParticleUplinkCannonUpdate`, none for an object of none.

@@ -1546,18 +1546,15 @@ fn a_clear_kills_up_to_its_count_of_the_riders_it_selects_in_their_order() {
     // A humvee holds, in order, a crawler, which holds its own 2 riders, so `holding`, and 2
     // walking casters. Each cast of `purge` clears 1 rider not `holding`: the first the first
     // walking caster, which comes out with no life and dies in the tick of the cast; the second the
-    // second; the third none, as the crawler is the one rider left.
+    // second; the third none, as the crawler is the one rider left. A cast of `empty`, a clear of
+    // no count and no filter, clears every rider: the crawler.
     let (mut game, rides) = Rides::books();
     let not_holding = FilterTag {
         name: DeclaredName::new("holding").unwrap(),
         negated: true,
     };
-    let clear = ClearEffectData {
-        count: Number::Value(Scalar::Int(1)),
-        riders: TagFilterData::new([not_holding]),
-    };
     let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
-    let purge = ActionData {
+    let clearing = |clear: ClearEffectData| ActionData {
         keys: ActionKeys {
             range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
                 Num::int(10),
@@ -1570,7 +1567,16 @@ fn a_clear_kills_up_to_its_count_of_the_riders_it_selects_in_their_order() {
         }],
         ..ActionData::of(unit(), CastData::default())
     };
+    let purge = clearing(ClearEffectData {
+        count: Some(Number::Value(Scalar::Int(1))),
+        riders: TagFilterData::new([not_holding]),
+    });
     let purge = Abilities::load_weapon(&mut game, "purge", &purge);
+    let empty = clearing(ClearEffectData {
+        count: None,
+        riders: TagFilterData::default(),
+    });
+    let empty = Abilities::load_weapon(&mut game, "empty", &empty);
     Units::give_type(&mut game, rides.crawler, UseSlot::new(USES));
     let size = RiderSize::new(NonZero::new(1).unwrap());
     Units::give_type(&mut game, rides.crawler, size);
@@ -1602,6 +1608,12 @@ fn a_clear_kills_up_to_its_count_of_the_riders_it_selects_in_their_order() {
     assert_eq!(riders(&game, humvee), [crawler]);
     assert!(holding(&game, humvee));
     assert_eq!(Stats::health(&game, crawler), 500);
+    let emptier = Spawn::named(&game, "caster", (-3, 0, 0))
+        .parts(Abilities::caster_parts(empty, 1))
+        .place(&mut game);
+    Abilities::cast(&mut game, emptier, ActionTarget::Unit(humvee));
+    assert_eq!(riders(&game, humvee), []);
+    assert_eq!(Stats::health(&game, crawler), 0);
     assert_eq!(failed(&mut game), []);
 }
 

@@ -277,6 +277,7 @@ impl ProductionImport {
                 }
             }
         }
+        import.abilities.unman_by_blasts(rules);
         let crew = import
             .abilities
             .crew(&rules.names, &vehicles, &mut cx.stores.additions);

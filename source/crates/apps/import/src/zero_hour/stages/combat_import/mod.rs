@@ -559,6 +559,11 @@ impl CombatImport {
         (modifiers, names): (&mut ModeModifiers, &RulesNames),
     ) -> Result<DeclaredName, ZeroHourError> {
         let id = converted.id;
+        // A blast is its object's alone, so each weapon that sets it off holds the same.
+        if let Some(blast) = converted.blast {
+            let held = (self.actions.entry(blast.id)).or_insert_with(|| blast.weapon.clone());
+            debug_assert_eq!(*held, blast.weapon, "one object's blast is one attack");
+        }
         match self.actions.entry(id.clone()) {
             Entry::Occupied(held) => {
                 let alike = match (fired.get(&id), &converted.fired) {
@@ -566,9 +571,11 @@ impl CombatImport {
                     (held, fired) => held.is_none() && fired.is_none(),
                 };
                 if *held.get() != converted.weapon || !alike {
+                    // A blast set off at a projectile's end converts no weapon of the game.
+                    let first = self.sources.get(&id).map_or(id.as_str(), String::as_str);
                     let clash = NameClash {
                         space: NameSpace::Weapon,
-                        first: self.sources[&id].clone(),
+                        first: first.to_owned(),
                         second: weapon.to_owned(),
                     };
                     return Err(NameError::from(clash).into());
@@ -1054,7 +1061,7 @@ impl CombatImport {
 
     /// The mine of `field`, the `MinefieldBehavior` of `object`, a type that `lives` or not, of
     /// `rules`, and its weapon's attack, `<weapon>_mine`, of no speed when it crosses the object's
-    /// bounding circle within a frame: set off by a unit of its `DetonatedBy`, but a
+    /// bounding circle within a frame, or the neutron blast its weapon places: set off by a unit of its `DetonatedBy`, but a
     /// structure, which the original's immobile objects never collide with, and a worker, a unit
     /// of both `infantry` and `dozer`, but for `WorkersDetonate`, as `onCollide` skips them; its
     /// mines spent by `unresistable` damage, as `detonateOnce` lowers its health, down to
@@ -1087,8 +1094,12 @@ impl CombatImport {
             return Err(WeaponDropCause::Minefield);
         };
         let ini = rules.weapons.get(weapon).ok_or(WeaponDropCause::NoWeapon)?;
-        let key = WeaponKey::new(weapon, WeaponForm::Mine, None);
-        let mut converted = ConvertedWeapon::of(&key, ini, rules)?;
+        let mut converted = if let Some(blast) = ConvertedWeapon::placed_blast(ini, rules)? {
+            blast
+        } else {
+            let key = WeaponKey::new(weapon, WeaponForm::Mine, None);
+            ConvertedWeapon::of(&key, ini, rules)?
+        };
         // A mine's shot goes off within its body, whose bound its weapon's speed crosses in less
         // than a frame for each mine of the game, which `fireWeaponTemplate` deals at once.
         let instant = object.geometry().bounding_circle() < ini.speed * game_frames::SECONDS;

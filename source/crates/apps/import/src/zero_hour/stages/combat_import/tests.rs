@@ -267,7 +267,9 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         clear: None,
         mark: None,
         disarms: false,
+        neutron: None,
         spawns: Vec::new(),
+        detonates: None,
     };
     assert_eq!(weapon("RangerRifle"), Ok(rifle.clone()));
     assert!(of("RangerRifle").unwrap().fired.is_none());
@@ -312,7 +314,9 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             clear: None,
             mark: None,
             disarms: false,
+            neutron: None,
             spawns: Vec::new(),
+            detonates: None,
         }
     );
     let shell = cannon.fired.unwrap();
@@ -3024,4 +3028,127 @@ fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
         stores.losses.finish(),
         [ImportLoss::Unflammable("Coal".to_owned())]
     );
+}
+
+#[test]
+fn a_neutron_blast_goes_off_where_its_mine_places_it_and_where_its_shell_dies() {
+    // The EMP mine's weapon places its blast object, of no flight, which dies at once 100 over
+    // the ground and sets off its blast of 20 m, of no ally and nothing airborne: the mine fires
+    // that blast, a splash of no damage whose hit clears every rider, kills infantry and a
+    // vehicle that jumps cliffs and is no drone, and leaves every other vehicle no drone and not
+    // unmanned yet to the neutral team, unmanned. The dud's object dies only as it falls, which
+    // a placed one never does, so the dud's weapon flies nothing and drops. The neutron gun's
+    // shell dies as it detonates, so its end sets off its blast of 70 m, of its allies too; the
+    // plain gun's shell, destroyed as it detonates, sets off none (superweapons.md, The neutron
+    // blast is a detonation of cases).
+    let field = |name: &str, weapon: &str| {
+        format!(
+            "Object {name}\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+             InitialHealth = 100\n  End\n  Behavior = MinefieldBehavior ModuleTag_02\n    \
+             DetonationWeapon = {weapon}\n    DetonatedBy = ENEMIES NEUTRAL\n  End\n  \
+             Geometry = CYLINDER\n  GeometryMajorRadius = 30.0\nEnd\n"
+        )
+    };
+    let placed = |name: &str, falling: &str| {
+        format!(
+            "Object {name}\n  Behavior = HeightDieUpdate ModuleTag_01\n    TargetHeight = 100\n    \
+             OnlyWhenMovingDown = {falling}\n  End\n  Behavior = NeutronBlastBehavior ModuleTag_02\n    \
+             BlastRadius = 20\n    AffectAirborne = No\n    AffectAllies = No\n  End\nEnd\n"
+        )
+    };
+    let shell = |name: &str, kills: &str| {
+        format!(
+            "Object {name}\n  Behavior = DumbProjectileBehavior ModuleTag_01\n    \
+             DetonateCallsKill = {kills}\n  End\n  Behavior = NeutronBlastBehavior ModuleTag_02\n    \
+             BlastRadius = 70\n    AffectAirborne = No\n  End\nEnd\n"
+        )
+    };
+    let objects = [
+        field("EmpMine", "NeutronMine"),
+        field("Dud", "Fizzle"),
+        placed("BlastObject", "No"),
+        placed("Floater", "Yes"),
+        shell("NeutronShell", "Yes"),
+        shell("PlainShell", "No"),
+    ]
+    .concat();
+    let weapon = |name: &str, object: &str| {
+        format!(
+            "Weapon {name}\n  PrimaryDamage = 1\n  PrimaryDamageRadius = 10\n  AttackRange = 350\n  \
+             WeaponSpeed = 0.01\n  ProjectileObject = {object}\n  DelayBetweenShots = 10000\nEnd\n"
+        )
+    };
+    let weapons = [
+        weapon("NeutronMine", "BlastObject"),
+        weapon("Fizzle", "Floater"),
+        weapon("NeutronGun", "NeutronShell"),
+        weapon("PlainGun", "PlainShell"),
+    ]
+    .concat();
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["EmpMine", "Dud"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores, &BTreeSet::new()).unwrap();
+    let mine = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores.additions.get(&name)?.mine.clone()
+    };
+    let blast = declared("blastobject_blast");
+    assert_eq!(mine("EmpMine").map(|mine| mine.weapon), Some(blast.clone()));
+    assert_eq!(mine("Dud"), None);
+    let ids: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(ids, ["blastobject_blast"]);
+    let table = Toml::write(&import.actions[&blast].table());
+    let expected = "amount = 0\ndamage_kind = \"unresistable\"\nkind = \"attack\"\n\
+        period_ms = 33\nrange = \"0\"\ntargeting = \"all\"\n\n\
+        [[on_hit]]\n\n[on_hit.clear]\n\n[[on_hit]]\n\n[[on_hit.first]]\nwhen = \"all:infantry\"\n\n\
+        [[on_hit.first.then]]\n\n[on_hit.first.then.kill]\n\n\
+        [[on_hit.first]]\nwhen = \"all:vehicle:!drone:cliff_jumper\"\n\n\
+        [[on_hit.first.then]]\n\n[on_hit.first.then.kill]\n\n\
+        [[on_hit.first]]\nwhen = \"all:vehicle:!drone:!unmanned\"\n\n\
+        [[on_hit.first.then]]\n\n[on_hit.first.then.capture]\nteam = \"neutral\"\n\n\
+        [[on_hit.first.then]]\n\n[on_hit.first.then.modifier]\nid = \"unmanned\"\n\n\
+        [splash]\naffects = \"enemies:!aircraft:!air_target\"\nradius = \"20\"\n\
+        spares_source = false\n";
+    assert_eq!(table, expected);
+    assert_eq!(
+        stores.losses.finish(),
+        [ImportLoss::Weapon(Dropped::of(
+            "Dud",
+            WeaponDropCause::NoFlight
+        ))]
+    );
+    let mut ini = WeaponIni::default();
+    ini.read(weapons.as_bytes()).unwrap();
+    let gun = converted(&ini, &rules, "NeutronGun").unwrap();
+    let shell_blast = gun.blast.unwrap();
+    assert_eq!(shell_blast.id, declared("neutronshell_blast"));
+    assert_eq!(gun.weapon.detonates, Some(shell_blast.id.clone()));
+    let tag = |name: &str| FilterTag {
+        name: declared(name),
+        negated: true,
+    };
+    let affects = FilterData {
+        relations: RelationSet::All,
+        tags: vec![tag("aircraft"), tag("air_target")],
+    };
+    assert_eq!(
+        shell_blast.weapon.attack.splash,
+        SplashData::new(Num::int(70), affects, false)
+    );
+    let on_end = Toml::write(&gun.weapon.table());
+    let on_end = &on_end[on_end.find("[[on_end]]").unwrap()..];
+    assert!(
+        on_end.starts_with("[[on_end]]\n\n[on_end.detonate]\nweapon = \"neutronshell_blast\"\n"),
+        "{on_end}"
+    );
+    let plain = converted(&ini, &rules, "PlainGun").unwrap();
+    assert!(plain.blast.is_none());
+    assert_eq!(plain.weapon.detonates, None);
 }

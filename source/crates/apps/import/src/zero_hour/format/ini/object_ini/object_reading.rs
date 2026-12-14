@@ -32,6 +32,7 @@ use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
+use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
@@ -173,6 +174,8 @@ pub(super) enum ReadBlock {
     Overcharge,
     /// A `MissileLauncherBuildingUpdate`, whose door its power drives.
     LauncherDoor,
+    /// A `NeutronBlastBehavior`, whose object's death sets off a neutron blast.
+    NeutronBlast,
     /// A `ParticleUplinkCannonUpdate`, whose object fires its power's beam.
     UplinkCannon,
     /// A `PowerPlantUpdate`, whose rods' time its upgrade reads.
@@ -393,6 +396,10 @@ impl OpenObject {
                 self.object.launcher_door = Some(IniLauncherDoor::default());
                 ReadBlock::LauncherDoor
             }
+            ModuleClass::NeutronBlast => {
+                self.object.neutron_blast = Some(IniNeutronBlast::default());
+                ReadBlock::NeutronBlast
+            }
             ModuleClass::UplinkCannon => {
                 self.object.uplink_cannon = Some(IniUplinkCannon::default());
                 ReadBlock::UplinkCannon
@@ -568,6 +575,7 @@ impl Reading {
             | ReadBlock::CreateDie
             | ReadBlock::Overcharge
             | ReadBlock::LauncherDoor
+            | ReadBlock::NeutronBlast
             | ReadBlock::UplinkCannon
             | ReadBlock::PowerPlant
             | ReadBlock::RepairDock
@@ -916,6 +924,14 @@ impl Reading {
                 let door = open.object.launcher_door.as_mut();
                 let door = door.expect("a launcher's door block opened its module");
                 if !door.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::NeutronBlast => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let blast = open.object.neutron_blast.as_mut();
+                let blast = blast.expect("a neutron blast's block opened its module");
+                if !blast.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

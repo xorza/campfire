@@ -47,7 +47,8 @@ pub(crate) struct AbilityImport {
     /// The casts made, by their ids.
     made: BTreeSet<DeclaredName>,
     hacks: bool,
-    /// Whether a cast it made leaves a vehicle unmanned, which infantry then crews.
+    /// Whether a cast it made, or a neutron blast, leaves a vehicle unmanned, which infantry then
+    /// crews.
     unmans: bool,
     /// Whether a cast it made makes a car bomb, whose modifier the mode then holds.
     car_bombs: bool,
@@ -730,6 +731,14 @@ impl AbilityImport {
         })
     }
 
+    /// Notes that vehicles may be left unmanned when an object of `rules` sets off a neutron
+    /// blast as it dies, as one blast unmans each vehicle it reaches as the shot at a pilot does
+    /// (superweapons.md, The neutron blast is a detonation of cases).
+    pub(super) fn unman_by_blasts(&mut self, rules: &ZeroHourRules) {
+        let mut blasts = rules.objects.objects();
+        self.unmans |= blasts.any(|object| object.neutron_blast().is_some());
+    }
+
     /// The crew of an unmanned vehicle, when a cast it made unmans one: the `use` of each of
     /// `vehicles`, which any infantry runs while the vehicle is unmanned, given in `additions`,
     /// and its action, a use within touch that captures the vehicle for its user, ends its
@@ -796,8 +805,8 @@ impl AbilityImport {
     }
 
     /// The modifiers its abilities give, taken once, by `names`: of a hack, the modifier that
-    /// disables its target, of the tag `disabled`, of a shot at a pilot, the one that leaves its
-    /// vehicle unmanned, of the tags `disabled` and `unmanned`, of a car bomb, the one of its
+    /// disables its target, of the tag `disabled`, of a shot at a pilot or a neutron blast, the one
+    /// that leaves its vehicle unmanned, of the tags `disabled` and `unmanned`, of a car bomb, the one of its
     /// set's tag, of a hijack, the one of the tag `hijacked`, and of a laser lock, the one of its
     /// slot's lock.
     pub(super) fn take_modifiers(

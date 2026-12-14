@@ -25,8 +25,28 @@ pub(crate) struct ImportedWeapon {
     /// Whether its hit disarms, as a weapon of `DISARM` does (04-capabilities/combat.md, A disarm
     /// is an effect).
     pub(crate) disarms: bool,
+    /// The neutron blast its hit is, when it is one.
+    pub(crate) neutron: Option<NeutronHit>,
     /// The units its projectile's end spawns, in their order.
     pub(crate) spawns: Vec<WeaponSpawn>,
+    /// The attack its projectile's end sets off where it ended, after its spawns, when its
+    /// projectile's death sets off a neutron blast.
+    pub(crate) detonates: Option<DeclaredName>,
+}
+
+/// The neutron blast a hit is, as `NeutronBlastBehavior::neutronBlastToObject` deals it to each
+/// object it reaches: every rider of the unit killed, as `killAllContained` kills them, then the
+/// unit killed of no killer when one of `killed` selects it, infantry or a vehicle of
+/// `CLIFF_JUMPER`, or, when `manned` selects it, a vehicle no drone that is not unmanned yet,
+/// given to the team `team` and the modifier `unmanned`, as the shot at a pilot leaves its vehicle
+/// (superweapons.md, The neutron blast is a detonation of cases; 09-zero-hour.md, A pilot's death
+/// leaves its vehicle to any infantry).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NeutronHit {
+    pub(crate) killed: [TagFilterData; 2],
+    pub(crate) manned: TagFilterData,
+    pub(crate) team: DeclaredName,
+    pub(crate) unmanned: DeclaredName,
 }
 
 /// A unit a weapon's end spawns, `spawn` of its `on_end` (04-capabilities/combat.md, A weapon's
@@ -59,23 +79,29 @@ pub(crate) struct GarrisonClear {
 
 impl ImportedWeapon {
     /// Its table under `[actions]`, with its `on_hit` of its clear and its mark, each the first
-    /// of one case, which runs at a unit its filter selects, and of its disarm, and its `on_end`
-    /// of its spawns, at the point its projectile ended.
+    /// of one case, which runs at a unit its filter selects, of its disarm and of its neutron
+    /// blast, and its `on_end` of its spawns and its detonation, at the point its projectile
+    /// ended.
     pub(crate) fn table(&self) -> TomlTable {
         #[derive(Debug, Serialize)]
         #[serde(rename_all = "snake_case")]
         enum Hit<'a> {
-            First([Case<'a>; 1]),
+            First(Vec<Case<'a>>),
             #[expect(
                 clippy::empty_enum_variants_with_brackets,
                 reason = "serde writes a variant of braces as a table, and a unit variant as a string"
             )]
             Disarm {},
+            #[expect(
+                clippy::empty_enum_variants_with_brackets,
+                reason = "serde writes a variant of braces as a table, and a unit variant as a string"
+            )]
+            Clear {},
         }
         #[derive(Debug, Serialize)]
         struct Case<'a> {
             when: &'a TagFilterData,
-            then: [Then<'a>; 1],
+            then: Vec<Then<'a>>,
         }
         #[derive(Debug, Serialize)]
         #[serde(rename_all = "snake_case")]
@@ -87,6 +113,24 @@ impl ImportedWeapon {
             Modifier {
                 id: &'a DeclaredName,
             },
+            #[expect(
+                clippy::empty_enum_variants_with_brackets,
+                reason = "serde writes a variant of braces as a table, and a unit variant as a string"
+            )]
+            Kill {},
+            Capture {
+                team: &'a DeclaredName,
+            },
+        }
+        #[derive(Debug, Serialize)]
+        #[serde(untagged)]
+        enum End<'a> {
+            Spawn(SpawnEffect<'a>),
+            Detonate { detonate: Detonate<'a> },
+        }
+        #[derive(Debug, Serialize)]
+        struct Detonate<'a> {
+            weapon: &'a DeclaredName,
         }
         let mut table = match &self.delivery {
             Some(delivery) => self.keys.table_delivering(&self.attack, delivery),
@@ -94,27 +138,51 @@ impl ImportedWeapon {
         };
         let clear = self.clear.as_ref().map(|clear| Case {
             when: &clear.garrison,
-            then: [Then::Clear {
+            then: vec![Then::Clear {
                 count: clear.count.get(),
                 riders: &clear.riders,
             }],
         });
         let mark = self.mark.as_ref().map(|mark| Case {
             when: &mark.victims,
-            then: [Then::Modifier { id: &mark.modifier }],
+            then: vec![Then::Modifier { id: &mark.modifier }],
         });
         let disarm = self.disarms.then_some(Hit::Disarm {});
+        let neutron = self.neutron.iter().flat_map(|blast| {
+            let killed = blast.killed.iter().map(|when| Case {
+                when,
+                then: vec![Then::Kill {}],
+            });
+            let unmanned = Case {
+                when: &blast.manned,
+                then: vec![
+                    Then::Capture { team: &blast.team },
+                    Then::Modifier {
+                        id: &blast.unmanned,
+                    },
+                ],
+            };
+            [
+                Hit::Clear {},
+                Hit::First(killed.chain([unmanned]).collect()),
+            ]
+        });
         let on_hit: Vec<Hit<'_>> = [clear, mark]
             .into_iter()
             .flatten()
-            .map(|case| Hit::First([case]))
+            .map(|case| Hit::First(vec![case]))
             .chain(disarm)
+            .chain(neutron)
             .collect();
         if !on_hit.is_empty() {
             table.insert("on_hit".to_owned(), TomlValue::of(&on_hit));
         }
-        if !self.spawns.is_empty() {
-            let on_end: Vec<_> = self.spawns.iter().map(WeaponSpawn::effect).collect();
+        let spawns = self.spawns.iter().map(|spawn| End::Spawn(spawn.effect()));
+        let detonates = self.detonates.iter().map(|weapon| End::Detonate {
+            detonate: Detonate { weapon },
+        });
+        let on_end: Vec<End<'_>> = spawns.chain(detonates).collect();
+        if !on_end.is_empty() {
             table.insert("on_end".to_owned(), TomlValue::of(&on_end));
         }
         table

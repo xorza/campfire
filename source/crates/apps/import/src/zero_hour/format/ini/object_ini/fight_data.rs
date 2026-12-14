@@ -72,7 +72,9 @@ pub(crate) struct IniScan {
 /// A projectile object's `DumbProjectileBehavior`, as `DumbProjectileBehaviorModuleData` reads it,
 /// each its default when absent: its curve's inner points, their heights above the way's highest
 /// and their fractions of the way, how far its end follows its victim a second, its life in
-/// milliseconds, 10 seconds by default, and the riders it kills in a garrison it strikes.
+/// milliseconds, 10 seconds by default, whether its detonation kills it, `DetonateCallsKill`, no
+/// by default, which else destroys it with no death, and the riders it kills in a garrison it
+/// strikes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniShell {
     pub(crate) first_height: f32,
@@ -81,6 +83,7 @@ pub(crate) struct IniShell {
     pub(crate) second_indent: f32,
     pub(crate) follow: f32,
     pub(crate) lifespan_ms: i32,
+    pub(crate) detonation_kills: bool,
     pub(crate) garrison_kill: IniGarrisonKill,
 }
 
@@ -91,7 +94,8 @@ pub(crate) struct IniShell {
 /// `DetonateOnNoFuel`, no by default; its `InitialVelocity` in units a second; its
 /// `DistanceToTravelBeforeTurning`, its `DistanceToTargetBeforeDiving` and its
 /// `DistanceToTargetForLock`, 75 by default; whether it flies at its weapon's `WeaponSpeed`,
-/// `UseWeaponSpeed`; and the riders it kills in a garrison it strikes.
+/// `UseWeaponSpeed`; whether its detonation kills it, `DetonateCallsKill`, no by default, which
+/// else destroys it with no death; and the riders it kills in a garrison it strikes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniMissile {
     pub(crate) follow: bool,
@@ -103,6 +107,7 @@ pub(crate) struct IniMissile {
     pub(crate) dive: f32,
     pub(crate) lock: f32,
     pub(crate) use_weapon_speed: bool,
+    pub(crate) detonation_kills: bool,
     pub(crate) garrison_kill: IniGarrisonKill,
 }
 
@@ -289,6 +294,7 @@ impl IniShell {
         second_indent: 0.0,
         follow: 0.0,
         lifespan_ms: Self::LIFESPAN_MS,
+        detonation_kills: false,
         garrison_kill: IniGarrisonKill::NONE,
     };
 }
@@ -323,6 +329,7 @@ impl IniMissile {
         dive: 0.0,
         lock: 75.0,
         use_weapon_speed: false,
+        detonation_kills: false,
         garrison_kill: IniGarrisonKill::NONE,
     };
 }
@@ -346,6 +353,13 @@ impl IniTurret {
 }
 
 impl FightData {
+    /// Whether its projectile's detonation kills it, its shell's or its missile's
+    /// `DetonateCallsKill`, so its death modules run where it ends.
+    pub(crate) fn detonation_kills(&self) -> bool {
+        self.shell.is_some_and(|shell| shell.detonation_kills)
+            || self.missile.is_some_and(|missile| missile.detonation_kills)
+    }
+
     /// Its body of life: an active, a structure or an undead one of more than 0 health; none
     /// of another kind, which keeps its object alive by rules of its own (09-zero-hour.md, Life
     /// is the original's).
@@ -481,6 +495,7 @@ impl FightData {
                     "secondpercentindent" => shell.second_indent = at.percent()?,
                     "flightpathadjustdistpersecond" => shell.follow = at.real()?,
                     "maxlifespan" => shell.lifespan_ms = at.int()?,
+                    "detonatecallskill" => shell.detonation_kills = at.yes()?,
                     field => shell.garrison_kill.field(field, at)?,
                 }
             }
@@ -499,6 +514,7 @@ impl FightData {
                     "distancetotargetbeforediving" => missile.dive = at.real()?,
                     "distancetotargetforlock" => missile.lock = at.real()?,
                     "useweaponspeed" => missile.use_weapon_speed = at.yes()?,
+                    "detonatecallskill" => missile.detonation_kills = at.yes()?,
                     field => missile.garrison_kill.field(field, at)?,
                 }
             }

@@ -1923,7 +1923,9 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
     // A grenadier's button fires its primary weapon, which its source chooses, and a gunner's
     // fires a weapon of damage: each drops its button. A tank gets the crew's use, which any
     // infantry runs while it is unmanned, within a cell's 10 m, capturing it, purging its
-    // modifier and spending its user; a drone gets none.
+    // modifier and spending its user; a drone gets none. With no shot at a pilot, a neutron blast
+    // leaves a vehicle unmanned too, so a tank still gets the crew's use and the mode the
+    // modifier; with neither, none (superweapons.md, The neutron blast is a detonation of cases).
     const OBJECTS: &str = "\
         Object Sniper\n CommandSet = SnipeSet\n KindOf = INFANTRY\n\
          WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rifle\n  Weapon = SECONDARY Snipe\n\
@@ -2046,6 +2048,22 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
         let commands = produced.stores.additions.commands(&TypeName::named(unit));
         assert!(commands.is_empty(), "{unit}");
     }
+    let blasted = |blast: &str| {
+        let objects = format!("Object Tank\n KindOf = VEHICLE\nEnd\nObject Shell\n{blast}End\n");
+        let rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+        let mut names = ImportNames::default();
+        let tank = rules.objects.named("Tank").unwrap();
+        names.unit_type(tank, &rules).unwrap();
+        let produced = Produced::of(&rules, names, Additions::default());
+        let added = produced.stores.additions.get(&TypeName::named("tank"));
+        let crewed = added.is_some_and(|added| !added.uses.0.is_empty());
+        let mut modifiers = produced.stores.modifiers.iter();
+        let modifier = modifiers.any(|(name, _)| name.as_str() == "unmanned");
+        [crewed, modifier]
+    };
+    let blast = " Behavior = NeutronBlastBehavior M1\n End\n";
+    assert_eq!(blasted(blast), [true, true]);
+    assert_eq!(blasted(""), [false, false]);
 }
 
 #[test]

@@ -17,6 +17,7 @@ use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::CrateChoice;
 use crate::zero_hour::format::ini::object_ini::ini_experience::{IniExperience, IniStart};
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
+use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::{PlacedAs, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
@@ -802,7 +803,8 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
     // An airfield's parking, its rows, columns, hangars, heal a second and approach height; a jet's
     // AI, its pause, its idle time and its stranded loss of 10%, a fraction of 1; a transport's
     // delivery AI and its doors' delay, 0 of none; a bomb's air friction, 0 of none, and its
-    // height death, its height 0 and not counting structures of none.
+    // height death, its height 0, not counting structures, dying as it rises and of no delay of
+    // none.
     ini.read(
         b"Object Field\n Behavior = ParkingPlaceBehavior M\n  NumRows = 2\n  NumCols = 3\n  \
           ParkInHangars = Yes\n  HealAmountPerSecond = 10\n  ApproachHeight = 50\n End\nEnd\n\
@@ -812,7 +814,8 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
           Object Glider\n Behavior = DeliverPayloadAIUpdate M\n End\nEnd\n\
           Object Bomb\n Behavior = PhysicsBehavior P\n  AerodynamicFriction = 1\n End\n\
            Behavior = HeightDieUpdate H\n  TargetHeight = 50.0\n  \
-          TargetHeightIncludesStructures = Yes\n End\nEnd\n\
+          TargetHeightIncludesStructures = Yes\n  OnlyWhenMovingDown = Yes\n  \
+          InitialDelay = 1000\n End\nEnd\n\
           Object Dud\n Behavior = HeightDieUpdate H\n End\nEnd\n",
     )
     .unwrap();
@@ -827,9 +830,11 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
         ],
         [1.0, 0.0]
     );
-    let dies = |target_height, counts_structures| IniHeightDie {
+    let dies = |target_height, counts_structures, falling_only, delay_ms| IniHeightDie {
         target_height,
         counts_structures,
+        falling_only,
+        delay_ms,
     };
     assert_eq!(
         [
@@ -837,7 +842,11 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
             named("Dud").height_die(),
             named("Jet").height_die()
         ],
-        [Some(dies(50.0, true)), Some(dies(0.0, false)), None]
+        [
+            Some(dies(50.0, true, true, 1000.0)),
+            Some(dies(0.0, false, false, 0.0)),
+            None
+        ]
     );
     assert_eq!(
         build(&ini, "Field").parking,
@@ -910,7 +919,8 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
     );
 }
 
-/// A shell, of its curve's fields, a life of its own and a field the import does not read, and a
+/// A shell, of its curve's fields, a life of its own, a death at its detonation, a neutron blast
+/// and a field the import does not read, and a
 /// tank whose AI module holds a turret and a second one, its `AltTurret`, after a module of a
 /// block named `Turret` that is no AI's.
 const FIGHTERS: &str = "Object Shell
@@ -921,10 +931,15 @@ const FIGHTERS: &str = "Object Shell
     SecondPercentIndent = 90%
     FlightPathAdjustDistPerSecond = 100
     MaxLifespan = 5000
+    DetonateCallsKill = Yes
     TumbleRandomly = Yes
     GarrisonHitKillRequiredKindOf = INFANTRY HERO
     GarrisonHitKillForbiddenKindOf = NONE
     GarrisonHitKillCount = 10
+  End
+  Behavior = NeutronBlastBehavior ModuleTag_02
+    BlastRadius = 70
+    AffectAirborne = No
   End
 End
 Object Gun
@@ -975,6 +990,7 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
             second_indent: 90.0 / 100.0,
             follow: 100.0,
             lifespan_ms: 5000,
+            detonation_kills: true,
             garrison_kill: IniGarrisonKill {
                 count: 10,
                 required: KindMask::of(ObjectKinds::of(&[ObjectKind::Infantry, ObjectKind::Hero])),
@@ -982,6 +998,18 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
             },
         })
     );
+    // Its blast reaches 70 m, no airborne unit, and its allies, by default; the plain shell's
+    // detonation destroys it, by default, and it sets off no blast.
+    assert_eq!(
+        ini.named("Shell").unwrap().neutron_blast(),
+        Some(IniNeutronBlast {
+            radius: 70.0,
+            airborne: false,
+            allies: true,
+        })
+    );
+    assert!(!fight("Plain").shell.unwrap().detonation_kills);
+    assert_eq!(ini.named("Plain").unwrap().neutron_blast(), None);
     // The AI module's first turret, of its slots and its pitch; the death module's block and
     // the second turret are none of it.
     assert_eq!(

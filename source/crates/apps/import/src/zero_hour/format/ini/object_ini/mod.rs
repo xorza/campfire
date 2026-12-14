@@ -41,6 +41,7 @@ pub(crate) mod ini_laser_draw;
 pub(crate) mod ini_launcher_door;
 pub(crate) mod ini_minefield;
 pub(crate) mod ini_minefield_maker;
+pub(crate) mod ini_neutron_blast;
 pub(crate) mod ini_neutron_death;
 pub(crate) mod ini_object;
 pub(crate) mod ini_overcharge;

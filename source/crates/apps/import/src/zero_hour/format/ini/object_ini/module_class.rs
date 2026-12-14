@@ -49,6 +49,8 @@ pub(crate) enum ModuleClass {
     Overcharge,
     /// A `MissileLauncherBuildingUpdate`, whose door its power's ready frame drives.
     LauncherDoor,
+    /// A `NeutronBlastBehavior`, whose object's death sets off a neutron blast.
+    NeutronBlast,
     /// A `ParticleUplinkCannonUpdate`, whose object fires its power's beam.
     UplinkCannon,
     /// A `PowerPlantUpdate`, whose plant's rods its upgrade extends.
@@ -303,6 +305,7 @@ impl ModuleClass {
         ("createobjectdie", Self::CreateDie),
         ("overchargebehavior", Self::Overcharge),
         ("missilelauncherbuildingupdate", Self::LauncherDoor),
+        ("neutronblastbehavior", Self::NeutronBlast),
         ("particleuplinkcannonupdate", Self::UplinkCannon),
         ("powerplantupdate", Self::PowerPlant),
         ("repairdockupdate", Self::RepairDock),

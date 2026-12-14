@@ -431,6 +431,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `attack` | combat | since 1.0 |
 | `detonate` | combat | since 1.0 |
 | `disarm` | combat | since 1.0 |
+| `kill` | combat | since 1.0 |
 | `heal` | combat | since 1.0 |
 | `move` | navigation | since 1.0 |
 | `disguise` | vision | since 1.0 |

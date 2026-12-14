@@ -18,8 +18,8 @@ use crate::heal_handle::HealHandle;
 use crate::mode_combat_data::{LeechData, ModeCombatData};
 use crate::turret::turret_data::TurretData;
 
-/// The script API of `combat` beside its effects' calls: `ctx.attack_hit`, `ctx.kill`,
-/// `ctx.respawn`, and the `Damage` and `Heal` handles.
+/// The script API of `combat` beside its effects' calls: `ctx.attack_hit`, `ctx.respawn`, and
+/// the `Damage` and `Heal` handles.
 #[derive(Debug)]
 pub struct CombatApi;
 
@@ -29,13 +29,6 @@ impl CombatApi {
         HealHandle::register(api);
         Self::register_unit(api);
         let call = |name, signature, description| MemberDecl::call(name, signature, description);
-        let kill = call(
-            "kill",
-            &[&["unit"]],
-            "takes `unit`'s life whole: it dies as the next tick's deaths find it, with no killer; \
-             nothing for a unit that does not live",
-        )
-        .roles(RoleSet::MODE);
         let respawn = MemberDecl::mode_call(
             "respawn",
             &[&["unit", "ms"]],
@@ -51,9 +44,6 @@ impl CombatApi {
         .roles(RoleSet::ACTING);
         api.call(attack_hit, |ctx: &mut Ctx, target: Unit| {
             Self::attack_hit(ctx, &target)
-        })
-        .call(kill, |ctx: &mut Ctx, unit: Unit| {
-            ctx.queue(CombatEffect::Kill { unit: unit.id })
         })
         .call(respawn, |ctx: &mut Ctx, unit: Unit, ms: ScriptTicks| {
             Self::respawn(ctx, &unit, ms)
