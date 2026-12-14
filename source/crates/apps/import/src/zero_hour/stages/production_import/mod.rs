@@ -971,6 +971,7 @@ pub(crate) mod power_cast;
 mod power_import;
 mod power_landing;
 mod power_level;
+mod power_spawn;
 mod power_strike;
 mod strike_list;
 mod switch_cast;

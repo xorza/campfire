@@ -1,6 +1,6 @@
-use std::num::{NonZeroU8, NonZeroU32};
+use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
 
-use campfire_actions::{ChannelData, ChannelPaysData, CooldownHolder};
+use campfire_actions::{ChannelData, ChannelPaysData, CooldownHolder, SpawnScatter};
 use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunEdge, RunEnd, RunwayData};
 use campfire_client_files::{PanelButton, PanelPlace, PanelPlaces, PanelUpgrade};
 use campfire_codec::Toml;
@@ -40,6 +40,9 @@ use crate::zero_hour::stages::production_import::power_cast::{
 };
 use crate::zero_hour::stages::production_import::power_landing::{Landing, PowerLanding};
 use crate::zero_hour::stages::production_import::power_level::PowerLevel;
+use crate::zero_hour::stages::production_import::power_spawn::{
+    PowerSpawn, SpawnShape, SpawnedUnits,
+};
 use crate::zero_hour::stages::production_import::power_strike::{
     StrikeDive, StrikeDrops, StrikeFormation, StrikeRun, StrikeStrafe,
 };
@@ -2601,6 +2604,161 @@ fn a_power_of_a_marker_s_stealth_grant_lands_an_area_of_a_modifier_of_no_end() {
 }
 
 #[test]
+fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
+    // The Rebel Ambush: the center's power of `SCIENCE_Ambush1` makes 4 rebels spread from 20 to
+    // 30 out to 400 of the aim, fading in and dying on bad land; `SCIENCE_Ambush2`'s and
+    // `SCIENCE_Ambush3`'s lists 8 and 16. The drone's power makes one drone above its aim, a unit
+    // though it clears the shroud as a ping's marker does, as it moves. A list
+    // of two objects, one of a count of 0, and levels of another object drop their buttons.
+    const OBJECTS: &str = "\
+        Object Center\n CommandSet = CenterSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Ambush\n\
+          UpgradeOCL = SCIENCE_Ambush3 Ambush3\n  UpgradeOCL = SCIENCE_Ambush2 Ambush2\n\
+          OCL = Ambush1\n  CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Drone\n  OCL = Drone\n\
+          CreateLocation = CREATE_ABOVE_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Pair\n  OCL = Pair\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M4\n  SpecialPowerTemplate = Nobody\n  OCL = Nobody\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M5\n  SpecialPowerTemplate = Mixed\n  OCL = Drone\n\
+          UpgradeOCL = SCIENCE_Ambush2 Ambush2\n  CreateLocation = CREATE_AT_LOCATION\n End\n\
+        End\n\
+        Object Rebel\n Locomotor = SET_NORMAL TankTreads\nEnd\n\
+        Object SpyDrone\n Locomotor = SET_NORMAL JetWings\n\
+         Behavior = DynamicShroudClearingRangeUpdate M1\n  FinalVision = 50\n End\nEnd\n";
+    const SPREAD: &str = "  SpreadFormation = Yes\n  MinDistanceAFormation = 20.0\n\
+        MinDistanceBFormation = 30.0\n  MaxDistanceFormation = 400.0\n  FadeIn = Yes\n\
+        DiesOnBadLand = Yes\n";
+    const POWERS: &str = "\
+        SpecialPower Ambush\n ReloadTime = 240000\n RequiredScience = SCIENCE_Ambush1\n\
+         SharedSyncedTimer = Yes\nEnd\n\
+        SpecialPower Drone\n ReloadTime = 90000\n RequiredScience = SCIENCE_Drone\n\
+         SharedSyncedTimer = Yes\nEnd\n\
+        SpecialPower Pair\n ReloadTime = 1000\n RequiredScience = SCIENCE_Drone\nEnd\n\
+        SpecialPower Nobody\n ReloadTime = 1000\n RequiredScience = SCIENCE_Drone\nEnd\n\
+        SpecialPower Mixed\n ReloadTime = 1000\n RequiredScience = SCIENCE_Drone\nEnd\n";
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Ambush\n 2 = Command_Drone\n\
+         3 = Command_Pair\n 4 = Command_Nobody\n 5 = Command_Mixed\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Ambush\n Command = SPECIAL_POWER\n SpecialPower = Ambush\nEnd\n\
+        CommandButton Command_Drone\n Command = SPECIAL_POWER\n SpecialPower = Drone\nEnd\n\
+        CommandButton Command_Pair\n Command = SPECIAL_POWER\n SpecialPower = Pair\nEnd\n\
+        CommandButton Command_Nobody\n Command = SPECIAL_POWER\n SpecialPower = Nobody\nEnd\n\
+        CommandButton Command_Mixed\n Command = SPECIAL_POWER\n SpecialPower = Mixed\nEnd\n";
+    let lists = format!(
+        "ObjectCreationList Ambush1\n CreateObject\n  ObjectNames = Rebel\n  Count = 4\n{SPREAD} End\nEnd\n\
+         ObjectCreationList Ambush2\n CreateObject\n  ObjectNames = Rebel\n  Count = 8\n{SPREAD} End\nEnd\n\
+         ObjectCreationList Ambush3\n CreateObject\n  ObjectNames = Rebel\n  Count = 16\n{SPREAD} End\nEnd\n\
+         ObjectCreationList Drone\n CreateObject\n  ObjectNames = SpyDrone\n\
+          Disposition = LIKE_EXISTING\n  Count = 1\n End\nEnd\n\
+         ObjectCreationList Pair\n CreateObject\n  ObjectNames = Rebel SpyDrone\n End\nEnd\n\
+         ObjectCreationList Nobody\n CreateObject\n  ObjectNames = Rebel\n  Count = 0\n End\nEnd\n"
+    );
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    rules.creation_lists.read(lists.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let center = rules.objects.named("Center").unwrap();
+    names.unit_type(center, &rules).unwrap();
+    let produced = Produced::of(&rules, names, Additions::default());
+    let import = &produced.import;
+    let [ambush, drone] = [declared("power_ambush"), declared("power_drone")];
+    assert_eq!(
+        produced
+            .stores
+            .additions
+            .commands(&TypeName::named("center")),
+        [ambush.clone(), drone.clone()]
+    );
+    // The rebels scatter from 20 to 30 out to 400 of the aim, by `findPositionAround`'s gap of
+    // 5; the level's count is the first case its caster's tags hold, then its own 4.
+    let scatter = SpawnScatter {
+        near: [Num::int(20), Num::int(30)],
+        far: Num::int(400),
+        gap: Num::int(5),
+    };
+    let rebels = |count: u16| SpawnedUnits {
+        unit_type: declared("rebel"),
+        shape: SpawnShape {
+            count: NonZeroU16::new(count).unwrap(),
+            scatter: Some(scatter),
+        },
+    };
+    let level = |level: u8, count| PowerLevel {
+        tag: declared(&format!("science_ambush{level}")),
+        then: rebels(count),
+    };
+    let cast = PowerCast::Spawn(PowerSpawn {
+        own: rebels(4),
+        levels: vec![level(3, 16), level(2, 8)],
+    });
+    let reload = |reload_ms| PowerReload {
+        reload_ms,
+        holder: CooldownHolder::Player,
+        public: false,
+    };
+    let names = PowerNames::of("Ambush").unwrap();
+    let expected = ImportedAction {
+        keys: cast.keys(Some(names.when()), reload(240_000), "action-power-ambush"),
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(import.actions[&ambush], expected);
+    let table = Toml::write(&import.actions[&ambush].table());
+    let resolve = &table[table.find("[[on_resolve]]").unwrap()..];
+    let order = [
+        "when = \"all:science_ambush3\"",
+        "count = 16",
+        "when = \"all:science_ambush2\"",
+        "count = 8",
+        "count = 4",
+    ];
+    let mut from = 0;
+    for line in order {
+        let at = resolve[from..].find(line);
+        let at = at.unwrap_or_else(|| panic!("{line} after {from} of {resolve}"));
+        from += at + line.len();
+    }
+    assert!(resolve.contains(r#"near = ["20", "30"]"#), "{resolve}");
+    // The drone: one, at its aim, of no scatter, above its aim as the engine flies it.
+    let names = PowerNames::of("Drone").unwrap();
+    let cast = PowerCast::Spawn(PowerSpawn {
+        own: SpawnedUnits {
+            unit_type: declared("spydrone"),
+            shape: SpawnShape {
+                count: NonZeroU16::MIN,
+                scatter: None,
+            },
+        },
+        levels: Vec::new(),
+    });
+    let expected = ImportedAction {
+        keys: cast.keys(Some(names.when()), reload(90_000), "action-power-drone"),
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(import.actions[&drone], expected);
+    let table = Toml::write(&import.actions[&drone].table());
+    assert!(!table.contains("count"), "{table}");
+    assert!(!table.contains("first"), "{table}");
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Ambush", PowerDropCause::SpawnLeftovers),
+            ("Command_Pair", PowerDropCause::NoMarker),
+            ("Command_Nobody", PowerDropCause::Spawn),
+            ("Command_Mixed", PowerDropCause::NoMarker),
+        ]
+    );
+}
+
+#[test]
 fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_its_slots_lock() {
     // A storm's power, of no `CreateLocation`, at the edge near its building by default, orders
     // its building's attack of its point with `PRIMARY` for 9 shots, as `AttackNugget::create`
@@ -3003,7 +3161,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     // at the edge farthest from its target, fires 2 rockets a drop until its 6 bones, which set
     // off its missile's weapon where they end, and dives and strafes with its own gun; their
     // bones, their inherited velocity and its strafe's effect lost. A dud of no death weapon, a payload in a container of no parachute, a power
-    // above its point, a level of a list that makes more than its delivery, a list that does, a
+    // at the edge nearest its target, a level of a list that makes more than its delivery, a list that does, a
     // transport of no delivery, a formation of no aircraft, a shell whose gas is thrown, rockets
     // that do not divide their bones, rockets of no weapon and a strafe of a slot of no weapon
     // drop. The zone sends Para's run at
@@ -3029,7 +3187,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
          Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Cutter\n  OCL = Cutter\n End\n\
          Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Para\n  OCL = Para\n End\n\
          Behavior = OCLSpecialPower M4\n  SpecialPowerTemplate = Above\n  OCL = Carpet\n\
-          CreateLocation = CREATE_ABOVE_LOCATION\n End\n\
+          CreateLocation = CREATE_AT_EDGE_NEAR_TARGET\n End\n\
          Behavior = OCLSpecialPower M5\n  SpecialPowerTemplate = Levels\n  OCL = Carpet\n\
           UpgradeOCL = SCIENCE_Carpet3 Heavy\n End\n\
          Behavior = OCLSpecialPower M9\n  SpecialPowerTemplate = Leveled\n  OCL = Carpet\n\

@@ -105,6 +105,8 @@ fn cast_run(run: RunEffectData, aim: RunAim) -> Match {
         &UnitTypeCore::default(),
     );
     let crater = SpawnEffectData {
+        count: None,
+        scatter: None,
         unit_type: DeclaredName::new("crater").unwrap(),
         team: None,
         duration_ms: None,

@@ -174,4 +174,13 @@ pub enum PowerDropCause {
     /// stealth's delay where the original's hides at once (other-powers.md, A grant is a modifier
     /// of no end).
     GrantReach,
+    /// Its units' count is none or past what a spawn makes, they stand off its point, or their
+    /// spread is of radii the engine does not hold (other-powers.md, A spawn may count and
+    /// scatter).
+    Spawn,
+    /// Its units' leftovers: their fade in, which the engine's spawn shows at once, their
+    /// spread's search, which tries water, cliffs and impassable ground where the original's
+    /// skips them, and their death on such ground (other-powers.md, A scatter is free of bodies
+    /// alone).
+    SpawnLeftovers,
 }

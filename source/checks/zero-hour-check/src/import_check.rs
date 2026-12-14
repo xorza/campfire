@@ -44,9 +44,9 @@ use crate::pins::{
     HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps,
     OrdersSteps, PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
     RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps, SetsSteps, SkirmishTicks, SoundCounts,
-    StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
-    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
-    UpgradeSteps, UpgradedCounts, WorkerSteps,
+    SpawnSteps, StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps,
+    SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps,
+    TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
@@ -1408,6 +1408,16 @@ impl ImportCheck<'_> {
                     steps = ?scrambler,
                     "player 1 learned the GPS Scrambler at rank 5 and cast it at its Rebel"
                 );
+            }
+            PlayOutcome::Ambush(ambush) => {
+                self.failures
+                    .extend(Differs::of(ambush, SpawnSteps::AMBUSH).map(CheckFailure::SpawnPlay));
+                info!(steps = ?ambush, "player 1 learned the Rebel Ambush at rank 5 and cast it");
+            }
+            PlayOutcome::SpyDrone(drone) => {
+                self.failures
+                    .extend(Differs::of(drone, SpawnSteps::SPY_DRONE).map(CheckFailure::SpawnPlay));
+                info!(steps = ?drone, "player 1 learned the Spy Drone and cast it");
             }
             PlayOutcome::Base(base) => {
                 let expected = self.pinned(|golden| golden.base, base);

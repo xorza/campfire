@@ -5,6 +5,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Decide
 
 - **Combat.** A pulse spawns nothing, so the Particle Cannon's beam leaves none of its `ParticleUplinkCannonTrailRemnant`s, which burn where each pulse fell; the options are a pulse's spawn of a unit type at its shot's point, or a spawn of the driven unit's own each step of its drive.
+- **Import.** **Plan: R18.** A power is one action of its first producer's lists, so of GLA's four command centers only the Toxin General's casts the Rebel Ambush, the first the walk visits, and the others drop its button, as other generals' producers drop the Anthrax Bomb's; the options are an action of each producer's lists, all of one cooldown the player keeps by the power, as OpenRA's support powers of one `OrderName` share their timer, or one action whose cases test a tag of each producer's type.
 
 ## Research
 
@@ -17,6 +18,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Import.** A combat cycle ridden by a Terrorist sets off no bomb as it dies: its `FireWeaponWhenDeadBehavior` of `RequiredStatus = STATUS_RIDER5`, the status the rider gives, drops, as a death action tests no tag.
 - **Import.** A power that orders its building's weapon under a slot's lock, the Scud Storm's attack or the Missile Defender's laser lock, converts whether or not the building's weapon of that slot converts, as the production import, which makes the power, runs before the combat import, which drops the weapon: a building whose weapon drops holds a cast that fires nothing.
 - **Import.** A power of a `SharedSyncedTimer` and a `PublicTimer`, the Carpet Bomb's, the Napalm Strike's and the Black Market Nuke's, shows its timer to no player, as only a unit's cooldown is public.
+- **Import.** An `OCLSpecialPower`'s `OCLAdjustPositionToPassable`, which moves its aim to passable ground, is not read, so a paradrop or a Rebel Ambush cast on water or a cliff lands its units there, where no unit of them may walk.
 - **Import.** A slow death's `ExemptStatus` is not read, so a slow death that the original skips for its status, as a demo trap's `ExemptStatus = UNDER_CONSTRUCTION`, still fires its phase weapons as a death action, which tests no status.
 - **Interaction.** Under `cargo zero-hour --record`, the state copy that follows a match misses a write to `interaction.riding`: the entry play fails after tick 1, and the drop zone play after the tick its first crate leaves its parachute.
 - **Navigation.** America's start dozer on Tournament Desert's base start, at (1004.8, −475.9) by its command center, ordered to repair the barracks at (874.8, −583.6), drives 10 m and arrives short at (995, −495), where no route leaves the buildings round it; ordered to (1007.8, −1243.2) by the map's middle, it stops at (1005, −495), and the dozers its command center trained, at (944.8, −395.9) and (894.8, −395.9), take no goal at all.

@@ -45,6 +45,16 @@ pub enum EffectRule {
     /// A spawn's death at its life's end with no life to end.
     #[error("a spawn's `dies` with no `duration_ms`")]
     SpawnDiesAlone,
+    /// A count or a scatter of units stuck to a host, laid as a border, or each inside a
+    /// container, which stand where those place them.
+    #[error("a spawn's `count` or `scatter` of units stuck, bordered or inside")]
+    SpawnCountTied,
+    /// A count past `most`, the most a spawn makes.
+    #[error("a spawn's `count` past {most}")]
+    SpawnCount { most: usize },
+    /// A scatter of a gap of 0 or less, of a `near` below 0 or out of order, or past `far`.
+    #[error("a spawn's `scatter` of a gap of 0 or less, or a `near` out of 0 to `far` or of order")]
+    SpawnScatter,
     /// A border of units stuck to a host, which stand at its place, not about it.
     #[error("a spawn's `border` of units it sticks")]
     SpawnBorderStuck,

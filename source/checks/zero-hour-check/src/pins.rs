@@ -964,6 +964,16 @@ pub(crate) struct ScramblerSteps {
     pub(crate) hid_ticks: u64,
 }
 
+/// A unit power's play's steps (other-powers.md, A spawn may count and scatter): the units it
+/// spawned, whether each stood at least `GAP` from the others on the ground, and the whole meters
+/// on the ground from its aim to the nearest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SpawnSteps {
+    pub(crate) spawned: usize,
+    pub(crate) apart: bool,
+    pub(crate) near_m: i64,
+}
+
 /// A weapon of the Technical the salvage play tells apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TechnicalWeapon {
@@ -1705,6 +1715,27 @@ impl ScramblerSteps {
             hid_ticks: 75 - 1,
         }
     }
+}
+
+impl SpawnSteps {
+    /// The gap a scatter keeps between its units, `findPositionAround`'s rings' spacing.
+    pub(crate) const GAP: Num = Num::int(5);
+
+    /// The Rebel Ambush's steps at its first level: its 4 Rebels, apart, the nearest 21 m from
+    /// its aim, on the ring of the radius the caster's stream draws between 20 and 30, as its
+    /// first ring stands free on open ground.
+    pub(crate) const AMBUSH: Self = Self {
+        spawned: 4,
+        apart: true,
+        near_m: 21,
+    };
+
+    /// The Spy Drone's steps: its one drone, at its aim.
+    pub(crate) const SPY_DRONE: Self = Self {
+        spawned: 1,
+        apart: true,
+        near_m: 0,
+    };
 }
 
 impl MinesSteps {

@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU16, NonZeroUsize};
 
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookError, Listed, UnitTypeData};
@@ -8,7 +8,9 @@ use campfire_script::{ApiBuilder, CallError, Frame, ScriptCall, View};
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, MatchRate};
 use campfire_units::{CollisionData, SpawnAt, Stick, Stuck, Tether, Tethered};
-use campfire_values::{Allegiance, FilterData, Named, Number, Team, TrackId, TypeScope, UnitType};
+use campfire_values::{
+    Allegiance, FilterData, Named, Number, RelationSet, Team, TrackId, TypeScope, UnitType,
+};
 use serde::Deserialize;
 
 use crate::action_target::ActionTarget;
@@ -21,9 +23,11 @@ use crate::listed_effect::error::{EffectError, EffectRule};
 use crate::listed_effect::listed_spec::EffectTo;
 use crate::listed_effect::listed_spec::{ListedAt, ListedSpec};
 use crate::listed_effect::{ListedEffect, ListedEffects};
+use crate::spawn_scatter::SpawnScatter;
 
-/// `spawn = { unit_type, team, duration_ms, duration_ms_max, dies, stick, tethered, border, clear,
-/// inherits, inside }`: a
+/// `spawn = { unit_type, count, scatter, team, duration_ms, duration_ms_max, dies, stick, tethered,
+/// border, clear, inherits, inside }`: `count` units, one by default, each scattered under
+/// `scatter` (other-powers.md, A spawn may count and scatter); a
 /// unit of the type `unit_type` of the action's package, of no box body, where the effect applies,
 /// or at the point the list reached, on the mode's team `team` with no player when that is given,
 /// and despawning `duration_ms` after it spawns when that is given, or a draw from it to
@@ -45,6 +49,10 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
     pub unit_type: DeclaredName,
+    #[serde(default)]
+    pub count: Option<NonZeroU16>,
+    #[serde(default)]
+    pub scatter: Option<SpawnScatter>,
     pub team: Option<DeclaredName>,
     pub duration_ms: Option<Number>,
     pub duration_ms_max: Option<Number>,
@@ -118,6 +126,8 @@ struct SpawnClear {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SpawnEffectSpec {
     unit_type: UnitType,
+    count: NonZeroU16,
+    scatter: Option<SpawnScatter>,
     team: Option<Team>,
     life: Option<SpawnLife>,
     stick: Option<Stick>,
@@ -278,6 +288,20 @@ impl ListedEffect for SpawnEffectData {
                 return Err(cx.fail(EffectRule::SpawnSpacing));
             }
         }
+        let counted = self.count.is_some_and(|count| count.get() > 1) || self.scatter.is_some();
+        if counted && (self.stick.is_some() || self.border.is_some() || self.inside.is_some()) {
+            return Err(cx.fail(EffectRule::SpawnCountTied));
+        }
+        if self
+            .count
+            .is_some_and(|count| usize::from(count.get()) > SpawnBorder::MOST)
+        {
+            let most = SpawnBorder::MOST;
+            return Err(cx.fail(EffectRule::SpawnCount { most }));
+        }
+        if self.scatter.is_some_and(|scatter| !scatter.holds()) {
+            return Err(cx.fail(EffectRule::SpawnScatter));
+        }
         if self
             .clear
             .as_ref()
@@ -308,6 +332,8 @@ impl ListedEffect for SpawnEffectData {
                 TypeScope::of_package(cx.names().package()),
                 self.unit_type.as_str(),
             ))?,
+            count: self.count.unwrap_or(NonZeroU16::MIN),
+            scatter: self.scatter,
             team: self
                 .team
                 .as_ref()
@@ -446,9 +472,33 @@ impl ListedSpec for SpawnEffectSpec {
                 inherits,
             });
         };
-        match self.border {
-            None => spawn(position, frame),
-            Some(border) => border.visit(position, bound, |point| spawn(point, frame)),
+        match (self.border, self.scatter) {
+            (Some(border), _) => border.visit(position, bound, |point| spawn(point, frame)),
+            (None, None) => {
+                for _ in 0..self.count.get() {
+                    spawn(position, frame);
+                }
+            }
+            (None, Some(scatter)) => {
+                let all = Filter::of_relations(RelationSet::All, view.names().tags());
+                let gap = Distance::new(scatter.gap).expect("the rule holds a gap above 0");
+                let metric = view.metric();
+                let mut placed = Vec::with_capacity(NonZeroUsize::from(self.count).get());
+                for _ in 0..self.count.get() {
+                    let free = |point: Vec3| {
+                        let near = |other: &Vec3| {
+                            Vec3::ZERO.within(metric.offset(*other, point), scatter.gap)
+                        };
+                        !placed.iter().any(near) && !view.reaches_any(side.team, point, gap, &all)
+                    };
+                    let draws = frame
+                        .extension_mut::<ScriptCall>()
+                        .expect("every match with lists draws");
+                    let point = scatter.place(position, |len| draws.pick(len), free);
+                    placed.push(point);
+                    spawn(point, frame);
+                }
+            }
         }
         Ok(())
     }

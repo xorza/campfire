@@ -10,7 +10,7 @@ use campfire_production::{DriveData, DriveFastData, DrivenData};
 use campfire_values::{AnyOf, FilterData, Stat, TagFilterData};
 
 use crate::zero_hour::error::NameError;
-use crate::zero_hour::format::ini::creation_list_ini::{CreationNugget, IniAttack};
+use crate::zero_hour::format::ini::creation_list_ini::{Creation, CreationNugget, IniAttack};
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
@@ -44,6 +44,9 @@ use crate::zero_hour::stages::production_import::power_landing::{
     Landing, LandingPulse, PowerLanding,
 };
 use crate::zero_hour::stages::production_import::power_level::PowerLevel;
+use crate::zero_hour::stages::production_import::power_spawn::{
+    PowerSpawn, SpawnShape, SpawnedUnits,
+};
 use crate::zero_hour::stages::production_import::power_strike::PowerStrike;
 use crate::zero_hour::stages::production_import::strike_list::StrikeList;
 use crate::zero_hour::stages::production_import::{
@@ -90,7 +93,8 @@ enum Marker<'r> {
 
 impl<'r> Marker<'r> {
     /// The marker the list `list` of `rules` makes; none for a list of other than one object of
-    /// either.
+    /// either, or of an object that moves, a unit as the Spy Drone is, though it clears the shroud
+    /// as a ping does.
     fn of(rules: &'r ZeroHourRules, list: &str) -> Option<Self> {
         let nuggets = rules.creation_lists.lists().get(list)?;
         let [CreationNugget::Objects(creation)] = &**nuggets else {
@@ -100,7 +104,7 @@ impl<'r> Marker<'r> {
             return None;
         };
         let object = rules.objects.named(object)?;
-        if creation.count != 1 {
+        if creation.count != 1 || !object.locomotors().is_empty() {
             return None;
         }
         let burst = object
@@ -247,7 +251,7 @@ impl PowerImport {
         // the corner farthest from the aim (04-capabilities/airfields.md, A run may enter at the
         // corner farthest from its target).
         let edge = match module.location {
-            CreateLocation::AtLocation => None,
+            CreateLocation::AtLocation | CreateLocation::AboveLocation => None,
             CreateLocation::EdgeNearSource => Some(RunEdge::NearSource),
             CreateLocation::EdgeFarthestFromTarget => Some(RunEdge::FarFromTarget),
             _ => return Err(PowerDropCause::NotAtLocation),
@@ -274,11 +278,12 @@ impl PowerImport {
             self.strike(cx, needed, producer, &at, (list, edge))?
         } else {
             let list = module.list.as_deref().ok_or(PowerDropCause::NoMarker)?;
-            match Marker::of(rules, list).ok_or(PowerDropCause::NoMarker)? {
-                Marker::Burst(object, heal) => self.burst(cx, &at, object, heal)?,
-                Marker::Bonus(object, bonus) => self.bonus(cx, &at, object, bonus)?,
-                Marker::Grant(object, grant) => self.grant(cx, &at, object, grant)?,
-                Marker::Ping(object) => Self::ping(cx, needed, producer, &at, object)?,
+            match Marker::of(rules, list) {
+                Some(Marker::Burst(object, heal)) => self.burst(cx, &at, object, heal)?,
+                Some(Marker::Bonus(object, bonus)) => self.bonus(cx, &at, object, bonus)?,
+                Some(Marker::Grant(object, grant)) => self.grant(cx, &at, object, grant)?,
+                Some(Marker::Ping(object)) => Self::ping(cx, needed, producer, &at, object)?,
+                None => self.units(cx, &at, list)?,
             }
         };
         // A power is made once, of the first producer that holds its button.
@@ -478,6 +483,106 @@ impl PowerImport {
             sciences,
             None,
         ))
+    }
+
+    /// The cast of the power `at`, whose list `list` creates units (other-powers.md, A unit power
+    /// is a spawn at the aim): of the power's science, whose perk gives the producer the cast's
+    /// tag, and each `UpgradeOCL` science's perk its own tag, which picks its level's units, all
+    /// of one object, whose type production visits as it does a trained unit; `NoMarker` for a
+    /// list of no units, or levels of another object.
+    fn units<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        at: &PowerAt<'r, '_>,
+        list: &str,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let created = |list: &str| Self::created(rules, list).ok_or(PowerDropCause::NoMarker);
+        let (object, own) = created(list)?;
+        let science = (at.power.science.as_deref()).ok_or(PowerDropCause::NoScience)?;
+        let names = PowerNames::of(at.name).map_err(|_| PowerDropCause::LongName)?;
+        let perk = |science: &str| {
+            let perk = ImportName::latin(science).declared();
+            perk.map_err(|_| PowerDropCause::LongName)
+        };
+        let first_perk = perk(science)?;
+        let mut leftovers = Self::leftovers(own);
+        let own = SpawnShape::of(own)?;
+        let mut sciences = vec![science.to_owned()];
+        let mut levels = Vec::new();
+        for upgrade in &at.module.upgrades {
+            let (other, creation) = created(&upgrade.list)?;
+            if other.name != object.name {
+                return Err(PowerDropCause::NoMarker);
+            }
+            leftovers |= Self::leftovers(creation);
+            sciences.push(upgrade.science.clone());
+            levels.push((perk(&upgrade.science)?, SpawnShape::of(creation)?));
+        }
+        // Nothing is typed until every list converts, so a dropped power leaves no type.
+        let typed = cx.names.unit_type(object, rules);
+        let typed = typed.map_err(|_| PowerDropCause::NoMarker)?;
+        let unit_type = typed.name.declared().clone();
+        let spawned = |shape| SpawnedUnits {
+            unit_type: unit_type.clone(),
+            shape,
+        };
+        let levels: Vec<_> = (levels.into_iter())
+            .map(|(tag, shape)| PowerLevel {
+                tag,
+                then: spawned(shape),
+            })
+            .collect();
+        if !self.lists.contains_key(at.name) {
+            names.grant(&mut self.modifiers, first_perk);
+            for level in &levels {
+                level.grant(&mut self.modifiers);
+            }
+        }
+        if leftovers {
+            let leftovers = PowerDropCause::SpawnLeftovers;
+            cx.stores
+                .losses
+                .drop(Dropped::of(at.button.name, leftovers));
+        }
+        let cast = PowerCast::Spawn(PowerSpawn {
+            own: spawned(own),
+            levels,
+        });
+        let unit = NamedObject {
+            name: typed.name.clone(),
+            object: typed.object,
+        };
+        Ok(at.made(
+            cx,
+            names.id.clone(),
+            Some(names.when()),
+            cast,
+            sciences,
+            Some(unit),
+        ))
+    }
+
+    /// The object the list `list` of `rules` creates, and its creation, of one object that
+    /// moves, a unit, where a marker stands; none for a list of anything else.
+    fn created<'r>(rules: &'r ZeroHourRules, list: &str) -> Option<(&'r IniObject, &'r Creation)> {
+        let nuggets = rules.creation_lists.lists().get(list)?;
+        let [CreationNugget::Objects(creation)] = &**nuggets else {
+            return None;
+        };
+        let [object] = &*creation.names else {
+            return None;
+        };
+        let object = rules.objects.named(object)?;
+        (!object.locomotors().is_empty()).then_some((object, creation))
+    }
+
+    /// Whether `creation` loses some of what it does: its objects' fade in, which the engine's
+    /// spawn shows at once, a spread whose search the engine runs on bodies alone, and a death on
+    /// water or a cliff, which no spawn holds (other-powers.md, A scatter is free of bodies
+    /// alone).
+    const fn leftovers(creation: &Creation) -> bool {
+        creation.fade_in || creation.spread.spreads || creation.dies_on_bad_land
     }
 
     /// The landing of the marker `object` of the pulse `pulse`: its type an area of the pulse's

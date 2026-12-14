@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU16;
 
 use campfire_abilities::internals::scaling_stats;
 use campfire_abilities::*;
 use campfire_actions::{
     ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, AttackAim, AttackTarget,
     EffectData, EffectTo, LaunchLists, ListedEffect, ProgressDues, RangeField, SlotKind,
-    SpawnEffectData, Targeting, TimedSlots,
+    SpawnEffectData, SpawnScatter, Targeting, TimedSlots,
 };
 use campfire_areas::{Area, AreaData, AreaInsideData, Areas, LandEffectData};
 use campfire_capabilities::internals::*;
@@ -20,7 +21,7 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimWorld, StableId};
 use campfire_stats::{ModifierData, StatBook, StatRule, StatValue, Stats, StatsData};
 use campfire_units::internals::Spawn;
-use campfire_units::{Life, UnitTypeCore, Units, UnitsWorld};
+use campfire_units::{Body, Life, UnitTypeCore, Units, UnitsWorld};
 use campfire_values::{
     Block, DamageKind, FilterData, Number, PackageIndex, Rank, Ranked, Stat, Team, TypeScope,
     UnitType,
@@ -313,6 +314,8 @@ fn a_launch_lands_its_area_where_it_reaches_and_runs_the_lists_it_holds_once_eac
 fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
     let (mut game, fighter) = weapon_match();
     let spawn: Box<dyn ListedEffect> = Box::new(SpawnEffectData {
+        count: None,
+        scatter: None,
         unit_type: DeclaredName::new("fighter").unwrap(),
         team: None,
         duration_ms: None,
@@ -369,6 +372,8 @@ fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
 fn a_weapons_end_spawns_where_its_projectile_ends() {
     let (mut game, fighter) = weapon_match();
     let spawn: Box<dyn ListedEffect> = Box::new(SpawnEffectData {
+        count: None,
+        scatter: None,
         unit_type: DeclaredName::new("fighter").unwrap(),
         team: None,
         duration_ms: None,
@@ -417,6 +422,90 @@ fn a_weapons_end_spawns_where_its_projectile_ends() {
         [Vec3::from((4, 0, 0))]
     );
     assert_eq!(game.allegiance_of(ended[0].0), game.allegiance_of(attacker));
+}
+
+/// A spawn of a count makes its units at its point, or, scattered, each at the first point of
+/// its rings free of bodies (other-powers.md, A spawn may count and scatter): the bolt ends on
+/// its target 4 m out in tick 4, and three fighters spawn there; scattered on rings 1 apart from
+/// 2 m out to 4, each stands on a ring, clear of the target's body and of the others by the gap.
+#[test]
+fn a_spawn_makes_its_count_at_its_point_or_scattered_clear_of_bodies() {
+    let spawned_of = |scatter: Option<SpawnScatter>| {
+        let (mut game, fighter) = weapon_match();
+        let spawn: Box<dyn ListedEffect> = Box::new(SpawnEffectData {
+            count: NonZeroU16::new(3),
+            scatter,
+            unit_type: DeclaredName::new("fighter").unwrap(),
+            team: None,
+            duration_ms: None,
+            duration_ms_max: None,
+            dies: false,
+            stick: None,
+            tethered: None,
+            border: None,
+            clear: None,
+            inherits: None,
+            inside: None,
+        });
+        let cannon = ActionData {
+            on_end: vec![effect(spawn, EffectTo::Reached)],
+            ..sapper(true)
+        };
+        let weapon = Abilities::load_weapon(&mut game, "cannon", &cannon);
+        let attacker = Spawn::of(fighter, Vec3::ZERO)
+            .parts(TimedSlots::new(ActionSlots::new([(
+                weapon,
+                SlotKind::new(0),
+                Rank::new(1),
+            )])))
+            .place(&mut game);
+        let target = Spawn::named(&game, "combatant", (4, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game);
+        ProgressDues::change_unit(&mut game, attacker, |progress, dues| {
+            progress.set_attack_target(Some(AttackTarget::ordered(AttackAim::Enemy(target))), dues);
+        });
+        game.steps(5);
+        assert_eq!(Abilities::failed_calls(&mut game), []);
+        let body = game.get::<Body>(game.unit_entity(target)).copied();
+        let bound = body.map_or(Num::ZERO, |body| body.shape().bound());
+        let mut fighters = game.query::<(&StableId, &UnitType, &Position)>();
+        let spawned: Vec<Vec3> = fighters
+            .iter(&game)
+            .filter(|&(&id, &unit_type, _)| unit_type == fighter && id != attacker)
+            .map(|(_, _, position)| position.get())
+            .collect();
+        (spawned, bound)
+    };
+    let center = Vec3::from((4, 0, 0));
+    let (at_point, _) = spawned_of(None);
+    assert_eq!(at_point, [center; 3]);
+    let scatter = SpawnScatter {
+        near: [Num::int(2), Num::int(2)],
+        far: Num::int(4),
+        gap: Num::ONE,
+    };
+    let (scattered, bound) = spawned_of(Some(scatter));
+    assert_eq!(scattered.len(), 3);
+    // Each stands on a ring of 2, 3 or 4 m: its distance is a whole number of meters, off by
+    // at most the rounding of the angle's sine and cosine, each once to 2⁻²⁴, times at most 4.
+    let rounding = Num::from_bits(1 << 4);
+    for &point in &scattered {
+        let distance = center.distance(point);
+        let ring = Num::int(distance.round());
+        assert!(
+            (distance - ring).abs() <= rounding,
+            "{point:?} at {distance:?}"
+        );
+        assert!([2, 3, 4].map(Num::int).contains(&ring), "{point:?}");
+        // Clear of the target's body by the gap: its distance past the body's bound and 1.
+        assert!(distance > bound + scatter.gap, "{point:?}");
+    }
+    for (at, &point) in scattered.iter().enumerate() {
+        for &other in &scattered[at + 1..] {
+            assert!(!point.within(other, scatter.gap), "{point:?} and {other:?}");
+        }
+    }
 }
 
 #[test]

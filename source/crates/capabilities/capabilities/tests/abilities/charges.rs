@@ -43,6 +43,8 @@ fn spawn(
     timed: bool,
 ) -> Box<SpawnEffectData> {
     Box::new(SpawnEffectData {
+        count: None,
+        scatter: None,
         unit_type: DeclaredName::new(unit_type).unwrap(),
         team: None,
         duration_ms: timed.then(|| int(100)),
@@ -506,6 +508,8 @@ fn a_replace_takes_its_unit_out_with_no_death_and_spawns_its_type_whole_in_its_p
 fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit() {
     let mut game = abilities_match();
     let spawn = SpawnEffectData {
+        count: None,
+        scatter: None,
         unit_type: DeclaredName::new("combatant").unwrap(),
         team: None,
         duration_ms: None,

@@ -76,6 +76,7 @@ mod scrambler_play;
 mod sets_play;
 mod shield_play;
 mod skirmish_play;
+mod spawn_play;
 mod start_drive;
 mod steal_play;
 mod stealth_play;
