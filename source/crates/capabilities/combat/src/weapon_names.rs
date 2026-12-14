@@ -203,9 +203,13 @@ impl WeaponNames<'_> {
                     .filter(|amount| *amount >= Num::ZERO)
                     .ok_or(CombatDataError::OuterAmount)
             })?;
+            let fall = outer.fall_radius.map(|fall| {
+                Distance::new(fall).expect("a splash's data holds a ring's fall from 0")
+            });
             Ok::<_, BookError>(OuterRing {
                 radius: Distance::new(outer.radius).expect("a splash's data holds a ring from 0"),
                 amounts,
+                fall,
             })
         });
         Ok(Splash {

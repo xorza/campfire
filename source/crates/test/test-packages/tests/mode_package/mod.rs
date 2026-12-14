@@ -336,13 +336,14 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
         load(&edited(&base, files))
     };
     // A homing bolt splashes and bounds its pitch; a curve and a steered bolt, which fly to a
-    // point, scatter too. A splash of 0 m with an outer ring past it loads on a weapon of its own
-    // amount, under a damage bonus or not; beside the stat `damage`, the ring and the bonus are
-    // each refused, as no bonus would scale the ring as the weapon's damage.
+    // point, scatter too. A splash of 0 m with an outer ring past it, falling to 0 at 4 m, loads
+    // on a weapon of its own amount, under a damage bonus or not; beside the stat `damage`, the
+    // ring and the bonus are each refused, as no bonus would scale the ring as the weapon's
+    // damage.
     assert!(set(&[splash, pitch]).is_ok());
     let ringed = (
         "actions.tower_attack.splash",
-        r#"{ radius = "0", affects = "enemies", outer = { radius = "3", amount = "5" } }"#,
+        r#"{ radius = "0", affects = "enemies", outer = { radius = "3", amount = "5", fall_radius = "4" } }"#,
     );
     let own = |ring: (&'static str, &'static str), bonus: bool| {
         let mut files = vec![
@@ -512,6 +513,13 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
                 r#"{ radius = "3", affects = "enemies", outer = { radius = "3", amount = "5" } }"#,
             ),
             "a splash's outer ring",
+        ),
+        (
+            (
+                "actions.tower_attack.splash",
+                r#"{ radius = "3", affects = "enemies", outer = { radius = "4", amount = "5", fall_radius = "3" } }"#,
+            ),
+            "a splash's outer ring and its fall's radius",
         ),
         (
             ("actions.tower_attack.scatter", r#"{ radius = "-1" }"#),

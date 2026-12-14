@@ -423,3 +423,35 @@ fn a_streak_has_1_to_256_stages_of_strictly_growing_shots() {
         [0, 1, 1, 1].map(StageIndex)
     );
 }
+
+#[test]
+fn a_falling_ring_deals_the_more_of_its_amount_and_its_splashs_share_left() {
+    // Of a splash of 2 m dealing 30 and a ring dealing 10 that falls to 0 at 6 m: 30 × (6 − d) ÷ 4
+    // at d m, 15 at 4 m; 7.5 at 5 m and 0 past 6 m, so the ring's 10; 30 at the splash's edge and
+    // within it. A ring that does not fall deals its 10 everywhere. Of a splash of 0 m falling at
+    // 3 m, 10 at 1 m is 10 × 2 ÷ 3, 6.666…, rounded once to the nearest bit, 111,848,107 · 2⁻²⁴.
+    let meters = |meters: i64| Distance::new(Num::int(meters)).unwrap();
+    let ring = |fall: Option<i64>| OuterRing {
+        radius: meters(8),
+        amounts: PerRank::of([Num::int(10)]),
+        fall: fall.map(meters),
+    };
+    let amounts = RingAmounts {
+        full: Num::int(30),
+        ring: Num::int(10),
+    };
+    let at =
+        |ring: &OuterRing, distance: i64| ring.amount_at(|| Num::int(distance), meters(2), amounts);
+    let falls = ring(Some(6));
+    assert_eq!(
+        [1, 2, 4, 5, 7].map(|distance| at(&falls, distance)),
+        [30, 30, 15, 10, 10].map(Num::int)
+    );
+    assert_eq!(at(&ring(None), 2), Num::int(10));
+    let third = RingAmounts {
+        full: Num::int(10),
+        ring: Num::ZERO,
+    };
+    let shared = ring(Some(3)).amount_at(|| Num::ONE, meters(0), third);
+    assert_eq!(shared, Num::from_bits(111_848_107));
+}

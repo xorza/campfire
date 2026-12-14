@@ -406,12 +406,17 @@ pub struct SplashData {
 }
 
 /// A splash's `outer` ring (04-capabilities/combat.md, A splash may have an outer ring): its radius
-/// in meters, past its splash's, and the amount it deals at each rank, at least 0.
+/// in meters, past its splash's, the amount it deals at each rank, at least 0, and, with
+/// `fall_radius`, past its splash's too, the meters from its point at which its splash's amount,
+/// falling in a line from its splash's radius, reaches 0, of which a unit in the ring takes the
+/// more and the ring's amount (superweapons.md, A ring may fall off).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OuterData {
     pub(crate) radius: Num,
     pub(crate) amount: Ranked<Number>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) fall_radius: Option<Num>,
 }
 
 /// A weapon's `scatter` (04-capabilities/combat.md, An attack may scatter): the most meters
@@ -477,11 +482,12 @@ impl SplashData {
         }
     }
 
-    /// The same splash with the outer ring `outer`; `None` for a ring not past its radius or past
-    /// `MAX_BOUND`.
+    /// The same splash with the outer ring `outer`; `None` for a ring, or its fall's radius, not
+    /// past its radius or past `MAX_BOUND`.
     #[must_use]
     pub fn with_outer(self, outer: OuterData) -> Option<Self> {
-        (self.radius < outer.radius && outer.radius <= MAX_BOUND).then_some(Self {
+        let past = |radius: Num| self.radius < radius && radius <= MAX_BOUND;
+        (past(outer.radius) && outer.fall_radius.is_none_or(past)).then_some(Self {
             outer: Some(outer),
             ..self
         })
@@ -491,7 +497,20 @@ impl SplashData {
 impl OuterData {
     /// A ring of `radius` meters dealing `amount` at each rank.
     pub const fn new(radius: Num, amount: Ranked<Number>) -> Self {
-        Self { radius, amount }
+        Self {
+            radius,
+            amount,
+            fall_radius: None,
+        }
+    }
+
+    /// The same ring, of which its splash's amount falls to 0 at `fall_radius` meters.
+    #[must_use]
+    pub fn falling(self, fall_radius: Num) -> Self {
+        Self {
+            fall_radius: Some(fall_radius),
+            ..self
+        }
     }
 }
 
@@ -582,7 +601,9 @@ impl<'de> Deserialize<'de> for SplashData {
         match fields.outer {
             None => Ok(splash),
             Some(outer) => splash.with_outer(outer).ok_or_else(|| {
-                D::Error::custom("a splash's outer ring is past its radius, up to 2,048 m")
+                D::Error::custom(
+                    "a splash's outer ring and its fall's radius are past its radius, up to 2,048 m",
+                )
             }),
         }
     }

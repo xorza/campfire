@@ -72,11 +72,48 @@ pub struct Splash {
 }
 
 /// A splash's outer ring (04-capabilities/combat.md, A splash may have an outer ring): its radius,
-/// past its splash's, and its amount at each rank.
+/// past its splash's, its amount at each rank, and the radius at which its splash's amount falls
+/// to 0, if it falls (superweapons.md, A ring may fall off).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OuterRing {
     pub(crate) radius: Distance,
     pub(crate) amounts: PerRank<Num>,
+    pub(crate) fall: Option<Distance>,
+}
+
+impl OuterRing {
+    /// What a unit in it takes whose center lies `distance` meters from its splash's point on the
+    /// ground, which only a ring that falls measures, of a splash of `radius` that deals `full` and
+    /// a ring that deals `ring`: the ring's amount, or, of a ring that falls, the more of it and
+    /// the splash's amount less its share of the way from the splash's radius to the fall's,
+    /// rounded once to the nearest, as Zero Hour's `NeutronMissileSlowDeathBehavior::doBlast`
+    /// deals its blast.
+    pub(crate) fn amount_at(
+        &self,
+        distance: impl FnOnce() -> Num,
+        radius: Distance,
+        amounts: RingAmounts,
+    ) -> Num {
+        let RingAmounts { full, ring } = amounts;
+        let Some(fall) = self.fall else {
+            return ring;
+        };
+        let distance = distance();
+        let span = fall.get() - radius.get();
+        debug_assert!(span > Num::ZERO, "a ring falls past its splash's radius");
+        let left = (fall.get() - distance.max(radius.get())).max(Num::ZERO);
+        let fallen = full
+            .checked_mul_div(left, span, Rounding::NearestEven)
+            .expect("a share of an amount fits");
+        fallen.max(ring)
+    }
+}
+
+/// What a shot's splash deals: `full` within its radius, and `ring` in its outer ring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RingAmounts {
+    pub(crate) full: Num,
+    pub(crate) ring: Num,
 }
 
 /// A weapon's shot streak (04-capabilities/combat.md, A shot streak gives a stage's modifier): the
@@ -656,9 +693,24 @@ pub(crate) mod internals {
                 outer: Some(OuterRing {
                     radius,
                     amounts: PerRank::of(amounts),
+                    fall: None,
                 }),
                 ..self
             })
+        }
+
+        /// The same splash, its outer ring's falling to 0 at `fall` meters.
+        #[must_use]
+        pub fn falling(self, fall: Num) -> Self {
+            let outer = self.outer.expect("a splash that falls has an outer ring");
+            let fall = Distance::new(fall).filter(|&fall| self.radius < fall);
+            Self {
+                outer: Some(OuterRing {
+                    fall: Some(fall.expect("a ring falls past its splash's radius")),
+                    ..outer
+                }),
+                ..self
+            }
         }
     }
 
