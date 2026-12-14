@@ -43,6 +43,7 @@ use crate::zero_hour::stages::production_import::power_level::PowerLevel;
 use crate::zero_hour::stages::production_import::power_spawn::{
     PowerSpawn, SpawnShape, SpawnedUnits,
 };
+use crate::zero_hour::stages::production_import::power_steal::PowerSteal;
 use crate::zero_hour::stages::production_import::power_strike::{
     StrikeDive, StrikeDrops, StrikeFormation, StrikeRun, StrikeStrafe,
 };
@@ -2607,6 +2608,188 @@ fn a_power_of_a_marker_s_stealth_grant_lands_an_area_of_a_modifier_of_no_end() {
         ]
     );
 }
+
+#[test]
+fn a_cash_hack_is_a_steal_of_its_level_and_a_bounty_an_upgrade_of_its_center() {
+    // China's Cash Hack takes 1000, or 4000 of a player of `SCIENCE_Hack3`, first, else 2000 of
+    // one of `SCIENCE_Hack2`; a hack below 0 drops, and another producer's of other amounts.
+    // GLA's 5 % bounty raises the share of a player of `SCIENCE_Bounty1` at each center; one of
+    // 150 % drops, and one of no science raises nothing, as no player holds it.
+    const OBJECTS: &str = "\
+        Object Center\n CommandSet = CenterSet\n\
+         Behavior = CashHackSpecialPower M1\n  SpecialPowerTemplate = Hack\n\
+          UpgradeMoneyAmount = SCIENCE_Hack3 4000\n  UpgradeMoneyAmount = SCIENCE_Hack2 2000\n\
+          MoneyAmount = 1000\n End\n\
+         Behavior = CashHackSpecialPower M2\n  SpecialPowerTemplate = Negative\n\
+          MoneyAmount = -5\n End\n\
+         Behavior = CashBountyPower M3\n  SpecialPowerTemplate = Bounty1\n  Bounty = 5%\n End\n\
+         Behavior = CashBountyPower M4\n  SpecialPowerTemplate = Bounty2\n  Bounty = 150%\n\
+          End\n\
+         Behavior = CashBountyPower M5\n  SpecialPowerTemplate = Unlearned\n  Bounty = 10%\n\
+          End\nEnd\n\
+        Object Other\n CommandSet = OtherSet\n\
+         Behavior = CashHackSpecialPower M1\n  SpecialPowerTemplate = Hack\n\
+          MoneyAmount = 500\n End\n\
+         Behavior = CashBountyPower M2\n  SpecialPowerTemplate = Bounty1\n  Bounty = 5%\n End\n\
+        End\n";
+    const POWERS: &str = "\
+        SpecialPower Hack\n ReloadTime = 240000\n RequiredScience = SCIENCE_Hack1\n\
+         SharedSyncedTimer = Yes\nEnd\n\
+        SpecialPower Negative\n ReloadTime = 1000\n RequiredScience = SCIENCE_Hack1\nEnd\n\
+        SpecialPower Bounty1\n RequiredScience = SCIENCE_Bounty1\nEnd\n\
+        SpecialPower Bounty2\n RequiredScience = SCIENCE_Bounty2\nEnd\n\
+        SpecialPower Unlearned\nEnd\n";
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Hack\n 2 = Command_Negative\nEnd\n\
+        CommandSet OtherSet\n 1 = Command_Hack\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Hack\n Command = SPECIAL_POWER\n SpecialPower = Hack\nEnd\n\
+        CommandButton Command_Negative\n Command = SPECIAL_POWER\n SpecialPower = Negative\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Center", "Other"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let import = &produced.import;
+    let names = PowerNames::of("Hack").unwrap();
+    let id = declared("power_hack");
+    let cast = PowerCast::Steal {
+        targets: rules.names.cash_hacked.clone(),
+        steal: PowerSteal {
+            resource: rules.names.money.clone(),
+            own: 1000,
+            levels: vec![
+                PowerLevel {
+                    tag: declared("science_hack3"),
+                    then: 4000,
+                },
+                PowerLevel {
+                    tag: declared("science_hack2"),
+                    then: 2000,
+                },
+            ],
+        },
+    };
+    let reload = PowerReload {
+        reload_ms: 240_000,
+        holder: CooldownHolder::Player,
+        public: false,
+    };
+    let keys = cast.keys(Some(names.when()), reload, "action-power-hack");
+    assert_eq!(
+        keys.targeting,
+        Targeting::Unit(vec![
+            FilterData::parse("enemies:structure:cash_generator:capturable:!constructing").unwrap()
+        ])
+    );
+    let expected = ImportedAction {
+        keys,
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(import.actions[&id], expected);
+    // The first case its caster's tags hold, in the module's order, each a steal at the target.
+    let table = Toml::write(&import.actions[&id].table());
+    let resolve = &table[table.find("[[on_resolve]]").unwrap()..];
+    assert_eq!(resolve, STEAL_LEVELS, "{resolve}");
+    // The other producer's hack, of other amounts, drops.
+    let commands = |name: &str| produced.added(&TypeName::named(name)).commands;
+    assert_eq!(commands("center"), std::slice::from_ref(&id));
+    assert!(commands("other").is_empty());
+    // The first science's perk gives the power's tag, each upgrade's its own.
+    assert_eq!(
+        import.powers.modifiers,
+        BTreeMap::from([
+            (
+                declared("science_hack1"),
+                ImportedModifier::tagged(&declared("power_hack"))
+            ),
+            (
+                declared("science_hack2"),
+                ImportedModifier::tagged(&declared("science_hack2"))
+            ),
+            (
+                declared("science_hack3"),
+                ImportedModifier::tagged(&declared("science_hack3"))
+            ),
+        ])
+    );
+    // Each center's bounty an entry of the perk of its science, whose modifier's start raises
+    // its player's share to 0.05, the decimal 5 % writes, one action and modifier of both.
+    let bounty = declared("bounty_bounty1");
+    let entry = UpgradeData {
+        triggers: vec![declared("science_bounty1")],
+        all: false,
+        sources: NonZeroU32::MIN,
+        conflicts: Vec::new(),
+        when: None,
+        below: None,
+        stays: false,
+        modifier: bounty.clone(),
+    };
+    for center in ["center", "other"] {
+        let added = produced.added(&TypeName::named(center));
+        assert_eq!(
+            added.upgrades.unwrap().0,
+            std::slice::from_ref(&entry),
+            "{center}"
+        );
+    }
+    let started = ImportedModifier {
+        start_action: Some(bounty.clone()),
+        ..ImportedModifier::default()
+    };
+    assert_eq!(produced.stores.modifiers.of("bounty_bounty1"), &started);
+    let raise = ImportedAction {
+        keys: ActionKeys::new(Targeting::Unit(vec![FilterData::all()])),
+        made: MadeSection::Bounty(CashBounty {
+            share: "0.05".parse().unwrap(),
+        }),
+    };
+    assert_eq!(import.actions[&bounty], raise);
+    let table = Toml::write(&raise.table());
+    let resolve = &table[table.find("[[on_resolve]]").unwrap()..];
+    assert_eq!(
+        resolve,
+        "[[on_resolve]]\n\n[on_resolve.bounty_share]\nshare = \"0.05\"\n"
+    );
+    assert_eq!(
+        import.sciences,
+        [
+            "SCIENCE_Bounty1",
+            "SCIENCE_Hack1",
+            "SCIENCE_Hack2",
+            "SCIENCE_Hack3"
+        ]
+        .map(str::to_owned)
+        .into()
+    );
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Negative", PowerDropCause::CashHack),
+            ("Bounty2", PowerDropCause::Bounty),
+            ("Command_Hack", PowerDropCause::OtherLists),
+        ]
+    );
+}
+
+/// The `on_resolve` of a cash hack of two levels, as `power_level::on_resolve` writes it.
+const STEAL_LEVELS: &str = "\
+    [[on_resolve]]\nto = \"source\"\n\n\
+    [[on_resolve.first]]\nwhen = \"all:science_hack3\"\n\n[[on_resolve.first.then]]\n\n\
+    [on_resolve.first.then.steal]\namount = 4000\nname = \"money\"\n\n\
+    [[on_resolve.first]]\nwhen = \"all:science_hack2\"\n\n[[on_resolve.first.then]]\n\n\
+    [on_resolve.first.then.steal]\namount = 2000\nname = \"money\"\n\n\
+    [[on_resolve.first]]\n\n[[on_resolve.first.then]]\n\n\
+    [on_resolve.first.then.steal]\namount = 1000\nname = \"money\"\n";
 
 #[test]
 fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {

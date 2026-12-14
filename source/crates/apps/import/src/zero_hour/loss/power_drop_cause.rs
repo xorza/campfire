@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 /// (09-zero-hour.md, A drop zone's run is an interval).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum PowerDropCause {
-    /// No file defines its power, or its building holds no `OCLSpecialPower` nor
-    /// `ParticleUplinkCannonUpdate` of it.
+    /// No file defines its power, or its building holds no `OCLSpecialPower`,
+    /// `ParticleUplinkCannonUpdate` nor `CashHackSpecialPower` of it.
     NoPower,
     /// Its power is of another module than an `OCLSpecialPower`'s list made where its player
     /// aims or at the play area's edge nearest its building, as a unit's or a bounty.
@@ -192,6 +192,12 @@ pub enum PowerDropCause {
     /// skips them, and their death on such ground (other-powers.md, A scatter is free of bodies
     /// alone).
     SpawnLeftovers,
+    /// Its cash hack takes money below 0, its own `MoneyAmount` or a science's
+    /// `UpgradeMoneyAmount` (other-powers.md, A cash hack is a steal).
+    CashHack,
+    /// Its cash bounty's `Bounty` is below 0 %, past 100 % or of more than seven decimals
+    /// (other-powers.md, A bounty is its center's upgrade).
+    Bounty,
     /// Its construct button's list places other than one object of a unit type where its player
     /// aims, of no science's other list, or that object lives other than a fixed time and then
     /// becomes one object its `CreateObjectDie` makes where it died, of every death

@@ -1,15 +1,15 @@
 use std::num::NonZeroU32;
 
 use campfire_actions::ActionTarget;
-use campfire_capabilities::{Directive, Order};
+use campfire_capabilities::Order;
 use campfire_common::PlayerSlot;
 use campfire_harness::{FixedSession, MatchUnits};
 use campfire_mode::{OptionPicks, OptionValue, PlayerSlotPick};
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_players::{OrderUnits, PlayersWorld};
+use campfire_players::PlayersWorld;
 use campfire_production::TrainQueue;
-use campfire_progression::{PerkBook, PlayerPerks, PlayerPoints, ProgressionDirective};
+use campfire_progression::PlayerPoints;
 use campfire_protocol::PlayerSlotPlan;
 
 use crate::failure::CheckFailure;
@@ -91,23 +91,9 @@ impl SciencePlay {
             .get::<TrainQueue>()
             .map_or(0, |queue| queue.entries().len());
         let queued_before = queued + play.owned(PALADIN, 0)?.len();
-        let perk = play
-            .game()
-            .get_resource::<PerkBook>()
-            .and_then(|book| book.names().named(SCIENCE))
-            .ok_or(CheckFailure::NoPerk(SCIENCE))?;
-        let learn = Order {
-            units: OrderUnits::NONE,
-            directive: Directive::from(ProgressionDirective::LearnPerk { perk }),
-        };
-        play.order(&[learn]);
-        play.step();
+        play.learn(0, SCIENCE)?;
         let player = play.game().player_entity(PlayerSlot::new(0));
         let player = player.ok_or(CheckFailure::ProductionStart)?;
-        let held = play.game().get::<PlayerPerks>(player);
-        if !held.is_some_and(|held| held.holds(perk)) {
-            return Err(CheckFailure::NoPerk(SCIENCE));
-        }
         let points = play.game().get::<PlayerPoints>(player);
         let points = points.map_or(0, |points| points.get());
         play.order(&[Order::one(factory, train)]);

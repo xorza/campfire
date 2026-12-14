@@ -1,13 +1,11 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
-use campfire_capabilities::{Directive, Order};
-use campfire_common::{PlayerSlot, Ticks};
+use campfire_capabilities::Order;
+use campfire_common::Ticks;
 use campfire_harness::MatchUnits;
 use campfire_math::Num;
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_players::{OrderUnits, PlayersWorld};
-use campfire_progression::{PerkBook, PlayerPerks, ProgressionDirective};
 use campfire_units::{BuildTarget, GroundPoint};
 
 use crate::failure::CheckFailure;
@@ -60,23 +58,7 @@ impl ConstructPlay {
         rate: NonZeroU32,
     ) -> Result<ConstructSteps, CheckFailure> {
         play.step();
-        let perk = play
-            .game()
-            .get_resource::<PerkBook>()
-            .and_then(|book| book.names().named(Self::SCIENCE))
-            .ok_or(CheckFailure::NoPerk(Self::SCIENCE))?;
-        let learn = Order {
-            units: OrderUnits::NONE,
-            directive: Directive::from(ProgressionDirective::LearnPerk { perk }),
-        };
-        play.order(&[learn]);
-        play.step();
-        let player = play.game().player_entity(PlayerSlot::new(PLAYER));
-        let player = player.ok_or(CheckFailure::ProductionStart)?;
-        let held = play.game().get::<PlayerPerks>(player);
-        if !held.is_some_and(|held| held.holds(perk)) {
-            return Err(CheckFailure::NoPerk(Self::SCIENCE));
-        }
+        play.learn(PLAYER, Self::SCIENCE)?;
         let center = play.first_owned(Self::CENTER, PLAYER)?;
         let aim = play.start(1)?.step_toward(play.start(2)?, Num::int(AIM_M));
         let place = OrdersDirective::Build {

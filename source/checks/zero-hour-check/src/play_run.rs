@@ -11,6 +11,7 @@ use crate::attack_play::AttackPlay;
 use crate::avenger_play::AvengerPlay;
 use crate::base_play::BasePlay;
 use crate::bike_play::BikePlay;
+use crate::bounty_play::BountyPlay;
 use crate::capture_play::CapturePlay;
 use crate::combat_play::CombatPlay;
 use crate::construct_play::ConstructPlay;
@@ -36,13 +37,13 @@ use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
 use crate::pilot_play::PilotPlay;
 use crate::pins::{
-    AvengerSteps, BikeSteps, BotMatchEnd, CaptureSteps, CombatSteps, ConstructSteps, CrushSteps,
-    DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DroneSteps, DropZoneSteps,
-    EntrySteps, FrenzySteps, GarrisonSteps, HelicopterSteps, HijackSteps, JetTicks, LineSteps,
-    MinesSteps, MissileTicks, OrdersSteps, PilotSteps, PlanSteps, PowerSteps, RepairSteps,
-    SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps, StealSteps,
-    StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelSteps,
-    WorkerSteps,
+    AvengerSteps, BikeSteps, BotMatchEnd, BountySteps, CaptureSteps, CombatSteps, ConstructSteps,
+    CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DroneSteps,
+    DropZoneSteps, EntrySteps, FrenzySteps, GarrisonSteps, HelicopterSteps, HijackSteps, JetTicks,
+    LineSteps, MinesSteps, MissileTicks, OrdersSteps, PilotSteps, PlanSteps, PowerSteps,
+    RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps,
+    StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps,
+    TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -114,6 +115,8 @@ pub(crate) enum PlayOutcome {
     Stealth(StealthSteps),
     Capture(CaptureSteps),
     Steal(StealSteps),
+    CashHack(StealSteps),
+    CashBounty(BountySteps),
     Avenger(AvengerSteps),
     Tunnel(TunnelSteps),
     Worker(WorkerSteps),
@@ -257,7 +260,15 @@ impl PlayRunner<'_> {
             Play::Capture => {
                 PlayOutcome::Capture(CapturePlay::run(packages, rate, tools, failures)?)
             }
-            Play::Steal => PlayOutcome::Steal(StealPlay::run(packages, rate, tools, failures)?),
+            Play::Steal => {
+                PlayOutcome::Steal(StealPlay::BLACK_LOTUS.run(packages, rate, tools, failures)?)
+            }
+            Play::CashHack => {
+                PlayOutcome::CashHack(StealPlay::CASH_HACK.run(packages, rate, tools, failures)?)
+            }
+            Play::CashBounty => {
+                PlayOutcome::CashBounty(BountyPlay::run(packages, rate, tools, failures)?)
+            }
             Play::Avenger => {
                 PlayOutcome::Avenger(AvengerPlay::run(packages, rate, tools, failures)?)
             }

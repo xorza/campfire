@@ -18,6 +18,7 @@ use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
 use crate::zero_hour::format::ini::object_ini::ini_build::IniParking;
+use crate::zero_hour::format::ini::object_ini::ini_power_module::PowerFields;
 use crate::zero_hour::format::ini::object_ini::ini_supply::OverTime;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
@@ -26,7 +27,7 @@ use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
-use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
+use crate::zero_hour::modifiers::mode_modifiers::{ModifierClash, ModifierSource};
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
@@ -38,6 +39,7 @@ use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ability_cast::AbilityCast;
 use crate::zero_hour::stages::production_import::ability_import::{AbilityAt, AbilityImport};
 use crate::zero_hour::stages::production_import::button_plan::{ButtonPlan, Making};
+use crate::zero_hour::stages::production_import::cash_bounty::CashBounty;
 use crate::zero_hour::stages::production_import::disable_landing::DisableLanding;
 use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
@@ -157,6 +159,9 @@ enum MadeSection {
     /// A strike's bomb's death that lands an area that disables, as a leaflet drop and an EMP
     /// disable (other-powers.md, A leaflet's and a pulse's ends disable).
     Disable(DisableLanding),
+    /// A start action that raises its carrier's player's bounty share, as a `CashBountyPower`
+    /// does (other-powers.md, A bounty is its center's upgrade).
+    Bounty(CashBounty),
 }
 
 impl ImportedAction {
@@ -196,6 +201,7 @@ impl ImportedAction {
             }
             MadeSection::Field(field) => field.death_table(&self.keys),
             MadeSection::Disable(landing) => landing.death_table(&self.keys),
+            MadeSection::Bounty(bounty) => bounty.table(&self.keys),
             MadeSection::Becomes(unit_type) => {
                 #[derive(Debug, Serialize)]
                 struct Becomes<'a> {
@@ -246,7 +252,8 @@ impl ImportedAction {
             | MadeSection::Applies(_)
             | MadeSection::Becomes(_)
             | MadeSection::Field(_)
-            | MadeSection::Disable(_) => None,
+            | MadeSection::Disable(_)
+            | MadeSection::Bounty(_) => None,
         }
     }
 }
@@ -305,6 +312,7 @@ impl ProductionImport {
                     .map_err(NameError::from)?,
             );
             made.extend(import.supply_of(&mut cx, &producer));
+            import.bounties(&mut cx, &producer)?;
             made.extend(cx.names.take_fresh());
             for named in made {
                 if seen.insert(named.name.clone()) {
@@ -340,6 +348,40 @@ impl ProductionImport {
             (cx.stores.modifiers).insert(from, name, modifier)?;
         }
         Ok(import)
+    }
+
+    /// Converts each `CashBountyPower` of `center`, as `CashBounty::convert` does: its action
+    /// made, its modifier given the mode, its entry its type and its science needed, or what
+    /// drops it, under its power's name; an error for a modifier another stage gave its name.
+    fn bounties(
+        &mut self,
+        cx: &mut ProductionCx<'_, '_>,
+        center: &NamedObject<'_>,
+    ) -> Result<(), ModifierClash> {
+        for module in center.object.power_modules() {
+            let (PowerFields::CashBounty { share }, Some(power)) = (&module.class, &module.power)
+            else {
+                continue;
+            };
+            let converted = match CashBounty::convert(cx.rules, power, *share) {
+                Ok(Some(converted)) => converted,
+                Ok(None) => continue,
+                Err(cause) => {
+                    cx.stores.losses.drop(Dropped::of(power, cause));
+                    continue;
+                }
+            };
+            (cx.stores.modifiers).insert(
+                ModifierSource::Bounty,
+                converted.id.clone(),
+                converted.modifier,
+            )?;
+            let entries = cx.stores.additions.type_mut(&center.name).upgrades_mut();
+            entries.push(converted.entry);
+            self.actions.insert(converted.id, converted.action);
+            self.sciences.insert(converted.science);
+        }
+        Ok(())
     }
 
     /// Converts `over_time`, an `OCLUpdate` of `zone` by its index, as `ZoneDrop::convert` does:
@@ -1003,6 +1045,7 @@ mod ability_cast;
 mod ability_import;
 mod bomb_end;
 mod button_plan;
+mod cash_bounty;
 mod disable_landing;
 pub(crate) mod exit_points;
 pub(crate) mod faction_base;
@@ -1016,6 +1059,7 @@ mod power_import;
 mod power_landing;
 mod power_level;
 mod power_spawn;
+mod power_steal;
 mod power_strike;
 mod strike_list;
 mod switch_cast;

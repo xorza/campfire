@@ -741,12 +741,19 @@ pub(crate) struct CaptureSteps {
     pub(crate) captured: bool,
 }
 
-/// The steal play's steps (04-capabilities/actions.md, A steal moves money between players): the
-/// money the Black Lotus's steal took from America and gave China.
+/// A steal play's steps (04-capabilities/actions.md, A steal moves money between players): the
+/// money the steal took from America and gave China.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StealSteps {
     pub(crate) lost: i64,
     pub(crate) stolen: i64,
+}
+
+/// The bounty play's steps (other-powers.md, A bounty is its center's upgrade): the money GLA
+/// took for the Ranger's death.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BountySteps {
+    pub(crate) paid: i64,
 }
 
 /// The Avenger play's steps (09-zero-hour.md, A payload's portable structure is a part of its
@@ -1670,14 +1677,24 @@ impl BikeSteps {
 }
 
 impl StealSteps {
-    /// The play's measures: the steal's 1000, of the 50000 each player starts with, from America
-    /// to China.
-    pub(crate) const fn expected() -> Self {
-        Self {
-            lost: 1000,
-            stolen: 1000,
-        }
-    }
+    /// The Black Lotus's measures: her steal's 1000, of the 50000 each player starts with, from
+    /// America to China.
+    pub(crate) const BLACK_LOTUS: Self = Self {
+        lost: 1000,
+        stolen: 1000,
+    };
+
+    /// The Cash Hack's measures: the 2000 of a player of its second science, first of its
+    /// `UpgradeMoneyAmount`s whose science its player holds, from America to China.
+    pub(crate) const CASH_HACK: Self = Self {
+        lost: 2000,
+        stolen: 2000,
+    };
+}
+
+impl BountySteps {
+    /// The first Cash Bounty's measures: its 5 % of the Ranger's cost of 225, 11.25, rounded up.
+    pub(crate) const CASH_BOUNTY: Self = Self { paid: 12 };
 }
 
 impl DemolitionsSteps {

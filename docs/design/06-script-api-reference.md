@@ -76,7 +76,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `room_near` | `(type: text, position: Vector, gap: Num, steps: int)`, `type` a unit type | mode | core | since 1.0 | the nearest point to `position`, of the grid of `gap` round it, within `steps` gaps, at most 128, where a unit of `type` spawns `gap` clear of each body and wall; by distance, then by angle from +x as a facing turns; `()` with none |
 | `save` | `()` | mode | core | since 1.0 | asks for a save at the end of the tick |
 | `scale_cooldowns` | `(unit: Unit, kind: text, fraction: Num)`, `kind` a slot kind | every role of the sim | abilities | since 1.0 | takes `fraction` of what is left off the cooldowns of `unit`'s abilities in the slot kind `kind` |
-| `set_bounty_share` | `(player: Player, share: Num)` | mode | core | since 1.0 | sets `player`'s share, 0 or more, of the cost of each unit its units kill that a death pays, as a power raises it, of a mode of a `[bounty]` |
+| `set_bounty_share` | `(player: Player, share: text)` | mode | core | since 1.0 | sets `player`'s share of the cost of each unit its units kill that a death pays, `share` the text of a decimal from 0 to 1, as a power raises it, of a mode of a `[bounty]` |
 | `set_out` | `(player: Player, out: bool)` | mode | core | since 1.0 | holds `player` out of play while `out`, as when every avatar it holds is dead |
 | `set_relation` | `(a: text, b: text, relation: Relation)`, `a` a team, `b` a team, `relation` a `Relation` | every role of the sim | core | since 1.0 | sets how teams `a` and `b` regard each other, their vision as it was |
 | `spawn_group` | `(team: text, path: text, from: PathEnd, types: array)`, `team` a team, `path` a path, `from` a `PathEnd` | mode | core | since 1.0 | spawns `types` of `team` in order at the end `from` of `path`, walking it from there |
@@ -444,6 +444,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `capture` | interaction | since 1.0 |
 | `resource` | core | since 1.0 |
 | `steal` | core | since 1.0 |
+| `bounty_share` | core | since 1.0 |
 
 ### An action, `[actions.<id>]`
 

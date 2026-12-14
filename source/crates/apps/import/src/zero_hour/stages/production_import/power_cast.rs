@@ -10,7 +10,8 @@ use campfire_math::Num;
 use campfire_projectiles::ProjectileDeliveryData;
 use campfire_units::Tether;
 use campfire_values::{
-    FilterTag, Number, Param, ParamRef, Ranked, Scalar, Scaling, Stat, TagFilterData, TextId,
+    FilterData, FilterTag, Number, Param, ParamRef, Ranked, Scalar, Scaling, Stat, TagFilterData,
+    TextId,
 };
 use serde::Serialize;
 
@@ -20,6 +21,7 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::stages::production_import::power_landing::PowerLanding;
 use crate::zero_hour::stages::production_import::power_spawn::PowerSpawn;
+use crate::zero_hour::stages::production_import::power_steal::PowerSteal;
 
 /// The param of a power's cast that its heal reads, its building's stat of the power's heal.
 const HEAL: &str = "heal";
@@ -35,7 +37,8 @@ const HEAL: &str = "heal";
 /// end spawns `blast`; or a beam of the type `beam` at the point, tied to its building, which
 /// leaves after `life_ms` (09-zero-hour.md, The Particle Cannon's beam is a unit its building
 /// drives); or a frenzy's area at the point, of its level (other-powers.md, A frenzy is an area's
-/// timed modifier).
+/// timed modifier); or a steal from the player of a unit of `targets` anywhere, of its level
+/// (other-powers.md, A cash hack is a steal).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PowerCast {
     Heal {
@@ -60,6 +63,10 @@ pub(crate) enum PowerCast {
     },
     Landing(PowerLanding),
     Spawn(PowerSpawn),
+    Steal {
+        targets: FilterData,
+        steal: PowerSteal,
+    },
 }
 
 /// The blast a neutron missile's end spawns on its caster's team: a unit of the type `unit_type`
@@ -196,7 +203,7 @@ impl PowerNames {
 
 impl PowerCast {
     /// Its keys, cast while its caster's tags pass `when`, ready again as `reload` says, its
-    /// message `message`: of a heal, the param of its stat.
+    /// message `message`: of a heal, the param of its stat; of a steal, at a unit of its targets.
     pub(crate) fn keys(
         &self,
         when: Option<TagFilterData>,
@@ -221,10 +228,22 @@ impl PowerCast {
             | Self::Missile { .. }
             | Self::Beam { .. }
             | Self::Landing(_)
-            | Self::Spawn(_) => BTreeMap::new(),
+            | Self::Spawn(_)
+            | Self::Steal { .. } => BTreeMap::new(),
+        };
+        let targeting = match self {
+            Self::Steal { targets, .. } => Targeting::Unit(vec![targets.clone()]),
+            Self::Heal { .. }
+            | Self::Scan { .. }
+            | Self::Attack { .. }
+            | Self::Missile { .. }
+            | Self::Beam { .. }
+            | Self::Landing(_)
+            | Self::Spawn(_) => Targeting::Point,
         };
         ActionKeys {
             params,
+            targeting,
             ..reload.keys(when, message)
         }
     }
@@ -232,7 +251,7 @@ impl PowerCast {
     /// Its table under `[actions]`: `keys`, a cast's section, and of an area its delivery, and of
     /// a heal, the heal each unit its area reaches takes; of an attack, the attack of its point;
     /// of a missile, its delivery and its blast's spawn where it ends; of a beam, its spawn at its
-    /// point, tied to its caster.
+    /// point, tied to its caster; of a steal, its steal of its level.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         #[derive(Debug, Serialize)]
         struct OnHit<'a> {
@@ -309,6 +328,11 @@ impl PowerCast {
             Self::Spawn(spawn) => {
                 let mut table = keys.table(&CastData {});
                 table.insert("on_resolve".to_owned(), spawn.on_resolve());
+                return table;
+            }
+            Self::Steal { steal, .. } => {
+                let mut table = keys.table(&CastData {});
+                table.insert("on_resolve".to_owned(), steal.on_resolve());
                 return table;
             }
             Self::Attack { modifier, shots } => {

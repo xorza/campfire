@@ -343,8 +343,8 @@ impl OpenObject {
                 (self.object.special_abilities).push(IniSpecialAbility::default());
                 ReadBlock::SpecialAbility
             }
-            ModuleClass::PowerModule(_) => {
-                (self.object.power_modules).push(IniPowerModule::default());
+            ModuleClass::PowerModule(class) => {
+                (self.object.power_modules).push(IniPowerModule::new(class));
                 ReadBlock::PowerModule
             }
             ModuleClass::Sabotage(kind) => {

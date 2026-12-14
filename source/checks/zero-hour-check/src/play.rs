@@ -59,6 +59,12 @@ pub(crate) enum Play {
     Capture,
     /// China's Black Lotus steals money from America's supply center.
     Steal,
+    /// China, at rank 3, learns the Cash Hack's first two sciences and hacks America's supply
+    /// center, which its Black Lotus sees, of 2000.
+    CashHack,
+    /// GLA, at rank 3, learns its first Cash Bounty, and its base kills America's Ranger, whose
+    /// death pays it 5 % of his cost.
+    CashBounty,
     /// America's Avenger shoots player 2's Comanche with its turret's lasers.
     Avenger,
     /// GLA's worker walks into one tunnel network and out of another.

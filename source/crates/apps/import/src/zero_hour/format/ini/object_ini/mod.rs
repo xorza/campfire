@@ -18,6 +18,7 @@ pub(crate) mod ini_assist;
 pub(crate) mod ini_auto_heal;
 pub(crate) mod ini_battle_plan;
 pub(crate) mod ini_build;
+pub(crate) mod ini_cash_hack;
 pub(crate) mod ini_collapse;
 pub(crate) mod ini_contain;
 pub(crate) mod ini_convert;

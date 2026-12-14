@@ -1,5 +1,5 @@
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
-use campfire_math::Distance;
+use campfire_math::{Distance, Rounding};
 use campfire_names::Filter;
 use campfire_players::ResourceAmount;
 use campfire_units::UnitTypes;
@@ -84,7 +84,7 @@ impl Shop {
         let whole = cost
             .checked_mul(i64::from(count))
             .expect("the item book bounds a full stack's cost");
-        self.sell_share.of(whole)
+        self.sell_share.of(whole, Rounding::Floor)
     }
 }
 

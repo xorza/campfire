@@ -34,6 +34,7 @@ mod base_play;
 #[cfg(feature = "internals")]
 pub mod bench;
 mod bike_play;
+mod bounty_play;
 mod capture_play;
 mod cause_counts;
 mod combat_play;

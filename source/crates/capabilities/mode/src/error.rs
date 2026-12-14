@@ -223,8 +223,8 @@ pub enum ModeRefusal {
     ResourceOverflow,
     /// A resource to take of which the player holds less.
     ResourceShort,
-    /// A bounty share below 0.
-    NegativeShare,
+    /// A bounty share's text that writes no decimal from 0 to 1 of at most 9 digits.
+    NotAShare,
     /// A bounty share in a mode of no `[bounty]`.
     NoBounty,
     /// A search for room of a gap not above 0, or of steps below 0 or past `GridOrder::MAX_STEPS`.
@@ -264,7 +264,7 @@ impl CapabilityRefusal for ModeRefusal {
             Self::RepeatedChoiceValue => "value is chosen twice",
             Self::ResourceOverflow => "player resource overflows",
             Self::ResourceShort => "player holds less of the resource",
-            Self::NegativeShare => "bounty share is below 0",
+            Self::NotAShare => "bounty share is no decimal from 0 to 1 of at most 9 digits",
             Self::NoBounty => "the mode gives no [bounty]",
             Self::RoomSearch => {
                 "a search for room takes a gap above 0 and a range of 0 to 128 gaps"

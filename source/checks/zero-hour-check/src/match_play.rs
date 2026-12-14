@@ -16,9 +16,11 @@ use campfire_mode::{MatchEnd, Mode, OptionPicks, OptionValue, PlayerSlotPick};
 use campfire_navigation::StalledWalkers;
 use campfire_orders::{OrderDropCause, OrdersDirective};
 use campfire_package::ModePackages;
-use campfire_players::{DroppedOrders, PlayersWorld};
+use campfire_players::{DroppedOrders, OrderUnits, PlayersWorld};
 use campfire_production::{ProductionDropCause, Site};
-use campfire_progression::{PlayerExperience, PlayerPerks, ProgressionDropCause};
+use campfire_progression::{
+    PerkBook, PlayerExperience, PlayerPerks, ProgressionDirective, ProgressionDropCause,
+};
 use campfire_protocol::PlayerSlotPlan;
 use campfire_runner::SessionWorld;
 use campfire_sim::MatchRate;
@@ -325,6 +327,29 @@ impl BaseStarts {
             "0:start=base",
             "0:rank=rank_5",
             "1:faction=china",
+            "1:start=base",
+        ],
+    };
+
+    /// America from its standard start, which no base defends, and China from its base start at
+    /// rank 3.
+    pub(crate) const STANDARD_AMERICA_RANK_3_CHINA: Self = Self {
+        picks: &[
+            "0:faction=america",
+            "0:start=standard",
+            "1:faction=china",
+            "1:start=base",
+            "1:rank=rank_3",
+        ],
+    };
+
+    /// GLA from its base start at rank 3, and America from its own.
+    pub(crate) const GLA_RANK_3_AMERICA: Self = Self {
+        picks: &[
+            "0:faction=gla",
+            "0:start=base",
+            "0:rank=rank_3",
+            "1:faction=america",
             "1:start=base",
         ],
     };
@@ -693,6 +718,31 @@ impl<'p> MatchPlay<'p> {
     pub(crate) fn order_as(&mut self, player_slot: u32, orders: &[Order]) {
         let next = self.fixed.next_tick();
         let _ = self.fixed.send(player_slot, next, &Order::payload(orders));
+    }
+
+    /// Has player `player_slot` learn the perk `science` in the tick it runs next, and runs that
+    /// tick; a failure when the mode has no such perk or the player does not hold it then.
+    pub(crate) fn learn(
+        &mut self,
+        player_slot: u32,
+        science: &'static str,
+    ) -> Result<(), CheckFailure> {
+        let perk = self.game().get_resource::<PerkBook>();
+        let perk = perk.and_then(|book| book.names().named(science));
+        let perk = perk.ok_or(CheckFailure::NoPerk(science))?;
+        let learn = Order {
+            units: OrderUnits::NONE,
+            directive: Directive::from(ProgressionDirective::LearnPerk { perk }),
+        };
+        self.order_as(player_slot, &[learn]);
+        self.step();
+        let player = self.game().player_entity(PlayerSlot::new(player_slot));
+        let player = player.ok_or(CheckFailure::ProductionStart)?;
+        let held = self.game().get::<PlayerPerks>(player);
+        if !held.is_some_and(|held| held.holds(perk)) {
+            return Err(CheckFailure::NoPerk(science));
+        }
+        Ok(())
     }
 
     /// The living units player `player_slot` owns of the type `name`, by stable id; a failure when

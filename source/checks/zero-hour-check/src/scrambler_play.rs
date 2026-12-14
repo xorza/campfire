@@ -1,14 +1,11 @@
 use std::num::NonZeroU32;
 
 use campfire_actions::ActionTarget;
-use campfire_capabilities::{Directive, Order};
-use campfire_common::PlayerSlot;
+use campfire_capabilities::Order;
 use campfire_harness::MatchUnits;
 use campfire_names::MatchNames;
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_players::{OrderUnits, PlayersWorld};
-use campfire_progression::{PerkBook, PlayerPerks, ProgressionDirective};
 use campfire_sim::StableId;
 use campfire_values::{Tag, UnitTags};
 use campfire_vision::Vision;
@@ -61,23 +58,7 @@ impl ScramblerPlay {
     /// `scrambler`.
     fn steps(play: &mut MatchPlay<'_>, scrambler: u8) -> Result<ScramblerSteps, CheckFailure> {
         play.step();
-        let perk = play
-            .game()
-            .get_resource::<PerkBook>()
-            .and_then(|book| book.names().named(SCIENCE))
-            .ok_or(CheckFailure::NoPerk(SCIENCE))?;
-        let learn = Order {
-            units: OrderUnits::NONE,
-            directive: Directive::from(ProgressionDirective::LearnPerk { perk }),
-        };
-        play.order(&[learn]);
-        play.step();
-        let player = play.game().player_entity(PlayerSlot::new(GLA));
-        let player = player.ok_or(CheckFailure::ProductionStart)?;
-        let held = play.game().get::<PlayerPerks>(player);
-        if !held.is_some_and(|held| held.holds(perk)) {
-            return Err(CheckFailure::NoPerk(SCIENCE));
-        }
+        play.learn(GLA, SCIENCE)?;
         let granted = play.game().resource::<MatchNames>().tags().named(GRANTED);
         let granted = granted.ok_or(CheckFailure::NoStep("the grant's tag"))?;
         let center = play.first_owned(CENTER, GLA)?;

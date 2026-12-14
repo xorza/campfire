@@ -893,6 +893,11 @@ impl IniObject {
         &self.point_defenses
     }
 
+    /// Its power modules but its `OCLSpecialPower`s, in the order it gives them.
+    pub(crate) fn power_modules(&self) -> &[IniPowerModule] {
+        &self.power_modules
+    }
+
     /// Its first `SpecialAbilityUpdate` of the power `power`, of its case; none for no such
     /// module.
     pub(crate) fn special_ability(&self, power: &str) -> Option<&IniSpecialAbility> {

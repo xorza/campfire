@@ -269,8 +269,9 @@ fn on_input(ctx, player, name, value) {
 }
 
 #[test]
-fn a_bounty_share_is_0_or_more_and_of_a_mode_of_a_bounty() {
-    // The test mode gives no `[bounty]`: a share fails its call, one below 0 first for its sign.
+fn a_bounty_share_is_a_decimal_from_0_to_1_and_of_a_mode_of_a_bounty() {
+    // The test mode gives no `[bounty]`: a share fails its call, text of no share from 0 to 1
+    // first for its text.
     let start = |share: &str| {
         let script =
             format!("fn on_match_start(ctx) {{ ctx.set_bounty_share(ctx.players[0], {share}); }}");
@@ -278,13 +279,35 @@ fn a_bounty_share_is_0_or_more_and_of_a_mode_of_a_bounty() {
             .unwrap_err()
             .kind()
     };
+    for refused in ["\"-0.5\"", "\"1.5\"", "\"0.0000000001\"", "\"half\""] {
+        assert_eq!(
+            start(refused),
+            FailureKind::Api(ModeRefusal::NotAShare.refused()),
+            "{refused}"
+        );
+    }
     assert_eq!(
-        start("num(-1)"),
-        FailureKind::Api(ModeRefusal::NegativeShare.refused())
-    );
-    assert_eq!(
-        start("num(1) / 2"),
+        start("\"0.5\""),
         FailureKind::Api(ModeRefusal::NoBounty.refused())
+    );
+    // A listed raise of a share fails its call alike, as a modifier's start runs it.
+    let mut tree = mode_packages(
+        "fn on_match_start(ctx) {\n    \
+         let grunt = ctx.spawn_unit(\"grunt\", \"a\", ctx.map.markers(\"camp\")[0].position);\n    \
+         ctx.add_modifier(grunt, \"raise\");\n}\n",
+    );
+    tree.edit(
+        DATA,
+        Edit::Append(
+            "\n[modifiers.raise]\nstart_action = \"raise\"\n\n[actions.raise]\nkind = \"start\"\n\
+             targeting = \"all\"\n\n[[actions.raise.on_resolve]]\nbounty_share = { share = \"0.5\" }\n",
+        ),
+    );
+    let mut game = started(&tree, ScriptLimits::ROOMY).unwrap();
+    Mode::tick_inputs(&mut game, &[]);
+    assert_eq!(
+        Mode::failures(&mut game),
+        [FailureKind::Api(ModeRefusal::NoBounty.refused())]
     );
 }
 

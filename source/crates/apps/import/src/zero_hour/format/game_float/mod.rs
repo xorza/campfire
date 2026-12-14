@@ -20,6 +20,16 @@ pub(crate) fn to_share(value: f32) -> Option<Share> {
     Share::billionths(billionths)
 }
 
+/// The share of the decimal its data wrote for `value`, the shortest that reads back as `value`,
+/// as `Display` writes a float, so the float of a `5%` is 0.05 and not its 0.050000001 rounded
+/// to a billionth; none for a decimal below 0, past 1 or of more than nine digits.
+pub(crate) fn to_written_share(value: f32) -> Option<Share> {
+    if !value.is_finite() {
+        return None;
+    }
+    value.to_string().parse().ok()
+}
+
 /// `value` exactly where a step of 2⁻²⁴ holds it, as it holds every value of at least 2⁻¹ that
 /// fits, and below rounded once to nearest, ties to even.
 pub(crate) fn to_num(value: f32) -> Result<Num, FloatError> {

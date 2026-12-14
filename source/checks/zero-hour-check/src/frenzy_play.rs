@@ -1,14 +1,11 @@
 use std::num::NonZeroU32;
 
 use campfire_actions::ActionTarget;
-use campfire_capabilities::{Directive, Order};
-use campfire_common::PlayerSlot;
+use campfire_capabilities::Order;
 use campfire_harness::MatchUnits;
 use campfire_math::Num;
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_players::{OrderUnits, PlayersWorld};
-use campfire_progression::{PerkBook, PlayerPerks, ProgressionDirective};
 use campfire_sim::StableId;
 
 use crate::failure::CheckFailure;
@@ -62,23 +59,7 @@ impl FrenzyPlay {
     /// The play's steps in `play`, from its start's tick, Frenzy in the center's slot `frenzy`.
     fn steps(play: &mut MatchPlay<'_>, frenzy: u8) -> Result<FrenzySteps, CheckFailure> {
         play.step();
-        let perk = play
-            .game()
-            .get_resource::<PerkBook>()
-            .and_then(|book| book.names().named(SCIENCE))
-            .ok_or(CheckFailure::NoPerk(SCIENCE))?;
-        let learn = Order {
-            units: OrderUnits::NONE,
-            directive: Directive::from(ProgressionDirective::LearnPerk { perk }),
-        };
-        play.order(&[learn]);
-        play.step();
-        let player = play.game().player_entity(PlayerSlot::new(CHINA));
-        let player = player.ok_or(CheckFailure::ProductionStart)?;
-        let held = play.game().get::<PlayerPerks>(player);
-        if !held.is_some_and(|held| held.holds(perk)) {
-            return Err(CheckFailure::NoPerk(SCIENCE));
-        }
+        play.learn(CHINA, SCIENCE)?;
         let center = play.first_owned(CENTER, CHINA)?;
         let guard = play.first_owned(RED_GUARD, CHINA)?;
         let at = MatchUnits::of(play.game()).position(guard);

@@ -15,9 +15,11 @@ use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::ini::creation_list_ini::{Creation, CreationNugget, IniAttack};
 use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_cash_hack::IniCashHack;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_power::{CreateLocation, IniOclPower};
+use crate::zero_hour::format::ini::object_ini::ini_power_module::PowerFields;
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::ini_weapon_bonus::IniWeaponBonus;
 use crate::zero_hour::format::ini::object_ini::neutron_blast::NeutronBlast;
@@ -50,6 +52,7 @@ use crate::zero_hour::stages::production_import::power_level::PowerLevel;
 use crate::zero_hour::stages::production_import::power_spawn::{
     PowerSpawn, SpawnShape, SpawnedUnits,
 };
+use crate::zero_hour::stages::production_import::power_steal::PowerSteal;
 use crate::zero_hour::stages::production_import::power_strike::PowerStrike;
 use crate::zero_hour::stages::production_import::strike_list::StrikeList;
 use crate::zero_hour::stages::production_import::{
@@ -71,6 +74,8 @@ pub(crate) struct PowerImport {
     overcharges: BTreeMap<DeclaredName, ImportedModifier>,
     /// The module each power is made of, its first producer's, by the power's name.
     lists: BTreeMap<String, Vec<IniOclPower>>,
+    /// The cash hack each power of a steal is made of, its first producer's, by the power's name.
+    cash_hacks: BTreeMap<String, IniCashHack>,
     /// The cannon each power of a beam is made of and its object's name, its first producer's,
     /// by the power's name.
     beams: BTreeMap<String, (String, IniUplinkCannon)>,
@@ -442,6 +447,21 @@ impl PowerImport {
             };
             return self.beam(cx, needed, producer, &at);
         }
+        let hack = producer.object.power_modules().iter().find_map(|module| {
+            let PowerFields::CashHack(hack) = &module.class else {
+                return None;
+            };
+            (module.power.as_deref() == Some(name)).then_some(hack)
+        });
+        if let Some(hack) = hack {
+            let at = PowerAt {
+                name,
+                power,
+                module: hack,
+                button: named,
+            };
+            return self.cash_hack(cx, &at);
+        }
         let module = producer.object.powers().ocl.iter();
         let module = module
             .into_iter()
@@ -507,6 +527,75 @@ impl PowerImport {
         } else {
             let variants = self.lists.entry(name.to_owned()).or_default();
             variants.push(module.clone());
+        }
+        Ok(made)
+    }
+
+    /// The cast of the cash hack `at` (other-powers.md, A cash hack is a steal): at an enemy's
+    /// cash generating structure anywhere, of the power's science, whose perk gives the producer
+    /// the cast's tag, and each `UpgradeMoneyAmount` science's perk its own tag, which picks its
+    /// amount, in the order the module gives them, as `findAmountToSteal` takes the first; of the
+    /// power's first producer's amounts alone, as a power is one action.
+    fn cash_hack<'r>(
+        &mut self,
+        cx: &ProductionCx<'r, '_>,
+        at: &PowerAt<'r, '_, &'r IniCashHack>,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let made_before = self.cash_hacks.get(at.name);
+        if made_before.is_some_and(|made| made != at.module) {
+            return Err(PowerDropCause::OtherLists);
+        }
+        let made_before = made_before.is_some();
+        let science = (at.power.science.as_deref()).ok_or(PowerDropCause::NoScience)?;
+        let names = PowerNames::of(at.name).map_err(|_| PowerDropCause::LongName)?;
+        let perk = |science: &str| {
+            let perk = ImportName::latin(science).declared();
+            perk.map_err(|_| PowerDropCause::LongName)
+        };
+        let amount = |amount: i32| u32::try_from(amount).map_err(|_| PowerDropCause::CashHack);
+        let first_perk = perk(science)?;
+        let own = amount(at.module.amount)?;
+        let levels = (at.module.upgrades.iter())
+            .map(|upgrade| {
+                Ok(PowerLevel {
+                    tag: perk(&upgrade.science)?,
+                    then: amount(upgrade.amount)?,
+                })
+            })
+            .collect::<Result<Vec<_>, PowerDropCause>>()?;
+        if !made_before {
+            names.grant(&mut self.modifiers, first_perk);
+            for level in &levels {
+                level.grant(&mut self.modifiers);
+            }
+        }
+        let mut sciences = vec![science.to_owned()];
+        sciences.extend(
+            at.module
+                .upgrades
+                .iter()
+                .map(|upgrade| upgrade.science.clone()),
+        );
+        let cast = PowerCast::Steal {
+            targets: cx.rules.names.cash_hacked.clone(),
+            steal: PowerSteal {
+                resource: cx.rules.names.money.clone(),
+                own,
+                levels,
+            },
+        };
+        let mut made = at.made(
+            cx,
+            names.id.clone(),
+            Some(names.when()),
+            cast,
+            sciences,
+            None,
+        );
+        if made_before {
+            made.action = None;
+        } else {
+            (self.cash_hacks).insert(at.name.to_owned(), at.module.clone());
         }
         Ok(made)
     }

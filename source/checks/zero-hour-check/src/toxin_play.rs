@@ -1,13 +1,11 @@
 use std::num::NonZeroU32;
 
 use campfire_actions::ActionTarget;
-use campfire_capabilities::{Directive, Order};
+use campfire_capabilities::Order;
 use campfire_harness::MatchUnits;
 use campfire_math::{Num, Vec3};
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_players::OrderUnits;
-use campfire_progression::{PerkBook, ProgressionDirective};
 use campfire_sim::StableId;
 use campfire_stats::{Modifiers, Stats};
 use campfire_units::{GroundPoint, Units};
@@ -98,15 +96,7 @@ impl ToxinPlay {
                 .ok_or(CheckFailure::NoModifier(name))
         };
         let (stream_poison, field_poison) = (modifier(STREAM_POISON)?, modifier(FIELD_POISON)?);
-        let perk = play.game().get_resource::<PerkBook>();
-        let perk = perk.and_then(|book| book.names().named(SCIENCE));
-        let perk = perk.ok_or(CheckFailure::NoPerk(SCIENCE))?;
-        let learn = Order {
-            units: OrderUnits::NONE,
-            directive: Directive::from(ProgressionDirective::LearnPerk { perk }),
-        };
-        play.order_as(GLA, &[learn]);
-        play.step();
+        play.learn(GLA, SCIENCE)?;
         let train = OrdersDirective::Slot {
             slot: slots.train,
             target: ActionTarget::None,

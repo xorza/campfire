@@ -67,6 +67,8 @@ pub enum ModifierSource {
     Hack,
     #[display("a drop zone")]
     DropZone,
+    #[display("a cash bounty")]
+    Bounty,
     #[display("a pilot's death")]
     Pilot,
     #[display("a car bomb")]

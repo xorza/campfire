@@ -38,16 +38,16 @@ use crate::error::CheckError;
 use crate::failure::{CheckFailure, Differs};
 use crate::golden::{Golden, Measured};
 use crate::pins::{
-    AvengerSteps, BikeSteps, CaptureSteps, CombatSteps, ConstructSteps, ContainedCounts,
-    CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DrivenCounts, DroneSteps,
-    DropZoneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts,
-    FrenzySteps, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, LineSteps,
-    LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps, ProducedCounts,
-    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps,
-    SetsSteps, SkirmishTicks, SoundCounts, SpawnSteps, StealSteps, StealthCounts, StealthSteps,
-    SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainCounts,
-    TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts,
-    WorkerSteps,
+    AvengerSteps, BikeSteps, BountySteps, CaptureSteps, CombatSteps, ConstructSteps,
+    ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DrivenCounts,
+    DroneSteps, DropZoneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints,
+    FoughtCounts, FrenzySteps, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps,
+    LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps,
+    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
+    ScramblerSteps, SetsSteps, SkirmishTicks, SoundCounts, SpawnSteps, StealSteps, StealthCounts,
+    StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps,
+    TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps,
+    UpgradedCounts, WorkerSteps,
 };
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
@@ -1244,12 +1244,30 @@ impl ImportCheck<'_> {
             }
             PlayOutcome::Steal(steal) => {
                 self.failures.extend(
-                    Differs::of(steal, StealSteps::expected()).map(CheckFailure::StealPlay),
+                    Differs::of(steal, StealSteps::BLACK_LOTUS).map(CheckFailure::StealPlay),
                 );
                 info!(
                     lost = steal.lost,
                     stolen = steal.stolen,
                     "player 2's Black Lotus stole player 1's money"
+                );
+            }
+            PlayOutcome::CashHack(hack) => {
+                self.failures
+                    .extend(Differs::of(hack, StealSteps::CASH_HACK).map(CheckFailure::StealPlay));
+                info!(
+                    lost = hack.lost,
+                    stolen = hack.stolen,
+                    "player 2 learned the Cash Hack at rank 3 and hacked player 1's supply center"
+                );
+            }
+            PlayOutcome::CashBounty(bounty) => {
+                self.failures.extend(
+                    Differs::of(bounty, BountySteps::CASH_BOUNTY).map(CheckFailure::BountyPlay),
+                );
+                info!(
+                    paid = bounty.paid,
+                    "player 1 learned its Cash Bounty at rank 3 and took its share of a kill"
                 );
             }
             PlayOutcome::Hijack(hijack) => {

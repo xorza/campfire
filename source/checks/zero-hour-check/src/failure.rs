@@ -9,10 +9,10 @@ use derive_more::Display;
 
 use crate::decal_ground::DecalGround;
 use crate::pins::{
-    AvengerSteps, BikeSteps, BotBase, BotMatchEnd, CaptureSteps, CombatSteps, ConstructSteps,
-    ContainedCounts, CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps,
-    DisableSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps, FactorySteps,
-    FightSteps, Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, HealCounts,
+    AvengerSteps, BikeSteps, BotBase, BotMatchEnd, BountySteps, CaptureSteps, CombatSteps,
+    ConstructSteps, ContainedCounts, CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps,
+    DeploySteps, DisableSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps,
+    FactorySteps, FightSteps, Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, HealCounts,
     HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts, MinesSteps,
     MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps, ProducedCounts,
     ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps,
@@ -282,6 +282,9 @@ pub(crate) enum CheckFailure {
     /// The steal play's money differs from the expected.
     #[display("it played the steal as {_0}")]
     StealPlay(Box<Differs<StealSteps>>),
+    /// The bounty play's money differs from the expected.
+    #[display("it played the bounty as {_0}")]
+    BountyPlay(Box<Differs<BountySteps>>),
     /// The demolitions play's blasts, charge or disguise differ from the expected.
     #[display("it played the demolitions as {_0}")]
     DemolitionsPlay(Box<Differs<DemolitionsSteps>>),

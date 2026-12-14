@@ -14,28 +14,49 @@ use crate::match_play::{
 };
 use crate::pins::StealSteps;
 
-/// America's dozer and the supply center it builds, and China's Black Lotus who robs it.
+/// America's dozer and the supply center it builds, and China's Black Lotus who walks to it.
 const DOZER: &str = "americavehicledozer";
 const LOTUS: &str = "chinainfantryblacklotus";
-const STEAL: &str = "steal_cash_chinainfantryblacklotus";
 
 /// The players' slots in the play's match.
 const AMERICA: u32 = 0;
 const CHINA: u32 = 1;
 
-/// How far from the supply center's middle the Black Lotus stands to steal, within her reach of
+/// How far from the supply center's middle the Black Lotus stands, within her steal's reach of
 /// 150 from its edge.
 const STEAL_STAND: i64 = 150;
 
-/// The steal play on Tournament Desert (09-zero-hour.md, A special ability is a cast;
-/// 04-capabilities/actions.md, A steal moves money between players): player 1, America, from its
-/// standard start, which no base defends, and player 2, China, from its base start, ordered
-/// nothing but the play's orders. America's dozer builds a power plant and a supply center by its
-/// start; China's Black Lotus walks within her reach of it and steals America's money.
+/// A steal play on Tournament Desert (04-capabilities/actions.md, A steal moves money between
+/// players): player 1, America, from its standard start, which no base defends, and player 2,
+/// China, from its base start, ordered nothing but the play's orders. America's dozer builds a
+/// power plant and a supply center by its start; China learns `sciences`, its Black Lotus walks
+/// within her reach of the supply center, and China's `thief` casts its `steal` at it.
 #[derive(Debug)]
-pub(crate) struct StealPlay;
+pub(crate) struct StealPlay {
+    starts: BaseStarts,
+    sciences: &'static [&'static str],
+    thief: &'static str,
+    steal: &'static str,
+}
 
 impl StealPlay {
+    /// The Black Lotus's steal of cash (09-zero-hour.md, A special ability is a cast).
+    pub(crate) const BLACK_LOTUS: Self = Self {
+        starts: BaseStarts::STANDARD_AMERICA_CHINA,
+        sciences: &[],
+        thief: LOTUS,
+        steal: "steal_cash_chinainfantryblacklotus",
+    };
+
+    /// China's Cash Hack from its command center, at rank 3 of its second science, which the
+    /// Black Lotus's sight aims (other-powers.md, A cash hack is a steal).
+    pub(crate) const CASH_HACK: Self = Self {
+        starts: BaseStarts::STANDARD_AMERICA_RANK_3_CHINA,
+        sciences: &["science_cashhack1", "science_cashhack2"],
+        thief: "chinacommandcenter",
+        steal: "power_superweaponcashhack",
+    };
+
     /// America's power plant, which its supply center needs, and the supply center, by player 1's
     /// start, clear of the cliffs, at America's `PlacementViewAngle`.
     const POWER_PLANT: PlannedBuilding = PlannedBuilding {
@@ -52,31 +73,36 @@ impl StealPlay {
     /// Plays the steal in a match of `packages` at `rate` ticks a second: its steps, or none,
     /// with each failure in `failures`.
     pub(crate) fn run(
+        &self,
         packages: ModePackages,
         rate: NonZeroU32,
         tools: PlayTools,
         failures: &mut Vec<CheckFailure>,
     ) -> Option<StealSteps> {
-        let steal = match_play::slot(&packages, LOTUS, STEAL)
-            .map_err(|failure| failures.push(failure))
-            .ok()?;
-        let played =
-            BaseStarts::STANDARD_AMERICA_CHINA.play(packages, rate, tools, |play, packages| {
-                Self::steps(play, packages, steal)
-            });
+        let steal = match_play::slot(&packages, self.thief, self.steal);
+        let played = steal.and_then(|steal| {
+            (self.starts).play(packages, rate, tools, |play, packages| {
+                self.steps(play, packages, steal)
+            })
+        });
         played.map_err(|failure| failures.push(failure)).ok()
     }
 
     /// The play's steps in `play` of `packages`, from its start's tick, the steal in its slot
     /// `steal`.
     fn steps(
+        &self,
         play: &mut MatchPlay<'_>,
         packages: &ModePackages,
         steal: u8,
     ) -> Result<StealSteps, CheckFailure> {
         play.step();
+        for science in self.sciences {
+            play.learn(CHINA, science)?;
+        }
         let dozer = play.first_owned(DOZER, AMERICA)?;
         let lotus = play.first_owned(LOTUS, CHINA)?;
+        let thief = play.first_owned(self.thief, CHINA)?;
         let builder = BuildingDozer {
             unit: DOZER,
             id: dozer,
@@ -109,7 +135,7 @@ impl StealPlay {
             slot: steal,
             target: ActionTarget::Unit(supply_center),
         };
-        play.order_as(CHINA, &[Order::one(lotus, order)]);
+        play.order_as(CHINA, &[Order::one(thief, order)]);
         // The steal's tick is the one America's money falls in, as either player earns by its own
         // means meanwhile.
         for _ in 0..STEP_LIMIT {
@@ -123,6 +149,6 @@ impl StealPlay {
                 });
             }
         }
-        Err(CheckFailure::NoStep("the Black Lotus's steal"))
+        Err(CheckFailure::NoStep("the steal"))
     }
 }

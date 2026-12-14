@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::object_ini::ini_animation::{AnimationFlag, In
 use crate::zero_hour::format::ini::object_ini::ini_build::{
     IniBuild, IniDoors, IniParking, Prerequisite, ProductionExit,
 };
+use crate::zero_hour::format::ini::object_ini::ini_cash_hack::{CashHackUpgrade, IniCashHack};
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::{CrateGift, IniCrateCollide};
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::CrateChoice;
@@ -21,6 +22,7 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::{IniExperience, I
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::{PlacedAs, RadarPriority};
+use crate::zero_hour::format::ini::object_ini::ini_power_module::{IniPowerModule, PowerFields};
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
@@ -809,7 +811,9 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
     // height death, its height 0, not counting structures, dying as it rises and of no delay of
     // none; a container's leaflets, of no disable within 60 of none, and an object the import
     // makes of their area once the files finish; an EMP's, of no disable at once for a frame
-    // within 200, sparing nothing, of none.
+    // within 200, sparing nothing, of none; a cash hack's amounts, its upgrades in their order,
+    // 0 and none of none; a bounty's percent, 0 of none, as a fraction of 1; and a power module
+    // of another class, which reads neither, its `StartsPaused`.
     ini.read(
         b"Object Field\n Behavior = ParkingPlaceBehavior M\n  NumRows = 2\n  NumCols = 3\n  \
           ParkInHangars = Yes\n  HealAmountPerSecond = 10\n  ApproachHeight = 50\n End\nEnd\n\
@@ -828,7 +832,14 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
           Object Pulse\n Behavior = EMPUpdate E\n  DisabledDuration = 30000\n  Lifetime = 3000\n  \
           StartFadeTime = 300\n  EffectRadius = 10\n  DoesNotAffect = ALLIES\n  \
           DoesNotAffectMyOwnBuildings = Yes\n End\nEnd\n\
-          Object Spark\n Behavior = EMPUpdate E\n End\nEnd\n",
+          Object Spark\n Behavior = EMPUpdate E\n End\nEnd\n\
+          Object China\n Behavior = CashHackSpecialPower H\n  SpecialPowerTemplate = Hack\n  \
+          UpgradeMoneyAmount = SCIENCE_Three 4000\n  UpgradeMoneyAmount = SCIENCE_Two 2000\n  \
+          MoneyAmount = 1000\n End\n Behavior = CashHackSpecialPower B\n End\n\
+           Behavior = CashBountyPower C\n  SpecialPowerTemplate = Bounty\n  Bounty = 5%\n End\n\
+           Behavior = CashBountyPower D\n End\n\
+           Behavior = SpyVisionSpecialPower S\n  SpecialPowerTemplate = Spy\n  \
+          StartsPaused = Yes\n  Bounty = 5%\n  MoneyAmount = 1000\n End\nEnd\n",
     )
     .unwrap();
     let named = |name| ini.named(name).unwrap();
@@ -869,6 +880,36 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
             }),
             Some(IniEmp::default()),
             None
+        ]
+    );
+    let module = |power: Option<&str>, paused, class| IniPowerModule {
+        power: power.map(str::to_owned),
+        paused,
+        class,
+    };
+    let upgrade = |science: &str, amount| CashHackUpgrade {
+        science: science.to_owned(),
+        amount,
+    };
+    assert_eq!(
+        named("China").power_modules(),
+        [
+            module(
+                Some("Hack"),
+                false,
+                PowerFields::CashHack(IniCashHack {
+                    amount: 1000,
+                    upgrades: vec![upgrade("SCIENCE_Three", 4000), upgrade("SCIENCE_Two", 2000)],
+                })
+            ),
+            module(None, false, PowerFields::CashHack(IniCashHack::default())),
+            module(
+                Some("Bounty"),
+                false,
+                PowerFields::CashBounty { share: 0.05 }
+            ),
+            module(None, false, PowerFields::CashBounty { share: 0.0 }),
+            module(Some("Spy"), true, PowerFields::Other),
         ]
     );
     assert_eq!(IniEmp::default().life_ms, 1.0 / game_frames::PER_MS);

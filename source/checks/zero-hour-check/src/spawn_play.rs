@@ -1,14 +1,11 @@
 use std::num::NonZeroU32;
 
 use campfire_actions::ActionTarget;
-use campfire_capabilities::{Directive, Order};
-use campfire_common::PlayerSlot;
+use campfire_capabilities::Order;
 use campfire_harness::MatchUnits;
 use campfire_math::{Num, Vec3};
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_players::{OrderUnits, PlayersWorld};
-use campfire_progression::{PerkBook, PlayerPerks, ProgressionDirective};
 
 use crate::failure::CheckFailure;
 use crate::match_play::{self, BaseStarts, MatchPlay, PlayTools};
@@ -87,23 +84,7 @@ impl SpawnPlay {
     /// The play's steps in `play`, from its start's tick, the power in the center's slot `slot`.
     fn steps(&self, play: &mut MatchPlay<'_>, slot: u8) -> Result<SpawnSteps, CheckFailure> {
         play.step();
-        let perk = play
-            .game()
-            .get_resource::<PerkBook>()
-            .and_then(|book| book.names().named(self.science))
-            .ok_or(CheckFailure::NoPerk(self.science))?;
-        let learn = Order {
-            units: OrderUnits::NONE,
-            directive: Directive::from(ProgressionDirective::LearnPerk { perk }),
-        };
-        play.order(&[learn]);
-        play.step();
-        let player = play.game().player_entity(PlayerSlot::new(PLAYER));
-        let player = player.ok_or(CheckFailure::ProductionStart)?;
-        let held = play.game().get::<PlayerPerks>(player);
-        if !held.is_some_and(|held| held.holds(perk)) {
-            return Err(CheckFailure::NoPerk(self.science));
-        }
+        play.learn(PLAYER, self.science)?;
         let center = play.first_owned(self.center, PLAYER)?;
         let before = play.owned(self.unit, PLAYER)?;
         let at = play

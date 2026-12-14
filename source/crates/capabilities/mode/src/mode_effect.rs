@@ -4,12 +4,11 @@ use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionSlots, SlotKind, SlotsMut, SlotsMutItem, TimedSlots};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
-use campfire_math::Num;
 use campfire_players::{HeldOut, PlayersWorld};
 use campfire_script::{Effect, EffectKind, Frame, ListPlace};
 use campfire_sim::{SimTick, SimWorld, StableId};
 use campfire_units::{SpawnAt, Spawner, UnitsWorld};
-use campfire_values::{ActionId, Rank, Relation, Team, UnitType};
+use campfire_values::{ActionId, Rank, Relation, Share, Team, UnitType};
 
 use crate::bounty_share::BountyShare;
 use crate::match_end::{MatchEnd, MatchResult};
@@ -53,7 +52,12 @@ pub(crate) enum ModeEffect {
     /// Sets `slot`'s bounty share, 0 or more, of a mode of a `[bounty]`.
     SetBountyShare {
         player_slot: PlayerSlot,
-        share: Num,
+        share: Share,
+    },
+    /// Raises `slot`'s bounty share to `share` when it holds less, of a mode of a `[bounty]`.
+    RaiseBountyShare {
+        player_slot: PlayerSlot,
+        share: Share,
     },
     /// A save, at the end of the tick.
     Save,
@@ -150,6 +154,16 @@ impl Effect for ModeEffect {
                     .player_entity(player_slot)
                     .expect("every slot has its entity");
                 world.entity_mut(player).insert(BountyShare(share));
+            }
+            Self::RaiseBountyShare { player_slot, share } => {
+                let player = world
+                    .player_entity(player_slot)
+                    .expect("every slot has its entity");
+                let held = world.get::<BountyShare>(player);
+                let held = held.expect("a player of a mode of a `[bounty]` holds a share");
+                if share > held.0 {
+                    world.entity_mut(player).insert(BountyShare(share));
+                }
             }
             // The boundary that ends the call's tick, whatever the call counts its time from, as an
             // input's call counts from the tick's start; the match's start asks for its own.

@@ -111,6 +111,10 @@ pub(crate) struct RulesNames {
     pub(crate) hacked_structures: [FilterData; 2],
     pub(crate) hacked_vehicles: FilterData,
     pub(crate) robbed: FilterData,
+    /// What a cash hack takes money of, an enemy's cash generating structure, as
+    /// `ActionManager::canDoSpecialPowerAtObject` tests it (other-powers.md, A cash hack is a
+    /// steal).
+    pub(crate) cash_hacked: FilterData,
     /// What a laser lock targets, an enemy vehicle (09-zero-hour.md, A laser lock is
     /// an assist of the unit's own).
     pub(crate) laser_locked: FilterData,
@@ -578,6 +582,10 @@ impl Default for RulesNames {
                 .expect("a filter the import gives"),
             robbed: FilterData::parse("hostiles:cash_generator:capturable:!constructing")
                 .expect("a filter the import gives"),
+            cash_hacked: FilterData::parse(
+                "enemies:structure:cash_generator:capturable:!constructing",
+            )
+            .expect("a filter the import gives"),
             laser_locked: FilterData::parse("enemies:vehicle").expect("a filter the import gives"),
             disguised: FilterData::parse("all:vehicle:!aircraft:!boat:!cliff_jumper")
                 .expect("a filter the import gives"),

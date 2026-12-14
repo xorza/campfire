@@ -13,7 +13,7 @@ use campfire_script::{
 use campfire_sim::{Capability, StableId};
 use campfire_units::{Body, SpawnAt, Units};
 use campfire_values::{
-    ActionId, Allegiance, NameId, Named, PathId, Relation, ResourceId, Tag, Team, UnitType,
+    ActionId, Allegiance, NameId, Named, PathId, Relation, ResourceId, Share, Tag, Team, UnitType,
 };
 use campfire_visibility::DataKind;
 
@@ -425,11 +425,12 @@ impl ModeApi {
             MemberDecl::mode_call(
                 "set_bounty_share",
                 &[&["player", "share"]],
-                "sets `player`'s share, 0 or more, of the cost of each unit its units kill that a \
-                 death pays, as a power raises it, of a mode of a `[bounty]`",
+                "sets `player`'s share of the cost of each unit its units kill that a death pays, \
+                 `share` the text of a decimal from 0 to 1, as a power raises it, of a mode of a \
+                 `[bounty]`",
             ),
-            |ctx: &mut Ctx, player: PlayerSlot, share: Num| {
-                Self::set_bounty_share(ctx, player, share)
+            |ctx: &mut Ctx, player: PlayerSlot, share: ScriptText| {
+                Self::set_bounty_share(ctx, player, &share)
             },
         )
         .call(
@@ -876,12 +877,11 @@ impl ModeApi {
         ctx.queue(ModeEffect::SetOut { player_slot, out })
     }
 
-    /// Sets player `player_slot`'s bounty share; one below 0, or a mode of no `[bounty]`, fails the
-    /// call.
-    fn set_bounty_share(ctx: &Ctx, player_slot: PlayerSlot, share: Num) -> Checked<()> {
-        if share < Num::ZERO {
-            return Err(ModeRefusal::NegativeShare.fail().into());
-        }
+    /// Sets player `player_slot`'s bounty share, the text `share` of a share from 0 to 1; text of
+    /// another, or a mode of no `[bounty]`, fails the call (04-capabilities/games.md, A bounty's
+    /// share is exact).
+    fn set_bounty_share(ctx: &Ctx, player_slot: PlayerSlot, share: &str) -> Checked<()> {
+        let share: Share = (share.parse()).map_err(|_| ModeRefusal::NotAShare.fail())?;
         if !ctx.mode_spec_or_fail()?.bounty {
             return Err(ModeRefusal::NoBounty.fail().into());
         }
