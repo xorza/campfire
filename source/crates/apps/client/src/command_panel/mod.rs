@@ -16,6 +16,7 @@ use bevy::ecs::observer::On;
 use bevy::ecs::query::{Allow, With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::schedule::common_conditions::resource_exists_and_changed;
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::MouseButton;
@@ -56,6 +57,7 @@ use crate::command_panel::button::{
 };
 use crate::command_panel::panel_looks::{LookSources, PanelLooks};
 use crate::command_panel::presses::Presses;
+use crate::command_panel::radius_cursor::RadiusCursor;
 use crate::command_panel::shown::Shown;
 use crate::command_panel::upgrade_conflicts::UpgradeConflicts;
 use crate::engine_text::EngineText;
@@ -76,6 +78,7 @@ mod aimed_command;
 mod button;
 mod panel_looks;
 mod presses;
+mod radius_cursor;
 mod shown;
 pub(crate) mod upgrade_conflicts;
 
@@ -256,8 +259,12 @@ impl Plugin for CommandPanelPlugin {
             Startup,
             (Self::set_up, Self::load_looks, Self::spawn).chain(),
         );
+        app.add_systems(Startup, RadiusCursor::add_tint);
         app.add_systems(PreUpdate, Self::press_keys.after(InputSystems));
-        app.add_systems(OnExit(InputMode::Aim), Self::end_aiming);
+        app.add_systems(
+            OnExit(InputMode::Aim),
+            (Self::end_aiming, RadiusCursor::hide),
+        );
         app.add_systems(
             Update,
             (
@@ -266,6 +273,11 @@ impl Plugin for CommandPanelPlugin {
                     .run_if(in_state(InputMode::Aim))
                     .after(SelectionSystems)
                     .after(OrderSystems),
+                (
+                    RadiusCursor::show.run_if(resource_exists_and_changed::<AimedCommand>),
+                    RadiusCursor::follow.run_if(in_state(InputMode::Aim)),
+                )
+                    .chain(),
             ),
         );
     }

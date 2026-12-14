@@ -16,8 +16,9 @@ pub(crate) struct CommandButtonIni {
 /// What the import reads of a button: its command, the object it makes, the upgrade it
 /// researches, or under its `Options`' `NEED_UPGRADE` needs, the label of its text in the string
 /// table, its `ButtonImage`, a mapped image's name, the sciences of its `Science` line: those it
-/// needs, or for a purchase the one it buys, the special power it fires, `SpecialPower`, and the
-/// slot it switches to, `WeaponSlot`, its first token as `INI::parseLookupList` reads it.
+/// needs, or for a purchase the one it buys, the special power it fires, `SpecialPower`, the
+/// slot it switches to, `WeaponSlot`, its first token as `INI::parseLookupList` reads it, and
+/// whether its `RadiusCursorType` sizes its cursor by its power's `RadiusCursorRadius`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CommandButton {
     pub(crate) command: ButtonCommand,
@@ -29,6 +30,7 @@ pub(crate) struct CommandButton {
     pub(crate) image: Option<String>,
     pub(crate) sciences: Vec<String>,
     pub(crate) power: Option<String>,
+    pub(crate) power_cursor: bool,
 }
 
 /// A button's `Command`, of those the import converts.
@@ -190,6 +192,35 @@ impl ButtonCommand {
     }
 }
 
+/// The `RadiusCursorType`s `InGameUI::setRadiusCursor` sizes by the button's power's
+/// `RadiusCursorRadius`; the others size by a weapon or a guard.
+const POWER_CURSORS: [&str; 24] = [
+    "FRIENDLY_SPECIALPOWER",
+    "OFFENSIVE_SPECIALPOWER",
+    "SUPERWEAPON_SCATTER_AREA",
+    "EMERGENCY_REPAIR",
+    "PARTICLECANNON",
+    "A10STRIKE",
+    "SPECTREGUNSHIP",
+    "HELIX_NAPALM_BOMB",
+    "DAISYCUTTER",
+    "CARPETBOMB",
+    "PARADROP",
+    "SPYSATELLITE",
+    "NUCLEARMISSILE",
+    "EMPPULSE",
+    "ARTILLERYBARRAGE",
+    "FRENZY",
+    "NAPALMSTRIKE",
+    "CLUSTERMINES",
+    "SCUDSTORM",
+    "ANTHRAXBOMB",
+    "AMBUSH",
+    "RADAR",
+    "SPYDRONE",
+    "AMBULANCE",
+];
+
 impl CommandButtonIni {
     /// Reads one INI file, adding its buttons to those read before: a button read again keeps
     /// the fields it does not name and takes the new ones, as an override does.
@@ -227,6 +258,11 @@ impl CommandButtonIni {
                     "options" => line.set_flags(&mut button.options)?,
                     "textlabel" => button.label = Some(line.value()?.to_owned()),
                     "buttonimage" => button.image = Some(line.value()?.to_owned()),
+                    "radiuscursortype" => {
+                        let cursor = line.value()?;
+                        button.power_cursor =
+                            (POWER_CURSORS.iter()).any(|power| power.eq_ignore_ascii_case(cursor));
+                    }
                     _ => {}
                 }
             }
@@ -343,6 +379,7 @@ mod tests {
             image: Some("SACDozer".to_owned()),
             sciences: Vec::new(),
             power: None,
+            power_cursor: false,
         };
         assert_eq!(ini.get("Command_ConstructAmericaDozer"), Some(&dozer));
         let rally = ini.get("Command_SetRallyPoint").unwrap();
@@ -420,6 +457,27 @@ mod tests {
         ini.read(b"CommandButton Neutron\n Options = -NEED_UPGRADE\nEnd\n")
             .unwrap();
         assert_eq!(switch(&ini, "Neutron").2, None);
+        // A cursor of a power's type, of either case, sizes by its power, one of a weapon's or
+        // of none does not, and a later file's type replaces the one before.
+        ini.read(
+            b"CommandButton Bomb
+ RadiusCursorType = daisycutter
+End
+              CommandButton Shell
+ RadiusCursorType = ATTACK_SCATTER_AREA
+End
+              CommandButton Drop
+ RadiusCursorType = PARADROP
+End
+              CommandButton Drop
+ RadiusCursorType = NONE
+End
+",
+        )
+        .unwrap();
+        let sized =
+            ["Bomb", "Shell", "Drop", "Nuke"].map(|name| ini.get(name).unwrap().power_cursor);
+        assert_eq!(sized, [true, false, false, false]);
         let fails = |text: &[u8]| CommandButtonIni::default().read(text).unwrap_err();
         assert_eq!(
             fails(b"CommandButton A\n Object\nEnd\n"),

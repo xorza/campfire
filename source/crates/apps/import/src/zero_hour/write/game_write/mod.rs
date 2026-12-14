@@ -239,6 +239,9 @@ impl<'r> GameWrite<'r> {
             look.icon = button.icon;
             look.key = button.key;
         }
+        for (action, radius) in panel.cursor_radii {
+            effects.actions.entry(action).or_default().cursor_radius = Some(radius);
+        }
         let units = ClientUnits::new(ClientUnitsFields {
             units: looks.units,
             conditions: looks.conditions,
@@ -476,6 +479,7 @@ impl<'r> GameWrite<'r> {
             |name| art.texture(name),
             losses,
         )?;
+        panel.cursor_radii = production.panel.cursor_radii(&game.powers, losses);
         // The panel of perks: each faction's purchase sets, each at its places on the game's
         // grid of 5 columns of 3, down each column, its buttons' icons (02-engine-core.md, The perk
         // panel by a choice).

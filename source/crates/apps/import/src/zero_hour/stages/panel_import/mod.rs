@@ -6,13 +6,16 @@ use campfire_client_files::{
     PanelPlace, PanelPlaces, PanelUpgrade, PlaceOrder, TagIcon,
 };
 use campfire_common::DeclaredName;
+use campfire_math::{Distance, Num};
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::csf::string_table::StringTable;
+use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::animation_2d_ini::{Anim2dMode, IniAnimation};
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
+use crate::zero_hour::format::ini::special_power_ini::SpecialPowerIni;
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::loss_log::LossLog;
@@ -33,19 +36,24 @@ pub(crate) struct PanelButtons {
     made: BTreeMap<(TypeName, String), DeclaredName>,
 }
 
-/// What a button shows: its name, for what it loses, its mapped image's name, and its key.
+/// What a button shows: its name, for what it loses, its mapped image's name, its key, and the
+/// power whose `RadiusCursorRadius` sizes the cursor that aims it, none for a button of no
+/// power's cursor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ButtonFace {
     pub(crate) button: String,
     pub(crate) image: Option<String>,
     pub(crate) key: Option<Key>,
+    pub(crate) cursor_power: Option<String>,
 }
 
-/// The panel the client draws of the buttons: each action's icon and key, the grid, its commands'
-/// icons and keys, and the atlases its icons draw from, each once, to convert.
+/// The panel the client draws of the buttons: each action's icon and key, the radius of the
+/// cursor that aims each action whose button's power sizes one, the grid, its commands' icons
+/// and keys, and the atlases its icons draw from, each once, to convert.
 #[derive(Debug, Default)]
 pub(crate) struct PanelImport {
     pub(crate) actions: BTreeMap<DeclaredName, ButtonLook>,
+    pub(crate) cursor_radii: BTreeMap<DeclaredName, Distance>,
     pub(crate) grid: PanelGrid,
     pub(crate) textures: BTreeSet<ArchivePath>,
     /// The icons of a veteran, an elite and a heroic unit, as `Drawable` draws `SCVeter1` to
@@ -98,6 +106,38 @@ impl PanelButtons {
                 .or_default()
                 .push(placed);
         }
+    }
+
+    /// The radius of the cursor that aims each action whose button's cursor sizes by its power,
+    /// that power's `RadiusCursorRadius` in `powers`, as `InGameUI::setRadiusCursor` sizes it
+    /// (other-powers.md, An aimed action shows its radius); none for a power of none past 0, as
+    /// it draws none, or of one no number holds, written to `losses`.
+    pub(crate) fn cursor_radii(
+        &self,
+        powers: &SpecialPowerIni,
+        losses: &mut LossLog,
+    ) -> BTreeMap<DeclaredName, Distance> {
+        let mut radii = BTreeMap::new();
+        for (action, face) in &self.actions {
+            let Some(power) = face
+                .cursor_power
+                .as_deref()
+                .and_then(|name| powers.named(name))
+            else {
+                continue;
+            };
+            let Ok(radius) = game_float::to_num(power.cursor_radius) else {
+                losses.drop(Dropped::of(&face.button, PanelDropCause::CursorRadius));
+                continue;
+            };
+            if radius > Num::ZERO {
+                radii.insert(
+                    action.clone(),
+                    Distance::new(radius).expect("a radius past 0"),
+                );
+            }
+        }
+        radii
     }
 
     /// The action `producer`'s buttons made of the button `name`, when they made one.
@@ -199,6 +239,7 @@ impl PanelButtons {
             button: name.to_owned(),
             image: button.image.clone(),
             key: Self::key(strings, button),
+            cursor_power: button.power.clone().filter(|_| button.power_cursor),
         };
         match &placed {
             PanelButton::Action(action) => {

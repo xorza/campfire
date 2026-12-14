@@ -1350,20 +1350,22 @@ pub(crate) struct EffectCounts {
     pub(crate) dropped: CauseCounts<{ EffectDropCause::ALL.len() }>,
 }
 
-/// How many actions the import gives an icon and a key, how many unit looks place buttons on
-/// their panels and how many buttons they place, how many commands the grid gives an icon, and
-/// how many buttons it drops or shows in part for each cause, in the order of
-/// `PanelDropCause::ALL` (02-engine-core.md, A look places its buttons).
+/// How many actions the import gives an icon, a key and a cursor's radius, how many unit looks
+/// place buttons on their panels and how many buttons they place, how many commands the grid gives
+/// an icon, and how many buttons it drops or shows in part for each cause, in the order of
+/// `PanelDropCause::ALL` (02-engine-core.md, A look places its buttons; other-powers.md, An aimed
+/// action shows its radius).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{icons} icons, {keys} keys, {panels} panels, {places} places, {commands} commands, \
-     dropped {:?}",
+    "{icons} icons, {keys} keys, {cursors} cursors, {panels} panels, {places} places, \
+     {commands} commands, dropped {:?}",
     dropped
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PanelCounts {
     pub(crate) icons: usize,
     pub(crate) keys: usize,
+    pub(crate) cursors: usize,
     pub(crate) panels: usize,
     pub(crate) places: usize,
     pub(crate) commands: usize,

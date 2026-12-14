@@ -8,6 +8,7 @@ use bevy::math::Rect;
 use campfire_client_files::{
     GridCell, HudFile, Key, PanelButton, PanelCommand, PanelGrid, PanelIcon, PanelPlaces,
 };
+use campfire_math::Distance;
 use campfire_names::MatchNames;
 use campfire_units::TypeOriginBook;
 use campfire_values::{ActionId, NameId, PackageIndex, PackagePath, Tag, TagSet, UnitType};
@@ -18,7 +19,8 @@ use crate::view::client_data::ClientLoad;
 
 /// What the panel draws of its buttons, as the packages' client files give it (02-engine-core.md, A
 /// button's look is its action's; 02-engine-core.md, A look places its buttons): the HUD file's
-/// grid, the face of each action whose look gives one and of each command, the places of each unit
+/// grid, the face of each action whose look gives one and of each command, the radius of the
+/// cursor that aims each action whose look gives one, the places of each unit
 /// type's look's buttons, by type, none for a look that places none, with the places its upgrades
 /// put in their stead, and the face of each type whose look gives its icon, which a button that
 /// stands for its unit shows. A place past the grid, an action no action of the match is, and an
@@ -27,6 +29,7 @@ use crate::view::client_data::ClientLoad;
 pub(super) struct PanelLooks {
     grid: PanelGrid,
     actions: BTreeMap<ActionId, CellFace>,
+    cursor_radii: BTreeMap<ActionId, Distance>,
     commands: BTreeMap<PanelCommand, CommandFace>,
     places: Vec<TypePlaces>,
     units: Vec<Option<CellFace>>,
@@ -109,16 +112,19 @@ impl PanelLooks {
             key,
         };
         let mut actions = BTreeMap::new();
+        let mut cursor_radii = BTreeMap::new();
         for (at, package) in (0..=u16::MAX).zip(&load.packages) {
             let package_index = PackageIndex::new(at);
             for (name, look) in package.units.actions() {
-                if look.icon.is_none() && look.key.is_none() {
-                    continue;
-                }
                 let Some(action) = names.named::<ActionId>((package_index, name.as_str())) else {
                     continue;
                 };
-                actions.insert(action, face(package_index, look.icon.as_ref(), look.key));
+                if look.icon.is_some() || look.key.is_some() {
+                    actions.insert(action, face(package_index, look.icon.as_ref(), look.key));
+                }
+                if let Some(radius) = look.cursor_radius {
+                    cursor_radii.insert(action, radius);
+                }
             }
         }
         let commands = PanelCommand::ALL
@@ -199,6 +205,7 @@ impl PanelLooks {
         Self {
             grid,
             actions,
+            cursor_radii,
             commands,
             places,
             units,
@@ -212,6 +219,12 @@ impl PanelLooks {
     /// The face of `action`'s button, none for an action whose look gives none.
     pub(super) fn action(&self, action: ActionId) -> Option<&CellFace> {
         self.actions.get(&action)
+    }
+
+    /// The radius of the ring that follows the cursor while the player aims `action`, none for
+    /// an action whose look gives none (other-powers.md, An aimed action shows its radius).
+    pub(super) fn cursor_radius(&self, action: ActionId) -> Option<Distance> {
+        self.cursor_radii.get(&action).copied()
     }
 
     pub(super) fn command(&self, command: PanelCommand) -> &CommandFace {
@@ -253,6 +266,7 @@ pub(super) mod reach_in {
     use std::collections::BTreeMap;
 
     use campfire_client_files::{PanelCommand, PanelGrid};
+    use campfire_math::Distance;
     use campfire_values::ActionId;
 
     use crate::command_panel::panel_looks::{
@@ -286,10 +300,17 @@ pub(super) mod reach_in {
             Self {
                 grid,
                 actions,
+                cursor_radii: BTreeMap::new(),
                 commands,
                 places,
                 units: Vec::new(),
             }
+        }
+
+        /// The looks with `action`'s cursor of `radius`.
+        pub(crate) fn with_cursor_radius(mut self, action: ActionId, radius: Distance) -> Self {
+            self.cursor_radii.insert(action, radius);
+            self
         }
     }
 }

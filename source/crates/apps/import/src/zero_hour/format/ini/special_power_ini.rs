@@ -14,15 +14,16 @@ pub(crate) struct SpecialPowerIni {
 /// What the import reads of a power: what it does, its `Enum`; the milliseconds it takes to be
 /// ready again, `ReloadTime`, 0 by default; the science its player needs for it,
 /// `RequiredScience`, none by default or of `NONE`; whether its player keeps one timer for
-/// it, `SharedSyncedTimer`, no by default; and whether every player sees its timer,
-/// `PublicTimer`, no by default.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// it, `SharedSyncedTimer`, no by default; whether every player sees its timer, `PublicTimer`, no
+/// by default; and the radius of the cursor that aims it, `RadiusCursorRadius`, 0 by default.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct IniSpecialPower {
     pub(crate) kind: SpecialPowerKind,
     pub(crate) reload_ms: u32,
     pub(crate) science: Option<String>,
     pub(crate) shared: bool,
     pub(crate) public: bool,
+    pub(crate) cursor_radius: f32,
 }
 
 /// A power's `Enum`, of those whose effect a `SpecialAbilityUpdate` triggers that the import
@@ -127,6 +128,7 @@ impl SpecialPowerIni {
                     }
                     "sharedsyncedtimer" => power.shared = line.yes()?,
                     "publictimer" => power.public = line.yes()?,
+                    "radiuscursorradius" => power.cursor_radius = line.real()?,
                     _ => {}
                 }
             }
@@ -149,6 +151,7 @@ pub(crate) mod samples {
   RequiredScience = SCIENCE_EmergencyRepair1\r
   SharedSyncedTimer = Yes\r
   PublicTimer = No\r
+  RadiusCursorRadius  = 100  \r
 End\r
 ";
 }
@@ -159,7 +162,7 @@ mod tests {
     use crate::zero_hour::format::ini::special_power_ini::samples::SPECIAL_POWERS;
 
     #[test]
-    fn a_power_takes_its_kind_its_reload_its_science_and_its_shared_and_public_timer() {
+    fn a_power_takes_its_kind_reload_science_shared_and_public_timer_and_cursor_radius() {
         let mut ini = SpecialPowerIni::default();
         ini.read(SPECIAL_POWERS.as_bytes()).unwrap();
         assert_eq!(
@@ -170,6 +173,7 @@ mod tests {
                 science: Some("SCIENCE_EmergencyRepair1".to_owned()),
                 shared: true,
                 public: false,
+                cursor_radius: 100.0,
             })
         );
         ini.read(b"SpecialPower SuperweaponEmergencyRepair\n PublicTimer = Yes\nEnd\n")
