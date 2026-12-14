@@ -65,6 +65,9 @@ pub(crate) enum Play {
     /// GLA, at rank 3, learns its first Cash Bounty, and its base kills America's Ranger, whose
     /// death pays it 5 % of his cost.
     CashBounty,
+    /// America's strategy center casts the CIA's intelligence once it reloads, and America sees
+    /// what China's units see for its time.
+    Spy,
     /// America's Avenger shoots player 2's Comanche with its turret's lasers.
     Avenger,
     /// GLA's worker walks into one tunnel network and out of another.

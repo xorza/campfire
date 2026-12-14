@@ -83,6 +83,8 @@ pub enum ModifierSource {
     BattlePlan,
     #[display("a power's area")]
     PowerArea,
+    #[display("a spy")]
+    Spy,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

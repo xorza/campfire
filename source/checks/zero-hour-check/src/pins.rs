@@ -756,6 +756,16 @@ pub(crate) struct BountySteps {
     pub(crate) paid: i64,
 }
 
+/// The spy play's steps (other-powers.md, The CIA's intelligence is a timed spy): how many of
+/// China's living units America saw before its intelligence, and as it began, and the ticks its
+/// spy held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SpySteps {
+    pub(crate) before: usize,
+    pub(crate) spied: usize,
+    pub(crate) held: u64,
+}
+
 /// The Avenger play's steps (09-zero-hour.md, A payload's portable structure is a part of its
 /// carrier): whether a laser of the Avenger's turret fired by the time the Comanche it was ordered
 /// to attack was hurt.
@@ -1689,6 +1699,17 @@ impl StealSteps {
     pub(crate) const CASH_HACK: Self = Self {
         lost: 2000,
         stolen: 2000,
+    };
+}
+
+impl SpySteps {
+    /// The CIA's intelligence's measures: the 4 of China's units its nuclear missile launcher
+    /// shows, then each of China's 40 that sees itself, through the tick the spy began and the 900
+    /// of its 30 s after, as a modifier holds through its tick and its ticks after.
+    pub(crate) const CIA_INTELLIGENCE: Self = Self {
+        before: 4,
+        spied: 40,
+        held: 30 * HZ + 1,
     };
 }
 

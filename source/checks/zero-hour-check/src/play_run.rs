@@ -42,7 +42,7 @@ use crate::pins::{
     DropZoneSteps, EntrySteps, FrenzySteps, GarrisonSteps, HelicopterSteps, HijackSteps, JetTicks,
     LineSteps, MinesSteps, MissileTicks, OrdersSteps, PilotSteps, PlanSteps, PowerSteps,
     RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps,
-    StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps,
+    SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps,
     TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
@@ -57,6 +57,7 @@ use crate::sets_play::SetsPlay;
 use crate::shield_play::ShieldPlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::spawn_play::SpawnPlay;
+use crate::spy_play::SpyPlay;
 use crate::start_drive::StartDrive;
 use crate::steal_play::StealPlay;
 use crate::stealth_play::StealthPlay;
@@ -117,6 +118,7 @@ pub(crate) enum PlayOutcome {
     Steal(StealSteps),
     CashHack(StealSteps),
     CashBounty(BountySteps),
+    Spy(SpySteps),
     Avenger(AvengerSteps),
     Tunnel(TunnelSteps),
     Worker(WorkerSteps),
@@ -269,6 +271,7 @@ impl PlayRunner<'_> {
             Play::CashBounty => {
                 PlayOutcome::CashBounty(BountyPlay::run(packages, rate, tools, failures)?)
             }
+            Play::Spy => PlayOutcome::Spy(SpyPlay::run(packages, rate, tools, failures)?),
             Play::Avenger => {
                 PlayOutcome::Avenger(AvengerPlay::run(packages, rate, tools, failures)?)
             }

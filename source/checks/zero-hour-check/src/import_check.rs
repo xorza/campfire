@@ -44,10 +44,10 @@ use crate::pins::{
     FoughtCounts, FrenzySteps, GarrisonSteps, HZ, HealCounts, HelicopterSteps, HijackSteps,
     LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts, PilotSteps,
     ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
-    ScramblerSteps, SetsSteps, SkirmishTicks, SoundCounts, SpawnSteps, StealSteps, StealthCounts,
-    StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps,
-    TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps,
-    UpgradedCounts, WorkerSteps,
+    ScramblerSteps, SetsSteps, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps, StealSteps,
+    StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
+    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
+    UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
@@ -1268,6 +1268,17 @@ impl ImportCheck<'_> {
                 info!(
                     paid = bounty.paid,
                     "player 1 learned its Cash Bounty at rank 3 and took its share of a kill"
+                );
+            }
+            PlayOutcome::Spy(spy) => {
+                self.failures.extend(
+                    Differs::of(spy, SpySteps::CIA_INTELLIGENCE).map(CheckFailure::SpyPlay),
+                );
+                info!(
+                    before = spy.before,
+                    spied = spy.spied,
+                    held = spy.held,
+                    "player 1 cast the CIA's intelligence and saw what player 2's units see"
                 );
             }
             PlayOutcome::Hijack(hijack) => {

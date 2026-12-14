@@ -30,7 +30,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R18. The other powers**, as [its proposal](../docs/design/other-powers.md) ends it, in batches:
-  - [ ] **Batch 7: spies.** A player may spy (vision, stats); the CIA's intelligence and the satellite hacks convert (import).
   - [ ] **Batch 8: the radius cursor.** An aimed action shows its radius (actions, client, import).
   - [ ] **Batch 9: the Spectre Gunship.** A run may orbit, and an orbit fires at its mark (airfields, import).
   - [ ] **Batch 10: the cleanup.** The research of a hazard's cleanup, then an ambulance cleans what its scan finds (combat, import).

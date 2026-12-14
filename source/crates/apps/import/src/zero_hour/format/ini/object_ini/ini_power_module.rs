@@ -25,6 +25,15 @@ pub(crate) enum PowerFields {
     CashBounty {
         share: f32,
     },
+    /// `SpyVisionSpecialPower`: how long its object's `SpyVisionUpdate` stays on, `BaseDuration`,
+    /// and how much longer for each rider its object holds, `BonusDurationPerCaptured`, up to
+    /// `MaxDuration`, each in milliseconds, 0 by default
+    /// (`SpyVisionSpecialPower::doSpecialPower`).
+    SpyVision {
+        base_ms: f32,
+        bonus_ms: f32,
+        most_ms: f32,
+    },
 }
 
 impl IniPowerModule {
@@ -33,6 +42,11 @@ impl IniPowerModule {
         let class = match class {
             PowerClass::CashHack => PowerFields::CashHack(IniCashHack::default()),
             PowerClass::CashBounty => PowerFields::CashBounty { share: 0.0 },
+            PowerClass::SpyVision => PowerFields::SpyVision {
+                base_ms: 0.0,
+                bonus_ms: 0.0,
+                most_ms: 0.0,
+            },
             _ => PowerFields::Other,
         };
         Self {
@@ -49,6 +63,11 @@ impl IniPowerModule {
             (_, "startspaused") => self.paused = at.yes()?,
             (PowerFields::CashHack(hack), _) => return hack.field(word, at),
             (PowerFields::CashBounty { share }, "bounty") => *share = at.percent()?,
+            (PowerFields::SpyVision { base_ms, .. }, "baseduration") => *base_ms = at.real()?,
+            (PowerFields::SpyVision { bonus_ms, .. }, "bonusdurationpercaptured") => {
+                *bonus_ms = at.real()?;
+            }
+            (PowerFields::SpyVision { most_ms, .. }, "maxduration") => *most_ms = at.real()?,
             _ => return Ok(false),
         }
         Ok(true)

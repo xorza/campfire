@@ -62,6 +62,7 @@ pub(crate) mod ini_sabotage;
 pub(crate) mod ini_shroud_change;
 pub(crate) mod ini_slaved;
 pub(crate) mod ini_special_ability;
+pub(crate) mod ini_spy_vision;
 pub(crate) mod ini_stealth;
 pub(crate) mod ini_sticky_bomb;
 pub(crate) mod ini_stream_draw;

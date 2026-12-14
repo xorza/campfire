@@ -960,6 +960,55 @@ fn a_shown_type_is_seen_by_every_other_team_while_its_tags_pass() {
 }
 
 #[test]
+fn a_spy_sees_what_the_hostile_units_it_selects_see_while_it_lives_and_its_tags_pass() {
+    // Team 0's station at (-5, 0) spies on the hostile units of the test tag that detects while it
+    // holds that tag itself: team 1's scout at (5, 0) holds it, so team 0 sees the husk at its
+    // feet, in the cell its 1 m of sight reveals; team 2's scout at (5, 6) does not, so its husk
+    // stays its own team's. The station's own sight of 1 m reaches neither; once it dies, its spy
+    // ends.
+    let mut game = vision_match_of_teams(3);
+    Stats::load_test_modifiers(&mut game);
+    let core = UnitTypeCore::default();
+    let seer = |game: &mut Match, name: &str| {
+        let unit_type = Units::load_type(game, TypeScope::Mode, name, &core);
+        Units::give_type(game, unit_type, Life::full(Num::int(100)));
+        Units::give_type(game, unit_type, Sight::new(Num::ONE).unwrap());
+        unit_type
+    };
+    let station = seer(&mut game, "station");
+    seer(&mut game, "scout");
+    let spy = Spy {
+        on: Filter::of_match(&game, "hostiles:test_detects"),
+        requires: Filter::of_match(&game, "all:test_detects"),
+    };
+    Units::give_type(&mut game, station, Spies::from_iter([spy]));
+    let place = |game: &mut Match, name: &str, (x, z): (i64, i64), team: u8| {
+        let at = Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
+        Spawn::named(game, name, at)
+            .team(Team::new(team))
+            .place(game)
+    };
+    let station = place(&mut game, "station", (-5, 0), 0);
+    let tagged = place(&mut game, "scout", (5, 0), 1);
+    place(&mut game, "scout", (5, 6), 2);
+    let near_tagged = place(&mut game, "husk", (5, 0), 1);
+    let near_plain = place(&mut game, "husk", (5, 6), 2);
+    let detects = TagProperties::default().with_detects();
+    Units::hold_properties(&mut game, tagged, detects);
+    let team = |index| TeamSet::of(Team::new(index));
+    let seen = |game: &Match| [near_tagged, near_plain].map(|id| Vision::seen_by(game, id));
+    game.step();
+    assert_eq!(seen(&game), [team(1), team(2)]);
+    Units::hold_properties(&mut game, station, detects);
+    game.step();
+    assert_eq!(seen(&game), [team(0).with(Team::new(1)), team(2)]);
+    assert_eq!(Vision::seen_by(&game, tagged), team(0).with(Team::new(1)));
+    game.insert_parts(station, Dead);
+    game.step();
+    assert_eq!(seen(&game), [team(1), team(2)]);
+}
+
+#[test]
 fn an_area_of_sight_shows_its_casters_team_the_cells_round_it_while_it_lasts() {
     // Team 0's caster at (−8, 0) sees nothing; its scan, an area type that sees 3 m, lands at
     // (6, 0) and ends at tick 3: team 1's unit at (7, 0), its cell's center √3.25 ≈ 1.80 m from

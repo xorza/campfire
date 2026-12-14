@@ -688,6 +688,12 @@ impl IniObject {
         }
     }
 
+    /// Whether it clears the shroud for its player, of a sight range above 0, as `Object::look`
+    /// skips one of none.
+    pub(crate) fn sees(&self) -> bool {
+        self.sight_range() > 0.0
+    }
+
     /// How far it clears the shroud for its enemies and the neutrals besides: its
     /// `ShroudRevealToAllRange`, -1 when absent.
     pub(crate) const fn reveal_to_all_range(&self) -> f32 {

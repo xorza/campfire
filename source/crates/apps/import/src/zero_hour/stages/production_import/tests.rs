@@ -14,6 +14,7 @@ use campfire_projectiles::{FreeFallData, ProjectileData, ProjectileFlightData, P
 use campfire_stats::{UpgradeData, UpgradesData};
 use campfire_units::{Stick, Tether};
 use campfire_values::{AnyOf, FilterTag, RelationSet, Scalar, Stat, TagFilterData};
+use campfire_vision::SpyData;
 
 use super::*;
 use crate::zero_hour::error::NameSpace;
@@ -2777,6 +2778,120 @@ fn a_cash_hack_is_a_steal_of_its_level_and_a_bounty_an_upgrade_of_its_center() {
             ("Command_Negative", PowerDropCause::CashHack),
             ("Bounty2", PowerDropCause::Bounty),
             ("Command_Hack", PowerDropCause::OtherLists),
+        ]
+    );
+}
+
+#[test]
+fn a_spy_power_gives_its_caster_the_tag_of_its_spy_for_its_base_time() {
+    // America's intelligence: the center's power gives it `spy_spy` for 30 s, by which
+    // its type spies on every hostile unit while not disabled. Another producer's of another time
+    // drops, and so does a producer of no sight, one of a contain, whose riders would add their
+    // bonus, and one of no `SpyVisionUpdate` to turn on.
+    const OBJECTS: &str = "\
+        Object Center\n VisionRange = 200\n CommandSet = CenterSet\n\
+         Behavior = SpyVisionSpecialPower M1\n  SpecialPowerTemplate = Spy\n\
+          BaseDuration = 30000\n  BonusDurationPerCaptured = 10000\n End\n\
+         Behavior = SpyVisionUpdate S\n End\nEnd\n\
+        Object Other\n VisionRange = 200\n CommandSet = OtherSet\n\
+         Behavior = SpyVisionSpecialPower M1\n  SpecialPowerTemplate = Spy\n\
+          BaseDuration = 20000\n End\n\
+         Behavior = SpyVisionUpdate S\n End\nEnd\n\
+        Object Blind\n CommandSet = BlindSet\n\
+         Behavior = SpyVisionSpecialPower M1\n  SpecialPowerTemplate = Blind\n End\n\
+         Behavior = SpyVisionUpdate S\n End\nEnd\n\
+        Object Bunker\n VisionRange = 200\n CommandSet = BunkerSet\n\
+         Behavior = TransportContain C\n  Slots = 5\n End\n\
+         Behavior = SpyVisionSpecialPower M1\n  SpecialPowerTemplate = Riders\n\
+          BonusDurationPerCaptured = 10000\n End\n\
+         Behavior = SpyVisionUpdate S\n End\nEnd\n\
+        Object Lonely\n VisionRange = 200\n CommandSet = LonelySet\n\
+         Behavior = SpyVisionSpecialPower M1\n  SpecialPowerTemplate = Lonely\n End\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Spy\n ReloadTime = 300000\nEnd\n\
+        SpecialPower Blind\nEnd\nSpecialPower Riders\nEnd\nSpecialPower Lonely\nEnd\n";
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Spy\nEnd\n\
+        CommandSet OtherSet\n 1 = Command_Spy\nEnd\n\
+        CommandSet BlindSet\n 1 = Command_Blind\nEnd\n\
+        CommandSet BunkerSet\n 1 = Command_Riders\nEnd\n\
+        CommandSet LonelySet\n 1 = Command_Lonely\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Spy\n Command = SPECIAL_POWER\n SpecialPower = Spy\nEnd\n\
+        CommandButton Command_Blind\n Command = SPECIAL_POWER\n SpecialPower = Blind\nEnd\n\
+        CommandButton Command_Riders\n Command = SPECIAL_POWER\n SpecialPower = Riders\nEnd\n\
+        CommandButton Command_Lonely\n Command = SPECIAL_POWER\n SpecialPower = Lonely\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Center", "Other", "Blind", "Bunker", "Lonely"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let import = &produced.import;
+    let id = declared("power_spy");
+    let spy = declared("spy_spy");
+    let cast = PowerCast::Spy {
+        modifier: spy.clone(),
+    };
+    let reload = PowerReload {
+        reload_ms: 300_000,
+        holder: CooldownHolder::Unit,
+        public: false,
+    };
+    let keys = cast.keys(None, reload, "action-power-spy");
+    assert_eq!(keys.targeting, Targeting::None);
+    let expected = ImportedAction {
+        keys,
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(import.actions[&id], expected);
+    let table = Toml::write(&import.actions[&id].table());
+    let resolve = &table[table.find("[[on_resolve]]").unwrap()..];
+    assert_eq!(
+        resolve,
+        "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.modifier]\nid = \"spy_spy\"\n"
+    );
+    assert_eq!(
+        produced.stores.modifiers.of("spy_spy"),
+        &ImportedModifier {
+            duration_ms: Some(Number::from(30_000)),
+            ..ImportedModifier::tagged(&spy)
+        }
+    );
+    let spying = SpyData {
+        on: FilterData::parse("hostiles").unwrap(),
+        requires: TagFilterData::new([
+            FilterTag {
+                name: spy,
+                negated: false,
+            },
+            FilterTag {
+                name: rules.names.disabled.clone(),
+                negated: true,
+            },
+        ]),
+    };
+    let added = |name: &str| produced.added(&TypeName::named(name));
+    assert_eq!(added("center").spies, [spying]);
+    assert_eq!(added("center").commands, std::slice::from_ref(&id));
+    for dropped in ["other", "blind", "bunker", "lonely"] {
+        assert!(added(dropped).spies.is_empty(), "{dropped}");
+        assert!(added(dropped).commands.is_empty(), "{dropped}");
+    }
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Blind", PowerDropCause::SpyVision),
+            ("Command_Riders", PowerDropCause::SpyVision),
+            ("Command_Lonely", PowerDropCause::SpyVision),
+            ("Command_Spy", PowerDropCause::OtherLists),
         ]
     );
 }

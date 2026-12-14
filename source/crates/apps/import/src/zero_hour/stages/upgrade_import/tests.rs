@@ -5,11 +5,13 @@ use campfire_combat::MineData;
 use campfire_math::Num;
 use campfire_progression::{Thresholds, TrackData};
 use campfire_projectiles::{FreeFallData, ProjectileData, ProjectileFlightData, ProjectileHits};
-use campfire_values::{EngineStat, Share};
+use campfire_values::{EngineStat, FilterTag, Share, TagFilterData};
 
 use super::*;
 use crate::zero_hour::error::NameClash;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::format::ini::object_ini::ini_spy_vision::IniSpyVision;
+use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::supply_import::ImportedGather;
 use crate::zero_hour::types::import_names::ImportNames;
@@ -23,7 +25,8 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
             "Object Bunker\n KindOf = PORTABLE_STRUCTURE\n Behavior = TransportContain M\n  Slots = 5\n End\nEnd\n",
             "Object Plain\nEnd\nObject Plant\n EnergyBonus = 8\n Behavior = PowerPlantUpdate M\n  \
              RodsExtendTime = 600\n End\nEnd\nObject Dim\n EnergyBonus = 8\nEnd\n\
-             Object Bare\n Behavior = PowerPlantUpdate M\n End\nEnd\n",
+             Object Bare\n Behavior = PowerPlantUpdate M\n End\nEnd\n\
+             Object Seer\n VisionRange = 100\nEnd\n",
             "Object Center\n Behavior = GrantUpgradeCreate M\n  UpgradeToGrant = Upgrade_A\n End\nEnd\n",
         ]))
     };
@@ -89,9 +92,11 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         upgrades,
         starts,
         modifiers,
+        spies,
     } = made(plain, &grown, &[]).unwrap();
     assert!(starts.is_empty());
     assert!(modifiers.is_empty());
+    assert!(spies.is_empty());
     assert_eq!(
         entry,
         UpgradeData {
@@ -262,6 +267,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         upgrades: _,
         starts,
         modifiers,
+        spies: _,
     } = made(plant, &rods, &[]).unwrap();
     assert_eq!(
         (&entry.modifier, &entry.when),
@@ -312,6 +318,120 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     assert!(dim.starts.is_empty());
     assert!(dim.modifiers.is_empty());
     assert_eq!(upgrade_tag::of(&rods), Ok(Some(extended)));
+    // A satellite hack's spy holds while its object holds the first trigger's tag suffixed `spy`
+    // and is not disabled: for good of the first hack, on command centers alone; for 20 s of each
+    // 260 s of the second, on every unit, its start giving the modifier on, whose end gives the
+    // modifier off for 240 s, whose end gives it on again (other-powers.md, A satellite hack is its
+    // upgrade's spy).
+    let spy = |kinds, self_powered, duration_ms, interval_ms| IniSpyVision {
+        needs_upgrade: true,
+        self_powered,
+        duration_ms,
+        interval_ms,
+        kinds,
+    };
+    let every = KindMask::of(ObjectKinds::EVERY);
+    let centers = KindMask::of(ObjectKinds::of(&[ObjectKind::CommandCenter]));
+    let spying = |spy| module(UpgradeEffect::SpyVision(spy), &["Upgrade_A"]);
+    let spied = declared("upgrade_a_spy");
+    let spy_on = |tags: Vec<FilterTag>| SpyData {
+        on: FilterData {
+            relations: RelationSet::Hostiles,
+            tags,
+        },
+        requires: TagFilterData::new([
+            FilterTag {
+                name: spied.clone(),
+                negated: false,
+            },
+            FilterTag {
+                name: rules.names.disabled.clone(),
+                negated: true,
+            },
+        ]),
+    };
+    let seer = object("Seer");
+    let first = made(seer, &spying(spy(centers, true, 0.0, 0.0)), &[]).unwrap();
+    assert_eq!(first.entry.modifier, spied);
+    assert_eq!(first.effect, ImportedModifier::tagged(&spied));
+    assert!(first.starts.is_empty());
+    assert!(first.modifiers.is_empty());
+    let command_center = FilterTag {
+        name: rules.names.command_center.clone(),
+        negated: false,
+    };
+    assert_eq!(first.spies, [spy_on(vec![command_center])]);
+    // A spy that turns itself on again the frame it turns off is on for good, as is one of no
+    // time on.
+    for forever in [
+        spy(every, true, 20000.0, 0.0),
+        spy(every, false, 0.0, 240000.0),
+    ] {
+        let forever = made(seer, &spying(forever), &[]).unwrap();
+        assert_eq!(forever.effect, ImportedModifier::tagged(&spied));
+        assert_eq!(forever.spies, [spy_on(Vec::new())]);
+    }
+    let second = made(seer, &spying(spy(every, true, 20000.0, 240000.0)), &[]).unwrap();
+    let [on, off] = ["upgrade_a_spy_on", "upgrade_a_spy_off"].map(declared);
+    assert_eq!(
+        second.effect,
+        ImportedModifier {
+            start_action: Some(spied.clone()),
+            ..ImportedModifier::default()
+        }
+    );
+    let starts: Vec<_> = (second.starts.iter())
+        .map(|start| (start.id.clone(), Toml::write(&start.table)))
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            (
+                spied.clone(),
+                format!("{head}duration_ms = 20000\nid = \"upgrade_a_spy_on\"\n")
+            ),
+            (
+                off.clone(),
+                format!("{head}duration_ms = 240000\nid = \"upgrade_a_spy_off\"\n")
+            ),
+            (
+                on.clone(),
+                format!("{head}duration_ms = 20000\nid = \"upgrade_a_spy_on\"\n")
+            ),
+        ]
+    );
+    let modifiers: Vec<_> = (second.modifiers.into_iter())
+        .map(|modifier| (modifier.name, modifier.effect))
+        .collect();
+    assert_eq!(
+        modifiers,
+        [
+            (
+                on.clone(),
+                ImportedModifier {
+                    expire_action: Some(off.clone()),
+                    ..ImportedModifier::tagged(&spied)
+                }
+            ),
+            (
+                off,
+                ImportedModifier {
+                    expire_action: Some(on),
+                    ..ImportedModifier::default()
+                }
+            ),
+        ]
+    );
+    assert_eq!(second.spies, [spy_on(Vec::new())]);
+    // A spy of an object of no sight, or of a kind the import does not read, drops.
+    let blind = made(plain, &spying(spy(every, true, 0.0, 0.0)), &[]);
+    assert_eq!(blind.err(), Some(UpgradeDropCause::NoSight));
+    let unread = KindMask {
+        unread: true,
+        ..centers
+    };
+    let unread = made(seer, &spying(spy(unread, true, 0.0, 0.0)), &[]);
+    assert_eq!(unread.err(), Some(UpgradeDropCause::Kinds));
     // An armor's module sets no condition its look tests, nor a radar's, whose modifier gives
     // the radar's tag. A radar conflicts with its player's shortage of power, but one
     // `DisableProof`; one of an object that grants itself its trigger as it is made holds from its
@@ -350,6 +470,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
             upgrades,
             starts: _,
             modifiers: _,
+            spies: _,
         } = made(object, &radar(disable_proof), &[]).unwrap();
         assert_eq!(
             (entry.triggers, entry.all, entry.conflicts),

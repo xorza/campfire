@@ -7,6 +7,7 @@ use campfire_common::DeclaredName;
 use campfire_stats::{StartActionData, UpgradeData};
 use campfire_units::Tether;
 use campfire_values::{FilterData, Number, RelationSet, Stat};
+use campfire_vision::SpyData;
 use serde::Serialize;
 
 use crate::zero_hour::error::ZeroHourError;
@@ -35,6 +36,7 @@ use crate::zero_hour::stages::laid_field::LaidField;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::science_import::ScienceImport;
 use crate::zero_hour::stages::upgrade_import::plant_rods::PlantRods;
+use crate::zero_hour::stages::upgrade_import::upgrade_spy::UpgradeSpy;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::{
     NamedType, PlannedType, ProductionNames, ProjectileNames,
@@ -62,8 +64,8 @@ pub(crate) struct UpgradeImport {
 
 /// A module converted: its type's entry, the modifier of its effect, which the entry names, the
 /// upgrades its triggers and its conflicts name, the start actions its modifiers cast, its
-/// effect's first, and the other modifiers it gives: the player modifier its effect names, or
-/// the rods' its start gives.
+/// effect's first, the other modifiers it gives: the player modifier its effect names, the rods'
+/// its start gives or a spy's, and the spies its type holds by it.
 #[derive(Debug)]
 struct ConvertedModule {
     entry: UpgradeData,
@@ -71,6 +73,7 @@ struct ConvertedModule {
     upgrades: Vec<DeclaredName>,
     starts: Vec<NamedStart>,
     modifiers: Vec<NamedModifier>,
+    spies: Vec<SpyData>,
 }
 
 /// A start action's table, by its id.
@@ -241,8 +244,12 @@ impl UpgradeImport {
             // minefield may ring a point).
             let projectile = imported.is_projectile();
             let modules = object.upgrades().iter();
+            let mut spies = Vec::new();
+            // A spy of no upgrade that waits for its power is the power's (other-powers.md, The
+            // CIA's intelligence is a timed spy).
             for module in modules.filter(|module| match &module.effect {
                 UpgradeEffect::AutoHeal(_) => false,
+                UpgradeEffect::SpyVision(spy) => spy.needs_upgrade || spy.self_powered,
                 UpgradeEffect::Minefield(field) => !(projectile && field.on_death),
                 _ => true,
             }) {
@@ -293,7 +300,8 @@ impl UpgradeImport {
                         {
                             sciences.insert(science.clone());
                         }
-                        for converted in converted {
+                        for mut converted in converted {
+                            spies.append(&mut converted.spies);
                             Self::keep(stores, converted, &mut entries)?;
                         }
                     }
@@ -320,6 +328,9 @@ impl UpgradeImport {
                     .type_mut(name)
                     .upgrades_mut()
                     .extend(entries);
+            }
+            if !spies.is_empty() {
+                stores.additions.type_mut(name).spies.extend(spies);
             }
         }
         Ok(Self { starts, sciences })
@@ -449,6 +460,7 @@ impl UpgradeImport {
                         upgrades: upgrades.clone(),
                         starts: Vec::new(),
                         modifiers: Vec::new(),
+                        spies: Vec::new(),
                     })
                 })
                 .collect();
@@ -467,6 +479,19 @@ impl UpgradeImport {
         let tag = || {
             let tag = upgrade_tag::of(module).map_err(|_| UpgradeDropCause::LongName)?;
             tag.ok_or(UpgradeDropCause::NoCondition)
+        };
+        // A spy holds by its tag, which its upgrade gives for good or for its times, on its type's
+        // sight (other-powers.md, A satellite hack is its upgrade's spy).
+        let spy = match &module.effect {
+            UpgradeEffect::SpyVision(spy) => {
+                if !object.sees() {
+                    return Err(UpgradeDropCause::NoSight);
+                }
+                let converted = UpgradeSpy::of(spy, first)?;
+                let spies = converted.spies(&rules.names, spy)?;
+                Some((converted, spies))
+            }
+            _ => None,
         };
         // A science's grant gives the perk of its science, of a game of ranks, which holds
         // perks (04-capabilities/progression.md, A perk is an effect).
@@ -649,6 +674,10 @@ impl UpgradeImport {
             }
             UpgradeEffect::AutoHeal(_) => unreachable!("a heal is the heals' stage's"),
             UpgradeEffect::Minefield(_) => ("minefield".to_owned(), ImportedModifier::default()),
+            UpgradeEffect::SpyVision(_) => {
+                let (spy, _) = spy.as_ref().expect("a spy's conversion");
+                ("spy".to_owned(), spy.effect())
+            }
         };
         let adds = matches!(module.effect, UpgradeEffect::MaxHealth { .. });
         // An unpause's modifier is named after its action, which every upgrade that unpauses it
@@ -753,6 +782,13 @@ impl UpgradeImport {
                 };
                 (effect, start, Some(names.built.clone()), None)
             }
+            (UpgradeEffect::SpyVision(_), None) => {
+                let (spy, _) = spy.as_ref().expect("a spy's conversion");
+                match starting(spy.start()) {
+                    Some(start) => (started(effect), Some(start), None, None),
+                    None => (effect, None, None, None),
+                }
+            }
             _ => match starting(None) {
                 Some(start) => (started(effect), Some(start), None, None),
                 None => (effect, None, None, None),
@@ -784,6 +820,14 @@ impl UpgradeImport {
             starts.push(PlantRods::expire());
             modifiers.extend(PlantRods::modifiers());
         }
+        let spies = match spy {
+            Some((spy, spies)) => {
+                starts.extend(spy.starts());
+                modifiers.extend(spy.modifiers());
+                spies
+            }
+            None => Vec::new(),
+        };
         let Some(UpgradedField {
             trigger: upgrade,
             start: replaced,
@@ -804,6 +848,7 @@ impl UpgradeImport {
                 upgrades,
                 starts,
                 modifiers,
+                spies,
             }];
             return Ok(ConvertedModules {
                 converted,
@@ -834,6 +879,7 @@ impl UpgradeImport {
                 table: replaced,
             }],
             modifiers: Vec::new(),
+            spies: Vec::new(),
         };
         let own = ConvertedModule {
             entry: UpgradeData {
@@ -850,6 +896,7 @@ impl UpgradeImport {
             upgrades: upgrades.into_iter().chain([upgrade]).collect(),
             starts,
             modifiers,
+            spies,
         };
         Ok(ConvertedModules {
             converted: vec![own, upgraded],
@@ -871,6 +918,7 @@ impl UpgradeImport {
             upgrades,
             starts: _,
             modifiers,
+            spies: _,
         } = converted;
         let effects = ModifierSource::UpgradeEffect;
         (stores.modifiers).insert(effects, entry.modifier.clone(), effect)?;
@@ -925,6 +973,7 @@ impl UpgradeImport {
             upgrades: vec![upgrade],
             starts: Vec::new(),
             modifiers: Vec::new(),
+            spies: Vec::new(),
         })
     }
 
@@ -1101,6 +1150,7 @@ impl UpgradeImport {
 }
 
 mod plant_rods;
+mod upgrade_spy;
 
 #[cfg(test)]
 mod tests;

@@ -1,4 +1,4 @@
-use campfire_values::{NameId, Relations, Team, TeamSet};
+use campfire_values::{Bits256, NameId, Relations, Team, TeamSet};
 
 /// The match's vision groups: the teams that share vision, each group seeing as one. Derived
 /// from the relations, never state: built again whenever they change.
@@ -39,6 +39,11 @@ impl VisionGroups {
     /// The group of `team`.
     pub(crate) fn of(&self, team: Team) -> usize {
         usize::from(self.group_of[team.index()])
+    }
+
+    /// The groups of `teams`' teams, a bit each, as groups number at most as many as teams do.
+    pub(crate) fn of_teams(&self, teams: TeamSet) -> Bits256 {
+        (teams.iter()).fold(Bits256::NONE, |groups, team| groups.with(self.of(team)))
     }
 
     /// The teams of group `group`.

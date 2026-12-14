@@ -614,11 +614,11 @@ impl ImportedType {
     /// `ShroudRevealToAllRange` shows its object); none for one of no range above 0, which
     /// reveals nothing, nor shows it, as `Object::look` skips both.
     fn vision(object: &IniObject, names: &RulesNames) -> Result<Option<VisionData>, TypeError> {
-        let range = object.sight_range();
-        if range <= 0.0 {
+        if !object.sees() {
             return Ok(None);
         }
-        let sight = Sight::new(num(range)?).expect("a range above 0 is no negative sight");
+        let sight =
+            Sight::new(num(object.sight_range())?).expect("a range above 0 is no negative sight");
         let shown = object.reveal_to_all_range();
         let shown = if shown > 0.0 {
             let range = Distance::new(num(shown)?).expect("a range above 0 is a distance");
@@ -634,6 +634,7 @@ impl ImportedType {
             detect: None,
             detects: None,
             shown,
+            spies: Vec::new(),
         }))
     }
 
@@ -877,6 +878,7 @@ impl ImportedType {
             writer.section(&VisionData {
                 detect: added.detect_range,
                 detects: added.detects.clone(),
+                spies: added.spies.clone(),
                 ..vision.clone()
             });
         }

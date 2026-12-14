@@ -3,6 +3,7 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_countermeasures::IniCountermeasures;
 use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
+use crate::zero_hour::format::ini::object_ini::ini_spy_vision::IniSpyVision;
 use crate::zero_hour::format::ini::object_ini::module_class::UpgradeClass;
 use crate::zero_hour::format::ini::object_ini::object_kinds::KindMask;
 
@@ -80,6 +81,8 @@ pub(crate) enum UpgradeEffect {
     /// `CostModifierUpgrade`: its object's player pays for what it makes of every kind of
     /// `kinds`, its `EffectKindOf`, `share` more, its `Percentage` as a fraction of 1.
     CostModifier { kinds: KindMask, share: f32 },
+    /// `SpyVisionUpdate`: its object's team sees what the enemy units of its kinds see.
+    SpyVision(IniSpyVision),
     /// `ReplaceObjectUpgrade`: its object goes and an object of the template `object`, its
     /// `ReplaceObject`, none for none named, stands in its place.
     ReplaceObject { object: Option<String> },
@@ -150,6 +153,7 @@ impl IniUpgradeModule {
                 share: 0.0,
             },
             UpgradeClass::ReplaceObject => UpgradeEffect::ReplaceObject { object: None },
+            UpgradeClass::SpyVision => UpgradeEffect::SpyVision(IniSpyVision::default()),
             UpgradeClass::Other => UpgradeEffect::Other(token.to_owned()),
         };
         Self {
@@ -185,6 +189,7 @@ impl IniUpgradeModule {
             UpgradeEffect::UnpausePower { .. } => "UnpauseSpecialPowerUpgrade",
             UpgradeEffect::CostModifier { .. } => "CostModifierUpgrade",
             UpgradeEffect::ReplaceObject { .. } => "ReplaceObjectUpgrade",
+            UpgradeEffect::SpyVision(_) => "SpyVisionUpdate",
             UpgradeEffect::Other(class) => class,
         }
     }
@@ -236,6 +241,7 @@ impl IniUpgradeModule {
             (word, UpgradeEffect::AutoHeal(heal)) => heal.field(word, at)?,
             (word, UpgradeEffect::Countermeasures(decoys)) => decoys.field(word, at)?,
             (word, UpgradeEffect::Minefield(field)) => field.field(word, at)?,
+            (word, UpgradeEffect::SpyVision(spy)) => spy.field(word, at)?,
             _ => {}
         }
         Ok(())

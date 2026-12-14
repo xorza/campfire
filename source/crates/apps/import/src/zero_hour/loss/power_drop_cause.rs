@@ -198,6 +198,11 @@ pub enum PowerDropCause {
     /// Its cash bounty's `Bounty` is below 0 %, past 100 % or of more than seven decimals
     /// (other-powers.md, A bounty is its center's upgrade).
     Bounty,
+    /// Its `SpyVisionSpecialPower`'s object holds no `SpyVisionUpdate` it turns on, or no sight,
+    /// or spies on a kind the import does not read or of no tag, or holds riders, for each of which
+    /// its spy would stay on `BonusDurationPerCaptured` longer (other-powers.md, The CIA's
+    /// intelligence is a timed spy).
+    SpyVision,
     /// Its construct button's list places other than one object of a unit type where its player
     /// aims, of no science's other list, or that object lives other than a fixed time and then
     /// becomes one object its `CreateObjectDie` makes where it died, of every death

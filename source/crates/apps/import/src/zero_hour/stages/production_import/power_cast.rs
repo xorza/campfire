@@ -67,6 +67,10 @@ pub(crate) enum PowerCast {
         targets: FilterData,
         steal: PowerSteal,
     },
+    /// A spy's, of no target, which gives its caster `modifier`.
+    Spy {
+        modifier: DeclaredName,
+    },
 }
 
 /// The blast a neutron missile's end spawns on its caster's team: a unit of the type `unit_type`
@@ -203,7 +207,8 @@ impl PowerNames {
 
 impl PowerCast {
     /// Its keys, cast while its caster's tags pass `when`, ready again as `reload` says, its
-    /// message `message`: of a heal, the param of its stat; of a steal, at a unit of its targets.
+    /// message `message`: of a heal, the param of its stat; of a steal, at a unit of its targets;
+    /// of a spy, of no target.
     pub(crate) fn keys(
         &self,
         when: Option<TagFilterData>,
@@ -229,10 +234,12 @@ impl PowerCast {
             | Self::Beam { .. }
             | Self::Landing(_)
             | Self::Spawn(_)
-            | Self::Steal { .. } => BTreeMap::new(),
+            | Self::Steal { .. }
+            | Self::Spy { .. } => BTreeMap::new(),
         };
         let targeting = match self {
             Self::Steal { targets, .. } => Targeting::Unit(vec![targets.clone()]),
+            Self::Spy { .. } => Targeting::None,
             Self::Heal { .. }
             | Self::Scan { .. }
             | Self::Attack { .. }
@@ -251,7 +258,8 @@ impl PowerCast {
     /// Its table under `[actions]`: `keys`, a cast's section, and of an area its delivery, and of
     /// a heal, the heal each unit its area reaches takes; of an attack, the attack of its point;
     /// of a missile, its delivery and its blast's spawn where it ends; of a beam, its spawn at its
-    /// point, tied to its caster; of a steal, its steal of its level.
+    /// point, tied to its caster; of a steal, its steal of its level; of a spy, its modifier on its
+    /// caster.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         #[derive(Debug, Serialize)]
         struct OnHit<'a> {
@@ -287,6 +295,15 @@ impl PowerCast {
         #[derive(Debug, Serialize)]
         struct OnSpawn<'a> {
             spawn: Spawn<'a>,
+        }
+        #[derive(Debug, Serialize)]
+        struct OnSource<'a> {
+            modifier: Modifier<'a>,
+            to: &'static str,
+        }
+        #[derive(Debug, Serialize)]
+        struct Modifier<'a> {
+            id: &'a DeclaredName,
         }
         let area = match self {
             Self::Heal { area, .. } | Self::Scan { area } => area,
@@ -333,6 +350,15 @@ impl PowerCast {
             Self::Steal { steal, .. } => {
                 let mut table = keys.table(&CastData {});
                 table.insert("on_resolve".to_owned(), steal.on_resolve());
+                return table;
+            }
+            Self::Spy { modifier } => {
+                let mut table = keys.table(&CastData {});
+                let on_resolve = [OnSource {
+                    modifier: Modifier { id: modifier },
+                    to: "source",
+                }];
+                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
                 return table;
             }
             Self::Attack { modifier, shots } => {

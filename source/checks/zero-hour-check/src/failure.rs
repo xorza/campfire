@@ -16,9 +16,9 @@ use crate::pins::{
     HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts, MinesSteps,
     MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps, ProducedCounts,
     ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps,
-    ScramblerSteps, SetsSteps, ShieldSteps, SoundCounts, SpawnSteps, StealSteps, StealthCounts,
-    StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps,
-    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    ScramblerSteps, SetsSteps, ShieldSteps, SoundCounts, SpawnSteps, SpySteps, StealSteps,
+    StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn,
+    ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play::Play;
 
@@ -285,6 +285,9 @@ pub(crate) enum CheckFailure {
     /// The bounty play's money differs from the expected.
     #[display("it played the bounty as {_0}")]
     BountyPlay(Box<Differs<BountySteps>>),
+    /// The spy play's sight differs from the expected.
+    #[display("it played the spy as {_0}")]
+    SpyPlay(Box<Differs<SpySteps>>),
     /// The demolitions play's blasts, charge or disguise differ from the expected.
     #[display("it played the demolitions as {_0}")]
     DemolitionsPlay(Box<Differs<DemolitionsSteps>>),

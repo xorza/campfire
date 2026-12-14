@@ -332,6 +332,9 @@ impl ProductionImport {
         for (name, modifier) in import.powers.take_landings() {
             (cx.stores.modifiers).insert(ModifierSource::PowerArea, name, modifier)?;
         }
+        for (name, modifier) in import.powers.take_spies() {
+            (cx.stores.modifiers).insert(ModifierSource::Spy, name, modifier)?;
+        }
         let planned = import
             .plans
             .chain(&rules.names, &rules.game_data.plan_bonuses)

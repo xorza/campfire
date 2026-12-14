@@ -26,6 +26,7 @@ use crate::zero_hour::format::ini::object_ini::ini_power_module::{IniPowerModule
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
+use crate::zero_hour::format::ini::object_ini::ini_spy_vision::IniSpyVision;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{
     GathererClass, IniSpawn, OverTime, SupplyBoost, SupplyDock, SupplyGatherer,
 };
@@ -839,7 +840,12 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
            Behavior = CashBountyPower C\n  SpecialPowerTemplate = Bounty\n  Bounty = 5%\n End\n\
            Behavior = CashBountyPower D\n End\n\
            Behavior = SpyVisionSpecialPower S\n  SpecialPowerTemplate = Spy\n  \
-          StartsPaused = Yes\n  Bounty = 5%\n  MoneyAmount = 1000\n End\nEnd\n",
+          StartsPaused = Yes\n  Bounty = 5%\n  MoneyAmount = 1000\n  BaseDuration = 30000\n  \
+          BonusDurationPerCaptured = 10000\n End\n\
+           Behavior = SpyVisionUpdate V\n End\n\
+           Behavior = SpyVisionUpdate W\n  NeedsUpgrade = Yes\n  SelfPowered = Yes\n  \
+          SelfPoweredDuration = 20000\n  SelfPoweredInterval = 240000\n  \
+          SpyOnKindof = COMMANDCENTER\n  TriggeredBy = Upgrade_Hack\n End\nEnd\n",
     )
     .unwrap();
     let named = |name| ini.named(name).unwrap();
@@ -909,8 +915,40 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
                 PowerFields::CashBounty { share: 0.05 }
             ),
             module(None, false, PowerFields::CashBounty { share: 0.0 }),
-            module(Some("Spy"), true, PowerFields::Other),
+            module(
+                Some("Spy"),
+                true,
+                PowerFields::SpyVision {
+                    base_ms: 30000.0,
+                    bonus_ms: 10000.0,
+                    most_ms: 0.0,
+                }
+            ),
         ]
+    );
+    let spies: Vec<_> = (named("China").upgrades().iter())
+        .map(|module| (&module.effect, &*module.triggers))
+        .collect();
+    let hack = ["Upgrade_Hack".to_owned()];
+    assert_eq!(
+        spies,
+        [
+            (&UpgradeEffect::SpyVision(IniSpyVision::default()), &[][..]),
+            (
+                &UpgradeEffect::SpyVision(IniSpyVision {
+                    needs_upgrade: true,
+                    self_powered: true,
+                    duration_ms: 20000.0,
+                    interval_ms: 240000.0,
+                    kinds: KindMask::of(ObjectKinds::of(&[ObjectKind::CommandCenter])),
+                }),
+                &hack[..]
+            ),
+        ]
+    );
+    assert_eq!(
+        IniSpyVision::default().kinds,
+        KindMask::of(ObjectKinds::EVERY)
     );
     assert_eq!(IniEmp::default().life_ms, 1.0 / game_frames::PER_MS);
     assert_eq!(IniEmp::default().radius, 200.0);

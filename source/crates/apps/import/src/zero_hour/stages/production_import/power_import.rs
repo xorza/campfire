@@ -20,6 +20,7 @@ use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealt
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_power::{CreateLocation, IniOclPower};
 use crate::zero_hour::format::ini::object_ini::ini_power_module::PowerFields;
+use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::ini_weapon_bonus::IniWeaponBonus;
 use crate::zero_hour::format::ini::object_ini::neutron_blast::NeutronBlast;
@@ -62,6 +63,7 @@ use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::{NamedObject, PlannedType};
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
+use crate::zero_hour::types::spy_filters;
 
 /// The special powers and the overcharges production converts, each action made once: what the
 /// perks of the powers' sciences give for them, by the perks' names, the stats of their heals,
@@ -85,6 +87,18 @@ pub(crate) struct PowerImport {
     locks: BTreeSet<WeaponSlot>,
     /// The modifiers the areas of powers apply, by their names.
     landings: BTreeMap<DeclaredName, ImportedModifier>,
+    /// The spy each power of a spy is made of, its first producer's, by the power's name, and
+    /// the modifiers the spies give their casters, by their names.
+    spies: BTreeMap<String, SpyPower>,
+    spied: BTreeMap<DeclaredName, ImportedModifier>,
+}
+
+/// A `SpyVisionSpecialPower` as its cast takes it: how long its spy stays on, and the kinds its
+/// object's `SpyVisionUpdate` spies on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SpyPower {
+    on_ms: f32,
+    kinds: KindMask,
 }
 
 /// The one object a power's list makes, which the cast's area is: of a single-burst
@@ -462,6 +476,43 @@ impl PowerImport {
             };
             return self.cash_hack(cx, &at);
         }
+        let spy = producer.object.power_modules().iter().find_map(|module| {
+            let PowerFields::SpyVision {
+                base_ms, bonus_ms, ..
+            } = module.class
+            else {
+                return None;
+            };
+            (module.power.as_deref() == Some(name)).then_some((base_ms, bonus_ms))
+        });
+        if let Some((base_ms, bonus_ms)) = spy {
+            // The power turns on its object's first `SpyVisionUpdate`, as `findUpdateModule`
+            // finds it, for its base time and its riders' bonus, which an object of no contain
+            // never holds (`SpyVisionSpecialPower::doSpecialPower`).
+            let update =
+                producer
+                    .object
+                    .upgrades()
+                    .iter()
+                    .find_map(|module| match &module.effect {
+                        UpgradeEffect::SpyVision(update) => Some(update),
+                        _ => None,
+                    });
+            let update = update.ok_or(PowerDropCause::SpyVision)?;
+            if bonus_ms != 0.0 && producer.object.contain().is_some() {
+                return Err(PowerDropCause::SpyVision);
+            }
+            let at = PowerAt {
+                name,
+                power,
+                module: SpyPower {
+                    on_ms: base_ms,
+                    kinds: update.kinds,
+                },
+                button: named,
+            };
+            return self.spy(cx, needed, producer, &at);
+        }
         let module = producer.object.powers().ocl.iter();
         let module = module
             .into_iter()
@@ -596,6 +647,60 @@ impl PowerImport {
             made.action = None;
         } else {
             (self.cash_hacks).insert(at.name.to_owned(), at.module.clone());
+        }
+        Ok(made)
+    }
+
+    /// The cast of the spy `at` (other-powers.md, The CIA's intelligence is a timed spy): of no
+    /// target, which gives its caster the modifier of the tag `<power>_spy` for its time, for good
+    /// of a time of 0, as `activateSpyVision` holds forever, and its producer's type the spies of
+    /// its kinds by that tag, while its producer holds the tag of `needed` of the upgrade its
+    /// button needs, if any; of the power's first producer's time alone, as a power is one action.
+    fn spy<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        at: &PowerAt<'r, '_, SpyPower>,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let made_before = self.spies.get(at.name);
+        if made_before.is_some_and(|made| made.on_ms != at.module.on_ms) {
+            return Err(PowerDropCause::OtherLists);
+        }
+        let made_before = made_before.is_some();
+        if !producer.object.sees() {
+            return Err(PowerDropCause::SpyVision);
+        }
+        let names = PowerNames::of(at.name).map_err(|_| PowerDropCause::LongName)?;
+        let tag = ImportName::latin(at.name).suffixed("spy");
+        let tag = tag.map_err(|_| PowerDropCause::LongName)?;
+        let spies = spy_filters::of(&cx.rules.names, at.module.kinds, &tag);
+        let spies = spies.ok_or(PowerDropCause::SpyVision)?;
+        let on_ms = game_time::of_duration(at.module.on_ms);
+        let on_ms = on_ms.map_err(|_| PowerDropCause::SpyVision)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        let held = &mut cx.stores.additions.type_mut(&producer.name).spies;
+        for spy in spies {
+            if !held.contains(&spy) {
+                held.push(spy);
+            }
+        }
+        let duration_ms = (on_ms > 0)
+            .then(|| Number::from(i64::try_from(on_ms).expect("a time of the game's frames")));
+        let modifier = ImportedModifier {
+            duration_ms,
+            ..ImportedModifier::tagged(&tag)
+        };
+        let cast = PowerCast::Spy {
+            modifier: tag.clone(),
+        };
+        let mut made = at.made(cx, names.id, when, cast, Vec::new(), None);
+        if made_before {
+            made.action = None;
+        } else {
+            self.spies.insert(at.name.to_owned(), at.module);
+            self.spied.insert(tag, modifier);
         }
         Ok(made)
     }
@@ -1278,6 +1383,11 @@ impl PowerImport {
             sciences: Vec::new(),
             unit: None,
         })
+    }
+
+    /// The modifiers its spies give their casters, by their names, taken once.
+    pub(super) fn take_spies(&mut self) -> BTreeMap<DeclaredName, ImportedModifier> {
+        mem::take(&mut self.spied)
     }
 
     /// The modifiers the areas of its powers apply, by their names, taken once.

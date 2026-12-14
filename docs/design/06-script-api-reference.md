@@ -659,6 +659,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `detect_range` | vision | since 1.0 |
 | `detects` | vision | since 1.0 |
 | `shown` | vision | since 1.0 |
+| `spies` | vision | since 1.0 |
 
 ### An action's `delivery`
 

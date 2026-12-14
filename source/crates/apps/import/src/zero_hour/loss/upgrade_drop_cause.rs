@@ -64,8 +64,10 @@ pub enum UpgradeDropCause {
     NoPower,
     /// A `CostModifierUpgrade` of a kind the import does not read or of no tag, which no player
     /// modifier's filter can select (04-capabilities/production.md, A player's modifiers may change
-    /// its prices).
+    /// its prices), or a `SpyVisionUpdate` of one, which no spy's filter can select.
     Kinds,
+    /// A `SpyVisionUpdate` of an object of no sight, whose type holds no `vision` to spy by.
+    NoSight,
     /// A `ReplaceObjectUpgrade` of no `ReplaceObject`, or of an object of no unit type the import
     /// converts (04-capabilities/actions.md, A replace is an effect).
     NoReplacement,
