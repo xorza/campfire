@@ -16,7 +16,7 @@ use bevy::ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut};
 use bevy::time::{Fixed, Time};
 use bevy::transform::components::Transform;
 use campfire_actions::{ActionProgress, ActionSlots, SlotTimes};
-use campfire_client_files::{DoorStage, SiteStage};
+use campfire_client_files::{DoorDrive, DoorStage, SiteStage};
 use campfire_combat::ClipShots;
 use campfire_common::{Tick, Ticks};
 use campfire_math::Num;
@@ -412,13 +412,20 @@ impl LookStatesPlugin {
                 let mut held = (0..=u8::MAX).zip(slots.iter());
                 let (slot, _) = held.find(|(_, held)| held.action == Some(door.action))?;
                 let time = times?.slot(slot)?;
-                Some(door.at(time, seen.and_then(|seen| seen.fired(slot)), at, *rate))
+                let used = seen.and_then(|seen| seen.fired(slot));
+                Some((door.drives, door.at(time, used, at, *rate)))
             });
-            if let Some(door_at) = door_at {
-                let stage = door_at
-                    .stage
-                    .and_then(|stage| UnitFacts::door_bit(0, stage));
-                doors |= stage.unwrap_or(0);
+            let mut deploy = None;
+            if let Some((drives, door_at)) = door_at {
+                match drives {
+                    DoorDrive::FirstDoor => {
+                        let stage = door_at
+                            .stage
+                            .and_then(|stage| UnitFacts::door_bit(0, stage));
+                        doors |= stage.unwrap_or(0);
+                    }
+                    DoorDrive::Deploy => deploy = door_at.stage,
+                }
                 if !door_at.settled {
                     timed.push(root);
                 }
@@ -439,6 +446,7 @@ impl LookStatesPlugin {
                 attacking,
                 attacks,
                 doors,
+                deploy,
             };
             let held = tests.held(facts);
             if held & tests.timed() != 0 {

@@ -8,6 +8,8 @@ fn an_action_door_opens_before_its_slot_is_ready_and_closes_after_its_use() {
     // slot ready at tick 1,000.
     let door = LookDoor {
         action: ActionId::new(0),
+        drives: DoorDrive::FirstDoor,
+        lead_ms: 0,
         opening_ms: 8000,
         open_ms: 2000,
         closing_ms: 7000,
@@ -79,4 +81,21 @@ fn an_action_door_opens_before_its_slot_is_ready_and_closes_after_its_use() {
         at(None, false)
     );
     assert_eq!(unused(800), at(Some(DoorStage::Opening), false));
+    // Of a lead of 2,000 ms, 60 ticks, as an antenna deploys: opening from 300 ticks before its
+    // ready tick, open from 60 before, which holds until its times change; 301 before, closed.
+    let antenna = LookDoor {
+        lead_ms: 2000,
+        ..door
+    };
+    let leading = |now: u64| antenna.at(time(1000, None), None, Tick::new(now), rate(30));
+    assert_eq!(
+        [699, 700, 939, 940, 1000].map(leading),
+        [
+            at(None, false),
+            at(Some(DoorStage::Opening), false),
+            at(Some(DoorStage::Opening), false),
+            at(Some(DoorStage::Open), true),
+            at(Some(DoorStage::Open), true),
+        ]
+    );
 }

@@ -29,7 +29,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R17. Superweapons**, as [its proposal](../docs/design/superweapons.md) ends it, in the batches left:
-  - [ ] **Batch 6: the uplink's charge.** The client's charge of the uplink by its power's clock (superweapons.md, The uplink charges by its power's clock): its client, its import and its look's format.
   - [ ] **Batch 7: the neutron blast.** The EMP mines' and the neutron shells' blast.
   - [ ] **Batch 8: the end.** The Zero Hour check plays each superweapon; the slice's decisions fold.
 - [ ] **R18. The other powers**, as [the roadmap](ROADMAP.md) ends it.

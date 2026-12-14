@@ -177,6 +177,8 @@ enum UnitTest {
     Attack(u64),
     /// A door of its producer at a stage, by its bit in `UnitFacts::doors`.
     Door(u32),
+    /// Its deploy at a stage.
+    Deploy(DoorStage),
 }
 
 /// A package's tests, and what each of its conditions is to a look.
@@ -198,8 +200,9 @@ enum Known {
 /// What a unit holds that its look's tests read: its tags, whether it walks to a destination, how
 /// long since it last moved, its life and its most life, none for a unit of no life, its site's
 /// stage, none for a unit that is no site, whether it is dead, whether it has an attack target,
-/// the phases of its look's weapon groups, by their bits, as `attack_bit` places them, and the
-/// stages of its doors, by their bits, as `door_bit` places them.
+/// the phases of its look's weapon groups, by their bits, as `attack_bit` places them, the
+/// stages of its doors, by their bits, as `door_bit` places them, and its deploy's stage, none
+/// while it is packed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct UnitFacts {
     pub(crate) tags: TagSet,
@@ -211,6 +214,7 @@ pub(crate) struct UnitFacts {
     pub(crate) attacking: bool,
     pub(crate) attacks: u64,
     pub(crate) doors: u32,
+    pub(crate) deploy: Option<DoorStage>,
 }
 
 impl UnitLooks {
@@ -302,6 +306,8 @@ impl UnitLooks {
                         }
                         Some(LookDoor {
                             action: found?,
+                            drives: door.drives,
+                            lead_ms: door.lead_ms,
                             opening_ms: door.opening_ms,
                             open_ms: door.open_ms,
                             closing_ms: door.closing_ms,
@@ -628,6 +634,7 @@ impl UnitTests {
                     }
                     bit.map(UnitTest::Door)
                 }
+                ConditionTest::Deploy { stage } => Some(UnitTest::Deploy(*stage)),
                 ConditionTest::Attacking => Some(UnitTest::Attacking),
                 ConditionTest::Attack { group, phase } => {
                     let bits = match phase {
@@ -675,6 +682,7 @@ impl UnitTests {
                 UnitTest::Attacking => facts.attacking,
                 UnitTest::Attack(bit) => facts.attacks & bit != 0,
                 UnitTest::Door(bit) => facts.doors & bit != 0,
+                UnitTest::Deploy(stage) => facts.deploy == Some(stage),
             };
             if holds {
                 held |= 1 << bit;

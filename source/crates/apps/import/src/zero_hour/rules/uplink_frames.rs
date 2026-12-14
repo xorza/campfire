@@ -2,11 +2,13 @@ use crate::zero_hour::error::TimeError;
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::rules::game_time;
 
-/// A cannon's times in the frames the game counts them in: its beam's travel, its firing and its
-/// width's grow, which its shrink takes again (superweapons.md, The Particle Cannon's beam is a
-/// unit its building drives).
+/// A cannon's times in the frames the game counts them in: its antenna's rise and its wait after
+/// it for its power, its beam's travel, its firing and its width's grow, which its shrink takes
+/// again (superweapons.md, The Particle Cannon's beam is a unit its building drives).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct UplinkFrames {
+    pub(crate) raise: u64,
+    pub(crate) ready_delay: u64,
     pub(crate) travel: u64,
     pub(crate) firing: u64,
     pub(crate) grow: u64,
@@ -17,6 +19,8 @@ impl UplinkFrames {
     pub(crate) fn of(cannon: &IniUplinkCannon) -> Result<Self, TimeError> {
         let frames = game_time::frames_of_duration;
         Ok(Self {
+            raise: frames(cannon.raise_ms)?,
+            ready_delay: frames(cannon.ready_delay_ms)?,
             travel: frames(cannon.travel_ms)?,
             firing: frames(cannon.firing_ms)?,
             grow: frames(cannon.grow_ms)?,

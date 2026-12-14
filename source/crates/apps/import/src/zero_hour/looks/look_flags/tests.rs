@@ -110,6 +110,16 @@ fn each_flag_tests_its_part_of_a_unit_and_any_other_none() {
         ]
     );
     assert!(untested("door_5_opening"));
+    // Each stage of a deploy, as an uplink's antenna rises, stands and packs.
+    let deploy = |stage| ConditionTest::Deploy { stage };
+    assert_eq!(
+        [test("unpacking"), test("deployed"), test("packing")],
+        [
+            deploy(DoorStage::Opening),
+            deploy(DoorStage::Open),
+            deploy(DoorStage::Closing),
+        ]
+    );
     // The flags an upgrade sets test the tags of their names, which the upgrades' modifiers give,
     // and a plant's rods' before its upgrade's (09-zero-hour.md, The rods extend for a time); a
     // flag none sets, none.

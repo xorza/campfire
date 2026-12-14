@@ -4,7 +4,9 @@ use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
 
 /// An object's `ParticleUplinkCannonUpdate`, as its lines write it, each as
-/// `ParticleUplinkCannonUpdateModuleData` starts it: its power, `SpecialPowerTemplate`; its beam's
+/// `ParticleUplinkCannonUpdateModuleData` starts it: its power, `SpecialPowerTemplate`; the
+/// milliseconds its antenna rises over, `RaiseAntennaTime`, up to `ReadyDelayTime` before its
+/// power is ready, each 0; its beam's
 /// times in milliseconds, `BeamTravelTime` from the fire to the beam's birth, `TotalFiringTime`
 /// from its birth to its decay and `WidthGrowTime` over which it widens and narrows, each 0; its
 /// `TotalDamagePulses`, 0, each of `DamagePerSecond` × its firing's seconds over their count, 0, of
@@ -16,6 +18,8 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniUplinkCannon {
     pub(crate) power: Option<String>,
+    pub(crate) raise_ms: f32,
+    pub(crate) ready_delay_ms: f32,
     pub(crate) travel_ms: f32,
     pub(crate) firing_ms: f32,
     pub(crate) grow_ms: f32,
@@ -35,6 +39,8 @@ impl Default for IniUplinkCannon {
     fn default() -> Self {
         Self {
             power: None,
+            raise_ms: 0.0,
+            ready_delay_ms: 0.0,
             travel_ms: 0.0,
             firing_ms: 0.0,
             grow_ms: 0.0,
@@ -58,6 +64,8 @@ impl IniUplinkCannon {
         let named = || Ok::<_, IniError>(at.named()?.map(str::to_owned));
         match word {
             "specialpowertemplate" => self.power = named()?,
+            "raiseantennatime" => self.raise_ms = at.real()?,
+            "readydelaytime" => self.ready_delay_ms = at.real()?,
             "beamtraveltime" => self.travel_ms = at.real()?,
             "totalfiringtime" => self.firing_ms = at.real()?,
             "widthgrowtime" => self.grow_ms = at.real()?,

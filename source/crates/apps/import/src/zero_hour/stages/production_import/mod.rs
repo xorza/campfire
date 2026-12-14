@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
-use campfire_client_files::ActionDoor;
+use campfire_client_files::{ActionDoor, DoorDrive};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
@@ -29,6 +29,7 @@ use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
+use crate::zero_hour::rules::uplink_frames::UplinkFrames;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
 use crate::zero_hour::stages::panel_import::PanelButtons;
 use crate::zero_hour::stages::production_cx::ProductionCx;
@@ -540,14 +541,7 @@ impl ProductionImport {
                 if let (Some(made), Some(power)) = (&made, power) {
                     let at = (producer.name.clone(), power.to_owned());
                     self.powered.insert(at, made.id.clone());
-                    let door = producer.object.launcher_door();
-                    if let Some(door) = door.filter(|door| door.power.as_deref() == Some(power)) {
-                        let door = ActionDoor {
-                            action: made.id.clone(),
-                            opening_ms: door.opening_ms,
-                            open_ms: door.open_ms,
-                            closing_ms: door.closing_ms,
-                        };
+                    if let Some(door) = Self::door(producer, power, &made.id) {
                         self.doors.insert(producer.name.clone(), door);
                     }
                 }
@@ -709,6 +703,41 @@ impl ProductionImport {
         Ok(ButtonMade {
             action: Self::command(added, id),
             unit: Some(unit),
+        })
+    }
+
+    /// What the power `power` of `producer`, converted to `action`, drives of its look: a
+    /// `MissileLauncherBuildingUpdate`'s door of the power, or a `ParticleUplinkCannonUpdate`'s
+    /// antenna, its deploy, which rises over its `RaiseAntennaTime` up to its `ReadyDelayTime`
+    /// before the power is ready, stands deployed through its beam's firing and shrink from the
+    /// fire, and packs over its beam's travel, as `setLogicalStatus` sets `UNPACKING`, `DEPLOYED`
+    /// and `PACKING` (superweapons.md, A door may follow its action's cooldown); none for a
+    /// producer of neither, or an antenna of times past what a door holds.
+    fn door(producer: &NamedObject<'_>, power: &str, action: &DeclaredName) -> Option<ActionDoor> {
+        let of_power = |of: Option<&str>| of == Some(power);
+        if let Some(door) =
+            (producer.object.launcher_door()).filter(|door| of_power(door.power.as_deref()))
+        {
+            return Some(ActionDoor {
+                action: action.clone(),
+                drives: DoorDrive::FirstDoor,
+                lead_ms: 0,
+                opening_ms: door.opening_ms,
+                open_ms: door.open_ms,
+                closing_ms: door.closing_ms,
+            });
+        }
+        let cannon =
+            (producer.object.uplink_cannon()).filter(|cannon| of_power(cannon.power.as_deref()))?;
+        let frames = UplinkFrames::of(cannon).ok()?;
+        let ms = |frames: u64| u32::try_from(UplinkFrames::ms(frames)).ok();
+        Some(ActionDoor {
+            action: action.clone(),
+            drives: DoorDrive::Deploy,
+            lead_ms: ms(frames.ready_delay)?,
+            opening_ms: ms(frames.raise)?,
+            open_ms: ms(frames.beam())?,
+            closing_ms: ms(frames.travel)?,
         })
     }
 

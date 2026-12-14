@@ -37,9 +37,12 @@ pub enum ConditionTest {
     /// `DOOR_<n>_WAITING_OPEN` and `DOOR_<n>_CLOSING` hold (04-capabilities/production.md, A
     /// producer's door opens before its unit leaves).
     Door { door: u8, stage: DoorStage },
+    /// The unit's deploy is at `stage`, as Zero Hour's `UNPACKING`, `DEPLOYED` and `PACKING`
+    /// hold (superweapons.md, A door may follow its action's cooldown).
+    Deploy { stage: DoorStage },
 }
 
-/// A stage of a door that is not closed: opening, open, or closing.
+/// A stage of a door or a deploy that is not closed: opening, open, or closing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DoorStage {

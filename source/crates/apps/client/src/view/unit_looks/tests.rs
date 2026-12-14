@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use campfire_client_files::{
-    ActionDoor, BarrelFlash, ClientUnit, ClientUnits, ClientUnitsFields, ClipRounds, FireBarrel,
-    FireBone, LookVariation, ModelScale, NodeUpgrade,
+    ActionDoor, BarrelFlash, ClientUnit, ClientUnits, ClientUnitsFields, ClipRounds, DoorDrive,
+    FireBarrel, FireBone, LookVariation, ModelScale, NodeUpgrade,
 };
 use campfire_codec::Toml;
 use campfire_declarations::ByIdBuilder;
@@ -57,6 +57,8 @@ fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
     tank.placement_angle = Some(Num::int(-135));
     let door = |action: &str| ActionDoor {
         action: DeclaredName::new(action).unwrap(),
+        drives: DoorDrive::Deploy,
+        lead_ms: 1000,
         opening_ms: 8000,
         open_ms: 2000,
         closing_ms: 7000,
@@ -141,6 +143,8 @@ fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
     // The mode's tank's door, by its action's id; none for the others, the sound's of no action.
     let tank_door = LookDoor {
         action: launch,
+        drives: DoorDrive::Deploy,
+        lead_ms: 1000,
         opening_ms: 8000,
         open_ms: 2000,
         closing_ms: 7000,
@@ -265,6 +269,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         ], ignore = ["snow"] }]
 
         [conditions]
+        antenna = { test = "deploy", stage = "open" }
         damaged = { test = "life", above = "0.25", at_most = "0.5" }
         engaged = { test = "attacking" }
         hatch = { test = "door", door = 1, stage = "open" }
@@ -304,9 +309,10 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         let looks = UnitLooks::of(types, &data, &mut scenes);
         (looks, scenes)
     };
-    // The tested conditions' bits, by name: damaged 0, engaged 1, hatch 2, moving 3, upgraded 4,
-    // waiting 5, wip 6, zap 7, zing 8, zombie 9; the map's are none.
+    // The tested conditions' bits, by name: antenna 0, damaged 1, engaged 2, hatch 3, moving 4,
+    // upgraded 5, waiting 6, wip 7, zap 8, zing 9, zombie 10; the map's are none.
     let [
+        antenna,
         damaged,
         engaged,
         hatch,
@@ -317,7 +323,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         zap,
         zing,
         zombie,
-    ] = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512];
+    ] = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
     let drawn = |(looks, scenes): &(UnitLooks, LookScenes), held: u64| {
         let draw = &looks.draws(barracks, None).unwrap().draws()[0];
         let model = &draw.states()[draw.best(held)].shown.models[0];
@@ -361,6 +367,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         attacking: false,
         attacks: 0,
         doors: 0,
+        deploy: None,
     };
     assert_eq!(tests.held(still), 0);
     // Dead: zombie.
@@ -415,6 +422,18 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
             tests.held(door(0, DoorStage::Open)),
         ],
         [hatch, 0, 0]
+    );
+    // Deployed: antenna; unpacking, none.
+    let deployed = |stage| UnitFacts {
+        deploy: Some(stage),
+        ..still
+    };
+    assert_eq!(
+        [
+            tests.held(deployed(DoorStage::Open)),
+            tests.held(deployed(DoorStage::Opening)),
+        ],
+        [antenna, 0]
     );
     assert_eq!(UnitFacts::door_bit(1, DoorStage::Open), Some(1 << 4));
     assert_eq!(UnitFacts::door_bit(9, DoorStage::Closing), Some(1 << 29));
@@ -516,6 +535,7 @@ fn a_gattling_draws_its_state_of_each_stage_and_of_its_fall_while_it_attacks() {
             attacking,
             attacks: 0,
             doors: 0,
+            deploy: None,
         };
         let model = &draw.states()[draw.best(tests.held(facts))].shown.models[0];
         let path = scenes.path(model.scene).to_string();

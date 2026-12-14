@@ -340,6 +340,7 @@ fn a_cannons_beam_is_its_lasers_object_that_pulses_its_damage_at_its_place() {
         End\n\
         Object Cannon\n\
          Behavior = ParticleUplinkCannonUpdate M1\n  SpecialPowerTemplate = Uplink\n\
+          RaiseAntennaTime = 4667\n  ReadyDelayTime = 2000\n\
           TotalFiringTime = 10000\n  DamagePerSecond = 400\n  TotalDamagePulses = 40\n\
           WidthGrowTime = 2000\n  BeamTravelTime = 2500\n  DamageType = PARTICLE_BEAM\n\
           DamageRadiusScalar = 3.4\n  ParticleBeamLaserName = Laser\n\
@@ -360,6 +361,8 @@ fn a_cannons_beam_is_its_lasers_object_that_pulses_its_damage_at_its_place() {
     let objects = files.finish();
     let cannon = IniUplinkCannon {
         power: Some("Uplink".to_owned()),
+        raise_ms: 4667.0,
+        ready_delay_ms: 2000.0,
         travel_ms: 2500.0,
         firing_ms: 10000.0,
         grow_ms: 2000.0,

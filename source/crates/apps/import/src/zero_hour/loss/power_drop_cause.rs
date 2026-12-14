@@ -151,7 +151,8 @@ pub enum PowerDropCause {
     BeamLook,
     /// Its beam's leftovers: the remnant each pulse leaves to burn where it fell, its pulses'
     /// reach of units whose centers lie within it alone, its sweep at a computer's or a script's
-    /// command, and its width's jump to whole as a disabled building's beam starts to narrow
-    /// (superweapons.md, A pulse may swell; superweapons.md, A tied unit may be driven).
+    /// command, its width's jump to whole as a disabled building's beam starts to narrow, and its
+    /// uplink's lights, lists and sounds (superweapons.md, A pulse may swell; superweapons.md, A
+    /// tied unit may be driven; superweapons.md, A beam may fall from orbit).
     BeamLeftovers,
 }

@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "b935a2e3d1b27ba413b99f2f997fb903fd18952d904ed470bb2ce141afa4639d"
+game = "1067361191e09c24aac93672cd8ecac0f301a264842b65a1671fab6546fef7ac"
 rules = "867de3e22375eff41560da6c719e5e12624ba136dedfb0af6954749561d59eee"
 
 [map]
@@ -42,11 +42,11 @@ dropped = [0, 0, 0, 0, 0]
 [looks]
 varied = 940
 empty = 181
-states = 18366
-untested = 172
+states = 18532
+untested = 155
 night = 15
 snowy = 17
-animations = 2703
+animations = 2716
 dropped_animations = [47, 0, 1]
 dropped_states = [330, 24, 0]
 
@@ -116,7 +116,7 @@ hits = 2
 trails = 24
 ends = 79
 deaths = 949
-bones = 2013
+bones = 2092
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 11, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0]
 
 [panel]

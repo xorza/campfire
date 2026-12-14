@@ -2468,6 +2468,8 @@ fn a_power_whose_list_fires_a_neutron_missile_is_a_cast_of_the_missile_whose_end
     // (superweapons.md, A door may follow its action's cooldown).
     let door = ActionDoor {
         action: id.clone(),
+        drives: DoorDrive::FirstDoor,
+        lead_ms: 0,
         opening_ms: 8000,
         open_ms: 2000,
         closing_ms: 7000,
@@ -2538,16 +2540,22 @@ fn a_cannons_power_is_a_cast_of_its_beam_which_its_building_drives() {
     // after two moves within 500 ms, and ends it within its travel and shrink, 4.5 s, as it is
     // disabled; the beam goes from its travel on. The violet, of another laser, fires the uplink's
     // beam, a loss, and drives its own; the wide, of another firing, drops its button; the x-ray,
-    // of the uplink's cannon after them, fires the uplink's beam. Each beam's leftovers are a loss (superweapons.md, The Particle Cannon's beam is a unit its building
-    // drives; superweapons.md, A tied unit may be driven).
+    // of the uplink's cannon after them but for its antenna, fires the uplink's beam. Each beam's
+    // leftovers are a loss. Each building's antenna deploys by the power: it rises over its
+    // 4,667 ms, ⌈140.01⌉ = 141 frames, 4,700 ms, the x-ray's over 3,000, up to 2,000 before the
+    // power is ready, stands through the beam's firing and shrink, 12 s, and packs over its
+    // travel (superweapons.md, The Particle Cannon's beam is a unit its building drives;
+    // superweapons.md, A tied unit may be driven; superweapons.md, A door may follow its action's
+    // cooldown).
     const POWERS: &str = "SpecialPower Uplink\n ReloadTime = 240000\n PublicTimer = Yes\nEnd\n";
     const SETS: &str = "CommandSet UplinkSet\n 1 = Command_Uplink\nEnd\n";
     const BUTTONS: &str =
         "CommandButton Command_Uplink\n Command = SPECIAL_POWER\n SpecialPower = Uplink\nEnd\n";
-    let cannon = |firing, laser| {
+    let cannon = |firing, laser, raise| {
         format!(
             " CommandSet = UplinkSet\n\
              Behavior = ParticleUplinkCannonUpdate M1\n  SpecialPowerTemplate = Uplink\n\
+              RaiseAntennaTime = {raise}\n  ReadyDelayTime = 2000\n\
               TotalFiringTime = {firing}\n  DamagePerSecond = 400\n  TotalDamagePulses = 40\n\
               WidthGrowTime = 2000\n  BeamTravelTime = 2500\n  ParticleBeamLaserName = {laser}\n\
               ManualDrivingSpeed = 20\n  ManualFastDrivingSpeed = 40\n\
@@ -2558,10 +2566,10 @@ fn a_cannons_power_is_a_cast_of_its_beam_which_its_building_drives() {
         format!("Object {name}\n Draw = W3DLaserDraw M1\n  OuterBeamWidth = 26.0\n End\nEnd\n")
     };
     let objects = [
-        format!("Object Uplink\n{}End\n", cannon(10000, "Laser")),
-        format!("Object Violet\n{}End\n", cannon(10000, "Purple")),
-        format!("Object Wide\n{}End\n", cannon(6000, "Laser")),
-        format!("Object Xray\n{}End\n", cannon(10000, "Laser")),
+        format!("Object Uplink\n{}End\n", cannon(10000, "Laser", 4667)),
+        format!("Object Violet\n{}End\n", cannon(10000, "Purple", 4667)),
+        format!("Object Wide\n{}End\n", cannon(6000, "Laser", 4667)),
+        format!("Object Xray\n{}End\n", cannon(10000, "Laser", 3000)),
         laser("Laser"),
         laser("Purple"),
     ]
@@ -2632,6 +2640,22 @@ fn a_cannons_power_is_a_cast_of_its_beam_which_its_building_drives() {
         assert_eq!(added.drive, Some(drive), "{building}");
     }
     assert_eq!(produced.added(&TypeName::named("wide")).drive, None);
+    let antenna = |opening_ms| ActionDoor {
+        action: id.clone(),
+        drives: DoorDrive::Deploy,
+        lead_ms: 2000,
+        opening_ms,
+        open_ms: 12_000,
+        closing_ms: 2500,
+    };
+    assert_eq!(
+        produced.import.doors,
+        BTreeMap::from([
+            (TypeName::named("uplink"), antenna(4700)),
+            (TypeName::named("violet"), antenna(4700)),
+            (TypeName::named("xray"), antenna(3000)),
+        ])
+    );
     let beam = produced.added(&TypeName::named("uplinkbeam"));
     assert_eq!(beam.driven, Some(DrivenData { delay_ms: 2500 }));
     assert_eq!(

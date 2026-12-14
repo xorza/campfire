@@ -479,8 +479,8 @@ impl PowerImport {
     /// upgrade its button needs, if any; the producer drives its beam at its cannon's speeds and
     /// ends it within its travel and shrink as it is disabled, and the beam goes from its travel
     /// on (superweapons.md, A tied unit may be driven). A producer of a cannon other than the
-    /// first's but for its laser drops its button; one of another laser fires the first's, a
-    /// loss, and so are each beam's leftovers.
+    /// first's but for its laser and its antenna drops its button; one of another laser fires the
+    /// first's, a loss, and so are each beam's leftovers.
     fn beam<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
@@ -492,11 +492,13 @@ impl PowerImport {
         let cannon = at.module;
         let first = (producer.object.name.clone(), cannon.clone());
         let (first_name, first) = self.beams.get(at.name).unwrap_or(&first);
-        let unlit = |cannon: &IniUplinkCannon| IniUplinkCannon {
+        let beam_rules = |cannon: &IniUplinkCannon| IniUplinkCannon {
             laser: None,
+            raise_ms: 0.0,
+            ready_delay_ms: 0.0,
             ..cannon.clone()
         };
-        if unlit(first) != unlit(cannon) {
+        if beam_rules(first) != beam_rules(cannon) {
             return Err(PowerDropCause::OtherLists);
         }
         let beam = rules.objects.named(&UplinkBeam::name(first_name));
