@@ -541,6 +541,49 @@ fn an_attack_move_takes_what_its_scan_finds_on_the_way_and_walks_on() {
         &[Order::one(scanner, OrdersDirective::Stop)],
     );
     assert_eq!(state(&scene), (z(11), None, None, AttackMove::None));
+
+    // A predicting client walks its own unit's attack-move on as the server does, as it predicts
+    // it (10-replication-audiences.md, A client writes only what it predicts or derives): sent to
+    // (0, 0, 6), its unit stands at z = 3 after tick 2 when the server's stop of its walk reaches
+    // it, standing with no target, and walks on in tick 3; at z = 6 after tick 5, tick 6 ends its
+    // attack-move.
+    let mut game = Match::builder(&ORDERS).role(Role::Client).build();
+    Combat::load_weapon_stats(&mut game);
+    let mut client = Scene::of(game, &["hostiles"], Some(meter()));
+    let scanner = Spawn::of(client.scanner, (0, 0, 0))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .place(&mut client.game);
+    let goal = Vec3::from((0, 0, 6));
+    let to = GroundPoint {
+        x: Num::ZERO,
+        z: Num::int(6),
+    };
+    client.game.step_orders(
+        PlayerSlot::new(0),
+        &[Order::one(scanner, OrdersDirective::AttackMove { to })],
+    );
+    client.tick();
+    client.tick();
+    assert_eq!(
+        state(&client),
+        (z(3), Some(goal), None, AttackMove::Walking { goal })
+    );
+    client.game.insert_parts(scanner, Destination::to(None));
+    *client.game.part_mut::<AttackMove>(scanner) = AttackMove::Stopped { goal };
+    client.tick();
+    assert_eq!(
+        state(&client),
+        (z(4), Some(goal), None, AttackMove::Walking { goal })
+    );
+    client.tick();
+    client.tick();
+    assert_eq!(
+        state(&client),
+        (z(6), None, None, AttackMove::Walking { goal })
+    );
+    client.tick();
+    assert_eq!(state(&client), (z(6), None, None, AttackMove::None));
 }
 
 /// A scanner whose type requires `!hiding` scans idle only while it does not hide (04-capabilities/control.md, A

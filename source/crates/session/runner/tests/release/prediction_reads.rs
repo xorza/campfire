@@ -208,7 +208,6 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_interaction::containers::Containers::muster",
         "campfire_items::trade_orders::TradeOrders::trade_items",
         "campfire_orders::acquiring::Acquiring::scan",
-        "campfire_orders::attack_move::AttackMove::walk_on",
         "campfire_orders::guarding::Guarding::watch",
         "campfire_production::builder::Builder::show_work",
         "campfire_production::docks::Docks::heal",

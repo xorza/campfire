@@ -185,9 +185,9 @@ impl Module for Orders {
 
     /// Adds orders to a match: in Inputs, after the orders of the capabilities before it, the
     /// units on a move that stand walk on along their paths, and the tick's orders are checked and
-    /// become current; in Think, on a match that computes the state,
-    /// the units that attack-move and stand walk on, the guards due watch, and the idle units due
-    /// scan for a target, then
+    /// become current; in Think, the units that attack-move and stand walk on, then, on a match
+    /// that computes the state, the guards due watch, and the idle units due scan for a target,
+    /// then
     /// the resets whose units arrived end, and the
     /// units due this tick think; in Resolve, once its dead died, on a server of a mode of
     /// `[retaliation]`, the units the tick's damage struck call their allies; in Act, before combat starts attacks, after path walkers
@@ -201,14 +201,18 @@ impl Module for Orders {
             Self::check_orders::<ByHolding>(),
         );
         cx.add(OrdersSystems::Chase, Destinations::chase);
+        // A predicting client walks its own units' attack-moves on as the server does, as it
+        // predicts them (10-replication-audiences.md, A client writes only what it predicts or
+        // derives).
+        cx.add(OrdersSystems::Scan, AttackMove::walk_on);
         cx.server(
             OrdersSystems::Scan,
             (
-                AttackMove::walk_on,
                 UnitGrid::before_reading(Guarding::watch),
                 UnitGrid::before_reading(Acquiring::scan),
             )
-                .chain(),
+                .chain()
+                .after(AttackMove::walk_on),
         );
         let retaliates = cx
             .book::<RetaliationBook>()
