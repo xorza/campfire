@@ -9,6 +9,7 @@ use campfire_values::ActionId;
 
 use crate::held_hits::{HeldHits, HeldStrike};
 use crate::pass_queue::PassQueue;
+use crate::shot_end::ShotEnd;
 use crate::splash_scan::SplashScan;
 use crate::splash_shot::SplashShot;
 use crate::swell::SwellShare;
@@ -21,11 +22,15 @@ pub(crate) struct Hits;
 impl Hits {
     /// Queues the damage of each slow weapon's hit that lands this tick, in the order shot, on
     /// its target when it still lives, whatever its tags let it be as a target by then, or of its
-    /// splash about the place it struck (04-capabilities/combat.md, A slow weapon delays its
-    /// damage).
+    /// splash about the place it struck, and its shot's end there, in a match that runs scripts
+    /// (04-capabilities/combat.md, A slow weapon delays its damage).
     pub(crate) fn land_held(
         (tick, mut scan): (Res<'_, SimTick>, SplashScan<'_, '_>),
-        (mut held, mut queue): (ResMut<'_, HeldHits>, ResMut<'_, PassQueue>),
+        (mut held, mut queue, mut ends): (
+            ResMut<'_, HeldHits>,
+            ResMut<'_, PassQueue>,
+            Option<ResMut<'_, Due<ShotEnd>>>,
+        ),
         mut due: Local<'_, Vec<HeldStrike>>,
     ) {
         let now = tick.start();
@@ -42,6 +47,11 @@ impl Hits {
                     }
                 }
                 HeldStrike::Splash(shot) => scan.go_off(shot, None, &mut queue, now),
+                HeldStrike::End(end) => {
+                    if let Some(ends) = &mut ends {
+                        ends.push(end);
+                    }
+                }
             }
         }
     }

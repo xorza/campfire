@@ -181,6 +181,7 @@ impl WeaponNames<'_> {
             aim: data.aim_deg,
             assist: data.assist.map(|assist| assist.range),
             suicide: data.suicide,
+            ends: self.action.delivery.is_none() && !self.loaded.data.on_end.is_empty(),
         })
     }
 

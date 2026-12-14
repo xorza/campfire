@@ -11,8 +11,11 @@ use campfire_actions::{
 use campfire_areas::{Area, AreaData, AreaInsideData, Areas, LandEffectData};
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
-use campfire_combat::{Damage, DamageCause, DamageEffectData, DamagePass, PassEntry};
-use campfire_common::{DeclaredName, Tick};
+use campfire_combat::{
+    AttackData, Damage, DamageCause, DamageEffectData, DamagePass, PassEntry, Pulse, PulseAim,
+    Pulses, SplashData,
+};
+use campfire_common::{DeclaredName, Tick, Ticks};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_projectiles::{ProjectileData, ProjectileFlightData, Projectiles, StraightData};
 use campfire_script::internals::FailedCall;
@@ -23,11 +26,11 @@ use campfire_stats::{ModifierData, StatBook, StatRule, StatValue, Stats, StatsDa
 use campfire_units::internals::Spawn;
 use campfire_units::{Body, Life, UnitTypeCore, Units, UnitsWorld};
 use campfire_values::{
-    Block, DamageKind, FilterData, Number, PackageIndex, Rank, Ranked, Stat, Team, TypeScope,
-    UnitType,
+    Block, DamageKind, FilterData, Number, PackageIndex, Rank, Ranked, Speed, Stat, Team,
+    TypeScope, UnitType,
 };
 
-use crate::abilities::{effect, int, sapper, scaling};
+use crate::abilities::{effect, int, sapper, scaling, stat_attack};
 use crate::param;
 
 /// A match of stats, combat, abilities, projectiles and areas whose `fighter` type has 40 attack
@@ -363,65 +366,117 @@ fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
     assert_eq!(game.allegiance_of(spawned[0]), Some(allegiance));
 }
 
-/// A ranged weapon's `on_end` spawns a fighter where its bolt ends, of the attacker's allegiance:
-/// the bolt, launched as the windup of no ticks ends in tick 0, flies 1 m a tick from tick 1 and
-/// ends on its target 4 m out in tick 4, at the target's place, so the fighter spawns there then
-/// and not before (04-capabilities/combat.md, A weapon's end may run a list;
-/// 04-capabilities/actions.md, An end reaches its point).
+/// A weapon's `on_end` spawns a fighter where its shot ends, of the attacker's allegiance, and
+/// not before (04-capabilities/combat.md, A weapon's end may run a list;
+/// 04-capabilities/actions.md, An end reaches its point): a ranged weapon's bolt, launched as the
+/// windup of no ticks ends in tick 0, flies 1 m a tick from tick 1 and ends on its target 4 m out
+/// in tick 4, at the target's place; a shot of no projectile ends at its target 1 m out as it
+/// strikes, in tick 0, or, of a weapon of 10 m a second, as its hit lands ⌈1 m × 30 Hz / 10⌉ = 3
+/// ticks later, in tick 3; and a pulse of its unit's place, of no delay, whose splash of 2 m reaches
+/// the target, ends there as it fires, in tick 0.
 #[test]
-fn a_weapons_end_spawns_where_its_projectile_ends() {
-    let (mut game, fighter) = weapon_match();
-    let spawn: Box<dyn ListedEffect> = Box::new(SpawnEffectData {
-        count: None,
-        scatter: None,
-        unit_type: DeclaredName::new("fighter").unwrap(),
-        team: None,
-        duration_ms: None,
-        duration_ms_max: None,
-        dies: false,
-        stick: None,
-        tethered: None,
-        border: None,
-        clear: None,
-        inherits: None,
-        inside: None,
-    });
-    let cannon = ActionData {
-        on_end: vec![effect(spawn, EffectTo::Reached)],
-        ..sapper(true)
+fn a_weapons_end_spawns_where_its_shot_ends() {
+    enum Shot {
+        Bolt,
+        Strike,
+        Slow,
+        Pulse,
+    }
+    let ended_of = |shot: Shot| {
+        let (mut game, fighter) = weapon_match();
+        let spawn: Box<dyn ListedEffect> = Box::new(SpawnEffectData {
+            count: None,
+            scatter: None,
+            unit_type: DeclaredName::new("fighter").unwrap(),
+            team: None,
+            duration_ms: None,
+            duration_ms_max: None,
+            dies: false,
+            stick: None,
+            tethered: None,
+            border: None,
+            clear: None,
+            inherits: None,
+            inside: None,
+        });
+        let mut cannon = ActionData {
+            on_end: vec![effect(spawn, EffectTo::Reached)],
+            ..sapper(matches!(shot, Shot::Bolt))
+        };
+        // A pulse at its unit's place splashes, by its rule.
+        match shot {
+            Shot::Bolt | Shot::Strike => {}
+            Shot::Slow => {
+                cannon.section = Box::new(AttackData {
+                    speed: Speed::new(Num::int(10)),
+                    ..stat_attack()
+                });
+            }
+            Shot::Pulse => {
+                let enemies = FilterData::parse("enemies").unwrap();
+                let splash = SplashData::new(Num::int(2), enemies, true);
+                cannon.section = Box::new(AttackData {
+                    splash,
+                    ..stat_attack()
+                });
+            }
+        }
+        let weapon = Abilities::load_weapon(&mut game, "cannon", &cannon);
+        let (target_x, ends) = match shot {
+            Shot::Bolt => (4, 4),
+            Shot::Slow => (1, 3),
+            Shot::Strike | Shot::Pulse => (1, 0),
+        };
+        let attacker = match shot {
+            Shot::Pulse => {
+                let pulse = Pulse {
+                    action: weapon,
+                    delay: Ticks::ZERO,
+                    swell: None,
+                    spread: None,
+                    aim: PulseAim::Place,
+                };
+                Units::give_type(&mut game, fighter, Pulses::from([pulse]));
+                Spawn::of(fighter, Vec3::ZERO).place(&mut game)
+            }
+            Shot::Bolt | Shot::Strike | Shot::Slow => Spawn::of(fighter, Vec3::ZERO)
+                .parts(TimedSlots::new(ActionSlots::new([(
+                    weapon,
+                    SlotKind::new(0),
+                    Rank::new(1),
+                )])))
+                .place(&mut game),
+        };
+        let target = Spawn::named(&game, "combatant", (target_x, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game);
+        if !matches!(shot, Shot::Pulse) {
+            ProgressDues::change_unit(&mut game, attacker, |progress, dues| {
+                let aim = AttackTarget::ordered(AttackAim::Enemy(target));
+                progress.set_attack_target(Some(aim), dues);
+            });
+        }
+        let spawned = |game: &mut Match| {
+            let mut fighters = game.query::<(&StableId, &UnitType, &Position)>();
+            fighters
+                .iter(game)
+                .filter(|&(&id, &unit_type, _)| unit_type == fighter && id != attacker)
+                .map(|(&id, _, position)| (id, position.get()))
+                .collect::<Vec<_>>()
+        };
+        game.steps(ends);
+        assert_eq!(spawned(&mut game), []);
+        game.step();
+        assert_eq!(Abilities::failed_calls(&mut game), []);
+        let ended = spawned(&mut game);
+        assert_eq!(ended.len(), 1);
+        assert_eq!(game.allegiance_of(ended[0].0), game.allegiance_of(attacker));
+        ended[0].1
     };
-    let weapon = Abilities::load_weapon(&mut game, "cannon", &cannon);
-    let attacker = Spawn::of(fighter, Vec3::ZERO)
-        .parts(TimedSlots::new(ActionSlots::new([(
-            weapon,
-            SlotKind::new(0),
-            Rank::new(1),
-        )])))
-        .place(&mut game);
-    let target = Spawn::named(&game, "combatant", (4, 0, 0))
-        .team(Team::new(1))
-        .place(&mut game);
-    ProgressDues::change_unit(&mut game, attacker, |progress, dues| {
-        progress.set_attack_target(Some(AttackTarget::ordered(AttackAim::Enemy(target))), dues);
-    });
-    let spawned = |game: &mut Match| {
-        let mut fighters = game.query::<(&StableId, &UnitType, &Position)>();
-        fighters
-            .iter(game)
-            .filter(|&(&id, &unit_type, _)| unit_type == fighter && id != attacker)
-            .map(|(&id, _, position)| (id, position.get()))
-            .collect::<Vec<_>>()
-    };
-    game.steps(4);
-    assert_eq!(spawned(&mut game), []);
-    game.step();
-    assert_eq!(Abilities::failed_calls(&mut game), []);
-    let ended = spawned(&mut game);
-    assert_eq!(
-        ended.iter().map(|&(_, at)| at).collect::<Vec<_>>(),
-        [Vec3::from((4, 0, 0))]
-    );
-    assert_eq!(game.allegiance_of(ended[0].0), game.allegiance_of(attacker));
+    assert_eq!(ended_of(Shot::Bolt), Vec3::from((4, 0, 0)));
+    assert_eq!(ended_of(Shot::Strike), Vec3::from((1, 0, 0)));
+    assert_eq!(ended_of(Shot::Slow), Vec3::from((1, 0, 0)));
+    assert_eq!(ended_of(Shot::Pulse), Vec3::ZERO);
 }
 
 /// A spawn of a count makes its units at its point, or, scattered, each at the first point of its

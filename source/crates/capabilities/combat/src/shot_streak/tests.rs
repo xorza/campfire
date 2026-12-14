@@ -221,6 +221,7 @@ fn the_modifier_is_the_stages_or_the_falls() {
         aim: None,
         assist: None,
         suicide: None,
+        ends: false,
     };
     let mut weapons = ByIdBuilder::default();
     weapons.set(ActionId::new(0), weapon);

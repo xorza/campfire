@@ -28,6 +28,7 @@ use crate::own_shot::{OwnShot, ShotAt};
 use crate::pass_queue::PassQueue;
 use crate::pulse_spread::PulseSpread;
 use crate::pulses::{Pulse, PulseAim, Pulses};
+use crate::shot_end::ShotEnd;
 use crate::splash_shot::SplashShot;
 use crate::swell::SwellShare;
 use crate::swelling::Swelling;
@@ -142,9 +143,12 @@ impl PulseTimes {
             (Res<'_, ActionBook>, Res<'_, ById<ActionId, Weapon>>),
             Res<'_, ById<UnitType, Pulses>>,
         ),
-        (mut index, mut splashes, mut queue, mut due): (
+        (mut index, (mut splashes, mut ends), mut queue, mut due): (
             ResMut<'_, DueIndex<Self>>,
-            ResMut<'_, Due<SplashShot>>,
+            (
+                ResMut<'_, Due<SplashShot>>,
+                Option<ResMut<'_, Due<ShotEnd>>>,
+            ),
             ResMut<'_, PassQueue>,
             Local<'_, Vec<DueUnit>>,
         ),
@@ -263,7 +267,12 @@ impl PulseTimes {
                         swelling.share(swell, now)
                     }),
                 };
-                shot.fire(struck, &mut splashes, &mut queue, now);
+                shot.fire(
+                    struck,
+                    (&mut splashes, ends.as_deref_mut()),
+                    &mut queue,
+                    now,
+                );
                 if let Some(spread) = spread {
                     time.spread_shot(*spread);
                     continue;

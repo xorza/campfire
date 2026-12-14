@@ -10,6 +10,7 @@ use campfire_values::ActionId;
 use serde::{Deserialize, Serialize};
 
 use crate::damage::Damage;
+use crate::shot_end::ShotEnd;
 use crate::splash_shot::SplashShot;
 use crate::weapon::Weapon;
 
@@ -26,11 +27,13 @@ struct HeldHit {
     strike: HeldStrike,
 }
 
-/// What a held hit strikes: its damage to its target, or its splash about the place it struck.
+/// What a held hit strikes: its damage to its target, or its splash about the place it struck;
+/// or the end of its shot there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum HeldStrike {
     Unit(Damage),
     Splash(SplashShot),
+    End(ShotEnd),
 }
 
 impl HeldHits {
@@ -52,7 +55,7 @@ impl HeldHits {
         if let Some(mut held) = held {
             held.0.retain(|hit| match hit.strike {
                 HeldStrike::Unit(damage) => damage.target != died.id,
-                HeldStrike::Splash(_) => true,
+                HeldStrike::Splash(_) | HeldStrike::End(_) => true,
             });
         }
     }
@@ -82,6 +85,9 @@ impl SimResource for HeldHits {
                             .and_then(|weapons| weapons.get(shot.damage.action))
                             .is_some_and(|weapon| weapon.splash().is_some())
                 }
+                HeldStrike::End(end) => weapons
+                    .and_then(|weapons| weapons.get(end.damage.action))
+                    .is_some_and(|weapon| weapon.ends),
             })
     }
 }
@@ -143,7 +149,9 @@ mod tests {
             held.land(Tick::new(now), &mut due);
             let amount = |strike: &HeldStrike| match strike {
                 HeldStrike::Unit(damage) => damage.amount,
-                HeldStrike::Splash(_) => unreachable!("the test holds no splash"),
+                HeldStrike::Splash(_) | HeldStrike::End(_) => {
+                    unreachable!("the test holds no splash and no end")
+                }
             };
             due.iter().map(amount).collect::<Vec<_>>()
         };

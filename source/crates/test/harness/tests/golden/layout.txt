@@ -1,4 +1,4 @@
-data_version 167
+data_version 168
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -16,7 +16,7 @@ combat.clip_shots f656f3bbf2815bd4
 combat.decay c7e7ff63db8ef8ec
 combat.defense_shots c0a280882e9c1229
 combat.deployment 9f3ba0b654253fe1
-combat.held_hits 7f6e70dfd755d988
+combat.held_hits c712a66d42216e0b
 combat.in_second_life 38f27f78ec03c9db
 combat.kept 38f27f78ec03c9db
 combat.mines ab112cfe19512f7a

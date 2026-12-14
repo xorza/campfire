@@ -44,6 +44,9 @@ pub struct Weapon {
     /// The damage its unit takes as its hit lands, a suicide's, in place of its hit's own when it
     /// has no splash (04-capabilities/combat.md, An attack may spend its unit).
     pub(crate) suicide: Option<Num>,
+    /// Whether its shot of no projectile runs its action's `on_end` where it strikes, a fact of
+    /// the load (04-capabilities/combat.md, A weapon's end may run a list).
+    pub(crate) ends: bool,
 }
 
 /// A weapon's pre-attack as the match runs it (04-capabilities/combat.md, A pre-attack): its
@@ -865,6 +868,7 @@ pub(crate) mod internals {
                         aim: weapon.aim_deg,
                         assist: weapon.assist,
                         suicide: weapon.suicide,
+                        ends: false,
                     },
                 );
             });

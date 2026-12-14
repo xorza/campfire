@@ -18,6 +18,7 @@ use crate::damage::{Damage, DamageCause};
 use crate::fired_units::{FiredUnit, FiredUnits};
 use crate::held_hits::{HeldHits, HeldStrike};
 use crate::pass_queue::PassQueue;
+use crate::shot_end::ShotEnd;
 use crate::splash_shot::SplashShot;
 use crate::streak_shots::{FiredShot, StreakShot, StreakShots};
 use crate::swell::SwellShare;
@@ -145,12 +146,15 @@ impl Striking {
             Res<'_, MapBook>,
             Option<ResMut<'_, HeldHits>>,
         ),
-        (mut going, mut indexes, mut streaks, mut fired_units, mut splashes): (
+        (mut going, mut indexes, mut streaks, mut fired_units, (mut splashes, mut ends)): (
             Local<'_, Vec<GoingOff>>,
             ProgressIndexes<'_>,
             ResMut<'_, StreakShots>,
             Option<ResMut<'_, FiredUnits>>,
-            Option<ResMut<'_, Due<SplashShot>>>,
+            (
+                Option<ResMut<'_, Due<SplashShot>>>,
+                Option<ResMut<'_, Due<ShotEnd>>>,
+            ),
         ),
     ) {
         let now = clock.start();
@@ -347,19 +351,30 @@ impl Striking {
                     rank,
                     allegiance,
                 };
+                let damage = ShotDamage {
+                    action,
+                    rank,
+                    amount,
+                    outer: weapon.outer_amount(stats, rank),
+                    kind: weapon.kind,
+                    roll,
+                };
                 let suicide = Damage::suicide(weapon, source, action, cause);
+                // Its shot ends where it strikes, as a projectile's where it lands
+                // (04-capabilities/combat.md, A weapon's end may run a list).
+                let end = struck.filter(|_| weapon.ends).map(|(at, _)| {
+                    HeldStrike::End(ShotEnd {
+                        source,
+                        allegiance,
+                        damage,
+                        at,
+                    })
+                });
                 let strike = match (weapon.splash(), struck, target.unit()) {
                     (Some(_), Some((position, _)), _) => Some(HeldStrike::Splash(SplashShot {
                         source,
                         allegiance,
-                        damage: ShotDamage {
-                            action,
-                            rank,
-                            amount,
-                            outer: weapon.outer_amount(stats, rank),
-                            kind: weapon.kind,
-                            roll,
-                        },
+                        damage,
                         position,
                         shape: Shape::POINT,
                         kin: weapon.kin(unit_type.copied()),
@@ -382,7 +397,10 @@ impl Striking {
                 };
                 // A suicide spends its attacker as its hit lands, whether or not it strikes a unit
                 // (04-capabilities/combat.md, An attack may spend its unit).
-                let strikes = strike.into_iter().chain(suicide.map(HeldStrike::Unit));
+                let strikes = strike
+                    .into_iter()
+                    .chain(suicide.map(HeldStrike::Unit))
+                    .chain(end);
                 for strike in strikes {
                     match (strike, delay) {
                         (strike, Some(delay)) => held
@@ -396,6 +414,11 @@ impl Striking {
                                 "a server's match of a splash of no projectile holds its splashes",
                             )
                             .push(shot),
+                        (HeldStrike::End(end), None) => {
+                            if let Some(ends) = ends.as_mut() {
+                                ends.push(end);
+                            }
+                        }
                     }
                 }
             }

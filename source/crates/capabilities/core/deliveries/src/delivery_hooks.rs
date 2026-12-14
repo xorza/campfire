@@ -4,12 +4,11 @@ use bevy_ecs::world::World;
 use campfire_actions::{
     ActionBook, ActionTarget, EffectListBook, ListCall, ListHook, ListsOf, OnEnd, OnHit, Reached,
 };
-use campfire_script::{ActionCast, CallStart, ScriptBatch, ScriptValue, ScriptsWorld};
+use campfire_script::{ActionCast, CallStart, ScriptValue, ScriptsWorld};
 use campfire_sim::{SimTick, StableId};
 use campfire_units::{HitHandle, UnitsWorld};
-use campfire_values::Hit;
 
-use crate::delivered::{AttackShot, Delivered, DeliveredPayload};
+use crate::delivered::{Delivered, DeliveredPayload};
 use crate::delivery_queue::DeliveryQueue;
 
 /// The hooks of the tick's delivery hits and ends, and the despawn of the delivery units that
@@ -79,7 +78,7 @@ impl DeliveryHooks {
                     DeliveredPayload::Action(by) => by,
                     DeliveredPayload::Attack(shot) => {
                         if list == ListHook::OnEnd {
-                            Self::run_shot_end(batch, shot, hit);
+                            shot.end(batch, hit.position, Some(hit));
                         }
                         continue;
                     }
@@ -138,44 +137,6 @@ impl DeliveryHooks {
                     }
                 });
             }
-        });
-    }
-
-    /// Runs the `on_end` list of the weapon of `shot`, an attack's shot that ended as `hit` says,
-    /// at its point: from its attacker, of its allegiance as it fired, at its weapon's rank, from
-    /// its player's budget; a weapon of no such list runs nothing.
-    fn run_shot_end(batch: &mut ScriptBatch<'_>, shot: AttackShot, hit: Hit) {
-        let AttackShot {
-            source,
-            allegiance,
-            damage,
-        } = shot;
-        let of = ListsOf::Action(damage.action, ListHook::OnEnd);
-        let world = batch.world();
-        if world.resource::<EffectListBook>().of(of).is_empty() {
-            return;
-        }
-        let package = world
-            .resource::<ActionBook>()
-            .get(damage.action)
-            .expect("a shot's weapon is in the book")
-            .package;
-        let cast = ActionCast {
-            action: damage.action,
-            rank: damage.rank,
-            caster: source,
-            allegiance,
-            package,
-        };
-        let start = CallStart {
-            hit: Some(hit),
-            payer: allegiance.owner,
-            ..CallStart::cast(cast, world.resource::<SimTick>().start())
-        };
-        let ctx = batch.ctx().clone();
-        let reached = ActionTarget::Point(hit.position);
-        batch.answer(start, ListHook::OnEnd.hook(), Some(source), |batch| {
-            EffectListBook::queue(batch.world(), ListCall { of, reached }, &ctx)
         });
     }
 }

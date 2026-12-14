@@ -139,6 +139,7 @@ fn a_restored_clip_uses_only_its_weapons_places() {
         aim: None,
         assist: None,
         suicide: None,
+        ends: false,
     };
     let (scud, rifle) = (ActionId::new(0), ActionId::new(1));
     let offsets = Box::new([[Num::ONE, Num::ZERO], [Num::ZERO, Num::ONE]]);

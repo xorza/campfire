@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "0f79f556998ecc432b54099c42b1153b19766b6efbf776710a44e526593a3ad3"
+game = "29108426e6dfce785cfb9333a0047c46db235da3726e7f21be295d165cc046de"
 rules = "25fca3b5a9011747affa9f45c586d248ab0a7b8e550d05325c1b4d7fad356745"
 
 [map]
@@ -41,7 +41,7 @@ dropped = [0, 0, 0, 0, 0]
 
 [looks]
 varied = 945
-empty = 189
+empty = 190
 states = 18573
 untested = 155
 night = 15
@@ -139,17 +139,17 @@ playlists = 13
 dropped = [3, 8, 0, 3, 35, 0, 7, 12, 180, 0]
 
 [fought]
-weapons = 285
+weapons = 286
 dropped = [0, 0, 0, 0, 3, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 24, 0, 0, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38
-unliving = 30
+unliving = 31
 wounded = 0
 second_lives = 4
 preferring = 17
 unpreferred = 11
 retaliating = 309
-pulsing = 27
+pulsing = 28
 exclusive = 4
 flammable = 739
 unflammable = 0
@@ -302,7 +302,7 @@ downed = 181
 [cannon]
 waited = 2795
 struck = 76
-dealt = "1057.5"
+dealt = "3277.5"
 killed = 0
 
 [nuke]

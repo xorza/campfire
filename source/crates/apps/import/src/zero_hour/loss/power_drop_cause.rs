@@ -157,8 +157,7 @@ pub enum PowerDropCause {
     Beam,
     /// Its cannon's laser differs from the first producer's, whose beam it fires.
     BeamLook,
-    /// Its beam's leftovers: the remnant each pulse leaves to burn where it fell, its pulses'
-    /// reach of units whose centers lie within it alone, its sweep at a computer's or a script's
+    /// Its beam's leftovers: its pulses' reach of units whose centers lie within it alone, its sweep at a computer's or a script's
     /// command, its width's jump to whole as a disabled building's beam starts to narrow, and its
     /// uplink's lights, lists and sounds (04-capabilities/combat.md, A pulse may swell;
     /// 04-capabilities/production.md, A tied unit may be driven; 02-engine-core.md, A beam may fall

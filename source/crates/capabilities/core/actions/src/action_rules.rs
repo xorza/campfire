@@ -302,14 +302,14 @@ impl ActionAt<'_, '_> {
 
     /// Its effect lists: a hit's list only of an action that delivers, or of an attack, which
     /// reaches its target at once, an end's only of one that delivers, whose delivery ends
-    /// somewhere, and a channel's tick's only of one that channels; and each list as
-    /// `effect_list` checks it.
+    /// somewhere, or of an attack, whose shot ends where it strikes, and a channel's tick's only of
+    /// one that channels; and each list as `effect_list` checks it.
     fn effects(self, action: &ActionData) -> Result<(), BookError> {
         for (list, effects) in action.effect_lists() {
             let delivers = match list {
                 ListHook::OnResolve => true,
                 ListHook::OnHit => action.delivery.is_some() || action.kind() == ActionKind::Attack,
-                ListHook::OnEnd => action.delivery.is_some(),
+                ListHook::OnEnd => action.delivery.is_some() || action.kind() == ActionKind::Attack,
                 ListHook::OnChannelTick => true,
             };
             if !effects.is_empty() && !delivers {

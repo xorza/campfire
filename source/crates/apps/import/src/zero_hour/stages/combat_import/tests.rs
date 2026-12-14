@@ -63,10 +63,14 @@ const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n
 /// 200 u straight and dives within 200 u of its point; a missile that ignites late, one of no fuel
 /// limit, one that flies a frame, one that bursts as its fuel ends, one that kills 3 of a
 /// garrison's infantry but heroes, one that kills of a kind no tag says, one that walks, one
-/// that fires a blast as it dies from its creation, and one that fires two.
+/// that fires a blast as it dies from its creation, and one that fires two; and the fields they
+/// leave, one of a `LifetimeUpdate`, one of a `DeletionUpdate`.
 const MISSILES: &str = "Object PoisonField\n  Body = ActiveBody ModuleTag_01\n    \
     MaxHealth = 100\n    InitialHealth = 100\n  End\n  Behavior = LifetimeUpdate ModuleTag_02\n    \
     MinLifetime = 1000\n    MaxLifetime = 2000\n  End\nEnd\n\
+    Object FireField\n  Body = ActiveBody ModuleTag_01\n    \
+    MaxHealth = 100\n    InitialHealth = 100\n  End\n  Behavior = DeletionUpdate ModuleTag_02\n    \
+    MinLifetime = 2500\n    MaxLifetime = 2500\n  End\nEnd\n\
     Object Missile\n  Behavior = MissileAIUpdate ModuleTag_01\n    \
     TryToFollowTarget = Yes\n    FuelLifetime = 1250\n    InitialVelocity = 150\n    \
     DistanceToTravelBeforeTurning = 20\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\n  \
@@ -132,6 +136,8 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     ProjectileObject = Missile\n  ProjectileStreamName = FlameStream\nEnd\n\
     Weapon Poisoner\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Poison\nEnd\n\
+    Weapon Burner\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
+    ProjectileObject = Missile\n  ProjectileDetonationOCL = OCL_Fire\nEnd\n\
     Weapon Igniter\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Ignited\nEnd\n\
     Weapon Endless\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
@@ -188,10 +194,12 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     Weapon Twinned\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ProjectileObject = Twin\nEnd\n";
 
-/// The creation lists of the missiles' detonations: a poison field on the ground, and a pair of
-/// fields.
+/// The creation lists of the missiles' detonations: a poison field on the ground, a fire field on
+/// the ground, and a pair of fields.
 const MISSILE_LISTS: &str = "ObjectCreationList OCL_Poison\n  CreateObject\n    \
     ObjectNames = PoisonField\n    Disposition = ON_GROUND_ALIGNED\n  End\nEnd\n\
+    ObjectCreationList OCL_Fire\n  CreateObject\n    \
+    ObjectNames = FireField\n    Disposition = ON_GROUND_ALIGNED\n  End\nEnd\n\
     ObjectCreationList OCL_Pair\n  CreateObject\n    ObjectNames = PoisonField\n    Count = 2\n  \
     End\nEnd\n";
 
@@ -681,6 +689,31 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     };
     assert_eq!(of("Poisoner").unwrap().weapon.spawns, [field]);
     assert_eq!(of("Shell").unwrap().weapon.spawns, []);
+    // A field of no `LifetimeUpdate` lives its `DeletionUpdate`'s 2,500 ms, 75 frames; a beam
+    // pulse's weapon of no projectile leaves its remnant where it strikes, and one whose remnant no
+    // file defines drops (09-zero-hour.md, The Particle Cannon's beam is a unit its building
+    // drives).
+    let fire = WeaponSpawn {
+        unit_type: DeclaredName::new("firefield").unwrap(),
+        team: DeclaredName::new("neutral").unwrap(),
+        life_ms: Some([2500, 2500]),
+    };
+    assert_eq!(
+        of("Burner").unwrap().weapon.spawns,
+        std::slice::from_ref(&fire)
+    );
+    let pulse = |remnant: &str| IniWeapon {
+        remnant: Some(remnant.to_owned()),
+        ..IniWeapon::default()
+    };
+    assert_eq!(
+        WeaponEnd::spawns(&pulse("FireField"), &rules),
+        Ok(vec![fire])
+    );
+    assert_eq!(
+        WeaponEnd::spawns(&pulse("Lost"), &rules),
+        Err(WeaponDropCause::DetonationObjects)
+    );
     // A missile's `SUICIDE` kills the missile, which detonates as it does, so it converts, and its
     // `SELF` reaches its attacker, the producer of its missile, which its blast spares unless it
     // names `SELF` (`dealDamageInternal`).

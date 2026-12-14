@@ -11,8 +11,9 @@ use crate::zero_hour::types::import_names::{PlannedType, ProductionNames};
 use crate::zero_hour::types::import_team::ImportTeam;
 
 /// The objects a weapon's projectile leaves where it detonates, its `ProjectileDetonationOCL`'s,
-/// each a spawn of its attack's end on the neutral team, as Zero Hour creates them where its
-/// projectile detonates, and those a weapon its holder fires as it dies creates at its holder's
+/// or a beam pulse's shot where it strikes, its remnant, each a spawn of its attack's end on the
+/// neutral team, as Zero Hour creates them where its projectile detonates or its pulse falls, and
+/// those a weapon its holder fires as it dies creates at its holder's
 /// place as it fires, its `FireOCL`'s, each a spawn of the death's action
 /// (`Weapon::privateFireWeapon`; 04-capabilities/combat.md, A weapon's end may run a list;
 /// 09-zero-hour.md, A field is no player's; 09-zero-hour.md, A death weapon is a death
@@ -69,10 +70,11 @@ impl WeaponEnd {
             .collect()
     }
 
-    /// The spawn of `object` on the neutral team, of its life; `BadNumber` for a life of no time.
+    /// The spawn of `object` on the neutral team, of its life, its `LifetimeUpdate`'s, or else its
+    /// `DeletionUpdate`'s; `BadNumber` for a life of no time.
     fn spawn(object: &IniObject) -> Result<WeaponSpawn, WeaponDropCause> {
-        let life_ms = object
-            .lifetime_ms()
+        let life_ms = (object.lifetime_ms())
+            .or_else(|| object.deletion_ms())
             .map(|[least, most]| {
                 Ok::<_, WeaponDropCause>([
                     game_time::of_duration(least)?,
@@ -88,14 +90,21 @@ impl WeaponEnd {
         })
     }
 
-    /// The objects the end of `weapon` creates, each of a unit type: none for a weapon of no
-    /// projectile, whose list Zero Hour never runs, or of no list; `DetonationObjects` for a list
-    /// no file defines, or of a nugget past one object made on the ground beneath where it
-    /// detonates, or of an object of no unit type.
+    /// The objects the end of `weapon` creates, each of a unit type: a beam pulse's remnant; none
+    /// for a weapon of no projectile, whose list Zero Hour never runs, or of no list;
+    /// `DetonationObjects` for a remnant or a list no file defines, a list of a nugget past one
+    /// object made on the ground beneath where it detonates, or an object of no unit type.
     fn objects<'r>(
         weapon: &IniWeapon,
         rules: &'r ZeroHourRules,
     ) -> Result<Vec<&'r IniObject>, WeaponDropCause> {
+        if let Some(remnant) = &weapon.remnant {
+            let object = rules.objects.named(remnant);
+            let object = object.filter(|&object| PlannedType::of(object, rules).is_ok());
+            return object
+                .map(|object| vec![object])
+                .ok_or(WeaponDropCause::DetonationObjects);
+        }
         let (Some(_), Some(list)) = (&weapon.projectile, &weapon.detonation_list) else {
             return Ok(Vec::new());
         };

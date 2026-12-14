@@ -89,6 +89,10 @@ pub(crate) struct IniWeapon {
     /// each none for `NONE`.
     pub(crate) detonation_list: Option<String>,
     pub(crate) fire_list: Option<String>,
+    /// The object each of its shots leaves where it strikes, which only a weapon the import makes
+    /// of a beam's damage pulse holds, its cannon's `DamagePulseRemnantObjectName`, as
+    /// `ParticleUplinkCannonUpdate::update` creates it at each pulse's point.
+    pub(crate) remnant: Option<String>,
     /// The effect list it plays as it fires, its `FireFX`; the one where its projectile
     /// detonates or its shot of no projectile strikes, its `ProjectileDetonationFX`; and the
     /// particle system its projectile carries, its `ProjectileExhaust`; each none for `NONE`.
@@ -227,6 +231,7 @@ impl Default for IniWeapon {
             stream: None,
             detonation_list: None,
             fire_list: None,
+            remnant: None,
             fire_fx: None,
             detonation_fx: None,
             fire_sound: None,
@@ -287,8 +292,8 @@ impl WeaponIni {
             let free = objects.named(&beam.object.name).is_none()
                 && !self.weapons.contains_key(&beam.weapon);
             if free {
-                self.weapons
-                    .insert(beam.weapon, IniWeapon::of_beam(beam.pulse));
+                let weapon = IniWeapon::of_beam(beam.pulse, beam.remnant);
+                self.weapons.insert(beam.weapon, weapon);
                 objects.add(beam.object);
             }
         }
@@ -368,10 +373,11 @@ impl IniWeapon {
         }
     }
 
-    /// The weapon of a beam's `pulse`, its radius its range (09-zero-hour.md, The Particle
-    /// Cannon's beam is a unit its building drives).
-    fn of_beam(pulse: BeamPulse) -> Self {
+    /// The weapon of a beam's `pulse`, its radius its range, which leaves `remnant` where each
+    /// shot strikes (09-zero-hour.md, The Particle Cannon's beam is a unit its building drives).
+    fn of_beam(pulse: BeamPulse, remnant: Option<String>) -> Self {
         Self {
+            remnant,
             damage: pulse.damage,
             radius: pulse.radius,
             range: pulse.radius,
