@@ -47,7 +47,9 @@ use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::looks::object_flight::samples::shell_projectile;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::samples::{declared, every_rate};
-use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, ModifierHit};
+use crate::zero_hour::stages::combat_import::imported_weapon::{
+    GarrisonClear, ModifierHit, WeaponSpawnLife,
+};
 use crate::zero_hour::stages::combat_import::weapon_designation::WeaponDesignation;
 use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 use crate::zero_hour::types::carried_look::CarriedParts;
@@ -646,8 +648,10 @@ fn a_designator_marks_its_target_and_a_shot_at_a_marked_one_gains_the_games_bonu
 fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drops_by_its_cause() {
     let mut ini = WeaponIni::default();
     ini.read(MISSILE_WEAPONS.as_bytes()).unwrap();
+    let smoke = "Object Smoke\n  Behavior = LifetimeUpdate ModuleTag_01\n    MinLifetime = 500\n    \
+                 MaxLifetime = 500\n  End\nEnd\n";
     let mut rules = ZeroHourRules {
-        ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES]))
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES, smoke]))
     };
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     rules.creation_lists.read(MISSILE_LISTS.as_bytes()).unwrap();
@@ -663,11 +667,15 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     let blast = SplashData::new(int(50), RelationSet::All.into(), true)
         .unwrap()
         .with_outer(OuterData::new(int(200), decimal(150)));
-    let field = WeaponSpawn {
+    let poisonous = WeaponSpawn {
         unit_type: DeclaredName::new("poisonfield").unwrap(),
         team: DeclaredName::new("neutral").unwrap(),
-        life_ms: Some([1000, 2000]),
+        life: Some(WeaponSpawnLife {
+            ms: [1000, 2000],
+            dies: true,
+        }),
     };
+    let field = poisonous.clone();
     assert_eq!(
         (&storm.attack.damage, &storm.attack.splash, &storm.spawns),
         (&WeaponValue::Own(decimal(500)), &blast, &vec![field])
@@ -680,23 +688,24 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     assert_eq!(taken("Stinger"), (10.0, 0.0, DamageType::Explosion));
     assert_eq!(taken("Twinned"), (0.0, 0.0, DamageType::Explosion));
     // The poisoner's missile leaves a field where it ends, on the neutral team, living from
-    // 1,000 ms, 30 frames, to 2,000 ms, 60 frames (04-capabilities/combat.md, A weapon's end may
-    // run a list); a list of no projectile runs never, so leaves nothing.
-    let field = WeaponSpawn {
-        unit_type: DeclaredName::new("poisonfield").unwrap(),
-        team: DeclaredName::new("neutral").unwrap(),
-        life_ms: Some([1000, 2000]),
-    };
-    assert_eq!(of("Poisoner").unwrap().weapon.spawns, [field]);
+    // 1,000 ms, 30 frames, to 2,000 ms, 60 frames, its `LifetimeUpdate`'s, which kills it, so it
+    // dies (04-capabilities/combat.md, A weapon's end may run a list); a list of no projectile
+    // runs never, so leaves nothing.
+    assert_eq!(of("Poisoner").unwrap().weapon.spawns, [poisonous]);
     assert_eq!(of("Shell").unwrap().weapon.spawns, []);
-    // A field of no `LifetimeUpdate` lives its `DeletionUpdate`'s 2,500 ms, 75 frames; a beam
-    // pulse's weapon of no projectile leaves its remnant where it strikes, and one whose remnant no
-    // file defines drops (09-zero-hour.md, The Particle Cannon's beam is a unit its building
-    // drives).
+    // A field of no `LifetimeUpdate` lives its `DeletionUpdate`'s 2,500 ms, 75 frames, and then
+    // leaves with no death; a beam pulse's weapon of no projectile leaves its remnant where it
+    // strikes, and one whose remnant no file defines drops (09-zero-hour.md, The Particle
+    // Cannon's beam is a unit its building drives). A smoke of no body, whose life its
+    // `LifetimeUpdate` ends, leaves with no death too, as a unit of no life keeps living through a
+    // death of its time.
     let fire = WeaponSpawn {
         unit_type: DeclaredName::new("firefield").unwrap(),
         team: DeclaredName::new("neutral").unwrap(),
-        life_ms: Some([2500, 2500]),
+        life: Some(WeaponSpawnLife {
+            ms: [2500, 2500],
+            dies: false,
+        }),
     };
     assert_eq!(
         of("Burner").unwrap().weapon.spawns,
@@ -714,6 +723,15 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         WeaponEnd::spawns(&pulse("Lost"), &rules),
         Err(WeaponDropCause::DetonationObjects)
     );
+    let smoke = WeaponSpawn {
+        unit_type: DeclaredName::new("smoke").unwrap(),
+        team: DeclaredName::new("neutral").unwrap(),
+        life: Some(WeaponSpawnLife {
+            ms: [500, 500],
+            dies: false,
+        }),
+    };
+    assert_eq!(WeaponEnd::spawns(&pulse("Smoke"), &rules), Ok(vec![smoke]));
     // A missile's `SUICIDE` kills the missile, which detonates as it does, so it converts, and its
     // `SELF` reaches its attacker, the producer of its missile, which its blast spares unless it
     // names `SELF` (`dealDamageInternal`).
@@ -2601,8 +2619,8 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
         )
     );
     // The toxin's detonates it and then spawns the field at its unit, of no player, for 1 s to
-    // 2 s; the seed's only spawns it.
-    let field = "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.spawn]\nduration_ms = 1000\n\
+    // 2 s, after which it dies; the seed's only spawns it.
+    let field = "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.spawn]\ndies = true\nduration_ms = 1000\n\
                  duration_ms_max = 2000\nteam = \"neutral\"\nunit_type = \"poisonfield\"\n";
     assert_eq!(
         table("bomber_death_3"),

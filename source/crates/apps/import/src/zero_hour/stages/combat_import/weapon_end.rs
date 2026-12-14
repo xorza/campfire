@@ -6,7 +6,7 @@ use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
-use crate::zero_hour::stages::combat_import::imported_weapon::WeaponSpawn;
+use crate::zero_hour::stages::combat_import::imported_weapon::{WeaponSpawn, WeaponSpawnLife};
 use crate::zero_hour::types::import_names::{PlannedType, ProductionNames};
 use crate::zero_hour::types::import_team::ImportTeam;
 
@@ -70,23 +70,30 @@ impl WeaponEnd {
             .collect()
     }
 
-    /// The spawn of `object` on the neutral team, of its life, its `LifetimeUpdate`'s, or else its
-    /// `DeletionUpdate`'s; `BadNumber` for a life of no time.
+    /// The spawn of `object` on the neutral team, of its life: its `LifetimeUpdate`'s, which ends
+    /// in a death for an object of life, as `LifetimeUpdate` kills its object and its death plays
+    /// its die modules, or else its `DeletionUpdate`'s, which ends in none; `BadNumber` for a life
+    /// of no time.
     fn spawn(object: &IniObject) -> Result<WeaponSpawn, WeaponDropCause> {
-        let life_ms = (object.lifetime_ms())
-            .or_else(|| object.deletion_ms())
-            .map(|[least, most]| {
-                Ok::<_, WeaponDropCause>([
-                    game_time::of_duration(least)?,
-                    game_time::of_duration(most)?,
-                ])
+        let lifetime = object
+            .lifetime_ms()
+            .map(|ms| (ms, object.living_body().is_some()));
+        let life = (lifetime.or_else(|| object.deletion_ms().map(|ms| (ms, false))))
+            .map(|([least, most], dies)| {
+                Ok::<_, WeaponDropCause>(WeaponSpawnLife {
+                    ms: [
+                        game_time::of_duration(least)?,
+                        game_time::of_duration(most)?,
+                    ],
+                    dies,
+                })
             })
             .transpose()?;
         let name = TypeName::of(object).expect("a spawn's object names its type");
         Ok(WeaponSpawn {
             unit_type: name.declared().clone(),
             team: ImportTeam::Neutral.name(),
-            life_ms,
+            life,
         })
     }
 
