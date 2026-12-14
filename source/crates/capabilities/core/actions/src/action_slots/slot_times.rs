@@ -17,7 +17,7 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::action_book::ActionBook;
-use crate::action_cooldown::ActionCooldown;
+use crate::action_cooldown::{ActionCooldown, PlayerCooling};
 use crate::action_slots::caster::Caster;
 use crate::action_slots::use_group::UseGroup;
 use crate::action_slots::{ActionSlot, ActionSlots};
@@ -246,7 +246,9 @@ impl SlotTimes {
         let charged =
             values.charges.is_none() || time.charges.is_some_and(|charges| charges.count > 0);
         let cooled = match (action.cooldown, player) {
-            (ActionCooldown::Player(kept), Some(player)) => now >= player.ready_at(kept),
+            (ActionCooldown::Player(PlayerCooling { kept, .. }), Some(player)) => {
+                now >= player.ready_at(kept)
+            }
             (ActionCooldown::Player(_), None) | (ActionCooldown::Unit(_), _) => true,
         };
         if now < time.ready_by(now) || !cooled || !affords || !charged {

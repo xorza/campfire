@@ -2307,6 +2307,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         "range = \"global\"",
         "cooldown_ms = 240000",
         "cooldown_holder = \"player\"",
+        "public = true",
         "when = \"all:power_repair\"",
         "[delivery]\narea = \"marker1\"",
         "[on_hit.heal.amount]\nparam = \"heal\"",
@@ -2314,8 +2315,8 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     ] {
         assert!(table.contains(line), "{line} of {table}");
     }
-    // Its player's timer starts ready, waits on no unit, and no player sees it, a loss.
-    for absent in ["starts_cooling", "cooldown_waits", "public"] {
+    // Its player's timer starts ready and waits on no unit.
+    for absent in ["starts_cooling", "cooldown_waits"] {
         assert!(!table.contains(absent), "{absent} of {table}");
     }
     // The first science's perk gives the tag and 100; each upgrade 100 more than the one below.

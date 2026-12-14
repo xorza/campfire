@@ -49,8 +49,8 @@ pub enum ActionProblem {
     /// It trips the traps on its target, and aims at other than a unit.
     #[error("only a unit aim trips a trap")]
     TripAims,
-    /// It starts cooling, waits while blocked or is public, of a cooldown its player keeps.
-    #[error("only a unit's cooldown starts cooling, waits or is public")]
+    /// It starts cooling or waits while blocked, of a cooldown its player keeps.
+    #[error("only a unit's cooldown starts cooling or waits")]
     PlayerCools,
     /// It shares the cooldown of an action, and its player keeps not its own cooldown, or not
     /// that action's, or that action shares another's.

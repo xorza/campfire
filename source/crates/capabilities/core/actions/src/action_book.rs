@@ -206,7 +206,7 @@ pub(crate) mod internals {
 
     use crate::action::Action;
     use crate::action_book::{ActionBook, ActionBookBuilder, PackageAction};
-    use crate::action_cooldown::ActionCooldown;
+    use crate::action_cooldown::{ActionCooldown, PlayerCooling};
     use crate::rank_values::RankValues;
 
     impl ActionBook {
@@ -264,7 +264,10 @@ pub(crate) mod internals {
         /// `cooldown_holder` and `cooldown_of` would.
         pub fn keep_on_player(&mut self, id: ActionId, kept: ActionId) {
             let mut book = self.reopen();
-            book.actions[id.index()].cooldown = ActionCooldown::Player(kept);
+            book.actions[id.index()].cooldown = ActionCooldown::Player(PlayerCooling {
+                kept,
+                public: false,
+            });
             *self = book.build();
         }
     }

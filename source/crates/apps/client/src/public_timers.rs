@@ -15,7 +15,7 @@ use bevy::ecs::system::{Commands, Local, Query, Res, ResMut};
 use bevy::text::{FontWeight, TextColor, TextFont};
 use bevy::ui::widget::Text;
 use bevy::ui::{AlignItems, FlexDirection, Node, PositionType, Val};
-use campfire_actions::{PublicTimer, PublicTimers};
+use campfire_actions::{ActionBook, PublicTimer, PublicTimers};
 use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_players::Player;
 use campfire_sim::{MatchRate, SimTick, Unpredicted};
@@ -28,8 +28,9 @@ use crate::view::view_systems::ViewSystems;
 
 /// Every player's public cooldowns at the window's top right, one line each, the action's name
 /// and the whole minutes and seconds left, in its player's team color, bold and flashing every
-/// 500 ms once ready, as `InGameUI::draw` draws Zero Hour's superweapon timers
-/// (04-capabilities/actions.md, A cooldown may be public).
+/// 500 ms once ready, as `InGameUI::draw` draws Zero Hour's superweapon timers, a cooldown its
+/// player keeps once, of its first unit, as `InGameUI::draw` draws a shared power's first timer
+/// alone (04-capabilities/actions.md, A cooldown may be public).
 #[derive(Debug)]
 pub(crate) struct PublicTimersPlugin;
 
@@ -87,15 +88,21 @@ impl PublicTimersPlugin {
     }
 
     /// Writes each player's timers, in the order of their player slots and then of their units
-    /// and slots, into the lines, and hides the lines left over. A client knows the players by
-    /// their entities, as the server sends them, the mode's teams being the server's alone.
+    /// and slots, into the lines, but each of a cooldown its player keeps after the first under
+    /// the same action, `kept` its scratch, and hides the lines left over. A client knows the
+    /// players by their entities, as the server sends them, the mode's teams being the server's
+    /// alone.
     #[expect(
         clippy::too_many_arguments,
         reason = "a system takes each query and resource it reads as its own parameter"
     )]
     fn show(
         (tick, rate): (Res<'_, SimTick>, Res<'_, MatchRate>),
-        (names, colors): (Res<'_, NameTexts<ActionId>>, Res<'_, MatchColors>),
+        (names, colors, book): (
+            Res<'_, NameTexts<ActionId>>,
+            Res<'_, MatchColors>,
+            Res<'_, ActionBook>,
+        ),
         players: Query<'_, '_, (Entity, &Player, &Team, &PublicTimers), Allow<Unpredicted>>,
         mut order: Local<'_, Vec<(PlayerSlot, Entity)>>,
         mut lines: ResMut<'_, TimerLines>,
@@ -105,7 +112,7 @@ impl PublicTimersPlugin {
             (&mut Text, &mut TextColor, &mut TextFont, &mut Visibility),
             With<TimerLine>,
         >,
-        mut line: Local<'_, String>,
+        (mut line, mut kept): (Local<'_, String>, Local<'_, Vec<ActionId>>),
         mut commands: Commands<'_, '_>,
     ) {
         order.clear();
@@ -120,7 +127,17 @@ impl PublicTimersPlugin {
                 .teams()
                 .nth(colors.place(team))
                 .unwrap_or(Color::WHITE);
+            kept.clear();
             for timer in timers.iter() {
+                let shared = book
+                    .get(timer.action)
+                    .and_then(|action| action.cooldown.kept());
+                if let Some(shared) = shared {
+                    if kept.contains(&shared) {
+                        continue;
+                    }
+                    kept.push(shared);
+                }
                 let look = TimerLook::of(timer, now, hz);
                 line.clear();
                 look.write(names.of(timer.action), &mut line);
@@ -192,8 +209,10 @@ impl TimerLook {
 mod tests {
     use std::num::NonZeroU32;
 
-    use campfire_actions::SlotTime;
+    use campfire_actions::internals::TestAction;
+    use campfire_actions::{ActionKind, ActionRange, Actions, Aim, SlotTime};
     use campfire_client_files::TeamColors;
+    use campfire_names::MatchNames;
     use campfire_sim::StableId;
 
     use super::*;
@@ -246,13 +265,32 @@ mod tests {
     }
 
     #[test]
-    fn each_players_timers_show_in_the_order_of_their_slots_in_their_teams_colors() {
+    fn each_players_timers_show_in_the_order_of_their_slots_in_their_teams_colors_a_kept_one_once()
+    {
         // A client holds no mode's teams, only the players' entities: player 1, of team 1, spawns
         // before player 0, of team 0, and its line still comes second. At tick 0 and 30 ticks a
-        // second, 2910 ticks are 97 s, 1:37, and 7200 are 240 s, 4:00.
+        // second, 2910 ticks are 97 s, 1:37, 7200 are 240 s, 4:00, and 900 are 30 s, 0:30. Carpet
+        // Bomb and Twin Bomb keep their player's cooldown under Carpet Bomb's: player 0's units
+        // 11, 12 and 13 show its line once, of the first, 11.
         let mut app = test_app::view();
         app.insert_resource(MatchRate::new(NonZeroU32::new(30).unwrap()));
-        let names = ["Scud Storm", "Particle Cannon"].map(String::from);
+        let names = ["Scud Storm", "Particle Cannon", "Carpet Bomb", "Twin Bomb"];
+        app.init_resource::<MatchNames>();
+        let cast = || {
+            TestAction::new(
+                ActionKind::Cast,
+                Aim::None,
+                ActionRange::Global,
+                Ticks::ZERO,
+            )
+        };
+        let ids = names.map(|name| Actions::add(app.world_mut(), name, cast()));
+        assert_eq!(ids, [0, 1, 2, 3].map(ActionId::new));
+        let mut book = app.world().resource::<ActionBook>().clone();
+        book.keep_on_player(ids[2], ids[2]);
+        book.keep_on_player(ids[3], ids[2]);
+        app.insert_resource(book);
+        let names = names.map(String::from);
         app.insert_resource(names.into_iter().collect::<NameTexts<ActionId>>());
         app.add_plugins(PublicTimersPlugin);
         let timer = |unit: u32, action: u32, ready_at: u64| PublicTimer {
@@ -272,7 +310,13 @@ mod tests {
         };
         let world = app.world_mut();
         world.spawn(player(1, 1, vec![timer(20, 1, 7200)]));
-        world.spawn(player(0, 0, vec![timer(10, 0, 2910)]));
+        let carpets = vec![
+            timer(10, 0, 2910),
+            timer(11, 2, 900),
+            timer(12, 3, 900),
+            timer(13, 2, 900),
+        ];
+        world.spawn(player(0, 0, carpets));
         // The lines spawn with the first frame's commands and are written from the second.
         app.update();
         app.update();
@@ -291,6 +335,7 @@ mod tests {
             shown.collect::<Vec<_>>(),
             [
                 ("Scud Storm: 1:37".to_owned(), color(0)),
+                ("Carpet Bomb: 0:30".to_owned(), color(0)),
                 ("Particle Cannon: 4:00".to_owned(), color(1)),
             ]
         );

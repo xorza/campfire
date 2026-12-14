@@ -263,7 +263,7 @@ impl ActionAt<'_, '_> {
             return Err(self.problem(ActionProblem::HoldAlone));
         }
         let keys = &action.keys;
-        let cools = keys.starts_cooling || keys.cooldown_waits || keys.public;
+        let cools = keys.starts_cooling || keys.cooldown_waits;
         if cools && keys.cooldown_holder == CooldownHolder::Player {
             return Err(self.problem(ActionProblem::PlayerCools));
         }

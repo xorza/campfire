@@ -70,7 +70,7 @@ impl SimComponent for PlayerCooldowns {
         self.0.is_sorted_by(|a, b| a.action < b.action)
             && self.0.iter().all(|held| {
                 book.get(held.action)
-                    .is_some_and(|action| action.cooldown == ActionCooldown::Player(held.action))
+                    .is_some_and(|action| action.cooldown.kept() == Some(held.action))
             })
     }
 }

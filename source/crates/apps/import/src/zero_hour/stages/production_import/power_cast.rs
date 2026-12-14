@@ -95,7 +95,7 @@ pub(crate) struct BlastSpawn {
 
 /// When a power's cast may be cast again: `reload_ms` after a use, of a timer its player keeps
 /// for all its casters under `SharedSyncedTimer`, else of its caster's own; and whether every
-/// player sees it, `PublicTimer`, which a timer its player keeps drops, a loss.
+/// player sees it, `PublicTimer`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PowerReload {
     pub(crate) reload_ms: u32,
@@ -127,7 +127,7 @@ impl PowerReload {
             cooldown_holder: self.holder,
             starts_cooling: own,
             cooldown_waits: own,
-            public: own && self.public,
+            public: self.public,
             when,
             ..ActionKeys::new(Targeting::Point)
         }

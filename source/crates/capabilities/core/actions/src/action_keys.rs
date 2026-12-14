@@ -5,7 +5,7 @@ use campfire_common::DeclaredName;
 use campfire_values::{ActionId, Number, PackagePath, Param, Ranked, TagFilterData, TextId};
 use serde::{Deserialize, Serialize};
 
-use crate::action_cooldown::{ActionCooldown, SlotCooling};
+use crate::action_cooldown::{ActionCooldown, PlayerCooling, SlotCooling};
 use crate::action_kind::ActionKind;
 use crate::cooldown_holder::CooldownHolder;
 use crate::delivery_section::DeliverySection;
@@ -85,8 +85,8 @@ pub struct ActionKeys {
     /// (04-capabilities/actions.md, A cooldown may wait while its action is blocked).
     #[serde(default, skip_serializing_if = "is_off")]
     pub cooldown_waits: bool,
-    /// Every player sees its unit's slot of it, once the unit is no site
-    /// (04-capabilities/actions.md, A cooldown may be public).
+    /// Every player sees its unit's slot of it, once the unit is no site, of its unit's time or
+    /// its player's (04-capabilities/actions.md, A cooldown may be public).
     #[serde(default, skip_serializing_if = "is_off")]
     pub public: bool,
     /// Values for the script, as `ctx.params` reads them.
@@ -149,8 +149,9 @@ impl ActionKeys {
         }
     }
 
-    /// Who keeps its cooldown, and how: a unit's slot cools as its flags say, which the load
-    /// refuses on its player's, and a player keeps it under `kept`, its own or the one it shares.
+    /// Who keeps its cooldown, and how: a unit's slot cools as its flags say, whose start and
+    /// wait the load refuses on its player's, and a player keeps it under `kept`, its own or the
+    /// one it shares; either is public as its flag says.
     pub(crate) const fn cooldown(&self, kept: ActionId) -> ActionCooldown {
         match self.cooldown_holder {
             CooldownHolder::Unit => ActionCooldown::Unit(SlotCooling {
@@ -158,7 +159,10 @@ impl ActionKeys {
                 waits: self.cooldown_waits,
                 public: self.public,
             }),
-            CooldownHolder::Player => ActionCooldown::Player(kept),
+            CooldownHolder::Player => ActionCooldown::Player(PlayerCooling {
+                kept,
+                public: self.public,
+            }),
         }
     }
 

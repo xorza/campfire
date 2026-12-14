@@ -1280,7 +1280,7 @@ fn a_public_cooldown_lists_on_its_owners_timers_once_its_unit_is_no_site_and_liv
 
 #[test]
 fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_and_a_toggle() {
-    // Power: a cooldown of 1000 ms, 30 ticks, its player's, at 10 mana a cast. Player 0's two
+    // Power: a public cooldown of 1000 ms, 30 ticks, its player's, at 10 mana a cast. Player 0's two
     // casters share it, and player 1's caster has its own: in tick 0 the first of player 0 casts,
     // in tick 1 its second may not and player 1's may, and in tick 30 player 0's second may.
     let mut game = Abilities::match_of(
@@ -1294,6 +1294,7 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
             cooldown_ms: Some(Ranked::One(int(1000))),
             cost: cost("mana", int(10)),
             cooldown_holder: CooldownHolder::Player,
+            public: true,
             ..ActionData::of(Targeting::None, CastData::default()).keys
         },
         ..ActionData::of(Targeting::None, CastData::default())
@@ -1346,7 +1347,8 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
     let aura = Abilities::load(&mut game, "aura", &aura, idle);
     for player_slot in [0, 1] {
         let player = game.player_entity(PlayerSlot::new(player_slot)).unwrap();
-        game.entity_mut(player).insert(PlayerCooldowns::default());
+        game.entity_mut(player)
+            .insert((PlayerCooldowns::default(), PublicTimers::default()));
     }
     let caster = |game: &mut Match, player_slot, x| {
         Spawn::named(game, "caster", (x, 0, 0))
@@ -1397,7 +1399,21 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
     assert_eq!(game.now(), Tick::new(31));
     order(&mut game, first, 1);
     assert_eq!(held(&game).ready_at(power), Tick::new(45));
+    // Each unit's public slot of Power lists its player's ready tick, as its player's timers took
+    // them at tick 31's start, before the cut: 60 for player 0's, 31 for player 1's, whose caster
+    // cast in tick 1. By tick 44 the second's, which did nothing since, takes the cut's 45 too.
+    let public = |game: &Match, player_slot| {
+        let player = game.player_entity(PlayerSlot::new(player_slot)).unwrap();
+        let timers = game.get::<PublicTimers>(player).unwrap().iter();
+        let timers = timers.map(|timer| (timer.unit, timer.slot, timer.time.ready_at.get()));
+        timers.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        [public(&game, 0), public(&game, 1)],
+        [vec![(first, 0, 60), (second, 0, 60)], vec![(other, 0, 31)]]
+    );
     game.run_until(44);
+    assert_eq!(public(&game, 0), [(first, 0, 45), (second, 0, 45)]);
     Abilities::cast(&mut game, first, ActionTarget::None);
     assert_eq!(mana(&game), [90, 90, 90]);
     Abilities::cast(&mut game, first, ActionTarget::None);
