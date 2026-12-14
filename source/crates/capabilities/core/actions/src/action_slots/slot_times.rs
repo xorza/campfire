@@ -101,13 +101,14 @@ impl SlotTime {
     };
 
     /// The first tick it may start again, as `now` stands: its ready tick, later by the ticks
-    /// its cooldown has waited since it began to.
+    /// its cooldown has waited since it began to, none at a tick before the wait began, as a
+    /// client reads a state it received at a tick it predicts behind it.
     pub const fn ready_by(&self, now: Tick) -> Tick {
         match self.waits_from {
-            Some(from) => {
-                let waited = now.since(from).expect("a wait began by now");
-                self.ready_at.after(waited)
-            }
+            Some(from) => match now.since(from) {
+                Some(waited) => self.ready_at.after(waited),
+                None => self.ready_at,
+            },
             None => self.ready_at,
         }
     }
@@ -542,6 +543,9 @@ mod tests {
         assert_eq!(time.waits_from, Some(Tick::new(10)));
         assert!(!time.wait(true, Tick::new(12)));
         assert_eq!(time.ready_by(Tick::new(15)), Tick::new(35));
+        // Read at a tick before the wait began, as a client behind the state it holds reads it,
+        // it waited none: ready by 30, not by 25.
+        assert_eq!(time.ready_by(Tick::new(5)), Tick::new(30));
         assert!(time.wait(false, Tick::new(20)));
         let freed = SlotTime {
             ready_at: Tick::new(40),
