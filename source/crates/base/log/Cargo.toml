@@ -16,7 +16,14 @@ campfire-common = { workspace = true, optional = true }
 
 serde = { workspace = true, features = ["derive", "std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
-tracing-subscriber = { workspace = true, features = ["fmt", "json", "registry", "std"] }
+# `tracing-log`: the check's subscriber takes the warnings Bevy logs through the `log` crate.
+tracing-subscriber = { workspace = true, features = [
+    "fmt",
+    "json",
+    "registry",
+    "std",
+    "tracing-log",
+] }
 
 [dev-dependencies]
 campfire-log = { workspace = true, features = ["internals"] }
