@@ -954,6 +954,16 @@ pub(crate) struct FrenzySteps {
     pub(crate) held_ticks: u64,
 }
 
+/// The GPS Scrambler play's steps (other-powers.md, A grant is a modifier of no end): whether the
+/// Rebel hid before the cast, whether the command center within the grant's radius went without
+/// it, and the ticks after the Rebel took the grant until it hid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScramblerSteps {
+    pub(crate) hid_before: bool,
+    pub(crate) spared: bool,
+    pub(crate) hid_ticks: u64,
+}
+
 /// A weapon of the Technical the salvage play tells apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TechnicalWeapon {
@@ -1679,6 +1689,20 @@ impl FrenzySteps {
             raised: Num::from_bits(1_677_722),
             spared: Num::ZERO,
             held_ticks: 10 * HZ,
+        }
+    }
+}
+
+impl ScramblerSteps {
+    /// The play's steps: the Rebel, of no camouflage, hid not before; the command center, a
+    /// structure, went without the grant; and the Rebel hid its `StealthDelay`, 2.5 s, 75 ticks,
+    /// after its last tick without the grant, 74 after the tick it took it, where the original's
+    /// grant hides it at once, written down as a loss.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            hid_before: false,
+            spared: true,
+            hid_ticks: 75 - 1,
         }
     }
 }

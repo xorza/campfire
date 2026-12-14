@@ -83,6 +83,8 @@ pub(crate) enum ModuleClass {
     ShroudChange,
     /// A `WeaponBonusUpdate`, which gives a weapon bonus to the allies about its object.
     WeaponBonus,
+    /// A `GrantStealthBehavior`, which grants a stealth to its player's units about its object.
+    GrantStealth,
     HeightDie,
     /// A `SmartBombTargetHomingUpdate`, which steers its bomb toward its target.
     SmartBombHoming,
@@ -297,6 +299,7 @@ impl ModuleClass {
         ("stealthdetectorupdate", Self::StealthDetector),
         ("dynamicshroudclearingrangeupdate", Self::ShroudChange),
         ("weaponbonusupdate", Self::WeaponBonus),
+        ("grantstealthbehavior", Self::GrantStealth),
         ("heightdieupdate", Self::HeightDie),
         ("smartbombtargethomingupdate", Self::SmartBombHoming),
         ("physicsbehavior", Self::Physics),

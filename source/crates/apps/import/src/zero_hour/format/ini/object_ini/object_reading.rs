@@ -27,6 +27,7 @@ use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
@@ -226,6 +227,8 @@ pub(super) enum ReadBlock {
     ShroudChange,
     /// A `WeaponBonusUpdate`, whose object gives its allies a weapon bonus.
     WeaponBonus,
+    /// A `GrantStealthBehavior`, whose object grants its player's units a stealth.
+    GrantStealth,
     /// A `HeightDieUpdate`, whose object dies below a height.
     HeightDie,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
@@ -432,6 +435,10 @@ impl OpenObject {
                 self.object.weapon_bonus = Some(IniWeaponBonus::default());
                 ReadBlock::WeaponBonus
             }
+            ModuleClass::GrantStealth => {
+                self.object.grant_stealth = Some(IniGrantStealth::default());
+                ReadBlock::GrantStealth
+            }
             ModuleClass::HeightDie => {
                 self.object.height_die = Some(IniHeightDie::default());
                 ReadBlock::HeightDie
@@ -607,6 +614,7 @@ impl Reading {
             | ReadBlock::Collapse
             | ReadBlock::ShroudChange
             | ReadBlock::WeaponBonus
+            | ReadBlock::GrantStealth
             | ReadBlock::HeightDie
             | ReadBlock::GrantUpgrade
             | ReadBlock::LockWeapon
@@ -1136,6 +1144,14 @@ impl Reading {
                 let bonus = open.object.weapon_bonus.as_mut();
                 let bonus = bonus.expect("a weapon bonus's block opened its module");
                 if !bonus.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::GrantStealth => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let grant = open.object.grant_stealth.as_mut();
+                let grant = grant.expect("a stealth's grant's block opened its module");
+                if !grant.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

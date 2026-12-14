@@ -24,6 +24,7 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
@@ -139,6 +140,8 @@ pub(crate) struct IniObject {
     pub(super) shroud_change: Option<IniShroudChange>,
     /// Its last `WeaponBonusUpdate`, none when it has none.
     pub(super) weapon_bonus: Option<IniWeaponBonus>,
+    /// Its last `GrantStealthBehavior`, none when it has none.
+    pub(super) grant_stealth: Option<IniGrantStealth>,
     /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
     pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
@@ -282,6 +285,7 @@ impl IniObject {
             detector: None,
             shroud_change: None,
             weapon_bonus: None,
+            grant_stealth: None,
             repair: None,
             voices: IniVoices::default(),
             vision_range: 0.0,
@@ -830,6 +834,11 @@ impl IniObject {
     /// Its last `WeaponBonusUpdate`, none when it has none.
     pub(crate) const fn weapon_bonus(&self) -> Option<&IniWeaponBonus> {
         self.weapon_bonus.as_ref()
+    }
+
+    /// Its last `GrantStealthBehavior`, none when it has none.
+    pub(crate) const fn grant_stealth(&self) -> Option<&IniGrantStealth> {
+        self.grant_stealth.as_ref()
     }
 
     /// Its last `DynamicShroudClearingRangeUpdate`, none when it has none.

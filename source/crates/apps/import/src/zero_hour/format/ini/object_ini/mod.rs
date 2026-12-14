@@ -35,6 +35,7 @@ pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
 pub(crate) mod ini_fire_weapon;
 pub(crate) mod ini_flammable;
+pub(crate) mod ini_grant_stealth;
 pub(crate) mod ini_height_die;
 pub(crate) mod ini_horde;
 pub(crate) mod ini_laser_draw;

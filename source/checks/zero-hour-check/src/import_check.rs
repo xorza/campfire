@@ -43,8 +43,8 @@ use crate::pins::{
     FactorySteps, FightSteps, Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, HZ,
     HealCounts, HelicopterSteps, HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps,
     OrdersSteps, PanelCounts, PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
-    RoadCounts, SaleSteps, SalvageSteps, SetsSteps, SkirmishTicks, SoundCounts, StealSteps,
-    StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
+    RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps, SetsSteps, SkirmishTicks, SoundCounts,
+    StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
     SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
     UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
@@ -508,7 +508,11 @@ impl ImportCheck<'_> {
         for unit in self.packages.content().units.values() {
             if let Some(hides) = unit.section::<StealthData>() {
                 stealth.stealthy += 1;
-                stealth.camouflaged += usize::from(!hides.requires.filter().tags.is_empty());
+                let tagged = hides
+                    .requires
+                    .iter()
+                    .any(|filter| !filter.filter().tags.is_empty());
+                stealth.camouflaged += usize::from(tagged);
             }
             let tags = unit.section::<TypeTagsData>();
             if tags.is_some_and(|tags| tags.0.contains(&detector)) {
@@ -1393,6 +1397,16 @@ impl ImportCheck<'_> {
                 info!(
                     steps = ?frenzy,
                     "player 1 learned Frenzy at rank 3 and cast it at its Red Guard"
+                );
+            }
+            PlayOutcome::Scrambler(scrambler) => {
+                self.failures.extend(
+                    Differs::of(scrambler, ScramblerSteps::expected())
+                        .map(CheckFailure::ScramblerPlay),
+                );
+                info!(
+                    steps = ?scrambler,
+                    "player 1 learned the GPS Scrambler at rank 5 and cast it at its Rebel"
                 );
             }
             PlayOutcome::Base(base) => {

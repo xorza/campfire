@@ -13,7 +13,7 @@ use campfire_production::{
 use campfire_projectiles::{FreeFallData, ProjectileData, ProjectileFlightData, ProjectileHits};
 use campfire_stats::{UpgradeData, UpgradesData};
 use campfire_units::{Stick, Tether};
-use campfire_values::{FilterTag, RelationSet, Scalar, Stat, TagFilterData};
+use campfire_values::{AnyOf, FilterTag, RelationSet, Scalar, Stat, TagFilterData};
 
 use super::*;
 use crate::zero_hour::error::NameSpace;
@@ -35,10 +35,10 @@ use crate::zero_hour::stages::production_import::ability_cast::{
 };
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
-use crate::zero_hour::stages::production_import::power_bonus::{BonusLanding, PowerBonus};
 use crate::zero_hour::stages::production_import::power_cast::{
     BlastSpawn, PowerNames, PowerReload,
 };
+use crate::zero_hour::stages::production_import::power_landing::{Landing, PowerLanding};
 use crate::zero_hour::stages::production_import::power_level::PowerLevel;
 use crate::zero_hour::stages::production_import::power_strike::{
     StrikeDive, StrikeDrops, StrikeFormation, StrikeRun, StrikeStrafe,
@@ -2230,7 +2230,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     let area = AreaWrite {
         radius: Num::int(100),
         duration_ms: 0,
-        affects: Some(FilterData::parse("allies:vehicle").unwrap()),
+        affects: Some(AnyOf::from(FilterData::parse("allies:vehicle").unwrap())),
     };
     let ping = AreaWrite {
         radius: Num::int(150),
@@ -2382,16 +2382,16 @@ fn a_power_of_a_marker_s_weapon_bonus_lands_its_level_s_area_of_a_timed_modifier
         produced.stores.additions.commands(&center),
         std::slice::from_ref(&id)
     );
-    let landing = |level: u8, condition: &str, duration_ms| BonusLanding {
+    let landing = |level: u8, condition: &str, duration_ms| Landing {
         area: declared(&format!("frenzy{level}")),
         modifier: declared(condition),
-        duration_ms,
+        duration_ms: Some(duration_ms),
     };
     let level = |level: u8, condition: &str, duration_ms| PowerLevel {
         tag: declared(&format!("science_frenzy{level}")),
         then: landing(level, condition, duration_ms),
     };
-    let cast = PowerCast::Bonus(PowerBonus {
+    let cast = PowerCast::Landing(PowerLanding {
         own: landing(1, "frenzy_one", 10_000),
         levels: vec![
             level(3, "frenzy_three", 30_000),
@@ -2434,7 +2434,9 @@ fn a_power_of_a_marker_s_weapon_bonus_lands_its_level_s_area_of_a_timed_modifier
     let area = AreaWrite {
         radius: Num::int(200),
         duration_ms: 0,
-        affects: Some(FilterData::parse("allies:can_attack:!structure").unwrap()),
+        affects: Some(AnyOf::from(
+            FilterData::parse("allies:can_attack:!structure").unwrap(),
+        )),
     };
     let areas: Vec<(&str, &AreaWrite)> = produced
         .stores
@@ -2479,6 +2481,121 @@ fn a_power_of_a_marker_s_weapon_bonus_lands_its_level_s_area_of_a_timed_modifier
             ("Command_Frenzy", PowerDropCause::BonusReach),
             ("Command_Pulsing", PowerDropCause::NoMarker),
             ("Command_Horde", PowerDropCause::Bonus),
+        ]
+    );
+}
+
+#[test]
+fn a_power_of_a_marker_s_stealth_grant_lands_an_area_of_a_modifier_of_no_end() {
+    // The GPS Scrambler: the center's power of `SCIENCE_GPSScrambler` makes a marker that grants
+    // its allies' vehicles and infantry a stealth within its final 100 m, for good. A grant of a
+    // kind the import does not read, and one of levels, drop their buttons.
+    const OBJECTS: &str = "\
+        Object Center\n CommandSet = CenterSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Scrambler\n  OCL = Scrambler\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Odd\n  OCL = Odd\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Leveled\n  OCL = Scrambler\n\
+          UpgradeOCL = SCIENCE_Two Scrambler\n  CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n\
+        Object Scrambler\n Behavior = GrantStealthBehavior M1\n  StartRadius = 20.0\n\
+          FinalRadius = 100.0\n  RadiusGrowRate = 10.0\n  KindOf = VEHICLE INFANTRY\n End\nEnd\n\
+        Object Odd\n Behavior = GrantStealthBehavior M1\n  FinalRadius = 100.0\n\
+          KindOf = INFANTRY BLAST_CRATER\n End\nEnd\n";
+    const LISTS: &str = "\
+        ObjectCreationList Scrambler\n CreateObject\n  ObjectNames = Scrambler\n  Count = 1\n End\n\
+         End\n\
+        ObjectCreationList Odd\n CreateObject\n  ObjectNames = Odd\n  Count = 1\n End\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Scrambler\n ReloadTime = 240000\n RequiredScience = SCIENCE_GPSScrambler\n\
+         SharedSyncedTimer = Yes\nEnd\n\
+        SpecialPower Odd\n ReloadTime = 1000\n RequiredScience = SCIENCE_GPSScrambler\nEnd\n\
+        SpecialPower Leveled\n ReloadTime = 1000\n RequiredScience = SCIENCE_GPSScrambler\nEnd\n";
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Scrambler\n 2 = Command_Odd\n\
+         3 = Command_Leveled\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Scrambler\n Command = SPECIAL_POWER\n SpecialPower = Scrambler\nEnd\n\
+        CommandButton Command_Odd\n Command = SPECIAL_POWER\n SpecialPower = Odd\nEnd\n\
+        CommandButton Command_Leveled\n Command = SPECIAL_POWER\n SpecialPower = Leveled\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.creation_lists.read(LISTS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let center = rules.objects.named("Center").unwrap();
+    names.unit_type(center, &rules).unwrap();
+    let produced = Produced::of(&rules, names, Additions::default());
+    let import = &produced.import;
+    let names = PowerNames::of("Scrambler").unwrap();
+    let id = declared("power_scrambler");
+    assert_eq!(
+        produced
+            .stores
+            .additions
+            .commands(&TypeName::named("center")),
+        std::slice::from_ref(&id)
+    );
+    let cast = PowerCast::Landing(PowerLanding {
+        own: Landing {
+            area: declared("scrambler"),
+            modifier: declared("stealth_granted"),
+            duration_ms: None,
+        },
+        levels: Vec::new(),
+    });
+    let reload = PowerReload {
+        reload_ms: 240_000,
+        holder: CooldownHolder::Player,
+        public: false,
+    };
+    let expected = ImportedAction {
+        keys: cast.keys(Some(names.when()), reload, "action-power-scrambler"),
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(import.actions[&id], expected);
+    // Its one landing, its modifier of no time.
+    let table = Toml::write(&import.actions[&id].table());
+    let resolve = &table[table.find("[[on_resolve]]").unwrap()..];
+    assert!(!resolve.contains("duration_ms"), "{resolve}");
+    assert!(!resolve.contains("first"), "{resolve}");
+    assert!(resolve.contains("id = \"stealth_granted\""), "{resolve}");
+    // The marker an area of 100 m, its final radius, of its allies' vehicles or infantry, at
+    // once.
+    let affects =
+        ["allies:infantry", "allies:vehicle"].map(|text| FilterData::parse(text).unwrap());
+    let area = AreaWrite {
+        radius: Num::int(100),
+        duration_ms: 0,
+        affects: AnyOf::new(affects.into()),
+    };
+    let areas: Vec<(&str, &AreaWrite)> = produced
+        .stores
+        .additions
+        .iter()
+        .filter_map(|(name, added)| Some((name.as_str(), added.area.as_ref()?)))
+        .collect();
+    assert_eq!(areas, [("scrambler", &area)]);
+    // The science's perk gives the power's tag; the grant's modifier, the tag of its name.
+    assert_eq!(
+        import.powers.modifiers,
+        BTreeMap::from([(
+            declared("science_gpsscrambler"),
+            ImportedModifier::tagged(&declared("power_scrambler"))
+        )])
+    );
+    let granted = ImportedModifier::tagged(&rules.names.stealth_granted);
+    assert_eq!(produced.stores.modifiers.of("stealth_granted"), &granted);
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Scrambler", PowerDropCause::GrantReach),
+            ("Command_Odd", PowerDropCause::Grant),
+            ("Command_Leveled", PowerDropCause::NoMarker),
         ]
     );
 }

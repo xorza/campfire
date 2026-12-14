@@ -28,6 +28,7 @@ use campfire_math::Distance;
 use campfire_projectiles::{
     CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData, SteerDataBuilder,
 };
+use campfire_values::AnyOf;
 use campfire_values::PackagePath;
 use campfire_values::Ranked;
 use campfire_values::Scalar;
@@ -366,6 +367,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     let structures_and_shrubs = ["enemies:structure", "all:shrubbery"]
         .map(|text| FilterData::parse(text).unwrap())
         .to_vec();
+    let structures_and_shrubs = AnyOf::new(structures_and_shrubs).unwrap();
     assert_eq!(popper.hits(), &ProjectileHits::Units(structures_and_shrubs));
     // The knife's 833 ms are 25 frames, ⌈833 × 0.03⌉, so 833 ms again, once for each target as
     // its `PER_ATTACK` says.
@@ -693,7 +695,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .fall_gravity(int(900))
         .build()
         .unwrap();
-    let structures = vec![FilterData::parse("enemies:structure").unwrap()];
+    let structures = AnyOf::from(FilterData::parse("enemies:structure").unwrap());
     let missile = {
         let hits = ProjectileHits::Units(structures.clone());
         ProjectileData::new(int(225), int(2), hits, ProjectileFlightData::Steered(steer)).unwrap()
@@ -749,7 +751,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .acceleration(int(675))
         .lock(int(75))
         .point_lock(int(75) / 2);
-    let structures = vec![FilterData::parse("enemies:structure").unwrap()];
+    let structures = AnyOf::from(FilterData::parse("enemies:structure").unwrap());
     let steered = |steer: SteerDataBuilder| {
         let hits = ProjectileHits::Units(structures.clone());
         let flight = ProjectileFlightData::Steered(steer.build().unwrap());

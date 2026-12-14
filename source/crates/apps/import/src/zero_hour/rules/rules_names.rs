@@ -1,5 +1,5 @@
 use campfire_common::DeclaredName;
-use campfire_values::{FilterData, FilterTag, RelationSet, Stat, TagFilterData};
+use campfire_values::{AnyOf, FilterData, FilterTag, RelationSet, Stat, TagFilterData};
 
 use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
@@ -236,11 +236,14 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, Camouflage is a tag; 09-zero-hour.md, A `StealthDetectorUpdate` detects).
     pub(crate) can_stealth: DeclaredName,
     pub(crate) detector: DeclaredName,
-    /// The test of a unit that holds `can_stealth`, which a stealth of `InnateStealth = No`
-    /// requires; and of a unit that does not hide, of no engine tag `hiding`, which the idle scan
+    /// The tag of a unit a power granted its stealth, which a stealth of `InnateStealth = No`
+    /// requires as it does `can_stealth` (other-powers.md, A grant is a modifier of no end).
+    pub(crate) stealth_granted: DeclaredName,
+    /// The test of a unit that holds `can_stealth` or `stealth_granted`, which a stealth of
+    /// `InnateStealth = No` requires; and of a unit that does not hide, of no engine tag `hiding`, which the idle scan
     /// of a type that hides requires but of `AutoAcquireEnemiesWhenIdle`'s `Stealthed`
     /// (04-capabilities/control.md, A hiding unit scans as its type allows).
-    pub(crate) camouflaged: TagFilterData,
+    pub(crate) camouflaged: AnyOf<TagFilterData>,
     pub(crate) shown: TagFilterData,
     /// The test of a unit shown to its enemies and the neutrals, of neither engine tag `hiding` nor
     /// `constructing`, as `ShroudRevealToAllRange` looks (09-zero-hour.md, `ShroudRevealToAllRange`
@@ -480,7 +483,11 @@ impl Default for RulesNames {
             counts_for_victory: name("counts_for_victory"),
             base_defense: name("base_defense"),
             radar: name("radar"),
-            camouflaged: tagged(&name("can_stealth"), false),
+            camouflaged: AnyOf::new(vec![
+                tagged(&name("can_stealth"), false),
+                tagged(&name("stealth_granted"), false),
+            ])
+            .expect("two filters"),
             shown: tagged(&name("hiding"), true),
             exposed: TagFilterData::new([&name("hiding"), &name("constructing")].map(|name| {
                 FilterTag {
@@ -489,6 +496,7 @@ impl Default for RulesNames {
                 }
             })),
             can_stealth: name("can_stealth"),
+            stealth_granted: name("stealth_granted"),
             detector: name("detector"),
             dozer: name("dozer"),
             harvester: name("harvester"),
@@ -684,12 +692,19 @@ mod tests {
         for (filter, text) in [
             (&names.built, "all:!constructing"),
             (&names.unorphaned, "all:!orphaned"),
-            (&names.camouflaged, "all:can_stealth"),
             (&names.shown, "all:!hiding"),
             (&names.exposed, "all:!hiding:!constructing"),
         ] {
             assert_eq!(*filter.filter(), FilterData::parse(text).unwrap(), "{text}");
         }
+        let camouflaged = names
+            .camouflaged
+            .iter()
+            .map(|filter| filter.filter().to_string());
+        assert_eq!(
+            camouflaged.collect::<Vec<_>>(),
+            ["all:can_stealth", "all:stealth_granted"]
+        );
         // The upgrade's tag is its kind's; a crate's level and a second life are one of both.
         let tag = |kind, condition| names.set_condition(kind, condition).as_str();
         assert_eq!(

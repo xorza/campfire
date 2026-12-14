@@ -38,8 +38,8 @@ use crate::pins::{
     DemolitionsSteps, DeploySteps, DroneSteps, DropZoneSteps, EntrySteps, FrenzySteps,
     GarrisonSteps, HelicopterSteps, HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks,
     OrdersSteps, PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps,
-    SetsSteps, ShieldSteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps,
-    TransportSteps, TunnelSteps, WorkerSteps,
+    ScramblerSteps, SetsSteps, ShieldSteps, StealSteps, StealthSteps, SuperweaponSteps,
+    SupplySteps, ToxinSteps, TransportSteps, TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -48,6 +48,7 @@ use crate::power_play::PowerPlay;
 use crate::repair_play::RepairPlay;
 use crate::salvage_play::SalvagePlay;
 use crate::science_play::SciencePlay;
+use crate::scrambler_play::ScramblerPlay;
 use crate::sets_play::SetsPlay;
 use crate::shield_play::ShieldPlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
@@ -128,6 +129,7 @@ pub(crate) enum PlayOutcome {
     Nuke(SuperweaponSteps),
     ScudStorm(SuperweaponSteps),
     Frenzy(FrenzySteps),
+    Scrambler(ScramblerSteps),
     Base(BotMatchEnd),
     Attack(BotMatchEnd),
     Drive(StartDrive),
@@ -277,6 +279,9 @@ impl PlayRunner<'_> {
                 SuperweaponPlay::SCUD_STORM.run(packages, rate, tools, failures)?,
             ),
             Play::Frenzy => PlayOutcome::Frenzy(FrenzyPlay::run(packages, rate, tools, failures)?),
+            Play::Scrambler => {
+                PlayOutcome::Scrambler(ScramblerPlay::run(packages, rate, tools, failures)?)
+            }
             Play::Base => PlayOutcome::Base(BasePlay::run(packages, rate, tools, failures)?),
             Play::Attack => PlayOutcome::Attack(AttackPlay::run(packages, rate, tools, failures)?),
             Play::Drive => PlayOutcome::Drive(StartDrive::run(packages, rate, tools, failures)?),

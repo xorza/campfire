@@ -34,7 +34,9 @@ fn a_shell_flies_its_weapons_speed_on_its_curve_and_hits_what_its_mask_names() {
     // The default mask, structures; an ally's, an enemy's, and one's own structures; none.
     let hits = |filters: &[&str]| {
         let filters = filters.iter().map(|text| FilterData::parse(text).unwrap());
-        Ok(ProjectileHits::Units(filters.collect()))
+        Ok(ProjectileHits::Units(
+            AnyOf::new(filters.collect()).unwrap(),
+        ))
     };
     assert_eq!(fired("").map(hits_of), hits(&["enemies:structure"]));
     assert_eq!(
@@ -97,7 +99,7 @@ fn a_neutron_missile_steers_from_rest_to_over_its_target_and_drops_onto_it() {
         .cruise(CruiseData::new(Num::int(500), Num::int(30)))
         .build()
         .unwrap();
-    let hits = ProjectileHits::Units([FilterData::parse("enemies:structure").unwrap()].into());
+    let hits = ProjectileHits::Units(AnyOf::from(FilterData::parse("enemies:structure").unwrap()));
     let expected = ProjectileData::new(
         Num::int(600),
         Num::int(14),

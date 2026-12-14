@@ -1,7 +1,7 @@
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
-use campfire_names::{Filter, TagNames};
+use campfire_names::{Filter, Filters, TagNames};
 use campfire_sim::MatchRate;
 use campfire_stats::{Affects, ModifierBook};
 use campfire_units::UnitTypes;
@@ -12,12 +12,12 @@ use crate::error::AreaDataError;
 
 /// An area type as a match runs it: its radius, its delay and its duration in ticks, what it
 /// reaches, and the modifiers it holds inside.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AreaSpec {
     pub radius: Distance,
     pub delay: Ticks,
     pub duration: Ticks,
-    pub affects: Filter,
+    pub affects: Filters,
     pub inside: Inside,
 }
 
@@ -47,7 +47,10 @@ impl AreaSpec {
             radius: data.radius,
             delay: ticks(data.delay_ms)?,
             duration: ticks(data.duration_ms)?,
-            affects: Filter::resolve_or_enemies(data.affects.as_ref(), tags)?,
+            affects: match &data.affects {
+                Some(affects) => Filters::resolve(affects.as_slice(), tags)?,
+                None => Filters::from(Filter::of_relations(RelationSet::Enemies, tags)),
+            },
             inside: Inside([
                 inside(Affects::Source, &data.inside.caster)?,
                 inside(others(RelationSet::Allies), &data.inside.allies)?,

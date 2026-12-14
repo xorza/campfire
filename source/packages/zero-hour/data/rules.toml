@@ -304,6 +304,10 @@ blocks = ["target"]
 # requires, and a detector, of a `StealthDetectorUpdate`, which shows its player hidden enemies.
 [tags.can_stealth]
 
+# A unit a `GrantStealthBehavior` granted its stealth, which a stealth of `InnateStealth = No`
+# requires as it does `can_stealth`.
+[tags.stealth_granted]
+
 [tags.detector]
 detects = true
 

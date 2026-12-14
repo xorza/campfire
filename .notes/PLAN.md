@@ -30,7 +30,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R18. The other powers**, as [its proposal](../docs/design/other-powers.md) ends it, in batches:
-  - [ ] **Batch 2: the GPS Scrambler.** An area may affect by any of its filters (areas); a stealth may need any of its tags (vision); a grant is a modifier of no end (import).
   - [ ] **Batch 3: the units at the aim.** A spawn may count and scatter (actions); the Rebel Ambush and the Spy Drone convert (import).
   - [ ] **Batch 4: Sneak Attack.** A cast may place its unit (actions, client); a start becomes its tunnel (import).
   - [ ] **Batch 5: the disabling strikes.** The Leaflet Drop's and the EMP Pulse's ends disable, a homing bomb falls straight, and a minefield may ring a point (actions, import), so the cluster mines and the MOAB convert.

@@ -23,6 +23,7 @@ internals = [
     "campfire-interaction/internals",
     "campfire-logging/internals",
     "campfire-math/internals",
+    "campfire-names/internals",
     "campfire-navigation/internals",
     "campfire-orders/internals",
     "campfire-package/internals",
@@ -61,6 +62,7 @@ campfire-logging.workspace = true
 campfire-math.workspace = true
 campfire-measure = { workspace = true, optional = true }
 campfire-mode = { workspace = true, features = ["internals"] }
+campfire-names.workspace = true
 campfire-navigation.workspace = true
 campfire-orders.workspace = true
 campfire-package.workspace = true

@@ -165,4 +165,13 @@ pub enum PowerDropCause {
     /// body that comes within it where the original's reaches each center (other-powers.md, A
     /// frenzy is an area's timed modifier).
     BonusReach,
+    /// Its marker's grant of a stealth is of a kind the import does not read or of no tag, or of a
+    /// radius the engine does not hold (other-powers.md, A grant is a modifier of no end).
+    Grant,
+    /// Its grant's reach: its area reaches once at its final radius where the original's grows
+    /// to it over its frames, no rider of a container takes it, it reaches each body that comes
+    /// within it where the original's reaches each center, and a unit it reaches hides after its
+    /// stealth's delay where the original's hides at once (other-powers.md, A grant is a modifier
+    /// of no end).
+    GrantReach,
 }

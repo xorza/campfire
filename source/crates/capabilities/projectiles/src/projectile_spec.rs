@@ -139,7 +139,7 @@ impl ProjectileSpec {
     ) -> Result<Self, UnknownName> {
         let hits = match data.hits() {
             ProjectileHits::Nothing => Filters::default(),
-            ProjectileHits::Units(filters) => Filters::resolve(filters, tags)?,
+            ProjectileHits::Units(filters) => Filters::resolve(filters.as_slice(), tags)?,
         };
         let per_tick = |speed: Num| {
             speed

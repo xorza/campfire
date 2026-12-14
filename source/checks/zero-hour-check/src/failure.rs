@@ -15,9 +15,10 @@ use crate::pins::{
     FrenzySteps, GarrisonSteps, HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps,
     LookCounts, MapCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps,
     PlanSteps, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
-    SaleSteps, SalvageSteps, ScienceSteps, SetsSteps, ShieldSteps, SoundCounts, StealSteps,
-    StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn,
-    ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SoundCounts,
+    StealSteps, StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps,
+    TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts,
+    WorkerSteps,
 };
 use crate::play::Play;
 
@@ -290,6 +291,9 @@ pub(crate) enum CheckFailure {
     /// The Frenzy play's damage, its spared dozer or its time differ from the expected.
     #[display("it played Frenzy as {_0}")]
     FrenzyPlay(Box<Differs<FrenzySteps>>),
+    /// The GPS Scrambler play's hiding, its spared center or its time differ from the expected.
+    #[display("it played the GPS Scrambler as {_0}")]
+    ScramblerPlay(Box<Differs<ScramblerSteps>>),
     /// A superweapon play's timers or strike differ from the expected.
     #[display("it played the superweapon as {_0}")]
     SuperweaponPlay(Box<Differs<SuperweaponSteps>>),

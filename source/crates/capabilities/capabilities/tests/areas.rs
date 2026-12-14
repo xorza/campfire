@@ -26,8 +26,8 @@ use campfire_stats::{
 use campfire_units::internals::Spawn;
 use campfire_units::{Body, Dead, Life, UnitTypeCore, UnitTypes, Units, UnitsWorld};
 use campfire_values::{
-    Block, EngineTag, FilterData, Number, PackageIndex, ParamRef, Rank, Relation, RelationSet,
-    Scalar, TagSet, Team, TypeScope, VisionShare,
+    AnyOf, Block, EngineTag, FilterData, Number, PackageIndex, ParamRef, Rank, Relation,
+    RelationSet, Scalar, TagSet, Team, TypeScope, VisionShare,
 };
 
 use crate::abilities::{changing, effect, half_meters, int};
@@ -457,7 +457,7 @@ fn a_landing_lands_at_the_point_its_list_reached_or_where_its_unit_stands() {
 }
 
 #[test]
-fn an_area_holds_its_inside_modifiers_by_attitude_and_hits_what_its_filter_selects() {
+fn an_area_holds_its_inside_modifiers_by_attitude_and_hits_what_any_of_its_filters_selects() {
     let declared = [
         Capability::Stats,
         Capability::Combat,
@@ -485,13 +485,18 @@ fn an_area_holds_its_inside_modifiers_by_attitude_and_hits_what_its_filter_selec
         );
         Stats::modifier(&game, PackageIndex::MODE, name).unwrap()
     });
-    // Radius 2 and 100 ms, 3 ticks at 30 a second; it hits only enemy grunts, and holds a
-    // modifier of its own on its caster, its caster's allies and its enemies.
+    // Radius 2 and 100 ms, 3 ticks at 30 a second; it hits the enemies either of its filters
+    // selects, the grunts and the others, but no ally, and holds a modifier of its own on its
+    // caster, its caster's allies and its enemies.
     let data = AreaData {
         radius: Distance::new(Num::int(2)).unwrap(),
         delay_ms: 0,
         duration_ms: 100,
-        affects: Some(FilterData::parse("enemies:grunt").unwrap()),
+        affects: AnyOf::new(
+            ["enemies:grunt", "enemies:!grunt"]
+                .map(|text| FilterData::parse(text).unwrap())
+                .into(),
+        ),
         inside: AreaInsideData {
             caster: Some(DeclaredName::new("cover").unwrap()),
             allies: Some(DeclaredName::new("rally").unwrap()),
@@ -570,14 +575,15 @@ fn an_area_holds_its_inside_modifiers_by_attitude_and_hits_what_its_filter_selec
     ];
 
     // It lands in tick 0 and holds its modifiers from that tick, on the hidden enemy too. It
-    // triggers in tick 1, where its filter decides alone: 50 to the enemy grunt inside, and to no
+    // triggers in tick 1, where its filters decide alone: 50 to the enemy grunt inside by the
+    // first, to the other enemies inside by the second, the hidden one's block aside, and to no
     // other.
     Abilities::cast(&mut game, caster, ActionTarget::Point(point(1, 0)));
     game.run_until(1);
     assert_eq!(held(&game), inside);
     game.run_until(2);
     let healths = units.map(|unit| Stats::health(&game, unit));
-    assert_eq!(healths, [500, 500, 450, 500, 500, 500, 500]);
+    assert_eq!(healths, [500, 500, 450, 450, 450, 500, 500]);
     // It ends in tick 3, and its modifiers with it.
     game.run_until(3);
     assert_eq!(held(&game), inside);

@@ -286,8 +286,8 @@ impl ProductionImport {
         for (name, modifier) in import.powers.take_overcharges() {
             (cx.stores.modifiers).insert(ModifierSource::Overcharge, name, modifier)?;
         }
-        for (name, modifier) in import.powers.take_bonuses() {
-            (cx.stores.modifiers).insert(ModifierSource::Frenzy, name, modifier)?;
+        for (name, modifier) in import.powers.take_landings() {
+            (cx.stores.modifiers).insert(ModifierSource::PowerArea, name, modifier)?;
         }
         let planned = import
             .plans
@@ -967,9 +967,9 @@ mod ping_scan;
 mod plan_cast;
 pub(crate) mod plan_import;
 mod plan_names;
-mod power_bonus;
 pub(crate) mod power_cast;
 mod power_import;
+mod power_landing;
 mod power_level;
 mod power_strike;
 mod strike_list;

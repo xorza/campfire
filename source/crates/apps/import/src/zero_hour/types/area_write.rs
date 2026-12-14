@@ -1,5 +1,5 @@
 use campfire_math::Num;
-use campfire_values::FilterData;
+use campfire_values::{AnyOf, FilterData};
 use serde::Serialize;
 
 /// An area type's section as the import writes it: its radius, how long it lasts, and the units
@@ -10,7 +10,7 @@ pub(crate) struct AreaWrite {
     #[serde(skip_serializing_if = "is_zero")]
     pub(crate) duration_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) affects: Option<FilterData>,
+    pub(crate) affects: Option<AnyOf<FilterData>>,
 }
 
 /// Whether `ms` is 0, which data leaves out.

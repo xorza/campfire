@@ -12,7 +12,7 @@ use campfire_declarations::ById;
 use campfire_deliveries::{Deliveries, Delivering};
 use campfire_geometry::{Bounds, Grid, Polygon};
 use campfire_math::{Distance, Num, Vec3};
-use campfire_names::Filter;
+use campfire_names::{Filter, Filters};
 use campfire_players::{Players, PlayersWorld};
 use campfire_production::Production;
 use campfire_script::FailureKind;
@@ -609,7 +609,7 @@ fn a_unit_of_a_stealth_hides_once_no_break_held_for_its_delay() {
         delay: Ticks::new(3),
         breaks: breaks.iter().copied().collect(),
         step_max: Num::ONE,
-        requires: all,
+        requires: Filters::from(all),
         rider: false,
     };
     let every = [
@@ -710,7 +710,7 @@ fn a_stealth_waits_for_the_tags_it_requires() {
         delay: Ticks::new(3),
         breaks: Breaks::default(),
         step_max: Num::ZERO,
-        requires,
+        requires: Filters::from(requires),
         rider: false,
     };
     load_stealthy(&mut game, "camo", stealth);
@@ -746,13 +746,13 @@ fn a_stealth_by_its_rider_takes_its_first_riders_rules_and_its_own_while_none_ri
         delay: Ticks::ZERO,
         breaks: Breaks::default(),
         step_max: Num::ZERO,
-        requires: all,
+        requires: Filters::from(all),
         rider: true,
     };
-    load_stealthy(&mut game, "bike", bike);
+    load_stealthy(&mut game, "bike", bike.clone());
     let camo = Stealth {
         delay: Ticks::new(3),
-        requires: Filter::of_match(&game, "all:test_detects"),
+        requires: Filters::from(Filter::of_match(&game, "all:test_detects")),
         rider: false,
         ..bike
     };
@@ -798,7 +798,7 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
         delay: Ticks::ZERO,
         breaks: Breaks::default(),
         step_max: Num::ZERO,
-        requires: all,
+        requires: Filters::from(all),
         rider: false,
     };
     load_stealthy(&mut game, "sneak", stealth);
@@ -992,7 +992,7 @@ fn an_area_of_sight_shows_its_casters_team_the_cells_round_it_while_it_lasts() {
         delay: Ticks::ZERO,
         breaks: Breaks::default(),
         step_max: Num::ZERO,
-        requires: all,
+        requires: Filters::from(all),
         rider: false,
     };
     load_stealthy(&mut game, "sneak", stealth);

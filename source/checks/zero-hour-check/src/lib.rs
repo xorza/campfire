@@ -72,6 +72,7 @@ mod probe_arg;
 mod repair_play;
 mod salvage_play;
 mod science_play;
+mod scrambler_play;
 mod sets_play;
 mod shield_play;
 mod skirmish_play;

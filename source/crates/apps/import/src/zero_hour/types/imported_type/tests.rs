@@ -1,6 +1,6 @@
 use campfire_codec::Toml;
 use campfire_combat::UnitOffset;
-use campfire_values::{FilterData, TagFilterData};
+use campfire_values::{AnyOf, FilterData, TagFilterData};
 use campfire_vision::StealthData;
 
 use super::*;
@@ -898,7 +898,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         delay_ms: 0,
         breaks: Vec::new(),
         speed_max: None,
-        requires: TagFilterData::default(),
+        requires: AnyOf::default(),
         rider: false,
     };
     let hiding = TypeAdditions {

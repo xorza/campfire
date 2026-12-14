@@ -3,7 +3,7 @@ use campfire_geometry::MAX_BOUND;
 use campfire_math::Num;
 use campfire_script::{ApiVersion, Status};
 use campfire_script::{DataSection, DataTable};
-use campfire_values::{FilterData, RelationSet};
+use campfire_values::{AnyOf, FilterData, RelationSet};
 use serde::de::Error;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -105,8 +105,8 @@ pub struct CurveData {
 pub enum ProjectileHits {
     /// No unit: it flies to its end, as Snow Owl flies to its point.
     Nothing,
-    /// The units any of its filters selects, of which it holds one at least.
-    Units(Vec<FilterData>),
+    /// The units any of its filters selects.
+    Units(AnyOf<FilterData>),
 }
 
 impl ProjectileData {
@@ -552,10 +552,10 @@ impl Serialize for SteerData {
 impl ProjectileHits {
     /// The units of `enemies`, which a projectile hits when its data names none.
     pub fn enemies() -> Self {
-        Self::Units(vec![FilterData {
+        Self::Units(AnyOf::from(FilterData {
             relations: RelationSet::Enemies,
             tags: Vec::new(),
-        }])
+        }))
     }
 }
 
@@ -583,15 +583,14 @@ impl<'de> Deserialize<'de> for ProjectileHits {
         };
         match Fields::deserialize(deserializer)? {
             Fields::One(text) if text == "none" => Ok(Self::Nothing),
-            Fields::One(text) => Ok(Self::Units(vec![filter(&text)?])),
-            Fields::Any(texts) if texts.is_empty() => Err(D::Error::custom(
-                "a list of hits holds a filter at least; `none` hits no unit",
-            )),
-            Fields::Any(texts) => texts
-                .iter()
-                .map(|text| filter(text))
-                .collect::<Result<_, _>>()
-                .map(Self::Units),
+            Fields::One(text) => Ok(Self::Units(AnyOf::from(filter(&text)?))),
+            Fields::Any(texts) => {
+                let filters = texts.iter().map(|text| filter(text));
+                let filters = filters.collect::<Result<Vec<_>, _>>()?;
+                AnyOf::new(filters).map(Self::Units).ok_or_else(|| {
+                    D::Error::custom("a list of hits holds a filter at least; `none` hits no unit")
+                })
+            }
         }
     }
 }

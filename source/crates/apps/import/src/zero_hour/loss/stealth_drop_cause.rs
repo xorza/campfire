@@ -10,8 +10,7 @@ pub enum StealthDropCause {
     BlackMarket,
     /// It tests its object's status, `RequiredStatus` or `ForbiddenStatus`.
     Status,
-    /// A special power grants it, `GrantedBySpecialPower`, which waits for the GPS Scrambler's
-    /// power.
+    /// Only a special power's grant turns it on, `GrantedBySpecialPower`.
     Granted,
     /// It detects objects of some kinds alone but the mines, `ExtraRequiredKindOf`, or none of
     /// some, `ExtraForbiddenKindOf`.

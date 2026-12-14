@@ -7,11 +7,12 @@ use campfire_airfields::RunEdge;
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num};
 use campfire_production::{DriveData, DriveFastData, DrivenData};
-use campfire_values::{FilterData, Stat, TagFilterData};
+use campfire_values::{AnyOf, FilterData, Stat, TagFilterData};
 
 use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::ini::creation_list_ini::{CreationNugget, IniAttack};
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_power::{CreateLocation, IniOclPower};
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
@@ -36,11 +37,11 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::ping_scan::PingScan;
-use crate::zero_hour::stages::production_import::power_bonus::{
-    BonusLanding, BonusPulse, PowerBonus,
-};
 use crate::zero_hour::stages::production_import::power_cast::{
     BlastSpawn, PowerCast, PowerNames, PowerReload,
+};
+use crate::zero_hour::stages::production_import::power_landing::{
+    Landing, LandingPulse, PowerLanding,
 };
 use crate::zero_hour::stages::production_import::power_level::PowerLevel;
 use crate::zero_hour::stages::production_import::power_strike::PowerStrike;
@@ -71,18 +72,19 @@ pub(crate) struct PowerImport {
     toggles: BTreeSet<DeclaredName>,
     /// The slots the attacks of powers lock.
     locks: BTreeSet<WeaponSlot>,
-    /// The modifiers frenzies apply for their time, by their names.
-    bonuses: BTreeMap<DeclaredName, ImportedModifier>,
+    /// The modifiers the areas of powers apply, by their names.
+    landings: BTreeMap<DeclaredName, ImportedModifier>,
 }
 
 /// The one object a power's list makes, which the cast's area is: of a single-burst
 /// `AutoHealBehavior` that starts on; of a `WeaponBonusUpdate` of a condition whose object its
-/// `DeletionUpdate` deletes before it gives again, a bonus's one pulse; or of a
-/// `DynamicShroudClearingRangeUpdate`, a ping.
+/// `DeletionUpdate` deletes before it gives again, a bonus's one pulse; of a
+/// `GrantStealthBehavior`, a grant; or of a `DynamicShroudClearingRangeUpdate`, a ping.
 #[derive(Debug, Clone, Copy)]
 enum Marker<'r> {
     Burst(&'r IniObject, &'r IniAutoHeal),
     Bonus(&'r IniObject, &'r IniWeaponBonus),
+    Grant(&'r IniObject, &'r IniGrantStealth),
     Ping(&'r IniObject),
 }
 
@@ -114,6 +116,9 @@ impl<'r> Marker<'r> {
         {
             let once = (object.deletion_ms()).is_some_and(|[_, most]| most < bonus.delay_ms);
             return once.then_some(Self::Bonus(object, bonus));
+        }
+        if let Some(grant) = object.grant_stealth() {
+            return Some(Self::Grant(object, grant));
         }
         object.shroud_change().map(|_| Self::Ping(object))
     }
@@ -272,6 +277,7 @@ impl PowerImport {
             match Marker::of(rules, list).ok_or(PowerDropCause::NoMarker)? {
                 Marker::Burst(object, heal) => self.burst(cx, &at, object, heal)?,
                 Marker::Bonus(object, bonus) => self.bonus(cx, &at, object, bonus)?,
+                Marker::Grant(object, grant) => self.grant(cx, &at, object, grant)?,
                 Marker::Ping(object) => Self::ping(cx, needed, producer, &at, object)?,
             }
         };
@@ -301,7 +307,7 @@ impl PowerImport {
                 .iter()
                 .map(|upgrade| match Marker::of(rules, &upgrade.list) {
                     Some(Marker::Burst(_, heal)) => Some((upgrade.science.as_str(), heal)),
-                    Some(Marker::Bonus(..) | Marker::Ping(_)) | None => None,
+                    Some(Marker::Bonus(..) | Marker::Grant(..) | Marker::Ping(_)) | None => None,
                 });
         let upgrades = upgrades
             .collect::<Option<Vec<_>>>()
@@ -340,7 +346,9 @@ impl PowerImport {
         cx.stores.additions.type_mut(typed.name).area = Some(AreaWrite {
             radius,
             duration_ms: 0,
-            affects: Some(FilterData::parse("allies:vehicle").expect("a filter the import gives")),
+            affects: Some(AnyOf::from(
+                FilterData::parse("allies:vehicle").expect("a filter the import gives"),
+            )),
         });
         let unit = NamedObject {
             name: typed.name.clone(),
@@ -385,13 +393,13 @@ impl PowerImport {
         let science = (at.power.science.as_deref()).ok_or(PowerDropCause::NoScience)?;
         let names = PowerNames::of(at.name).map_err(|_| PowerDropCause::LongName)?;
         // Nothing is typed until every marker converts, so a dropped frenzy leaves no type.
-        let own = (object, BonusPulse::of(rules, own)?);
+        let own = (object, LandingPulse::frenzy(rules, own)?);
         let mut levels = Vec::new();
         for upgrade in &at.module.upgrades {
             let Some(Marker::Bonus(object, bonus)) = Marker::of(rules, &upgrade.list) else {
                 return Err(PowerDropCause::NoMarker);
             };
-            let pulse = BonusPulse::of(rules, bonus)?;
+            let pulse = LandingPulse::frenzy(rules, bonus)?;
             levels.push((
                 upgrade.science.as_str(),
                 perk(&upgrade.science)?,
@@ -418,7 +426,7 @@ impl PowerImport {
         }
         let reach = PowerDropCause::BonusReach;
         cx.stores.losses.drop(Dropped::of(at.button.name, reach));
-        let cast = PowerCast::Bonus(PowerBonus {
+        let cast = PowerCast::Landing(PowerLanding {
             own,
             levels: bonus_levels,
         });
@@ -432,13 +440,53 @@ impl PowerImport {
         ))
     }
 
+    /// The cast of the power `at`, whose marker `object` grants a stealth by `grant`
+    /// (other-powers.md, A grant is a modifier of no end): of the power's science, whose perk
+    /// gives the producer the cast's tag; its marker an area of the allies of its kinds that
+    /// applies the grant's modifier for good, the modifier made once.
+    fn grant<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        at: &PowerAt<'r, '_>,
+        object: &'r IniObject,
+        grant: &'r IniGrantStealth,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        if !at.module.upgrades.is_empty() {
+            return Err(PowerDropCause::NoMarker);
+        }
+        let science = (at.power.science.as_deref()).ok_or(PowerDropCause::NoScience)?;
+        let names = PowerNames::of(at.name).map_err(|_| PowerDropCause::LongName)?;
+        let perk = ImportName::latin(science).declared();
+        let perk = perk.map_err(|_| PowerDropCause::LongName)?;
+        let pulse = LandingPulse::grant(&cx.rules.names, grant)?;
+        let own = self.land(cx, (object, pulse))?;
+        if !self.lists.contains_key(at.name) {
+            names.grant(&mut self.modifiers, perk);
+        }
+        let reach = PowerDropCause::GrantReach;
+        cx.stores.losses.drop(Dropped::of(at.button.name, reach));
+        let cast = PowerCast::Landing(PowerLanding {
+            own,
+            levels: Vec::new(),
+        });
+        let sciences = vec![science.to_owned()];
+        Ok(at.made(
+            cx,
+            names.id.clone(),
+            Some(names.when()),
+            cast,
+            sciences,
+            None,
+        ))
+    }
+
     /// The landing of the marker `object` of the pulse `pulse`: its type an area of the pulse's
-    /// range and allies, and the pulse's modifier kept, once.
+    /// range and filters, and the pulse's modifier kept, once.
     fn land<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
-        (object, pulse): (&'r IniObject, BonusPulse),
-    ) -> Result<BonusLanding, PowerDropCause> {
+        (object, pulse): (&'r IniObject, LandingPulse),
+    ) -> Result<Landing, PowerDropCause> {
         let typed = cx.names.unit_type(object, cx.rules);
         let typed = typed.map_err(|_| PowerDropCause::NoMarker)?;
         let area = typed.name.declared().clone();
@@ -447,10 +495,10 @@ impl PowerImport {
             duration_ms: 0,
             affects: Some(pulse.affects),
         });
-        self.bonuses
+        self.landings
             .entry(pulse.name.clone())
             .or_insert(pulse.modifier);
-        Ok(BonusLanding {
+        Ok(Landing {
             area,
             modifier: pulse.name,
             duration_ms: pulse.duration_ms,
@@ -811,9 +859,9 @@ impl PowerImport {
         })
     }
 
-    /// The modifiers its frenzies apply, by their names, taken once.
-    pub(super) fn take_bonuses(&mut self) -> BTreeMap<DeclaredName, ImportedModifier> {
-        mem::take(&mut self.bonuses)
+    /// The modifiers the areas of its powers apply, by their names, taken once.
+    pub(super) fn take_landings(&mut self) -> BTreeMap<DeclaredName, ImportedModifier> {
+        mem::take(&mut self.landings)
     }
 
     /// The modifiers its overcharges hold while on, by their names, taken once.

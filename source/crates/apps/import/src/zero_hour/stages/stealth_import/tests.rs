@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use campfire_math::Num;
-use campfire_values::FilterTag;
+use campfire_values::{FilterTag, TagFilterData};
 
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
@@ -153,7 +153,7 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
     };
     // 2500 ms is 75 frames, 75 × 100 / 3 = 2500 ms; 33 ms rounds up to one frame, 33 ms. Each
     // slot's shot is the one break `fire`, listed once.
-    let all = TagFilterData::default();
+    let all = AnyOf::default();
     assert_eq!(
         of("Hero").stealth,
         Some(stealth(2500, &[StealthBreak::Fire], None, all.clone()))
@@ -163,10 +163,14 @@ fn a_stealth_takes_its_delay_breaks_and_speed_and_a_detector_its_tag_and_range()
         of("Scout").stealth,
         Some(stealth(2000, &[StealthBreak::Move], three, all.clone()))
     );
-    let camouflaged = TagFilterData::new([FilterTag {
-        name: declared("can_stealth"),
-        negated: false,
-    }]);
+    // A stealth that is not innate hides by its upgrade's tag or a power's grant's.
+    let tag = |name: &str| {
+        TagFilterData::new([FilterTag {
+            name: declared(name),
+            negated: false,
+        }])
+    };
+    let camouflaged = AnyOf::new(vec![tag("can_stealth"), tag("stealth_granted")]).unwrap();
     let rebel = stealth(
         2500,
         &[StealthBreak::Attack, StealthBreak::Cast],

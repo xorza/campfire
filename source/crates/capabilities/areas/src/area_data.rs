@@ -3,11 +3,12 @@ use campfire_declarations::{Section, SectionTable};
 use campfire_math::Distance;
 use campfire_script::{ApiVersion, Status};
 use campfire_script::{DataSection, DataTable};
-use campfire_values::FilterData;
+use campfire_values::{AnyOf, FilterData};
 use serde::{Deserialize, Deserializer};
 
-/// A unit type's `area` section, which makes its units areas: they reach the units `affects`
-/// selects, `enemies` by default, whose bodies come within `radius` meters, once `delay_ms` after
+/// A unit type's `area` section, which makes its units areas: they reach the units any filter of
+/// `affects` selects, `enemies` by default (other-powers.md, An area may affect by any of its
+/// filters), whose bodies come within `radius` meters, once `delay_ms` after
 /// they land; they last `duration_ms`, and hold the modifiers `inside` names on the units inside
 /// meanwhile.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,7 +16,7 @@ pub struct AreaData {
     pub radius: Distance,
     pub delay_ms: u64,
     pub duration_ms: u64,
-    pub affects: Option<FilterData>,
+    pub affects: Option<AnyOf<FilterData>>,
     pub inside: AreaInsideData,
 }
 
@@ -50,7 +51,7 @@ impl<'de> Deserialize<'de> for AreaData {
             delay_ms: u64,
             #[serde(default)]
             duration_ms: u64,
-            affects: Option<FilterData>,
+            affects: Option<AnyOf<FilterData>>,
             #[serde(default)]
             inside: AreaInsideData,
         }

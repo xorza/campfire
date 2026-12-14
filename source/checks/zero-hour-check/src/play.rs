@@ -104,6 +104,8 @@ pub(crate) enum Play {
     /// China, at rank 3, learns Frenzy and casts it at its Red Guard, whose damage rises for its
     /// time.
     Frenzy,
+    /// GLA, at rank 5, learns the GPS Scrambler and casts it at its Rebel, which hides.
+    Scrambler,
     /// Two attackers from base starts.
     Base,
     /// China's attacker against GLA's builder from standard starts.

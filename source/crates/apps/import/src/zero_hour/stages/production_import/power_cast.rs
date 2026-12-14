@@ -18,7 +18,7 @@ use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::import_name::ImportName;
-use crate::zero_hour::stages::production_import::power_bonus::PowerBonus;
+use crate::zero_hour::stages::production_import::power_landing::PowerLanding;
 
 /// The param of a power's cast that its heal reads, its building's stat of the power's heal.
 const HEAL: &str = "heal";
@@ -57,7 +57,7 @@ pub(crate) enum PowerCast {
         beam: DeclaredName,
         life_ms: u64,
     },
-    Bonus(PowerBonus),
+    Landing(PowerLanding),
 }
 
 /// The blast a neutron missile's end spawns on its caster's team: a unit of the type `unit_type`
@@ -209,7 +209,7 @@ impl PowerCast {
             | Self::Attack { .. }
             | Self::Missile { .. }
             | Self::Beam { .. }
-            | Self::Bonus(_) => BTreeMap::new(),
+            | Self::Landing(_) => BTreeMap::new(),
         };
         ActionKeys {
             params,
@@ -289,9 +289,9 @@ impl PowerCast {
                 table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
                 return table;
             }
-            Self::Bonus(bonus) => {
+            Self::Landing(landing) => {
                 let mut table = keys.table(&CastData {});
-                table.insert("on_resolve".to_owned(), bonus.on_resolve());
+                table.insert("on_resolve".to_owned(), landing.on_resolve());
                 return table;
             }
             Self::Attack { modifier, shots } => {

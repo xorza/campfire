@@ -3916,6 +3916,7 @@ dependencies = [
  "campfire-math",
  "campfire-measure",
  "campfire-mode",
+ "campfire-names",
  "campfire-navigation",
  "campfire-orders",
  "campfire-package",
