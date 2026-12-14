@@ -540,6 +540,7 @@ impl<'r> PlannedGas<'r> {
                 CreationNugget::Objects(_)
                 | CreationNugget::Deliver(_)
                 | CreationNugget::Attack(_)
+                | CreationNugget::FireWeapon(_)
                 | CreationNugget::Other(_) => return Err(PowerDropCause::Bomb),
             }
         }

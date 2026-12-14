@@ -4,7 +4,8 @@ use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniLine, IniText};
-use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::format::ini::object_ini::neutron_blast::{BlastShot, NeutronBlast};
+use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
 
 /// The weapons of Zero Hour's `Weapon.ini` files, as `WeaponStore` reads them, by their names, of
@@ -97,6 +98,10 @@ pub(crate) struct IniWeapon {
     /// none.
     pub(crate) fire_sound: Option<String>,
     pub(crate) fire_sound_loop_ms: i32,
+    /// Whether its primary damage falls to 0 past its primary radius at its secondary radius,
+    /// its secondary damage the least it deals there, as a neutron missile's blast deals it,
+    /// which no weapon's line writes (superweapons.md, A ring may fall off).
+    pub(crate) falls_off: bool,
 }
 
 /// How a weapon fires faster as it keeps firing, as `FiringTracker` reads its template: the shots
@@ -239,6 +244,7 @@ impl Default for IniWeapon {
             detonation_fx: None,
             fire_sound: None,
             fire_sound_loop_ms: 0,
+            falls_off: false,
             exhaust: None,
         }
     }
@@ -267,6 +273,23 @@ impl WeaponIni {
     /// The weapon `name`; none for a name no file defines.
     pub(crate) fn get(&self, name: &str) -> Option<&IniWeapon> {
         self.weapons.get(name)
+    }
+
+    /// Adds to `objects` the blast object of each object of a neutron missile's death, and its
+    /// weapons to these, unless an object or a weapon of the name is read, which no install
+    /// holds.
+    pub(crate) fn add_neutron_blasts(&mut self, objects: &mut ObjectFiles) {
+        for blast in NeutronBlast::of_all(objects) {
+            let free = objects.named(&blast.object.name).is_none()
+                && (blast.weapons.iter()).all(|weapon| !self.weapons.contains_key(&weapon.name));
+            if free {
+                let weapons = blast.weapons.iter();
+                let made =
+                    weapons.map(|weapon| (weapon.name.clone(), IniWeapon::of_blast(&weapon.shot)));
+                self.weapons.extend(made);
+                objects.add(blast.object);
+            }
+        }
     }
 
     /// Its weapons, by their names.
@@ -320,6 +343,29 @@ impl WeaponIni {
 }
 
 impl IniWeapon {
+    /// The weapon of a neutron blast object's `shot`: a blast deals its most within its inner
+    /// radius and falls off to 0 a hundredth past its outer, at least its least, as an explosion
+    /// (superweapons.md, A ring may fall off); the midpoint makes its list.
+    fn of_blast(shot: &BlastShot) -> Self {
+        match shot {
+            BlastShot::Blast { blast, wait_ms } => Self {
+                damage: blast.max_damage,
+                radius: blast.inner,
+                secondary_damage: blast.min_damage,
+                secondary_radius: blast.outer,
+                falls_off: true,
+                damage_type: DamageType::Explosion,
+                death_type: DeathType::Exploded,
+                delay: ShotDelay::Fixed(wait_ms.ceil() as i32),
+                ..Self::default()
+            },
+            BlastShot::Midpoint { list } => Self {
+                fire_list: Some(list.clone()),
+                ..Self::default()
+            },
+        }
+    }
+
     /// A template's default `WeaponSpeed`, 999,999 units a second, which the game holds
     /// "effectively instant".
     pub(crate) const INSTANT: f32 = 999_999.0;

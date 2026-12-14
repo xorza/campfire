@@ -18,8 +18,9 @@ use super::*;
 use crate::zero_hour::error::NameSpace;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
-use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
+use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
+use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
@@ -33,7 +34,9 @@ use crate::zero_hour::stages::production_import::ability_cast::{
 };
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
-use crate::zero_hour::stages::production_import::power_cast::{PowerNames, PowerReload};
+use crate::zero_hour::stages::production_import::power_cast::{
+    BlastSpawn, PowerNames, PowerReload,
+};
 use crate::zero_hour::stages::production_import::power_strike::{
     StrikeDive, StrikeDrops, StrikeFormation, StrikeLevel, StrikeRun, StrikeStrafe,
 };
@@ -51,6 +54,8 @@ use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 struct Produced {
     import: ProductionImport,
     stores: Stores,
+    /// The unit types placed and made, in the order of their names.
+    types: Vec<TypeName>,
 }
 
 impl Produced {
@@ -66,9 +71,12 @@ impl Produced {
             names: &mut names,
             stores: &mut stores,
         };
+        let import = ProductionImport::of(cx).unwrap();
+        let types = names.typed_objects().into_iter().map(|typed| typed.name);
         Self {
-            import: ProductionImport::of(cx).unwrap(),
+            import,
             stores,
+            types: types.collect(),
         }
     }
 
@@ -2382,6 +2390,117 @@ fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_i
             ("Command_Bare", PowerDropCause::Attack),
             ("Command_Dud", PowerDropCause::Attack),
             ("Command_Mixed", PowerDropCause::NoMarker),
+        ]
+    );
+}
+
+#[test]
+fn a_power_whose_list_fires_a_neutron_missile_is_a_cast_of_the_missile_whose_end_spawns_its_blast()
+{
+    // A silo's power fires its weapon's neutron missile at its point from the silo, whose end
+    // spawns its blast on the silo's team, dying at its slow death's midpoint: of a death of
+    // ⌈3,501 × 0.03⌉ = 106 frames, from ⌊0.35 × 106⌋ = 37 frames, 1,233 ms, to ⌊0.65 × 106⌋ =
+    // 68 frames, 2,266 ms. Its flight and its blasts' topple are losses. A list that fires a
+    // weapon of no neutron missile, and one that fires none, drop their buttons
+    // (superweapons.md, The Nuclear Missile is a cast of its missile).
+    const OBJECTS: &str = "\
+        Object Silo\n CommandSet = SiloSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Nuke\n  OCL = Nuke\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Dud\n  OCL = Dud\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Empty\n  OCL = Empty\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+        End\n\
+        Object Missile\n\
+         Body = ActiveBody M1\n  MaxHealth = 100\n End\n\
+         Behavior = NeutronMissileUpdate M2\n  ForwardDamping = 0.1\n  RelativeSpeed = 2.0\n\
+          TargetFromDirectlyAbove = 500\n End\n\
+         Behavior = NeutronMissileSlowDeathBehavior M3\n  DestructionDelay = 3501\n\
+          Blast1Enabled = Yes\n  Blast1Delay = 1180\n  Blast1OuterRadius = 210\n\
+          Blast1MaxDamage = 3500\n End\n\
+         Geometry = CYLINDER\n  GeometryMajorRadius = 7.0\n  GeometryHeight = 60.0\n\
+        End\n\
+        Object Rock\n\
+         Behavior = NeutronMissileUpdate M1\n  ForwardDamping = 0.1\n End\n\
+        End\n";
+    const WEAPONS: &str = "\
+        Weapon NukeWeapon\n ProjectileObject = Missile\nEnd\n\
+        Weapon RockWeapon\n ProjectileObject = Rock\nEnd\n";
+    const LISTS: &str = "\
+        ObjectCreationList Nuke\n FireWeapon\n  Weapon = NukeWeapon\n End\nEnd\n\
+        ObjectCreationList Dud\n FireWeapon\n  Weapon = RockWeapon\n End\nEnd\n\
+        ObjectCreationList Empty\n FireWeapon\n End\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Nuke\n ReloadTime = 360000\n PublicTimer = Yes\nEnd\n\
+        SpecialPower Dud\n ReloadTime = 1000\nEnd\n\
+        SpecialPower Empty\n ReloadTime = 1000\nEnd\n";
+    const SETS: &str = "\
+        CommandSet SiloSet\n 1 = Command_Nuke\n 2 = Command_Dud\n 3 = Command_Empty\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Nuke\n Command = SPECIAL_POWER\n SpecialPower = Nuke\nEnd\n\
+        CommandButton Command_Dud\n Command = SPECIAL_POWER\n SpecialPower = Dud\nEnd\n\
+        CommandButton Command_Empty\n Command = SPECIAL_POWER\n SpecialPower = Empty\nEnd\n";
+    let mut files = ObjectFiles::default();
+    files.read(OBJECTS.as_bytes()).unwrap();
+    let mut weapons = WeaponIni::default();
+    weapons.read(WEAPONS.as_bytes()).unwrap();
+    weapons.add_neutron_blasts(&mut files);
+    let mut rules = ZeroHourRules::of_objects(files.finish());
+    rules.weapons = weapons;
+    rules.creation_lists.read(LISTS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    names
+        .unit_type(rules.objects.named("Silo").unwrap(), &rules)
+        .unwrap();
+    let produced = Produced::of(&rules, names, Additions::default());
+    let id = declared("power_nuke");
+    let silo = produced.stores.additions.commands(&TypeName::named("silo"));
+    assert_eq!(silo, std::slice::from_ref(&id));
+    let cast = PowerCast::Missile {
+        missile: declared("missile"),
+        blast: BlastSpawn {
+            unit_type: declared("missileneutronblast"),
+            life_ms: [1233, 2266],
+        },
+    };
+    let own = PowerReload {
+        reload_ms: 360_000,
+        holder: CooldownHolder::Unit,
+        public: true,
+    };
+    let expected = ImportedAction {
+        keys: cast.keys(None, own, "action-power-nuke"),
+        made: MadeSection::Cast(cast),
+    };
+    assert_eq!(produced.import.actions[&id], expected);
+    let table = Toml::write(&produced.import.actions[&id].table());
+    for line in [
+        "targeting = \"point\"",
+        "[delivery]\nprojectile = \"missile\"",
+        "[on_end.spawn]\ndies = true\nduration_ms = 1233\nduration_ms_max = 2266\n\
+         unit_type = \"missileneutronblast\"",
+    ] {
+        assert!(table.contains(line), "{line} of {table}");
+    }
+    assert_eq!(
+        produced.types,
+        ["missile", "missileneutronblast", "silo"].map(TypeName::named)
+    );
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Nuke", PowerDropCause::NeutronFlight),
+            ("Command_Nuke", PowerDropCause::NeutronBlast),
+            ("Command_Dud", PowerDropCause::Fired),
+            ("Command_Empty", PowerDropCause::NoMarker),
         ]
     );
 }

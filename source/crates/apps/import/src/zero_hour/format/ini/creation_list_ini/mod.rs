@@ -13,23 +13,24 @@ pub(crate) struct CreationListIni {
 }
 
 /// A nugget of a list: what it creates, of objects by name or of debris models, a delivery, an
-/// attack its list's object is ordered, or a nugget of another kind, which the import does not
-/// read past its kind.
+/// attack its list's object is ordered, a weapon it fires at its list's point from its list's
+/// place, `FireWeapon`'s `Weapon`, none for none named (`FireWeaponNugget::create`), or a nugget
+/// of another kind, which the import does not read past its kind.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CreationNugget {
     Objects(Creation),
     Debris(Creation),
     Deliver(IniDeliverPayload),
     Attack(IniAttack),
+    FireWeapon(Option<String>),
     Other(CreationKind),
 }
 
-/// A kind of nugget past a creation's, a delivery's and an attack's
+/// A kind of nugget past a creation's, a delivery's, an attack's and a fired weapon's
 /// (`TheObjectCreationListFieldParse`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum CreationKind {
     ApplyRandomForce,
-    FireWeapon,
 }
 
 /// An `Attack`, as `AttackNugget` reads it: the slot its list's object attacks the list's point
@@ -119,7 +120,15 @@ impl CreationNugget {
                 Self::Deliver(deliver)
             }
             "applyrandomforce" => Self::Other(CreationKind::ApplyRandomForce),
-            "fireweapon" => Self::Other(CreationKind::FireWeapon),
+            "fireweapon" => {
+                let mut weapon = None;
+                for line in &block.fields {
+                    if line.word() == "weapon" {
+                        weapon = line.named()?.map(str::to_owned);
+                    }
+                }
+                Self::FireWeapon(weapon)
+            }
             "attack" => {
                 let mut attack = IniAttack {
                     slot: WeaponSlot::Primary,

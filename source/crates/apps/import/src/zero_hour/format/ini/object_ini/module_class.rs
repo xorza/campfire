@@ -67,6 +67,7 @@ pub(crate) enum ModuleClass {
     DumbProjectile,
     /// A `MissileAIUpdate`, which is no AI module of an object that fights.
     Missile,
+    NeutronMissile,
     Ai(AiClass),
     Production,
     ProductionExit(ExitClass),
@@ -124,12 +125,13 @@ pub(crate) enum UpgradeClass {
     Other,
 }
 
-/// A death module's class: a slow death, an aircraft's, or an `FXListDie`.
+/// A death module's class: a slow death, an aircraft's, a neutron missile's, or an `FXListDie`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DeathClass {
     SlowDeath,
     JetSlowDeath,
     HelicopterSlowDeath,
+    NeutronSlowDeath,
     FxListDie,
 }
 
@@ -332,9 +334,14 @@ impl ModuleClass {
             "helicopterslowdeathbehavior",
             Self::Death(DeathClass::HelicopterSlowDeath),
         ),
+        (
+            "neutronmissileslowdeathbehavior",
+            Self::Death(DeathClass::NeutronSlowDeath),
+        ),
         ("fxlistdie", Self::Death(DeathClass::FxListDie)),
         ("dumbprojectilebehavior", Self::DumbProjectile),
         ("missileaiupdate", Self::Missile),
+        ("neutronmissileupdate", Self::NeutronMissile),
         ("supplytruckaiupdate", Self::Ai(AiClass::SupplyTruck)),
         ("workeraiupdate", Self::Ai(AiClass::Worker)),
         ("dozeraiupdate", Self::Ai(AiClass::Dozer)),

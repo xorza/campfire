@@ -9,26 +9,31 @@ use campfire_math::Num;
 use campfire_values::{FilterData, Stat, TagFilterData};
 
 use crate::zero_hour::error::NameError;
-use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::creation_list_ini::{CreationNugget, IniAttack};
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_power::{CreateLocation, IniOclPower};
+use crate::zero_hour::format::ini::object_ini::neutron_blast::NeutronBlast;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::special_power_ini::IniSpecialPower;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
+use crate::zero_hour::format::{game_float, game_frames};
+use crate::zero_hour::looks::object_flight::ObjectFlight;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::ping_scan::PingScan;
-use crate::zero_hour::stages::production_import::power_cast::{PowerCast, PowerNames, PowerReload};
+use crate::zero_hour::stages::production_import::power_cast::{
+    BlastSpawn, PowerCast, PowerNames, PowerReload,
+};
 use crate::zero_hour::stages::production_import::power_strike::{PowerStrike, StrikeLevel};
 use crate::zero_hour::stages::production_import::strike_list::StrikeList;
 use crate::zero_hour::stages::production_import::{
@@ -36,7 +41,7 @@ use crate::zero_hour::stages::production_import::{
 };
 use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::area_write::AreaWrite;
-use crate::zero_hour::types::import_names::NamedObject;
+use crate::zero_hour::types::import_names::{NamedObject, PlannedType};
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
 
 /// The special powers and the overcharges production converts, each action made once: what the
@@ -221,6 +226,8 @@ impl PowerImport {
         // made, as `AttackNugget::create` attacks its secondary point.
         let mut made = if let Some(attack) = module.attack(&rules.creation_lists) {
             self.attack(cx, needed, producer, &at, *attack)?
+        } else if let Some(weapon) = module.fired(&rules.creation_lists) {
+            Self::fired(cx, needed, producer, &at, weapon)?
         } else if let Some(edge) = edge {
             let list = module.list.as_deref().ok_or(PowerDropCause::NoDelivery)?;
             self.strike(cx, needed, producer, &at, (list, edge))?
@@ -386,6 +393,78 @@ impl PowerImport {
             shots,
         };
         Ok(at.made(cx, id, when, cast, Vec::new(), None))
+    }
+
+    /// The cast of the power `at`, whose list fires `weapon` (superweapons.md, The Nuclear Missile
+    /// is a cast of its missile): of the point it is cast at, delivering the weapon's projectile
+    /// from the producer, whose end spawns the blast of its neutron slow death, while its producer
+    /// holds the tag of `needed` of the upgrade its button needs, if any; the losses of its flight
+    /// and its blasts written down.
+    fn fired<'r>(
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        at: &PowerAt<'r, '_>,
+        weapon: &str,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let weapon = rules.weapons.get(weapon).ok_or(PowerDropCause::Fired)?;
+        let object = weapon.projectile.as_deref();
+        let object = object.and_then(|name| rules.objects.named(name));
+        let object = object.ok_or(PowerDropCause::Fired)?;
+        let death = NeutronBlast::death(object).ok_or(PowerDropCause::Fired)?;
+        let blast = rules.objects.named(&NeutronBlast::name(&object.name));
+        let blast = blast.ok_or(PowerDropCause::Fired)?;
+        let flight = ObjectFlight::of(object, &rules.locomotors).ok_or(PowerDropCause::Fired)?;
+        let gravity = rules.game_data.gravity;
+        let projectile = flight.projectile(weapon, object, &rules.names, gravity);
+        let projectile = projectile.map_err(|_| PowerDropCause::Fired)?;
+        let missile = PlannedType::projectile(object, projectile, rules);
+        let missile = missile.map_err(|_| PowerDropCause::Fired)?;
+        let life_ms = Self::midpoint_ms(death.delay_ms).ok_or(PowerDropCause::Fired)?;
+        let id = ImportName::latin(at.name).id("power");
+        let id = id.map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.when(&mut cx.stores.additions, &producer.name, at.button.button);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        let missile = cx.names.admit(missile).map_err(|_| PowerDropCause::Fired)?;
+        let missile = missile.name.declared().clone();
+        let blast = cx
+            .names
+            .unit_type(blast, rules)
+            .map_err(|_| PowerDropCause::Fired)?;
+        let blast = blast.name.declared().clone();
+        if matches!(flight, ObjectFlight::Neutron(_)) {
+            let loss = Dropped::of(at.button.name, PowerDropCause::NeutronFlight);
+            cx.stores.losses.drop(loss);
+        }
+        let loss = Dropped::of(at.button.name, PowerDropCause::NeutronBlast);
+        cx.stores.losses.drop(loss);
+        let cast = PowerCast::Missile {
+            missile,
+            blast: BlastSpawn {
+                unit_type: blast,
+                life_ms,
+            },
+        };
+        Ok(at.made(cx, id, when, cast, Vec::new(), None))
+    }
+
+    /// The least and the most milliseconds of a slow death's midpoint, of its `DestructionDelay`
+    /// `delay_ms`: its frames' 0.35 and 0.65, each cut to a whole frame, as
+    /// `SlowDeathBehavior::beginSlowDeath` passes them to `GameLogicRandomValue`; none for a delay
+    /// of no count of frames.
+    fn midpoint_ms(delay_ms: f32) -> Option<[u64; 2]> {
+        game_time::of_duration(delay_ms).ok()?;
+        let frames = (delay_ms * game_frames::PER_MS).ceil();
+        #[expect(
+            clippy::cast_sign_loss,
+            reason = "a share of a count of frames below 2³¹ is at least 0"
+        )]
+        let share = |ratio: f32| (ratio * frames) as u64;
+        Some([
+            game_time::frames_ms(share(0.35)),
+            game_time::frames_ms(share(0.65)),
+        ])
     }
 
     /// The strike of the power `at`, whose list `list` delivers it from the play area's `edge`

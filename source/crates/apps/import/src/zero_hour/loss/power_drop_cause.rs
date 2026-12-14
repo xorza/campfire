@@ -126,4 +126,18 @@ pub enum PowerDropCause {
     /// Its disguise's producer holds no `StealthUpdate` that `DisguisesAsTeam`, which the game
     /// disguises by, or one that reveals below 0 meters from its target.
     Disguise,
+    /// Its list's `FireWeapon` names no weapon a file defines, or one whose projectile is of no
+    /// file, flies as no projectile the engine flies, dies by no neutron missile's slow death,
+    /// whose blast its end spawns, or is of an object another stage typed as a unit
+    /// (superweapons.md, The Nuclear Missile is a cast of its missile).
+    Fired,
+    /// Its neutron missile's climb by its `SpecialSpeedHeight` and its fall at half its speed
+    /// from over its target, and its `HeightDieUpdate`'s death over the ground: it flies as a
+    /// steer from its building's center to its target (superweapons.md, The Nuclear Missile is a
+    /// cast of its missile).
+    NeutronFlight,
+    /// Its neutron missile's blasts' topple and push, which no splash holds, its scorches and its
+    /// `FXList`, and its slow death's lists past its `MIDPOINT` list, which its blast's death runs
+    /// (superweapons.md, A neutron missile's death is an object of its blasts).
+    NeutronBlast,
 }

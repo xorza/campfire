@@ -1,16 +1,18 @@
 //! How the import flies a projectile object a weapon fires (09-zero-hour.md, The import converts
 //! shells, splash, scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile converts to
-//! a steered projectile).
+//! a steered projectile; superweapons.md, The Nuclear Missile is a cast of its missile).
 
+use campfire_math::Num;
 use campfire_projectiles::{
     CruiseData, CurveData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
 };
 use campfire_values::FilterData;
 
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::locomotor_ini::{Appearance, Locomotor, LocomotorIni};
 use crate::zero_hour::format::ini::object_ini::fight_data::{
-    IniGarrisonKill, IniMissile, IniShell,
+    IniGarrisonKill, IniMissile, IniNeutronMissile, IniShell,
 };
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::weapon_ini::IniWeapon;
@@ -19,8 +21,8 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::rules_names::RulesNames;
 
 /// How a projectile object flies, as the import converts it: a shell, by its
-/// `DumbProjectileBehavior`, or a missile, by its `MissileAIUpdate` and the locomotor that thrusts
-/// it.
+/// `DumbProjectileBehavior`, a missile, by its `MissileAIUpdate` and the locomotor that thrusts
+/// it, or a neutron missile, by its `NeutronMissileUpdate`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ObjectFlight<'l> {
     Shell(IniShell),
@@ -28,23 +30,29 @@ pub(crate) enum ObjectFlight<'l> {
         missile: IniMissile,
         locomotor: &'l Locomotor,
     },
+    Neutron(IniNeutronMissile),
 }
 
 impl<'l> ObjectFlight<'l> {
-    /// The riders it kills in a garrison it strikes.
+    /// The riders it kills in a garrison it strikes, none of a neutron missile.
     pub(crate) const fn garrison_kill(self) -> IniGarrisonKill {
         match self {
             Self::Shell(shell) => shell.garrison_kill,
             Self::Missile { missile, .. } => missile.garrison_kill,
+            Self::Neutron(_) => IniGarrisonKill::NONE,
         }
     }
 
-    /// How `object` flies: as a shell, of a `DumbProjectileBehavior`, or as a missile, of a
-    /// `MissileAIUpdate` whose first locomotor of `locomotors` thrusts; none for another.
+    /// How `object` flies: as a shell, of a `DumbProjectileBehavior`, as a missile, of a
+    /// `MissileAIUpdate` whose first locomotor of `locomotors` thrusts, or as a neutron missile, of
+    /// a `NeutronMissileUpdate`; none for another.
     pub(crate) fn of(object: &IniObject, locomotors: &'l LocomotorIni) -> Option<Self> {
         let fight = object.fight();
         if let Some(shell) = fight.shell {
             return Some(Self::Shell(shell));
+        }
+        if let Some(neutron) = fight.neutron {
+            return Some(Self::Neutron(neutron));
         }
         let missile = fight.missile?;
         let first = object.locomotors().first()?;
@@ -74,6 +82,14 @@ impl<'l> ObjectFlight<'l> {
         let width = number(2.0 * object.geometry().major)?;
         let (missile, locomotor) = match self {
             Self::Missile { missile, locomotor } => (missile, locomotor),
+            Self::Neutron(neutron) => {
+                let steer = Self::neutron(neutron, object)?;
+                let frame = neutron.relative_speed / neutron.damping;
+                let speed = number(frame * game_frames::PER_SECOND)?;
+                let flight = ProjectileFlightData::Steered(steer);
+                return ProjectileData::new(speed, width, hits, flight)
+                    .map_err(|_| WeaponDropCause::BadNumber);
+            }
             Self::Shell(flight) => {
                 let life_ms = game_time::of_ms(flight.lifespan_ms)?;
                 let life_ms = u32::try_from(life_ms).map_err(|_| WeaponDropCause::BadNumber)?;
@@ -129,6 +145,37 @@ impl<'l> ObjectFlight<'l> {
             ProjectileFlightData::Steered(steer),
         )
         .map_err(|_| WeaponDropCause::BadNumber)
+    }
+}
+
+impl ObjectFlight<'_> {
+    /// The steer of `neutron`, of `object`: from rest, gaining its `RelativeSpeed` a frame, straight
+    /// for its `DistanceToTravelBeforeTurning`, turning at its `MaxTurnRate` toward the point its
+    /// `TargetFromDirectlyAbove` over its target, which it reaches within its object's bounding
+    /// sphere, and from there straight at its target, as `NeutronMissileUpdate::update` sets it on
+    /// that point and drops it; its speed, where its `ForwardDamping` holds it, is its projectile's
+    /// (superweapons.md, The Nuclear Missile is a cast of its missile). `BadNumber` for a missile
+    /// of no damping, which holds no speed, or a number past what the engine holds.
+    fn neutron(
+        neutron: IniNeutronMissile,
+        object: &IniObject,
+    ) -> Result<SteerData, WeaponDropCause> {
+        let number = |value: f32| game_float::to_num(value).map_err(|_| WeaponDropCause::BadNumber);
+        if neutron.damping <= 0.0 {
+            return Err(WeaponDropCause::BadNumber);
+        }
+        let per_second = game_frames::PER_SECOND;
+        let reach = number(object.geometry().bounding_sphere())?;
+        SteerData::builder(number(neutron.turn_rate)?)
+            .launch_speed(Num::ZERO)
+            .acceleration(number(neutron.relative_speed * per_second * per_second)?)
+            .straight(number(neutron.straight)?)
+            .lock(reach)
+            .point_lock(reach)
+            .tracks(false)
+            .cruise(CruiseData::new(number(neutron.above)?, reach))
+            .build()
+            .map_err(|_| WeaponDropCause::BadNumber)
     }
 }
 

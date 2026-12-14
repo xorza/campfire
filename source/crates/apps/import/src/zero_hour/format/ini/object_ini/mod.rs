@@ -1,21 +1,10 @@
 use std::collections::BTreeMap;
 use std::ops::Index;
 
-use campfire_client_files::ModelScale;
-
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{IniLine, IniText};
-use crate::zero_hour::format::ini::object_ini::fight_data::FightData;
-use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
-use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::IniCrateTemplate;
-use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
-use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
-use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
-use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
-use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
-use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
-use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKinds;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_reading::{
     OPEN_ALONE, OPEN_WITH_VALUE, OpenObject, Reading,
 };
@@ -27,6 +16,7 @@ pub(crate) mod ini_animation;
 pub(crate) mod ini_assist;
 pub(crate) mod ini_auto_heal;
 pub(crate) mod ini_battle_plan;
+pub(crate) mod ini_blasts;
 pub(crate) mod ini_build;
 pub(crate) mod ini_collapse;
 pub(crate) mod ini_contain;
@@ -74,6 +64,7 @@ pub(crate) mod ini_upgrade_die;
 pub(crate) mod ini_upgrade_module;
 pub(crate) mod ini_voices;
 pub(crate) mod module_class;
+pub(crate) mod neutron_blast;
 pub(crate) mod object_kinds;
 pub(crate) mod object_reading;
 pub(crate) mod set_condition;
@@ -155,6 +146,23 @@ impl ObjectFiles {
         }
     }
 
+    /// Adds `object`, one the import makes, of a name no object has, as of a file past those
+    /// read, with the next id.
+    pub(crate) fn add(&mut self, object: IniObject) {
+        let id = self.next_id();
+        let object = IniObject {
+            id,
+            file: IniFile(self.files),
+            ..object
+        };
+        let held = self.by_name.insert(object.name.clone(), id);
+        assert!(
+            held.is_none(),
+            "an object the import makes is of a name none has"
+        );
+        self.objects.push(object);
+    }
+
     /// The objects read, every file read.
     pub(crate) const fn finish(self) -> ObjectIni {
         ObjectIni { files: self }
@@ -191,79 +199,7 @@ impl ObjectFiles {
         }
         let id = self.next_id();
         let object = match base {
-            None => IniObject {
-                id,
-                name: name.to_owned(),
-                file: IniFile(self.files),
-                draws: Vec::new(),
-                kinds: ObjectKinds::default(),
-                fence_width: 0.0,
-                scale: ModelScale::ONE,
-                is_bridge: false,
-                geometry: Geometry::DEFAULT,
-                locomotors: Vec::new(),
-                upgraded_locomotors: Vec::new(),
-                taxi_locomotors: Vec::new(),
-                build: IniBuild::default(),
-                supply: IniSupply::default(),
-                fight: FightData::default(),
-                upgrades: Vec::new(),
-                deaths: Vec::new(),
-                mass: 1.0,
-                lateral_friction: None,
-                aerodynamic_friction: None,
-                height_die: None,
-                homes: false,
-                lifetime_ms: None,
-                deletion_ms: None,
-                crate_collides: Vec::new(),
-                crate_dies: Vec::new(),
-                propaganda: None,
-                horde: None,
-                slaved: None,
-                upgrade_dies: Vec::new(),
-                create_dies: Vec::new(),
-                overcharge: None,
-                repair_dock: None,
-                stealth: None,
-                detector: None,
-                shroud_change: None,
-                repair: None,
-                voices: IniVoices::default(),
-                vision_range: 0.0,
-                shroud_clearing_range: -1.0,
-                reveal_to_all_range: -1.0,
-                granted: Vec::new(),
-                locked_slot: None,
-                radar_priority: RadarPriority::Unset,
-                contain: None,
-                transport_slots: 0,
-                energy: 0,
-                energy_bonus: 0,
-                button_image: None,
-                experience: IniExperience::default(),
-                powers: IniPowers::default(),
-                regenerates: false,
-                rods_ms: None,
-                sticky: None,
-                demo_trap: None,
-                minefield: None,
-                crush: IniCrush::default(),
-                topple: None,
-                collapse: None,
-                poisoned: None,
-                flammable: None,
-                fire_weapons: Vec::new(),
-                death_weapons: Vec::new(),
-                eject_pilots: Vec::new(),
-                battle_plan: None,
-                point_defenses: Vec::new(),
-                special_abilities: Vec::new(),
-                power_modules: Vec::new(),
-                sabotages: Vec::new(),
-                converts: Vec::new(),
-                assist: None,
-            },
+            None => IniObject::new(id, name.to_owned(), IniFile(self.files)),
             Some(base) => IniObject {
                 id,
                 name: name.to_owned(),

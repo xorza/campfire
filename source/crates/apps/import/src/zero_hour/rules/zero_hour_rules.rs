@@ -71,10 +71,10 @@ impl ZeroHourRules {
         // `Crate.ini`'s templates and crate objects load after every object file, as
         // `GameEngine::init` loads them.
         let objects = install.read_inis("Object", ObjectFiles::default(), ObjectFiles::read)?;
-        let objects = install
-            .read_inis("Crate", objects, ObjectFiles::read)?
-            .finish();
+        let mut objects = install.read_inis("Crate", objects, ObjectFiles::read)?;
         let mut weapons = install.read_inis("Weapon", WeaponIni::default(), WeaponIni::read)?;
+        weapons.add_neutron_blasts(&mut objects);
+        let objects = objects.finish();
         weapons.take_death_weapons(&objects);
         Ok(Self {
             variations: VariationImport::of(&objects),

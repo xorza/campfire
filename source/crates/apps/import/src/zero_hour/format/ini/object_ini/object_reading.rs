@@ -6,7 +6,9 @@ use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     ConditionSet, DrawKind, DrawModule, DrawState, DrawTransition, StateLook, state_field,
 };
-use crate::zero_hour::format::ini::object_ini::fight_data::{FightBlock, IniMissile, IniShell};
+use crate::zero_hour::format::ini::object_ini::fight_data::{
+    FightBlock, IniMissile, IniNeutronMissile, IniShell,
+};
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
@@ -434,6 +436,10 @@ impl OpenObject {
             ModuleClass::Missile => {
                 self.object.fight.missile = Some(IniMissile::DEFAULT);
                 ReadBlock::Fight(FightBlock::Missile)
+            }
+            ModuleClass::NeutronMissile => {
+                self.object.fight.neutron = Some(IniNeutronMissile::DEFAULT);
+                ReadBlock::Fight(FightBlock::NeutronMissile)
             }
             ModuleClass::Ai(class) => {
                 self.object.fight.open_ai(class);

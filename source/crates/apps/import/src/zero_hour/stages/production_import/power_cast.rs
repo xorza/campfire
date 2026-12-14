@@ -7,6 +7,7 @@ use campfire_areas::AreaDeliveryData;
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
+use campfire_projectiles::ProjectileDeliveryData;
 use campfire_values::{
     FilterTag, Number, Param, ParamRef, Ranked, Scalar, Scaling, Stat, TagFilterData, TextId,
 };
@@ -23,10 +24,11 @@ const HEAL: &str = "heal";
 /// The section of a special power the import converts to a cast of its building (09-zero-hour.md, A
 /// power is a cast of its building; 09-zero-hour.md, The import converts a marker's burst;
 /// 09-zero-hour.md, A ping is a scan; superweapons.md, The Scud Storm is an attack its power
-/// orders), its keys cast at a point anywhere, of its `ReloadTime`: an area of its marker's type
-/// that heals each unit it reaches by its building's stat of the power's heal, or that only sees,
-/// by its type's sight, as a scan; or its building's attack of the point for `shots`, holding the
-/// modifier `modifier`, its slot's lock.
+/// orders; superweapons.md, The Nuclear Missile is a cast of its missile), its keys cast at a
+/// point anywhere, of its `ReloadTime`: an area of its marker's type that heals each unit it
+/// reaches by its building's stat of the power's heal, or that only sees, by its type's sight, as
+/// a scan; its building's attack of the point for `shots`, holding the modifier `modifier`, its
+/// slot's lock; or a missile of its projectile type `missile`, whose end spawns `blast`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PowerCast {
     Heal {
@@ -40,6 +42,20 @@ pub(crate) enum PowerCast {
         modifier: DeclaredName,
         shots: NonZeroU8,
     },
+    Missile {
+        missile: DeclaredName,
+        blast: BlastSpawn,
+    },
+}
+
+/// The blast a neutron missile's end spawns on its caster's team: a unit of the type `unit_type`
+/// that dies after a life drawn from the least to the most of `life_ms`, its slow death's
+/// midpoint, as `SlowDeathBehavior::beginSlowDeath` draws it (superweapons.md, A neutron
+/// missile's death is an object of its blasts).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BlastSpawn {
+    pub(crate) unit_type: DeclaredName,
+    pub(crate) life_ms: [u64; 2],
 }
 
 /// When a power's cast may be cast again: `reload_ms` after a use, of a timer its player keeps
@@ -176,7 +192,7 @@ impl PowerCast {
                     Param::Scaling(heal),
                 )])
             }
-            Self::Scan { .. } | Self::Attack { .. } => BTreeMap::new(),
+            Self::Scan { .. } | Self::Attack { .. } | Self::Missile { .. } => BTreeMap::new(),
         };
         ActionKeys {
             params,
@@ -185,7 +201,8 @@ impl PowerCast {
     }
 
     /// Its table under `[actions]`: `keys`, a cast's section, and of an area its delivery, and of
-    /// a heal, the heal each unit its area reaches takes; of an attack, the attack of its point.
+    /// a heal, the heal each unit its area reaches takes; of an attack, the attack of its point;
+    /// of a missile, its delivery and its blast's spawn where it ends.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         #[derive(Debug, Serialize)]
         struct OnHit<'a> {
@@ -204,8 +221,35 @@ impl PowerCast {
             modifier: &'a DeclaredName,
             shots: NonZeroU8,
         }
+        #[derive(Debug, Serialize)]
+        struct OnEnd<'a> {
+            spawn: Spawn<'a>,
+        }
+        #[derive(Debug, Serialize)]
+        struct Spawn<'a> {
+            unit_type: &'a DeclaredName,
+            duration_ms: u64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            duration_ms_max: Option<u64>,
+            dies: bool,
+        }
         let area = match self {
             Self::Heal { area, .. } | Self::Scan { area } => area,
+            Self::Missile { missile, blast } => {
+                let delivery = ProjectileDeliveryData::one(missile.clone());
+                let mut table = keys.table_delivering(&CastData {}, &delivery);
+                let [least, most] = blast.life_ms;
+                let on_end = [OnEnd {
+                    spawn: Spawn {
+                        unit_type: &blast.unit_type,
+                        duration_ms: least,
+                        duration_ms_max: (most > least).then_some(most),
+                        dies: true,
+                    },
+                }];
+                table.insert("on_end".to_owned(), TomlValue::of(&on_end));
+                return table;
+            }
             Self::Attack { modifier, shots } => {
                 let mut table = keys.table(&CastData {});
                 let on_resolve = [OnResolve {

@@ -54,6 +54,17 @@ impl IniOclPower {
             _ => None,
         }
     }
+
+    /// The weapon its list fires at its point, of `lists`: of a list of one `FireWeapon` nugget
+    /// that names one, and no upgrade of it (superweapons.md, The Nuclear Missile is a cast of its
+    /// missile).
+    pub(crate) fn fired<'r>(&self, lists: &'r CreationListIni) -> Option<&'r str> {
+        let nuggets = lists.lists().get(self.list.as_deref()?)?;
+        match nuggets.as_slice() {
+            [CreationNugget::FireWeapon(weapon)] if self.upgrades.is_empty() => weapon.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 impl IniPowers {

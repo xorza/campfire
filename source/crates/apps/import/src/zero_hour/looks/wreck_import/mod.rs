@@ -328,6 +328,7 @@ impl<'a> WreckImport<'a> {
                 }
                 CreationNugget::Deliver(_)
                 | CreationNugget::Attack(_)
+                | CreationNugget::FireWeapon(_)
                 | CreationNugget::Other(_) => self
                     .losses
                     .drop(Dropped::of(name, EffectDropCause::CreationNugget)),

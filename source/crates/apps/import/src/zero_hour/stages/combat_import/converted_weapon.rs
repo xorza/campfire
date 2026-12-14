@@ -299,8 +299,13 @@ impl<'a> ConvertedWeapon<'a> {
                 };
                 if weapon.secondary_radius > weapon.radius {
                     let amount = Number::Value(Scalar::Decimal(number(weapon.secondary_damage)?));
-                    let outer =
+                    let mut outer =
                         OuterData::new(number(weapon.secondary_radius)?, Ranked::One(amount));
+                    // A blast's percent falls by `outer − inner + 0.01`, so it reaches 0 a hundredth
+                    // past its outer radius (superweapons.md, A ring may fall off).
+                    if weapon.falls_off {
+                        outer = outer.falling(number(weapon.secondary_radius + 0.01)?);
+                    }
                     Some(splash.with_outer(outer).ok_or(WeaponDropCause::BadNumber)?)
                 } else {
                     Some(splash)

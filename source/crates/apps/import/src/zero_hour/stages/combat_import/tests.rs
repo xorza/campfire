@@ -198,17 +198,21 @@ fn converted<'a>(
     rules: &'a ZeroHourRules,
     name: &str,
 ) -> Result<ConvertedWeapon<'a>, WeaponDropCause> {
+    let key = WeaponKey::new(name, own_form(), None);
+    ConvertedWeapon::of(&key, ini.get(name).unwrap(), rules)
+}
+
+/// A weapon a type holds in every set, of no preference.
+const fn own_form() -> WeaponForm<'static> {
     let always = SetTest {
         held: SetConditions::NONE,
         lacked: SetConditions::NONE,
     };
-    let form = WeaponForm::Own {
+    WeaponForm::Own {
         test: always,
         lock: None,
         armed: None,
-    };
-    let key = WeaponKey::new(name, form, None);
-    ConvertedWeapon::of(&key, ini.get(name).unwrap(), rules)
+    }
 }
 
 #[test]
@@ -330,7 +334,19 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     let shotgun = SplashData::new(Num::ZERO, RelationSet::All.into(), true).unwrap();
     assert_eq!(
         weapon("Shotgun").map(|shotgun| shotgun.attack.splash),
-        Ok(shotgun.with_outer(ring))
+        Ok(shotgun.clone().with_outer(ring.clone()))
+    );
+    // A blast's ring falls to 0 a hundredth past it, 4 + 0.01 in `f32`, 4.010000228…, the bits
+    // 67,276,640 · 2⁻²⁴ (superweapons.md, A ring may fall off).
+    let blasting = IniWeapon {
+        falls_off: true,
+        ..ini.get("Shotgun").unwrap().clone()
+    };
+    let key = WeaponKey::new("Shotgun", own_form(), None);
+    let fallen = ring.falling(Num::from_bits(67_276_640));
+    assert_eq!(
+        ConvertedWeapon::of(&key, &blasting, &rules).map(|shotgun| shotgun.weapon.attack.splash),
+        Ok(shotgun.with_outer(fallen))
     );
     assert_eq!(weapon("Gatling"), Err(WeaponDropCause::Scatter));
     assert_eq!(
