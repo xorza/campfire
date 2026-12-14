@@ -17,6 +17,7 @@ use bevy::pbr::MeshMaterial3d;
 use bevy::transform::components::Transform;
 use bevy::window::{PrimaryWindow, Window};
 use campfire_actions::{ActionBook, ActionSlots, SlotCharges, SlotTimes};
+use campfire_common::Ticks;
 use campfire_progression::{Learning, Points};
 use campfire_sim::{SimTick, StableId, Unpredicted};
 use campfire_stats::{Level, Pools};
@@ -530,13 +531,10 @@ impl Gauged {
                                 .filter(|held| held.rank.is_some());
                             let time = learned.and(times).and_then(|times| times.slot(*slot));
                             time.map(|time| {
-                                if cooling.is_none_or(|cooling| cooling.ready_at != time.ready_at) {
-                                    *cooling = Some(Cooling {
-                                        ready_at: time.ready_at,
-                                        seen_at: now,
-                                    });
-                                }
-                                cooling.map_or(1.0, |cooling| cooling.filled(now))
+                                let left = time.ready_by(now).since(now).unwrap_or(Ticks::ZERO);
+                                let followed = Cooling::after(*cooling, left);
+                                *cooling = Some(followed);
+                                followed.filled()
                             })
                         }
                         GaugeKind::Rank {
