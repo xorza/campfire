@@ -30,6 +30,7 @@ use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
+use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
@@ -169,6 +170,8 @@ pub(super) enum ReadBlock {
     CreateDie,
     /// An `OverchargeBehavior`, which its plant toggles.
     Overcharge,
+    /// A `MissileLauncherBuildingUpdate`, whose door its power drives.
+    LauncherDoor,
     /// A `PowerPlantUpdate`, whose rods' time its upgrade reads.
     PowerPlant,
     /// A `RepairDockUpdate`, whose dock mends.
@@ -383,6 +386,10 @@ impl OpenObject {
                 self.object.overcharge = Some(IniOvercharge::default());
                 ReadBlock::Overcharge
             }
+            ModuleClass::LauncherDoor => {
+                self.object.launcher_door = Some(IniLauncherDoor::default());
+                ReadBlock::LauncherDoor
+            }
             // `PowerPlantUpdateModuleData` starts its `RodsExtendTime` at 0.
             ModuleClass::PowerPlant => {
                 self.object.rods_ms = Some(0);
@@ -553,6 +560,7 @@ impl Reading {
             | ReadBlock::UpgradeDie
             | ReadBlock::CreateDie
             | ReadBlock::Overcharge
+            | ReadBlock::LauncherDoor
             | ReadBlock::PowerPlant
             | ReadBlock::RepairDock
             | ReadBlock::Stealth
@@ -892,6 +900,14 @@ impl Reading {
                 let overcharge = open.object.overcharge.as_mut();
                 let overcharge = overcharge.expect("an overcharge block opened its module");
                 if !overcharge.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::LauncherDoor => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let door = open.object.launcher_door.as_mut();
+                let door = door.expect("a launcher's door block opened its module");
+                if !door.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

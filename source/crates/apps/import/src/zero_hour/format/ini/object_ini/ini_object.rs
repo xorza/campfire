@@ -27,6 +27,7 @@ use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
+use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
@@ -115,6 +116,8 @@ pub(crate) struct IniObject {
     pub(super) create_dies: Vec<IniCreateDie>,
     /// Its `OverchargeBehavior`, none when it has none.
     pub(super) overcharge: Option<IniOvercharge>,
+    /// Its `MissileLauncherBuildingUpdate`, none when it has none.
+    pub(super) launcher_door: Option<IniLauncherDoor>,
     /// Its `RepairDockUpdate`, none when it has none.
     pub(super) repair_dock: Option<IniRepairDock>,
     /// Its last `StealthUpdate` and its last `StealthDetectorUpdate`, none when it has none, as
@@ -257,6 +260,7 @@ impl IniObject {
             upgrade_dies: Vec::new(),
             create_dies: Vec::new(),
             overcharge: None,
+            launcher_door: None,
             repair_dock: None,
             stealth: None,
             detector: None,
@@ -750,6 +754,11 @@ impl IniObject {
     /// Its `OverchargeBehavior`, none when it has none.
     pub(crate) const fn overcharge(&self) -> Option<&IniOvercharge> {
         self.overcharge.as_ref()
+    }
+
+    /// Its `MissileLauncherBuildingUpdate`, none for an object of none.
+    pub(crate) const fn launcher_door(&self) -> Option<&IniLauncherDoor> {
+        self.launcher_door.as_ref()
     }
 
     /// Its `RepairDockUpdate`, none when it has none.

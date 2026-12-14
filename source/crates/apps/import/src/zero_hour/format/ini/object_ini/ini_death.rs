@@ -1,19 +1,19 @@
 use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
-use crate::zero_hour::format::ini::object_ini::ini_blasts::IniBlasts;
 use crate::zero_hour::format::ini::object_ini::ini_fall::{FallKind, IniFall};
+use crate::zero_hour::format::ini::object_ini::ini_neutron_death::IniNeutronDeath;
 use crate::zero_hour::format::ini::object_ini::module_class::DeathClass;
 
 /// An object's `SlowDeathBehavior`, the jet's, the helicopter's and the neutron missile's that
-/// extend it, or `FXListDie`, as its module data and its `DieMuxData` read it: the time its object stays dead
-/// before it is destroyed, its `DestructionDelay` in milliseconds; its weight among the slow
-/// deaths a death may take, its `ProbabilityModifier`; the effect list an `FXListDie` plays, its
-/// `DeathFX`, empty for none, and none for a slow death; a slow death's phases, and its sink,
-/// `SinkDelay` and the most `SinkDelayVariance` adds to it in milliseconds and `SinkRate` in world
-/// units a second; an aircraft's fall; a neutron missile's blasts; and, each as its last line says, the deaths it takes, its
-/// `DeathTypes`, whether its `VeterancyLevels` hold `REGULAR`, and whether its `RequiredStatus`
-/// names a status.
+/// extend it, or `FXListDie`, as its module data and its `DieMuxData` read it: the time its
+/// object stays dead before it is destroyed, its `DestructionDelay` in milliseconds; its weight
+/// among the slow deaths a death may take, its `ProbabilityModifier`; the effect list an
+/// `FXListDie` plays, its `DeathFX`, empty for none, and none for a slow death; a slow death's
+/// phases, and its sink, `SinkDelay` and the most `SinkDelayVariance` adds to it in milliseconds
+/// and `SinkRate` in world units a second; an aircraft's fall; a neutron missile's blasts and
+/// effect; and, each as its last line says, the deaths it takes, its `DeathTypes`, whether its
+/// `VeterancyLevels` hold `REGULAR`, and whether its `RequiredStatus` names a status.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniDeath {
     pub(crate) delay_ms: f32,
@@ -24,7 +24,7 @@ pub(crate) struct IniDeath {
     pub(crate) sink_variance_ms: f32,
     pub(crate) sink_rate: f32,
     pub(crate) fall: Option<IniFall>,
-    pub(crate) blasts: Option<IniBlasts>,
+    pub(crate) neutron: Option<IniNeutronDeath>,
     pub(crate) deaths: DeathTypes,
     regular: bool,
     requires: bool,
@@ -55,15 +55,15 @@ impl IniDeath {
 
     /// The module a `Behavior` line of the class `class` opens, as the game makes it: no delay, a
     /// weight of 10, no phase and no sink, every death, level and status; an aircraft's with its
-    /// fall, a neutron missile's with its blasts, and an `FXListDie` with its effect, none named
-    /// yet.
+    /// fall, a neutron missile's with its blasts and effect, and an `FXListDie` with its effect,
+    /// none named yet.
     pub(crate) fn new(class: DeathClass) -> Self {
         let fall = match class {
             DeathClass::JetSlowDeath => Some(IniFall::new(FallKind::Jet)),
             DeathClass::HelicopterSlowDeath => Some(IniFall::new(FallKind::Helicopter)),
             DeathClass::SlowDeath | DeathClass::NeutronSlowDeath | DeathClass::FxListDie => None,
         };
-        let blasts = (class == DeathClass::NeutronSlowDeath).then_some(IniBlasts::NONE);
+        let neutron = (class == DeathClass::NeutronSlowDeath).then_some(IniNeutronDeath::NONE);
         let effect = (class == DeathClass::FxListDie).then(String::new);
         Self {
             delay_ms: 0.0,
@@ -74,7 +74,7 @@ impl IniDeath {
             sink_variance_ms: 0.0,
             sink_rate: 0.0,
             fall,
-            blasts,
+            neutron,
             deaths: DeathTypes::ALL,
             regular: true,
             requires: false,
@@ -113,8 +113,8 @@ impl IniDeath {
         {
             return Ok(());
         }
-        if let Some(blasts) = &mut self.blasts
-            && blasts.field(word, at)?
+        if let Some(neutron) = &mut self.neutron
+            && neutron.field(word, at)?
         {
             return Ok(());
         }

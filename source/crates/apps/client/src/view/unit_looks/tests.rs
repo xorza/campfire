@@ -1,12 +1,14 @@
+use std::sync::Arc;
+
 use campfire_client_files::{
-    BarrelFlash, ClientUnit, ClientUnits, ClientUnitsFields, ClipRounds, FireBarrel, FireBone,
-    LookVariation, ModelScale, NodeUpgrade,
+    ActionDoor, BarrelFlash, ClientUnit, ClientUnits, ClientUnitsFields, ClipRounds, FireBarrel,
+    FireBone, LookVariation, ModelScale, NodeUpgrade,
 };
 use campfire_codec::Toml;
 use campfire_declarations::ByIdBuilder;
 use campfire_names::TagNames;
 use campfire_units::{BodyForm, BodyShape, Layer, TypeOrigin};
-use campfire_values::PackagePath;
+use campfire_values::{Names, PackagePath};
 
 use super::*;
 use crate::view::unit_looks::state_barrels::{BarrelAt, FlashAt};
@@ -49,8 +51,18 @@ fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
         ),
         ("sound", Vec::new()),
     ]);
-    // The mode's tank is placed turned −135°.
-    mode.get_mut("tank").unwrap().placement_angle = Some(Num::int(-135));
+    // The mode's tank is placed turned −135°, and its door follows its action `launch`; the
+    // sound's, an action of no name.
+    let tank = mode.get_mut("tank").unwrap();
+    tank.placement_angle = Some(Num::int(-135));
+    let door = |action: &str| ActionDoor {
+        action: DeclaredName::new(action).unwrap(),
+        opening_ms: 8000,
+        open_ms: 2000,
+        closing_ms: 7000,
+    };
+    tank.door = Some(door("launch"));
+    mode.get_mut("sound").unwrap().door = Some(door("lost"));
     let other = units(vec![("tank", vec![model("client/models/other.glb", &[])])]);
     let data = ClientLoad::of_looks([looks(mode), looks(other)]);
     // The mode's tank, package 1's tank, a type no package's units name, and the mode's
@@ -67,7 +79,10 @@ fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
     ]
     .into_iter()
     .collect();
-    let names = MatchNames::default();
+    let mut actions = Names::<ActionId>::default();
+    let launch = actions.add((PackageIndex::MODE, "launch"));
+    let mut names = MatchNames::default();
+    names.set_table(Arc::new(actions));
     let types = LookTypes {
         origins: &origins,
         variations: None,
@@ -123,6 +138,15 @@ fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
     // package 1's tank, whose file gives none, the type of no look, and the look of no models.
     let tops = types.map(|unit_type| looks.draws(unit_type, None).and_then(LookDraws::top));
     assert_eq!(tops, [Some(1.5), None, None, None]);
+    // The mode's tank's door, by its action's id; none for the others, the sound's of no action.
+    let tank_door = LookDoor {
+        action: launch,
+        opening_ms: 8000,
+        open_ms: 2000,
+        closing_ms: 7000,
+    };
+    let doors = types.map(|unit_type| looks.door(unit_type));
+    assert_eq!(doors, [Some(tank_door), None, None, None]);
 }
 
 #[test]

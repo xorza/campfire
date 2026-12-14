@@ -1,11 +1,15 @@
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
 
-/// A `NeutronMissileSlowDeathBehavior`'s blasts, `Blast1` to `Blast9` by their places, as
-/// `NeutronMissileSlowDeathBehaviorModuleData` reads them, each disabled and of nothing by
-/// default (`NeutronMissileSlowDeathBehavior::update`).
+/// What a `NeutronMissileSlowDeathBehavior` adds to a slow death, as
+/// `NeutronMissileSlowDeathBehaviorModuleData` reads it: its blasts, `Blast1` to `Blast9` by
+/// their places, each disabled and of nothing by default (`NeutronMissileSlowDeathBehavior::update`),
+/// and the effect list it plays as it begins, its `FXList`, none by default.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct IniBlasts(pub(crate) [IniBlast; 9]);
+pub(crate) struct IniNeutronDeath {
+    pub(crate) blasts: [IniBlast; 9],
+    pub(crate) effect: Option<String>,
+}
 
 /// One blast: whether it goes off, `Enabled`; the milliseconds from its object's death it waits,
 /// `Delay`, a real time the game keeps in frames; what it reaches, `InnerRadius` and
@@ -22,10 +26,10 @@ pub(crate) struct IniBlast {
     pub(crate) min_damage: f32,
 }
 
-impl IniBlasts {
-    /// Every blast disabled and of nothing, as the game makes its module.
-    pub(crate) const NONE: Self = Self(
-        [IniBlast {
+impl IniNeutronDeath {
+    /// Every blast disabled and of nothing, and no effect, as the game makes its module.
+    pub(crate) const NONE: Self = Self {
+        blasts: [IniBlast {
             enabled: false,
             delay_ms: 0.0,
             inner: 0.0,
@@ -33,10 +37,16 @@ impl IniBlasts {
             max_damage: 0.0,
             min_damage: 0.0,
         }; 9],
-    );
+        effect: None,
+    };
 
-    /// Takes the module's line of `word`, if it is one of a blast's fields; whether it was.
+    /// Takes the module's line of `word`, if it is its effect or one of a blast's fields; whether
+    /// it was.
     pub(crate) fn field(&mut self, word: &str, at: &IniLine<'_>) -> Result<bool, IniError> {
+        if word == "fxlist" {
+            self.effect = at.named()?.map(str::to_owned);
+            return Ok(true);
+        }
         let Some(rest) = word.strip_prefix("blast") else {
             return Ok(false);
         };
@@ -46,7 +56,7 @@ impl IniBlasts {
         };
         let Some(blast) = (place.checked_sub(1))
             .and_then(|index| usize::try_from(index).ok())
-            .and_then(|index| self.0.get_mut(index))
+            .and_then(|index| self.blasts.get_mut(index))
         else {
             return Ok(false);
         };
@@ -65,7 +75,7 @@ impl IniBlasts {
     /// The blasts that go off and deal damage, with their places from 1.
     pub(crate) fn damaging(&self) -> impl Iterator<Item = (usize, &IniBlast)> {
         let places = self
-            .0
+            .blasts
             .iter()
             .enumerate()
             .map(|(index, blast)| (index + 1, blast));

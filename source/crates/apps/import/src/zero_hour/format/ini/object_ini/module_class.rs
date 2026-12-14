@@ -47,6 +47,8 @@ pub(crate) enum ModuleClass {
     /// A `CreateObjectDie`, whose object makes a creation list as it dies.
     CreateDie,
     Overcharge,
+    /// A `MissileLauncherBuildingUpdate`, whose door its power's ready frame drives.
+    LauncherDoor,
     /// A `PowerPlantUpdate`, whose plant's rods its upgrade extends.
     PowerPlant,
     RepairDock,
@@ -298,6 +300,7 @@ impl ModuleClass {
         ("upgradedie", Self::UpgradeDie),
         ("createobjectdie", Self::CreateDie),
         ("overchargebehavior", Self::Overcharge),
+        ("missilelauncherbuildingupdate", Self::LauncherDoor),
         ("powerplantupdate", Self::PowerPlant),
         ("repairdockupdate", Self::RepairDock),
         ("grantupgradecreate", Self::GrantUpgradeCreate),

@@ -39,6 +39,7 @@ use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::locomotor_ini::samples;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
+use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::ini::weapon_ini::{AntiProjectiles, RadiusAffects};
 use crate::zero_hour::looks::object_flight::samples::shell_projectile;
@@ -2105,7 +2106,7 @@ fn the_exhausts_are_of_every_action_a_weapon_converts_to_that_fires_a_projectile
         ]),
         ..CombatImport::default()
     };
-    assert_eq!(combat.exhausts(&ini), ["HunterTrail"]);
+    assert_eq!(combat.converted_shots().exhausts(&ini), ["HunterTrail"]);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
+use campfire_client_files::ActionDoor;
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
@@ -28,6 +29,7 @@ use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
+use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
 use crate::zero_hour::stages::panel_import::PanelButtons;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ability_cast::AbilityCast;
@@ -80,6 +82,9 @@ pub(crate) struct ProductionImport {
     /// The action of each power of a special power button, by its producer and the power's name
     /// in the game, which an unpause names.
     powered: BTreeMap<(TypeName, String), DeclaredName>,
+    /// The door of each producer whose `MissileLauncherBuildingUpdate` a power it converts drives
+    /// (superweapons.md, A door may follow its action's cooldown).
+    pub(crate) doors: BTreeMap<TypeName, ActionDoor>,
     /// The switches it converts to casts.
     switches: SwitchImport,
     /// The special abilities it converts to casts.
@@ -535,6 +540,16 @@ impl ProductionImport {
                 if let (Some(made), Some(power)) = (&made, power) {
                     let at = (producer.name.clone(), power.to_owned());
                     self.powered.insert(at, made.id.clone());
+                    let door = producer.object.launcher_door();
+                    if let Some(door) = door.filter(|door| door.power.as_deref() == Some(power)) {
+                        let door = ActionDoor {
+                            action: made.id.clone(),
+                            opening_ms: door.opening_ms,
+                            open_ms: door.open_ms,
+                            closing_ms: door.closing_ms,
+                        };
+                        self.doors.insert(producer.name.clone(), door);
+                    }
                 }
                 return Ok(
                     made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
@@ -729,6 +744,25 @@ impl ProductionImport {
     /// Whether `action` of `producer`'s command slots comes of its upgraded command sets alone.
     pub(crate) fn upgraded_only(&self, producer: &DeclaredName, action: &DeclaredName) -> bool {
         (self.upgraded_actions.get(producer)).is_some_and(|actions| actions.contains(action))
+    }
+
+    /// The action of each power whose list fires a game's weapon, by the weapon's name, and the
+    /// projectile type it fires (superweapons.md, The Nuclear Missile is a cast of its missile).
+    pub(crate) fn fired_shots(&self) -> impl Iterator<Item = (&str, ConvertedShot<'_>)> {
+        self.actions
+            .iter()
+            .filter_map(|(action, imported)| match &imported.made {
+                MadeSection::Cast(PowerCast::Missile {
+                    weapon, missile, ..
+                }) => Some((
+                    weapon.as_str(),
+                    ConvertedShot {
+                        action,
+                        shot: WeaponShot::Projectile(missile),
+                    },
+                )),
+                _ => None,
+            })
     }
 
     /// The game's weapons its strikes' missiles set off where they end, each once

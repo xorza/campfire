@@ -4,6 +4,7 @@ use campfire_values::PackagePath;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::action_door::ActionDoor;
 use crate::chassis::Chassis;
 use crate::client_model::{ClientModel, ModelTop};
 use crate::death_fall::DeathFall;
@@ -70,6 +71,10 @@ pub struct ClientUnit {
     pub chassis: Option<Chassis>,
     /// The buttons its unit's command panel places, none for a panel that lays its actions in
     /// slot order (02-engine-core.md, A look places its buttons).
+    /// The door its unit's action drives, of a type whose first door its producing does not
+    /// (superweapons.md, A door may follow its action's cooldown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub door: Option<ActionDoor>,
     #[serde(default, skip_serializing_if = "PanelPlaces::is_empty")]
     pub panel: PanelPlaces,
     /// The panels its unit's upgrades put in place of `panel`, each while its unit holds its tag,
@@ -353,6 +358,7 @@ impl ClientUnit {
                 track: None,
             },
             chassis: None,
+            door: None,
             panel: PanelPlaces::EMPTY,
             panel_upgrades: Vec::new(),
             icon: None,
@@ -385,6 +391,7 @@ impl ClientUnit {
             stream: _,
             tread: _,
             chassis: _,
+            door: _,
             panel: _,
             panel_upgrades: _,
             icon: _,

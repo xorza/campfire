@@ -114,11 +114,12 @@ struct WrittenMaps {
     roads: BTreeMap<MapName, RoadPieces>,
 }
 
-/// What the effects and the sounds read beside the looks: the weapons combat converted, the
-/// closed unit types, and the skirmish's factions.
+/// What the effects and the sounds read beside the looks: the weapons combat converted, the powers
+/// production converted, the closed unit types, and the skirmish's factions.
 #[derive(Debug, Clone, Copy)]
 struct LookSources<'a> {
     combat: &'a CombatImport,
+    production: &'a ProductionImport,
     types: &'a ImportedTypes,
     start: &'a SkirmishStart,
 }
@@ -179,6 +180,11 @@ impl<'r> GameWrite<'r> {
         UpgradeImport::plan(game, &mut names)?;
         DroneImport::plan(game, &mut names)?;
         let panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
+        for (producer, door) in &production.doors {
+            if let Some(look) = looks.units.get_mut(producer.declared()) {
+                look.door = Some(door.clone());
+            }
+        }
         self.write_keys(&panel)?;
         let mut names = names.into_projectiles();
         let combat = CombatImport::of(game, &mut names, &mut stores, &production.payloads())?;
@@ -220,6 +226,7 @@ impl<'r> GameWrite<'r> {
         combat.barrels(&mut stores.additions);
         let sources = LookSources {
             combat: &combat,
+            production: &production,
             types: &types,
             start: &start,
         };
@@ -651,6 +658,7 @@ impl<'r> GameWrite<'r> {
         let (game, art) = (self.game, self.art);
         let LookSources {
             combat,
+            production,
             types,
             start,
         } = sources;
@@ -658,7 +666,9 @@ impl<'r> GameWrite<'r> {
             additions, losses, ..
         } = stores;
         // The systems the projectiles of the weapons the import converts carry.
-        let mut trails = combat.exhausts(&game.weapons);
+        let mut converted = combat.converted_shots();
+        converted.extend(production.fired_shots());
+        let mut trails = converted.exhausts(&game.weapons);
         // And the systems the treads throw, which a look names as it names a trail
         // (02-engine-core.md, A tread throws dust while it drives).
         let treads = game.objects.objects().flat_map(IniObject::draws);
@@ -686,8 +696,7 @@ impl<'r> GameWrite<'r> {
         let mut effects = EffectsImport::of(effect_sources, &mut sounds, losses)?;
         effects.name_deaths(&game.objects, |name: &str| art.texture(name), looks, losses)?;
         combat.complete_looks(additions, &mut looks.units);
-        let converted = combat.converted_shots();
-        let shots_of = |weapon: &str| converted.get(weapon).map_or(&[][..], Vec::as_slice);
+        let shots_of = |weapon: &str| converted.of(weapon);
         let action_sources = ActionSources {
             weapons: &game.weapons,
             objects: &game.objects,

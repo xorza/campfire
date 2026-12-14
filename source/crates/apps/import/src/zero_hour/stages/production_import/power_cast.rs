@@ -28,7 +28,8 @@ const HEAL: &str = "heal";
 /// point anywhere, of its `ReloadTime`: an area of its marker's type that heals each unit it
 /// reaches by its building's stat of the power's heal, or that only sees, by its type's sight, as
 /// a scan; its building's attack of the point for `shots`, holding the modifier `modifier`, its
-/// slot's lock; or a missile of its projectile type `missile`, whose end spawns `blast`.
+/// slot's lock; or a missile of its game's weapon `weapon`, of its projectile type `missile`,
+/// whose end spawns `blast`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PowerCast {
     Heal {
@@ -43,6 +44,7 @@ pub(crate) enum PowerCast {
         shots: NonZeroU8,
     },
     Missile {
+        weapon: String,
         missile: DeclaredName,
         blast: BlastSpawn,
     },
@@ -235,7 +237,7 @@ impl PowerCast {
         }
         let area = match self {
             Self::Heal { area, .. } | Self::Scan { area } => area,
-            Self::Missile { missile, blast } => {
+            Self::Missile { missile, blast, .. } => {
                 let delivery = ProjectileDeliveryData::one(missile.clone());
                 let mut table = keys.table_delivering(&CastData {}, &delivery);
                 let [least, most] = blast.life_ms;

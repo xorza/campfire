@@ -2411,6 +2411,9 @@ fn a_power_whose_list_fires_a_neutron_missile_is_a_cast_of_the_missile_whose_end
           CreateLocation = CREATE_AT_LOCATION\n End\n\
          Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Empty\n  OCL = Empty\n\
           CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = MissileLauncherBuildingUpdate M4\n  SpecialPowerTemplate = Nuke\n\
+          DoorOpenTime = 8000\n  DoorWaitOpenTime = 2000\n  DoorCloseTime = 7000\n\
+          DoorOpeningFX = Opening\n End\n\
         End\n\
         Object Missile\n\
          Body = ActiveBody M1\n  MaxHealth = 100\n End\n\
@@ -2460,7 +2463,20 @@ fn a_power_whose_list_fires_a_neutron_missile_is_a_cast_of_the_missile_whose_end
     let id = declared("power_nuke");
     let silo = produced.stores.additions.commands(&TypeName::named("silo"));
     assert_eq!(silo, std::slice::from_ref(&id));
+    // The silo's door follows the power's action, its times as its module gives them
+    // (superweapons.md, A door may follow its action's cooldown).
+    let door = ActionDoor {
+        action: id.clone(),
+        opening_ms: 8000,
+        open_ms: 2000,
+        closing_ms: 7000,
+    };
+    assert_eq!(
+        produced.import.doors,
+        BTreeMap::from([(TypeName::named("silo"), door)])
+    );
     let cast = PowerCast::Missile {
+        weapon: "NukeWeapon".to_owned(),
         missile: declared("missile"),
         blast: BlastSpawn {
             unit_type: declared("missileneutronblast"),
@@ -2489,6 +2505,15 @@ fn a_power_whose_list_fires_a_neutron_missile_is_a_cast_of_the_missile_whose_end
     assert_eq!(
         produced.types,
         ["missile", "missileneutronblast", "silo"].map(TypeName::named)
+    );
+    // The effects play the weapon's look for the power's missile, as for a weapon's.
+    let shot = ConvertedShot {
+        action: &id,
+        shot: WeaponShot::Projectile(&declared("missile")),
+    };
+    assert_eq!(
+        produced.import.fired_shots().collect::<Vec<_>>(),
+        [("NukeWeapon", shot)]
     );
     let dropped = produced.stores.losses.dropped(|loss| match loss {
         ImportLoss::Power(dropped) => Some(dropped),

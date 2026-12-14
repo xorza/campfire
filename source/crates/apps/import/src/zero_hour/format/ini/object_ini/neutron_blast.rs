@@ -1,9 +1,9 @@
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::fight_data::FightData;
-use crate::zero_hour::format::ini::object_ini::ini_blasts::IniBlast;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_neutron_death::IniBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::{IniFile, ObjectFiles};
 
@@ -48,7 +48,7 @@ impl NeutronBlast {
         let mut applying =
             (object.deaths.iter()).filter(|death| death.applies() && death.effect.is_none());
         let death = applying.next().filter(|_| applying.next().is_none())?;
-        death.blasts.as_ref().map(|_| death)
+        death.neutron.as_ref().map(|_| death)
     }
 
     /// The blast of each object of `objects` of a neutron missile's death.
@@ -63,11 +63,14 @@ impl NeutronBlast {
 
     /// The blast of `missile`, of its neutron `death`.
     fn of(missile: &IniObject, death: &IniDeath) -> Self {
-        let blasts = death.blasts.as_ref().expect("a neutron death has blasts");
+        let neutron = death
+            .neutron
+            .as_ref()
+            .expect("a neutron death has its blasts");
         let name = Self::name(&missile.name);
         let mut weapons = Vec::new();
         let mut fire_weapons = Vec::new();
-        for (place, &blast) in blasts.damaging() {
+        for (place, &blast) in neutron.damaging() {
             let weapon = format!("{name}{place}");
             // A blast goes off at the first frame past its delay, `⌊delay × 0.03⌋ + 1`, and a
             // `FireWeaponUpdate` at `⌈InitialDelay × 0.03⌉`: half a frame below the first gives it.

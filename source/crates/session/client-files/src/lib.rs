@@ -9,6 +9,7 @@
 // in none (07-determinism-core.md, One step: an `i128`, rounded once).
 #![warn(clippy::float_arithmetic)]
 
+mod action_door;
 mod action_look;
 mod animation_extras;
 mod beam_look;
@@ -59,6 +60,7 @@ mod tread_look;
 mod wreck;
 mod wreck_ground;
 
+pub use crate::action_door::ActionDoor;
 pub use crate::action_look::ActionLook;
 pub use crate::animation_extras::{AnimationExtras, HiddenFrames};
 pub use crate::beam_look::{BeamLayer, BeamLook};

@@ -22,6 +22,7 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_death::DeathPhase;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::neutron_blast::NeutronBlast;
 use crate::zero_hour::format::ini::particle_system_ini::{
     IniKey, IniParticleSystem, KEYS, ParticleKind, ParticlePriority, ParticleShader,
     ParticleSystemIni, VelocityKind, VolumeKind, WindMotion,
@@ -395,7 +396,20 @@ impl EffectsImport {
                             Some(stream) => self.stream(stream, objects, &texture, losses)?,
                             None => None,
                         };
-                        let flight = (hit.clone(), trail, stream);
+                        // A neutron missile's weapon detonates nothing: it ends with its slow
+                        // death's effect (superweapons.md, The Nuclear Missile is a cast of its
+                        // missile).
+                        let end = if let Some(hit) = &hit {
+                            Some(hit.clone())
+                        } else {
+                            let object = weapon.projectile.as_deref();
+                            let object = object.and_then(|name| objects.named(name));
+                            let death = object.and_then(NeutronBlast::death);
+                            let neutron = death.and_then(|death| death.neutron.as_ref());
+                            let effect = neutron.and_then(|neutron| neutron.effect.as_deref());
+                            effect.map(|name| self.list(name)).transpose()?.flatten()
+                        };
+                        let flight = (end, trail, stream);
                         match flights.entry(projectile) {
                             Entry::Occupied(held) => assert_eq!(
                                 *held.get(),

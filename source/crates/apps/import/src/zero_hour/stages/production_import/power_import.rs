@@ -405,10 +405,13 @@ impl PowerImport {
         needed: &mut NeededUpgrades,
         producer: &NamedObject<'r>,
         at: &PowerAt<'r, '_>,
-        weapon: &str,
+        weapon_name: &str,
     ) -> Result<MadePower<'r>, PowerDropCause> {
         let rules = cx.rules;
-        let weapon = rules.weapons.get(weapon).ok_or(PowerDropCause::Fired)?;
+        let weapon = rules
+            .weapons
+            .get(weapon_name)
+            .ok_or(PowerDropCause::Fired)?;
         let object = weapon.projectile.as_deref();
         let object = object.and_then(|name| rules.objects.named(name));
         let object = object.ok_or(PowerDropCause::Fired)?;
@@ -440,6 +443,7 @@ impl PowerImport {
         let loss = Dropped::of(at.button.name, PowerDropCause::NeutronBlast);
         cx.stores.losses.drop(loss);
         let cast = PowerCast::Missile {
+            weapon: weapon_name.to_owned(),
             missile,
             blast: BlastSpawn {
                 unit_type: blast,

@@ -653,13 +653,28 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         action: &launcher,
         shot: WeaponShot::Projectile(&rocket),
     }];
+    // A power's neutron missile, whose weapon detonates nothing, ends with its slow death's effect
+    // (superweapons.md, The Nuclear Missile is a cast of its missile).
+    weapons
+        .read(b"Weapon Silo\n  ProjectileObject = Nuke\nEnd\n")
+        .unwrap();
+    let [power, nuke] = ["power_nuke", "nuke"].map(declared);
+    let fired_nuke = [ConvertedShot {
+        action: &power,
+        shot: WeaponShot::Projectile(&nuke),
+    }];
     let projectile = |weapon: &str| match weapon {
         "TankCannon" => &fired_shells[..],
         "RangerRifle" => &rifle_shot[..],
         "Launcher" => &fired_rocket[..],
+        "Silo" => &fired_nuke[..],
         _ => &[],
     };
-    let objects = ObjectFiles::default().finish();
+    let mut objects = ObjectFiles::default();
+    let nuke_object = "Object Nuke\n  Behavior = NeutronMissileSlowDeathBehavior M\n    \
+                       FXList = FX_TankHit\n  End\nEnd\n";
+    objects.read(nuke_object.as_bytes()).unwrap();
+    let objects = objects.finish();
     let mut units = BTreeMap::new();
     let looks = effects
         .action_looks(
@@ -687,7 +702,8 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         (&units[&shell].end, &units[&shell].trail),
         (&Some(declared("fx_tankhit")), &None)
     );
-    assert_eq!(units.keys().collect::<Vec<_>>(), [&shell]);
+    assert_eq!(units[&nuke].end, Some(declared("fx_tankhit")));
+    assert_eq!(units.keys().collect::<Vec<_>>(), [&nuke, &shell]);
     // A shot of no projectile names its hit on its action; a weapon the import does not
     // convert names none.
     let cannon_shots = [&starting, &upgraded].map(|action| ConvertedShot {

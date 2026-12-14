@@ -30,7 +30,7 @@ use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKi
 use crate::zero_hour::format::ini::object_ini::set_condition::{
     SetCondition, SetConditions, SetKind,
 };
-use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, WeaponIni};
+use crate::zero_hour::format::ini::weapon_ini::IniWeapon;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::looks::carried_structure::CarriedStructure;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -48,6 +48,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
+use crate::zero_hour::stages::combat_import::converted_shots::ConvertedShots;
 use crate::zero_hour::stages::combat_import::death_fire::DeathFire;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
 use crate::zero_hour::types::ability_lock::AbilityLock;
@@ -62,6 +63,7 @@ use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::weapon_switch::WeaponSwitch;
 
 pub(crate) mod converted_shot;
+pub(crate) mod converted_shots;
 pub(crate) mod converted_weapon;
 pub(crate) mod death_fire;
 pub(crate) mod ejection;
@@ -1301,38 +1303,15 @@ impl CombatImport {
     /// Each action it converts, and how it shoots, by the game's weapon it converts, one weapon to
     /// an action of each set it serves (09-zero-hour.md, A look follows its converted
     /// action).
-    pub(crate) fn converted_shots(&self) -> BTreeMap<&str, Vec<ConvertedShot<'_>>> {
-        let mut shots: BTreeMap<&str, Vec<ConvertedShot<'_>>> = BTreeMap::new();
-        for (action, weapon) in &self.sources {
+    pub(crate) fn converted_shots(&self) -> ConvertedShots<'_> {
+        let shots = self.sources.iter().map(|(action, weapon)| {
             let shot = match &self.actions[action].delivery {
                 Some(delivery) => WeaponShot::Projectile(&delivery.projectile),
                 None => WeaponShot::Shot,
             };
-            shots
-                .entry(weapon.as_str())
-                .or_default()
-                .push(ConvertedShot { action, shot });
-        }
-        shots
-    }
-
-    /// The particle systems the projectiles of `weapons` carry, of each weapon that some action
-    /// it converts to fires a projectile, its gated and carried ones among them
-    /// (09-zero-hour.md, A look follows its converted action).
-    pub(crate) fn exhausts<'w>(&self, weapons: &'w WeaponIni) -> Vec<&'w str> {
-        let converted = self.converted_shots();
-        weapons
-            .weapons()
-            .iter()
-            .filter(|(name, _)| {
-                converted.get(name.as_str()).is_some_and(|shots| {
-                    shots
-                        .iter()
-                        .any(|shot| matches!(shot.shot, WeaponShot::Projectile(_)))
-                })
-            })
-            .filter_map(|(_, weapon)| weapon.exhaust.as_deref())
-            .collect()
+            (weapon.as_str(), ConvertedShot { action, shot })
+        });
+        shots.collect()
     }
 
     /// Gives each type of `additions` the barrels of its weapons that fire a projectile: of each

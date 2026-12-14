@@ -29,7 +29,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R17. Superweapons**, as [its proposal](../docs/design/superweapons.md) ends it, in the batches left:
-  - [ ] **Batch 5: the Nuclear Missile's client.** The silo's door by the action's time to ready; the missile's exhaust and its launch's effect, and its slow death's `FXList` where it ends, which the cast's projectile plays as no weapon's shot does.
   - [ ] **Batch 6: the Particle Cannon.** The beam its building drives, its pulses and its width; the client's charge states.
   - [ ] **Batch 7: the neutron blast.** The EMP mines' and the neutron shells' blast.
   - [ ] **Batch 8: the end.** The Zero Hour check plays each superweapon; the slice's decisions fold.
