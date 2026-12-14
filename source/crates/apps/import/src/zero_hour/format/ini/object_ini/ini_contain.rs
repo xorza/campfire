@@ -1,5 +1,6 @@
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
+use crate::zero_hour::format::ini::object_ini::ini_status_test::ObjectStatus;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 
@@ -43,14 +44,15 @@ pub(crate) struct IniContain {
     pub(crate) open_dist: f32,
 }
 
-/// A rider a rider change takes, as `parseRiderInfo` reads it: its object, the model condition
-/// and the weapon set condition its container takes while it rides, none for a name of no weapon
-/// set's flag; its object status, command set and locomotor set go unread.
+/// A rider a rider change takes, as `parseRiderInfo` reads it: its object, the model condition,
+/// the weapon set condition and the object status its container takes while it rides, none for a
+/// name of no weapon set's flag or of no status; its command set and locomotor set go unread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct IniRiderChange {
     pub(crate) object: String,
     pub(crate) model: String,
     pub(crate) weapon: Option<SetCondition>,
+    pub(crate) status: Option<ObjectStatus>,
 }
 
 /// The class of a contain module, as `ModuleFactory` names it.
@@ -176,6 +178,7 @@ impl IniContain {
                     object: token(1)?.to_owned(),
                     model: token(2)?.to_owned(),
                     weapon: SetCondition::named(SetKind::Weapon, token(3)?),
+                    status: (at.tokens.get(4)).and_then(|name| ObjectStatus::named(name)),
                 });
             }
             "scuttledelay" if self.class == ContainClass::RiderChange => {

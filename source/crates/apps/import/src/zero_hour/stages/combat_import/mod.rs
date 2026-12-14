@@ -20,12 +20,14 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathTypes;
+use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
+use crate::zero_hour::format::ini::object_ini::ini_status_test::{IniStatusTest, ObjectStatus};
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::{
     SetCondition, SetConditions, SetKind,
@@ -841,15 +843,15 @@ impl CombatImport {
             if !module.starts_active && module.triggers.is_empty() || module.deaths.is_empty() {
                 continue;
             }
-            let test = if !module.regular || module.status {
+            let status = status_tags(&module.status, object, &rules.names);
+            let test = if !module.regular {
                 Err(WeaponDropCause::DeathCondition)
             } else if module.triggers.len() > 1 && !module.all {
                 Err(WeaponDropCause::DeathTriggers)
-            } else {
+            } else if let Ok(mut tags) = status {
                 let triggers = (!module.starts_active).then_some(&module.triggers);
                 let triggers = triggers.into_iter().flatten().map(|name| (name, false));
                 let conflicts = module.conflicts.iter().map(|name| (name, true));
-                let mut tags = Vec::new();
                 for (upgrade, negated) in triggers.chain(conflicts) {
                     let name = self.needed.held(additions, unit, upgrade)?;
                     tags.push(FilterTag { name, negated });
@@ -862,6 +864,8 @@ impl CombatImport {
                     });
                 }
                 Ok((!tags.is_empty()).then(|| TagFilterData::new(tags)))
+            } else {
+                Err(WeaponDropCause::DeathCondition)
             };
             planned.push((weapon, module.deaths, test, false));
         }
@@ -870,20 +874,24 @@ impl CombatImport {
             if death.deaths.is_empty() {
                 continue;
             }
-            // `SlowDeathBehavior::onDie` draws one of the slow deaths that apply by their weights.
+            // `SlowDeathBehavior::onDie` draws one of the slow deaths that apply by their weights,
+            // and two of statuses no object holds at once never apply together.
             let mut others = slow_deaths
                 .clone()
                 .enumerate()
                 .filter(|&(other, _)| other != at);
             let drawn = others.any(|(_, other)| {
-                other.applies_unconditioned() && other.deaths.overlaps(death.deaths)
+                other.regular
+                    && !other.status.excludes(&death.status)
+                    && other.deaths.overlaps(death.deaths)
             });
-            let test = if !death.applies_unconditioned() {
+            let test = if !death.regular {
                 Err(WeaponDropCause::DeathCondition)
             } else if drawn {
                 Err(WeaponDropCause::DeathChoice)
             } else {
-                Ok(None)
+                let tags = status_tags(&death.status, object, &rules.names);
+                tags.map(|tags| (!tags.is_empty()).then(|| TagFilterData::new(tags)))
             };
             for phase in &death.phases {
                 let Some((first, drawn)) = phase.weapons.split_first() else {
@@ -1436,6 +1444,38 @@ impl CombatImport {
             }
         }
     }
+}
+
+/// The tags of a death's `test` of `object`'s statuses, by the engine's tags that say them: a site
+/// for `UNDER_CONSTRUCTION`, and the rider's weapon set condition its rider change gives for a
+/// rider's status; each status the test exempts negated. A status no tag says drops the death's
+/// weapon (09-zero-hour.md, A death weapon is a death action).
+fn status_tags(
+    test: &IniStatusTest,
+    object: &IniObject,
+    names: &RulesNames,
+) -> Result<Vec<FilterTag>, WeaponDropCause> {
+    let changes = object
+        .contain()
+        .filter(|contain| contain.class == ContainClass::RiderChange);
+    let changes = changes.map_or(&[][..], |contain| &contain.changes);
+    let tag = |status: ObjectStatus| match status {
+        ObjectStatus::UnderConstruction => Some(names.constructing.clone()),
+        ObjectStatus::Rider(_) => (changes.iter())
+            .find(|change| change.status == Some(status))
+            .and_then(|change| change.weapon)
+            .map(|condition| names.set_condition(SetKind::Weapon, condition).clone()),
+        ObjectStatus::Unread => None,
+    };
+    let required = test.required.iter().map(|&status| (status, false));
+    let exempt = test.exempt.iter().map(|&status| (status, true));
+    required
+        .chain(exempt)
+        .map(|(status, negated)| {
+            let name = tag(status).ok_or(WeaponDropCause::DeathCondition)?;
+            Ok(FilterTag { name, negated })
+        })
+        .collect()
 }
 
 #[cfg(test)]

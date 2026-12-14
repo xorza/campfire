@@ -1239,8 +1239,11 @@ impl ImportCheck<'_> {
                     rebel_fired = bike.rebel_fired,
                     changed = bike.changed,
                     rebel_off = bike.rebel_off,
-                    "player 2's combat cycle fired its Rebel's gun, Kell took another's seat, and the \
-                     first fell once its Rebel got off"
+                    bombed = ?bike.bombed,
+                    kell_off = bike.kell_off,
+                    "player 2's combat cycle fired its Rebel's gun, Kell took another's seat, the \
+                     Terrorist took the first's and blew it up at its Rebel, and the second fell once \
+                     Kell got off"
                 );
             }
             PlayOutcome::Steal(steal) => {

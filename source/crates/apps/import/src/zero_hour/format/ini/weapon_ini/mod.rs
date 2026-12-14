@@ -324,7 +324,7 @@ impl WeaponIni {
             let mut deaths = object.death_weapons().iter().filter(|module| {
                 module.starts_active
                     && module.regular
-                    && !module.status
+                    && module.status.is_empty()
                     && module.deaths == DeathTypes::ALL
             });
             let death = deaths.next().and_then(|module| module.weapon.as_deref());

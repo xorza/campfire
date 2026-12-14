@@ -79,8 +79,8 @@ pub enum WeaponDropCause {
     /// Its holder fires it at its own place as it dies, and it has no radius, fires a projectile,
     /// or refills its clip at home, so it strikes no unit.
     DeathStrike,
-    /// Its holder fires it as it dies under a status or at a level, a `RequiredStatus`, an
-    /// `ExemptStatus` or `VeterancyLevels` without `REGULAR`, which no test of its tags says.
+    /// Its holder fires it as it dies at a level, of `VeterancyLevels` without `REGULAR`, or under
+    /// a status of its `RequiredStatus` or `ExemptStatus` that no tag of the engine says.
     DeathCondition,
     /// Its holder fires it as it dies once any one of several upgrades makes its module active,
     /// which a test of tags, all of which hold, does not say.

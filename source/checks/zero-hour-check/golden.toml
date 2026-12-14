@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "29108426e6dfce785cfb9333a0047c46db235da3726e7f21be295d165cc046de"
+game = "c285b8aaaac223306433283dd15046d97114bc33b4e47b25417fff8103971758"
 rules = "25fca3b5a9011747affa9f45c586d248ab0a7b8e550d05325c1b4d7fad356745"
 
 [map]
@@ -66,7 +66,7 @@ powers_dropped = [11, 5, 0, 0, 0, 1, 0, 17, 3, 1, 1, 1, 3, 1, 7, 1, 0, 3, 3, 2, 
 
 [upgraded]
 researches = 72
-entries = 1643
+entries = 1646
 dropped = [0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0]
 
 [supplied]
@@ -111,7 +111,7 @@ dropped = [2, 0, 0, 0, 0, 0, 0]
 systems = 563
 lists = 398
 textures = 46
-fires = 179
+fires = 181
 hits = 3
 trails = 24
 ends = 80
@@ -139,8 +139,8 @@ playlists = 13
 dropped = [3, 8, 0, 3, 35, 0, 7, 12, 180, 0]
 
 [fought]
-weapons = 286
-dropped = [0, 0, 0, 0, 3, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 1, 24, 0, 0, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0]
+weapons = 288
+dropped = [0, 0, 0, 0, 3, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 2, 24, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38
 unliving = 31

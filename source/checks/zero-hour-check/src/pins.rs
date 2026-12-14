@@ -811,13 +811,19 @@ pub(crate) struct WorkerSteps {
 }
 
 /// The combat cycle play's steps (04-capabilities/interaction.md, A rider may change its
-/// container): whether the first cycle fired its Rebel's gun; whether Kell alone rode the second
-/// once he took its seat, its Rebel off; and whether the first's Rebel stood off it as it fell.
+/// container; 09-zero-hour.md, A death weapon is a death action): whether the first cycle fired
+/// its Rebel's gun; whether Kell alone rode the second once he took its seat, its Rebel off;
+/// whether the first's Rebel stood off it once the Terrorist took its seat; the ticks from the
+/// Terrorist's suicide, which killed the cycle, to the death of that Rebel by the cycle's bomb,
+/// none for none, one as the bomb's damage comes after the tick's deaths (04-capabilities/combat.md,
+/// Deaths at the end of Resolve); and whether Kell stood off the second as it fell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BikeSteps {
     pub(crate) rebel_fired: bool,
     pub(crate) changed: bool,
     pub(crate) rebel_off: bool,
+    pub(crate) bombed: Option<u64>,
+    pub(crate) kell_off: bool,
 }
 
 /// The hijack play's steps (09-zero-hour.md, A hijack captures and spends its unit;
@@ -1719,6 +1725,8 @@ impl BikeSteps {
             rebel_fired: true,
             changed: true,
             rebel_off: true,
+            bombed: Some(1),
+            kell_off: true,
         }
     }
 }

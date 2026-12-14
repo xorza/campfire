@@ -2649,6 +2649,81 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
 }
 
 #[test]
+fn a_death_weapons_statuses_are_tests_of_the_tags_that_say_them() {
+    // A cycle whose rider change gives a worker's status and weapon set and a terrorist's: its
+    // bomb under the terrorist's status, the bomb under a status of no rider of its change, and
+    // a mine under a car bomb's, which no tag says; its slow deaths, of every death, one exempt
+    // from both riders' statuses and one of the terrorist's, which no unit takes together, each
+    // firing a phase weapon; and a trap whose slow death fires the bomb but under construction.
+    let body = "  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    \
+                InitialHealth = 100\n  End\n";
+    let fires = |tag: &str, weapon: &str, status: &str| {
+        format!(
+            "  Behavior = FireWeaponWhenDeadBehavior {tag}\n    DeathWeapon = {weapon}\n    \
+             StartsActive = Yes\n    RequiredStatus = {status}\n  End\n"
+        )
+    };
+    let objects = [
+        &format!("Object Cycle\n{body}"),
+        "  Behavior = RiderChangeContain ModuleTag_02\n    \
+         Rider1 = Worker RIDER1 WEAPON_RIDER1 STATUS_RIDER1 CycleSet SET_NORMAL\n    \
+         Rider5 = Terrorist RIDER5 WEAPON_RIDER5 STATUS_RIDER5 CycleSet SET_SLUGGISH\n  End\n",
+        &fires("ModuleTag_03", "Bomb", "STATUS_RIDER5"),
+        &fires("ModuleTag_04", "Bomb", "STATUS_RIDER3"),
+        &fires("ModuleTag_05", "Mine", "IS_CARBOMB"),
+        "  Behavior = SlowDeathBehavior ModuleTag_06\n    \
+         ExemptStatus = STATUS_RIDER1 STATUS_RIDER5\n    Weapon = INITIAL Bomb\n  End\n\
+           Behavior = SlowDeathBehavior ModuleTag_07\n    RequiredStatus = STATUS_RIDER5\n    \
+         Weapon = FINAL Bomb\n  End\nEnd\n",
+        &format!("Object Trap\n{body}"),
+        "  Behavior = SlowDeathBehavior ModuleTag_02\n    ExemptStatus = UNDER_CONSTRUCTION\n    \
+         Weapon = INITIAL Bomb\n  End\nEnd\n",
+    ]
+    .concat();
+    let weapons = "Weapon Bomb\n  PrimaryDamage = 50\n  PrimaryDamageRadius = 20\n  \
+        RadiusDamageAffects = ALLIES ENEMIES NEUTRALS\n  AttackRange = 10\n  \
+        DelayBetweenShots = 250\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Cycle", "Trap"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
+    let table = |id: &str| Toml::write(&import.deaths[&declared(id)]);
+    let tested = |when: &str| {
+        format!(
+            "kind = \"death\"\ntargeting = \"none\"\nwhen = \"{when}\"\n\n[[on_resolve]]\n\
+             to = \"source\"\n\n[on_resolve.detonate]\nweapon = \"weapon_bomb_death\"\n"
+        )
+    };
+    assert_eq!(table("cycle_death_1"), tested("all:set_rider_5"));
+    assert_eq!(
+        table("cycle_death_2"),
+        tested("all:!set_rider_1:!set_rider_5")
+    );
+    assert_eq!(table("cycle_death_3"), tested("all:set_rider_5"));
+    assert!(!import.deaths.contains_key(&declared("cycle_death_4")));
+    assert_eq!(table("trap_death_1"), tested("all:!constructing"));
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Weapon(Dropped::of("Bomb", WeaponDropCause::DeathCondition)),
+            ImportLoss::Weapon(Dropped::of("Mine", WeaponDropCause::DeathCondition)),
+        ]
+    );
+}
+
+#[test]
 fn a_types_pilot_ejections_are_its_death_actions_by_level_or_drop_by_their_cause() {
     // A tank of 100 life ejects its pilot on each death but a crush and a fall, unhijacked and
     // past the first level: a death action for each of the three levels above it; a jeep at
