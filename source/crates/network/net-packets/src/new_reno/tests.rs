@@ -1,15 +1,5 @@
 use super::*;
 
-impl NewReno {
-    pub(crate) const fn window(&self) -> usize {
-        self.window
-    }
-
-    pub(crate) const fn bytes_in_flight(&self) -> usize {
-        self.bytes_in_flight
-    }
-}
-
 /// With the window full, an acknowledgement of 1,200 bytes grows it by 1,200 in slow start:
 /// 12,000 to 13,200. A loss halves it to 6,600 and sets the threshold there; an
 /// acknowledgement of a packet sent before the loss grows nothing, and one sent after, in

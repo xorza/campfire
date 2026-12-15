@@ -7,6 +7,7 @@ use bevy_ecs::system::{Res, ResMut, Single};
 use campfire_common::{ExitStatus, Tick};
 use campfire_console::{
     CameraAsk, ConsoleAnswer, ConsoleAsk, ConsoleRefusal, Reply, Request, RequestId, ShotAsk,
+    VitalsAsk,
 };
 use campfire_host::{ConsoleStdio, Hosting, JoinState, ReceivedTick};
 use campfire_net_connection::Client;
@@ -14,7 +15,8 @@ use campfire_net_messages::{MessageReceiver, MessageSender};
 
 use crate::net_protocol::JoinChannel;
 
-/// A client's console: the requests of its view, which its app answers; the requests of the match
+/// A client's console: the requests of its view and of its vitals, which its app answers; the
+/// requests of the match
 /// it forwards to its local server over their link, as its journal commands go, and their replies,
 /// a run's held until the client received the state of the tick it paused at and drew a frame of
 /// it, so a view after the reply shows that tick (08-sessions.md, A console's local match starts
@@ -25,6 +27,8 @@ pub struct ClientConsole {
     requests: Vec<Request>,
     /// The requests of the client's view, which its app answers.
     views: Vec<ViewRequest>,
+    /// The requests of the client's vitals, which its app answers.
+    vitals: Vec<VitalsRequest>,
     /// The requests of a frame that are the match's, which the next swap makes `requests`.
     others: Vec<Request>,
     replies: Vec<Reply>,
@@ -36,6 +40,13 @@ pub struct ClientConsole {
 pub struct ViewRequest {
     pub id: RequestId,
     pub ask: ViewAsk,
+}
+
+/// A request of the client's vitals, which its app answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VitalsRequest {
+    pub id: RequestId,
+    pub ask: VitalsAsk,
 }
 
 /// What a request of the client's view asks.
@@ -69,11 +80,20 @@ impl ClientConsole {
         views.append(&mut self.views);
     }
 
-    /// Moves the requests of the client's view out of the queued ones, the match's kept in their
-    /// order.
+    /// Moves the requests of the client's vitals into `vitals`, for its app to answer.
+    pub fn take_vitals(&mut self, vitals: &mut Vec<VitalsRequest>) {
+        vitals.append(&mut self.vitals);
+    }
+
+    /// Moves the requests the client's app answers, its view's and its vitals', out of the
+    /// queued ones, the match's kept in their order.
     fn split_views(&mut self) {
         for Request { id, ask } in self.requests.drain(..) {
             let ask = match ask {
+                ConsoleAsk::Vitals(ask) => {
+                    self.vitals.push(VitalsRequest { id, ask });
+                    continue;
+                }
                 ConsoleAsk::Screenshot(ask) => ViewAsk::Screenshot(ask),
                 ConsoleAsk::Camera(ask) => ViewAsk::Camera(ask),
                 ask => {
@@ -194,7 +214,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_views_requests_leave_the_queue_and_the_matchs_stay_in_order() {
+    fn the_views_and_vitals_requests_leave_the_queue_and_the_matchs_stay_in_order() {
+        let vitals = VitalsAsk {
+            seconds: core::num::NonZeroU32::MIN,
+        };
         let request = |id, ask| Request {
             id: RequestId(id),
             ask,
@@ -204,6 +227,7 @@ mod tests {
             request(1, ConsoleAsk::Status),
             request(2, ConsoleAsk::Camera(CameraAsk::Read)),
             request(3, ConsoleAsk::Status),
+            request(4, ConsoleAsk::Vitals(vitals)),
         ]);
         console.split_views();
         let mut views = Vec::new();
@@ -213,6 +237,13 @@ mod tests {
             ask: ViewAsk::Camera(CameraAsk::Read),
         };
         assert_eq!(views, [camera]);
+        let mut taken = Vec::new();
+        console.take_vitals(&mut taken);
+        let asked = VitalsRequest {
+            id: RequestId(4),
+            ask: vitals,
+        };
+        assert_eq!(taken, [asked]);
         let ids: Vec<u64> = console
             .requests
             .iter()

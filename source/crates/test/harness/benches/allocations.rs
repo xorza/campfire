@@ -1,12 +1,12 @@
 use campfire_harness::bench::run_allocations;
-use campfire_measure::{Allocations, CountingAllocator};
+use campfire_measure::{Allocations, AuditAllocator};
 use criterion::{Criterion, criterion_group, criterion_main};
 
 #[global_allocator]
-static ALLOCATOR: CountingAllocator = CountingAllocator;
+static ALLOCATOR: AuditAllocator = AuditAllocator::new();
 
 fn counted() -> Criterion<Allocations> {
-    Criterion::default().with_measurement(Allocations)
+    Criterion::default().with_measurement(Allocations::new(&ALLOCATOR))
 }
 
 criterion_group! {

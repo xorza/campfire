@@ -40,6 +40,7 @@ campfire-states.workspace = true
 campfire-units.workspace = true
 campfire-values = { workspace = true, features = ["ecs"] }
 campfire-visibility.workspace = true
+campfire-vitals.workspace = true
 
 bevy_ecs = { workspace = true, features = ["std"] }
 campfire-measure = { workspace = true, optional = true }

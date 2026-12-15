@@ -167,7 +167,7 @@ fn read(stepper: &Stepper<FullStack>) -> WireCost {
         let packet_session = endpoint
             .get::<Endpoint<EmulatedWires>>()
             .unwrap()
-            .packet_session_counts(end.id())
+            .packet_session_lifetime(end.id())
             .unwrap();
         let transport = end.get::<Transport>().unwrap();
         let counts = transport.channels().counts();

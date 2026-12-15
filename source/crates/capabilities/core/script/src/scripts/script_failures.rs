@@ -3,18 +3,22 @@ use std::fmt::{self, Write};
 
 use bevy_ecs::resource::Resource;
 use campfire_sim::StableId;
+use campfire_vitals::{Counter, SampleWindow};
 
 use crate::scripts::error::{CallError, FailureKind};
 use crate::scripts::hook::Hook;
 
-/// The script calls of the running tick that failed. A failed call changed nothing; the list is
-/// for the host to see. Not state: it empties each tick. Each failure keeps what its error is and
-/// its text, not the error, whose raised value only the match's thread of scripts holds, so the
-/// host reads it as a plain resource; the texts of every failure share one buffer, so a failure
-/// allocates nothing once the buffers have grown.
+/// The script calls of the running tick that failed. A failed call changed nothing; the list is for
+/// the host to see. Not state: it empties each tick. Each failure keeps what its error is and its
+/// text, not the error, whose raised value only the match's thread of scripts holds, so the host
+/// reads it as a plain resource; the texts of every failure share one buffer, so a failure
+/// allocates nothing once the buffers have grown. It counts every tick's failures too, which
+/// neither a tick's start nor a host's take forgets (02-engine-core.md, The tick's reports are
+/// counted).
 #[derive(Resource, Default)]
 pub struct ScriptFailures {
     failures: Vec<ScriptFailure>,
+    recorded: Counter,
     /// The messages of every failure's error chain, one after another.
     text: String,
     /// Where each message ends in `text`.
@@ -120,6 +124,12 @@ impl ScriptFailures {
             kind: error.kind(),
             messages: [at(first), at(self.ends.len())],
         });
+        self.recorded.add(1);
+    }
+
+    /// The failures since the last take of `window`.
+    pub const fn take_count(&mut self, window: SampleWindow) -> u64 {
+        self.recorded.take(window)
     }
 
     /// Forgets the failures of the tick before, as a tick begins. A build of `internals` fails
@@ -254,6 +264,11 @@ mod tests {
         failures.record(None, THINK, &error);
         failures.forget();
         failures.clear();
+        // Each list counts the failures it recorded, which neither a move, a take nor a tick's
+        // start forgets: three here, one in `kept`.
+        assert_eq!(failures.take_count(SampleWindow::Second), 3);
+        assert_eq!(failures.take_count(SampleWindow::Second), 0);
+        assert_eq!(kept.take_count(SampleWindow::Period), 1);
     }
 
     #[test]

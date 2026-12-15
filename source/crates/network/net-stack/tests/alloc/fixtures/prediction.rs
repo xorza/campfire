@@ -1,7 +1,7 @@
 use bevy::prelude::{App, Entity, FixedUpdate, Query, With};
 use campfire_net_connection::NetworkTarget;
 use campfire_net_interpolation::internals::CompFull;
-use campfire_net_prediction::{PredictionCounts, PredictionHistory};
+use campfire_net_prediction::{PredictionHistory, PredictionVitals};
 use campfire_net_replication::Predicted;
 use campfire_net_replication::PredictionTarget;
 use campfire_net_replication::Replicate;
@@ -74,8 +74,8 @@ fn a_misprediction_every_sixteen_ticks_rolls_back_in_its_budget() {
     let client_entity = fixtures::replicate_to(&mut stepper, 0, server_entity);
     stepper.step(SETTLE, stepper.frame_interval(), StepOrder::ServerFirst);
     let rollbacks = |stepper: &Stepper<FullStack>| {
-        let counts = stepper.client_world(0).resource::<PredictionCounts>();
-        counts.rollbacks
+        let counts = stepper.client_world(0).resource::<PredictionVitals>();
+        counts.rollbacks()
     };
     let before = rollbacks(&stepper);
     let ahead = lead(&stepper, server_entity, client_entity);

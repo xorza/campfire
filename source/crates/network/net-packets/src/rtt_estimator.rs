@@ -39,6 +39,16 @@ impl Default for RttEstimator {
 }
 
 impl RttEstimator {
+    /// The latest sample, `INITIAL_RTT` before the first.
+    pub(crate) const fn latest(&self) -> Duration {
+        self.latest
+    }
+
+    /// The least sample, `None` before the first.
+    pub(crate) const fn min(&self) -> Option<Duration> {
+        self.min
+    }
+
     pub(crate) const fn smoothed(&self) -> Duration {
         self.smoothed
     }

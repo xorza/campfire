@@ -7,28 +7,31 @@
     reason = "a global allocator gets no state of its caller, so a thread's exclusion is its own"
 )]
 
-use std::alloc::{GlobalAlloc, Layout, System};
+use std::alloc::{GlobalAlloc, Layout};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::{mem, thread};
 
 use backtrace::Backtrace;
+use campfire_vitals::{AllocatorCounts, CountingAllocator};
 
 use crate::alloc_trace::AllocTrace;
 
-/// The allocator of a crate's `tests/alloc` binary and of an allocation bench: `System`, which
-/// counts each allocation and reallocation of the process for the benches, and each of every
-/// thread but its main one inside an open window, with its backtrace, so a fixture's workers
-/// count as its own thread does. A window is the process's,
+/// The allocator of a crate's `tests/alloc` binary and of an allocation bench: the shipped
+/// `CountingAllocator`, whose counts of the process the benches read, wrapped so that it also
+/// counts each allocation and reallocation of every thread but its main one inside an open window,
+/// with its backtrace, so a fixture's workers count as its own thread does. A window is the process's,
 /// as nextest runs each test in a process of its own; a thread's excluded part is that thread's
 /// alone. The main thread is libtest's harness, which runs the test on a thread of its own and
 /// allocates as it first waits for it, at a time no window can foresee.
 #[derive(Debug)]
-pub struct CountingAllocator;
+pub struct AuditAllocator {
+    counting: CountingAllocator,
+}
 
 /// What one window counted: its allocations and reallocations, their bytes, and the first
-/// `CountingAllocator::TRACE_CAP` of their backtraces.
+/// `AuditAllocator::TRACE_CAP` of their backtraces.
 #[derive(Debug)]
 pub struct AllocWindow {
     pub allocs: u64,
@@ -42,8 +45,6 @@ static IN_WINDOW: AtomicBool = AtomicBool::new(false);
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static TRACES: Mutex<Vec<AllocTrace>> = Mutex::new(Vec::new());
-/// Every allocation and reallocation of the process, which criterion's measure reads.
-static TOTAL: AtomicU64 = AtomicU64::new(0);
 /// Whether the process allocated yet: its first allocation is its main thread's, as no other
 /// thread runs before the runtime starts it.
 static ALLOCATED: AtomicBool = AtomicBool::new(false);
@@ -67,7 +68,7 @@ struct ExcludedGuard {
     was: bool,
 }
 
-impl CountingAllocator {
+impl AuditAllocator {
     /// The backtraces a window keeps; its counts stay exact past them. Each capture walks the
     /// stack and each one a failure prints resolves its symbols, which on Windows go through
     /// `dbghelp` behind one lock for the process, so the bound keeps a failure's cost flat.
@@ -114,13 +115,18 @@ impl CountingAllocator {
         result
     }
 
-    /// Every allocation and reallocation of the process so far, of every thread.
-    pub fn total() -> u64 {
-        TOTAL.load(Ordering::Acquire)
+    pub const fn new() -> Self {
+        Self {
+            counting: CountingAllocator::new(),
+        }
+    }
+
+    /// What the process allocated and freed so far, of every thread.
+    pub fn counts(&self) -> AllocatorCounts {
+        self.counting.counts()
     }
 
     fn track(size: usize) {
-        TOTAL.fetch_add(1, Ordering::AcqRel);
         if !ALLOCATED.load(Ordering::Relaxed) && !ALLOCATED.swap(true, Ordering::AcqRel) {
             MAIN.set(true);
         }
@@ -154,36 +160,43 @@ impl CountingAllocator {
     }
 }
 
-unsafe impl GlobalAlloc for CountingAllocator {
+unsafe impl GlobalAlloc for AuditAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         Self::track(layout.size());
-        // SAFETY: the caller's contract for `alloc` is `System.alloc`'s.
-        unsafe { System.alloc(layout) }
+        // SAFETY: the caller's contract for `alloc` is the counting allocator's.
+        unsafe { self.counting.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `System` with `layout`, as every allocation here does.
-        unsafe { System.dealloc(ptr, layout) }
+        // SAFETY: `ptr` came from the counting allocator with `layout`, as every allocation here
+        // does.
+        unsafe { self.counting.dealloc(ptr, layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         Self::track(layout.size());
-        // SAFETY: the caller's contract for `alloc_zeroed` is `System.alloc_zeroed`'s.
-        unsafe { System.alloc_zeroed(layout) }
+        // SAFETY: the caller's contract for `alloc_zeroed` is the counting allocator's.
+        unsafe { self.counting.alloc_zeroed(layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         Self::track(new_size);
-        // SAFETY: `ptr` came from `System` with `layout`, and the caller's contract for `realloc`
-        // is `System.realloc`'s.
-        unsafe { System.realloc(ptr, layout, new_size) }
+        // SAFETY: `ptr` came from the counting allocator with `layout`, and the caller's contract
+        // for `realloc` is the counting allocator's.
+        unsafe { self.counting.realloc(ptr, layout, new_size) }
     }
 }
 
 impl AllocWindow {
-    /// How many backtraces the window kept: its allocations up to `CountingAllocator::TRACE_CAP`.
+    /// How many backtraces the window kept: its allocations up to `AuditAllocator::TRACE_CAP`.
     pub const fn traced(&self) -> usize {
         self.traces.len()
+    }
+}
+
+impl Default for AuditAllocator {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

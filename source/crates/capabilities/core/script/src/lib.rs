@@ -74,6 +74,7 @@ pub use crate::scripts::script_value::script_list::ScriptList;
 pub use crate::scripts::script_value::script_map::ScriptMap;
 pub use crate::scripts::script_value::{ScriptType, ScriptValue};
 pub use crate::scripts::script_window::ScriptWindow;
+pub use crate::scripts::script_work::{ScriptOperations, ScriptWork};
 pub use crate::scripts::scripts_world::ScriptsWorld;
 pub use crate::scripts::state_buffer::StateBuffer;
 pub use crate::scripts::state_decl::state_field_decl::{Audience, StateFieldDecl};

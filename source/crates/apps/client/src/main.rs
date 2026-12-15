@@ -20,6 +20,13 @@
 
 use std::process::ExitCode;
 
+use campfire_vitals::CountingAllocator;
+
+/// The process's allocator, which its vitals read: a static, as Rust takes the global allocator
+/// only as one (02-engine-core.md, A counting allocator ships).
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator::new();
+
 fn main() -> ExitCode {
-    campfire_client::run()
+    campfire_client::run(&ALLOCATOR)
 }

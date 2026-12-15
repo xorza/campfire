@@ -653,7 +653,9 @@ fn a_probe_prints_the_units_it_selects_at_its_period() {
     // The walker spawns at (0, −2) and walks to (0, 8) from tick 0 at 7.5 m/s, 0.25 m a tick at
     // 30 ticks a second: after tick k it stands at z = −2 + 0.25 (k + 1), −1.75 after tick 0 and
     // 5.75 after tick 30. The west tower stands at (−8, −3) with 1500 life, and has no owner,
-    // destination, route or progress. A period of 30 ticks writes ticks 0 and 30 of 31.
+    // destination, route or progress. A period of 30 ticks writes ticks 0 and 30 of 31, each
+    // with the work done so far, as the modules count it: the mode's script ran once, at the
+    // start, and the AI's runs on.
     let mut fixed = quiet_lane();
     let world = fixed.game();
     let hero = MatchUnits::of(world).hero(0);
@@ -671,12 +673,14 @@ fn a_probe_prints_the_units_it_selects_at_its_period() {
         probe.probe.text(),
         "\
 tick 0, 0 s
+work: scripts 0 action, 0 modifier, 188 mode, 68 ai, 0 bot; routes 1 searches, 0 cells, 4 work; 0 pairs
 player slot 0: 0 idle, 1 walking (0 stuck), 0 working, 0 fighting, 0 acting
 id  type         slot  team   x      z  doing    target  destination  goal  stuck       life
  0  tower           -     0  -8     -3  idle     -       -            -         -  1500/1500
  2  hero-walker     0     0   0  -1.75  walking  -       0, 8         0, 8      0    600/600
 
 tick 30, 1 s
+work: scripts 0 action, 0 modifier, 188 mode, 2452 ai, 0 bot; routes 3 searches, 0 cells, 12 work; 60 pairs
 player slot 0: 0 idle, 1 walking (0 stuck), 0 working, 0 fighting, 0 acting
 id  type         slot  team   x     z  doing    target  destination  goal  stuck       life
  0  tower           -     0  -8    -3  idle     -       -            -         -  1500/1500
@@ -763,6 +767,7 @@ id  type         slot  team   x     z  doing    target  destination  goal  stuck
         probe.text(),
         "\
 tick 31, 1 s and 1 ticks
+work: scripts 0 action, 0 modifier, 188 mode, 2452 ai, 0 bot; routes 3 searches, 0 cells, 12 work; 62 pairs
 id  type   slot        x  z  doing       life
  4  creep     -  -11.775  0  walking  300/300
  5  creep     -   11.775  0  walking  300/300

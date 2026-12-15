@@ -71,6 +71,7 @@ mod plan_play;
 mod play;
 mod play_run;
 mod play_selection;
+mod play_work;
 mod power_play;
 mod probe_arg;
 mod repair_play;

@@ -28,7 +28,7 @@ use campfire_net_core::TlsKey;
 use campfire_net_emulator::{DirectionCounts, DuplexModel, Phase, StreamSeed};
 use campfire_net_link::Unlink;
 use campfire_net_payload::UnlinkReason;
-use campfire_net_prediction::PredictionCounts;
+use campfire_net_prediction::PredictionVitals;
 use campfire_net_stepper::{AppId, ClientKind, Init, StepOrder, Stepper, StepperSetup};
 use campfire_net_udp::ServerIdentity;
 use campfire_package::ModePackages;
@@ -670,9 +670,9 @@ impl InProcessMatch {
     }
 
     /// The times `client` rolled its state back.
-    pub fn rollbacks(&self, client: usize) -> u32 {
+    pub fn rollbacks(&self, client: usize) -> u64 {
         let world = self.stepper.client_world(client);
-        world.resource::<PredictionCounts>().rollbacks
+        world.resource::<PredictionVitals>().rollbacks()
     }
 
     /// The client whose player's avatar is on `team`.

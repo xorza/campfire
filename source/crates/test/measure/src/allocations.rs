@@ -1,23 +1,32 @@
 use criterion::Throughput;
 use criterion::measurement::{Measurement, ValueFormatter};
 
-use crate::counting_allocator::CountingAllocator;
+use crate::audit_allocator::AuditAllocator;
 
-/// Criterion's measure of the allocations a sample makes, as `CountingAllocator` counts them in
-/// its bench binary.
+/// Criterion's measure of the allocations a sample makes, as its bench binary's allocator counts
+/// them.
 #[derive(Debug)]
-pub struct Allocations;
+pub struct Allocations {
+    allocator: &'static AuditAllocator,
+}
+
+impl Allocations {
+    /// The measure of the bench binary whose global allocator is `allocator`.
+    pub const fn new(allocator: &'static AuditAllocator) -> Self {
+        Self { allocator }
+    }
+}
 
 impl Measurement for Allocations {
     type Intermediate = u64;
     type Value = u64;
 
     fn start(&self) -> u64 {
-        CountingAllocator::total()
+        self.allocator.counts().allocations
     }
 
     fn end(&self, start: u64) -> u64 {
-        CountingAllocator::total() - start
+        self.allocator.counts().allocations - start
     }
 
     fn add(&self, a: &u64, b: &u64) -> u64 {

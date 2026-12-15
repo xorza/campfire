@@ -6,6 +6,7 @@ use campfire_net_core::TickInstant;
 use campfire_net_core::TickSpan;
 use campfire_net_timeline::TimelineRate;
 use campfire_net_transport::Transport;
+use campfire_vitals::SampleWindow;
 use tracing::trace;
 
 use crate::deficit::Deficit;
@@ -17,6 +18,7 @@ use crate::link_timing::LinkTiming;
 use crate::sync_adjustment::SyncAdjustment;
 use crate::sync_controller::SyncController;
 use crate::sync_setup::SyncSetup;
+use crate::timeline_vitals::{TimelineCorrection, TimelineSection, TimelineVitals};
 
 /// Runtime state for synchronizing the application-global
 /// [`LocalTimeline`](campfire_net_timeline::LocalTimeline).
@@ -31,6 +33,7 @@ pub struct LocalTimelineSync {
     /// The input delay the link's latency calls for, which the next resync applies: a delay
     /// changes only with the timeline shift a resync makes, as inputs are stamped by it.
     link_input_delay_ticks: u16,
+    pub(crate) vitals: TimelineVitals,
 }
 
 impl LocalTimelineSync {
@@ -47,6 +50,23 @@ impl LocalTimelineSync {
     /// The speed the local timeline runs at, relative to the system clock.
     pub const fn relative_speed(&self) -> f32 {
         self.controller.relative_speed()
+    }
+
+    /// The timeline's vitals in `window`.
+    pub fn take_vitals(&mut self, window: SampleWindow) -> TimelineSection {
+        self.vitals.take(window)
+    }
+
+    /// How the last sync corrected the timeline: a step when it shifted it, a slew while it runs
+    /// at another speed.
+    pub(crate) fn correction(&self, shifted: bool) -> TimelineCorrection {
+        if shifted {
+            TimelineCorrection::Step
+        } else if self.relative_speed() == 1.0 {
+            TimelineCorrection::None
+        } else {
+            TimelineCorrection::Slew
+        }
     }
 
     /// How far ahead of the remote's present the local timeline runs: far enough for its inputs
@@ -100,10 +120,15 @@ impl LocalTimelineSync {
         Some((objective - now).to_i32_ceil())
     }
 
-    /// Resets the controller and the link's input delay, which the first resync sets.
+    /// Resets the controller and the link's input delay, which the first resync sets; the vitals
+    /// go on.
     pub(crate) fn reset(&mut self) {
         trace!("Resetting LocalTimelineSync");
-        *self = Self::default();
+        let vitals = core::mem::take(&mut self.vitals);
+        *self = Self {
+            vitals,
+            ..Self::default()
+        };
     }
 }
 
@@ -179,6 +204,7 @@ impl LocalTimelineSync {
 pub(crate) mod internals {
     use crate::local_timeline_sync::LocalTimelineSync;
     use crate::sync_controller::SyncController;
+    use crate::timeline_vitals::TimelineVitals;
 
     impl LocalTimelineSync {
         /// A sync that took its first sample, with this input delay.
@@ -187,6 +213,7 @@ pub(crate) mod internals {
                 controller: SyncController::synced(),
                 input_delay_ticks,
                 link_input_delay_ticks: input_delay_ticks,
+                vitals: TimelineVitals::default(),
             }
         }
     }

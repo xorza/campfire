@@ -87,6 +87,7 @@ async fn the_tools_list_in_one_order_with_their_hints_under_both_revisions() {
         "game_start",
         "game_stop",
         "game_events",
+        "game_vitals",
         "sim_status",
         "sim_units",
         "sim_run",
@@ -94,10 +95,17 @@ async fn the_tools_list_in_one_order_with_their_hints_under_both_revisions() {
         "view_screenshot",
         "view_camera",
     ];
-    let reads = ["game_events", "sim_status", "sim_units", "view_screenshot"];
+    let reads = [
+        "game_events",
+        "game_vitals",
+        "sim_status",
+        "sim_units",
+        "view_screenshot",
+    ];
     let repeats = [
         "game_stop",
         "game_events",
+        "game_vitals",
         "sim_status",
         "sim_units",
         "sim_pace",
@@ -335,6 +343,24 @@ fn a_cut_table_names_the_rows_it_left() {
          or state"
     );
     assert_eq!(GameTools::table_text(&table(0, 5)), "tick 9\nid\n 0\n 1");
+}
+
+#[test]
+fn a_vitals_table_says_what_its_columns_are_and_an_empty_ring_when_the_first_comes() {
+    let table = |shown, held| VitalsTable {
+        text: "vital  0\nframe  7\n".to_owned(),
+        shown,
+        held,
+    };
+    assert_eq!(
+        GameTools::vitals_text("after tick 4", &table(1, 3)),
+        "after tick 4: the latest 1 of the 3 samples held, one a second, each column headed by \
+         how many samples before the latest it is\nvital  0\nframe  7"
+    );
+    assert_eq!(
+        GameTools::vitals_text("before tick 0", &table(0, 0)),
+        "before tick 0: no sample yet; the first comes a second after the game's first frame"
+    );
 }
 
 /// The project's `.mcp.json`, as Claude Code reads it.

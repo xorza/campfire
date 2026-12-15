@@ -21,6 +21,6 @@ pub use crate::file_index::{EncodedIndex, FileIndex};
 pub use crate::package_files::PackageFiles;
 pub use crate::package_finder::PackageFinder;
 pub use crate::package_place::PackagePlace;
-pub use crate::package_reader::PackageReader;
+pub use crate::package_reader::{PackageReader, PackageReads};
 pub use crate::package_source::PackageSource;
 pub use crate::package_walk::{HashedFile, PackageWalk};

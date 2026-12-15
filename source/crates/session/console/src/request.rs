@@ -11,6 +11,7 @@ use crate::pace_ask::PaceAsk;
 use crate::run_ask::RunAsk;
 use crate::shot_ask::ShotAsk;
 use crate::units_ask::UnitsAsk;
+use crate::vitals_ask::VitalsAsk;
 
 /// A line a tool writes to a game's console: what it asks, under an id its reply carries, so
 /// replies come in any order (02-engine-core.md, A request carries its id, and a reply its tick).
@@ -45,4 +46,6 @@ pub enum ConsoleAsk {
     Screenshot(ShotAsk),
     /// A read or a move of a client's camera.
     Camera(CameraAsk),
+    /// A table of the app's latest samples of its vitals: a client's own, a server's own.
+    Vitals(VitalsAsk),
 }

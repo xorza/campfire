@@ -3,6 +3,8 @@
     reason = "a derive of JsonSchema calls serde_json::to_value"
 )]
 
+use std::num::NonZeroU32;
+
 use campfire_console::{
     CameraAsk, Detail, EventLevel, GameSpeed, RunTo, ShotRegion, UnitSelection,
 };
@@ -47,6 +49,15 @@ pub(crate) struct EventsParams {
     pub(crate) since_tick: Option<u64>,
     /// The most events, the latest: 50 unless named.
     pub(crate) limit: Option<u32>,
+}
+
+/// `game_vitals`'s arguments.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct VitalsParams {
+    /// The game's handle; none for the only game.
+    pub(crate) handle: Option<GameHandle>,
+    /// The latest samples it shows, one a second, at most 60: the latest alone unless named.
+    pub(crate) seconds: Option<NonZeroU32>,
 }
 
 /// `sim_units`'s arguments.

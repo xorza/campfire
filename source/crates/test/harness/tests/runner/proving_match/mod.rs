@@ -19,7 +19,7 @@ use campfire_progression::Experience;
 use campfire_projectiles::Projectile;
 use campfire_runner::{MatchBuild, Session, SessionWorld};
 use campfire_script::StateValue;
-use campfire_sim::internals::{SimWorldInternals, StageClock};
+use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{EntityIndex, MatchRate, Position, SimWorld, StableId};
 use campfire_stats::{Level, Modifiers};
 use campfire_test_packages::TestMode;
@@ -475,16 +475,14 @@ mod scripted_match {
 #[derive(Component, Debug)]
 struct Inert;
 
-/// The match plays alike whatever order Bevy's queries give units in, and with a bench's stage
-/// probes in its schedule. A query walks each archetype's units in the order they joined it; so
-/// each tick, before it runs, every unit joins the archetype with `Inert` anew, from the highest
-/// stable id down, and queries meet the units of one archetype in reverse id order. Both goldens
-/// must still hold.
+/// The match plays alike whatever order Bevy's queries give units in. A query walks each
+/// archetype's units in the order they joined it; so each tick, before it runs, every unit joins
+/// the archetype with `Inert` anew, from the highest stable id down, and queries meet the units of
+/// one archetype in reverse id order. Both goldens must still hold.
 #[test]
-fn the_proving_match_plays_alike_in_reverse_query_order_and_with_stage_probes() {
+fn the_proving_match_plays_alike_in_reverse_query_order() {
     let proving = ProvingMatch::load();
     let mut fixed = proving.start();
-    StageClock::install(fixed.game_mut());
     let mut golden = Golden::new(proving.packages(), ProvingMatch::PLAYERS);
     let mut units = Vec::new();
     for _ in 0..ProvingMatch::TICKS {

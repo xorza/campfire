@@ -2,7 +2,7 @@
 //! frame steps and the pass's holds lock, and the handle of its IO, which the pass alone owns
 //! (11-net-stack/packet-session.md, One endpoint core and one pass for each IO).
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, MutexGuard};
 
 use bevy_platform::time::Instant as OsInstant;
 use campfire_net_core::Instant;
@@ -15,13 +15,15 @@ use crate::datagram_io::{Datagram, DatagramIo, IoHandle, Outbound};
 use crate::endpoint_core::host::Host;
 use crate::endpoint_core::{EndpointCore, HOLD_BATCH, HoldRest, PeerKey};
 use crate::endpoint_pieces::EndpointPieces;
+use crate::endpoint_vitals_reader::EndpointVitalsReader;
+use crate::shared_core::SharedCore;
 use crate::signal::Signal;
 
 /// An endpoint's core and its IO's handle, which a host locks for its frame steps and a pass for
 /// its holds; the carrier `C` names what carries each packet session for the host.
 #[derive(Debug)]
 pub struct EndpointRuntime<Io: DatagramIo, C> {
-    core: Mutex<EndpointCore<C>>,
+    core: Arc<SharedCore<C>>,
     io: Io::Handle,
     client: bool,
 }
@@ -45,7 +47,7 @@ impl<Io: DatagramIo, C: Carrier> EndpointRuntime<Io, C> {
         let core = EndpointCore::new(setup.packet_session, side, conditioner);
         let runtime = Self {
             client: core.is_client(),
-            core: Mutex::new(core),
+            core: Arc::new(SharedCore::new(core)),
             io: io.handle(),
         };
         let pass = IoPass {
@@ -74,9 +76,12 @@ impl<Io: DatagramIo, C: Carrier> EndpointRuntime<Io, C> {
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, EndpointCore<C>> {
-        self.core
-            .lock()
-            .expect("no thread panics holding an endpoint")
+        self.core.lock()
+    }
+
+    /// A reader of the endpoint's vitals, which its host keeps apart from it.
+    pub fn vitals_reader(&self) -> EndpointVitalsReader<C> {
+        EndpointVitalsReader::new(Arc::clone(&self.core))
     }
 
     /// Starts the endpoint at `now`: a client connects, `carrier` its own, and a server accepts.
@@ -107,7 +112,9 @@ impl<Io: DatagramIo, C: Carrier> EndpointRuntime<Io, C> {
         pass: &mut IoPass<Io>,
         timing: &mut impl HoldTiming,
     ) {
+        let started = OsInstant::now();
         while self.hold(now, pass, timing).again {}
+        self.lock().vitals.passed(started.elapsed());
     }
 
     /// One hold of a pass at `now`, with the read before it and the send after it.
@@ -153,7 +160,9 @@ impl<Io: DatagramIo, C: Carrier> EndpointRuntime<Io, C> {
     /// it runs its frame then (11-net-stack/packet-session.md, The IO thread wakes the frame).
     pub fn run(&self, origin: OsInstant, mut pass: IoPass<Io>, host_wake: &Signal) {
         let now = || Instant::from_elapsed(origin.elapsed());
+        let mut after_wait = false;
         loop {
+            let started = OsInstant::now();
             loop {
                 let held = self.hold(now(), &mut pass, &mut ());
                 if held.host_due {
@@ -165,6 +174,11 @@ impl<Io: DatagramIo, C: Carrier> EndpointRuntime<Io, C> {
             }
             let timeout = {
                 let mut core = self.lock();
+                core.vitals.passed(started.elapsed());
+                if after_wait {
+                    core.vitals.woke();
+                }
+                after_wait = true;
                 if core.is_ended() {
                     // What the end sealed since the last hold goes before the IO does.
                     core.take_outbound(&mut pass.outbound);
@@ -266,15 +280,15 @@ pub(crate) mod internals {
     use crate::datagram_io::DatagramIo;
     use crate::endpoint_core;
     use crate::endpoint_runtime::EndpointRuntime;
-    use crate::packet_session::internals::PacketSessionCounts;
+    use crate::packet_session_vitals::PacketSessionSection;
 
     /// The most items of work a hold of the endpoint's lock takes, as a bench fills the batch.
     pub const HOLD_BATCH: usize = endpoint_core::HOLD_BATCH;
 
     impl<Io: DatagramIo, C: Carrier> EndpointRuntime<Io, C> {
-        /// The counts of the packet session that `carrier` carries.
-        pub fn packet_session_counts(&self, carrier: C) -> Option<PacketSessionCounts> {
-            self.lock().packet_session_counts(carrier)
+        /// The vitals since it opened of the packet session that `carrier` carries.
+        pub fn packet_session_lifetime(&self, carrier: C) -> Option<PacketSessionSection> {
+            self.lock().packet_session_lifetime(carrier)
         }
     }
 }

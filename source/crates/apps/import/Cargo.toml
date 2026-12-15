@@ -71,6 +71,7 @@ campfire-threads.workspace = true
 campfire-units.workspace = true
 campfire-values.workspace = true
 campfire-vision.workspace = true
+campfire-vitals.workspace = true
 
 bevy_math = { workspace = true, features = ["serialize", "std"] }
 clap = { workspace = true, features = [

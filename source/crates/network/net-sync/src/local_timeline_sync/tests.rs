@@ -11,6 +11,7 @@ use super::*;
 use crate::fixtures::sync_layer::SyncStack;
 use crate::sync_setup::SyncMargins;
 use crate::synced_local_timeline::SyncedLocalTimeline;
+use crate::timeline_vitals::TimelineSample;
 
 const RATE: TickRate = TickRate::hertz(core::num::NonZeroU32::new(100).unwrap());
 
@@ -213,11 +214,14 @@ fn the_input_timeline_changes_its_speed_after_a_repeated_error() {
 
     // The adjustment is 1 + (1.1 - 1) * (1 / 10) * 2 = 1.02, and a timeline ahead slows down.
     assert_eq!(sync.relative_speed(), 1.0 / 1.02);
+    assert_eq!(sync.correction(false), TimelineCorrection::Slew);
+    assert_eq!(sync.correction(true), TimelineCorrection::Step);
 
     // Back inside the band, 103.25 is a quarter of a tick ahead: the speed is exactly nominal
     // again.
     assert_eq!(sync.sync(&setup, instant("103.25"), objective), None);
     assert_eq!(sync.relative_speed(), 1.0);
+    assert_eq!(sync.correction(false), TimelineCorrection::None);
     // A quarter of a tick behind, inside what a band about the objective would keep, it steps
     // up to its objective: 0.25 ticks, rounded up to 1.
     assert_eq!(sync.sync(&setup, instant("102.75"), objective), Some(1));
@@ -274,4 +278,34 @@ fn a_change_of_the_input_delay_setup_computes_the_delay_again() {
 
     let local_sync = stepper.client_world(0).resource::<LocalTimelineSync>();
     assert_eq!(local_sync.input_delay(), 3);
+}
+
+/// At 100 Hz a tick is 10 ms: a lead of 2.5 ticks is 25 ms and one behind the server's present
+/// none, an error of half a tick behind 5 ms and of a quarter ahead 2.5 ms; a step and a slew
+/// count once each, and the next window holds nothing.
+#[test]
+fn a_sync_records_its_lead_its_error_and_its_correction() {
+    let mut sync = LocalTimelineSync::default();
+    for (lead, error, correction) in [
+        ("2.5", "-0.5", TimelineCorrection::Step),
+        ("-1", "0.25", TimelineCorrection::Slew),
+        ("1", "0", TimelineCorrection::None),
+    ] {
+        let sample = TimelineSample {
+            lead: span(lead),
+            error: span(error),
+            correction,
+        };
+        sync.vitals.record(sample, RATE);
+    }
+    let vitals = sync.take_vitals(SampleWindow::Second);
+    let lead = vitals.lead_ns.unwrap();
+    let error = vitals.error_ns.unwrap();
+    assert_eq!((lead.count.get(), lead.max), (3, 25_000_000));
+    assert_eq!((error.count.get(), error.max), (3, 5_000_000));
+    assert_eq!((vitals.steps, vitals.slews), (1, 1));
+    assert_eq!(
+        sync.take_vitals(SampleWindow::Second),
+        TimelineSection::default()
+    );
 }

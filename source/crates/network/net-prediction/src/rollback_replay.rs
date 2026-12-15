@@ -13,7 +13,7 @@ use tracing::{debug, debug_span, trace};
 
 use crate::disable_rollback::DisableRollback;
 use crate::disabled_during_rollback::DisabledDuringRollback;
-use crate::prediction_counts::PredictionCounts;
+use crate::prediction_vitals::PredictionVitals;
 use crate::rollback_check::RollbackCheck;
 use crate::tick_period_history::TickPeriodHistory;
 
@@ -126,11 +126,7 @@ impl RollbackReplay {
             "finished rollback"
         );
 
-        let mut counts = world.resource_mut::<PredictionCounts>();
-        counts.rollbacks = counts.rollbacks.saturating_add(1);
-        counts.rollback_ticks = counts
-            .rollback_ticks
-            .saturating_add(rollback_ticks.unsigned_abs());
+        (world.resource_mut::<PredictionVitals>()).rolled_back(rollback_ticks.unsigned_abs());
     }
 
     /// Ends the rollback, and the frame's check that asked for it.

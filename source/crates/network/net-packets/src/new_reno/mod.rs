@@ -43,6 +43,14 @@ impl Default for NewReno {
 }
 
 impl NewReno {
+    pub(crate) const fn window(&self) -> usize {
+        self.window
+    }
+
+    pub(crate) const fn bytes_in_flight(&self) -> usize {
+        self.bytes_in_flight
+    }
+
     /// The bytes the window leaves above the bytes in flight.
     pub(crate) const fn room(&self) -> usize {
         self.window.saturating_sub(self.bytes_in_flight)

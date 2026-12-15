@@ -10,6 +10,9 @@
     clippy::disallowed_methods,
     reason = "the OS's file calls, which clippy.toml denies the crates above the platform"
 )]
+// A float's rounding and its NaNs differ by target and by a thread's flags, so the sim computes
+// in none (07-determinism-core.md, One step: an `i128`, rounded once).
+#![warn(clippy::float_arithmetic)]
 
 mod available_memory;
 mod background;
@@ -22,6 +25,7 @@ mod executable_name;
 mod file_link;
 mod no_follow;
 mod positional_read;
+mod process_counts;
 mod shared_port;
 mod stop_signals;
 mod user_only;
@@ -40,6 +44,9 @@ pub use crate::durable_name::DurableName;
 pub use crate::executable_name::ExecutableName;
 pub use crate::no_follow::{NoFollow, NoFollowOpen};
 pub use crate::positional_read::PositionalRead;
+pub use crate::process_counts::{
+    ContextSwitches, PageFaults, ProcessCounts, ProcessReading, StorageBytes,
+};
 pub use crate::shared_port::SharedPort;
 pub use crate::stop_signals::StopSignals;
 pub use crate::user_only::{Exposure, UserOnly};

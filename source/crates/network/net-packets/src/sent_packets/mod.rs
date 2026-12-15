@@ -95,9 +95,25 @@ pub(crate) struct SentPackets {
     last_sent: Option<Instant>,
     /// The probe timeouts in a row with no acknowledgement, which double the next.
     probes: u32,
+    totals: SentTotals,
+}
+
+/// What became of the packets that need an ACK over the packet session's life: acknowledged,
+/// lost by the thresholds, the probe timeouts that fired and the persistent congestions, which a
+/// packet session's vitals read.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SentTotals {
+    pub(crate) acked: u64,
+    pub(crate) lost: u64,
+    pub(crate) probes: u64,
+    pub(crate) persistent_congestions: u64,
 }
 
 impl SentPackets {
+    pub(crate) const fn totals(&self) -> SentTotals {
+        self.totals
+    }
+
     pub(crate) const fn largest_acked(&self) -> Option<PacketNumber> {
         self.largest_acked
     }
@@ -164,6 +180,7 @@ impl SentPackets {
             }
             packet.settle();
             newly_acked = true;
+            self.totals.acked += 1;
             if packet.number == largest {
                 largest_sent_at = Some(packet.sent_at);
             }
@@ -224,6 +241,7 @@ impl SentPackets {
                 continue;
             }
             packet.settle();
+            self.totals.lost += 1;
             if let Some(token) = packet.token() {
                 fates.push(PayloadFate::Lost(token));
             }
@@ -252,6 +270,7 @@ impl SentPackets {
             && span.last.saturating_duration_since(span.first) > Self::persistent_congestion(rtt)
         {
             reno.on_persistent_congestion();
+            self.totals.persistent_congestions += 1;
         }
         while self.packets.front().is_some_and(SentPacket::is_settled) {
             self.packets.pop_front();
@@ -285,6 +304,7 @@ impl SentPackets {
     /// The probe timeout fired, and the packet session sends a probe.
     pub(crate) const fn on_probe(&mut self) {
         self.probes = self.probes.saturating_add(1);
+        self.totals.probes += 1;
     }
 }
 

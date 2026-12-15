@@ -30,6 +30,7 @@ campfire-net-despawns.workspace = true
 campfire-net-connection.workspace = true
 campfire-net-stepper = { workspace = true, optional = true }
 campfire-net-sync.workspace = true
+campfire-vitals.workspace = true
 campfire-net-replication.workspace = true
 campfire-net-frame-interpolation.workspace = true
 campfire-net-interpolation = { workspace = true, optional = true }
@@ -40,7 +41,6 @@ tracing = { workspace = true, features = ["attributes", "std"] }
 
 bevy_app.workspace = true
 bevy_curve = { workspace = true, features = ["std"] }
-bevy_diagnostic.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_reflect = { workspace = true, features = ["smallvec", "std"] }
 bevy_replicon = { workspace = true, features = ["client", "server"] }

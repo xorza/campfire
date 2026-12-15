@@ -5,7 +5,7 @@ use campfire_net_connection::{Client, Connected, NetworkTopology, NetworkingStat
 use campfire_net_core::NetTick;
 use campfire_net_sync::{InputTimelineSetup, RemoteTimeline, SyncedLocalTimeline, TimelineHold};
 
-use crate::prediction_counts::PredictionCounts;
+use crate::prediction_vitals::PredictionVitals;
 
 /// The client's hold at its rollback window's edge: it runs no fixed tick that would take it more
 /// than its window past the newest tick of its server's packets, as no rollback could reach the
@@ -55,10 +55,10 @@ impl PredictionHold {
     pub(crate) fn hold(
         inputs: HoldInputs<'_, '_>,
         mut hold: ResMut<'_, TimelineHold>,
-        mut counts: ResMut<'_, PredictionCounts>,
+        mut vitals: ResMut<'_, PredictionVitals>,
     ) {
         let next = if inputs.at_edge() {
-            counts.held_frames += 1;
+            vitals.held_frame();
             TimelineHold::Held
         } else {
             TimelineHold::Runs

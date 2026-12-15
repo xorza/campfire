@@ -188,3 +188,16 @@ How the stack answers "what time is it".
   pays in latency.
   Practice: NTP steps a large offset and slews a small one. Refused: a lead the server acknowledges,
   which comes back only after an input, as a client sends one only with an order.
+- **The server measures each input's slack.** As the server logs each input, at its frame's start,
+  it records the slack of each on time, the ticks from the next tick to its stamp, and the ticks
+  each late one was late by, in two histograms, whose second's count is the late inputs, so the
+  lateness the LAN check once computed from log lines is a vital of every match. Refused: the time
+  from a datagram's arrival, which no message carries past the transport. Source: Netcode for
+  Entities measures each command's age at the server against its `TargetCommandSlack` ([LAN late
+  input](../../research/lan-late-input.md#how-other-engines-keep-an-input-early)).
+- **The client measures its timelines.** The client keeps its lead over the server's estimated
+  present and its error from the objective as times at the tick rate in histograms, a lead behind
+  the server none; a slew counts each sync that leaves the timeline off the system clock's speed and
+  a step each that shifts it; and `PredictionVitals` its rollbacks' depths, whose count is the
+  rollbacks, and its held frames. Refused: `bevy_diagnostic`'s store, which kept no worst case of a
+  window, and leaves the workspace.

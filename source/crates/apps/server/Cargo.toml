@@ -27,6 +27,7 @@ campfire-protocol.workspace = true
 campfire-runner.workspace = true
 campfire-store.workspace = true
 campfire-visibility.workspace = true
+campfire-vitals.workspace = true
 
 clap = { workspace = true, features = [
     "derive",

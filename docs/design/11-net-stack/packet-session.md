@@ -265,3 +265,9 @@ packet stream under the transport's messages. The sealed handshake is in [UDP](u
   which had the link's queues, the transport, the messages and the connection each read a link
   that had just unlinked; a disconnect that waits for its last payloads' acknowledgement, a wait
   of several frames with a timeout where a disconnect ends with its frame (decided 2026-12-10).
+- **A packet session counts its recovery.** Each packet session keeps its round trip's latest,
+  smoothed and least values, none before its first sample, its packets sent, acknowledged, lost,
+  declared lost by a probe timeout and dropped as duplicate, malformed or unauthentic, its probe
+  timeouts and persistent congestions, its window and bytes in flight, and the sends its window
+  held, as its vitals in every build (02-engine-core.md, A vital lives on its owner). Source: the
+  counters of RFC 9002's recovery, which the session already keeps.

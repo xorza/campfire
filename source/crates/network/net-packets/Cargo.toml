@@ -24,8 +24,10 @@ campfire-net-core.workspace = true
 campfire-net-bytes.workspace = true
 campfire-net-emulator.workspace = true
 campfire-net-payload.workspace = true
+campfire-vitals.workspace = true
 
 bytes = { workspace = true, features = ["std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 
 bevy_platform = { workspace = true, features = ["std"] }

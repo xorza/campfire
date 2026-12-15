@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Instant;
 
 use async_lock::{Semaphore, SemaphoreGuard};
 use bevy::asset::io::{
@@ -18,6 +19,10 @@ use campfire_package::ModePackages;
 use campfire_package_format::{ContentError, PackageReader};
 use campfire_values::{PackageIndex, PackagePath};
 use tracing::error;
+
+use crate::view::package_source::package_loads::PackageLoads;
+
+pub(crate) mod package_loads;
 
 /// The mode's packages as a Bevy asset source: a path is a package's place among them, the
 /// mode's 0, then its path in that package, as `0/client/models/tank.glb`, so a model's textures
@@ -33,12 +38,14 @@ use tracing::error;
 /// its textures apart and reads a `.gltf`'s buffers, which are no models.
 ///
 /// The asset server holds the one source, so it owns its permits plainly, and a read borrows its
-/// permit from it; each package's reader is the one its package holds.
+/// permit from it; each package's reader is the one its package holds. The source counts its
+/// reads into `loads`, which the window's vitals share.
 #[derive(Debug)]
 pub(crate) struct PackageAssets {
     /// By place.
     packages: Vec<Arc<PackageReader>>,
     models: Semaphore,
+    loads: Arc<PackageLoads>,
 }
 
 /// A file's bytes, and the permit of a model's load, which ends as the asset server drops it.
@@ -54,15 +61,24 @@ impl PackageAssets {
     /// The source's name, which an asset path of it names.
     pub(crate) const NAME: &'static str = "package";
 
-    pub(crate) fn of(packages: &ModePackages) -> Self {
-        let packages = packages.packages();
-        Self::new(packages.map(|view| Arc::clone(&view.package.files)))
+    /// The source of `packages`, which counts its reads into `loads`.
+    pub(crate) fn of(packages: &ModePackages, loads: Arc<PackageLoads>) -> Self {
+        Self::new(Self::readers(packages), loads)
     }
 
-    fn new(packages: impl IntoIterator<Item = Arc<PackageReader>>) -> Self {
+    /// The reader of each of `packages`, by place.
+    pub(crate) fn readers(packages: &ModePackages) -> impl Iterator<Item = Arc<PackageReader>> {
+        (packages.packages()).map(|view| Arc::clone(&view.package.files))
+    }
+
+    fn new(
+        packages: impl IntoIterator<Item = Arc<PackageReader>>,
+        loads: Arc<PackageLoads>,
+    ) -> Self {
         Self {
             packages: packages.into_iter().collect(),
             models: Semaphore::new(MODELS_AT_ONCE),
+            loads,
         }
     }
 
@@ -122,13 +138,24 @@ impl PackageAssets {
 impl AssetReader for PackageAssets {
     fn read<'a>(&'a self, path: &'a Path) -> impl AssetReaderFuture<Value: Reader + 'a> {
         async move {
+            self.loads.begin();
             let permit = if Self::is_model(path) {
-                Some(self.models.acquire().await)
+                let held = self.models.try_acquire();
+                Some(if let Some(permit) = held {
+                    permit
+                } else {
+                    let start = Instant::now();
+                    let permit = self.models.acquire().await;
+                    self.loads.waited(start.elapsed());
+                    permit
+                })
             } else {
                 None
             };
+            let bytes = self.read_bytes(path);
+            self.loads.end(bytes.is_err());
             Ok(HeldReader {
-                bytes: VecReader::new(self.read_bytes(path)?),
+                bytes: VecReader::new(bytes?),
                 permit,
             })
         }

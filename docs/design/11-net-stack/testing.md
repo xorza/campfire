@@ -178,3 +178,10 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   reads logs holds `campfire-log`'s check, scoped to its run, as the scenarios do, which a warning
   fails as an error does. A test name states the behaviour it checks. Refused: `test-log`, a
   dependency whose shadowed `#[test]` installs a subscriber that every test pays for.
+- **The LAN check judges by vitals.** It fails on a `BoundNear` of any process, compares each late
+  input the restarted and the local server logged with their samples' count of them, the exit's
+  sample among them, and prints each process's last sample on a failure; a lost log line is a
+  warning, which already fails it. The server the check kills takes no sample of its last period, so
+  it is not compared. Refused: a bound on the inputs' slack, a guess until its spread over many runs
+  is measured; a budget of bytes a second, the stepper's goldens' job (11-net-stack/testing.md,
+  Bytes are golden tests, not benches).

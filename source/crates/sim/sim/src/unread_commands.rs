@@ -2,6 +2,8 @@ use std::slice;
 
 use bevy_ecs::resource::Resource;
 use campfire_common::PlayerSlot;
+use campfire_vitals::{Counter, SampleWindow};
+use serde::{Deserialize, Serialize};
 
 use crate::command::Addressee;
 use crate::tick_inputs::TickInputs;
@@ -11,10 +13,23 @@ use crate::tick_inputs::TickInputs;
 /// client may send any bytes, so a server plays on; a build of `internals` fails at the next tick's
 /// start on any nothing took, whatever drives the match, so a sender whose encoder its decoder
 /// disagrees with shows in every test (02-engine-core.md, A command nothing reads is counted). Not
-/// state: the tick's start empties it.
+/// state: the tick's start empties it. It counts every tick's too, by cause, which its start keeps,
+/// so a server that plays on past them shows them (02-engine-core.md, The tick's reports are
+/// counted).
 #[derive(Resource, Debug, Default)]
 pub struct UnreadCommands {
     entries: Vec<UnreadCommand>,
+    flawed: Counter,
+    undecodable: Counter,
+    unaddressed: Counter,
+}
+
+/// The commands nothing read in a window, by cause.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadCounts {
+    pub flawed: u64,
+    pub undecodable: u64,
+    pub unaddressed: u64,
 }
 
 /// A command of a player's that nothing read, by why.
@@ -45,16 +60,28 @@ impl UnreadCommands {
             self.entries
         );
         self.entries.clear();
-        let flawed = inputs.flawed().iter().map(|&player_slot| UnreadCommand {
-            player_slot,
-            cause: UnreadCause::Flawed,
-        });
-        self.entries.extend(flawed);
+        for &player_slot in inputs.flawed() {
+            self.push(player_slot, UnreadCause::Flawed);
+        }
     }
 
     /// Keeps a command of `player_slot`'s that nothing read, for `cause`.
     pub fn push(&mut self, player_slot: PlayerSlot, cause: UnreadCause) {
         self.entries.push(UnreadCommand { player_slot, cause });
+        match cause {
+            UnreadCause::Flawed => self.flawed.add(1),
+            UnreadCause::Undecodable(_) => self.undecodable.add(1),
+            UnreadCause::Unaddressed(_) => self.unaddressed.add(1),
+        }
+    }
+
+    /// The commands nothing read since the last take of `window`.
+    pub const fn take_counts(&mut self, window: SampleWindow) -> UnreadCounts {
+        UnreadCounts {
+            flawed: self.flawed.take(window),
+            undecodable: self.undecodable.take(window),
+            unaddressed: self.unaddressed.take(window),
+        }
     }
 
     pub const fn is_empty(&self) -> bool {
@@ -108,9 +135,11 @@ pub(crate) mod internals {
 #[cfg(test)]
 mod tests {
     use campfire_common::PlayerSlot;
+    use campfire_vitals::SampleWindow;
 
-    use crate::tick_inputs::TickInputs;
-    use crate::unread_commands::{UnreadCause, UnreadCommands};
+    use crate::command::Addressee;
+    use crate::tick_inputs::{TickInput, TickInputs};
+    use crate::unread_commands::{UnreadCause, UnreadCommands, UnreadCounts};
 
     #[test]
     #[should_panic(expected = "commands nothing read in the last tick")]
@@ -118,5 +147,35 @@ mod tests {
         let mut unread = UnreadCommands::default();
         unread.push(PlayerSlot::new(0), UnreadCause::Flawed);
         unread.begin(&TickInputs::default());
+    }
+
+    #[test]
+    fn a_take_counts_every_tick_s_unread_commands_by_cause() {
+        let mut unread = UnreadCommands::default();
+        let slot = PlayerSlot::new(1);
+        unread.push(slot, UnreadCause::Undecodable(Addressee::Players));
+        unread.push(slot, UnreadCause::Undecodable(Addressee::Players));
+        unread.push(slot, UnreadCause::Unaddressed(Addressee::Players));
+        unread.entries.clear();
+        // The next tick's start counts its flawed payload, and keeps the counts of the last.
+        let mut inputs = TickInputs::default();
+        inputs.push(TickInput {
+            player_slot: slot,
+            payload: &[0xff],
+        });
+        assert_eq!(inputs.flawed(), [slot]);
+        unread.begin(&inputs);
+        let counts = UnreadCounts {
+            flawed: 1,
+            undecodable: 2,
+            unaddressed: 1,
+        };
+        assert_eq!(unread.take_counts(SampleWindow::Second), counts);
+        assert_eq!(
+            unread.take_counts(SampleWindow::Second),
+            UnreadCounts::default()
+        );
+        assert_eq!(unread.take_counts(SampleWindow::Period), counts);
+        unread.entries.clear();
     }
 }

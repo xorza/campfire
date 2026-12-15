@@ -235,6 +235,7 @@ fn a_call_counts_its_native_work_on_the_meter_it_was_made_with() {
         Err(ScriptError::CallLimit)
     ));
     assert_eq!(budget.left(), 900);
+    assert_eq!(host.spent(), 100);
     // One list is within the limit, and costs its 60 steps beside Rhai's own 5 operations, the
     // 3 of a function that gives a value and 2 for the statement of the list's call.
     let once = host.compile("fn once() { list(); 1 }").unwrap();
@@ -243,6 +244,7 @@ fn a_call_counts_its_native_work_on_the_meter_it_was_made_with() {
         Ok(1)
     );
     assert_eq!(budget.left(), 900 - 60 - 5);
+    assert_eq!(host.spent(), 60 + 5);
     // A call starts its count at none: the charge of the call before is gone.
     assert_eq!(
         host.call(&mut budget, once, "once", ()).unwrap().as_int(),
@@ -262,6 +264,7 @@ fn calls_fail_at_their_limits_the_same_way_in_every_build() {
         Err(ScriptError::CallLimit)
     ));
     assert_eq!(budget.left(), 500);
+    assert_eq!(host.spent(), 1000);
     // The budget has 500 left: the next call is ended at its 501st operation, which the
     // progress callback sees before it ends the call, so the budget is spent.
     assert!(matches!(
@@ -269,12 +272,14 @@ fn calls_fail_at_their_limits_the_same_way_in_every_build() {
         Err(ScriptError::TickBudget)
     ));
     assert_eq!(budget.left(), 0);
-    // With the budget spent, a call fails before it runs.
+    assert_eq!(host.spent(), 501);
+    // With the budget spent, a call fails before it runs, and ran no operation.
     let one = host.compile("fn one() { 1 }").unwrap();
     assert!(matches!(
         host.call(&mut budget, one, "one", ()),
         Err(ScriptError::TickBudget)
     ));
+    assert_eq!(host.spent(), 0);
     // Another budget is untouched by this one's calls.
     let mut other = Budget::new(1500);
     assert_eq!(

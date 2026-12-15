@@ -5,7 +5,6 @@ use campfire_net_bytes::WriteInteger;
 use campfire_net_core::NetId;
 use campfire_net_payload::OutgoingPayload;
 
-use crate::bench_counter::BenchCounter;
 use crate::message_ref::MessageRef;
 use crate::packet::{DEFAULT_MAX_PAYLOAD, Packet};
 use crate::packet_buffer_pool::PacketBufferPool;
@@ -140,7 +139,7 @@ impl PacketBuilder {
                         channel_id: first.channel_id,
                         key,
                     },
-                    len: BenchCounter::new(fragment.payload().len()),
+                    len: fragment.payload().len(),
                 });
                 // In every build: a fragment split for a larger payload than the packet
                 // session carries now would go out as a packet it drops.
@@ -257,7 +256,7 @@ impl OpenPacket {
                 channel_id: candidate.channel_id,
                 key: candidate.key,
             },
-            len: BenchCounter::new(message.bytes.len()),
+            len: message.bytes.len(),
         });
         true
     }

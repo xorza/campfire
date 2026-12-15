@@ -6,11 +6,11 @@ use campfire_net_replication::ReplicationSystems;
 use campfire_net_sync::SyncSystems;
 use campfire_net_timeline::Rollback;
 
-use crate::prediction_counts::PredictionCounts;
 use crate::prediction_despawned::PredictionDespawned;
 use crate::prediction_hold::PredictionHold;
 use crate::prediction_setup::PredictionSetup;
 use crate::prediction_systems::PredictionSystems;
+use crate::prediction_vitals::PredictionVitals;
 use crate::replay_spawns::ReplaySpawns;
 use crate::rollback_check::RollbackCheck;
 use crate::rollback_check_state::RollbackCheckState;
@@ -30,7 +30,7 @@ impl Plugin for RollbackPlugin {
         app.init_resource::<RollbackCheckState>();
         app.init_resource::<RollbackCheck>();
         app.init_resource::<ReplaySpawns>();
-        app.init_resource::<PredictionCounts>();
+        app.init_resource::<PredictionVitals>();
         app.init_resource::<TickPeriodHistory>();
         app.add_observer(TickPeriodHistory::shift_with_local_timeline);
         app.add_observer(ReplaySpawns::shift_with_local_timeline);

@@ -25,10 +25,10 @@ use crate::fixtures::prediction_layer::PredictionStack;
 use crate::fixtures::protocol::CompCorr;
 use crate::fixtures::protocol::linear_correction;
 use crate::fixtures::steps::record_completed_mutate_tick_for_rollback_check;
-use crate::prediction_counts::PredictionCounts;
 use crate::prediction_history::PredictionHistory;
 use crate::prediction_marker_plugin::PredictionMarkerPlugin;
 use crate::prediction_registration_ext::PredictionRegistrationExt;
+use crate::prediction_vitals::PredictionVitals;
 use crate::previous_visual::PreviousVisual;
 use crate::timeline_switch::SwitchRejection;
 use crate::visual_correction::VisualCorrection;
@@ -1704,8 +1704,8 @@ fn a_request_flips_the_timeline_in_the_schedule_and_only_a_switch_to_predicted_r
         ]
     };
     let counts = |stepper: &Stepper<PredictionStack>| {
-        let counts = stepper.client_world(0).resource::<PredictionCounts>();
-        (counts.rollbacks, counts.rollback_ticks)
+        let counts = stepper.client_world(0).resource::<PredictionVitals>();
+        (counts.rollbacks(), counts.rollback_ticks())
     };
     assert_eq!(on(&stepper), OnTimeline::Predicted);
     assert_eq!(has(&stepper), [false, false, false, true, true]);

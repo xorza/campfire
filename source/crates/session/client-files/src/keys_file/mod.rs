@@ -40,6 +40,9 @@ pub struct KeysFile {
     /// The chords that write a report of what the client shows, for a bug the player sees
     /// (02-engine-core.md, A report is a folder of plain files).
     pub report: Vec<Chord>,
+    /// The chords that show and hide the panel of the client's vitals (02-engine-core.md, One
+    /// overlay, on Ctrl+F10).
+    pub vitals: Vec<Chord>,
     /// The chords that select the player's army, its aircraft and its units of the selection's
     /// types, the next and the previous of its units and of its workers, its next idle worker
     /// and its hero, and the one that looks at its base (02-engine-core.md, The mode names
@@ -138,6 +141,7 @@ struct Unchecked {
     save: Vec<Chord>,
     load: Vec<Chord>,
     report: Vec<Chord>,
+    vitals: Vec<Chord>,
     select_army: Vec<Chord>,
     select_aircraft: Vec<Chord>,
     select_matching: Vec<Chord>,
@@ -400,6 +404,7 @@ impl KeysFile {
             save,
             load,
             report,
+            vitals,
             select_army,
             select_aircraft,
             select_matching,
@@ -448,6 +453,7 @@ impl KeysFile {
             save,
             load,
             report,
+            vitals,
             select_army,
             select_aircraft,
             select_matching,
@@ -544,6 +550,7 @@ impl Default for KeysFile {
             save: plain(&[Key::F5]),
             load: plain(&[Key::F9]),
             report: plain(&[Key::F12]),
+            vitals: vec![with(Key::F10, control)],
             select_army: Vec::new(),
             select_aircraft: Vec::new(),
             select_matching: Vec::new(),

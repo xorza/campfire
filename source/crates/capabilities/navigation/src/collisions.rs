@@ -13,6 +13,7 @@ use crate::body_index::BodyIndex;
 use crate::broadphase::Broadphase;
 use crate::collider::Collider;
 use crate::collider::contact::{Contact, ContactBodies};
+use crate::collision_work::CollisionWork;
 use crate::crowd_book::CrowdBook;
 use crate::crush_spec::{CrushSide, CrushSpec};
 use crate::gait::{Gait, Stepping};
@@ -72,11 +73,11 @@ impl Collisions {
             ),
             (With<MoveStep>, Without<Dead>, Allow<Unpredicted>),
         >,
-        (statics, navigation, crowd, mut unparted, crushers, relations): (
+        (statics, navigation, crowd, (mut unparted, mut work), crushers, relations): (
             Res<'_, BodyIndex>,
             Res<'_, ById<UnitType, UnitNavigationData>>,
             Res<'_, CrowdBook>,
-            ResMut<'_, UnpartedPairs>,
+            (ResMut<'_, UnpartedPairs>, ResMut<'_, CollisionWork>),
             Res<'_, ById<UnitType, CrushSpec>>,
             OnMatch<'_, '_, Relations>,
         ),
@@ -146,6 +147,7 @@ impl Collisions {
             "the static index holds the static bodies as the stage starts"
         );
         let contacts = broadphase.contacts(&colliders, &statics);
+        work.found(contacts.len());
         let relations = relations.get();
         crushing.clear();
         crushing.extend(contacts.iter().map(|contact| match contact.bodies {

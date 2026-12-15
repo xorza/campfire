@@ -29,6 +29,7 @@ fn every_module_s_systems_take_no_conflicting_access() {
         mode_dir: &TestMode::Lane.dir(),
         keeps: &local(),
         camera: None,
+        passes: PassTimes::Timed,
     };
     for module in ClientModule::ALL {
         if module != ClientModule::Window {
@@ -62,6 +63,7 @@ fn a_window_adds_the_modules_whose_capabilities_its_mode_holds() {
     // A remote window of no capability: the core's modules, in the list's order.
     let core = [
         ClientModule::Window,
+        ClientModule::VitalsOverlay,
         ClientModule::ClientFiles,
         ClientModule::View,
         ClientModule::PlayerCamera,

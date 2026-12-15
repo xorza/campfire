@@ -10,6 +10,7 @@ use campfire_protocol::{
 };
 use campfire_runner::{CheckpointBeginError, ResumeAt, SaveLoadError, Session, SessionWorld};
 use campfire_sim::{SimWorld, StateDelta, StateRegistry};
+use campfire_vitals::SampleWindow;
 
 use crate::error::JournalRefusal;
 use crate::events::checkpoint_taken::CheckpointTaken;
@@ -47,6 +48,12 @@ pub enum JournalTaken {
 }
 
 impl Checkpoints {
+    /// The deltas that queued behind one on the checkpoint thread since the last take of
+    /// `window`, as the thread fell behind the boundaries.
+    pub const fn take_held_back(&mut self, window: SampleWindow) -> u64 {
+        self.thread.take_held_back(window)
+    }
+
     /// Starts the checkpoints of the session in `world`, before the next tick runs: the thread's
     /// copy of the state starts as a full copy of the state now, and the snapshots go to
     /// `snapshots`.

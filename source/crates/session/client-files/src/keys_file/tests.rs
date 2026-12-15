@@ -38,6 +38,16 @@ fn a_file_gives_its_own_chords_and_keeps_the_engine_s_for_the_rest() {
     assert_eq!(file.items, engine.items);
     assert_eq!(file.items.len(), 6);
     assert_ne!(file.cast, engine.cast);
+    // The engine's vitals' panel is Control with F10, which no file of Zero Hour's keys takes.
+    let control = KeyModifiers {
+        control: true,
+        ..KeyModifiers::NONE
+    };
+    let vitals = Chord {
+        key: Key::F10,
+        modifiers: control,
+    };
+    assert_eq!(engine.vitals, [vitals]);
     // Each writes as it reads, the engine's own too.
     assert_eq!(Toml::parse::<KeysFile>(&Toml::write(&file)).unwrap(), file);
     assert_eq!(
@@ -147,10 +157,11 @@ fn a_chord_does_one_act() {
         &engine.view_recall,
     ];
     assert!(none.iter().all(|chords| chords.is_empty()));
-    // The engine's 40 chords are each one act's: 4 casts, 4 learns and 6 items; 1 each for
-    // stop, drop, shop, perks, pause, save, load and report; 2 for each of the speed's steps;
-    // 1 for each of the 4 scrolls and 2 for each of the 5 zooms, turns and reset.
-    assert_eq!(engine.chords().count(), 4 + 4 + 6 + 8 + 2 * 2 + 4 + 5 * 2);
+    // The engine's 41 chords are each one act's: 4 casts, 4 learns and 6 items; 1 each for
+    // stop, drop, shop, perks, pause, save, load, report and the vitals' panel; 2 for each of
+    // the speed's steps; 1 for each of the 4 scrolls and 2 for each of the 5 zooms, turns and
+    // reset.
+    assert_eq!(engine.chords().count(), 4 + 4 + 6 + 9 + 2 * 2 + 4 + 5 * 2);
     assert_eq!(engine.repeated(), None);
     // A file whose first group takes 1, which the engine's items keep, fails, naming 1.
     let refusal = |text: &str| {

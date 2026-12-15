@@ -145,7 +145,7 @@ mod trains;
 mod type_limit_data;
 mod type_limits;
 
-pub use crate::activity::{Activity, ActivityParts};
+pub use crate::activity::{Activity, ActivityParts, ActivityQuery};
 pub use crate::build_book::{BuildBook, BuildSpec, NewBuild, PlacementCheck, Style};
 pub use crate::build_data::BuildData;
 pub use crate::build_places::{BuildPlaces, PlaceSearch};

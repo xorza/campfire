@@ -2,21 +2,24 @@ use std::env;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
 use std::path::Path;
+use std::sync::Arc;
 
 use campfire_common::ErrorReport;
 use campfire_common::ExitStatus;
 use campfire_log::{LogEvent, check_layer, json_lines};
 use campfire_store::StreamWriter;
 use campfire_threads::Job;
+use campfire_vitals::LogCounts;
 use clap::Parser;
 use tracing::{Subscriber, error, warn};
-use tracing_subscriber::filter::{self, Directive, FilterExt};
+use tracing_subscriber::filter::{self, Directive, FilterExt, LevelFilter};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer, Registry, fmt};
 
 use crate::error::FilterRefused;
+use crate::log_count_layer::LogCountLayer;
 use crate::log_tap::LogTap;
 use crate::log_writer::{LinesLost, LogLines, LogStream, LogWriter};
 use crate::panic_log::PanicLog;
@@ -39,13 +42,15 @@ pub struct Logging {
 /// terminal falls far behind.
 const LOG_BUFFER: usize = 1 << 20;
 
-/// What a binary holds of its log to the end of `main`: the log file, the terminal, and the tap
-/// a console starts. The file closes first, so a failure of its last write reaches the terminal.
+/// What a binary holds of its log to the end of `main`: the log file, the terminal, the tap a
+/// console starts, and the counts of its events at Warn and Error, which the process's vitals
+/// read. The file closes first, so a failure of its last write reaches the terminal.
 #[derive(Debug)]
 pub struct LogOutputs {
     pub file: LogWriter,
     pub terminal: LogWriter,
     pub tap: LogTap,
+    pub counts: Arc<LogCounts>,
 }
 
 /// The directives of the terminal's filter and of the file's, each variable read and parsed
@@ -82,8 +87,11 @@ impl Logging {
             terminal: terminal.directives,
             file: file.directives,
         };
+        let counts = Arc::new(LogCounts::default());
         let lost = |stream| {
+            let counts = Arc::clone(&counts);
             move |lines| {
+                counts.lines_lost.add(lines);
                 LinesLost { stream, lines }.log();
             }
         };
@@ -105,7 +113,14 @@ impl Logging {
         let terminal_lines = LogLines(stderr.sender());
         let terminal = LogWriter::of(LogStream::Terminal, Some(stderr));
         let tap = LogTap::default();
-        Self::subscriber(&filters, terminal_lines.clone(), file.lines(), &tap).init();
+        Self::subscriber(
+            &filters,
+            terminal_lines.clone(),
+            file.lines(),
+            &tap,
+            &counts,
+        )
+        .init();
         PanicLog::install([Some(terminal_lines), file.lines()].into_iter().flatten());
         if let Some(error) = failed {
             error!(error = %ErrorReport::of(&error), "CAMPFIRE_LOG names a file that cannot be created");
@@ -122,21 +137,28 @@ impl Logging {
             file,
             terminal,
             tap,
+            counts,
         }
     }
 
     /// The subscriber of a binary's log: the terminal's text into `terminal` by its filter, the
-    /// file's JSON lines by the file's when `file` takes them, and the tap by the file's too, once
-    /// it started. It stacks the layers it has and none it lacks, so tracing keeps each
+    /// file's JSON lines by the file's when `file` takes them, the tap by the file's too, once it
+    /// started, and the events at Warn and Error into `counts`, whatever the filters pass. It stacks the layers it has and none it lacks, so tracing keeps each
     /// callsite's refusal (02-engine-core.md, The log stacks the layers it has).
     fn subscriber<W: for<'a> MakeWriter<'a> + Send + Sync + 'static>(
         filters: &LogFilters,
         terminal: W,
         file: Option<LogLines>,
         tap: &LogTap,
+        counts: &Arc<LogCounts>,
     ) -> impl Subscriber + Send + Sync + use<W> {
-        let mut layers: Vec<Box<dyn Layer<Registry> + Send + Sync>> = Vec::with_capacity(4);
+        let mut layers: Vec<Box<dyn Layer<Registry> + Send + Sync>> = Vec::with_capacity(5);
         layers.extend(check_layer());
+        layers.push(
+            LogCountLayer(Arc::clone(counts))
+                .with_filter(LevelFilter::WARN)
+                .boxed(),
+        );
         layers.push(
             fmt::layer()
                 .with_writer(terminal)

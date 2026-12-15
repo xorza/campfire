@@ -7,10 +7,13 @@ use bevy_ecs::lifecycle::Insert;
 use bevy_ecs::observer::On;
 use bevy_ecs::system::{Query, Res};
 use bytes::Bytes;
-use campfire_net_channels::{ChannelReceiver, Channels, ReceiveError, SendGate, SendRefusal};
+use campfire_net_channels::{
+    ChannelReceiver, Channels, ChannelsSection, ReceiveError, SendGate, SendRefusal,
+};
 use campfire_net_core::{Instant, NetId, TickInstant};
 use campfire_net_link::{Link, Linked};
 use campfire_net_payload::PacketSessionQueues;
+use campfire_vitals::SampleWindow;
 
 use crate::channel_registry::OpenedChannel;
 use crate::protocol_channel::ProtocolChannel;
@@ -57,6 +60,12 @@ impl Transport {
     /// messages.
     pub const fn refused(&self) -> Option<SendRefusal> {
         self.channels.refused()
+    }
+
+    /// Fills `section` with the link's channels' vitals in `window`, as `Channels::take_vitals`
+    /// does.
+    pub fn take_vitals(&mut self, window: SampleWindow, section: &mut ChannelsSection) {
+        self.channels.take_vitals(window, section);
     }
 
     /// The channels the link sends from: the check's alone while it waits for the peer's hashes

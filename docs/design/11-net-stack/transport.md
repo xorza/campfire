@@ -190,3 +190,8 @@ send costs.
 - **A send candidate holds a key, and the packet builder reads the bytes from the channel,** so
   no `Bytes` is cloned for each candidate: the first clone of a `Vec`-backed `Bytes` allocates its
   shared header.
+- **A link's channels count their messages.** A link's section holds its packets and bytes each way,
+  its send and receive budgets' peaks against their bounds, which log `BoundNear` past three
+  quarters, and a row of each channel's sender and receiver by its type's name, a sender's resends
+  its own; the counts go on through a reset, as a window's take reads them. Refused: a link's totals
+  alone, which hide the channel that floods.

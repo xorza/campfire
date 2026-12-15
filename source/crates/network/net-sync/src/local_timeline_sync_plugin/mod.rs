@@ -19,6 +19,7 @@ use crate::local_timeline_sync::LocalTimelineSync;
 use crate::remote_timeline::RemoteTimeline;
 use crate::sync_systems::SyncSystems;
 use crate::timeline_hold::TimelineHold;
+use crate::timeline_vitals::TimelineSample;
 
 /// Synchronizes the application-global `LocalTimeline` without maintaining a shadow clock.
 #[derive(Debug, Default)]
@@ -120,6 +121,12 @@ impl LocalTimelineSyncPlugin {
         let remote_estimate = remote.current_estimate();
         let objective = remote_estimate + sync.lead(&setup, link, tick_rate.0);
         let shift = sync.sync(&setup.sync, local_now, objective);
+        let sample = TimelineSample {
+            lead: local_now - remote_estimate,
+            error: local_now - objective,
+            correction: sync.correction(shift.is_some()),
+        };
+        sync.vitals.record(sample, tick_rate.0);
         trace!(
             target: "campfire_net_debug::sync",
             kind = "sync_sample",

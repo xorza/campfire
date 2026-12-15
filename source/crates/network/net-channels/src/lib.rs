@@ -4,7 +4,6 @@
 
 #[cfg(feature = "internals")]
 pub mod bench;
-mod bench_counter;
 mod candidate_order;
 mod channel;
 mod channel_message;
@@ -15,6 +14,7 @@ mod channel_sender;
 mod channel_setup;
 mod channel_slots;
 mod channel_type_id;
+mod channels_section;
 mod error;
 mod fragment_body;
 mod fragment_count;
@@ -53,6 +53,7 @@ pub use crate::channel_receiver::ChannelReceiver;
 pub use crate::channel_setup::ChannelSetup;
 pub use crate::channel_type_id::ChannelTypeId;
 pub use crate::channels::Channels;
+pub use crate::channels_section::{ChannelReceived, ChannelSent, ChannelsSection};
 pub use crate::error::{ReceiveError, SendRefusal};
 pub use crate::message_id::MessageId;
 pub use crate::packet::fragment_len;

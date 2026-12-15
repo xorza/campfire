@@ -4,9 +4,9 @@
 //! as nextest runs each test in a process of its own (11-net-stack/testing.md, One allocation
 //! binary, on the workspace's audit).
 
-use campfire_measure::CountingAllocator;
+use campfire_measure::AuditAllocator;
 
 #[global_allocator]
-static GLOBAL: CountingAllocator = CountingAllocator;
+static GLOBAL: AuditAllocator = AuditAllocator::new();
 
 mod fixtures;

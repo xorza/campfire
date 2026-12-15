@@ -1,0 +1,19 @@
+[package]
+name = "campfire-vitals"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[package.metadata.campfire]
+kind = "problem"
+
+[dependencies]
+campfire-platform.workspace = true
+
+serde = { workspace = true, features = ["derive", "std"] }
+
+[dev-dependencies]
+campfire-threads = { workspace = true, features = ["internals"] }
+
+[lints]
+workspace = true

@@ -8,11 +8,11 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use campfire_measure::{AllocAudit, Allowed, CallSite, CountingAllocator};
+use campfire_measure::{AllocAudit, Allowed, AuditAllocator, CallSite};
 use campfire_threads::{ThreadName, Worker};
 
 #[global_allocator]
-static ALLOCATOR: CountingAllocator = CountingAllocator;
+static ALLOCATOR: AuditAllocator = AuditAllocator::new();
 
 /// One allocation of 8 bytes that the optimizer cannot remove.
 fn one_alloc() {
@@ -38,16 +38,16 @@ fn a_window_counts_what_it_allocates_and_nothing_outside_it_or_its_excluded_part
     for _ in 0..32 {
         one_alloc();
     }
-    let window = CountingAllocator::window(|| {
+    let window = AuditAllocator::window(|| {
         for _ in 0..5 {
             one_alloc();
         }
-        CountingAllocator::excluded(|| {
+        AuditAllocator::excluded(|| {
             for _ in 0..7 {
                 one_alloc();
             }
             // An excluded part inside another one leaves the outer one excluded.
-            CountingAllocator::excluded(one_alloc);
+            AuditAllocator::excluded(one_alloc);
             one_alloc();
         });
         one_alloc();
@@ -58,7 +58,7 @@ fn a_window_counts_what_it_allocates_and_nothing_outside_it_or_its_excluded_part
     // 5 before the excluded part and 1 after it, 8 bytes each.
     assert_eq!(window.allocs, 6);
     assert_eq!(window.bytes, 6 * 8);
-    assert_eq!(CountingAllocator::window(|| {}).allocs, 0);
+    assert_eq!(AuditAllocator::window(|| {}).allocs, 0);
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn another_threads_allocations_are_counted_and_its_excluded_part_is_its_own() {
         for _ in 0..1_000 {
             one_alloc();
         }
-        CountingAllocator::excluded(|| {
+        AuditAllocator::excluded(|| {
             for _ in 0..7 {
                 one_alloc();
             }
@@ -87,7 +87,7 @@ fn another_threads_allocations_are_counted_and_its_excluded_part_is_its_own() {
     while !running.load(Ordering::Acquire) {
         hint::spin_loop();
     }
-    let window = CountingAllocator::window(|| {
+    let window = AuditAllocator::window(|| {
         go.store(true, Ordering::Release);
         drop(worker);
     });
@@ -97,8 +97,8 @@ fn another_threads_allocations_are_counted_and_its_excluded_part_is_its_own() {
 #[test]
 fn the_audits_own_bookkeeping_is_not_counted_and_backtraces_stop_at_their_cap() {
     // Below the cap the backtrace list allocates and grows; above it, only the count goes on.
-    for allocs in [CountingAllocator::TRACE_CAP - 1, 64] {
-        let window = CountingAllocator::window(|| {
+    for allocs in [AuditAllocator::TRACE_CAP - 1, 64] {
+        let window = AuditAllocator::window(|| {
             for _ in 0..allocs {
                 one_alloc();
             }
@@ -106,32 +106,32 @@ fn the_audits_own_bookkeeping_is_not_counted_and_backtraces_stop_at_their_cap() 
         assert_eq!(window.allocs, allocs as u64);
         assert_eq!(
             window.traced(),
-            allocs.min(CountingAllocator::TRACE_CAP),
+            allocs.min(AuditAllocator::TRACE_CAP),
             "{allocs} allocations"
         );
     }
     // A window keeps none of the last one's backtraces.
-    assert_eq!(CountingAllocator::window(|| {}).traced(), 0);
+    assert_eq!(AuditAllocator::window(|| {}).traced(), 0);
 }
 
 #[test]
 fn a_panic_or_a_misplaced_window_leaves_the_thread_clean() {
     let panics: fn() = || panic!("the fixture panicked");
     let nested: fn() = || {
-        CountingAllocator::window(|| {});
+        AuditAllocator::window(|| {});
     };
     for (body, message) in [
         (panics, "the fixture panicked"),
         (nested, "an allocation window opened inside an open one"),
     ] {
-        assert_eq!(panic_of(|| drop(CountingAllocator::window(body))), message);
-        assert_eq!(CountingAllocator::window(one_alloc).allocs, 1);
+        assert_eq!(panic_of(|| drop(AuditAllocator::window(body))), message);
+        assert_eq!(AuditAllocator::window(one_alloc).allocs, 1);
     }
     assert_eq!(
-        panic_of(|| CountingAllocator::excluded(nested)),
+        panic_of(|| AuditAllocator::excluded(nested)),
         "an allocation window opened inside an excluded part"
     );
-    assert_eq!(CountingAllocator::window(one_alloc).allocs, 1);
+    assert_eq!(AuditAllocator::window(one_alloc).allocs, 1);
 }
 
 #[test]

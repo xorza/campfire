@@ -36,6 +36,7 @@ campfire-runner.workspace = true
 campfire-sim.workspace = true
 campfire-store.workspace = true
 campfire-units.workspace = true
+campfire-vitals.workspace = true
 
 clap = { workspace = true, features = [
     "derive",

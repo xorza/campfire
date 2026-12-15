@@ -44,6 +44,7 @@ default-members = [
     "crates/base/schedule",
     "crates/base/store",
     "crates/base/threads",
+    "crates/base/vitals",
     "crates/capabilities/abilities",
     "crates/capabilities/airfields",
     "crates/capabilities/areas",
@@ -190,6 +191,7 @@ campfire-sim = { path = "crates/sim/sim" }
 campfire-platform = { path = "crates/base/platform" }
 campfire-store = { path = "crates/base/store" }
 campfire-threads = { path = "crates/base/threads" }
+campfire-vitals = { path = "crates/base/vitals" }
 campfire-test-packages = { path = "crates/test/test-packages" }
 campfire-verifier = { path = "crates/apps/verifier" }
 campfire-zero-hour-check = { path = "checks/zero-hour-check" }
@@ -203,7 +205,6 @@ bevy = { version = "=0.20.1", default-features = false }
 bevy_app = { version = "=0.20.1", default-features = false }
 bevy_curve = { version = "=0.20.1", default-features = false }
 bevy_derive = { version = "=0.20.1", default-features = false }
-bevy_diagnostic = { version = "=0.20.1", default-features = false }
 bevy_ecs = { version = "=0.20.1", default-features = false }
 bevy_math = { version = "=0.20.1", default-features = false }
 bevy_platform = { version = "=0.20.1", default-features = false }
@@ -256,6 +257,7 @@ tracing-subscriber = { version = "=0.3.23", default-features = false }
 unic-langid = { version = "=0.9.6", default-features = false }
 variadics_please = { version = "=2.0.0", default-features = false }
 webpki-roots = { version = "=1.0.12", default-features = false }
+wgpu = { version = "=30.0.2", default-features = false }
 windows = { version = "=0.62.2", default-features = false }
 zeroize = { version = "=1.9.2", default-features = false }
 

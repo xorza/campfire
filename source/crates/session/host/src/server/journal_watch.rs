@@ -4,8 +4,10 @@ use bevy_ecs::world::World;
 use campfire_log::LogEvent;
 use campfire_protocol::JournalShape;
 use campfire_runner::Session;
-use campfire_store::AppendWatch;
+use campfire_store::{AppendSection, AppendWatch};
+use campfire_vitals::SampleWindow;
 
+use crate::events::bound_near::{Bound, BoundNear};
 use crate::events::journal_sync_slow::JournalSyncSlow;
 use crate::faults::WorkerFaults;
 use crate::faults::fault::Fault;
@@ -57,6 +59,18 @@ impl JournalWatch {
         if let Some(journal) = session.journal_mut() {
             journal.flush();
         }
+    }
+
+    /// The journal in `window`; a second whose backlog passed three quarters of its bound logs
+    /// `BoundNear`.
+    pub fn take_vitals(&self, window: SampleWindow) -> AppendSection {
+        let section = self.0.take_vitals(window);
+        if window == SampleWindow::Second
+            && let Some(near) = BoundNear::of(Bound::JournalBehind, section.behind)
+        {
+            near.log();
+        }
+        section
     }
 
     /// Logs the slowest sync of the journal since the last frame, when one was slow.

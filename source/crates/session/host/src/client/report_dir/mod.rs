@@ -1,17 +1,19 @@
 use std::path::{Path, PathBuf};
 
-use campfire_codec::{Png, RgbaImage, Toml};
+use campfire_codec::{Json, Png, RgbaImage, Toml};
 use campfire_common::Version;
 use campfire_protocol::SessionLog;
 use campfire_store::{DurableDir, DurableFile, InputFile};
+use serde::Serialize;
 
 use crate::client::report_file::ReportFile;
 use crate::error::{ReportError, ReportLogError, ReportReadError, ReportWriteError};
 
 /// A report's folder in a client's data directory, `reports/<session id>-<tick>`, a later take
 /// of the tick's `-<take>` after it, and the files it holds: its facts, `report.toml`; its
-/// screenshot, `screenshot.png`; and a local match's log so far, `session.campfire-log`
-/// (02-engine-core.md, A report is a folder of plain files).
+/// screenshot, `screenshot.png`; the client's vitals of the minute before, `vitals.jsonl`; and a
+/// local match's log so far, `session.campfire-log` (02-engine-core.md, A report is a folder of
+/// plain files; 02-engine-core.md, A report holds the ring).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportDir {
     path: PathBuf,
@@ -87,12 +89,29 @@ impl ReportDir {
         )?)
     }
 
+    /// Writes `samples` durably into the folder, oldest first, a JSON line each.
+    pub fn write_vitals<'a, S: Serialize + 'a>(
+        &self,
+        samples: impl IntoIterator<Item = &'a S>,
+    ) -> Result<(), ReportWriteError> {
+        let mut text = String::new();
+        for sample in samples {
+            Json::write_into(sample, &mut text).expect("a string writes");
+            text.push('\n');
+        }
+        Ok(DurableFile::write(&self.vitals(), text.as_bytes())?)
+    }
+
     pub fn facts(&self) -> PathBuf {
         self.path.join("report.toml")
     }
 
     pub fn screenshot(&self) -> PathBuf {
         self.path.join("screenshot.png")
+    }
+
+    pub fn vitals(&self) -> PathBuf {
+        self.path.join("vitals.jsonl")
     }
 
     pub fn log(&self) -> PathBuf {

@@ -79,6 +79,8 @@ pub struct ScriptHost {
     per_call: u64,
     /// The running call's count, which the progress callback and its view share.
     meter: CallMeter,
+    /// The operations the last call ran.
+    spent: u64,
     properties: PropertyForwards,
     /// What the scripts printed since the last `take_prints`.
     printed: Rc<RefCell<ScriptPrints>>,
@@ -163,6 +165,7 @@ impl ScriptHost {
             scripts: Vec::new(),
             per_call,
             meter,
+            spent: 0,
             properties: PropertyForwards::new(),
             printed,
             scope: Scope::new(),
@@ -227,6 +230,7 @@ impl ScriptHost {
         args: impl FuncArgs,
     ) -> Result<Dynamic, ScriptError> {
         if budget.left() == 0 {
+            self.spent = 0;
             return Err(ScriptError::TickBudget);
         }
         self.meter.start(budget.left());
@@ -239,8 +243,14 @@ impl ScriptHost {
         );
         debug_assert!(self.scope.is_empty(), "a call rewinds its scope");
         // A call spends at most its limit, which its last native step may pass.
-        budget.spend(self.meter.spent().min(self.per_call));
+        self.spent = self.meter.spent().min(self.per_call);
+        budget.spend(self.spent);
         result.map_err(ScriptError::from_eval)
+    }
+
+    /// The operations the last call ran; none for one a spent budget refused.
+    pub(crate) const fn spent(&self) -> u64 {
+        self.spent
     }
 }
 

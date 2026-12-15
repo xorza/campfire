@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use campfire_common::Tick;
 use campfire_console::{FailedScriptCall, ScriptFailureCount};
 use campfire_log::{LogLevel, LogRecord, LogValue};
@@ -39,7 +41,11 @@ fn answers(world: &World, asks: impl IntoIterator<Item = ConsoleAsk>) -> Vec<Rep
         id: RequestId(id),
         ask,
     }));
-    MatchConsole::answer(world, SessionPhase::Lobby);
+    MatchConsole::answer(world, SessionPhase::Lobby, &|ask| VitalsTable {
+        text: format!("{} s of vitals", ask.seconds),
+        shown: 0,
+        held: 0,
+    });
     let mut replies = Vec::new();
     world.resource::<MatchConsole>().take_replies(&mut replies);
     replies
@@ -77,6 +83,9 @@ fn a_console_answers_its_requests_and_refuses_what_it_cannot() {
                 paused: Some(false),
                 speed: None,
             }),
+            ConsoleAsk::Vitals(VitalsAsk {
+                seconds: NonZeroU32::new(4).unwrap(),
+            }),
         ],
     );
     let ids: Vec<(RequestId, Option<u64>)> = (replies.iter())
@@ -84,7 +93,7 @@ fn a_console_answers_its_requests_and_refuses_what_it_cannot() {
         .collect();
     assert_eq!(
         ids,
-        (1..=5).map(|id| (RequestId(id), None)).collect::<Vec<_>>()
+        (1..=6).map(|id| (RequestId(id), None)).collect::<Vec<_>>()
     );
     // In the lobby: no rate, hash or players; the pace, and the failed call the tap saw.
     assert_eq!(
@@ -115,6 +124,11 @@ fn a_console_answers_its_requests_and_refuses_what_it_cannot() {
             ConsoleAnswer::Paced(PaceStatus {
                 paused: false,
                 speed: GameSpeed::Double,
+            }),
+            ConsoleAnswer::Vitals(VitalsTable {
+                text: "4 s of vitals".to_owned(),
+                shown: 0,
+                held: 0,
             }),
         ]
     );

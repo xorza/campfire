@@ -4,12 +4,13 @@ use std::collections::VecDeque;
 
 use bytes::Bytes;
 use campfire_net_core::NetId;
+use campfire_vitals::{Counter, SampleWindow};
 
-use crate::bench_counter::BenchCounter;
 use crate::channel_mode::ChannelMode;
 use crate::channel_setup::ChannelSetup;
 use crate::channel_slots::ChannelSlots;
 use crate::channel_type_id::ChannelTypeId;
+use crate::channels_section::ChannelSent;
 use crate::error::SendRefusal;
 use crate::fragmented_message::FragmentedMessage;
 use crate::message_id::MessageId;
@@ -45,10 +46,12 @@ pub(crate) struct ChannelSender {
     /// The link's staged messages of this channel, which count against its count of messages
     /// until they enter it at the flush.
     staged: usize,
-    /// Bytes of this channel's messages in packets given to the packet session.
-    pub(crate) sent_bytes: BenchCounter,
     /// This channel's messages and fragments in packets given to the packet session.
-    pub(crate) sent_messages: BenchCounter,
+    pub(crate) sent_messages: Counter,
+    /// Their bytes.
+    pub(crate) sent_bytes: Counter,
+    /// Those a packet carried before.
+    pub(crate) resent: Counter,
 }
 
 /// How a send flush ended, which decides whether unsent unreliable messages are dropped.
@@ -135,19 +138,34 @@ impl ChannelSender {
             since_collect: Duration::ZERO,
             state,
             staged: 0,
-            sent_bytes: BenchCounter::default(),
-            sent_messages: BenchCounter::default(),
+            sent_messages: Counter::default(),
+            sent_bytes: Counter::default(),
+            resent: Counter::default(),
         }
     }
 
-    /// Drops every message and counter, as a new sender with the same setup starts.
+    /// Drops every message, as a new sender with the same setup starts; its counts go on.
     pub(crate) fn reset(&mut self) {
-        *self = Self::new(
+        let fresh = Self::new(
             self.channel_type_id,
             self.channel_id,
             self.name,
             &self.setup,
         );
+        let old = core::mem::replace(self, fresh);
+        self.sent_messages = old.sent_messages;
+        self.sent_bytes = old.sent_bytes;
+        self.resent = old.resent;
+    }
+
+    /// What the channel sent in `window`.
+    pub(crate) fn take_vitals(&mut self, window: SampleWindow) -> ChannelSent {
+        ChannelSent {
+            name: self.name.into(),
+            messages: self.sent_messages.take(window),
+            bytes: self.sent_bytes.take(window),
+            resent: self.resent.take(window),
+        }
     }
 
     /// The channel's type name, which diagnostics show.
@@ -263,17 +281,20 @@ impl ChannelSender {
     /// Commits one candidate after the packet containing it enters the link's send queue.
     ///
     /// Unreliable messages are marked for removal at the end of the flush. Reliable messages stay
-    /// pending, in flight until the packet session reports their packet's fate. Returns whether a
-    /// packet carried the message or fragment before.
-    pub(crate) fn commit_send(&mut self, key: SendMessageKey) -> bool {
+    /// pending, in flight until the packet session reports their packet's fate. The channel counts
+    /// the message or fragment, of `len` bytes, and whether a packet carried it before.
+    pub(crate) fn commit_send(&mut self, key: SendMessageKey, len: usize) {
         self.sent_messages.add(1);
-        match &mut self.state {
+        self.sent_bytes
+            .add(u64::try_from(len).expect("a message's length fits 64 bits"));
+        let resent = match &mut self.state {
             SendState::Unreliable(state) => {
                 state.commit_send(key);
                 false
             }
             SendState::Reliable(state) => state.commit_send(key),
-        }
+        };
+        self.resent.add(u64::from(resent));
     }
 
     /// Finalizes channel state after all packets for the current flush have been staged.

@@ -49,8 +49,10 @@ use crate::pins::{
     SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
     UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
+use crate::play::Play;
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
 use crate::play_selection::PlaySelection;
+use crate::play_work::PlayWork;
 use crate::skirmish_play::SkirmishSteps;
 
 /// The checks of an import, a group at a time, each failure it finds kept: the import's report,
@@ -819,12 +821,16 @@ impl ImportCheck<'_> {
             play,
             failures,
             outcome,
+            work,
         } in runner.run_all()
         {
             let played = failures
                 .into_iter()
                 .map(|report| CheckFailure::Played { play, report });
             self.failures.extend(played);
+            if let Some(work) = work {
+                self.work(play, work);
+            }
             if let Some(outcome) = outcome {
                 self.judge(outcome);
             }
@@ -836,6 +842,20 @@ impl ImportCheck<'_> {
             }
         }
         Ok(self.failures)
+    }
+
+    /// The work of `play`'s match, against what the golden file pins of it.
+    fn work(&mut self, play: Play, work: PlayWork) {
+        if let Some(golden) = &self.golden {
+            match golden.work.get(&play) {
+                Some(&pinned) => self.failures.extend(
+                    Differs::of(work, pinned).map(|work| CheckFailure::Work { play, work }),
+                ),
+                None => self.failures.push(CheckFailure::WorkUnpinned { play }),
+            }
+        }
+        let held = self.measured.work.insert(play, work);
+        debug_assert!(held.is_none(), "a play runs once");
     }
 
     /// A superweapon play's `steps`, against the measures the golden file pins, `measures`, and

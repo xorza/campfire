@@ -11,11 +11,12 @@ use campfire_schedule::ScheduleExt;
 use campfire_sim::MatchRate;
 
 use crate::sim_server::SimServerPlugin;
+use crate::sim_server::server_vitals::ServerVitalsPlugin;
 
 /// The plugins of every server's app, as Bevy's `MinimalPlugins` groups its own: an app of one
-/// thread, time and states, and `SimServerPlugin` at the session's rate `tick_hz`, whose
-/// components of the mode's `capabilities` alone replicate, hosted as `hosting` says, its frame's
-/// schedules strict.
+/// thread, time and states, `SimServerPlugin` at the session's rate `tick_hz`, whose components of
+/// the mode's `capabilities` alone replicate, hosted as `hosting` says, its vitals' sampler, and its
+/// frame's schedules strict.
 /// Its app adds its run loop, where it runs one, its session and its transport.
 #[derive(Debug)]
 pub struct SimServerPlugins {
@@ -35,6 +36,7 @@ impl PluginGroup for SimServerPlugins {
                 capabilities: self.capabilities,
                 hosting: self.hosting,
             })
+            .add(ServerVitalsPlugin)
             .add(StrictFramePlugin)
     }
 }

@@ -8,7 +8,7 @@ use campfire_declarations::{Declarations, InstallCx, MatchFacts, Module, ModuleS
 use campfire_names::MatchNames;
 use campfire_script::{
     CompileError, CoreApi, Ctx, ScriptBudgets, ScriptFailures, ScriptHost, ScriptId, ScriptPrints,
-    View, ViewApi,
+    ScriptWork, View, ViewApi,
 };
 use campfire_sim::{Capability, MatchRate, SimTick};
 
@@ -69,6 +69,7 @@ impl Module for Scripts {
         d.report::<ScriptBudgets>();
         d.report::<ScriptPrints>();
         d.report::<ScriptFailures>();
+        d.report::<ScriptWork>();
         d.observer(Self::refill_view);
         d.observer(ViewReader::disabled);
         d.observer(ViewReader::enabled);

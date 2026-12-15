@@ -150,7 +150,7 @@ fn the_packet_message_list_keeps_its_capacity() {
             channel_id: NetId::new(0),
             key: SendMessageKey::of_id(MessageId(0), 0),
         },
-        len: BenchCounter::new(1),
+        len: 1,
     });
     pool.recycle_packet(Packet {
         payload: BytesMut::new(),

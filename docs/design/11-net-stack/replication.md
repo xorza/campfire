@@ -170,3 +170,10 @@ visibility.
   information to restore the current state of the game"
   ([Developer guide](https://github.com/pond3r/ggpo/blob/master/doc/DeveloperGuide.md)): a
   whole-state rollback gets absence for nothing, a rollback of each component must record it.
+- **Replication counts by component.** `ComponentCodec`'s write and read count the bytes each
+  component's values take into `ReplicationVitals` in Replicon's global storage, a row for each
+  component in the order of its first value, named by its codec's type, as Unity's profiler sizes a
+  snapshot by component ([Netcode
+  Profiler](https://docs.unity3d.com/Packages/com.unity.netcode@6.5/manual/testing/network-profiler.html));
+  Replicon encodes a changed value once for every client, so the server's counts are its encoding's,
+  not each link's.

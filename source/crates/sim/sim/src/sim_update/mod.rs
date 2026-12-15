@@ -8,6 +8,7 @@ use crate::id_allocator::IdAllocator;
 use crate::match_rate::MatchRate;
 use crate::sim_rng::SimRng;
 use crate::sim_tick::SimTick;
+use crate::sim_update::stage_clock::StageClock;
 use crate::stable_id::entity_index::EntityIndex;
 use crate::tick_inputs::TickInputs;
 
@@ -85,6 +86,7 @@ impl SimUpdate {
             begin_tick.before(SimEdgeSystems::Start),
             end_tick.in_set(TickEndSystems),
         ));
+        StageClock::add_probes(&mut schedule);
         schedule
     }
 
@@ -98,6 +100,7 @@ impl SimUpdate {
         world.insert_resource(IdAllocator::default());
         world.insert_resource(EntityIndex::default());
         world.insert_resource(TickInputs::default());
+        world.init_resource::<StageClock>();
     }
 }
 
@@ -112,7 +115,6 @@ pub(crate) fn end_tick(mut tick: ResMut<'_, SimTick>, mut inputs: ResMut<'_, Tic
 
 #[cfg(test)]
 mod sim_place;
-#[cfg(feature = "internals")]
 pub(crate) mod stage_clock;
 
 #[cfg(test)]

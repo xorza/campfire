@@ -1,0 +1,22 @@
+[package]
+name = "campfire-soak"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.campfire]
+kind = "check"
+
+[dependencies]
+campfire-common.workspace = true
+campfire-harness.workspace = true
+campfire-logging.workspace = true
+campfire-mode.workspace = true
+campfire-vitals.workspace = true
+
+derive_more = { workspace = true, features = ["display"] }
+tracing = { workspace = true, features = ["attributes", "std"] }
+
+[lints]
+workspace = true

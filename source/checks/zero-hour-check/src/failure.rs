@@ -22,6 +22,7 @@ use crate::pins::{
     WorkerSteps,
 };
 use crate::play::Play;
+use crate::play_work::PlayWork;
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
 /// map that does not load in the imported mode.
@@ -422,6 +423,15 @@ pub(crate) enum CheckFailure {
     /// A run that blesses failed before it measured every value the file pins, so it writes none.
     #[display("the run measured not every value it pins, so it writes no golden file")]
     Unmeasured,
+    /// A play's match did other work than the golden file pins of it.
+    #[display("the {play} play's work: {work}")]
+    Work {
+        play: Play,
+        work: Box<Differs<PlayWork>>,
+    },
+    /// The golden file pins no work of a play.
+    #[display("the golden file pins no work of the {play} play")]
+    WorkUnpinned { play: Play },
 }
 
 /// What a check measured, and what it expected: the pinned value, or one of a closed form. A

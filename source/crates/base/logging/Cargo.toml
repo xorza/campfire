@@ -19,6 +19,7 @@ campfire-common.workspace = true
 campfire-log.workspace = true
 campfire-store.workspace = true
 campfire-threads.workspace = true
+campfire-vitals.workspace = true
 
 clap = { workspace = true, features = [
     "derive",

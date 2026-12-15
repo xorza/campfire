@@ -1,5 +1,5 @@
 use bevy_ecs::resource::Resource;
-use campfire_script::{ScriptBudgets, ScriptFailures, ScriptPrints};
+use campfire_script::{ScriptBudgets, ScriptFailures, ScriptPrints, ScriptWork};
 use campfire_sim::UnreadCommands;
 
 use crate::role::Role;
@@ -32,6 +32,13 @@ impl Report for ScriptPrints {
 impl Report for UnreadCommands {
     fn installed(role: &Role) -> Option<Self> {
         role.computes_state().then(Self::default)
+    }
+}
+
+/// The operations the scripts ran, by role, which a match that runs scripts alone holds.
+impl Report for ScriptWork {
+    fn installed(role: &Role) -> Option<Self> {
+        role.scripts().then(Self::default)
     }
 }
 

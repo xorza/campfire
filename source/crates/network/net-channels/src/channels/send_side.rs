@@ -3,9 +3,9 @@ use core::time::Duration;
 use bytes::Bytes;
 use campfire_net_core::{Instant, NetId, NetTick, TickInstant};
 use campfire_net_payload::{PacketSessionQueues, PayloadFate, PayloadToken};
+use campfire_vitals::{Counter, Peak};
 use tracing::{debug, trace};
 
-use crate::bench_counter::BenchCounter;
 use crate::candidate_order::CandidateOrder;
 use crate::channel_sender::{ChannelSender, SendFlushOutcome};
 use crate::channel_setup::ChannelSetup;
@@ -84,12 +84,12 @@ pub(crate) struct SendSide {
     pub(crate) queued: usize,
     /// When the senders' timers last advanced.
     updated: Option<Instant>,
-    /// Bytes of the packets given to the packet session.
-    pub(crate) sent_bytes: BenchCounter,
+    /// The most `queued` reached, against the send budget.
+    pub(crate) queued_peak: Peak,
     /// Packets given to the packet session.
-    pub(crate) sent_packets: BenchCounter,
-    /// Messages and fragments that a packet given to the packet session carried again.
-    pub(crate) resent_messages: BenchCounter,
+    pub(crate) sent_packets: Counter,
+    /// Their bytes.
+    pub(crate) sent_bytes: Counter,
 }
 
 impl SendSide {
@@ -106,9 +106,11 @@ impl SendSide {
             refused: None,
             queued: 0,
             updated: None,
-            sent_bytes: BenchCounter::default(),
-            sent_packets: BenchCounter::default(),
-            resent_messages: BenchCounter::default(),
+            queued_peak: Peak::new(
+                u64::try_from(SEND_BUDGET).expect("the send budget fits 64 bits"),
+            ),
+            sent_packets: Counter::default(),
+            sent_bytes: Counter::default(),
         }
     }
 
@@ -151,6 +153,7 @@ impl SendSide {
             full
         } else {
             self.queued += cost;
+            self.record_queued();
             self.staged.push(StagedMessage {
                 channel_id,
                 bytes,
@@ -287,7 +290,7 @@ impl SendSide {
                 break;
             }
             // The packet session's queue is the transactional boundary: the channels' send state,
-            // the fate tracking and the bench counters change only past this point.
+            // the fate tracking and the counts change only past this point.
             sent_bytes += packet_len;
             let token = self.hand_over(queues, &mut packet, tick);
             trace!(
@@ -305,10 +308,7 @@ impl SendSide {
                     .senders
                     .get_mut(commit.channel_id)
                     .expect("staged candidate channel must remain registered during flush");
-                if sender.commit_send(commit.key) {
-                    self.resent_messages.add(1);
-                }
-                sender.sent_bytes += packet_message.len;
+                sender.commit_send(commit.key, packet_message.len);
                 if sender.watches_acks() {
                     self.sent.push_message(SentMessage {
                         channel_id: commit.channel_id,
@@ -352,7 +352,8 @@ impl SendSide {
             self.queued -= queued - sender.queued();
         }
         self.candidate_order.clear();
-        self.sent_bytes.add(sent_bytes);
+        self.sent_bytes
+            .add(u64::try_from(sent_bytes).expect("a flush's bytes fit 64 bits"));
         debug_assert_eq!(
             self.queued,
             self.senders
@@ -402,6 +403,13 @@ impl SendSide {
             self.queued += sender.queued();
         }
         self.staged = staged;
+        self.record_queued();
+    }
+
+    /// Records what the link queues now in its peak.
+    fn record_queued(&mut self) {
+        self.queued_peak
+            .record(u64::try_from(self.queued).expect("a queue's bytes fit 64 bits"));
     }
 
     /// Gives `packet` to the packet session under the next token, and records it for its fate.

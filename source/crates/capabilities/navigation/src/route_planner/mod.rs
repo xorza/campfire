@@ -113,8 +113,7 @@ pub(crate) struct Planned {
     /// The cost of the route's cells, 10 a straight step, which only the tests read.
     #[cfg(test)]
     pub(crate) cost: u32,
-    /// The cells the search expanded, which only the tests read.
-    #[cfg(test)]
+    /// The cells the search expanded.
     pub(crate) expanded: u32,
     /// All the work it did, the cells expanded among it.
     pub(crate) work: u32,
@@ -284,7 +283,6 @@ impl RoutePlanner {
                     Self::place(grid, from),
                     Self::place(grid, grid.nearest_cell(goal)),
                 ),
-                #[cfg(test)]
                 expanded: 0,
                 work,
                 reached: true,
@@ -317,7 +315,6 @@ impl RoutePlanner {
             return Planned {
                 #[cfg(test)]
                 cost: 0,
-                #[cfg(test)]
                 expanded: 0,
                 work,
                 reached: false,
@@ -391,7 +388,6 @@ impl RoutePlanner {
         Planned {
             #[cfg(test)]
             cost: self.costs[end],
-            #[cfg(test)]
             expanded,
             work: work + expanded,
             reached,

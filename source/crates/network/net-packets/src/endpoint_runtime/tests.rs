@@ -1,15 +1,18 @@
 use core::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-use core::num::NonZeroUsize;
+use core::num::{NonZeroU64, NonZeroUsize};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
-use std::sync::Arc;
+use std::sync::Mutex;
 
 use bytes::BytesMut;
 use campfire_net_payload::{OutgoingPayload, PayloadKind, PayloadToken, UnlinkReason};
 use campfire_threads::{ThreadName, Worker};
+use campfire_vitals::{HistogramSummary, SampleWindow};
 
 use super::*;
+use crate::endpoint_core::CarriedSession;
 use crate::endpoint_setup::EndpointSetup;
+use crate::endpoint_vitals::WireSection;
 use crate::establish::ReadCost;
 use crate::fixtures::hold_clock::HoldClock;
 use crate::fixtures::host_links::{CLIENT, HostLinks};
@@ -17,6 +20,7 @@ use crate::fixtures::plain_host::PlainHost;
 use crate::fixtures::scripted_establishment::ScriptedEstablishment;
 use crate::header::IO_BIT;
 use crate::io_failed::IoFailed;
+use crate::packet_session_vitals::PacketSessionSection;
 use crate::plain_establishment::PlainEstablishment;
 
 const MTU: NonZeroUsize = NonZeroUsize::new(1200).unwrap();
@@ -151,6 +155,48 @@ fn a_pass_reads_a_burst_in_bounded_batches() {
     assert_eq!(pass.io.reads, [160, 120, 120, 120, 80]);
     assert_eq!(clock.iter().count(), 5);
     assert_eq!(pass.io.sent, 600);
+    // The vitals count what the IO gave and took, 600 datagrams of 4 bytes in and 600 `Ping`s
+    // of 3 out, and the one pass; one thread held the lock, which no wait timed, and no host carries
+    // a packet session.
+    let reader = runtime.vitals_reader();
+    let mut carried = vec![CarriedSession {
+        carrier: 0,
+        section: PacketSessionSection::default(),
+    }];
+    let vitals = reader.take(SampleWindow::Second, &mut carried);
+    assert!(carried.is_empty());
+    let four = HistogramSummary {
+        count: NonZeroU64::new(600).unwrap(),
+        median: 4,
+        p99: 4,
+        max: 4,
+    };
+    assert_eq!(
+        vitals.received,
+        WireSection {
+            datagrams: 600,
+            bytes: 2_400,
+            sizes: Some(four),
+        }
+    );
+    // A plain `Ping` is its header alone: its type and a number of two bytes.
+    let three = HistogramSummary {
+        median: 3,
+        p99: 3,
+        max: 3,
+        ..four
+    };
+    assert_eq!(
+        vitals.sent,
+        WireSection {
+            datagrams: 600,
+            bytes: 1_800,
+            sizes: Some(three),
+        }
+    );
+    assert_eq!(vitals.pass_ns.map(|pass| pass.count.get()), Some(1));
+    assert_eq!(vitals.lock_wait_ns, None);
+    assert_eq!(vitals.wakes, 0);
     let keep_alive = EndpointSetup::default().packet_session.keep_alive();
     clock.clear();
     runtime.pass_holding(Instant::ZERO + keep_alive, &mut pass, &mut clock);
@@ -421,4 +467,52 @@ fn the_io_thread_wakes_the_host_and_sends_the_closes_as_it_ends() {
     runtime.close_all();
     drop(worker);
     assert_eq!(inboxes.lock().unwrap()[1].len(), 2);
+    // The vitals count the two datagrams sent, and a pass at the thread's start and after each
+    // wake of its waits, however many the thread's timing made.
+    let vitals = (runtime.vitals_reader()).take(SampleWindow::Second, &mut Vec::new());
+    assert_eq!(vitals.sent.datagrams, 2);
+    assert_eq!(
+        vitals.pass_ns.map(|passes| passes.count.get()),
+        Some(vitals.wakes + 1)
+    );
+}
+
+/// A take of the vitals that finds the endpoint's lock free records no wait, and a lock that
+/// waits for the holder's guard records one. A worker locks while the test holds the guard,
+/// which the test lets go 10 ms after the worker said it locks; a worker the OS runs later than
+/// that finds the lock free, so the test plays again, 100 times at most, a bound a run that works
+/// never nears.
+#[test]
+fn a_contended_lock_records_its_wait() {
+    let (runtime, _pass) = EndpointRuntime::<Burst, u32>::new(EndpointPieces::server(
+        Burst::new(0, 0),
+        Box::new(PlainEstablishment::default()),
+        EndpointSetup::default(),
+    ));
+    let runtime = Arc::new(runtime);
+    let reader = runtime.vitals_reader();
+    let take = || reader.take(SampleWindow::Second, &mut Vec::new());
+    assert_eq!(take().lock_wait_ns, None);
+    let waited = (0..100).find_map(|_| {
+        let ready = Arc::new(Signal::default());
+        let guard = runtime.lock();
+        let worker = Worker::start(ThreadName::fixture("lock"), {
+            let runtime = Arc::clone(&runtime);
+            let ready = Arc::clone(&ready);
+            move || {
+                ready.raise();
+                drop(runtime.lock());
+            }
+        });
+        ready.wait(None);
+        std::thread::sleep(Duration::from_millis(10));
+        drop(guard);
+        drop(worker);
+        take().lock_wait_ns
+    });
+    // One wait, as long as the OS's clock saw, which a worker that ran late made shorter than
+    // the 10 ms.
+    let waited = waited.expect("a worker waited for the guard");
+    assert_eq!(waited.count.get(), 1);
+    assert!(waited.max > 0, "{waited:?}");
 }

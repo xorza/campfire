@@ -8,6 +8,8 @@ use campfire_codec::{Binary, BinaryError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::replication_vitals::ReplicationVitals;
+
 /// How a replicated component, and every value the replication writes into Replicon's messages,
 /// encodes: in `codec`'s binary encoding, and decodes only from its one encoding.
 #[derive(Debug)]
@@ -56,22 +58,27 @@ impl ComponentCodec {
         reason = "Replicon's serialize fn returns a Result"
     )]
     fn write_component<C: Serialize>(
-        _: &mut SerializeCtx<'_>,
+        ctx: &mut SerializeCtx<'_>,
         component: &C,
         message: &mut Vec<u8>,
     ) -> Result<()> {
+        let start = message.len();
         Self::write(component, message);
+        ReplicationVitals::of(ctx.storage).wrote::<C>(ctx.component_id, message.len() - start);
         Ok(())
     }
 
     /// The component at the front of `message`, the server's entities it holds mapped to the
     /// client's, as Replicon's own default maps them; one that does not decode fails its message,
-    /// which Replicon drops and counts.
+    /// which Replicon drops and counts. Each value's bytes join the replication's vitals, as the
+    /// write's do.
     fn read_component<C: Component + Serialize + DeserializeOwned>(
         ctx: &mut WriteCtx<'_>,
         message: &mut Bytes,
     ) -> Result<C> {
+        let start = message.len();
         let mut component: C = Self::read(message)?;
+        ReplicationVitals::of(ctx.storage).read::<C>(ctx.component_id, start - message.len());
         C::map_entities(&mut component, ctx);
         Ok(component)
     }

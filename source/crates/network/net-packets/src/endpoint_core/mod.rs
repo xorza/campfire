@@ -13,16 +13,19 @@ use campfire_common::{ChannelBinding, Secret};
 use campfire_net_core::Instant;
 use campfire_net_emulator::LinkConditioner;
 use campfire_net_payload::{AppCode, UnlinkReason};
+use campfire_vitals::SampleWindow;
 
 use crate::carrier::Carrier;
 use crate::connection_id::ConnectionId;
 use crate::datagram_io::{Datagram, Outbound};
 use crate::endpoint_core::host::{Host, OpenedSession};
 use crate::endpoint_pieces::EndpointSide;
+use crate::endpoint_vitals::{EndpointSection, EndpointVitals};
 use crate::establish::{Established, Establishing, ReadCost};
 use crate::header::IO_BIT;
 use crate::packet_session::{PacketSession, PathOutcome, Received};
 use crate::packet_session_setup::PacketSessionSetup;
+use crate::packet_session_vitals::PacketSessionSection;
 use crate::stateless_reset;
 use crate::transmit::{Path, Transmit};
 
@@ -287,6 +290,14 @@ pub(crate) struct EndpointCore<C> {
     opened: bool,
     /// What the IO thread sleeps to, as it read it under the lock.
     sleeps_to: SleepsTo,
+    pub(crate) vitals: EndpointVitals,
+}
+
+/// The vitals of a packet session its host carries, by the carrier that carries it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CarriedSession<C> {
+    pub carrier: C,
+    pub section: PacketSessionSection,
 }
 
 /// What an endpoint's IO thread sleeps to: nothing known before it first sleeps, a deadline, or
@@ -333,6 +344,7 @@ impl<C: Carrier> EndpointCore<C> {
             ended: false,
             opened: false,
             sleeps_to: SleepsTo::Unknown,
+            vitals: EndpointVitals::default(),
         }
     }
 
@@ -446,6 +458,7 @@ impl<C: Carrier> EndpointCore<C> {
     /// through the conditioner, where the endpoint has one.
     pub(crate) fn intake(&mut self, now: Instant, datagrams: &mut Vec<Datagram>) {
         let now = self.at(now);
+        self.vitals.received(datagrams);
         if let Some(conditioner) = &mut self.conditioner {
             for datagram in datagrams.drain(..) {
                 let bytes = datagram.payload.len();
@@ -498,7 +511,7 @@ impl<C: Carrier> EndpointCore<C> {
             "each packet session's timer is due at or before its next deadline, but one whose \
              end waits for its host's frame"
         );
-        out.append(&mut self.outbound);
+        self.take_outbound(out);
         HoldRest {
             datagrams: self.backlog.len(),
             due: self
@@ -954,7 +967,27 @@ impl<C: Carrier> EndpointCore<C> {
     /// Moves what the frame's steps sealed since the last hold to `out`, for a pass that ends to
     /// send.
     pub(crate) fn take_outbound(&mut self, out: &mut Vec<Outbound>) {
+        self.vitals.sent(&self.outbound);
         out.append(&mut self.outbound);
+    }
+
+    /// The endpoint's vitals in `window`, and those of each packet session its host carries into
+    /// `carried`, which it empties first.
+    pub(crate) fn take_vitals(
+        &mut self,
+        window: SampleWindow,
+        carried: &mut Vec<CarriedSession<C>>,
+    ) -> EndpointSection {
+        carried.clear();
+        for peer in self.peers.iter_mut().flatten() {
+            if let Carry::Carried(carrier) = peer.carry {
+                carried.push(CarriedSession {
+                    carrier,
+                    section: peer.packet_session.take_vitals(window),
+                });
+            }
+        }
+        self.vitals.take(window)
     }
 
     /// The earliest moment the pass has work: a packet session's timer, the establishment's, or a
@@ -979,16 +1012,19 @@ impl<C: Carrier> EndpointCore<C> {
 pub(crate) mod internals {
     use crate::carrier::Carrier;
     use crate::endpoint_core::{Carry, EndpointCore};
-    use crate::packet_session::internals::PacketSessionCounts;
+    use crate::packet_session_vitals::PacketSessionSection;
 
     impl<C: Carrier> EndpointCore<C> {
-        /// The counts of the packet session that `carrier` carries.
-        pub(crate) fn packet_session_counts(&self, carrier: C) -> Option<PacketSessionCounts> {
+        /// The vitals since it opened of the packet session that `carrier` carries.
+        pub(crate) fn packet_session_lifetime(
+            &mut self,
+            carrier: C,
+        ) -> Option<PacketSessionSection> {
             self.peers
-                .iter()
+                .iter_mut()
                 .flatten()
                 .find(|peer| peer.carry == Carry::Carried(carrier))
-                .map(|peer| peer.packet_session.counts())
+                .map(|peer| peer.packet_session.lifetime_vitals())
         }
     }
 }

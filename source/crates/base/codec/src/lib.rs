@@ -20,6 +20,7 @@ mod compare;
 #[cfg(feature = "internals")]
 mod drop_option;
 mod error;
+mod flat_fields;
 mod json;
 mod json_default;
 mod json_value;
@@ -36,9 +37,10 @@ mod toml_value;
 pub use crate::base64::Base64;
 pub use crate::binary::{Binary, Decoded};
 pub use crate::error::{
-    Base64Error, BinaryError, JsonError, Malformed, PngError, RgbaImageError, TaggedError,
-    TomlError, TomlWriteError,
+    Base64Error, BinaryError, FlattenError, JsonError, Malformed, PngError, RgbaImageError,
+    TaggedError, TomlError, TomlWriteError,
 };
+pub use crate::flat_fields::{FlatField, FlatFields};
 pub use crate::json::Json;
 pub use crate::json_default::JsonDefault;
 pub use crate::json_value::JsonValue;

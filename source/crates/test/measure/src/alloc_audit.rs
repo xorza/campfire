@@ -1,4 +1,4 @@
-//! The allocation audit: each crate's `tests/alloc` binary installs `CountingAllocator`, and each
+//! The allocation audit: each crate's `tests/alloc` binary installs `AuditAllocator`, and each
 //! of its fixtures drives one hot path a frame at a time through `AllocAudit`, which fails on the
 //! first frame past its budget, or with an allocation its budget names no site of, with that
 //! frame's backtraces; and on an entry of its budget no frame makes, so an allocation a fix
@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 use std::panic::Location;
 
 use crate::alloc_trace::AllocTrace;
+use crate::audit_allocator::{AllocWindow, AuditAllocator};
 use crate::call_site::CallSite;
-use crate::counting_allocator::{AllocWindow, CountingAllocator};
 
 /// One audit: the frames its fixture warms up for, past the last growth of its buffers, how many
 /// frames it measures, and the allocations each of those may make, each named by its site
@@ -70,12 +70,12 @@ impl AllocAudit {
 
     /// The allocations one measured frame may make, each matched to an allocation by its site,
     /// and each of which some frame must make: a budget pins a flat cost, not an absent one, and
-    /// a cost that grew with the frames would pass it. At most `CountingAllocator::TRACE_CAP`, so
+    /// a cost that grew with the frames would pass it. At most `AuditAllocator::TRACE_CAP`, so
     /// each allocation it allows keeps its backtrace.
     #[must_use]
     pub const fn budget(mut self, allowed: &'static [Allowed]) -> Self {
         assert!(
-            allowed.len() <= CountingAllocator::TRACE_CAP,
+            allowed.len() <= AuditAllocator::TRACE_CAP,
             "a budget names at most as many allocations as a window keeps backtraces of"
         );
         self.budget = allowed;
@@ -99,7 +99,7 @@ impl AllocAudit {
         let mut made = vec![false; self.budget.len()];
         let mut stacks = StackFits::default();
         for index in 0..self.frames {
-            let mut window = CountingAllocator::window(&mut frame);
+            let mut window = AuditAllocator::window(&mut frame);
             if window.allocs > self.allowed() {
                 self.fail(at, index, window, Breach::Count);
             }
@@ -150,11 +150,11 @@ impl AllocAudit {
         stacks: &mut StackFits,
         made: &mut [bool],
     ) -> bool {
-        let mut fits = [0_u32; CountingAllocator::TRACE_CAP];
+        let mut fits = [0_u32; AuditAllocator::TRACE_CAP];
         for (fit, trace) in fits.iter_mut().zip(&mut window.traces) {
             *fit = stacks.fits(trace, self.budget);
         }
-        let mut taker = [None; CountingAllocator::TRACE_CAP];
+        let mut taker = [None; AuditAllocator::TRACE_CAP];
         let matched = (0..window.traces.len()).all(|trace| take(trace, &fits, &mut taker, &mut 0));
         for (made, taker) in made.iter_mut().zip(taker) {
             *made |= taker.is_some();
@@ -241,11 +241,11 @@ impl StackFits {
 /// this search has tried: Kuhn's augmenting path, writing each entry's allocation in `taker`.
 fn take(
     trace: usize,
-    fits: &[u32; CountingAllocator::TRACE_CAP],
-    taker: &mut [Option<usize>; CountingAllocator::TRACE_CAP],
+    fits: &[u32; AuditAllocator::TRACE_CAP],
+    taker: &mut [Option<usize>; AuditAllocator::TRACE_CAP],
     seen: &mut u32,
 ) -> bool {
-    (0..CountingAllocator::TRACE_CAP).any(|entry| {
+    (0..AuditAllocator::TRACE_CAP).any(|entry| {
         let bit = 1 << entry;
         if fits[trace] & bit == 0 || *seen & bit != 0 {
             return false;

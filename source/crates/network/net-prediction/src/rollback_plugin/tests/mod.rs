@@ -41,13 +41,13 @@ use crate::fixtures::steps::{
     request_forced_rollback_at_completed_tick, rollback_at, trigger_state_rollback,
 };
 use crate::locally_predicted::LocallyPredicted;
-use crate::prediction_counts::PredictionCounts;
 use crate::prediction_despawn_commands_ext::PredictionDespawnCommandsExt;
 use crate::prediction_despawned::PredictionDespawned;
 use crate::prediction_history::PredictionHistory;
 use crate::prediction_registration_ext::PredictionRegistrationExt;
 use crate::prediction_registry::PredictionRegistry;
 use crate::prediction_setup::PredictionSetup;
+use crate::prediction_vitals::PredictionVitals;
 use crate::replay_spawns::ReplaySpawns;
 use crate::rollback_check_state::RollbackCheckState;
 use crate::rollback_mode::RollbackMode;
@@ -583,8 +583,8 @@ fn a_rollback_to_before_a_protected_spawn_leaves_it_out_of_the_replay() {
     assert_eq!(value(&stepper), 4.0);
     let rollback_ticks_before = stepper
         .client_world(0)
-        .resource::<PredictionCounts>()
-        .rollback_ticks;
+        .resource::<PredictionVitals>()
+        .rollback_ticks();
 
     trigger_state_rollback(stepper.client_world_mut(0), tick - 1);
     stepper.frame_step(1);
@@ -593,8 +593,8 @@ fn a_rollback_to_before_a_protected_spawn_leaves_it_out_of_the_replay() {
     assert_eq!(
         stepper
             .client_world(0)
-            .resource::<PredictionCounts>()
-            .rollback_ticks
+            .resource::<PredictionVitals>()
+            .rollback_ticks()
             - rollback_ticks_before,
         2
     );
@@ -646,14 +646,14 @@ fn a_predicted_insert_the_server_never_makes_is_rolled_back() {
         confirmed.get_state_at(confirmation),
         Some(&HistoryState::Removed)
     );
-    let rollbacks_before = world.resource::<PredictionCounts>().rollbacks;
+    let rollbacks_before = world.resource::<PredictionVitals>().rollbacks();
 
     stepper.frame_step(12);
 
     let world = stepper.client_world(0);
     assert_eq!(world.get::<CompPredictionOnly>(predicted), None);
     assert_eq!(
-        world.resource::<PredictionCounts>().rollbacks - rollbacks_before,
+        world.resource::<PredictionVitals>().rollbacks() - rollbacks_before,
         1
     );
 }
@@ -1285,8 +1285,8 @@ fn each_new_state_rolls_back_under_the_always_policy_and_none_matches_under_the_
     let rollbacks = |stepper: &Stepper<PredictionStack>| {
         stepper
             .client_world(0)
-            .resource::<PredictionCounts>()
-            .rollbacks
+            .resource::<PredictionVitals>()
+            .rollbacks()
     };
     let settled = rollbacks(&stepper);
 

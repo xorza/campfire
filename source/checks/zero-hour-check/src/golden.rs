@@ -1,11 +1,14 @@
 //! What the check measured, which `golden.toml` beside it pins and a bless writes again.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use campfire_codec::Toml;
 use campfire_store::InputFile;
 use campfire_store::internals::PinnedFile;
 use serde::{Deserialize, Serialize};
+
+use clap::ValueEnum;
 
 use crate::error::CheckError;
 use crate::pins::{
@@ -17,6 +20,8 @@ use crate::pins::{
     SuperweaponMeasures, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks,
     UpgradedCounts,
 };
+use crate::play::Play;
+use crate::play_work::PlayWork;
 
 /// What the check measured of the known version and this importer, each a value no closed form
 /// gives: the fingerprints, a run on Linux and a run on macOS alike; Tournament Desert's counts and
@@ -30,8 +35,9 @@ use crate::pins::{
 /// plan play's plans and paralysis, the drop zone play's build, plane, landing and leaving, and the
 /// drone play's launch, guard, weld, fight and fall; the superweapon plays' waits and strikes; the
 /// bot's base; and how the base play's and
-/// the attack play's matches stood. A run pins them, and a run that blesses writes them again
-/// (09-zero-hour.md, The check's measures are a golden file).
+/// the attack play's matches stood; and each play's work. A run pins them, and a run that blesses
+/// writes them again (09-zero-hour.md, The check's measures are a golden file; 09-zero-hour.md, The
+/// Zero Hour check pins work).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Golden {
@@ -82,6 +88,7 @@ pub(crate) struct Golden {
     pub(crate) bot: BotBase,
     pub(crate) base: BotMatchEnd,
     pub(crate) attack: BotMatchEnd,
+    pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
 /// What a run measured so far of `Golden`'s values, each none until its check or its play
@@ -134,6 +141,7 @@ pub(crate) struct Measured {
     pub(crate) bot: Option<BotBase>,
     pub(crate) base: Option<BotMatchEnd>,
     pub(crate) attack: Option<BotMatchEnd>,
+    pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
 impl Golden {
@@ -177,6 +185,9 @@ impl Golden {
 impl Measured {
     /// The values every check and play measured; none when one of them did not.
     pub(crate) fn into_golden(self) -> Option<Golden> {
+        if self.work.len() != Play::value_variants().len() {
+            return None;
+        }
         Some(Golden {
             drive_ticks: self.drive_ticks?,
             fingerprints: self.fingerprints?,
@@ -224,6 +235,7 @@ impl Measured {
             bot: self.bot?,
             base: self.base?,
             attack: self.attack?,
+            work: self.work,
         })
     }
 }

@@ -11,9 +11,10 @@
 
 mod showcase;
 
+use bevy_ecs::system::SystemState;
 use bevy_ecs::world::World;
 use campfire_actions::{ActionProgress, ActionSlot, ActionSlots, AttackAim, SlotKind};
-use campfire_capabilities::Match;
+use campfire_capabilities::{Match, MatchVitals, ProbeCounts, WorkSection};
 use campfire_combat::Respawn;
 use campfire_common::Tick;
 use campfire_harness::{
@@ -22,16 +23,17 @@ use campfire_harness::{
 use campfire_math::{Num, Vec3};
 use campfire_mode::ModeParam;
 use campfire_mode::internals::ModeWorldInternals;
-use campfire_navigation::PathWalker;
+use campfire_navigation::{CollisionWork, PathWalker, RouteBudget, RouteWork};
 use campfire_progression::Points;
 use campfire_protocol::SegmentCount;
 use campfire_runner::SessionWorld;
-use campfire_script::{ScriptHost, StateValue};
+use campfire_script::{ScriptHost, ScriptOperations, ScriptWork, StateValue};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{EntityIndex, MatchRate, Position, SimWorld, StableId};
 use campfire_stats::{Level, Stats};
 use campfire_units::{Dead, Deaths, Life, Owner};
 use campfire_values::{PackageIndex, Rank, Scalar, Team, UnitType};
+use campfire_vitals::SampleWindow;
 
 use crate::runner::moba::{gold, level_xp};
 
@@ -290,6 +292,76 @@ impl Seen {
     }
 }
 
+/// The work of the match's 4,000 ticks, as its modules count it outside its state, and its units by
+/// what they do at its end, as a sample reads them (02-engine-core.md, Work is counted where it is
+/// done): a change to a rule's cost, or to what the units do, moves them. A sample's first take of
+/// a window holds the whole match's.
+fn assert_work(fixed: &mut FixedMatch) {
+    let world = fixed.game_mut();
+    let scripts = world.resource::<ScriptWork>().total();
+    let routes = world.resource::<RouteBudget>().total_work();
+    let pairs = world.resource::<CollisionWork>().total();
+    let index = world.resource::<EntityIndex>().iter();
+    let placed = index.filter(|(id, _)| id.is_allocated()).count();
+    let placed = u64::try_from(placed).unwrap();
+    assert_eq!(
+        scripts,
+        ScriptOperations {
+            action: 51,
+            modifier: 871,
+            mode: 170_915,
+            ai: 1_833_819,
+            bot: 0,
+        }
+    );
+    assert_eq!(
+        routes,
+        RouteWork {
+            work: 481_982,
+            searches: 780,
+            cells: 130_893,
+        }
+    );
+    assert_eq!(pairs, 25_086);
+    let mut state = SystemState::<MatchVitals<'_, '_>>::new(world);
+    let mut vitals = state.get_mut(world).unwrap();
+    let units = vitals.units();
+    let taken = vitals.take_work(SampleWindow::Second);
+    assert_eq!(
+        taken,
+        WorkSection {
+            scripts,
+            routes,
+            contact_pairs: pairs,
+        }
+    );
+    assert_eq!(
+        vitals.take_work(SampleWindow::Second),
+        WorkSection::default()
+    );
+    assert_eq!(
+        units,
+        ProbeCounts {
+            idle: 36,
+            walking: 12,
+            stuck: 0,
+            working: 0,
+            fighting: 25,
+            acting: 0,
+        }
+    );
+    // Each unit counts once, by what it does.
+    let ProbeCounts {
+        idle,
+        walking,
+        working,
+        fighting,
+        acting,
+        ..
+    } = units;
+    assert_eq!(idle + walking + working + fighting + acting, placed);
+}
+
 /// The unit that stood at `x`, `z` at the pick's end: a structure or a camp.
 fn placed(run: &Run<'_>, x: i16, z: i16) -> StableId {
     let position = Vec3::from((x, 0, z));
@@ -307,13 +379,14 @@ mod scripted_match {
     #[test]
     fn a_3v3_match_replays_each_segment_to_the_same_hashes() {
         let moba = Moba3v3::load().segments(SEGMENTS);
-        let run = run(&moba);
+        let mut run = run(&moba);
         run.record.check("3v3");
         let melee = assert_start(&moba, &run);
         assert_skirmish(&run);
         assert_camp(&run);
         assert_gold(&run, melee);
         assert_learning(&run);
+        assert_work(&mut run.fixed);
         let log = run.fixed.game().session().log();
         assert_eq!(log.segment(), 3);
         run.record.assert_segments_replay(log, &run.snapshots);

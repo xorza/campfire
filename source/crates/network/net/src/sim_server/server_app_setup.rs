@@ -17,16 +17,18 @@ use campfire_host::Listening;
 use campfire_host::Pace;
 use campfire_host::Reports;
 use campfire_host::ServerDir;
-use campfire_host::{ConsoleStdio, LogSeen, MatchConsole};
+use campfire_host::{ConsoleStdio, LogSeen, MatchConsole, VitalsSampler};
 use campfire_log::LogEvent;
 use campfire_net_connection::Start;
 use campfire_net_link::{Linked, Server};
 use campfire_platform::StopSignals;
 use campfire_sim::MatchRate;
+use campfire_vitals::ProcessVitals;
 
 use crate::local_pace::LocalPacePlugin;
 use crate::paced_runner::PacedRunnerPlugin;
 use crate::sim_server::ServerFrameSystems;
+use crate::sim_server::server_vitals::ServerVitals;
 use crate::sim_server::sim_server_plugins::SimServerPlugins;
 use crate::sim_server::sim_server_world::{SessionOpening, SimServerWorld, StopRequest};
 
@@ -47,11 +49,13 @@ pub enum ServerRun {
     /// signal `stop` caught or the end of its console's input, with its code, the session left in
     /// its journal for the next start to restore (08-sessions.md, A stop is an exit, not a crash;
     /// 02-engine-core.md, A game stops as its console's input ends). Its `console`, when it has
-    /// one, answers between its ticks.
+    /// one, answers between its ticks, and its vitals sample its `process`'s, when the OS gave
+    /// them.
     Dedicated {
         stop: StopSignals,
         listening: Listening,
         console: Option<Box<ConsoleStdio>>,
+        process: Option<Box<ProcessVitals>>,
     },
     /// It follows its client's `pace`, exits once its session ends, as its client asks by
     /// `stop`, and writes its log into its client's reports, of the data directory `reports`
@@ -100,7 +104,13 @@ impl<E: Bundle> ServerAppSetup<E> {
                 stop,
                 listening,
                 console,
+                process,
             } => {
+                if let Some(process) = process {
+                    app.world_mut()
+                        .resource_mut::<VitalsSampler<ServerVitals>>()
+                        .hold(*process);
+                }
                 app.add_observer(
                     move |added: On<'_, '_, Add<Linked>>,
                           servers: Query<'_, '_, (), With<Server>>| {

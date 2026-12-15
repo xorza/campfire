@@ -48,6 +48,9 @@ struct Latest<T, E> {
     /// Whether the worker writes a value it took.
     writing: bool,
     closing: bool,
+    /// The values a newer one replaced before the worker took them (02-engine-core.md, A worker
+    /// counts what it skipped and what it held back).
+    skipped: u64,
 }
 
 impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
@@ -64,6 +67,7 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
                 failure: None,
                 writing: false,
                 closing: false,
+                skipped: 0,
             }),
             wake: Condvar::new(),
             written: Condvar::new(),
@@ -97,10 +101,20 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
         }
     }
 
-    /// Hands `value` to the worker, in place of one it has not taken yet.
+    /// Hands `value` to the worker, in place of one it has not taken yet, which it counts as
+    /// skipped.
     pub fn give(&self, value: T) {
-        self.shared.latest.lock().newest = Some(value);
+        let mut latest = self.shared.latest.lock();
+        if latest.newest.replace(value).is_some() {
+            latest.skipped += 1;
+        }
+        drop(latest);
         self.shared.wake.notify_one();
+    }
+
+    /// The values skipped since the writer started.
+    pub fn skipped(&self) -> u64 {
+        self.shared.latest.lock().skipped
     }
 
     /// The newest write that failed since the last call, if one did.

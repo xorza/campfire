@@ -88,6 +88,24 @@ fn the_available_memory_is_meminfos_line_in_bytes() {
     assert_eq!(Native::available_of("MemAvailable:   12\n"), None);
 }
 
+/// The storage's bytes are `io`'s `read_bytes` and `write_bytes`, not the `rchar` and `wchar`
+/// that count the page cache's reads too, nor `cancelled_write_bytes`, whose name ends the same;
+/// an `io` short of either gives an error.
+#[test]
+fn the_storage_bytes_are_ios_read_and_write_bytes() {
+    let io = "rchar: 900\nwchar: 800\nsyscr: 7\nsyscw: 6\nread_bytes: 4096\nwrite_bytes: 8192\n\
+              cancelled_write_bytes: 512\n";
+    assert_eq!(
+        Native::storage_of(io).unwrap(),
+        StorageBytes {
+            read: 4096,
+            written: 8192
+        }
+    );
+    assert!(Native::storage_of("rchar: 900\nread_bytes: 4096\n").is_err());
+    assert!(Native::storage_of("read_bytes: 4096\nwrite_bytes: lots\n").is_err());
+}
+
 /// A background process runs at `SCHED_IDLE`, 5, and so does the process it starts, where a
 /// process of the same command started plainly runs at the test's own policy, `SCHED_OTHER`, 0,
 /// in a run of normal priority.

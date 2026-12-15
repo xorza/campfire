@@ -11,11 +11,17 @@ use campfire_common::ErrorReport;
 use campfire_common::ExitStatus;
 use campfire_import::{Imported, ZeroHour};
 use campfire_logging::Logging;
+use campfire_vitals::CountingAllocator;
 use tracing::{error, info, warn};
 
 use crate::command_line::{CommandLine, Game};
 
 mod command_line;
+
+/// The process's allocator, which its vitals read: a static, as Rust takes the global allocator
+/// only as one (02-engine-core.md, A counting allocator ships).
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator::new();
 
 fn main() -> ExitCode {
     let _log = Logging {

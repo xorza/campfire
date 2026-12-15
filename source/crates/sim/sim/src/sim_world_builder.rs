@@ -12,6 +12,7 @@ use crate::own_resources::OwnResources;
 use crate::sim_rng::SimRng;
 use crate::sim_tick::SimTick;
 use crate::sim_update::SimUpdate;
+use crate::sim_update::stage_clock::StageClock;
 use crate::stable_id::entity_index::EntityIndex;
 use crate::stable_id::state_changes::StateChanges;
 use crate::state_registry::StateRegistry;
@@ -58,6 +59,7 @@ impl SimWorldBuilder<'_> {
         v.own::<IdAllocator>();
         v.own::<EntityIndex>();
         v.own::<TickInputs>();
+        v.own::<StageClock>();
         v.own::<StateRegistry>();
         v.own::<StateChanges>();
         v.own::<CopyQueries>();

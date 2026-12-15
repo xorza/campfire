@@ -118,7 +118,7 @@ fn server_and_replay_agree_on_every_tick() {
         // update it takes: one a frame of the match, and the one of its start.
         let expected = match rollback {
             RollbackMode::Check => 0,
-            _ => u32::try_from(MATCH_FRAMES + 1).unwrap(),
+            _ => u64::try_from(MATCH_FRAMES + 1).unwrap(),
         };
         assert_eq!(rollbacks, expected, "{case}");
 

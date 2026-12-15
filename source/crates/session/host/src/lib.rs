@@ -18,6 +18,7 @@ mod process_exit;
 mod server;
 mod session_times;
 mod unix_clock;
+mod vitals;
 
 pub use crate::client::client_dir::ClientDir;
 pub use crate::client::client_layout::{ClientLayout, NewReport};
@@ -41,9 +42,10 @@ pub use crate::console::log_seen::LogSeen;
 pub use crate::console::match_console::MatchConsole;
 pub use crate::error::{
     JoinError, JournalRefusal, OrderFileError, ReceiptRefusal, ReportError, ReportLogError,
-    ReportReadError, ReportWriteError,
+    ReportReadError, ReportWriteError, VitalsPeriodRefused,
 };
 pub use crate::events::bot_order_unsent::BotOrderUnsent;
+pub use crate::events::bound_near::{Bound, BoundNear};
 pub use crate::events::checkpoint_failed::CheckpointFailed;
 pub use crate::events::client_frame::ClientFrame;
 pub use crate::events::input_ack_refused::InputAckRefused;
@@ -118,6 +120,13 @@ pub use crate::server::session_journal::SessionJournal;
 pub use crate::server::snapshot_dir::SnapshotDir;
 pub use crate::session_times::SessionTimes;
 pub use crate::unix_clock::UnixClock;
+pub use crate::vitals::frame_vitals::{FrameSection, FrameVitals};
+pub use crate::vitals::process_vitals_lost::ProcessVitalsLost;
+pub use crate::vitals::vitals_period::VitalsPeriod;
+pub use crate::vitals::vitals_ring::VitalsRing;
+pub use crate::vitals::vitals_sample::VitalsSample;
+pub use crate::vitals::vitals_sampled::VitalsSampled;
+pub use crate::vitals::vitals_sampler::{VitalsSampler, VitalsSystems};
 
 #[cfg(feature = "internals")]
 pub mod internals {

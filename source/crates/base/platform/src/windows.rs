@@ -13,11 +13,12 @@ use std::path::{self, Path};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 use std::{io, process, ptr, thread};
 
 use socket2::Socket;
 use windows::Win32::Foundation::{
-    ERROR_NETWORK_UNREACHABLE, GENERIC_WRITE, HANDLE, HLOCAL, NO_ERROR, WIN32_ERROR,
+    ERROR_NETWORK_UNREACHABLE, FILETIME, GENERIC_WRITE, HANDLE, HLOCAL, NO_ERROR, WIN32_ERROR,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetBestRoute, MIB_IPFORWARDROW, MIB_IPROUTE_TYPE_INDIRECT,
@@ -41,17 +42,21 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Console::{
     CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT, SetConsoleCtrlHandler,
 };
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::SystemServices::{
     ACCESS_ALLOWED_ACE_TYPE, ACCESS_ALLOWED_CALLBACK_ACE_TYPE,
     ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE, ACCESS_ALLOWED_COMPOUND_ACE_TYPE,
     ACCESS_ALLOWED_OBJECT_ACE_TYPE,
 };
-use windows::Win32::System::Threading::{GetCurrentProcess, IDLE_PRIORITY_CLASS, OpenProcessToken};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetProcessTimes, IDLE_PRIORITY_CLASS, OpenProcessToken,
+};
 use windows::core::{BOOL, Error, HSTRING, Owned, PWSTR};
 
 use crate::debug_split::{BuildVar, MoveBy, SplitMove};
 use crate::no_follow::NoFollowOpen;
+use crate::process_counts::ProcessReading;
 use crate::stop_signals::StopSignals;
 
 /// The Windows side of the platform layer: a security descriptor given as a file or directory is
@@ -96,7 +101,60 @@ const SHARE: FILE_SHARE_MODE =
 /// directory's path leaves room for an 8.3 name.
 const LONG: usize = 248;
 
+/// A `FILETIME`'s ticks in a second: it counts 100 ns.
+const FILETIME_TICKS: u64 = 10_000_000;
+
+/// The process's memory as `GetProcessMemoryInfo` writes it, which each read writes again. Windows
+/// keeps no count of the process's storage alone: `GetProcessIoCounters` counts the bytes of its
+/// files, devices and network together.
+#[derive(Debug)]
+pub(crate) struct ProcessSource {
+    memory: PROCESS_MEMORY_COUNTERS,
+}
+
 impl Native {
+    pub(crate) fn process_source() -> io::Result<ProcessSource> {
+        let mut source = ProcessSource {
+            memory: PROCESS_MEMORY_COUNTERS::default(),
+        };
+        Self::read_process(&mut source)?;
+        Ok(source)
+    }
+
+    pub(crate) fn read_process(source: &mut ProcessSource) -> io::Result<ProcessReading> {
+        let size = u32::try_from(size_of::<PROCESS_MEMORY_COUNTERS>()).expect("a small struct");
+        // SAFETY: the current process's pseudo-handle needs no closing, and the counters are a
+        // whole `PROCESS_MEMORY_COUNTERS` of the size given, which outlives the call.
+        unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &raw mut source.memory, size) }
+            .map_err(io_error)?;
+        let [mut created, mut exited, mut system, mut user] = [FILETIME::default(); 4];
+        // SAFETY: each time is a `FILETIME` that outlives the call.
+        unsafe {
+            GetProcessTimes(
+                GetCurrentProcess(),
+                &raw mut created,
+                &raw mut exited,
+                &raw mut system,
+                &raw mut user,
+            )
+        }
+        .map_err(io_error)?;
+        Ok(ProcessReading {
+            resident_bytes: u64::try_from(source.memory.WorkingSetSize).expect("a 64-bit size"),
+            user_time: Self::time_of(user),
+            system_time: Self::time_of(system),
+            faults: None,
+            switches: None,
+            storage: None,
+        })
+    }
+
+    fn time_of(time: FILETIME) -> Duration {
+        let ticks = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+        let nanos = u32::try_from(ticks % FILETIME_TICKS).expect("under a second") * 100;
+        Duration::new(ticks / FILETIME_TICKS, nanos)
+    }
+
     pub(crate) fn set_background(command: &mut Command) {
         command.creation_flags(IDLE_PRIORITY_CLASS.0);
     }

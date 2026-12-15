@@ -51,6 +51,7 @@ pub use crate::restoring::Restoring;
 pub use crate::sim_rng::{RngOpener, SimRng};
 pub use crate::sim_state::{SimComponent, SimResource};
 pub use crate::sim_tick::SimTick;
+pub use crate::sim_update::stage_clock::{ClockSection, StageClock};
 pub use crate::sim_update::{SimEdgeSystems, SimSystems, SimUpdate};
 pub use crate::sim_world::SimWorld;
 pub use crate::sim_world_builder::{SimFields, SimWorldBuilder};
@@ -67,11 +68,10 @@ pub use crate::tick_clock::TickClock;
 pub use crate::tick_inputs::{PlayerCommand, TickInput, TickInputs};
 pub use crate::timed_process::{TimedKept, TimedProcess, TimedRuns};
 pub use crate::unpredicted::Unpredicted;
-pub use crate::unread_commands::{UnreadCause, UnreadCommand, UnreadCommands};
+pub use crate::unread_commands::{UnreadCause, UnreadCommand, UnreadCommands, UnreadCounts};
 
 #[cfg(feature = "internals")]
 pub mod internals {
-    pub use crate::sim_update::stage_clock::StageClock;
     #[expect(
         clippy::module_name_repetitions,
         reason = "a module's world trait for tests and benches is `<Module>WorldInternals` (AGENTS.md)"

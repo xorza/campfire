@@ -51,6 +51,7 @@ campfire-units = { workspace = true, optional = true }
 campfire-values = { workspace = true, optional = true }
 campfire-visibility.workspace = true
 campfire-vision = { workspace = true, optional = true }
+campfire-vitals.workspace = true
 
 bevy_ecs = { workspace = true, features = ["std"] }
 secp256k1 = { workspace = true, features = ["std"] }

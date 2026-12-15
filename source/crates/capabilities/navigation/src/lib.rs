@@ -40,7 +40,6 @@ use crate::navigation_column::RowReads;
 use crate::path_following::PathFollowing;
 use crate::pathing_grid::PathingGrid;
 use crate::room_making::RoomMaking;
-use crate::route_budget::RouteBudget;
 use crate::route_planner::{Scan, Walkable};
 use crate::static_tracking::StaticTracking;
 use crate::steerings::Steerings;
@@ -57,6 +56,7 @@ mod body_index;
 mod braked_step;
 mod broadphase;
 mod collider;
+mod collision_work;
 mod collisions;
 mod crossing;
 mod crowd_book;
@@ -127,6 +127,7 @@ mod zero_hour;
 pub use crate::altitude::Altitude;
 pub use crate::arrived_at::ArrivedAt;
 pub use crate::body_index::IndexedBody;
+pub use crate::collision_work::CollisionWork;
 pub use crate::crossing::Crossing;
 pub use crate::crush_action_data::CrushActionData;
 pub use crate::crush_data::CrushData;
@@ -159,6 +160,7 @@ pub use crate::route::{
     Route, RouteAsk, RouteCursor, RouteMut, RouteMutItem, RouteMutReadOnlyItem, RouteRead,
     RouteReadItem, RouteRef,
 };
+pub use crate::route_budget::{RouteBudget, RouteWork};
 pub use crate::route_planner::RoutePlanner;
 pub use crate::routing::Routing;
 pub use crate::stalled_walkers::StalledWalkers;
@@ -262,6 +264,7 @@ impl Module for Navigation {
         d.component::<BrakedStep>();
         d.require::<MoveStep, BrakedStep>();
         d.report::<UnpartedPairs>();
+        d.report::<CollisionWork>();
         d.report::<StalledWalkers>();
         d.cache::<UnitTracker<StaticBodies>>();
         d.cache::<BodyIndex>();

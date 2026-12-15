@@ -19,6 +19,8 @@ mod shot;
 mod shot_ask;
 mod unit_table;
 mod units_ask;
+mod vitals_ask;
+mod vitals_table;
 
 pub use crate::camera_ask::{CameraAsk, CameraPose};
 pub use crate::console_event::{ConsoleEvent, EventLevel, FieldValue};
@@ -39,6 +41,8 @@ pub use crate::shot::WindowShot;
 pub use crate::shot_ask::{ShotAsk, ShotRegion};
 pub use crate::unit_table::UnitTable;
 pub use crate::units_ask::{Detail, UnitActivity, UnitSelection, UnitsAsk};
+pub use crate::vitals_ask::VitalsAsk;
+pub use crate::vitals_table::VitalsTable;
 
 #[cfg(test)]
 mod tests;

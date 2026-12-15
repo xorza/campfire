@@ -53,7 +53,7 @@ fn an_unreliable_candidate_stays_pending_until_its_commit() {
     candidates.clear();
     channel.collect_send_candidates(&mut candidates);
     assert_eq!(candidates.len(), 1);
-    channel.commit_send(candidates[0].key);
+    channel.commit_send(candidates[0].key, 0);
     channel.end_send(SendFlushOutcome::Complete);
     candidates.clear();
     channel.collect_send_candidates(&mut candidates);
@@ -168,7 +168,7 @@ fn a_drop_policy_finishes_a_fragmented_message_a_packet_started() {
     let mut partially_sent = channel(ChannelMode::UnorderedUnreliable, false);
     partially_sent.buffer(Bytes::from(vec![0; message_len]), 1.0);
     partially_sent.collect_send_candidates(&mut candidates);
-    partially_sent.commit_send(candidates[0].key);
+    partially_sent.commit_send(candidates[0].key, 0);
     partially_sent.end_send(SendFlushOutcome::BudgetLimited);
     candidates.clear();
     partially_sent.collect_send_candidates(&mut candidates);
@@ -257,7 +257,8 @@ fn every_reliable_mode_sends_again_at_a_loss_and_stops_after_ack() {
         let mut candidates = Vec::new();
         channel.collect_send_candidates(&mut candidates);
         assert_eq!(candidates.len(), 1);
-        assert!(!channel.commit_send(candidates[0].key));
+        channel.commit_send(candidates[0].key, 8);
+        assert_eq!(channel.resent.total(), 0, "{mode:?}");
 
         candidates.clear();
         channel.collect_send_candidates(&mut candidates);
@@ -266,8 +267,11 @@ fn every_reliable_mode_sends_again_at_a_loss_and_stops_after_ack() {
         channel.receive_loss(ack);
         channel.collect_send_candidates(&mut candidates);
         assert_eq!(candidates.len(), 1);
-        assert!(channel.commit_send(candidates[0].key), "{mode:?}");
-        assert_eq!(channel.sent_messages.get(), 2, "{mode:?}");
+        channel.commit_send(candidates[0].key, 8);
+        // Twice the 8 bytes of `reliable`, the second a resend.
+        assert_eq!(channel.sent_messages.total(), 2, "{mode:?}");
+        assert_eq!(channel.sent_bytes.total(), 16, "{mode:?}");
+        assert_eq!(channel.resent.total(), 1, "{mode:?}");
         assert!(channel.receive_ack(ack));
         candidates.clear();
         channel.collect_send_candidates(&mut candidates);
@@ -283,7 +287,7 @@ fn a_newer_sequenced_reliable_message_drops_the_older() {
     channel.buffer(Bytes::from_static(b"zero"), 1.0);
     let mut candidates = Vec::new();
     channel.collect_send_candidates(&mut candidates);
-    channel.commit_send(candidates[0].key);
+    channel.commit_send(candidates[0].key, 0);
     channel.buffer(Bytes::from_static(b"one"), 1.0);
 
     assert_eq!(channel.pending_reliable(), [MessageId(1)]);
@@ -326,7 +330,7 @@ fn a_newer_sequenced_unreliable_message_drops_the_ones_not_started() {
     channel.buffer(Bytes::from(vec![1; FRAGMENT_LEN + 1]), 1.0);
     let mut candidates = Vec::new();
     channel.collect_send_candidates(&mut candidates);
-    channel.commit_send(candidates[0].key);
+    channel.commit_send(candidates[0].key, 0);
     channel.end_send(SendFlushOutcome::Complete);
     channel.buffer(Bytes::from_static(b"new"), 1.0);
     assert_eq!(
@@ -348,7 +352,7 @@ fn a_newer_sequenced_reliable_message_keeps_a_fragmented_one_that_started() {
     channel.buffer(long(), 1.0);
     let mut candidates = Vec::new();
     channel.collect_send_candidates(&mut candidates);
-    channel.commit_send(candidates[0].key);
+    channel.commit_send(candidates[0].key, 0);
     channel.buffer(Bytes::from_static(b"one"), 1.0);
     assert_eq!(channel.pending_reliable(), [MessageId(0), MessageId(1)]);
     assert_eq!(
@@ -373,7 +377,7 @@ fn a_newer_sequenced_reliable_message_keeps_a_fragmented_one_that_started() {
         ]
     );
     for key in [fragment_ack(0), fragment_ack(1)] {
-        channel.commit_send(key);
+        channel.commit_send(key, 0);
     }
     assert!(!channel.receive_ack(fragment_ack(0)));
     assert!(channel.receive_ack(fragment_ack(1)));
@@ -417,7 +421,7 @@ fn a_priority_grows_while_its_message_waits_and_starts_again_once_sent() {
     let mut candidates = Vec::new();
     channel.collect_send_candidates(&mut candidates);
     assert_eq!(candidates[0].rank.priority, 0.1);
-    channel.commit_send(candidates[0].key);
+    channel.commit_send(candidates[0].key, 0);
     // Waiting for its packet's fate is not waiting to be sent: priority stays at zero until the
     // loss makes it due.
     channel.update(Duration::from_millis(50));

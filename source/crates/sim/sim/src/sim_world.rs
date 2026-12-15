@@ -172,6 +172,7 @@ pub(crate) mod internals {
 
     use crate::restoring::Restoring;
     use crate::sim_tick::SimTick;
+    use crate::sim_update::stage_clock::StageClockSystems;
     use crate::sim_update::{SimUpdate, TickEndSystems, begin_tick};
     use crate::sim_world::SimWorld;
     use crate::sim_world_builder::internals::OpenBuild;
@@ -270,6 +271,7 @@ pub(crate) mod internals {
                 let sets = sets.iter().copied().chain([
                     begin_tick.into_system_set().intern(),
                     TickEndSystems.intern(),
+                    StageClockSystems.intern(),
                 ]);
                 let mut placed = BTreeSet::new();
                 for set in sets {

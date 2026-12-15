@@ -366,17 +366,6 @@ fn a_system_in_no_stage_and_no_edge_is_found() {
             outside: &["push"],
         },
         PlacementCase {
-            name: "a sync point the code added between two stages",
-            add: |s| {
-                s.add_systems(
-                    ApplyDeferred
-                        .after(SimSystems::Move)
-                        .before(SimSystems::Collide),
-                );
-            },
-            outside: &["apply_deferred"],
-        },
-        PlacementCase {
             name: "ordered after the last stage",
             add: |s| {
                 s.add_systems(push.after(SimSystems::Vision));
@@ -392,6 +381,18 @@ fn a_system_in_no_stage_and_no_edge_is_found() {
         world.add_schedule(schedule);
         assert_eq!(world.systems_outside(&places), outside, "{name}");
     }
+    // A sync point the code added between two stages is in no order with the stage clock's probe
+    // there, so the strict schedule refuses it before the check looks.
+    let mut world = new_world(SEED);
+    let mut schedule = SimUpdate::schedule();
+    schedule.add_systems(
+        ApplyDeferred
+            .after(SimSystems::Move)
+            .before(SimSystems::Collide),
+    );
+    world.add_schedule(schedule);
+    let refused = world.build_without_sync_points().unwrap_err();
+    assert!(refused.contains("StageClockSystems"), "{refused}");
 }
 
 #[test]

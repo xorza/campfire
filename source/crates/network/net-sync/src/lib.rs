@@ -31,6 +31,7 @@ mod sync_systems;
 mod synced_local_timeline;
 mod timeline_hold;
 mod timeline_sync_plugin;
+mod timeline_vitals;
 
 pub use crate::client_sync_plugins::ClientSyncPlugins;
 pub use crate::deficit::Deficit;
@@ -50,6 +51,7 @@ pub use crate::sync_setup::SyncSetup;
 pub use crate::sync_systems::SyncSystems;
 pub use crate::synced_local_timeline::SyncedLocalTimeline;
 pub use crate::timeline_hold::TimelineHold;
+pub use crate::timeline_vitals::TimelineSection;
 
 /// What the tests and benches of the layers above share: this layer's stack, test protocol,
 /// fixtures and measurements.

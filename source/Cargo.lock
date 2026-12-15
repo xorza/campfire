@@ -2231,6 +2231,7 @@ dependencies = [
  "campfire-values",
  "campfire-visibility",
  "campfire-vision",
+ "campfire-vitals",
  "criterion",
  "serde",
  "thiserror 2.0.21",
@@ -2266,10 +2267,15 @@ dependencies = [
  "campfire-names",
  "campfire-navigation",
  "campfire-net",
+ "campfire-net-channels",
  "campfire-net-connection",
  "campfire-net-core",
  "campfire-net-endpoint",
+ "campfire-net-packets",
+ "campfire-net-prediction",
  "campfire-net-socket",
+ "campfire-net-sync",
+ "campfire-net-timeline",
  "campfire-orders",
  "campfire-package",
  "campfire-package-disk",
@@ -2287,6 +2293,7 @@ dependencies = [
  "campfire-units",
  "campfire-values",
  "campfire-vision",
+ "campfire-vitals",
  "clap",
  "criterion",
  "fluent-bundle",
@@ -2297,6 +2304,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "unic-langid",
+ "wgpu",
 ]
 
 [[package]]
@@ -2478,6 +2486,7 @@ dependencies = [
  "campfire-threads",
  "campfire-units",
  "campfire-values",
+ "campfire-vitals",
  "criterion",
  "secp256k1",
 ]
@@ -2515,6 +2524,7 @@ dependencies = [
  "campfire-units",
  "campfire-values",
  "campfire-visibility",
+ "campfire-vitals",
  "secp256k1",
  "serde",
  "thiserror 2.0.21",
@@ -2557,6 +2567,7 @@ dependencies = [
  "campfire-units",
  "campfire-values",
  "campfire-vision",
+ "campfire-vitals",
  "clap",
  "derive_more",
  "fluent-syntax",
@@ -2635,6 +2646,7 @@ dependencies = [
  "campfire-store",
  "campfire-threads",
  "campfire-verifier",
+ "campfire-vitals",
  "clap",
  "derive_more",
  "thiserror 2.0.21",
@@ -2663,6 +2675,7 @@ dependencies = [
  "campfire-logging",
  "campfire-store",
  "campfire-threads",
+ "campfire-vitals",
  "clap",
  "serde",
  "tracing",
@@ -2708,6 +2721,7 @@ version = "0.1.0"
 dependencies = [
  "backtrace",
  "campfire-threads",
+ "campfire-vitals",
  "criterion",
  "tracing",
 ]
@@ -2773,6 +2787,7 @@ dependencies = [
  "campfire-units",
  "campfire-values",
  "campfire-visibility",
+ "campfire-vitals",
  "criterion",
  "serde",
  "thiserror 2.0.21",
@@ -2833,6 +2848,7 @@ dependencies = [
  "campfire-units",
  "campfire-values",
  "campfire-visibility",
+ "campfire-vitals",
  "serde",
  "thiserror 2.0.21",
  "tracing",
@@ -2860,7 +2876,9 @@ dependencies = [
  "campfire-net-channels",
  "campfire-net-core",
  "campfire-net-payload",
+ "campfire-vitals",
  "criterion",
+ "serde",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -3011,6 +3029,7 @@ dependencies = [
  "campfire-units",
  "campfire-values",
  "campfire-visibility",
+ "campfire-vitals",
  "criterion",
 ]
 
@@ -3099,6 +3118,8 @@ dependencies = [
  "campfire-net-packets",
  "campfire-net-payload",
  "campfire-threads",
+ "campfire-vitals",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -3132,7 +3153,6 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_curve",
- "bevy_diagnostic",
  "bevy_ecs",
  "bevy_reflect",
  "bevy_replicon",
@@ -3152,6 +3172,7 @@ dependencies = [
  "campfire-net-stepper",
  "campfire-net-sync",
  "campfire-net-timeline",
+ "campfire-vitals",
  "serde",
  "tracing",
 ]
@@ -3184,6 +3205,7 @@ dependencies = [
  "campfire-net-stepper",
  "campfire-net-timeline",
  "campfire-net-transport",
+ "campfire-vitals",
  "criterion",
  "serde",
  "smallvec",
@@ -3284,6 +3306,8 @@ dependencies = [
  "campfire-net-sync",
  "campfire-net-timeline",
  "campfire-net-transport",
+ "campfire-vitals",
+ "serde",
  "tracing",
 ]
 
@@ -3323,6 +3347,7 @@ dependencies = [
  "campfire-net-stepper",
  "campfire-net-timeline",
  "campfire-net-transport",
+ "campfire-vitals",
  "serde",
  "tracing",
 ]
@@ -3420,6 +3445,7 @@ dependencies = [
  "campfire-common",
  "campfire-package-format",
  "campfire-values",
+ "campfire-vitals",
  "derive_more",
  "serde",
  "thiserror 2.0.21",
@@ -3600,6 +3626,7 @@ dependencies = [
  "campfire-values",
  "campfire-visibility",
  "campfire-vision",
+ "campfire-vitals",
  "secp256k1",
  "serde",
  "thiserror 2.0.21",
@@ -3629,6 +3656,7 @@ dependencies = [
  "campfire-sim",
  "campfire-values",
  "campfire-visibility",
+ "campfire-vitals",
  "criterion",
  "derive_more",
  "rhai",
@@ -3662,6 +3690,7 @@ dependencies = [
  "campfire-store",
  "campfire-test-packages",
  "campfire-visibility",
+ "campfire-vitals",
  "clap",
  "thiserror 2.0.21",
  "tracing",
@@ -3682,9 +3711,23 @@ dependencies = [
  "campfire-measure",
  "campfire-schedule",
  "campfire-sim",
+ "campfire-vitals",
  "criterion",
  "serde",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "campfire-soak"
+version = "0.1.0"
+dependencies = [
+ "campfire-common",
+ "campfire-harness",
+ "campfire-logging",
+ "campfire-mode",
+ "campfire-vitals",
+ "derive_more",
+ "tracing",
 ]
 
 [[package]]
@@ -3729,6 +3772,8 @@ dependencies = [
  "campfire-platform",
  "campfire-store",
  "campfire-threads",
+ "campfire-vitals",
+ "serde",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -3840,6 +3885,7 @@ dependencies = [
  "campfire-units",
  "campfire-values",
  "campfire-verifier",
+ "campfire-vitals",
  "clap",
  "serde",
  "thiserror 2.0.21",
@@ -3884,6 +3930,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "campfire-vitals"
+version = "0.1.0"
+dependencies = [
+ "campfire-platform",
+ "campfire-threads",
+ "serde",
+]
+
+[[package]]
 name = "campfire-xtask"
 version = "0.1.0"
 dependencies = [
@@ -3900,6 +3955,7 @@ dependencies = [
 name = "campfire-zero-hour-check"
 version = "0.1.0"
 dependencies = [
+ "bevy_ecs",
  "campfire-actions",
  "campfire-airfields",
  "campfire-bots",
@@ -3929,6 +3985,7 @@ dependencies = [
  "campfire-projectiles",
  "campfire-protocol",
  "campfire-runner",
+ "campfire-script",
  "campfire-sim",
  "campfire-stats",
  "campfire-store",

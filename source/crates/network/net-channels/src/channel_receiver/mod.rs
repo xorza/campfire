@@ -5,13 +5,14 @@ use std::collections::VecDeque;
 use bytes::Bytes;
 use campfire_net_core::Instant;
 use campfire_net_core::NetTick;
+use campfire_vitals::{Counter, SampleWindow};
 
-use crate::bench_counter::BenchCounter;
 use crate::channel_message::ChannelMessage;
 use crate::channel_mode::ChannelMode;
 use crate::channel_reader::ChannelReader;
 use crate::channel_setup::ChannelSetup;
 use crate::channel_type_id::ChannelTypeId;
+use crate::channels_section::ChannelReceived;
 use crate::error::ReceiveError;
 use crate::fragment_body::FragmentBody;
 use crate::fragment_receiver::{
@@ -42,8 +43,10 @@ pub struct ChannelReceiver {
     fragments: FragmentReceiver,
     current_time: Instant,
     state: ReceiveState,
-    /// Bytes of this channel's messages parsed from received packets.
-    pub(crate) received_bytes: BenchCounter,
+    /// This channel's messages and fragments parsed from received packets.
+    received_messages: Counter,
+    /// Their bytes.
+    pub(crate) received_bytes: Counter,
 }
 
 #[derive(Debug)]
@@ -169,14 +172,34 @@ impl ChannelReceiver {
             fragments: FragmentReceiver::new(),
             current_time: Instant::ZERO,
             state,
-            received_bytes: BenchCounter::default(),
+            received_messages: Counter::default(),
+            received_bytes: Counter::default(),
         }
     }
 
     /// Drops every partial and completed message, as a new receiver with the same setup
-    /// starts.
+    /// starts; its counts go on.
     pub(crate) fn reset(&mut self) {
-        *self = Self::new(self.channel_type_id, self.name, &self.setup, self.reader);
+        let fresh = Self::new(self.channel_type_id, self.name, &self.setup, self.reader);
+        let old = core::mem::replace(self, fresh);
+        self.received_messages = old.received_messages;
+        self.received_bytes = old.received_bytes;
+    }
+
+    /// Counts a message or fragment of `len` bytes that a packet carried.
+    pub(crate) fn count(&mut self, len: usize) {
+        self.received_messages.add(1);
+        self.received_bytes
+            .add(u64::try_from(len).expect("a message's length fits 64 bits"));
+    }
+
+    /// What the channel read in `window`.
+    pub(crate) fn take_vitals(&mut self, window: SampleWindow) -> ChannelReceived {
+        ChannelReceived {
+            name: self.name.into(),
+            messages: self.received_messages.take(window),
+            bytes: self.received_bytes.take(window),
+        }
     }
 
     /// The layer that reads its messages (11-net-stack/transport.md, A channel has one reader).

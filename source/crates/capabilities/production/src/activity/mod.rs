@@ -34,6 +34,52 @@ pub struct ActivityParts<'a> {
     pub docker: Option<&'a Docker>,
 }
 
+/// The query of the parts a unit's activity reads, whose item is its `ActivityParts`.
+pub type ActivityQuery = (
+    Option<&'static ActionProgress>,
+    Option<&'static Destination>,
+    Option<&'static AtWork>,
+    Option<&'static Gatherer>,
+    Option<&'static Builder>,
+    Option<&'static Repairer>,
+    Option<&'static Docker>,
+);
+
+/// The parts an `ActivityQuery` read.
+impl<'a>
+    From<(
+        Option<&'a ActionProgress>,
+        Option<&'a Destination>,
+        Option<&'a AtWork>,
+        Option<&'a Gatherer>,
+        Option<&'a Builder>,
+        Option<&'a Repairer>,
+        Option<&'a Docker>,
+    )> for ActivityParts<'a>
+{
+    fn from(
+        (progress, destination, at_work, gatherer, builder, repairer, docker): (
+            Option<&'a ActionProgress>,
+            Option<&'a Destination>,
+            Option<&'a AtWork>,
+            Option<&'a Gatherer>,
+            Option<&'a Builder>,
+            Option<&'a Repairer>,
+            Option<&'a Docker>,
+        ),
+    ) -> Self {
+        Self {
+            progress,
+            destination,
+            at_work,
+            gatherer,
+            builder,
+            repairer,
+            docker,
+        }
+    }
+}
+
 impl<'a> ActivityParts<'a> {
     /// The parts `unit` holds.
     pub fn of(unit: &EntityRef<'a>) -> Self {

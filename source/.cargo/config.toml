@@ -15,6 +15,8 @@ server = ["run", "--profile", "release-dev", "-p", "campfire-server", "--"]
 # The Zero Hour check, which needs `GENERALSZH_DATA` (02-engine-core.md, The Zero Hour check runs
 # the asserts).
 zero-hour = ["run", "--profile", "checks", "-p", "campfire-zero-hour-check", "--"]
+# The soak, an hour of the 3v3's match time headless, on request (02-engine-core.md, A soak finds a leak).
+soak = ["run", "--profile", "checks", "-p", "campfire-soak", "--"]
 # A bug report's replay by the verifier; cargo's own `report` takes that name (02-engine-core.md, No
 # alias takes a built-in's name).
 replay = ["run", "--profile", "checks", "-p", "campfire-verifier", "--bin", "campfire-verifier", "--", "report"]

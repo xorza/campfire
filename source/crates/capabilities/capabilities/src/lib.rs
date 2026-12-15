@@ -18,6 +18,7 @@ mod bot;
 #[cfg(feature = "internals")]
 mod fixtures;
 mod match_probe;
+mod match_vitals;
 mod order;
 mod release;
 
@@ -28,10 +29,12 @@ pub use crate::books::package_content::{ContentSeed, PackageContent};
 pub use crate::bot::bot_api::OnBotThink;
 pub use crate::bot::bot_call::{BotCall, BotFacts, ThinkOrder};
 pub use crate::match_probe::error::{ProbeRefusal, ProbeSpecError};
+pub use crate::match_probe::probe_counts::ProbeCounts;
 pub use crate::match_probe::probe_spec::{ProbeSpec, ProbeUnitsSpec};
 pub use crate::match_probe::{
     MatchProbe, ProbeColumns, ProbePage, ProbeRows, ProbeState, ProbeUnits,
 };
+pub use crate::match_vitals::{MatchVitals, WorkSection};
 pub use crate::order::directive::Directive;
 pub use crate::order::location::{GroundLocation, Location, MarkerLocation, NearLocation};
 pub use crate::order::named_refs::NamedRefs;

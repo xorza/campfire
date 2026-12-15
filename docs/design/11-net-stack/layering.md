@@ -61,6 +61,18 @@ The kinds of crate, problem, IO, glue and test support, and their rules are the 
   bridge is `net-messages`', its one caller. Refused: the header codec in `codec`, which gives the
   gateway of the serde formats a second problem; the bridge in `net-bytes`, which compiles `codec`'s
   TOML and JSON into every problem crate of the stack.
+- **The wire is counted in the core.** The endpoint's core counts each datagram and its bytes as its
+  intake takes it and as it hands what goes out to the IO pass, under the hold that moves them, and
+  each pass's time and the IO thread's wakes at the next hold, so the bytes headers, seals and
+  handshakes add count where they leave; the frame reads them through an `EndpointVitalsReader`, a
+  handle of the core's lock each endpoint's entity carries. Refused: a count in each `DatagramIo`,
+  two routes of one count; counts the pass keeps outside the lock and merges at each hold, a merge
+  of 496 buckets a hold.
+- **The endpoint's lock times its contended waits.** The one mutex the frame and the IO thread share
+  tries first and times only a wait the try did not spare, recording it once it holds the lock, so
+  the holds between them show at no cost to an uncontended lock ([Endpoint
+  holds](../../research/endpoint-holds.md)). Refused: the hold's time, which the holder knows and
+  the waiter pays; `WorkerLock`, whose workers no frame waits on but at the exit.
 
 ## Edges
 

@@ -1,3 +1,5 @@
+use campfire_vitals::{Peak, PeakSummary, SampleWindow};
+
 /// One link's receive budget (11-net-stack/transport.md, Each link's `Channels` has one receive
 /// budget).
 ///
@@ -12,6 +14,8 @@ pub(crate) struct ReceiveBudget {
     limit: usize,
     /// The bytes of every charge not given back.
     held: usize,
+    /// The most `held` reached, against `limit`.
+    peak: Peak,
 }
 
 /// Bytes the budget was charged for. Only [`ReceiveBudget`] makes one of any bytes, and what is
@@ -62,7 +66,11 @@ impl Charge {
 
 impl ReceiveBudget {
     pub(crate) const fn new(limit: usize) -> Self {
-        Self { limit, held: 0 }
+        Self {
+            limit,
+            held: 0,
+            peak: Peak::new(Self::wide(limit)),
+        }
     }
 
     /// One slot of a `BTreeMap<K, V>` with its share of the nodes: std's B-tree node holds at
@@ -93,9 +101,21 @@ impl ReceiveBudget {
             Reservation::Limited if bytes > self.limit.saturating_sub(self.held) => None,
             Reservation::Limited | Reservation::Head => {
                 self.held += bytes;
+                self.peak.record(Self::wide(self.held));
                 Some(Charge(bytes))
             }
         }
+    }
+
+    /// The most the budget held in `window`, against its limit.
+    pub(crate) const fn take_peak(&mut self, window: SampleWindow) -> PeakSummary {
+        self.peak.take(window, Self::wide(self.held))
+    }
+
+    /// `bytes` in 64 bits, which hold every `usize` of the 64-bit targets the engine runs on;
+    /// a cast, as a `const fn` calls no `TryFrom`.
+    const fn wide(bytes: usize) -> u64 {
+        bytes as u64
     }
 
     /// Gives `charge` back.

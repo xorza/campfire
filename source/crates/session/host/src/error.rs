@@ -132,3 +132,12 @@ pub enum ReportWriteError {
     #[error(transparent)]
     File(#[from] PathError<DurableError>),
 }
+
+/// Why `CAMPFIRE_VITALS` sets no period of the vitals' log.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum VitalsPeriodRefused {
+    #[error("the variable is not Unicode")]
+    NotUnicode,
+    #[error("{0:?} is no count of seconds from 1")]
+    NotSeconds(String),
+}

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::future;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use campfire_codec::Json;
@@ -9,7 +10,7 @@ use campfire_common::{ErrorReport, NamedEnum};
 use campfire_console::{
     CameraAsk, CameraPose, ConsoleAnswer, ConsoleAsk, ConsoleEvent, Detail, EventLevel, GameRole,
     NearestNames, PaceAsk, PaceStatus, Reply, RunAsk, RunStop, SessionStatus, ShotAsk, ShotRegion,
-    UnitSelection, UnitTable, UnitsAsk,
+    UnitSelection, UnitTable, UnitsAsk, VitalsAsk, VitalsTable,
 };
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -28,7 +29,7 @@ use crate::games::Games;
 use crate::tool_name::ToolName;
 use crate::tool_params::{
     CameraParams, EventsParams, GameParams, PaceParams, RunParams, ShotParams, StartParams,
-    UnitsParams,
+    UnitsParams, VitalsParams,
 };
 
 /// The tools that start, read and drive this workspace's games, over MCP (02-engine-core.md, Tools
@@ -69,7 +70,8 @@ const INSTRUCTIONS: &str = "Campfire's games, run and read by an agent. The loop
 with game_start, a local match of the client (`local --data <dir> <mode dir>`), which starts \
 paused after its first tick; run it with sim_run to a tick, a count of ticks or until a unit's \
 state, an event, a script failure or the match's end, which pauses it there; read it with \
-sim_status and sim_units, whose replies name the tick they read, and game_events for its log; \
+sim_status and sim_units, whose replies name the tick they read, game_events for its log and \
+game_vitals for its process's and frames' health; \
 then stop it with game_stop. A game is named by the handle game_start gives, or by none when it \
 is the only one. A failed call says what to change.";
 
@@ -107,6 +109,14 @@ fn tool_of(name: ToolName) -> Tool {
             name,
             "Read a game's log",
             "Read the latest events of a game's log, by level, target and tick.",
+            ToolEffect::Reads,
+        ),
+        ToolName::GameVitals => tool::<VitalsParams>(
+            name,
+            "Read a game's vitals",
+            "Read a game's vitals, one sample a second of its frames' time and its process's \
+             memory, allocations, CPU time, faults and log warnings, the latest or up to a \
+             minute of them, a row each.",
             ToolEffect::Reads,
         ),
         ToolName::SimStatus => tool::<GameParams>(
@@ -227,6 +237,14 @@ impl GameTools {
                 };
                 Self::events_text(&game.events(filter).await)
             }
+            ToolName::GameVitals => {
+                let params: VitalsParams = Self::read(&arguments)?;
+                let game = self.games.get(params.handle)?;
+                let ask = ConsoleAsk::Vitals(VitalsAsk {
+                    seconds: params.seconds.unwrap_or(NonZeroU32::MIN),
+                });
+                Self::reply_text(&game.ask(ask).await?)
+            }
             ToolName::SimStatus => {
                 let params: GameParams = Self::read(&arguments)?;
                 let game = self.games.get(params.handle)?;
@@ -340,6 +358,7 @@ impl GameTools {
                 shot.width, shot.height
             ),
             ConsoleAnswer::Camera(pose) => format!("{tick}: {}", Self::pose_text(*pose)),
+            ConsoleAnswer::Vitals(table) => Self::vitals_text(&tick, table),
             ConsoleAnswer::Refused(refusal) => format!("refused: {refusal:?}"),
         }
     }
@@ -403,6 +422,22 @@ impl GameTools {
             text.push_str("; narrow the units by player_slot, team, type, ids or state");
         }
         text
+    }
+
+    /// A table of vitals, with what its columns are.
+    fn vitals_text(tick: &str, table: &VitalsTable) -> String {
+        if table.held == 0 {
+            return format!(
+                "{tick}: no sample yet; the first comes a second after the game's first frame"
+            );
+        }
+        format!(
+            "{tick}: the latest {} of the {} samples held, one a second, each column headed by \
+             how many samples before the latest it is\n{}",
+            table.shown,
+            table.held,
+            table.text.trim_end()
+        )
     }
 
     fn events_text(events: &[ConsoleEvent]) -> String {

@@ -225,9 +225,13 @@ pub(crate) const PROXIES: [Proxy; 7] = [
         lints: &LINTS,
         methods: &STORAGE_METHODS,
         types: &STORAGE_TYPES,
+        // `vitals` and `serde` for the section of a writer's vitals, whose instruments call no
+        // file.
         dependencies: &[
             "campfire-platform",
             "campfire-threads",
+            "campfire-vitals",
+            "serde",
             "thiserror",
             "zeroize",
         ],

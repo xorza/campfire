@@ -35,6 +35,7 @@ use tracing::info;
 
 use crate::failure::CheckFailure;
 use crate::pins::{BotDrops, BotMatchEnd, DropCause, HZ, SightSent};
+use crate::play_work::{PlayWork, WorkSlot};
 
 /// America's command center, the building a skirmish starts a player with.
 pub(crate) const CENTER: &str = "americacommandcenter";
@@ -103,14 +104,16 @@ pub(crate) struct MatchPlay<'p> {
     /// to the same hashes as it ends, so a determinism bug names its tick (09-zero-hour.md, A
     /// play keeps a record on request).
     record: Option<ReplayRecord<'p>>,
+    work: WorkSlot,
 }
 
-/// What a play watches its match with: the probe it writes, if any, and whether it keeps a
-/// record.
+/// What a play watches its match with: the probe it writes, if any, whether it keeps a record,
+/// and where its match leaves its work as it ends.
 #[derive(Debug)]
 pub(crate) struct PlayTools {
     pub(crate) probe: Option<ProbeFile>,
     pub(crate) record: PlayRecord,
+    pub(crate) work: WorkSlot,
 }
 
 /// Whether a play keeps a record of its match.
@@ -438,7 +441,11 @@ impl<'p> MatchPlay<'p> {
         let think_limit = setup.expect("a check's match runs scripts").limits.think();
         let bots = TickBots::new(world, think_limit);
         let books = packages.load_books();
-        let PlayTools { probe, record } = tools;
+        let PlayTools {
+            probe,
+            record,
+            work,
+        } = tools;
         if let Some(probe) = probe {
             fixed.probe(probe);
         }
@@ -458,6 +465,7 @@ impl<'p> MatchPlay<'p> {
             books,
             due,
             record,
+            work,
         }
     }
 
@@ -964,10 +972,12 @@ impl<'p> MatchPlay<'p> {
     }
 
     /// Ends the match: it takes the log's events while it lives, as its harness checks them, so
-    /// it ends before the check logs again; then writes its probe's file: the first think of a
-    /// bot that failed, or why the file did not write, as a failure.
+    /// it ends before the check logs again; then leaves its work in its slot, and writes its
+    /// probe's file: the first think of a bot that failed, or why the file did not write, as a
+    /// failure.
     pub(crate) fn end(mut self) -> Result<(), CheckFailure> {
         self.fixed.end();
+        self.work.fill(PlayWork::of(self.fixed.game()));
         if let Some(record) = &self.record {
             record.assert_segments_replay(self.fixed.game().session().log(), &[]);
         }
@@ -1036,8 +1046,6 @@ pub(crate) fn slot_in(
 pub(crate) mod internals {
     use std::time::{Duration, Instant};
 
-    use campfire_capabilities::Match;
-
     use crate::match_play::MatchPlay;
 
     /// What a tick of a play took: its bots' think, and the match's tick as a server runs it.
@@ -1061,11 +1069,6 @@ pub(crate) mod internals {
                 think,
                 tick: start.elapsed(),
             }
-        }
-
-        /// The match it plays, to change outside its ticks, as a bench installs its probes.
-        pub(crate) const fn game_mut(&mut self) -> &mut Match {
-            self.fixed.game_mut()
         }
     }
 }

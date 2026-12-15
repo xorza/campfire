@@ -38,7 +38,10 @@ fn walk_twice(path: &PackagePath, bytes: &[u8]) -> Result<(), ContentError> {
     let mut walk = PackageWalk::default();
     add(&mut walk, path.clone(), b"abc").unwrap();
     let again = add(&mut walk, path.clone(), bytes);
-    assert_eq!(walk.finish().unwrap().index.row(path).unwrap().size, 3);
+    assert_eq!(
+        walk.finish().unwrap().index.placed(path).unwrap().row.size,
+        3
+    );
     again
 }
 
@@ -59,17 +62,27 @@ fn an_index_is_its_one_encoding_of_rows_in_path_order() {
     assert_eq!(index.fingerprint(), PackageFingerprint::of(&bytes));
     let data = PackagePath::parse("data/a.toml").unwrap();
     assert_eq!(
-        index.row(&data),
-        Some(FileRow {
-            size: 2,
-            sha256: ContentHash::new([0x1a; 32])
+        index.placed(&data),
+        Some(PlacedRow {
+            row: FileRow {
+                size: 2,
+                sha256: ContentHash::new([0x1a; 32])
+            },
+            place: 0,
         })
     );
-    assert_eq!(index.row(&PackagePath::parse("data/b.toml").unwrap()), None);
+    assert_eq!(
+        index.placed(&PackagePath::parse("data/b.toml").unwrap()),
+        None
+    );
+    // Each row's place is its line's, after the tag's, from 0.
+    let manifest = PackagePath::parse("manifest.toml").unwrap();
+    let place = index.placed(&manifest).map(|placed| placed.place);
+    assert_eq!(place, Some(1));
     // A path holding a space reads whole, as the rest of its line.
     let spaced = FileIndex::decode(&indexed(&[&row(0, 0, "a b/c d.txt")])).unwrap();
     let path = PackagePath::parse("a b/c d.txt").unwrap();
-    assert_eq!(spaced.row(&path).map(|row| row.size), Some(0));
+    assert_eq!(spaced.placed(&path).map(|placed| placed.row.size), Some(0));
     // A row of a file of 2 GiB, the most a package's file holds, decodes; one byte more is
     // refused, as its read would allocate it.
     let sized = |size: u64| FileIndex::decode(&indexed(&[&row(0, size, "big.bin")]));
@@ -98,7 +111,7 @@ fn an_index_is_its_one_encoding_of_rows_in_path_order() {
     let mut walk = PackageWalk::default();
     add(&mut walk, path.clone(), b"abc").unwrap();
     let abc = walk.finish().unwrap();
-    assert_eq!(abc.index.row(&path).unwrap().size, 3);
+    assert_eq!(abc.index.placed(&path).unwrap().row.size, 3);
     let written = String::from_utf8(abc.bytes).unwrap();
     assert_eq!(
         written,

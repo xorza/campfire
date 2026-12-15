@@ -1,6 +1,7 @@
 use std::fmt::Display;
 
 use serde::de::Error as DeError;
+use serde::ser::Error as SerError;
 use thiserror::Error;
 use toml::{de, ser};
 
@@ -136,4 +137,21 @@ pub enum RgbaImageError {
     Empty,
     #[error("an image of {expected} bytes of pixels holds {found}")]
     Pixels { expected: u64, found: usize },
+}
+
+/// Why a value has no leaves, as `FlatFields::of` gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum FlattenError {
+    /// The value's own `Serialize` failed, with its message.
+    #[error("{0}")]
+    Custom(String),
+    /// A map's key is no one scalar, which a path names.
+    #[error("a map's key is no scalar")]
+    KeyNotScalar,
+}
+
+impl SerError for FlattenError {
+    fn custom<T: Display>(message: T) -> Self {
+        Self::Custom(message.to_string())
+    }
 }

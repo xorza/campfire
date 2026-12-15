@@ -1,4 +1,4 @@
-//! What the workspace's tests and benches measure with: the counting allocator and the audit of
+//! What the workspace's tests and benches measure with: the audit's allocator and the audit of
 //! the allocations of a hot path's frames, criterion's measure of allocations, the cost of a run's
 //! steps, and the one policy of every bench's ids and sampling (02-engine-core.md, Allocation
 //! audits; 02-engine-core.md, One sampling policy). Test support, never shipped.
@@ -6,8 +6,8 @@
 mod alloc_audit;
 mod alloc_trace;
 mod allocations;
+mod audit_allocator;
 mod call_site;
-mod counting_allocator;
 mod kind;
 mod run_cost;
 mod scale;
@@ -19,8 +19,8 @@ use tracing::{Dispatch, dispatcher};
 
 pub use crate::alloc_audit::{AllocAudit, Allowed, AuditReport};
 pub use crate::allocations::Allocations;
+pub use crate::audit_allocator::{AllocWindow, AuditAllocator};
 pub use crate::call_site::CallSite;
-pub use crate::counting_allocator::{AllocWindow, CountingAllocator};
 pub use crate::kind::Kind;
 pub use crate::run_cost::RunCost;
 pub use crate::scale::Scale;

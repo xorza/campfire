@@ -2,9 +2,9 @@ use bytes::Bytes;
 use campfire_net_bytes::{Reader, ToBytes};
 use campfire_net_core::{Instant, NetId, NetTick, TickInstant};
 use campfire_net_payload::{OpenedPayload, PacketSessionQueues, PayloadKind};
+use campfire_vitals::Counter;
 use tracing::trace;
 
-use crate::bench_counter::BenchCounter;
 use crate::channel_receiver::{BufferOutcome, ChannelReceiver};
 use crate::channel_slots::ChannelSlots;
 use crate::error::ReceiveError;
@@ -56,8 +56,10 @@ pub(crate) struct ReceiveSide {
     pub(crate) budget: ReceiveBudget,
     /// The whole messages of the packet being read that carry no id, kept with its capacity.
     unmarked: Vec<Unmarked>,
-    /// Bytes of the packets the packet session opened.
-    pub(crate) received_bytes: BenchCounter,
+    /// The packets the packet session opened.
+    pub(crate) received_packets: Counter,
+    /// Their bytes.
+    pub(crate) received_bytes: Counter,
 }
 
 impl Default for ReceiveSide {
@@ -67,7 +69,8 @@ impl Default for ReceiveSide {
             tick_decoder: TickDecoder::default(),
             budget: ReceiveBudget::new(DEFAULT_RECEIVE_BUDGET),
             unmarked: Vec::new(),
-            received_bytes: BenchCounter::default(),
+            received_packets: Counter::default(),
+            received_bytes: Counter::default(),
         }
     }
 }
@@ -170,7 +173,9 @@ impl ReceiveSide {
         packet: Bytes,
     ) -> Result<PacketOutcome, ReceiveError> {
         let packet_len = packet.len();
-        self.received_bytes.add(packet_len);
+        self.received_packets.add(1);
+        self.received_bytes
+            .add(u64::try_from(packet_len).expect("a packet's length fits 64 bits"));
         let packet_kind = PacketKind::try_from(kind)?;
         let mut cursor = Reader::from(packet);
         let remote = self.tick_decoder.read(&mut cursor)?;
@@ -200,7 +205,7 @@ impl ReceiveSide {
                 .receivers
                 .get_mut(channel_id)
                 .ok_or(ReceiveError::UnknownChannel(channel_id))?;
-            receiver.received_bytes.add(fragment_body.bytes.len());
+            receiver.count(fragment_body.bytes.len());
             if !receiver.marks_copies() {
                 unmarked_fragment = Some(UnmarkedFragment {
                     channel_id,
@@ -242,7 +247,7 @@ impl ReceiveSide {
                     bytes = single.bytes.len(),
                     "received channel message bytes"
                 );
-                receiver.received_bytes.add(single.bytes.len());
+                receiver.count(single.bytes.len());
                 if !marks_copies {
                     self.unmarked.push(Unmarked { channel_id, single });
                 } else if receiver.receive_single(single, tick, &mut self.budget)?

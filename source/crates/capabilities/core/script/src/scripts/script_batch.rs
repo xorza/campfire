@@ -11,6 +11,7 @@ use crate::scripts::script_args::ScriptArgs;
 use crate::scripts::script_budgets::ScriptBudgets;
 use crate::scripts::script_failures::ScriptFailures;
 use crate::scripts::script_value::ScriptValue;
+use crate::scripts::script_work::ScriptWork;
 use crate::scripts::view::call_sight::CallSight;
 
 /// A group of script calls in one stage: they share the view as the stage began, the `ctx` of
@@ -94,7 +95,9 @@ impl ScriptBatch<'_> {
         let budget = self.ctx.frame().budget();
         let budget = budget.expect("a call that writes draws from a budget");
         let budgets = self.world.resource_mut::<ScriptBudgets>().into_inner();
-        call_in::<H>(self.host, budgets.get_mut(budget), script, args)
+        let called = call_in::<H>(self.host, budgets.get_mut(budget), script, args);
+        self.count::<H>();
+        called
     }
 
     /// Calls the hook `H` of `script` with `args` in the running call, which is pure, from no
@@ -108,7 +111,9 @@ impl ScriptBatch<'_> {
             self.ctx.frame().is_pure(),
             "only a pure call draws from no budget"
         );
-        call_in::<H>(self.host, &mut Budget::new(u64::MAX), script, args)
+        let called = call_in::<H>(self.host, &mut Budget::new(u64::MAX), script, args);
+        self.count::<H>();
+        called
     }
 
     /// Calls the hook `H` of `script` with `args` in the running call, which reads, from
@@ -123,7 +128,15 @@ impl ScriptBatch<'_> {
             self.ctx.frame().is_pure(),
             "a call from its caller's budget reads"
         );
-        call_in::<H>(self.host, budget, script, args)
+        let called = call_in::<H>(self.host, budget, script, args);
+        self.count::<H>();
+        called
+    }
+
+    /// Counts the operations the last call, of the hook `H`, ran.
+    fn count<H: HookDecl>(&mut self) {
+        let spent = self.host.spent();
+        self.world.resource_mut::<ScriptWork>().ran(H::ROLE, spent);
     }
 
     /// Records that a call of `hook`, for `id` if any, failed with `error`.

@@ -32,10 +32,10 @@ use tracing::info;
 
 use crate::fixtures::prediction_layer::PredictionStack;
 use crate::fixtures::steps::trigger_state_rollback;
-use crate::prediction_counts::PredictionCounts;
 use crate::prediction_despawn_commands_ext::PredictionDespawnCommandsExt;
 use crate::prediction_despawned::PredictionDespawned;
 use crate::prediction_history::PredictionHistory;
+use crate::prediction_vitals::PredictionVitals;
 use crate::replay_spawns::ReplaySpawns;
 
 #[test]
@@ -675,8 +675,8 @@ fn a_local_despawn_before_a_match_ends_on_the_match() {
     assert_eq!(
         stepper
             .client_world(0)
-            .resource::<PredictionCounts>()
-            .rollbacks,
+            .resource::<PredictionVitals>()
+            .rollbacks(),
         1
     );
     assert!(

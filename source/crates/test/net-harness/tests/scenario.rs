@@ -7,7 +7,9 @@ use bevy_app::App;
 use campfire_actions::SlotTimes;
 use campfire_bots::OrderScript;
 use campfire_common::{PlayerSlot, Tick};
+use campfire_host::VitalsSampler;
 use campfire_math::{Num, Vec3};
+use campfire_net::ServerVitals;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{InProcessMatch, InProcessSetup, LinkLayout};
 use campfire_net_stepper::AppId;
@@ -16,11 +18,12 @@ use campfire_package::ModePackages;
 use campfire_players::CommandedUnits;
 use campfire_protocol::LogReplay;
 use campfire_runner::Session;
-use campfire_sim::{Addressee, Command, MatchRate, Position, SimWorld, StableId};
+use campfire_sim::{Addressee, Command, MatchRate, Position, SimWorld, StableId, UnreadCounts};
 use campfire_stats::Pools;
 use campfire_threads::Parallel;
 use campfire_units::{Body, Dead, GroundPoint, Life, PoolId, SeenBy};
 use campfire_values::{NameId, Team};
+use campfire_vitals::HistogramSummary;
 
 /// The ticks of the 1v1, to its last assertion: each hero's second order, of tick 450, sends it
 /// from its spawn to its end, the east's the further, √13 m, which a quarter meter a tick walks
@@ -71,7 +74,7 @@ impl Downtime {
 }
 
 /// Plays the match of `setup` on `packages` and checks it; gives each client's rollbacks.
-fn play(setup: InProcessSetup, packages: Arc<ModePackages>) -> [u32; 2] {
+fn play(setup: InProcessSetup, packages: Arc<ModePackages>) -> [u64; 2] {
     let link = setup.link().clone();
     let mut local = InProcessMatch::of_mode(setup, packages);
     local.start_match();
@@ -286,7 +289,7 @@ fn caster(app: &App, id: StableId) -> Caster {
 
 /// Plays the cast and attack scenario through `link` and checks it; gives the rollbacks of the
 /// walker's client, then of the runner's.
-fn cast(link: &LinkModel) -> [u32; 2] {
+fn cast(link: &LinkModel) -> [u64; 2] {
     let mut local = InProcessMatch::new(InProcessSetup::duo(
         link.clone(),
         InProcessMatch::SEED_CHAIN,
@@ -382,7 +385,7 @@ const ROUTE_TICKS: u64 = 240;
 /// 60 the west hero, from (0, −2), is ordered to (−12, −4), behind its own tower at (−8, −3),
 /// whose body the straight line passes a third of a meter from its center; the east hero walks
 /// off to (12, 7), out of every unit's reach.
-fn route(link: &LinkModel) -> [u32; 2] {
+fn route(link: &LinkModel) -> [u64; 2] {
     let mut local = InProcessMatch::new(InProcessSetup::duo(
         link.clone(),
         InProcessMatch::SEED_CHAIN,
@@ -433,7 +436,7 @@ const ROUND_TICKS: u64 = 70;
 /// Plays the steering scenario through `link` and checks it; gives the rollbacks of the walker's
 /// client, then of the runner's. In tick 1 the west hero, from (0, −2), is ordered to (0, 5),
 /// through the east hero, which stands on its spawn at (0, 2).
-fn round(link: &LinkModel) -> [u32; 2] {
+fn round(link: &LinkModel) -> [u64; 2] {
     let mut local = InProcessMatch::new(InProcessSetup::duo(
         link.clone(),
         InProcessMatch::SEED_CHAIN,
@@ -783,6 +786,51 @@ fn a_match_plays_the_same_however_the_server_lays_its_links_out() {
             .resource::<Session>()
             .log()
             .encode(&mut log);
+        // The server's latest second of vitals reads its one endpoint and each player's link,
+        // whose packet session sent and heard its round trip, and whose channels each way carried
+        // packets, the bytes of each sender's messages fewer than the packets'.
+        let sampler = (local.server().world()).resource::<VitalsSampler<ServerVitals>>();
+        let net = &sampler.ring().latest().unwrap().net;
+        assert_eq!(net.endpoints.len(), 1);
+        assert_eq!(net.links.len(), 2);
+        for link in &net.links {
+            assert!(link.session.sent > 0, "{link:?}");
+            assert!(link.session.rtt.is_some(), "{link:?}");
+            let channels = link.channels.as_ref().unwrap();
+            assert!(channels.sent_packets > 0, "{channels:?}");
+            assert!(channels.received_packets > 0, "{channels:?}");
+            let messages: u64 = channels.senders.iter().map(|sender| sender.bytes).sum();
+            assert!(messages < channels.sent_bytes, "{channels:?}");
+        }
+        // Each input the ring's seconds logged came in time through the perfect links, at most
+        // as many as the log applied, as the last second is not taken yet.
+        let inputs = sampler.ring().iter().map(|sample| sample.inputs);
+        let on_time: u64 = (inputs.clone())
+            .filter_map(|inputs| inputs.slack_ticks)
+            .map(|slack| slack.count.get())
+            .sum();
+        assert!(inputs.clone().all(|inputs| inputs.late_ticks.is_none()));
+        assert!(on_time > 0);
+        assert!(on_time <= u64::try_from(local.applied_inputs().len()).unwrap());
+        // The server encoded components each second it replicated.
+        let written: u64 = (sampler.ring().iter())
+            .flat_map(|sample| &sample.net.replication)
+            .map(|component| component.written_bytes)
+            .sum();
+        assert!(written > 0);
+        // The server's sim timed each tick its seconds logged, every stage of it, of at most the
+        // 100 it ran, read no command it could not and failed no call, and held units.
+        let count = |summary: Option<HistogramSummary>| summary.map_or(0, |at| at.count.get());
+        let sims = sampler.ring().iter().map(|sample| sample.sim);
+        let ticks: u64 = sims.clone().map(|sim| count(sim.clock.tick_ns)).sum();
+        assert!((1..=100).contains(&ticks), "{ticks}");
+        for sim in sims.clone() {
+            assert_eq!(count(sim.clock.vision_ns), count(sim.clock.tick_ns));
+            assert_eq!(sim.unread, UnreadCounts::default());
+            assert_eq!(sim.script_failures, 0);
+        }
+        let units = sampler.ring().latest().unwrap().sim.units;
+        assert!(units.idle + units.walking + units.fighting > 0, "{units:?}");
         (teams, log)
     };
     let (teams, log) = played(LinkLayout::InOrder);

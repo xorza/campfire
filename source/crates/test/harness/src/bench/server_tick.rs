@@ -8,7 +8,7 @@ use campfire_capabilities::Match;
 use campfire_measure::{Kind, RunCost, Scale};
 use campfire_protocol::SessionLog;
 use campfire_runner::SessionWorld;
-use campfire_sim::internals::StageClock;
+use campfire_sim::StageClock;
 use campfire_sim::{SimSystems, SimWorld, StateDelta};
 use campfire_stats::Pools;
 use campfire_units::Life;
@@ -98,8 +98,7 @@ fn server_stage(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
         format!("{statistic}_3v3_{}", format!("{stage:?}").to_lowercase())
     };
     let mut group = Kind::Integration.group(c, "server_stage", Scale::Frame);
-    let stage_match =
-        |stage: SimSystems| played(&mut clocked(moba), |game| stage_tick(game, stage));
+    let stage_match = |stage: SimSystems| played(&mut moba.start(), |game| stage_tick(game, stage));
     for stage in SimSystems::ALL {
         group.bench_function(id("worst", stage), |b| {
             b.iter_custom(|matches| {
@@ -132,7 +131,7 @@ fn battle(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
             b.iter_custom(|battles| {
                 (0..battles)
                     .map(|_| {
-                        let mut fixed = clocked(moba);
+                        let mut fixed = moba.start();
                         Moba3v3::crowd_creeps(fixed.game_mut());
                         let spent = (0..BATTLE_TICKS.get())
                             .map(|_| stage_tick(fixed.game_mut(), stage))
@@ -228,14 +227,7 @@ fn played(fixed: &mut FixedMatch, mut tick: impl FnMut(&mut Match) -> Duration) 
     RunCost::of(TICKS, || tick(fixed.game_mut()))
 }
 
-/// A new match of `moba`, with `StageClock`'s probes in its schedule.
-fn clocked(moba: &ScriptedMode<Moba3v3>) -> FixedMatch {
-    let mut fixed = moba.start();
-    StageClock::install(fixed.game_mut());
-    fixed
-}
-
-/// Runs a tick of `game`, whose schedule holds `StageClock`'s probes, and gives `stage`'s time
+/// Runs a tick of `game`, whose schedule holds `StageClock`'s probes as every sim's, and gives `stage`'s time
 /// in it.
 fn stage_tick(game: &mut Match, stage: SimSystems) -> Duration {
     game.run_tick_alone();

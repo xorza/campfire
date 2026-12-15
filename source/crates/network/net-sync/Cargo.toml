@@ -24,7 +24,9 @@ campfire-net-link.workspace = true
 campfire-net-connection.workspace = true
 campfire-net-stepper = { workspace = true, optional = true }
 campfire-net-transport.workspace = true
+campfire-vitals.workspace = true
 
+serde = { workspace = true, features = ["derive", "std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 
 bevy_app.workspace = true

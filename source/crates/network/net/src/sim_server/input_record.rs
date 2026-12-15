@@ -12,6 +12,7 @@ use campfire_runner::Session;
 
 use crate::close_code::CloseCode;
 use crate::sim_server::ack_sender::AckSender;
+use crate::sim_server::input_vitals::InputVitals;
 use crate::sim_server::seat::Seat;
 use crate::sim_server::server_session::ServerSession;
 
@@ -24,7 +25,8 @@ impl InputRecord {
     /// each of its inputs takes effect. A refused packet ends its link, which holds its seat no more
     /// once it ends: a client that follows the rules sends none, and its chain no longer matches the
     /// log's. The links go in the order of their player slots, as the log's order of one frame's
-    /// inputs must not follow the query's.
+    /// inputs must not follow the query's. Each input's slack and lateness join the server's
+    /// vitals.
     pub(super) fn record(
         mut commands: Commands<'_, '_>,
         mut links: Query<'_, '_, (Entity, &Seat, &mut MessageReceiver<InputMessage>)>,
@@ -32,6 +34,7 @@ impl InputRecord {
         (mut session, mut server): (ResMut<'_, Session>, ResMut<'_, ServerSession>),
         mut applied: Local<'_, Vec<Tick>>,
         mut order: Local<'_, Vec<(PlayerSlot, Entity)>>,
+        mut vitals: ResMut<'_, InputVitals>,
     ) {
         let tick = session.log().next_tick();
         server.live_mut().start_frame(tick);
@@ -81,6 +84,7 @@ impl InputRecord {
                     .expect("the chain holds the packet's inputs");
                 acks.send(entity, first_seq, &applied);
                 for (((stamp, _), &tick), after) in inputs.zip(applied.iter()).zip(0..) {
+                    vitals.logged(stamp, tick, next_tick);
                     InputLogged {
                         player_slot,
                         seq: first_seq.plus(after),

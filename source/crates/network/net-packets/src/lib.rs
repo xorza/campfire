@@ -14,6 +14,8 @@ mod endpoint_core;
 mod endpoint_pieces;
 mod endpoint_runtime;
 mod endpoint_setup;
+mod endpoint_vitals;
+mod endpoint_vitals_reader;
 mod establish;
 #[cfg(feature = "internals")]
 mod fixtures;
@@ -25,6 +27,7 @@ mod open_error;
 mod packet_numbers;
 mod packet_session;
 mod packet_session_setup;
+mod packet_session_vitals;
 mod path_state;
 mod plain_establishment;
 mod protection;
@@ -32,6 +35,7 @@ mod received_window;
 mod rtt_estimator;
 mod seal;
 mod sent_packets;
+mod shared_core;
 mod signal;
 mod stateless_reset;
 mod transmit;
@@ -43,17 +47,20 @@ pub use crate::connection_id::ConnectionId;
 pub use crate::datagram_arena::datagram_arena;
 pub use crate::datagram_io::{Datagram, DatagramIo, IoHandle, Outbound};
 pub use crate::emulated_wires::{EmulatedWires, EmulatedWiresHandle};
-pub use crate::endpoint_core::PeerKey;
 pub use crate::endpoint_core::host::{Host, OpenedSession};
+pub use crate::endpoint_core::{CarriedSession, PeerKey};
 pub use crate::endpoint_pieces::EndpointPieces;
 pub use crate::endpoint_runtime::{EndpointRuntime, IoPass};
 pub use crate::endpoint_setup::EndpointSetup;
+pub use crate::endpoint_vitals::{EndpointSection, WireSection};
+pub use crate::endpoint_vitals_reader::EndpointVitalsReader;
 pub use crate::establish::{
     ClientEstablish, Establish, Established, Establishing, PathCheck, ReadCost, ServerEstablish,
 };
 pub use crate::io_failed::IoFailed;
 pub use crate::open_error::OpenError;
 pub use crate::packet_session_setup::PacketSessionSetup;
+pub use crate::packet_session_vitals::{PacketSessionSection, RttSection};
 pub use crate::protection::Protection;
 pub use crate::seal::{Seal, TAG_LEN};
 pub use crate::signal::Signal;
@@ -68,5 +75,4 @@ pub mod internals {
     pub use crate::fixtures::host_links::{CLIENT, HostLink};
     pub use crate::fixtures::plain_host::PlainHost;
     pub use crate::fixtures::scripted_establishment::{Opens, ScriptedEstablishment};
-    pub use crate::packet_session::internals::PacketSessionCounts;
 }

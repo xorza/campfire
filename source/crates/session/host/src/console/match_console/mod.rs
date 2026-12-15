@@ -13,7 +13,8 @@ use campfire_common::{PlayerSlot, StableNumber};
 use campfire_console::{
     ConsoleAnswer, ConsoleAsk, ConsoleRefusal, Detail, GameSpeed, NearestNames, PaceAsk,
     PaceStatus, PlayerStatus, Reply, Request, RequestId, RunAsk, RunCondition, RunStop, RunTo,
-    SessionPhase, SessionStatus, UnitActivity, UnitSelection, UnitTable, UnitsAsk,
+    SessionPhase, SessionStatus, UnitActivity, UnitSelection, UnitTable, UnitsAsk, VitalsAsk,
+    VitalsTable,
 };
 use campfire_mode::MatchEnd;
 use campfire_players::{Player, PlayerResources, ResourceBook};
@@ -122,8 +123,9 @@ impl MatchConsole {
 
     /// Answers each request queued, in its order, as the world stands between two ticks, its
     /// server's session in `phase`; a run starts, and its reply comes as it ends. It reads the
-    /// world alone, so a read moves no change tick (08-sessions.md, A read changes nothing).
-    pub fn answer(world: &World, phase: SessionPhase) {
+    /// world alone, so a read moves no change tick (08-sessions.md, A read changes nothing); a
+    /// table of vitals is `vitals`', of the server's app, whose sample's type its crate knows.
+    pub fn answer(world: &World, phase: SessionPhase, vitals: &dyn Fn(&VitalsAsk) -> VitalsTable) {
         let console = world.resource::<Self>();
         let mut queues = console.queues();
         if queues.requests.is_empty() {
@@ -144,6 +146,7 @@ impl MatchConsole {
                     Some(ConsoleAnswer::Cancelled)
                 }
                 ConsoleAsk::Pace(ask) => Some(console.pace(&mut queues.run, ask)),
+                ConsoleAsk::Vitals(ask) => Some(ConsoleAnswer::Vitals(vitals(&ask))),
                 ConsoleAsk::Screenshot(_) | ConsoleAsk::Camera(_) => {
                     Some(ConsoleAnswer::Refused(ConsoleRefusal::NotClient))
                 }

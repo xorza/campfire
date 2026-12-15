@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "323a2a40c367035531eaae10e073e1dc945317e9be11c004efbd2ca72281e104"
+game = "fc93679d09d367fd194afd549bcd72128e84505057cb50fe36bdd39d4aa76c6a"
 rules = "25fca3b5a9011747affa9f45c586d248ab0a7b8e550d05325c1b4d7fad356745"
 
 [map]
@@ -532,3 +532,828 @@ perk_refused = 6
 seen = [1547, 76]
 explored = [0, 0]
 words = 91
+
+[work.skirmish]
+pairs = 136894
+
+[work.skirmish.scripts]
+action = 0
+modifier = 0
+mode = 470
+ai = 0
+bot = 0
+
+[work.skirmish.routes]
+work = 2881562
+searches = 1857
+cells = 27948
+
+[work.supply]
+pairs = 244
+
+[work.supply.scripts]
+action = 0
+modifier = 0
+mode = 245
+ai = 0
+bot = 0
+
+[work.supply.routes]
+work = 2250053
+searches = 747
+cells = 6908
+
+[work.helicopter]
+pairs = 111862
+
+[work.helicopter.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.helicopter.routes]
+work = 2548319
+searches = 1258
+cells = 21599
+
+[work.jet]
+pairs = 11
+
+[work.jet.scripts]
+action = 0
+modifier = 0
+mode = 1844
+ai = 0
+bot = 0
+
+[work.jet.routes]
+work = 98777
+searches = 238
+cells = 868
+
+[work.science]
+pairs = 0
+
+[work.science.scripts]
+action = 0
+modifier = 0
+mode = 1614
+ai = 0
+bot = 0
+
+[work.science.routes]
+work = 1853
+searches = 69
+cells = 0
+
+[work.gattling]
+pairs = 154
+
+[work.gattling.scripts]
+action = 0
+modifier = 0
+mode = 470
+ai = 0
+bot = 0
+
+[work.gattling.routes]
+work = 460885
+searches = 152
+cells = 1158
+
+[work.patriot]
+pairs = 98
+
+[work.patriot.scripts]
+action = 0
+modifier = 0
+mode = 470
+ai = 0
+bot = 0
+
+[work.patriot.routes]
+work = 1635309
+searches = 381
+cells = 4921
+
+[work.stinger]
+pairs = 4952
+
+[work.stinger.scripts]
+action = 0
+modifier = 0
+mode = 470
+ai = 0
+bot = 0
+
+[work.stinger.routes]
+work = 2284230
+searches = 515
+cells = 23445
+
+[work.power]
+pairs = 216
+
+[work.power.scripts]
+action = 0
+modifier = 0
+mode = 470
+ai = 0
+bot = 0
+
+[work.power.routes]
+work = 2092791
+searches = 489
+cells = 5732
+
+[work.missile]
+pairs = 115
+
+[work.missile.scripts]
+action = 0
+modifier = 0
+mode = 470
+ai = 0
+bot = 0
+
+[work.missile.routes]
+work = 219626
+searches = 98
+cells = 504
+
+[work.shield]
+pairs = 30618
+
+[work.shield.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.shield.routes]
+work = 10300462
+searches = 2921
+cells = 339114
+
+[work.combat]
+pairs = 297170
+
+[work.combat.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.combat.routes]
+work = 5464167
+searches = 3071
+cells = 45281
+
+[work.orders]
+pairs = 370288
+
+[work.orders.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.orders.routes]
+work = 6824724
+searches = 3873
+cells = 56357
+
+[work.transport]
+pairs = 21750
+
+[work.transport.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.transport.routes]
+work = 9047053
+searches = 2679
+cells = 287743
+
+[work.entry]
+pairs = 21971
+
+[work.entry.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.entry.routes]
+work = 3731704
+searches = 2025
+cells = 155545
+
+[work.repair]
+pairs = 351607
+
+[work.repair.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.repair.routes]
+work = 7342073
+searches = 3753
+cells = 134963
+
+[work.garrison]
+pairs = 213574
+
+[work.garrison.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.garrison.routes]
+work = 3990265
+searches = 2186
+cells = 34257
+
+[work.sets]
+pairs = 15900
+
+[work.sets.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.sets.routes]
+work = 2541854
+searches = 1070
+cells = 78308
+
+[work.salvage]
+pairs = 107288
+
+[work.salvage.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.salvage.routes]
+work = 2190135
+searches = 1116
+cells = 18050
+
+[work.stealth]
+pairs = 139289
+
+[work.stealth.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.stealth.routes]
+work = 2581737
+searches = 1361
+cells = 20131
+
+[work.capture]
+pairs = 21078
+
+[work.capture.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.capture.routes]
+work = 10660522
+searches = 2839
+cells = 340052
+
+[work.steal]
+pairs = 13765
+
+[work.steal.scripts]
+action = 0
+modifier = 0
+mode = 1949
+ai = 0
+bot = 0
+
+[work.steal.routes]
+work = 9198298
+searches = 2422
+cells = 281899
+
+[work.cash-hack]
+pairs = 12195
+
+[work.cash-hack.scripts]
+action = 0
+modifier = 0
+mode = 1966
+ai = 0
+bot = 0
+
+[work.cash-hack.routes]
+work = 8611836
+searches = 2240
+cells = 279162
+
+[work.cash-bounty]
+pairs = 87209
+
+[work.cash-bounty.scripts]
+action = 0
+modifier = 0
+mode = 3307
+ai = 0
+bot = 0
+
+[work.cash-bounty.routes]
+work = 5824703
+searches = 1225
+cells = 39068
+
+[work.spy]
+pairs = 63606
+
+[work.spy.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.spy.routes]
+work = 31473502
+searches = 8161
+cells = 819811
+
+[work.avenger]
+pairs = 873
+
+[work.avenger.scripts]
+action = 0
+modifier = 0
+mode = 3208
+ai = 0
+bot = 0
+
+[work.avenger.routes]
+work = 13438
+searches = 150
+cells = 223
+
+[work.tunnel]
+pairs = 3187
+
+[work.tunnel.scripts]
+action = 0
+modifier = 0
+mode = 480
+ai = 0
+bot = 0
+
+[work.tunnel.routes]
+work = 2500491
+searches = 597
+cells = 14085
+
+[work.worker]
+pairs = 103273
+
+[work.worker.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.worker.routes]
+work = 6316066
+searches = 1460
+cells = 32182
+
+[work.bike]
+pairs = 21782
+
+[work.bike.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.bike.routes]
+work = 892912
+searches = 448
+cells = 7931
+
+[work.hijack]
+pairs = 39049
+
+[work.hijack.scripts]
+action = 0
+modifier = 0
+mode = 3363
+ai = 0
+bot = 0
+
+[work.hijack.routes]
+work = 3644859
+searches = 1751
+cells = 25814
+
+[work.pilot]
+pairs = 1668
+
+[work.pilot.scripts]
+action = 0
+modifier = 0
+mode = 3208
+ai = 0
+bot = 0
+
+[work.pilot.routes]
+work = 20172
+searches = 480
+cells = 973
+
+[work.deploy]
+pairs = 10248
+
+[work.deploy.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.deploy.routes]
+work = 5399014
+searches = 1604
+cells = 218079
+
+[work.plan]
+pairs = 3327
+
+[work.plan.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.plan.routes]
+work = 2461160
+searches = 670
+cells = 77604
+
+[work.drop-zone]
+pairs = 46221
+
+[work.drop-zone.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.drop-zone.routes]
+work = 23239344
+searches = 6044
+cells = 632628
+
+[work.drone]
+pairs = 10771
+
+[work.drone.scripts]
+action = 0
+modifier = 0
+mode = 3208
+ai = 0
+bot = 0
+
+[work.drone.routes]
+work = 54674
+searches = 2152
+cells = 855
+
+[work.demolitions]
+pairs = 300599
+
+[work.demolitions.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.demolitions.routes]
+work = 5481218
+searches = 3137
+cells = 41508
+
+[work.mines]
+pairs = 1927
+
+[work.mines.scripts]
+action = 0
+modifier = 0
+mode = 1844
+ai = 0
+bot = 0
+
+[work.mines.routes]
+work = 26981
+searches = 191
+cells = 4091
+
+[work.line]
+pairs = 75423
+
+[work.line.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.line.routes]
+work = 2280948
+searches = 1401
+cells = 17356
+
+[work.crush]
+pairs = 147536
+
+[work.crush.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.crush.routes]
+work = 2595421
+searches = 1438
+cells = 19948
+
+[work.toxin]
+pairs = 283639
+
+[work.toxin.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.toxin.routes]
+work = 5274551
+searches = 3299
+cells = 43747
+
+[work.cannon]
+pairs = 157722
+
+[work.cannon.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.cannon.routes]
+work = 35173228
+searches = 9155
+cells = 909146
+
+[work.nuke]
+pairs = 178072
+
+[work.nuke.scripts]
+action = 0
+modifier = 0
+mode = 3313
+ai = 0
+bot = 0
+
+[work.nuke.routes]
+work = 156423
+searches = 1718
+cells = 11879
+
+[work.scud-storm]
+pairs = 575636
+
+[work.scud-storm.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.scud-storm.routes]
+work = 28312591
+searches = 7004
+cells = 142051
+
+[work.frenzy]
+pairs = 767
+
+[work.frenzy.scripts]
+action = 0
+modifier = 0
+mode = 3330
+ai = 0
+bot = 0
+
+[work.frenzy.routes]
+work = 19175
+searches = 14
+cells = 409
+
+[work.scrambler]
+pairs = 4594
+
+[work.scrambler.scripts]
+action = 0
+modifier = 0
+mode = 3307
+ai = 0
+bot = 0
+
+[work.scrambler.routes]
+work = 556776
+searches = 90
+cells = 4360
+
+[work.ambush]
+pairs = 465
+
+[work.ambush.scripts]
+action = 0
+modifier = 0
+mode = 3307
+ai = 0
+bot = 0
+
+[work.ambush.routes]
+work = 23267
+searches = 4
+cells = 186
+
+[work.spy-drone]
+pairs = 584
+
+[work.spy-drone.scripts]
+action = 0
+modifier = 0
+mode = 3290
+ai = 0
+bot = 0
+
+[work.spy-drone.routes]
+work = 12058
+searches = 4
+cells = 99
+
+[work.sneak-attack]
+pairs = 8683
+
+[work.sneak-attack.scripts]
+action = 0
+modifier = 0
+mode = 3307
+ai = 0
+bot = 0
+
+[work.sneak-attack.routes]
+work = 1044011
+searches = 165
+cells = 7843
+
+[work.cluster-mines]
+pairs = 782
+
+[work.cluster-mines.scripts]
+action = 0
+modifier = 0
+mode = 3330
+ai = 0
+bot = 0
+
+[work.cluster-mines.routes]
+work = 19175
+searches = 14
+cells = 409
+
+[work.leaflet-drop]
+pairs = 8185
+
+[work.leaflet-drop.scripts]
+action = 0
+modifier = 0
+mode = 3330
+ai = 0
+bot = 0
+
+[work.leaflet-drop.routes]
+work = 4359459
+searches = 1166
+cells = 202781
+
+[work.emp-pulse]
+pairs = 8359
+
+[work.emp-pulse.scripts]
+action = 0
+modifier = 0
+mode = 3330
+ai = 0
+bot = 0
+
+[work.emp-pulse.routes]
+work = 69430
+searches = 339
+cells = 5353
+
+[work.spectre-gunship]
+pairs = 22
+
+[work.spectre-gunship.scripts]
+action = 0
+modifier = 0
+mode = 1861
+ai = 0
+bot = 0
+
+[work.spectre-gunship.routes]
+work = 3324
+searches = 120
+cells = 0
+
+[work.base]
+pairs = 959232
+
+[work.base.scripts]
+action = 0
+modifier = 0
+mode = 3395
+ai = 0
+bot = 1816072
+
+[work.base.routes]
+work = 182407532
+searches = 88006
+cells = 7209154
+
+[work.attack]
+pairs = 339621
+
+[work.attack.scripts]
+action = 0
+modifier = 0
+mode = 470
+ai = 0
+bot = 384449
+
+[work.attack.routes]
+work = 89548591
+searches = 22897
+cells = 4327908
+
+[work.drive]
+pairs = 17
+
+[work.drive.scripts]
+action = 0
+modifier = 0
+mode = 245
+ai = 0
+bot = 0
+
+[work.drive.routes]
+work = 15649
+searches = 1
+cells = 239

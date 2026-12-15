@@ -522,7 +522,7 @@ impl Steering {
             crowd: None,
         };
         let outcome = planner.plan(walkable, at, goal, &mut self.short);
-        budget.count(outcome.work);
+        budget.planned(outcome);
         // A plan with no cell to stand in would splice nothing in, and the walker would drop its
         // destination; it keeps its route, and steers again.
         let detour = Detour {

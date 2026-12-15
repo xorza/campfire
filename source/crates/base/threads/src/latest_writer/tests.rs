@@ -44,6 +44,8 @@ fn the_newest_value_replaces_one_not_written_and_the_newest_failure_is_taken_onc
     assert_eq!(*written.lock().unwrap(), [1, 3]);
     assert_eq!(writer.take_failure(), Some(3));
     assert_eq!(writer.take_failure(), None);
+    // 2 is the one value skipped.
+    assert_eq!(writer.skipped(), 1);
     // Closed, the writer writes the value it holds, and gives back its failure, which a failure
     // stops nothing before: 4 is written, then 5, which fails.
     writer.give(4);

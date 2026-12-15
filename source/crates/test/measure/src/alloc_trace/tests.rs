@@ -54,7 +54,7 @@ fn a_frame_is_sorted_by_where_its_file_lies_and_by_its_symbol() {
         ),
         (
             "f",
-            "crates/test/measure/src/counting_allocator.rs",
+            "crates/test/measure/src/audit_allocator.rs",
             FrameKind::Audit,
         ),
         (
@@ -101,7 +101,7 @@ fn a_trace_shows_the_allocating_call_and_the_workspaces_frames_down_to_the_fixtu
     let rendered = AllocTrace::kept_frames(
         [
             symbol("backtrace::capture", dependency, 1),
-            symbol("track", "crates/test/measure/src/counting_allocator.rs", 2),
+            symbol("track", "crates/test/measure/src/audit_allocator.rs", 2),
             symbol(
                 "__rust_alloc",
                 "crates/network/net-stack/tests/alloc/main.rs",

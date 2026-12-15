@@ -8,7 +8,9 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Research
 
+- **Client.** The client's bench target panics as it builds its cases, whatever case criterion's filter selects: `look_states::bench::pick_play`'s play fails with `FrameClocks`' resource `shown` missing, so `cargo benches` stops at the client's target and runs no target after it.
 - **Combat.** An object of a `HighlanderBody` or an `ImmortalBody` imports with no life, so Zero Hour's trees take no damage and flame never sets them aflame, and their `FireSpreadUpdate` and `FireWeaponCollide` do not import.
+- **Host.** The checkpoint thread's queue of deltas made while one is on the thread has no bound: a disk slower than the boundaries come grows it, each delta a copy of the state changed since the last, with no limit and no handling at one.
 - **Import.** A model state's `ParticleSysBone` systems, 21,064 lines of the install's, do not import, so a damaged building does not smoke and the Dragon Tank's fire wall's `FireWallSegment`, whose draw is a system at its origin alone, draws nothing.
 - **Import.** An `OCLSpecialPower`'s `OCLAdjustPositionToPassable`, which moves its aim to passable ground, is not read, so a paradrop or a Rebel Ambush cast on water or a cliff lands its units there, where no unit of them may walk.
 - **Navigation.** Two Crusaders ordered in one tick from America's base start on Tournament Desert to points 40 m or 100 m apart west of the map's middle: the second stops at a cell's center 32 m short of its goal, while ordered alone it stands at its goal.

@@ -1,8 +1,9 @@
+use core::num::NonZeroU32;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::time::Duration;
 
-use campfire_codec::{Binary, Json};
+use campfire_codec::{Binary, FlatFields, Json};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -123,6 +124,12 @@ fn each_request_round_trips_through_json() {
             }),
             r#"{"pace":{"paused":null,"speed":null}}"#,
         ),
+        (
+            ConsoleAsk::Vitals(VitalsAsk {
+                seconds: NonZeroU32::new(3).unwrap(),
+            }),
+            r#"{"vitals":{"seconds":3}}"#,
+        ),
     ];
     for (ask, text) in asks {
         let request = Request {
@@ -150,6 +157,56 @@ fn each_request_round_trips_through_json() {
         panic!("{read:?}");
     };
     assert_eq!((units.first, units.limit), (0, None));
+    // A table of vitals holds a sample at least.
+    assert!(Json::parse::<Request>(r#"{"id":3,"ask":{"vitals":{"seconds":0}}}"#).is_err());
+}
+
+#[test]
+fn a_vitals_table_aligns_each_vital_over_its_samples() {
+    #[derive(Serialize)]
+    struct Frame {
+        count: u64,
+        max: Option<u64>,
+    }
+    #[derive(Serialize)]
+    struct Sample {
+        frame: Frame,
+        process: Option<Frame>,
+    }
+    let sample = |count, max, process| {
+        FlatFields::of(&Sample {
+            frame: Frame { count, max },
+            process,
+        })
+        .unwrap()
+    };
+    let samples = [
+        sample(
+            60,
+            Some(12_345),
+            Some(Frame {
+                count: 7,
+                max: None,
+            }),
+        ),
+        sample(59, None, None),
+    ];
+    let table = VitalsTable::new(&samples, 5);
+    // The rows in the sample's order, first seen first: the process that was lost in the latest
+    // sample is a `-` there, its vitals blank.
+    let text = "\
+vital             -1   0
+frame.count       60  59
+frame.max      12345   -
+process.count      7
+process.max        -
+process                -
+";
+    assert_eq!(table.text, text);
+    assert_eq!((table.shown, table.held), (2, 5));
+    round_trips(&table, &Json::write(&table));
+    let empty = VitalsTable::new(&[], 0);
+    assert_eq!((empty.text.as_str(), empty.shown, empty.held), ("", 0, 0));
 }
 
 #[test]

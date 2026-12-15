@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use campfire_codec::JsonValue;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_host::{
-    InputsDiscarded, Listening, MatchStarted, OrdersSent, SessionWritten, TicksCaughtUp,
+    BoundNear, InputLogged, InputsDiscarded, Listening, MatchStarted, OrdersSent, SessionWritten,
+    TicksCaughtUp, VitalsSampled,
 };
-use campfire_log::LogLevel;
-use campfire_net::{LinkLossCause, LinkLost};
+use campfire_log::{LogEvent, LogLevel};
+use campfire_net::{LinkLossCause, LinkLost, ServerVitals};
 use campfire_net_payload::UnlinkReason;
 use campfire_protocol::AppliedInput;
 use campfire_verifier::Verified;
@@ -22,6 +24,14 @@ use crate::session_kind::SessionKind;
 #[derive(Debug, Default)]
 pub(crate) struct Verdict {
     failures: Vec<CheckFailure>,
+    samples: Vec<LastSample>,
+}
+
+/// The last sample of its vitals a process logged, which the check prints on a failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LastSample {
+    pub(crate) process: Process,
+    pub(crate) fields: JsonValue,
 }
 
 /// What a bot process logged of its match, the bot's index, the number of orders its script
@@ -58,17 +68,19 @@ impl BotEvents {
 }
 
 impl Verdict {
-    /// Checks that `process` succeeded, and logged no warning or error.
+    /// Checks that `process` succeeded, and logged no warning, error or bound near its end.
     pub(crate) fn process(&mut self, process: Process, outcome: ProcessOutcome, log: &ProcessLog) {
         if outcome != ProcessOutcome::Succeeded {
             self.failures.push(CheckFailure::Ended { process, outcome });
         }
-        self.warned(process, log);
+        self.read_lines(process, log);
     }
 
     /// Checks that `process` logged no warning or error but the inputs a resume discarded, which
-    /// the orders' check counts.
-    fn warned(&mut self, process: Process, log: &ProcessLog) {
+    /// the orders' check counts, and no bound near its end (11-net-stack/testing.md, The LAN check
+    /// judges by vitals), and keeps its last sample of its vitals.
+    fn read_lines(&mut self, process: Process, log: &ProcessLog) {
+        let mut last = None;
         for line in log.lines() {
             let discarded = matches!(line.read::<InputsDiscarded>(), Ok(Some(_)) | Err(_));
             if line.level >= LogLevel::Warn && !discarded {
@@ -79,6 +91,51 @@ impl Verdict {
                     fields: line.fields.clone(),
                 });
             }
+            if line.fields.text("message") == Some(BoundNear::MESSAGE) {
+                self.failures.push(CheckFailure::NearBound {
+                    process,
+                    fields: line.fields.clone(),
+                });
+            }
+            if line.target == VitalsSampled::<ServerVitals>::TARGET {
+                last = Some(&line.fields);
+            }
+        }
+        if let Some(fields) = last {
+            self.samples.push(LastSample {
+                process,
+                fields: fields.clone(),
+            });
+        }
+    }
+
+    /// Checks that the host of `session` counted in its vitals, `sampled`, each input it logged
+    /// late in `logged`, the last period's sample of its exit among them.
+    pub(crate) fn late_inputs(
+        &mut self,
+        session: SessionKind,
+        logged: &[InputLogged],
+        sampled: &[VitalsSampled<ServerVitals>],
+    ) {
+        if sampled.is_empty() {
+            self.failures.push(CheckFailure::NoVitals { session });
+            return;
+        }
+        let late = logged
+            .iter()
+            .filter(|input| input.tick > input.stamp)
+            .count();
+        let late = u64::try_from(late).expect("a count fits");
+        let counted = (sampled.iter())
+            .filter_map(|sampled| sampled.sample.inputs.late_ticks)
+            .map(|late| late.count.get())
+            .sum();
+        if late != counted {
+            self.failures.push(CheckFailure::LateInputs {
+                session,
+                logged: late,
+                counted,
+            });
         }
     }
 
@@ -89,7 +146,7 @@ impl Verdict {
             self.failures
                 .push(CheckFailure::NotStopped { process, outcome });
         }
-        self.warned(process, log);
+        self.read_lines(process, log);
     }
 
     /// Checks that the impostor bot exited with failure, and logged why its link failed: the
@@ -205,8 +262,8 @@ impl Verdict {
     }
 
     /// The failures found, less each that follows from another: with a session's host that did
-    /// not succeed, its missing session log and final hash; with its verifier that did not, the
-    /// final hash.
+    /// not succeed, its missing session log, vitals and final hash; with its verifier that did
+    /// not, the final hash.
     pub(crate) fn failures(&self) -> impl Iterator<Item = &CheckFailure> {
         let ended = |of: Process| {
             self.failures.iter().any(
@@ -214,12 +271,19 @@ impl Verdict {
             )
         };
         self.failures.iter().filter(move |failure| match failure {
-            CheckFailure::NoLog { session } => !ended(session.host()),
+            CheckFailure::NoLog { session } | CheckFailure::NoVitals { session } => {
+                !ended(session.host())
+            }
             CheckFailure::NotVerified { session } => {
                 !ended(session.host()) && !ended(session.verifier())
             }
             _ => true,
         })
+    }
+
+    /// The last sample of each process that logged one, in the order the check read them.
+    pub(crate) fn samples(&self) -> &[LastSample] {
+        &self.samples
     }
 }
 

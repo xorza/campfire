@@ -14,6 +14,7 @@ use campfire_store::internals::TestDir;
 
 use super::*;
 use crate::test_app;
+use crate::view::package_source::package_loads::LoadTotals;
 use crate::view::package_source::reach_in::package;
 
 #[test]
@@ -29,7 +30,8 @@ fn a_path_reads_its_packages_file_checked_against_its_index() {
         "other",
         &[("client/models/tank.glb", b"glTF other")],
     );
-    let source = PackageAssets::new([mode, other].map(Arc::new));
+    let loads = Arc::new(PackageLoads::default());
+    let source = PackageAssets::new([mode, other].map(Arc::new), Arc::clone(&loads));
     let read = |path: &str| {
         block_on(async {
             let mut reader = source.read(Path::new(path)).await?;
@@ -59,6 +61,15 @@ fn a_path_reads_its_packages_file_checked_against_its_index() {
         read("0/client/models/tank.glb"),
         Err(AssetReaderError::Io(_))
     ));
+    // Seven reads, of which the four not found and the changed file failed, and none waited.
+    let totals = LoadTotals {
+        begun: 7,
+        ended: 7,
+        failed: 5,
+        waited: 0,
+        waited_ns: 0,
+    };
+    assert_eq!(loads.totals(), totals);
     // The asset path of a package's file names the source.
     let path = PackagePath::parse("client/models/tank.glb").unwrap();
     assert_eq!(
@@ -117,7 +128,8 @@ fn models(test_dir: &TestDir, names: &[&str]) -> PackageAssets {
         .iter()
         .map(|(path, bytes)| (path.as_str(), *bytes))
         .collect();
-    PackageAssets::new([Arc::new(package(test_dir, "mode", &files))])
+    let loads = Arc::new(PackageLoads::default());
+    PackageAssets::new([Arc::new(package(test_dir, "mode", &files))], loads)
 }
 
 #[test]
@@ -139,10 +151,16 @@ fn at_most_four_models_read_at_once_and_a_texture_waits_for_none() {
     assert!(block_on(poll_once(fifth.as_mut())).is_none());
     let texture = pin!(source.read(Path::new("0/client/textures/sand.ktx2")));
     assert!(block_on(poll_once(texture)).is_some());
-    // Dropping one reader lets the fifth read.
+    // Dropping one reader lets the fifth read, the one read that waited for a permit; six began,
+    // and five ended.
+    let begun = source.loads.totals();
+    assert_eq!((begun.begun, begun.ended, begun.waited), (6, 5, 0));
     held.pop();
     let read = block_on(poll_once(fifth.as_mut())).expect("a permit is free");
     assert!(read.is_ok());
+    let ended = source.loads.totals();
+    assert_eq!((ended.begun, ended.ended, ended.waited), (6, 6, 1));
+    assert_eq!(ended.failed, 0);
 }
 
 /// What the gated loaders count: the loads that read their file, those under way, and the most

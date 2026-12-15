@@ -9,6 +9,7 @@ pub(crate) enum ToolName {
     GameStart,
     GameStop,
     GameEvents,
+    GameVitals,
     SimStatus,
     SimUnits,
     SimRun,

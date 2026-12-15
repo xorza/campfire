@@ -10,7 +10,10 @@ use bevy::app::App;
 use campfire_bots::{BotNames, BotScript};
 use campfire_common::ErrorReport;
 use campfire_console::GameRole;
-use campfire_host::{ConsoleStdio, KeyFile, KeyFileError, OrderFile, Os, SessionSigner, exit_code};
+use campfire_host::{
+    ConsoleStdio, KeyFile, KeyFileError, OrderFile, Os, ProcessVitalsLost, SessionSigner,
+    VitalsPeriod, VitalsSampler, exit_code,
+};
 use campfire_logging::{LogTap, Logging};
 use campfire_net::{ClientConsole, SimClientPlugin};
 use campfire_net_connection::Connect;
@@ -18,7 +21,15 @@ use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
 use campfire_protocol::Signer;
 use campfire_store::SecretFile;
+use campfire_vitals::{CountingAllocator, ProcessVitals};
 use tracing::error;
+
+pub use crate::client_vitals::ClientVitals;
+pub use crate::window_vitals::WindowSection;
+pub use crate::window_vitals::asset_counts::AssetCounts;
+pub use crate::window_vitals::gpu_section::GpuSection;
+pub use crate::window_vitals::load_vitals::LoadSection;
+pub use crate::window_vitals::pass_clocks::PassSection;
 
 use crate::client_module::ClientEnd;
 use crate::command_line::{Args, CommandLine, ConsoleArg};
@@ -30,6 +41,7 @@ mod action_names;
 mod build_preview;
 mod client_module;
 mod client_packages;
+mod client_vitals;
 mod command_line;
 mod command_panel;
 mod connection;
@@ -67,26 +79,32 @@ mod test_app;
 mod ui_style;
 mod use_click;
 mod view;
+mod vitals_overlay;
 mod window_frame;
 mod window_leave;
+mod window_vitals;
 
 /// What the terminal shows when `RUST_LOG` does not say: the renderer's validation layers report
-/// through `wgpu_hal`, loudly, in debug builds.
-const TERMINAL_FILTER: &str = "info,wgpu=error,wgpu_hal=off,naga=warn";
+/// through `wgpu_hal`, loudly, in debug builds, and a vitals' sample is a JSON line the log file
+/// keeps.
+const TERMINAL_FILTER: &str = "info,wgpu=error,wgpu_hal=off,naga=warn,campfire_vitals=warn";
 /// What the log file holds when `CAMPFIRE_LOG_FILTER` does not say: Campfire's messages down to
 /// `debug`, and the network stack's rollbacks; of the rest, `info` and above, without the
 /// renderer's validation layers.
 const FILE_FILTER: &str = "info,campfire_client=debug,campfire_host=debug,campfire_net=debug,campfire_script=debug,\
                            campfire_net_prediction=debug,wgpu=warn,wgpu_hal=off,naga=warn";
 
-/// Runs the client as its command line asks, and gives the exit code it ends with.
-pub fn run() -> ExitCode {
+/// Runs the client as its command line asks, its process's vitals counted by `allocator`, its
+/// global allocator, and gives the exit code it ends with.
+pub fn run(allocator: &'static CountingAllocator) -> ExitCode {
     let log = Logging {
         terminal: TERMINAL_FILTER,
         file: FILE_FILTER,
     }
     .start();
-    match launch(&log.tap) {
+    let process =
+        ProcessVitalsLost::report(ProcessVitals::open(allocator, Arc::clone(&log.counts)));
+    match launch(&log.tap, process) {
         Ok(code) => code,
         Err(error) => {
             if !matches!(error, ClientLaunchError::CommandLine(_)) {
@@ -97,9 +115,9 @@ pub fn run() -> ExitCode {
     }
 }
 
-/// Starts the client and runs it, its console's events taken from `tap`: the exit code of its
-/// end, or the refusal that ended its start.
-fn launch(tap: &LogTap) -> Result<ExitCode, ClientLaunchError> {
+/// Starts the client and runs it, its console's events taken from `tap`, its vitals sampling
+/// `process`'s: the exit code of its end, or the refusal that ended its start.
+fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, ClientLaunchError> {
     let line = Logging::command_line::<CommandLine>(env::args_os())
         .map_err(ClientLaunchError::CommandLine)?;
     let args = Args::try_from(line)?;
@@ -128,6 +146,7 @@ fn launch(tap: &LogTap) -> Result<ExitCode, ClientLaunchError> {
             mode_dir: path::absolute(&args.mode)
                 .expect("the mode loaded from its directory, so its path resolves"),
             camera,
+            passes: args.passes,
         },
     };
     let sim_client = SimClientPlugin {
@@ -149,6 +168,12 @@ fn launch(tap: &LogTap) -> Result<ExitCode, ClientLaunchError> {
     let mut app = App::new();
     end.add(&mut app, &packages);
     app.add_plugins((sim_client, LinkWatchPlugin));
+    ClientVitals::install(&mut app, VitalsPeriod::of_env());
+    if let Some(process) = process {
+        app.world_mut()
+            .resource_mut::<VitalsSampler<ClientVitals>>()
+            .hold(process);
+    }
     if let Some(stdio) = stdio {
         app.insert_resource(stdio);
         app.init_resource::<ClientConsole>();

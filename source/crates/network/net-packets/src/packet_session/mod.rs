@@ -10,12 +10,16 @@ use campfire_net_payload::{
     AppCode, OpenedPayload, OutgoingPayload, PacketNumber, PacketSessionQueues, PayloadFate,
     PayloadKind, UnlinkReason,
 };
+use campfire_vitals::SampleWindow;
 
 use crate::bandwidth_limiter::BandwidthLimiter;
 use crate::connection_id::ConnectionId;
 use crate::header::{AckFields, CHALLENGE_LEN, CLOSE_LEN, Header, PacketType};
 use crate::packet_numbers;
 use crate::packet_session_setup::PacketSessionSetup;
+use crate::packet_session_vitals::{
+    PacketSessionLevels, PacketSessionSection, PacketSessionVitals,
+};
 use crate::path_state::PathState;
 use crate::protection::Protection;
 use crate::received_window::{ReceivedWindow, WINDOW};
@@ -72,8 +76,7 @@ pub(crate) struct PacketSession {
     /// What the control packets' buffers are split from, so that a Ping, an ACK or a close
     /// allocates nothing once the IO dropped the ones before it.
     control: ByteArena,
-    #[cfg(feature = "internals")]
-    counts: internals::PacketSessionCounts,
+    vitals: PacketSessionVitals,
 }
 
 #[derive(Debug)]
@@ -167,8 +170,7 @@ impl PacketSession {
             path_outcome: None,
             state: State::Open,
             control: ByteArena::new(CONTROL_ARENA_BYTES, 0),
-            #[cfg(feature = "internals")]
-            counts: internals::PacketSessionCounts::default(),
+            vitals: PacketSessionVitals::default(),
         }
     }
 
@@ -205,6 +207,12 @@ impl PacketSession {
     /// and the tag.
     pub(crate) fn overhead(&self) -> usize {
         self.prefix.map_or(0, |_| ConnectionId::LEN) + Header::MAX_LEN + self.protection.tag_len()
+    }
+
+    /// Its vitals in `window`.
+    pub(crate) fn take_vitals(&mut self, window: SampleWindow) -> PacketSessionSection {
+        let levels = PacketSessionLevels::of(&self.path, &self.sent, self.failed_opens);
+        self.vitals.take(window, levels)
     }
 
     /// The bytes on the wire the packet session sends at `now`: the window's room within the
@@ -303,6 +311,7 @@ impl PacketSession {
         for payload in queues.take_sends() {
             if room == 0 {
                 self.fates.push(PayloadFate::Lost(payload.token));
+                self.vitals.held_back.add(1);
                 continue;
             }
             room -= 1;
@@ -339,6 +348,7 @@ impl PacketSession {
         };
         self.sent.on_sent(sent, &mut self.path.reno);
         self.last_sent = now;
+        self.vitals.sent.add(1);
         out.push(Transmit {
             path: Path::Peer,
             datagram,
@@ -394,8 +404,15 @@ impl PacketSession {
             self.sent.on_sent(sent, &mut self.path.reno);
         }
         self.last_sent = now;
-        #[cfg(feature = "internals")]
-        self.counts.count(packet_type);
+        self.vitals.sent.add(1);
+        match packet_type {
+            PacketType::Ping => self.vitals.pings.add(1),
+            PacketType::AckOnly => self.vitals.ack_only.add(1),
+            PacketType::Payload
+            | PacketType::PathChallenge
+            | PacketType::PathResponse
+            | PacketType::Close => {}
+        }
         out.push(Transmit { path, datagram });
     }
 
@@ -490,6 +507,7 @@ impl PacketSession {
             State::Open => {}
         }
         let Ok(header) = Header::read(&datagram) else {
+            self.vitals.malformed.add(1);
             return Received::Dropped;
         };
         let number = self.received.expand(header.number);
@@ -498,6 +516,7 @@ impl PacketSession {
             || (payload && self.received.is_below_pending(number))
             || !self.received.is_new(number)
         {
+            self.vitals.duplicates.add(1);
             return Received::Dropped;
         }
         let header_len = header.len();
@@ -516,6 +535,7 @@ impl PacketSession {
             }
         };
         if (header.packet_type.body_len()).is_some_and(|len| len != content_len) {
+            self.vitals.malformed.add(1);
             return Received::Dropped;
         }
         let largest = self.received.is_largest(number);
@@ -748,35 +768,14 @@ impl PacketSession {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
-    use crate::header::PacketType;
     use crate::packet_session::PacketSession;
-
-    /// The packets of its own that a packet session sent, which a bench reads: each accumulates
-    /// over the packet session's life.
-    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-    pub struct PacketSessionCounts {
-        /// `Ping`s: the first packet, the keep-alives and the probes.
-        pub pings: u64,
-        /// Packets that carry only an ACK.
-        pub ack_only: u64,
-    }
-
-    impl PacketSessionCounts {
-        pub(crate) const fn count(&mut self, packet_type: PacketType) {
-            match packet_type {
-                PacketType::Ping => self.pings += 1,
-                PacketType::AckOnly => self.ack_only += 1,
-                PacketType::Payload
-                | PacketType::PathChallenge
-                | PacketType::PathResponse
-                | PacketType::Close => {}
-            }
-        }
-    }
+    use crate::packet_session_vitals::{PacketSessionLevels, PacketSessionSection};
 
     impl PacketSession {
-        pub(crate) const fn counts(&self) -> PacketSessionCounts {
-            self.counts
+        /// Its vitals since it opened, as a bench reads them.
+        pub(crate) fn lifetime_vitals(&mut self) -> PacketSessionSection {
+            let levels = PacketSessionLevels::of(&self.path, &self.sent, self.failed_opens);
+            self.vitals.lifetime(levels)
         }
     }
 }

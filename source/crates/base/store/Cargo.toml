@@ -16,7 +16,9 @@ internals = [
 [dependencies]
 campfire-platform.workspace = true
 campfire-threads.workspace = true
+campfire-vitals.workspace = true
 
+serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 zeroize = { workspace = true, features = ["alloc"] }
 

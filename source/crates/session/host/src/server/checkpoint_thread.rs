@@ -5,6 +5,7 @@ use campfire_protocol::{Checkpoint, CheckpointBegun, SnapshotFingerprint};
 use campfire_sim::{EntityIndex, StateDelta, StateRegistry};
 use campfire_threads::Exchange;
 use campfire_threads::Job;
+use campfire_vitals::{Counter, SampleWindow};
 
 use crate::faults::error::SnapshotWriteError;
 use crate::server::snapshot_dir::SnapshotDir;
@@ -19,11 +20,15 @@ use crate::server::snapshot_dir::SnapshotDir;
 #[derive(Debug)]
 pub(crate) struct CheckpointThread {
     exchange: Exchange<CheckpointWork, Returned>,
+
     /// The deltas made while one was on the thread, in order: each goes as the one before comes
     /// back, so a queued one means one is on the thread.
     queued: VecDeque<CheckpointWork>,
     /// Jobs given back, whose buffers the next queued delta reuses.
     spares: Vec<CheckpointWork>,
+    /// The deltas that queued (02-engine-core.md, A worker counts what it skipped and what it held
+    /// back).
+    held_back: Counter,
 }
 
 /// What the main thread sends the checkpoint thread: the state changed since the last job, the
@@ -76,6 +81,7 @@ impl CheckpointThread {
             exchange,
             queued: VecDeque::new(),
             spares: Vec::new(),
+            held_back: Counter::default(),
         }
     }
 
@@ -107,6 +113,7 @@ impl CheckpointThread {
         job.begun = begun;
         write(&mut job.delta);
         self.queued.push_back(job);
+        self.held_back.add(1);
     }
 
     /// What the delta on the thread came back as, once it did; the next queued one then goes.
@@ -122,6 +129,11 @@ impl CheckpointThread {
         let returned = self.exchange.wait()?;
         self.send_queued();
         Some(returned)
+    }
+
+    /// The deltas that queued behind one on the thread since the last take of `window`.
+    pub(crate) const fn take_held_back(&mut self, window: SampleWindow) -> u64 {
+        self.held_back.take(window)
     }
 
     fn send_queued(&mut self) {
@@ -188,6 +200,8 @@ mod tests {
         };
         thread.send(Some(begun), |delta| registry.changes(&mut world, delta));
         assert_eq!(thread.queued.len(), 3);
+        assert_eq!(thread.take_held_back(SampleWindow::Second), 3);
+        assert_eq!(thread.take_held_back(SampleWindow::Second), 0);
         let mut answers = Vec::new();
         while let Some(returned) = thread.wait() {
             answers.push(returned);

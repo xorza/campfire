@@ -14,6 +14,7 @@ internals = ["campfire-codec/internals", "campfire-values/internals"]
 campfire-codec.workspace = true
 campfire-common.workspace = true
 campfire-values.workspace = true
+campfire-vitals.workspace = true
 
 derive_more = { workspace = true, features = ["display"] }
 serde = { workspace = true, features = ["derive", "std"] }

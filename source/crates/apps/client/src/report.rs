@@ -13,11 +13,14 @@ use bevy::render::view::window::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::transform::components::Transform;
 use bevy::window::{PrimaryWindow, Window};
 use campfire_common::{ErrorReport, MapName, Tick, Version};
-use campfire_host::{ClientLayout, JoinState, NewReport, ReportDir, ReportFile, ReportKey};
+use campfire_host::{
+    ClientLayout, JoinState, NewReport, ReportDir, ReportFile, ReportKey, VitalsSampler,
+};
 use campfire_sim::SimTick;
 use campfire_values::PackageName;
 use tracing::{error, info};
 
+use crate::client_vitals::ClientVitals;
 use crate::input_map::{Act, InputMap};
 use crate::selection::{Selection, SelectionSystems};
 use crate::view::camera_rig::CameraRig;
@@ -25,7 +28,7 @@ use crate::view::view_systems::ViewSystems;
 use crate::window_frame;
 
 /// The report chord, by the key map: it writes a report of the frame the client draws into the
-/// client's data directory, its facts and its screenshot, and asks a local match's keys for its
+/// client's data directory, its facts, its vitals' ring and its screenshot, and asks a local match's keys for its
 /// server's log (02-engine-core.md, A report is a folder of plain files). As its own resource, what
 /// every report of the client holds the same: the data directory it writes into, the mode's name
 /// and directory, and the map's name.
@@ -62,7 +65,11 @@ impl ReportPlugin {
     /// renderer captured the frame.
     fn press(
         (reporter, state, tick): (Res<'_, Self>, Res<'_, JoinState>, Res<'_, SimTick>),
-        (selection, rig): (Res<'_, Selection>, Res<'_, CameraRig>),
+        (selection, rig, vitals): (
+            Res<'_, Selection>,
+            Res<'_, CameraRig>,
+            Res<'_, VitalsSampler<ClientVitals>>,
+        ),
         camera: Single<'_, '_, &Transform, With<Camera3d>>,
         window: Single<'_, '_, &Window, With<PrimaryWindow>>,
         mut commands: Commands<'_, '_>,
@@ -97,6 +104,10 @@ impl ReportPlugin {
             }
         };
         info!(dir = %dir.path().display(), "wrote the report");
+        if let Err(problem) = dir.write_vitals(vitals.ring()) {
+            let file = dir.vitals();
+            error!(file = %file.display(), error = %ErrorReport::of(&problem), "could not write the vitals");
+        }
         commands.trigger(ReportTaken { key });
         commands.spawn(Screenshot::primary_window()).observe(
             move |captured: On<'_, '_, ScreenshotCaptured>| {

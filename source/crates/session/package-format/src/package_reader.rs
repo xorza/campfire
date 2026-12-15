@@ -2,16 +2,18 @@ use std::collections::BTreeMap;
 use std::iter;
 use std::str;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use campfire_codec::{Binary, Toml};
 use campfire_common::PackageFingerprint;
 use campfire_values::PackagePath;
-use serde::Serialize;
+use campfire_vitals::SharedCounter;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::content_hash::ContentHash;
 use crate::error::ContentError;
-use crate::file_index::{FileIndex, FileRow};
+use crate::file_index::{FileIndex, PlacedRow};
 use crate::package_source::PackageSource;
 
 /// A package's files as its client reads them, on demand: its index, and the source it reads
@@ -25,6 +27,22 @@ pub struct PackageReader {
     /// Each row whose bytes the source holds at another path, by its path: the first path of its
     /// SHA-256 that the source holds.
     elsewhere: BTreeMap<PackagePath, PackagePath>,
+    /// Whether each row was read, by its place, so a read of one read before counts, as what was
+    /// read once is to stay in memory (02-engine-core.md, A package reader counts its reads, and a
+    /// read again).
+    read: Box<[AtomicBool]>,
+    files: SharedCounter,
+    bytes: SharedCounter,
+    again: SharedCounter,
+}
+
+/// The reads of a package's files since its open: the files and their bytes, and the reads of a
+/// file read before.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageReads {
+    pub files: u64,
+    pub bytes: u64,
+    pub again: u64,
 }
 
 impl PackageReader {
@@ -68,11 +86,25 @@ impl PackageReader {
                 }
             }
         }
+        let read = (0..index.len()).map(|_| AtomicBool::new(false)).collect();
         Ok(Self {
             index,
             source,
             elsewhere,
+            read,
+            files: SharedCounter::new(),
+            bytes: SharedCounter::new(),
+            again: SharedCounter::new(),
         })
+    }
+
+    /// Its reads since its open.
+    pub fn reads(&self) -> PackageReads {
+        PackageReads {
+            files: self.files.total(),
+            bytes: self.bytes.total(),
+            again: self.again.total(),
+        }
     }
 
     pub fn fingerprint(&self) -> PackageFingerprint {
@@ -94,11 +126,11 @@ impl PackageReader {
     /// The bytes of any file of the package, as an asset is read when it is drawn: read now, and
     /// checked against its row. A path the index does not list is missing.
     pub fn read_file(&self, path: &PackagePath) -> Result<Vec<u8>, ContentError> {
-        let row = self
+        let placed = self
             .index
-            .row(path)
+            .placed(path)
             .ok_or_else(|| ContentError::Missing { path: path.clone() })?;
-        self.read_row(path, row)
+        self.read_row(path, placed)
     }
 
     /// The TOML data file at `path`, which a load does not keep, read now, checked against its
@@ -128,17 +160,20 @@ impl PackageReader {
         })
     }
 
-    /// The bytes of the file at `path`, whose row is `row`, read from where the source holds
+    /// The bytes of the file at `path`, whose row is `placed`, read from where the source holds
     /// them no further than its row's size, and refused, by the path read, when they differ from
-    /// it.
-    pub(crate) fn read_row(
-        &self,
-        path: &PackagePath,
-        row: FileRow,
-    ) -> Result<Vec<u8>, ContentError> {
+    /// it; counted as read once the source gave them.
+    fn read_row(&self, path: &PackagePath, placed: PlacedRow) -> Result<Vec<u8>, ContentError> {
+        let PlacedRow { row, place } = placed;
         let at = self.elsewhere.get(path).unwrap_or(path);
         let bytes = self.source.read(at, row.size)?;
         let size = u64::try_from(bytes.len()).expect("a file length fits u64");
+        self.files.add(1);
+        self.bytes.add(size);
+        let place = usize::try_from(place).expect("a place fits usize");
+        if self.read[place].swap(true, Ordering::Relaxed) {
+            self.again.add(1);
+        }
         if size != row.size || ContentHash::of(&bytes) != row.sha256 {
             return Err(ContentError::Changed { path: at.clone() });
         }

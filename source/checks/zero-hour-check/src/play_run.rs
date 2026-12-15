@@ -49,6 +49,7 @@ use crate::pins::{
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
+use crate::play_work::{PlayWork, WorkSlot};
 use crate::power_play::PowerPlay;
 use crate::repair_play::RepairPlay;
 use crate::salvage_play::SalvagePlay;
@@ -79,13 +80,15 @@ pub(crate) struct PlayRunner<'a> {
     pub(crate) rate: NonZeroU32,
 }
 
-/// A play's run: the failures it found as it played, each as it displays, and what it measured,
-/// none when it did not end, or its packages or its probe failed.
+/// A play's run: the failures it found as it played, each as it displays, what it measured, none
+/// when it did not end, or its packages or its probe failed, and the work its match did, none
+/// when its match did not end.
 #[derive(Debug)]
 pub(crate) struct PlayRun {
     pub(crate) play: Play,
     pub(crate) failures: Vec<String>,
     pub(crate) outcome: Option<PlayOutcome>,
+    pub(crate) work: Option<PlayWork>,
 }
 
 /// What a play measured, which the check judges against what it expects.
@@ -179,38 +182,50 @@ impl PlayRunner<'_> {
                     play,
                     failures: vec![ErrorReport::of(&CheckError::Load(error)).to_string()],
                     outcome: None,
+                    work: None,
                 };
             }
         };
         let mut failures = Vec::new();
-        let outcome = self.outcome(play, packages, &mut failures);
+        let work = WorkSlot::default();
+        let outcome = self.outcome(play, packages, &work, &mut failures);
         PlayRun {
             play,
             failures: failures.iter().map(ToString::to_string).collect(),
             outcome,
+            work: work.take(),
         }
     }
 
     /// The tools the selection gives `play` in a match of `packages`: its probe, if it asks one,
-    /// resolved before the play runs, and its record; or why its probe fails.
-    fn tools(&self, play: Play, packages: &ModePackages) -> Result<PlayTools, CheckFailure> {
+    /// resolved before the play runs, its record, and `work`, where its match leaves its work; or
+    /// why its probe fails.
+    fn tools(
+        &self,
+        play: Play,
+        packages: &ModePackages,
+        work: &WorkSlot,
+    ) -> Result<PlayTools, CheckFailure> {
         let probe = self.selection.probe(play);
         let probe = probe.map(|probe| probe.resolve(packages.load_books(), self.rate));
         Ok(PlayTools {
             probe: probe.transpose()?,
             record: self.selection.record(),
+            work: work.clone(),
         })
     }
 
-    /// What `play` measured in a match of `packages`, with the tools the selection gives it; the
-    /// failures it finds, its probe's among them, go to `failures`.
+    /// What `play` measured in a match of `packages`, with the tools the selection gives it, its
+    /// match's work left in `work`; the failures it finds, its probe's among them, go to
+    /// `failures`.
     fn outcome(
         &self,
         play: Play,
         packages: ModePackages,
+        work: &WorkSlot,
         failures: &mut Vec<CheckFailure>,
     ) -> Option<PlayOutcome> {
-        let tools = self.tools(play, &packages);
+        let tools = self.tools(play, &packages, work);
         let tools = tools.map_err(|failure| failures.push(failure)).ok()?;
         let rate = self.rate;
         Some(match play {

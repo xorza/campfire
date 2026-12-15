@@ -6,6 +6,7 @@ use bevy_ecs::world::World;
 use campfire_protocol::SignedReceipt;
 use campfire_store::{DurableDir, DurableFile, EXIT_WAIT};
 use campfire_threads::{CloseWait, Job, LatestWriter};
+use campfire_vitals::{Counter, SampleWindow};
 
 use crate::client::client_dir::ClientDir;
 use crate::faults::WorkerFaults;
@@ -17,14 +18,25 @@ use crate::faults::fault::Fault;
 /// not yet written, and takes back the newest failure to log. The app closes it as it exits,
 /// which writes the receipt it holds, then ends the worker, waiting `EXIT_WAIT` at most.
 #[derive(Resource, Debug)]
-pub struct ReceiptWriter(LatestWriter<SignedReceipt, ReceiptWriteError>);
+pub struct ReceiptWriter {
+    writer: LatestWriter<SignedReceipt, ReceiptWriteError>,
+    /// The writer's skipped receipts, as the samples took them.
+    skipped: Counter,
+}
 
 impl ReceiptWriter {
+    /// The receipts a newer one replaced before the worker wrote them, since the last take of
+    /// `window` (02-engine-core.md, A worker counts what it skipped and what it held back).
+    pub fn take_skipped(&mut self, window: SampleWindow) -> u64 {
+        self.skipped.advance_to(self.writer.skipped());
+        self.skipped.take(window)
+    }
+
     /// A writer into the data directory `data`, which it holds locked while it runs.
     pub fn start(data: Arc<ClientDir>) -> Self {
         let mut bytes = Vec::new();
         let mut made = false;
-        Self(LatestWriter::start(
+        let writer = LatestWriter::start(
             Job::Receipts,
             move |receipt: &SignedReceipt| {
                 // The directory is made once, with the first receipt.
@@ -41,17 +53,21 @@ impl ReceiptWriter {
                 wait: EXIT_WAIT,
                 unwritten: |waited| ReceiptWriteError::Unwritten { waited },
             },
-        ))
+        );
+        Self {
+            writer,
+            skipped: Counter::default(),
+        }
     }
 
     /// Hands `receipt` to the writer, in place of one it has not taken yet.
     pub fn give(&self, receipt: SignedReceipt) {
-        self.0.give(receipt);
+        self.writer.give(receipt);
     }
 
     /// Reports to `WorkerFaults` the newest write that failed since the last frame.
     pub fn report_failure(writer: Option<Res<'_, Self>>, mut faults: ResMut<'_, WorkerFaults>) {
-        if let Some(failure) = writer.and_then(|writer| writer.0.take_failure()) {
+        if let Some(failure) = writer.and_then(|writer| writer.writer.take_failure()) {
             faults.report(Fault::Receipt(failure));
         }
     }
@@ -62,7 +78,7 @@ impl ReceiptWriter {
         let Some(writer) = world.remove_resource::<Self>() else {
             return;
         };
-        if let Some(failure) = writer.0.close() {
+        if let Some(failure) = writer.writer.close() {
             world
                 .resource_mut::<WorkerFaults>()
                 .report(Fault::Receipt(failure));
@@ -81,7 +97,7 @@ pub(crate) mod internals {
         /// Waits until the writer wrote each receipt it was given, or `timeout` passes; whether
         /// it did. A test that reads a receipt's file waits here.
         pub fn wait_settled(&self, timeout: Duration) -> bool {
-            self.0.wait_settled(timeout)
+            self.writer.wait_settled(timeout)
         }
     }
 }

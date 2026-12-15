@@ -10,7 +10,7 @@ use campfire_combat::{Combat, OnDeath, Respawn};
 use campfire_common::{PlayerSlot, Ticks};
 use campfire_geometry::{Bounds, Grid};
 use campfire_math::{Num, Vec3};
-use campfire_measure::{AllocAudit, Allowed, CallSite, CountingAllocator};
+use campfire_measure::{AllocAudit, Allowed, AuditAllocator, CallSite};
 use campfire_orders::{Orders, OrdersDirective};
 use campfire_players::OrderUnits;
 use campfire_sim::internals::SimWorldInternals;
@@ -21,7 +21,7 @@ use campfire_values::Team;
 use campfire_vision::{Sight, Vision};
 
 #[global_allocator]
-static GLOBAL: CountingAllocator = CountingAllocator;
+static GLOBAL: AuditAllocator = AuditAllocator::new();
 
 /// The units on each side.
 const SIDE: i64 = 8;

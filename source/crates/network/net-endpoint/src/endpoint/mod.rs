@@ -22,6 +22,7 @@ use campfire_net_payload::{AppCode, PacketSessionQueues, UnlinkReason};
 use campfire_net_timeline::Clock;
 use campfire_threads::{Job, Worker};
 
+use crate::endpoint_vitals_source::EndpointVitalsSource;
 use crate::frame_wake::FrameWake;
 use crate::link_binding::LinkBinding;
 use crate::packet_session_link::PacketSessionLink;
@@ -54,7 +55,7 @@ impl<Io> fmt::Debug for Driver<Io> {
 /// (11-net-stack/packet-session.md, The endpoint is generic over its IO, and the establishment and
 /// the seal are trait objects).
 #[derive(Component, Debug)]
-#[component(on_discard = Self::on_discard)]
+#[component(on_insert = Self::on_insert, on_discard = Self::on_discard)]
 pub struct Endpoint<Io: DatagramIo> {
     runtime: Arc<EndpointRuntime<Io, Entity>>,
     /// None only while the pass moves from the frame to its thread.
@@ -208,6 +209,19 @@ impl<Io: DatagramIo> Endpoint<Io> {
         }
     }
 
+    /// Gives the endpoint's entity the reader of its vitals.
+    fn on_insert(mut world: DeferredWorld<'_>, context: HookContext) {
+        let entity = context.entity;
+        let reader = (world.get::<Self>(entity))
+            .expect("the hook runs as the endpoint is inserted")
+            .runtime
+            .vitals_reader();
+        world
+            .commands()
+            .entity(entity)
+            .insert(EndpointVitalsSource(reader));
+    }
+
     /// Ends the link of a started endpoint's entity as the endpoint leaves it, with the code its
     /// drop closes each packet session with.
     fn on_discard(mut world: DeferredWorld<'_>, context: HookContext) {
@@ -328,16 +342,15 @@ impl<Io: DatagramIo> Host<Entity> for EndpointHost<'_, '_, '_, Io> {
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
     use bevy_ecs::entity::Entity;
-    use campfire_net_packets::DatagramIo;
-    use campfire_net_packets::internals::PacketSessionCounts;
+    use campfire_net_packets::{DatagramIo, PacketSessionSection};
 
     use crate::endpoint::Endpoint;
 
     impl<Io: DatagramIo> Endpoint<Io> {
-        /// The counts of the packet session that `carrier`, the endpoint's entity or one of its
-        /// links, carries.
-        pub fn packet_session_counts(&self, carrier: Entity) -> Option<PacketSessionCounts> {
-            self.runtime.packet_session_counts(carrier)
+        /// The vitals since it opened of the packet session that `carrier`, the endpoint's entity
+        /// or one of its links, carries.
+        pub fn packet_session_lifetime(&self, carrier: Entity) -> Option<PacketSessionSection> {
+            self.runtime.packet_session_lifetime(carrier)
         }
     }
 }

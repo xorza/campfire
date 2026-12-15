@@ -18,7 +18,7 @@ use crate::error::ContentError;
 /// builder hands to the writer of `package.index`.
 #[derive(Debug)]
 pub struct FileIndex {
-    rows: BTreeMap<PackagePath, FileRow>,
+    rows: BTreeMap<PackagePath, PlacedRow>,
     fingerprint: PackageFingerprint,
 }
 
@@ -34,6 +34,14 @@ pub struct EncodedIndex {
 pub(crate) struct FileRow {
     pub(crate) size: u64,
     pub(crate) sha256: ContentHash,
+}
+
+/// A row, and its place among the index's rows in the order of their paths, which a reader's
+/// count of each file's reads is kept by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PlacedRow {
+    pub(crate) row: FileRow,
+    pub(crate) place: u32,
 }
 
 /// A path, or a directory on its way, as a check of an index's paths first met it.
@@ -86,6 +94,9 @@ impl FileIndex {
             return Err(ContentError::IndexLen);
         }
         let fingerprint = PackageFingerprint::of(bytes);
+        let rows = (rows.into_iter().zip(0..))
+            .map(|((path, row), place)| (path, PlacedRow { row, place }))
+            .collect();
         Ok(Self { rows, fingerprint })
     }
 
@@ -154,9 +165,14 @@ impl FileIndex {
         self.fingerprint
     }
 
-    /// The row of the file at `path`, if the package holds one.
-    pub(crate) fn row(&self, path: &PackagePath) -> Option<FileRow> {
+    /// The row of the file at `path` and its place, if the package holds one.
+    pub(crate) fn placed(&self, path: &PackagePath) -> Option<PlacedRow> {
         self.rows.get(path).copied()
+    }
+
+    /// How many files it lists.
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
     }
 
     /// Every file's path, in their order.
@@ -166,7 +182,7 @@ impl FileIndex {
 
     /// Every file's path and row, in the order of their paths.
     pub(crate) fn rows(&self) -> impl Iterator<Item = (&PackagePath, FileRow)> {
-        self.rows.iter().map(|(path, row)| (path, *row))
+        self.rows.iter().map(|(path, placed)| (path, placed.row))
     }
 
     fn encode_rows(rows: &BTreeMap<PackagePath, FileRow>) -> Vec<u8> {

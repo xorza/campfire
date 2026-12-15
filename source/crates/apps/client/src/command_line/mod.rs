@@ -13,13 +13,15 @@ use clap::{Parser, ValueEnum};
 use secp256k1::XOnlyPublicKey;
 
 use crate::command_line::error::{ArgsError, ServerAddressError, TeamNameError, UnknownTeam};
+use crate::window_vitals::pass_clocks::PassTimes;
 
 pub(crate) mod error;
 
 /// What the command line names: the orders file a bot plays, the player's key file, whether the
 /// player plays or watches and the teams it watches, the mode to play and its map, and the server:
 /// as its listing gives it, a local one, or a local one that replays a report, each with the data
-/// directory; a report names the mode, the map and the role itself.
+/// directory; a report names the mode, the map and the role itself; and whether a window times its
+/// render passes.
 #[derive(Debug)]
 pub(crate) struct Args {
     pub(crate) bot: Option<OrderFile>,
@@ -29,6 +31,7 @@ pub(crate) struct Args {
     pub(crate) map: Option<MapName>,
     pub(crate) server: PlayedServer,
     pub(crate) console: Option<ConsoleArg>,
+    pub(crate) passes: PassTimes,
 }
 
 /// Where a game's console reads its requests and writes its replies.
@@ -122,6 +125,10 @@ struct Player {
     /// client
     #[arg(long, value_name = "STREAMS")]
     console: Option<ConsoleArg>,
+    /// Times each render pass on the GPU, which the vitals' panel shows, at the cost of a query
+    /// in each pass (02-engine-core.md, The GPU's pass times on request)
+    #[arg(long, conflicts_with = "bot")]
+    gpu_times: bool,
 }
 
 /// A session on a server elsewhere, as its listing gives it.
@@ -201,6 +208,9 @@ struct Report {
     data: Option<PathBuf>,
     /// The report's folder, as the client wrote it in its data directory's `reports`
     report: PathBuf,
+    /// Times each render pass on the GPU, as a session's window does
+    #[arg(long)]
+    gpu_times: bool,
 }
 
 /// What the command line clap read as `line` names; an error for a server bot in player slot 0 of a
@@ -236,7 +246,11 @@ impl TryFrom<CommandLine> for Args {
                 };
                 Ok(local.player.args(Vec::new(), local.mode, server))
             }
-            Play::Report(Report { data, report }) => Self::of_report(&report, data),
+            Play::Report(Report {
+                data,
+                report,
+                gpu_times,
+            }) => Self::of_report(&report, data, PassTimes::of(gpu_times)),
         }
     }
 }
@@ -258,6 +272,7 @@ impl Player {
             map: self.map,
             server,
             console: self.console,
+            passes: PassTimes::of(self.gpu_times),
         }
     }
 }
@@ -267,8 +282,12 @@ impl Args {
     /// watching as a new key, its data directory `data`, or the one that holds the report, two
     /// folders up, as a client writes its reports into its data directory's `reports`. An error
     /// for a report whose path does not resolve, whose facts do not read, or that no data
-    /// directory holds.
-    fn of_report(report: &Path, data: Option<PathBuf>) -> Result<Self, ArgsError> {
+    /// directory holds; its window's passes timed as `passes` says.
+    fn of_report(
+        report: &Path,
+        data: Option<PathBuf>,
+        passes: PassTimes,
+    ) -> Result<Self, ArgsError> {
         let report = path::absolute(report).map_err(ArgsError::ReportPath)?;
         let held = report.parent().and_then(Path::parent).map(Path::to_owned);
         let data = data.or(held).ok_or(ArgsError::ReportData)?;
@@ -286,6 +305,7 @@ impl Args {
                 data,
             },
             console: None,
+            passes,
         })
     }
 }

@@ -39,6 +39,7 @@ campfire-net-transport.workspace = true
 campfire-net-messages.workspace = true
 campfire-net-link.workspace = true
 campfire-net-payload.workspace = true
+campfire-vitals.workspace = true
 
 bytes = { workspace = true, features = ["std"] }
 campfire-measure = { workspace = true, optional = true }

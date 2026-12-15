@@ -6,6 +6,7 @@ use std::sync::{Arc, Condvar};
 use std::time::{Duration, Instant};
 
 use campfire_threads::{ThreadName, Worker, WorkerLock};
+use campfire_vitals::{Counter, Histogram, Peak};
 
 use crate::append_writer::append_file::AppendFile;
 use crate::append_writer::append_watch::AppendWatch;
@@ -72,12 +73,19 @@ struct AppendBounds {
 
 /// All that the caller and the worker both write, under one lock, so no order of locks is to
 /// keep.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct AppendState {
     /// The records the caller appended and the worker has not taken yet.
     bytes: Vec<u8>,
     /// The records appended since the start, taken or not.
-    records: u64,
+    records: Counter,
+    /// Their bytes.
+    appended_bytes: Counter,
+    /// The time of each sync the worker made.
+    syncs_ns: Histogram,
+    /// The bytes the worker had not taken, against `max_behind` (02-engine-core.md, Each writer
+    /// counts what it writes).
+    behind: Peak,
     closing: bool,
     /// The writer stopped at a failure, so no record is kept any more.
     stopped: bool,
@@ -159,8 +167,21 @@ impl AppendWriter {
 
     /// A writer that keeps `bounds`.
     fn start_bounded<F: AppendFile>(name: ThreadName, file: F, bounds: AppendBounds) -> Self {
+        let max_behind = u64::try_from(bounds.max_behind).expect("a bound fits 64 bits");
+        let state = AppendState {
+            bytes: Vec::new(),
+            records: Counter::default(),
+            appended_bytes: Counter::default(),
+            syncs_ns: Histogram::default(),
+            behind: Peak::new(max_behind),
+            closing: false,
+            stopped: false,
+            failure: None,
+            slow: None,
+            running: None,
+        };
         let shared = Arc::new(AppendShared {
-            state: WorkerLock::default(),
+            state: WorkerLock::new(state),
             wake: Condvar::new(),
             settled: Condvar::new(),
             durable: AtomicU64::new(0),
@@ -179,9 +200,14 @@ impl AppendWriter {
         if state.stopped {
             return;
         }
+        let before = state.bytes.len();
         write(&mut state.bytes);
-        state.records += records;
         let bytes = state.bytes.len();
+        state.records.add(records);
+        (state.appended_bytes).add(u64::try_from(bytes - before).expect("bytes fit 64 bits"));
+        state
+            .behind
+            .record(u64::try_from(bytes).expect("bytes fit 64 bits"));
         if bytes > self.shared.bounds.max_behind {
             self.shared.stop(&mut state, AppendError::Behind { bytes });
             return;
@@ -218,20 +244,24 @@ impl AppendShared {
                 return;
             }
             mem::swap(&mut state.bytes, &mut taken);
-            let records = state.records;
+            let records = state.records.total();
             state.running = Some(Instant::now());
             drop(state);
+            let mut took = None;
             let written = file
                 .append(&taken)
                 .map_err(AppendError::Write)
                 .and_then(|()| {
                     let start = Instant::now();
                     let synced = file.sync().map_err(AppendError::Sync);
-                    self.note_sync(start.elapsed());
+                    took = Some(start.elapsed());
                     synced
                 });
             let mut state = self.state.lock();
             state.running = None;
+            if let Some(took) = took {
+                self.note_sync(&mut state, took);
+            }
             if let Err(error) = written {
                 self.stop(&mut state, error);
                 // Stopped, it waits for its writer to close, so its worker ends only then, as
@@ -275,12 +305,12 @@ impl AppendShared {
         state.failure.take()
     }
 
-    /// Keeps a sync that took `took` when it is slow, and slower than one kept.
-    fn note_sync(&self, took: Duration) {
+    /// Records a sync that took `took`, and keeps it when it is slow, and slower than one kept.
+    fn note_sync(&self, state: &mut AppendState, took: Duration) {
+        (state.syncs_ns).record(u64::try_from(took.as_nanos()).unwrap_or(u64::MAX));
         if took <= self.bounds.slow_after {
             return;
         }
-        let mut state = self.state.lock();
         if state.slow.is_none_or(|kept| kept.took < took) {
             state.slow = Some(SlowSync { took });
         }

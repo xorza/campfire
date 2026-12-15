@@ -55,9 +55,9 @@ impl PackageFiles {
     ) -> Result<Self, ContentError> {
         let reader = PackageReader::open(index, source)?;
         let mut files = BTreeMap::new();
-        for (path, row) in reader.index().rows() {
+        for path in reader.index().paths() {
             if Self::reads(path) {
-                files.insert(path.clone(), reader.read_row(path, row)?);
+                files.insert(path.clone(), reader.read_file(path)?);
             }
         }
         Ok(Self { files, reader })

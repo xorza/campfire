@@ -4,10 +4,12 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc;
 
 use campfire_threads::internals::Spin;
+use campfire_vitals::{PeakSummary, SampleWindow};
 
 use crate::test_dir::TestDir;
 
 use super::*;
+use crate::append_writer::append_watch::AppendSection;
 use crate::durable_file::error::DurableError;
 
 /// A file whose appends or syncs fail, as its flags say.
@@ -122,14 +124,14 @@ fn a_writer_is_settled_once_its_records_are_synced_and_keeps_its_slowest_sync() 
     assert!(watch.is_settled());
     // A sync of exactly the bound is not slow; one a nanosecond past it is, and is taken once.
     let nanos = Duration::from_nanos;
-    shared.note_sync(Duration::ZERO);
+    shared.note_sync(&mut shared.state.lock(), Duration::ZERO);
     assert_eq!(watch.take_slow_sync(), None);
-    shared.note_sync(nanos(1));
+    shared.note_sync(&mut shared.state.lock(), nanos(1));
     assert_eq!(watch.take_slow_sync(), Some(SlowSync { took: nanos(1) }));
     assert_eq!(watch.take_slow_sync(), None);
     // The slowest since the last one taken is kept, whichever came first.
     for took in [2, 5, 3] {
-        shared.note_sync(nanos(took));
+        shared.note_sync(&mut shared.state.lock(), nanos(took));
     }
     assert_eq!(watch.take_slow_sync(), Some(SlowSync { took: nanos(5) }));
 
@@ -144,6 +146,22 @@ fn a_writer_is_settled_once_its_records_are_synced_and_keeps_its_slowest_sync() 
     let slow = watch.take_slow_sync().expect("the held sync took time");
     assert!(slow.took > Duration::ZERO, "{slow:?}");
     assert_eq!(watch.take_slow_sync(), None);
+    // Every sync counts, the test's five and the worker's one, and the record's four bytes stood
+    // behind the worker until it took them; the next take starts from none behind.
+    let vitals = watch.take_vitals(SampleWindow::Second);
+    assert_eq!((vitals.records, vitals.bytes), (1, 4));
+    assert_eq!(vitals.syncs_ns.map(|syncs| syncs.count.get()), Some(6));
+    let bound = 64 << 20;
+    assert_eq!(vitals.behind, PeakSummary { peak: 4, bound });
+    assert_eq!(
+        watch.take_vitals(SampleWindow::Second),
+        AppendSection {
+            records: 0,
+            bytes: 0,
+            syncs_ns: None,
+            behind: PeakSummary { peak: 0, bound },
+        }
+    );
     drop(sync);
 }
 

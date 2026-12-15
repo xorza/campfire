@@ -1,3 +1,4 @@
+use std::mem::MaybeUninit;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::{io, ptr};
@@ -8,7 +9,8 @@ use libc::{
 };
 
 use crate::debug_split::{BuildVar, MoveBy, SplitMove};
-use crate::os::Native;
+use crate::os::{Native, SystemCounts};
+use crate::process_counts::StorageBytes;
 
 /// The tries of the routing table's read, each sized by the one before: a route the kernel adds
 /// between the size's ask and the read refuses it with `ENOMEM`.
@@ -27,7 +29,47 @@ const ADDRS: usize = 12;
 /// The highest nice, the lowest priority POSIX lets a user give, which children inherit.
 const NICE_MAX: libc::c_int = 19;
 
+/// The process's usage as `proc_pid_rusage` writes it, which each read writes whole again.
+#[derive(Debug)]
+pub(crate) struct ProcessFiles {
+    usage: MaybeUninit<libc::rusage_info_v4>,
+}
+
 impl Native {
+    pub(crate) fn process_files() -> io::Result<ProcessFiles> {
+        let mut files = ProcessFiles {
+            usage: MaybeUninit::uninit(),
+        };
+        Self::read_process_files(&mut files)?;
+        Ok(files)
+    }
+
+    /// The resident memory and the storage's bytes of `proc_pid_rusage`'s fourth version, of
+    /// macOS 10.14 on.
+    pub(crate) fn read_process_files(files: &mut ProcessFiles) -> io::Result<SystemCounts> {
+        // SAFETY: `getpid` takes no pointer, and the usage's buffer is a whole `rusage_info_v4`,
+        // the flavor named, which outlives the call.
+        let status = unsafe {
+            libc::proc_pid_rusage(
+                libc::getpid(),
+                libc::RUSAGE_INFO_V4,
+                files.usage.as_mut_ptr().cast(),
+            )
+        };
+        if status != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: the call succeeded, so it wrote the whole buffer.
+        let usage = unsafe { files.usage.assume_init_ref() };
+        Ok(SystemCounts {
+            resident_bytes: usage.ri_resident_size,
+            storage: Some(StorageBytes {
+                read: usage.ri_diskio_bytesread,
+                written: usage.ri_diskio_byteswritten,
+            }),
+        })
+    }
+
     /// Gives the calling process nice 19, which a user's process cannot lower again.
     pub(crate) fn lower_priority() -> io::Result<()> {
         // SAFETY: `setpriority` of the calling process takes no pointer.

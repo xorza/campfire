@@ -19,9 +19,12 @@ use std::time::{Duration, Instant, SystemTime};
 use campfire_bots::OrderScript;
 use campfire_common::ErrorReport;
 use campfire_common::ExitStatus;
-use campfire_host::{ClientLayout, Listening, ServerLayout, SessionWritten, TicksCaughtUp};
+use campfire_host::{
+    ClientLayout, InputLogged, Listening, ServerLayout, SessionWritten, TicksCaughtUp,
+    VitalsSampled,
+};
 use campfire_logging::Logging;
-use campfire_net::LinkLost;
+use campfire_net::{LinkLost, ServerVitals};
 use campfire_protocol::{AppliedInput, SessionLog};
 use campfire_store::{DurableFile, InputFile, RunDir};
 use campfire_verifier::Verified;
@@ -118,6 +121,11 @@ fn report(result: Result<Verdict, CheckError>, dir: &Path) -> ExitCode {
         error!(%failure, "a failure of the LAN check");
         failures += 1;
     }
+    if failures > 0 {
+        for sample in verdict.samples() {
+            info!(process = %sample.process, sample = %sample.fields, "a process's last vitals");
+        }
+    }
     if failures == 0 {
         info!(dir = %dir.display(), "the LAN check passed");
         ExitCode::from(ExitStatus::Success)
@@ -159,6 +167,11 @@ fn play(dir: &Path, speed: RunnerSpeed) -> Result<Verdict, CheckError> {
     verdict.process(again, played.server_again, server_again);
     caught_up.extend(server_again.read_all::<TicksCaughtUp>()?);
     let written = server_again.first::<SessionWritten>()?;
+    verdict.late_inputs(
+        SessionKind::Lan,
+        &server_again.read_all::<InputLogged>()?,
+        &server_again.read_all::<VitalsSampled<ServerVitals>>()?,
+    );
     let mut bots = Vec::with_capacity(played.bots.len() + 1);
     for ((bot, &outcome), &scripted) in played.bots.iter().enumerate().zip(&scripted) {
         let process = Process::Bot(bot);
@@ -187,6 +200,11 @@ fn play(dir: &Path, speed: RunnerSpeed) -> Result<Verdict, CheckError> {
     let local = lan.play_local()?;
     let log = lan.log(Process::Local)?;
     verdict.process(Process::Local, local, log);
+    verdict.late_inputs(
+        SessionKind::Local,
+        &log.read_all::<InputLogged>()?,
+        &log.read_all::<VitalsSampled<ServerVitals>>()?,
+    );
     let written = log.first::<SessionWritten>()?;
     verifier.verify(SessionKind::Local, written.as_ref(), &mut verdict)?;
     Ok(verdict)

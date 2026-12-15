@@ -183,7 +183,7 @@ impl RouteAsks {
                     member.goal,
                     &mut self.waypoints,
                 );
-                search.budget.count(outcome.work);
+                search.budget.planned(outcome);
                 answer(member, &self.waypoints, outcome.found());
                 self.waiting[index].answered = true;
                 continue;
@@ -320,7 +320,7 @@ impl RouteAsks {
                 .search
                 .planner
                 .plan(walkable, leader.position, goal, &mut self.waypoints);
-        search.search.budget.count(outcome.work);
+        search.search.budget.planned(outcome);
         let start = self.shared.len();
         self.shared.extend_from_slice(&self.waypoints);
         self.layers.push(SharedRoute {
@@ -361,7 +361,7 @@ impl RouteAsks {
         });
         let Some(first) = seen else {
             let outcome = planner.plan(walkable, member.position, member.goal, &mut self.waypoints);
-            budget.count(outcome.work);
+            budget.planned(outcome);
             answer(member, &self.waypoints, outcome.found());
             return;
         };

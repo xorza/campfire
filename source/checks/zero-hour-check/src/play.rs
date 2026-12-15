@@ -1,9 +1,12 @@
 use std::fmt::{self, Display, Formatter};
 
 use clap::ValueEnum;
+use serde::{Deserialize, Serialize};
 
 /// A play of the check, by the name its command line gives it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+/// The golden file keys a play's work by the same name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub(crate) enum Play {
     /// Player 1 trains, builds and fights the skirmish's bot.
     Skirmish,

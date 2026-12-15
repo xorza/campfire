@@ -49,6 +49,7 @@ use crate::view::fog::FogPlugin;
 use crate::view::look_states::LookStatesPlugin;
 use crate::view::minimap::MinimapPlugin;
 use crate::view::package_source::PackageAssets;
+use crate::view::package_source::package_loads::PackageLoads;
 use crate::view::player_camera::PlayerCameraPlugin;
 use crate::view::producer_doors::ProducerDoorsPlugin;
 use crate::view::shot_stand_ins::ShotStandInsPlugin;
@@ -58,7 +59,10 @@ use crate::view::terrain_view::TerrainViewPlugin;
 use crate::view::unit_models::UnitModelsPlugin;
 use crate::view::view_console::ViewConsolePlugin;
 use crate::view::weapon_clips::WeaponClipsPlugin;
+use crate::vitals_overlay::VitalsOverlayPlugin;
 use crate::window_leave::WindowLeavePlugin;
+use crate::window_vitals::WindowVitalsPlugin;
+use crate::window_vitals::pass_clocks::PassTimes;
 
 /// A part of a window's end, one entry of the client's one list: the matches it joins, the
 /// capabilities a mode holds for it, and the plugin it adds, so a client of any mode adds what the
@@ -72,6 +76,8 @@ pub(crate) enum ClientModule {
     LocalKeys,
     /// The report chord, of a window that keeps a data directory.
     Report,
+    /// The panel of the client's vitals, on its chord.
+    VitalsOverlay,
     ClientFiles,
     View,
     ShotStandIns,
@@ -114,7 +120,8 @@ pub(crate) enum ClientModule {
 
 /// The client's own end: a bot's, whose script the sim client plays, with no window, or a
 /// window's, which draws the match, with what it keeps of the match, the directory of the mode
-/// it plays, and a replayed report's camera, where the window's starts.
+/// it plays, a replayed report's camera, where the window's starts, and whether it times its
+/// render passes.
 #[derive(Debug)]
 pub(crate) enum ClientEnd {
     Bot,
@@ -122,17 +129,20 @@ pub(crate) enum ClientEnd {
         keeps: WindowKeeps,
         mode_dir: PathBuf,
         camera: Option<ReportCamera>,
+        passes: PassTimes,
     },
 }
 
 /// What the modules of a window's end read as they add their plugins: the mode's packages and
-/// directory, what the window keeps of its match, and a replayed report's camera.
+/// directory, what the window keeps of its match, a replayed report's camera, and whether the
+/// window times its render passes.
 #[derive(Debug)]
 struct WindowCx<'a> {
     packages: &'a Arc<ModePackages>,
     mode_dir: &'a Path,
     keeps: &'a WindowKeeps,
     camera: Option<&'a ReportCamera>,
+    passes: PassTimes,
 }
 
 /// What a window's end keeps of its match, which some modules need: no data directory, the
@@ -190,6 +200,7 @@ impl ClientModule {
             Self::Window
             | Self::LocalKeys
             | Self::Report
+            | Self::VitalsOverlay
             | Self::ClientFiles
             | Self::View
             | Self::PlayerCamera
@@ -216,6 +227,7 @@ impl ClientModule {
             Self::LocalKeys => keeps.pace().is_some(),
             Self::Report => keeps.data().is_some(),
             Self::Window
+            | Self::VitalsOverlay
             | Self::ClientFiles
             | Self::View
             | Self::ShotStandIns
@@ -275,7 +287,7 @@ impl ClientEnd {
     /// window's end in the mode of `packages`, in the list's order, as Bevy builds its asset
     /// sources as its asset plugin is added, so the window's source goes first.
     pub(crate) fn add(self, app: &mut App, packages: &Arc<ModePackages>) {
-        let (keeps, mode_dir, camera) = match self {
+        let (keeps, mode_dir, camera, passes) = match self {
             Self::Bot => {
                 app.add_plugins((
                     OneThreadPlugins,
@@ -289,13 +301,15 @@ impl ClientEnd {
                 keeps,
                 mode_dir,
                 camera,
-            } => (keeps, mode_dir, camera),
+                passes,
+            } => (keeps, mode_dir, camera, passes),
         };
         let cx = WindowCx {
             packages,
             mode_dir: &mode_dir,
             keeps: &keeps,
             camera: camera.as_ref(),
+            passes,
         };
         let capabilities = packages.manifest().capabilities;
         for module in ClientModule::of(&keeps, capabilities) {
@@ -310,7 +324,8 @@ impl ClientModule {
         let packages = cx.packages;
         match self {
             Self::Window => {
-                let source = PackageAssets::of(packages).into_builder();
+                let loads = Arc::new(PackageLoads::default());
+                let source = PackageAssets::of(packages, Arc::clone(&loads)).into_builder();
                 app.register_asset_source(PackageAssets::NAME, source);
                 // The window's close ends no app: the client leaves its match first
                 // (08-sessions.md, A closed window leaves its match).
@@ -323,7 +338,14 @@ impl ClientModule {
                     ..WindowPlugin::default()
                 };
                 app.add_plugins(DefaultPlugins.set(window).disable::<LogPlugin>());
-                app.add_plugins(WindowLeavePlugin);
+                app.add_plugins((
+                    WindowLeavePlugin,
+                    WindowVitalsPlugin {
+                        loads,
+                        readers: PackageAssets::readers(packages).collect(),
+                        passes: cx.passes,
+                    },
+                ));
             }
             Self::LocalKeys => {
                 let pace = (cx.keeps.pace()).expect("the local keys join a local match alone");
@@ -340,6 +362,9 @@ impl ClientModule {
                     mode_dir: cx.mode_dir.to_owned(),
                     map: packages.map_name().clone(),
                 });
+            }
+            Self::VitalsOverlay => {
+                app.add_plugins(VitalsOverlayPlugin);
             }
             Self::ClientFiles => {
                 app.add_plugins(ClientFilesPlugin {

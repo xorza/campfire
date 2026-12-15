@@ -13,6 +13,7 @@ mod player_slot_rules;
 mod replay;
 mod session;
 mod session_rules;
+mod sim_vitals;
 
 pub use crate::events::script_call_failed::ScriptCallFailed;
 pub use crate::events::script_printed::ScriptPrinted;
@@ -29,6 +30,7 @@ pub use crate::session::session_world::SessionWorld;
 pub use crate::session::{PlayerSlotFor, Session};
 pub use crate::session_rules::error::TermsError;
 pub use crate::session_rules::{CheckedTerms, HostChoices, OfferedTerms, SessionRules};
+pub use crate::sim_vitals::{SimSection, SimVitals};
 
 /// What the test harness builds an arena of.
 #[cfg(feature = "internals")]

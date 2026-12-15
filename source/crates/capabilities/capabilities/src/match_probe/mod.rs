@@ -1,24 +1,28 @@
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 use std::num::NonZeroU64;
 
 use bevy_ecs::world::{EntityRef, World};
 use campfire_actions::{ActionProgress, ActionTarget, AttackAim, InProgress};
 use campfire_common::{NamedEnum, PlayerSlot};
 use campfire_math::Vec3;
-use campfire_navigation::{Progress, Route};
+use campfire_navigation::{CollisionWork, Progress, Route, RouteBudget};
 use campfire_production::{Activity, ActivityParts};
+use campfire_script::ScriptWork;
 use campfire_sim::{EntityIndex, MatchRate, Position, SimTick, StableId};
 use campfire_units::{Destination, Life, Owner, UnitTypeBook};
 use campfire_values::{Names, Team, UnitType};
 
+use crate::match_probe::probe_counts::ProbeCounts;
+
 pub(crate) mod error;
+pub(crate) mod probe_counts;
 pub(crate) mod probe_spec;
 
-/// A table of a match's units at a period, as text, for a person to read: for each player slot
-/// the counts of the units it selects that the slot owns, by what they do, then a line for each
-/// unit it selects. A test asserts on its lines, a check writes them to a file, and the verifier
-/// tables a report's tick, in place of a dump written into a play and removed after
-/// (02-engine-core.md, One probe of a match).
+/// A table of a match's units at a period, as text, for a person to read: the work its modules did
+/// since the match began, then for each player slot the counts of the units it selects that the
+/// slot owns, by what they do, then a line for each unit it selects. A test asserts on its lines, a
+/// check writes them to a file, and the verifier tables a report's tick, in place of a dump written
+/// into a play and removed after (02-engine-core.md, One probe of a match).
 #[derive(Debug)]
 pub struct MatchProbe {
     every: NonZeroU64,
@@ -73,17 +77,6 @@ pub struct ProbePage {
 pub struct ProbeRows {
     pub selected: usize,
     pub shown: usize,
-}
-
-/// The counts of one player slot's units by what they do, and of its walkers that are stuck.
-#[derive(Debug, Default)]
-struct Counts {
-    idle: usize,
-    walking: usize,
-    stuck: usize,
-    working: usize,
-    fighting: usize,
-    acting: usize,
 }
 
 /// The table's columns, and whether each aligns right, as a number does.
@@ -161,7 +154,7 @@ impl MatchProbe {
         let names = world
             .get_resource::<UnitTypeBook>()
             .map(UnitTypeBook::types);
-        let mut counts: Vec<(PlayerSlot, Counts)> = Vec::new();
+        let mut counts: Vec<(PlayerSlot, ProbeCounts)> = Vec::new();
         let mut rows: Vec<[String; COLUMNS.len()]> = Vec::new();
         let mut selected = 0;
         for (id, entity) in world.resource::<EntityIndex>().iter() {
@@ -179,7 +172,7 @@ impl MatchProbe {
                 let slot = owner.player_slot();
                 let at = counts.iter().position(|&(of, _)| of == slot);
                 let at = at.unwrap_or_else(|| {
-                    counts.push((slot, Counts::default()));
+                    counts.push((slot, ProbeCounts::default()));
                     counts.len() - 1
                 });
                 counts[at].1.count(doing, walks_stuck);
@@ -199,6 +192,7 @@ impl MatchProbe {
             }
         }
         .expect("text writes");
+        Self::write_work(&mut self.text, world);
         for (slot, counts) in &counts {
             writeln!(self.text, "player slot {}: {counts}", slot.get()).expect("text writes");
         }
@@ -211,6 +205,35 @@ impl MatchProbe {
     }
 
     /// Whether it prints the unit `id`, which does `doing`, a walker stuck when `walks_stuck`.
+    /// The line of the work the match's scripts, routes and broadphase did since it began, in a
+    /// world that holds all three (09-zero-hour.md, The Zero Hour check pins work).
+    fn write_work(text: &mut String, world: &World) {
+        let (Some(scripts), Some(routes), Some(pairs)) = (
+            world.get_resource::<ScriptWork>(),
+            world.get_resource::<RouteBudget>(),
+            world.get_resource::<CollisionWork>(),
+        ) else {
+            return;
+        };
+        let scripts = scripts.total();
+        let routes = routes.total_work();
+        writeln!(
+            text,
+            "work: scripts {} action, {} modifier, {} mode, {} ai, {} bot; routes {} searches, {} \
+             cells, {} work; {} pairs",
+            scripts.action,
+            scripts.modifier,
+            scripts.mode,
+            scripts.ai,
+            scripts.bot,
+            routes.searches,
+            routes.cells,
+            routes.work,
+            pairs.total()
+        )
+        .expect("text writes");
+    }
+
     fn selects(
         &self,
         id: StableId,
@@ -232,7 +255,7 @@ impl MatchProbe {
 
     /// Whether a unit that does `doing`, stuck for `stuck` ticks, walks stuck: past
     /// `stuck_after`.
-    fn walks_stuck(doing: Activity, stuck: Option<u32>, stuck_after: u32) -> bool {
+    pub(crate) fn walks_stuck(doing: Activity, stuck: Option<u32>, stuck_after: u32) -> bool {
         doing == Activity::Walking && stuck.is_some_and(|stuck| stuck >= stuck_after)
     }
 
@@ -408,45 +431,5 @@ impl ProbePage {
     /// Whether it shows the row `row` of a table.
     fn shows(self, row: usize) -> bool {
         row >= self.first && self.limit.is_none_or(|limit| row - self.first < limit)
-    }
-}
-
-impl Counts {
-    const fn count(&mut self, doing: Activity, stuck: bool) {
-        let counted = match doing {
-            Activity::Idle => &mut self.idle,
-            Activity::Walking => &mut self.walking,
-            Activity::Working => &mut self.working,
-            Activity::Fighting => &mut self.fighting,
-            Activity::Acting => &mut self.acting,
-        };
-        *counted += 1;
-        if stuck {
-            self.stuck += 1;
-        }
-    }
-}
-
-impl fmt::Display for Counts {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self {
-            idle,
-            walking,
-            stuck,
-            working,
-            fighting,
-            acting,
-        } = *self;
-        let name = |state: ProbeState| state.name();
-        write!(
-            f,
-            "{idle} {}, {walking} {} ({stuck} {}), {working} {}, {fighting} {}, {acting} {}",
-            name(ProbeState::Idle),
-            name(ProbeState::Walking),
-            name(ProbeState::Stuck),
-            name(ProbeState::Working),
-            name(ProbeState::Fighting),
-            name(ProbeState::Acting),
-        )
     }
 }

@@ -1,6 +1,6 @@
 use std::env::VarError;
 use std::panic;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use campfire_log::internals::capture;
 use campfire_log::{LogLevel, LogLine, LogRecord, LogValue};
@@ -104,9 +104,10 @@ fn a_command_line_reads_or_ends_the_binary_with_its_status() {
 fn a_tap_that_starts_sees_a_callsite_every_layer_refused_before() {
     // With no file, a callsite the file's filter passes and the terminal's refuses is no
     // layer's before the tap starts, and the tap's from then on. The terminal's worker, here
-    // into a file, writes the one line its filter passes, logged before the tap starts.
+    // into a file, writes the one line its filter passes, logged before the tap starts. The
+    // counts take each event at Warn and Error, those no layer writes among them.
     let filters = LogFilters {
-        terminal: ChosenFilter::parse("warn").unwrap(),
+        terminal: ChosenFilter::parse("warn,elsewhere=off").unwrap(),
         file: ChosenFilter::parse("warn,campfire_logging=debug").unwrap(),
     };
     let tap = LogTap::default();
@@ -117,8 +118,12 @@ fn a_tap_that_starts_sees_a_callsite_every_layer_refused_before() {
     let writer =
         StreamWriter::create(ThreadName::fixture("terminal"), &terminal, 1 << 16, lost).unwrap();
     let lines = LogLines(writer.sender());
-    subscriber::with_default(Logging::subscriber(&filters, lines, None, &tap), || {
+    let counts = Arc::new(LogCounts::default());
+    let logged = Logging::subscriber(&filters, lines, None, &tap, &counts);
+    subscriber::with_default(logged, || {
         warn!("shown");
+        warn!(target: "elsewhere", "counted, not written");
+        error!(target: "elsewhere", "counted, not written");
         let hit = |n: u64| debug!(n, "hit");
         hit(1);
         let taken = Arc::clone(&records);
@@ -128,6 +133,8 @@ fn a_tap_that_starts_sees_a_callsite_every_layer_refused_before() {
         info!(target: "elsewhere", "refused");
     });
     assert!(writer.close().is_none());
+    assert_eq!(counts.warnings.total(), 2);
+    assert_eq!(counts.errors.total(), 1);
     let text = test_dir.read_text(Path::new("terminal"));
     let [line] = text.lines().collect::<Vec<_>>()[..] else {
         panic!("{text}");

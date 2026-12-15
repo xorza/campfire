@@ -12,11 +12,11 @@ use campfire_common::{ExitStatus, PlayerSlot, Tick};
 use campfire_host::internals::TickHashes;
 use campfire_host::{
     AbortError, CheckpointFailed, InputMessageRefused, LogFilled, MatchBeginError, Publisher,
-    SeedsRanOut, ServerDir, SessionDir,
+    SeedsRanOut, ServerDir, SessionDir, VitalsSampler,
 };
 use campfire_math::Num;
 use campfire_net::internals::SimServerWorldInternals;
-use campfire_net::{SimServerWorld, StopRequest};
+use campfire_net::{ServerVitals, SimServerWorld, StopRequest};
 use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{InProcessMatch, InProcessSetup};
@@ -60,6 +60,19 @@ fn checkpointed(test_dir: &TestDir) -> PlayedMatch {
     }
     // The live log holds its latest checkpoint alone, as its journal holds the first.
     assert_eq!(session_log(&local).checkpoints().count(), 1);
+    // Each second the server sampled read its journal, which took records, and its checkpoint
+    // thread.
+    let sampler = (local.server().world()).resource::<VitalsSampler<ServerVitals>>();
+    assert!(sampler.ring().latest().is_some());
+    for sample in sampler.ring() {
+        assert!(sample.checkpoints_held_back.is_some());
+        let journal = sample.journal.unwrap();
+        assert!(journal.behind.bound > 0);
+    }
+    let records: u64 = (sampler.ring().iter())
+        .map(|sample| sample.journal.unwrap().records)
+        .sum();
+    assert!(records > 0);
     let hashes = local
         .server()
         .world()

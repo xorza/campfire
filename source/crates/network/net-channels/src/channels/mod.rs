@@ -6,6 +6,7 @@ use bytes::Bytes;
 use campfire_net_core::Instant;
 use campfire_net_core::{NetId, TickInstant};
 use campfire_net_payload::PacketSessionQueues;
+use campfire_vitals::SampleWindow;
 
 use crate::channel::Channel;
 use crate::channel_reader::ChannelReader;
@@ -14,6 +15,7 @@ use crate::channel_setup::ChannelSetup;
 use crate::channel_type_id::ChannelTypeId;
 use crate::channels::receive_side::ReceiveSide;
 use crate::channels::send_side::SendSide;
+use crate::channels_section::ChannelsSection;
 use crate::error::{ReceiveError, SendRefusal};
 use crate::receive_budget::DEFAULT_RECEIVE_BUDGET;
 use crate::send_gate::SendGate;
@@ -189,6 +191,28 @@ impl Channels {
         self.send.flush(queues, gate, at, now);
     }
 
+    /// Fills `section` with the channels' vitals in `window`, keeping its buffers.
+    pub fn take_vitals(&mut self, window: SampleWindow, section: &mut ChannelsSection) {
+        let send = &mut self.send;
+        let receive = &mut self.receive;
+        section.sent_packets = send.sent_packets.take(window);
+        section.sent_bytes = send.sent_bytes.take(window);
+        section.received_packets = receive.received_packets.take(window);
+        section.received_bytes = receive.received_bytes.take(window);
+        let queued = u64::try_from(send.queued).expect("a queue's bytes fit 64 bits");
+        section.send_budget = send.queued_peak.take(window, queued);
+        section.receive_budget = receive.budget.take_peak(window);
+        section.senders.clear();
+        (section.senders).extend(
+            send.senders
+                .iter_mut()
+                .map(|sender| sender.take_vitals(window)),
+        );
+        section.receivers.clear();
+        (section.receivers)
+            .extend((receive.receivers.iter_mut()).map(|receiver| receiver.take_vitals(window)));
+    }
+
     /// Resets the channels to their first state, as a link that disconnected needs.
     pub fn reset(&mut self) {
         self.send.reset();
@@ -207,7 +231,7 @@ pub(crate) mod internals {
     use crate::message_id::MessageId;
     use core::ops::{Add, Sub};
 
-    /// A reading of one channel's bench counters on a [`Channels`].
+    /// A reading of one channel's counts on a [`Channels`].
     ///
     /// The byte fields count message payload bytes (for a fragment, the fragment's bytes); every
     /// field accumulates over the channel's life, so a bench subtracts two readings.
@@ -257,7 +281,7 @@ pub(crate) mod internals {
         pub tracked_packet_acks: usize,
     }
 
-    /// A reading of a link's channels' bench counters.
+    /// A reading of a link's channels' counts.
     ///
     /// Every field is accumulated over the channels' life, so a bench subtracts two readings.
     #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -347,31 +371,33 @@ pub(crate) mod internals {
             }
         }
 
-        /// The transport's bench counters, accumulated over its life.
-        pub const fn counts(&self) -> TransportCounts {
+        /// The transport's counts, accumulated over its life.
+        pub fn counts(&self) -> TransportCounts {
             TransportCounts {
-                sent_bytes: self.send.sent_bytes.get(),
-                sent_packets: self.send.sent_packets.get(),
-                resent_messages: self.send.resent_messages.get(),
-                received_bytes: self.receive.received_bytes.get(),
+                sent_bytes: self.send.sent_bytes.total(),
+                sent_packets: self.send.sent_packets.total(),
+                resent_messages: (self.send.senders.iter())
+                    .map(|sender| sender.resent.total())
+                    .sum(),
+                received_bytes: self.receive.received_bytes.total(),
             }
         }
 
-        /// The bench counters of `channel`, zero when the transport lacks a side of it.
+        /// The counts of `channel`, zero when the transport lacks a side of it.
         pub fn channel_counts(&self, channel: ChannelTypeId) -> ChannelCounts {
             ChannelCounts {
                 sent_bytes: self
                     .sender(channel)
-                    .map_or(0, |sender| sender.sent_bytes.get()),
+                    .map_or(0, |sender| sender.sent_bytes.total()),
                 sent_messages: self
                     .sender(channel)
-                    .map_or(0, |sender| sender.sent_messages.get()),
+                    .map_or(0, |sender| sender.sent_messages.total()),
                 received_bytes: self
                     .receive
                     .receivers
                     .iter()
                     .find(|receiver| receiver.channel_type_id() == channel)
-                    .map_or(0, |receiver| receiver.received_bytes.get()),
+                    .map_or(0, |receiver| receiver.received_bytes.total()),
             }
         }
     }

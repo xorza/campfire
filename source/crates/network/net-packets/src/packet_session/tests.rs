@@ -4,6 +4,7 @@ use super::*;
 use crate::bandwidth_limit::BandwidthLimit;
 use crate::new_reno::MAX_DATAGRAM;
 use crate::open_error::OpenError;
+use crate::packet_session_vitals::RttSection;
 use crate::received_window::MAX_ACK_DELAY;
 use crate::rtt_estimator::INITIAL_RTT;
 use crate::seal::Seal;
@@ -174,6 +175,13 @@ impl Pair {
         end.queues.fates().collect()
     }
 
+    /// End `end`'s vitals since the test's last take of them.
+    fn vitals(&mut self, end: usize) -> PacketSessionSection {
+        self.ends[end]
+            .packet_session
+            .take_vitals(SampleWindow::Second)
+    }
+
     /// The samples of `end`'s last hand-over.
     fn rtt_samples(&self, end: usize) -> &[Duration] {
         self.ends[end].queues.rtt_samples()
@@ -269,6 +277,37 @@ fn a_refused_payload_is_never_acknowledged_and_is_lost() {
             PayloadFate::Lost(PayloadToken(0)),
         ]
     );
+    // End 0 sent its four payloads; the ACK of 1 to 3 calls 0 lost by the packet threshold, 3
+    // numbers below the largest, and the smoothed RTT is the sample of 3, sent at 3 ms and
+    // acknowledged at 5 ms with no delay. The loss halved the window, 12,000 to 6,000 bytes,
+    // and the four payloads left flight, each acknowledged or lost.
+    let sender = pair.vitals(0);
+    assert_eq!(
+        sender,
+        PacketSessionSection {
+            rtt: Some(RttSection {
+                latest_ns: 2_000_000,
+                smoothed_ns: 2_000_000,
+                min_ns: 2_000_000,
+            }),
+            window_bytes: 6_000,
+            in_flight_bytes: 0,
+            sent: 4,
+            acked: 3,
+            lost: 1,
+            ..PacketSessionSection::default()
+        }
+    );
+    // The window's take leaves the counts at zero and the levels as they stand.
+    assert_eq!(
+        pair.vitals(0),
+        PacketSessionSection {
+            sent: 0,
+            acked: 0,
+            lost: 0,
+            ..sender
+        }
+    );
 }
 
 /// A datagram that arrives twice is read once, before and after its frame decided on it.
@@ -305,6 +344,8 @@ fn a_replayed_datagram_is_dropped() {
         Received::Dropped
     );
     assert!(answers.is_empty());
+    // The second arrival before the frame decided, and the one after.
+    assert_eq!(pair.vitals(1).duplicates, 2);
 }
 
 /// A sender keeps its payloads inside the window of 64 its receiver's frame holds: of 100
@@ -375,6 +416,9 @@ fn a_payload_past_the_window_is_lost_before_its_send() {
         assert_eq!(out.len(), usize::from(fates.is_empty()), "{pings}");
         assert_eq!(pair.fates(0), fates, "{pings}");
         assert_eq!(pair.ends[0].queues.budget(), 0, "{pings}");
+        let vitals = pair.vitals(0);
+        assert_eq!(vitals.held_back, u64::from(!fates.is_empty()), "{pings}");
+        assert_eq!(vitals.pings, pings, "{pings}");
     }
 }
 
@@ -783,6 +827,7 @@ fn a_tampered_sealed_packet_is_unauthentic() {
         &mut out,
     );
     assert_eq!(received, Received::Unauthentic);
+    assert_eq!(pair.vitals(1).unauthentic, 1);
 }
 
 /// A packet session with a prefix starts each datagram with it, and counts it in its overhead: 8 +
@@ -994,6 +1039,8 @@ fn a_control_packet_of_another_body_length_is_dropped() {
             );
             assert_eq!(received, Received::Dropped, "{changed:?}");
             assert!(answers.is_empty());
+            let vitals = receiver.take_vitals(SampleWindow::Second);
+            assert_eq!(vitals.malformed, 1, "{changed:?}");
         }
         let received = fresh().receive(
             Instant::from_millis(30),

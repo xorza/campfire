@@ -1,5 +1,5 @@
 use std::env;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -8,6 +8,7 @@ use campfire_common::StateHash;
 use campfire_host::SessionEnd;
 use campfire_net_core::TlsKey;
 use campfire_protocol::{InputSeq, SessionId};
+use campfire_vitals::HistogramSummary;
 
 use super::*;
 
@@ -254,10 +255,15 @@ fn the_impostor_and_each_process_fail_by_their_own_flaws() {
         );
     }
     // A process that did not end with success fails, and so does each warning or error it
-    // logged; lines below a warning do not.
+    // logged, and each bound near its end, at Info; other lines below a warning do not. Its
+    // last sample of its vitals is kept, not the one before it.
+    let near = r#"{"message":"a bound's peak passed three quarters of it","bound":"\"JournalBehind\"","peak":7,"limit":8}"#;
     let text = [
         r#"{"level":"INFO","target":"a","fields":{"message":"fine"}}"#,
         r#"{"level":"WARN","target":"campfire_net::lobby","fields":{"message":"refused a join"}}"#,
+        r#"{"level":"INFO","target":"campfire_vitals","fields":{"message":"m","sample":"1"}}"#,
+        &format!(r#"{{"level":"INFO","target":"campfire_host","fields":{near}}}"#),
+        r#"{"level":"INFO","target":"campfire_vitals","fields":{"message":"m","sample":"2"}}"#,
         "",
     ]
     .join("\n");
@@ -277,8 +283,82 @@ fn the_impostor_and_each_process_fail_by_their_own_flaws() {
                 target: "campfire_net::lobby".to_owned(),
                 fields: Json::parse(r#"{"message":"refused a join"}"#).unwrap(),
             },
+            CheckFailure::NearBound {
+                process: Process::Server,
+                fields: Json::parse(near).unwrap(),
+            },
         ]
     );
+    assert_eq!(
+        verdict.samples(),
+        [LastSample {
+            process: Process::Server,
+            fields: Json::parse(r#"{"message":"m","sample":"2"}"#).unwrap(),
+        }]
+    );
+}
+
+/// The server's samples of its inputs, each of `late` late inputs, none for zero.
+fn sampled(late: &[u64]) -> Vec<VitalsSampled<ServerVitals>> {
+    late.iter()
+        .map(|&count| {
+            let mut sample = ServerVitals::default();
+            sample.inputs.late_ticks = NonZeroU64::new(count).map(|count| HistogramSummary {
+                count,
+                median: 1,
+                p99: 1,
+                max: 1,
+            });
+            VitalsSampled { sample }
+        })
+        .collect()
+}
+
+fn input_logged(stamp: u64, tick: u64) -> InputLogged {
+    InputLogged {
+        player_slot: PlayerSlot::new(1),
+        seq: InputSeq::new(0),
+        stamp: Tick::new(stamp),
+        tick: Tick::new(tick),
+    }
+}
+
+#[test]
+fn a_host_counts_each_late_input_it_logged_in_its_vitals() {
+    // Of three inputs, those stamped 4 and 6 took effect a tick and two late: two late inputs,
+    // which samples of 0, 1 and 1 count.
+    let logged = [input_logged(4, 5), input_logged(5, 5), input_logged(6, 8)];
+    let lan = SessionKind::Lan;
+    let mut verdict = Verdict::default();
+    verdict.late_inputs(lan, &logged, &sampled(&[0, 1, 1]));
+    assert_eq!(found(&verdict), []);
+    // A count of one less, or one more, fails, and so does no sample at all.
+    verdict.late_inputs(lan, &logged, &sampled(&[1]));
+    verdict.late_inputs(lan, &logged, &sampled(&[3]));
+    verdict.late_inputs(lan, &logged, &[]);
+    assert_eq!(
+        found(&verdict),
+        [
+            CheckFailure::LateInputs {
+                session: lan,
+                logged: 2,
+                counted: 1
+            },
+            CheckFailure::LateInputs {
+                session: lan,
+                logged: 2,
+                counted: 3
+            },
+            CheckFailure::NoVitals { session: lan },
+        ]
+    );
+    // With its host's failure, the missing samples follow from it.
+    verdict.process(
+        lan.host(),
+        ProcessOutcome::Overran,
+        &ProcessLog::empty(lan.host()),
+    );
+    assert!(!found(&verdict).contains(&CheckFailure::NoVitals { session: lan }));
 }
 
 #[test]

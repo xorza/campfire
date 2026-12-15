@@ -22,11 +22,11 @@ fn ahead(stepper: &Stepper<PredictionStack>) -> i32 {
     world.resource::<LocalTimeline>().tick() - newest
 }
 
-fn held(stepper: &Stepper<PredictionStack>) -> u32 {
+fn held(stepper: &Stepper<PredictionStack>) -> u64 {
     stepper
         .client_world(0)
-        .resource::<PredictionCounts>()
-        .held_frames
+        .resource::<PredictionVitals>()
+        .held_frames()
 }
 
 /// A predicted entity whose value the server changes each frame, so each confirmed state

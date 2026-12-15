@@ -20,8 +20,8 @@ use std::sync::Arc;
 use campfire_common::ErrorReport;
 use campfire_console::GameRole;
 use campfire_host::{
-    ConsoleStdio, JournalFailed, KeyFile, Listening, Os, Publisher, RestoredSession, ServerBots,
-    ServerDir, ServerSetup, exit_code,
+    ConsoleStdio, JournalFailed, KeyFile, Listening, Os, ProcessVitalsLost, Publisher,
+    RestoredSession, ServerBots, ServerDir, ServerSetup, exit_code,
 };
 use campfire_log::LogEvent;
 use campfire_logging::{LogTap, Logging};
@@ -33,6 +33,7 @@ use campfire_net_socket::ServerSocket;
 use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
 use campfire_platform::StopSignals;
+use campfire_vitals::{CountingAllocator, ProcessVitals};
 use tracing::{error, info};
 
 use crate::command_line::{Args, CommandLine, ConsoleArg};
@@ -44,8 +45,14 @@ mod command_line;
 mod error;
 mod opening;
 
-/// What the terminal shows when `RUST_LOG` does not say.
-const TERMINAL_FILTER: &str = "info";
+/// The process's allocator, which its vitals read: a static, as Rust takes the global allocator
+/// only as one (02-engine-core.md, A counting allocator ships).
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator::new();
+
+/// What the terminal shows when `RUST_LOG` does not say: no vitals' sample, a JSON line the
+/// log file keeps.
+const TERMINAL_FILTER: &str = "info,campfire_vitals=warn";
 /// What the log file holds when `CAMPFIRE_LOG_FILTER` does not say: Campfire's messages down to
 /// `debug`, and the stack's rollbacks; of the rest, `info` and above.
 const FILE_FILTER: &str = "info,campfire_server=debug,campfire_host=debug,campfire_net=debug,campfire_runner=debug,\
@@ -57,7 +64,10 @@ fn main() -> ExitCode {
         file: FILE_FILTER,
     }
     .start();
-    match run(&log.tap) {
+    let process =
+        ProcessVitalsLost::report(ProcessVitals::open(&ALLOCATOR, Arc::clone(&log.counts)))
+            .map(Box::new);
+    match run(&log.tap, process) {
         Ok(code) => code,
         Err(error) => {
             refused(&error);
@@ -66,9 +76,9 @@ fn main() -> ExitCode {
     }
 }
 
-/// Starts the server and runs it, its console's events taken from `tap`: the exit code of its
-/// end, or the refusal that ended its start.
-fn run(tap: &LogTap) -> Result<ExitCode, LaunchError> {
+/// Starts the server and runs it, its console's events taken from `tap`, its vitals sampling
+/// `process`'s: the exit code of its end, or the refusal that ended its start.
+fn run(tap: &LogTap, process: Option<Box<ProcessVitals>>) -> Result<ExitCode, LaunchError> {
     // Caught first, so a signal during the start stops the server at its first frame.
     let stop = StopSignals::catch()?;
     let line =
@@ -140,6 +150,7 @@ fn run(tap: &LogTap) -> Result<ExitCode, LaunchError> {
             stop,
             listening,
             console,
+            process,
         },
     }
     .build();

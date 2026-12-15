@@ -1,5 +1,6 @@
 use bevy_replicon::client::server_mutate_ticks::ServerMutateTicks;
 use bevy_replicon::shared::backend::channels::ServerChannel;
+use campfire_log::{LogLevel, LogLine};
 use campfire_net_connection::NetworkTarget;
 use campfire_net_core::NetTick;
 use campfire_net_link::Unlinked;
@@ -464,8 +465,16 @@ fn a_server_whose_message_replicon_refuses_is_unlinked() {
             Some(UnlinkReason::ProtocolViolation),
             "{case}"
         );
-        // Replicon's own line of the message it dropped.
+        // Replicon's own line of the message it dropped, an error of its crate, which the log's
+        // counts count as every error (02-engine-core.md, The log counts its events by level).
         let logged = stepper.log_check().untaken();
         assert_eq!(logged.len(), 1, "{case}: {logged:?}");
+        let line = LogLine::parse(&logged[0]).unwrap();
+        assert_eq!(line.level, LogLevel::Error, "{case}");
+        assert!(
+            line.target.starts_with("bevy_replicon"),
+            "{case}: {}",
+            line.target
+        );
     }
 }

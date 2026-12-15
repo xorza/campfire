@@ -9,6 +9,13 @@ use crate::client::client_layout::{ClientLayout, NewReport};
 use crate::client::report_file::ReportCamera;
 use crate::messages::journal_command::ReportKey;
 
+/// A sample of vitals, as a report writes the client's.
+#[derive(Debug, Serialize)]
+struct Sample {
+    heap: u64,
+    faults: Option<u64>,
+}
+
 #[test]
 fn a_report_s_facts_and_screenshot_read_back_from_its_folder() {
     let test_dir = TestDir::new();
@@ -73,4 +80,23 @@ fn a_report_s_facts_and_screenshot_read_back_from_its_folder() {
     dir.write_screenshot(&screenshot).unwrap();
     let file = InputFile::read(&dir.screenshot(), 1 << 10).unwrap();
     assert_eq!(Png::decode(&file).unwrap(), screenshot);
+    // The vitals, a line each, oldest first; none is an empty file.
+    let samples = [
+        Sample {
+            heap: 7,
+            faults: None,
+        },
+        Sample {
+            heap: 9,
+            faults: Some(2),
+        },
+    ];
+    dir.write_vitals(&samples).unwrap();
+    let text = InputFile::read_text(&dir.vitals(), 1 << 10).unwrap();
+    assert_eq!(
+        text,
+        "{\"heap\":7,\"faults\":null}\n{\"heap\":9,\"faults\":2}\n"
+    );
+    dir.write_vitals::<Sample>([]).unwrap();
+    assert_eq!(InputFile::read_text(&dir.vitals(), 1 << 10).unwrap(), "");
 }

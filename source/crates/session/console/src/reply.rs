@@ -13,6 +13,7 @@ use crate::run_ask::RunStop;
 use crate::session_status::{PaceStatus, SessionStatus};
 use crate::shot::WindowShot;
 use crate::unit_table::UnitTable;
+use crate::vitals_table::VitalsTable;
 
 /// A game's answer to the request `id`, and the tick its world held as it read, the last tick
 /// that ended: none before the first.
@@ -38,6 +39,7 @@ pub enum ConsoleAnswer {
     Screenshot(WindowShot),
     /// The camera's rig as it now stands.
     Camera(CameraPose),
+    Vitals(VitalsTable),
     /// The request asks what the game cannot give, and says what to change.
     Refused(ConsoleRefusal),
 }

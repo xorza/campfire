@@ -3,13 +3,15 @@ use core::num::NonZeroU16;
 use bytes::BytesMut;
 use campfire_net_bytes::{SerializationError, ToBytes, VarInt};
 use campfire_net_payload::{OpenedPayload, PacketNumber, PayloadFate, PayloadKind, PayloadToken};
+use campfire_vitals::PeakSummary;
 
 use super::*;
 use crate::channel_message::ChannelMessage;
 use crate::channel_mode::ChannelMode;
 use crate::channels::receive_side::PacketOutcome;
+use crate::channels_section::{ChannelReceived, ChannelSent};
 use crate::fixtures;
-use crate::fixtures::{LinkedChannels, LoneChannel, OrderedChannel};
+use crate::fixtures::{LinkedChannels, LoneChannel, OrderedChannel, UnorderedChannel};
 use crate::fragment_body::FragmentBody;
 use crate::fragment_count::FragmentCount;
 use crate::fragment_index::FragmentIndex;
@@ -29,11 +31,23 @@ use crate::wire::SEND_WINDOW;
 /// What an ordered channel holds for a message past a gap, past its bytes.
 const SLOT: usize = GapStore::<ChannelMessage>::SLOT;
 
+/// `bytes` as a vital counts them.
+fn wide(bytes: usize) -> u64 {
+    u64::try_from(bytes).unwrap()
+}
+
 impl Channels {
     /// Sets the bytes the receive side may hold for messages it can not deliver yet.
     fn with_receive_budget(mut self, bytes: usize) -> Self {
         self.receive.budget = ReceiveBudget::new(bytes);
         self
+    }
+
+    /// The channels' vitals in a second.
+    fn second(&mut self) -> ChannelsSection {
+        let mut section = ChannelsSection::default();
+        self.take_vitals(SampleWindow::Second, &mut section);
+        section
     }
 
     /// The due messages of the sending channel `channel_id`.
@@ -259,6 +273,39 @@ fn a_lost_packet_sends_its_reliable_messages_again() {
     assert!(linked.sender.pending_reliable().is_empty());
     assert_eq!(linked.sender.backlog().tracked_packet_acks, 0);
     assert_eq!(linked.sender.send.queued, 0);
+    // The second's vitals: two packets, and the ordered channel's `m` twice, the second a
+    // resend, while the link queued the message's cost; the next second's counts are none, and
+    // its peak the empty queue.
+    let sent = |name: &'static str, messages, bytes, resent| ChannelSent {
+        name: name.into(),
+        messages,
+        bytes,
+        resent,
+    };
+    let vitals = linked.sender.second();
+    assert_eq!(
+        vitals,
+        ChannelsSection {
+            sent_packets: 2,
+            sent_bytes: wide(first[0].data().len() + second[0].data().len()),
+            send_budget: PeakSummary {
+                peak: wide(QueuedMessage::cost_of(1)),
+                bound: wide(SEND_BUDGET),
+            },
+            receive_budget: PeakSummary {
+                peak: 0,
+                bound: wide(DEFAULT_RECEIVE_BUDGET),
+            },
+            senders: vec![
+                sent(core::any::type_name::<OrderedChannel>(), 2, 2, 1),
+                sent(core::any::type_name::<UnorderedChannel>(), 0, 0, 0),
+            ],
+            ..ChannelsSection::default()
+        }
+    );
+    let next = linked.sender.second();
+    assert_eq!((next.sent_packets, next.senders[0].messages), (0, 0));
+    assert_eq!(next.send_budget.peak, 0);
     assert_eq!(
         linked
             .sender
@@ -297,6 +344,10 @@ fn a_link_queues_its_send_budget_at_most() {
             (linked, id)
         };
         let (mut over, id) = filled();
+        // The full queue is the second's peak, near its bound.
+        let peak = over.sender.second().send_budget;
+        assert_eq!(peak.peak, wide(SEND_BUDGET));
+        assert!(peak.is_near_bound());
         over.send(id, Bytes::new());
         assert_eq!(over.sender.send.staged.len(), 2);
         assert_eq!(over.sender.refused(), held.then_some(refused), "{held}");
@@ -566,10 +617,39 @@ fn a_packet_over_the_receive_budget_is_not_accepted() {
     let full = packet(0, &[(Some(1), &[1; 100]), (Some(2), &[2; 100])]);
     let over = packet(1, &[(Some(3), &[3])]);
     let head = packet(2, &[(Some(0), &[0])]);
+    let bytes = [&full, &over, &head].map(|payload| payload.payload.len());
     assert_eq!(read(&mut linked, &[full, over.clone()]), [PacketNumber(0)]);
     assert_eq!(linked.receiver.receive.held(), 2 * SLOT + 200);
     assert_eq!(read(&mut linked, &[head]), [PacketNumber(2)]);
     assert_eq!(linked.receiver.receive.held(), 0);
+    // The second's vitals: the three packets read, the refused one among them, the ordered
+    // channel's four messages of 202 bytes, and the budget full at its peak.
+    let received = |name: &'static str, messages, bytes| ChannelReceived {
+        name: name.into(),
+        messages,
+        bytes,
+    };
+    let vitals = linked.receiver.second();
+    assert_eq!(
+        vitals,
+        ChannelsSection {
+            received_packets: 3,
+            received_bytes: wide(bytes.iter().sum()),
+            send_budget: PeakSummary {
+                peak: 0,
+                bound: wide(SEND_BUDGET),
+            },
+            receive_budget: PeakSummary {
+                peak: wide(2 * SLOT + 200),
+                bound: wide(2 * SLOT + 200),
+            },
+            receivers: vec![
+                received(core::any::type_name::<OrderedChannel>(), 4, 202),
+                received(core::any::type_name::<UnorderedChannel>(), 0, 0),
+            ],
+            ..ChannelsSection::default()
+        }
+    );
     assert_eq!(
         linked.read(ordered),
         [&[0][..], &[1; 100][..], &[2; 100][..]]

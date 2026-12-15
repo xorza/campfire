@@ -81,4 +81,17 @@ pub(crate) enum CheckFailure {
         host: StateHash,
         verifier: StateHash,
     },
+    /// A process logged a bound whose peak passed three quarters of it.
+    #[display("{process} neared a bound's end: {fields}")]
+    NearBound { process: Process, fields: JsonValue },
+    /// The host of a session logged no sample of its vitals, not even its exit's.
+    #[display("{session} logged no sample of its vitals")]
+    NoVitals { session: SessionKind },
+    /// The host of a session logged a number of late inputs its vitals did not count.
+    #[display("{session} logged {logged} late inputs, and its vitals counted {counted}")]
+    LateInputs {
+        session: SessionKind,
+        logged: u64,
+        counted: u64,
+    },
 }

@@ -1,6 +1,6 @@
 use campfire_store::internals::TestDir;
 
-use campfire_package_format::PackageSource;
+use campfire_package_format::{PackageReads, PackageSource};
 
 use super::*;
 
@@ -167,6 +167,13 @@ fn a_written_package_keeps_the_files_a_load_reads_and_reads_none_back() {
     assert_eq!(loaded.fingerprint(), fingerprint);
     assert_eq!(loaded.read_text(&path("data/a.toml")).unwrap(), "a = 1");
     let reader = loaded.into_reader();
+    // The load read the manifest's 13 bytes and the data file's 5, each once.
+    let reads = |files, bytes, again| PackageReads {
+        files,
+        bytes,
+        again,
+    };
+    assert_eq!(reader.reads(), reads(2, 13 + 5, 0));
     assert_eq!(
         reader.read_file(&path("map/m/map.toml")).unwrap(),
         b"size = 4"
@@ -175,4 +182,8 @@ fn a_written_package_keeps_the_files_a_load_reads_and_reads_none_back() {
         reader.read_file(&path("client/x.glb")),
         Ok(bytes) if bytes == b"glTF"
     ));
+    // The map's 8 bytes and the model's 4 are first reads; the data file's again is a read again.
+    assert_eq!(reader.reads(), reads(4, 18 + 8 + 4, 0));
+    reader.read_file(&path("data/a.toml")).unwrap();
+    assert_eq!(reader.reads(), reads(5, 30 + 5, 1));
 }

@@ -4,6 +4,7 @@
 //! prints clap's help and logs its refusal.
 
 mod error;
+mod log_count_layer;
 mod log_tap;
 mod log_writer;
 mod logging;

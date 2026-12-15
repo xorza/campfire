@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 use std::{io, ptr};
 
 use libc::{SIGHUP, SIGINT, SIGTERM, c_int};
@@ -18,6 +19,7 @@ use signal_hook::flag;
 use socket2::Socket;
 
 use crate::no_follow::NoFollowOpen;
+use crate::process_counts::{ContextSwitches, PageFaults, ProcessReading, StorageBytes};
 use crate::stop_signals::StopSignals;
 
 /// The Unix side of the platform layer: a mode given as a file or directory is made keeps it its
@@ -34,6 +36,19 @@ pub(crate) struct Native;
 #[cfg_attr(not(target_os = "macos"), path = "linux/mod.rs")]
 mod system;
 
+/// What a Unix system holds open to read the process's counts by, beside `getrusage`.
+#[derive(Debug)]
+pub(crate) struct ProcessSource {
+    system: system::ProcessFiles,
+}
+
+/// The counts a Unix system keeps its own way: the resident memory and the storage's bytes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SystemCounts {
+    pub(crate) resident_bytes: u64,
+    pub(crate) storage: Option<StorageBytes>,
+}
+
 /// The bits of a mode that let a file's group or others in.
 const SHARED: u32 = 0o077;
 
@@ -44,6 +59,49 @@ const STOP: [c_int; 3] = [SIGINT, SIGTERM, SIGHUP];
 const ROOT: u32 = 0;
 
 impl Native {
+    pub(crate) fn process_source() -> io::Result<ProcessSource> {
+        Ok(ProcessSource {
+            system: Self::process_files()?,
+        })
+    }
+
+    pub(crate) fn read_process(source: &mut ProcessSource) -> io::Result<ProcessReading> {
+        let mut usage = MaybeUninit::<libc::rusage>::uninit();
+        // SAFETY: `getrusage` writes the whole `rusage` it is given, which outlives the call.
+        let status = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+        if status != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: the call succeeded, so it wrote `usage`.
+        let usage = unsafe { usage.assume_init() };
+        let SystemCounts {
+            resident_bytes,
+            storage,
+        } = Self::read_process_files(&mut source.system)?;
+        let count =
+            |value: libc::c_long| u64::try_from(value).expect("the kernel counts up from 0");
+        Ok(ProcessReading {
+            resident_bytes,
+            user_time: Self::time_of(usage.ru_utime),
+            system_time: Self::time_of(usage.ru_stime),
+            faults: Some(PageFaults {
+                minor: count(usage.ru_minflt),
+                major: count(usage.ru_majflt),
+            }),
+            switches: Some(ContextSwitches {
+                voluntary: count(usage.ru_nvcsw),
+                involuntary: count(usage.ru_nivcsw),
+            }),
+            storage,
+        })
+    }
+
+    fn time_of(time: libc::timeval) -> Duration {
+        let seconds = u64::try_from(time.tv_sec).expect("a time since the process started");
+        let micros = u32::try_from(time.tv_usec).expect("a timeval's microseconds");
+        Duration::new(seconds, micros * 1000)
+    }
+
     pub(crate) fn set_background(command: &mut Command) {
         // SAFETY: the hook runs in the child between its fork and its exec, where only an
         // async-signal-safe call may run, and it makes one system call and touches no memory of
