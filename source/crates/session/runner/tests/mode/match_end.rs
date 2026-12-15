@@ -76,6 +76,7 @@ fn on_input(ctx, player, name, value) {
             kind: DamageKind::new(0),
             cause: DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
             action: None,
             depth: 0,

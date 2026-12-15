@@ -135,6 +135,7 @@ mod tests {
             kind: DamageKind::new(0),
             cause: DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
             action: None,
             depth: 0,

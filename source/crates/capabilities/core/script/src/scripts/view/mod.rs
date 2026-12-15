@@ -22,6 +22,7 @@ use crate::scripts::view::call_sight::CallSight;
 use crate::scripts::view::filter_texts::FilterTexts;
 use crate::scripts::view::listing::Listing;
 use crate::scripts::view::living_unit::LivingUnit;
+use crate::scripts::view::near_query::NearQuery;
 use crate::scripts::view::target_index::{TargetIndex, TargetQuery};
 use crate::scripts::view::unit::Unit;
 use crate::scripts::view::unit_row::UnitRow;
@@ -34,6 +35,7 @@ pub(crate) mod filter_texts;
 pub(crate) mod kept_rows;
 pub(crate) mod listing;
 pub(crate) mod living_unit;
+pub(crate) mod near_query;
 pub(crate) mod row_fill;
 pub(crate) mod row_reads;
 pub(crate) mod target_index;
@@ -402,10 +404,35 @@ impl View {
         filter: &Filter,
         seen: impl Fn(&ViewColumns, usize) -> bool,
     ) -> Checked<ScriptValue> {
+        let at = of.row_index()?;
+        let team = self.rows().units()[at].team;
+        let query = NearQuery {
+            team,
+            radius,
+            filter,
+        };
+        let nearest = self.nearest_to(at, query, seen);
+        Ok(nearest.map_or(ScriptValue::UNIT, ScriptValue::of))
+    }
+
+    /// The nearest living target that `query` reaches about the unit of row `of`, but those
+    /// `seen` refuses by the view's columns and its row, that the viewer sees, by exact distance
+    /// between centers, the lower stable id on a tie; none when there is none.
+    pub fn nearest_to(
+        &self,
+        of: usize,
+        query: NearQuery<'_>,
+        seen: impl Fn(&ViewColumns, usize) -> bool,
+    ) -> Option<Unit> {
         let rows = self.rows();
-        let of = rows.units()[of.row_index()?];
+        let of = rows.units()[of];
+        let NearQuery {
+            team,
+            radius,
+            filter,
+        } = query;
         let query = TargetQuery {
-            team: of.team,
+            team,
             from: of.position,
             shape: of.shape,
             radius,
@@ -426,9 +453,7 @@ impl View {
                     nearest = Some(candidate);
                 }
             });
-        Ok(nearest.map_or(ScriptValue::UNIT, |(_, id, at)| {
-            ScriptValue::of(Unit::new(id, at, self.clone()))
-        }))
+        nearest.map(|(_, id, at)| Unit::new(id, at, self.clone()))
     }
 }
 

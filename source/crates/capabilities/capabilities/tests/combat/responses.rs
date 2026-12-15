@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// Queues `amount` of the kind of `kind` from `source` to `target`, which the pass deals in the
-/// tick the match runs next.
+/// Queues `amount` of the kind of `kind` from `source` to `target`, for the source's allegiance,
+/// which the pass deals in the tick the match runs next.
 fn burn(game: &mut Match, source: StableId, target: StableId, amount: i64, kind: u8) {
     let damage = Damage {
         source: Some(source),
@@ -12,6 +12,7 @@ fn burn(game: &mut Match, source: StableId, target: StableId, amount: i64, kind:
         kind: DamageKind::new(kind),
         cause: DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: game.allegiance_of(source),
         },
         action: None,
         depth: 0,
@@ -31,11 +32,15 @@ fn a_response_applies_its_modifiers_once_its_kinds_take_its_limit() {
     };
     Stats::load_modifier(&mut game, PackageIndex::MODE, "aflame", &data, None);
     let aflame = Stats::modifier(&game, PackageIndex::MODE, "aflame").unwrap();
+    let burned = ModifierData::default();
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "burned", &burned, None);
+    let burned = Stats::modifier(&game, PackageIndex::MODE, "burned").unwrap();
     let response = |limit| Response {
         kinds: Box::new([DamageKind::new(1)]),
         limit: Num::int(limit),
         window: Ticks::new(60),
         modifiers: Box::new([aflame]),
+        spent_by: Box::new([burned]),
     };
     let [flammable, kindling, dummy] = load_types(&mut game, [dummy(), dummy(), dummy()]);
     Units::give_type(&mut game, flammable, Responses::from([response(20)]));
@@ -46,12 +51,29 @@ fn a_response_applies_its_modifiers_once_its_kinds_take_its_limit() {
     let tinder = Spawn::of(kindling, (2, 0, 0))
         .team(Team::new(1))
         .place(&mut game);
-    let [first, second] = [4, 5].map(|x| Spawn::of(dummy, (x, 0, 0)).place(&mut game));
+    let ember = Spawn::of(kindling, (3, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    let [first, second] = [4, 5].map(|x| {
+        Spawn::of(dummy, (x, 0, 0))
+            .team(Team::new(3))
+            .place(&mut game)
+    });
+    let arsonist = Spawn::of(dummy, (6, 0, 0))
+        .team(Team::new(2))
+        .place(&mut game);
     let sources = |game: &Match, unit| {
         let modifiers = game.try_part::<Modifiers>(unit);
         let held = modifiers.into_iter().flat_map(Modifiers::iter);
         let held = held.filter(|carried| carried.instance.id == aflame);
         held.map(|carried| carried.instance.source)
+            .collect::<Vec<_>>()
+    };
+    let sides = |game: &Match, unit| {
+        let modifiers = game.try_part::<Modifiers>(unit);
+        let held = modifiers.into_iter().flat_map(Modifiers::iter);
+        let held = held.filter(|carried| carried.instance.id == aflame);
+        held.map(|carried| carried.instance.side)
             .collect::<Vec<_>>()
     };
     // In tick 0, 10 of kind 1 leaves 10 of the limit, and 4 of kind 0 takes none; a limit of 0
@@ -62,6 +84,9 @@ fn a_response_applies_its_modifiers_once_its_kinds_take_its_limit() {
     game.run_until(1);
     assert_eq!(sources(&game, target), []);
     assert_eq!(sources(&game, tinder), [Some(first)]);
+    let team_3 = game.allegiance_of(first).unwrap();
+    assert_eq!(team_3.team, Team::new(3));
+    assert_eq!(sides(&game, tinder), [Some(team_3)]);
     // In tick 1, 10 more takes it to 0: `aflame` from the first source; the second's 10 in the
     // same tick finds it held, and applies no second instance.
     burn(&mut game, first, target, 10, 1);
@@ -99,4 +124,23 @@ fn a_response_applies_its_modifiers_once_its_kinds_take_its_limit() {
         Stats::health(&game, target),
         100 - 10 - 4 - 10 - 10 - 10 - 1 - 10 - 10 - 10
     );
+    // Burned, the kindling of a limit of 0 answers no damage again: in tick 135, past its
+    // burning's end in tick 10, a damage of kind 1 applies nothing (04-capabilities/combat.md, A
+    // response may be spent for good).
+    assert_eq!(sources(&game, tinder), []);
+    Stats::apply(&mut game, tinder, burned, None);
+    burn(&mut game, first, tinder, 1, 1);
+    game.run_until(136);
+    assert_eq!(sources(&game, tinder), []);
+    // A damage of team 2's arsonist, gone by tick 136 as it lands, applies `aflame` to the ember
+    // from the arsonist, for team 2, which its carrier casts for (04-capabilities/stats.md, A
+    // gone source's side acts through the carrier).
+    let team_2 = game.allegiance_of(arsonist).unwrap();
+    assert_eq!(team_2.team, Team::new(2));
+    burn(&mut game, arsonist, ember, 1, 1);
+    let entity = game.unit_entity(arsonist);
+    game.despawn(entity);
+    game.run_until(137);
+    assert_eq!(sources(&game, ember), [Some(arsonist)]);
+    assert_eq!(sides(&game, ember), [Some(team_2)]);
 }

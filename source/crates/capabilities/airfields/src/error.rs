@@ -56,4 +56,7 @@ pub enum RunError {
     /// It orbits and drops or dives.
     #[error("the run orbits and drops or dives")]
     Orbit,
+    /// Its `open` reaches 0 or less, or past the world's bound.
+    #[error("the run's open reach lies at or below 0 or past the world's bound")]
+    Open,
 }

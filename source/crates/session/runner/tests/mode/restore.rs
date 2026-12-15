@@ -20,7 +20,7 @@ use campfire_units::{
     AudienceOwner, AudienceTeam, DashTo, ForcedMove, ForcedStep, SpawnPoint, UnitEntity, UnitState,
     WalkGoal,
 };
-use campfire_values::{ActionStart, DashDelivery, VisionShare};
+use campfire_values::{ActionStart, Allegiance, DashDelivery, VisionShare};
 
 use super::*;
 
@@ -501,6 +501,18 @@ fn a_restore_check_refuses_modifiers_the_book_lacks() {
     assert!(!modifiers_of(applied(modifier, Vec::new(), Vec::new())).check(&game, fighter));
     let state = vec![StateValue::Bool(true)];
     assert!(!clocks_of(applied(modifier, vec![one], state)).check(&game, fighter));
+    // The side an instance keeps is one of the match: team 0's, not a team the match lacks.
+    let sided = |team: u8| {
+        let mut application = applied(modifier, vec![one], Vec::new());
+        application.instance.source = Some(*game.get::<StableId>(fighter).unwrap());
+        application.instance.side = Some(Allegiance {
+            team: Team::new(team),
+            owner: None,
+        });
+        modifiers_of(application)
+    };
+    assert!(sided(0).check(&game, fighter));
+    assert!(!sided(200).check(&game, fighter));
     // Its stacks are at most its modifier's limit of 3, as each write of them keeps them.
     let stacked = |stacks| {
         let mut clocks = ModifierClocks::default();

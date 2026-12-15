@@ -2,30 +2,51 @@ use bevy_ecs::change_detection::{DetectChangesMut, Mut};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_sim::SimComponent;
+use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::kind::unit_entity::UnitEntity;
 
-/// Whether a walker leaves the producer that trained it: it passes through its team's units until
-/// its body overlaps none, as Zero Hour's exit path may path through units
-/// (04-capabilities/navigation.md, A new unit leaves its exit). The capability that trains it sets
-/// it, and `navigation` clears it: navigation's state, kept here, as `Destination` is, so a
-/// capability sets it with no dependency on navigation.
+/// How a walker leaves the unit it came out of: whether it walks out, passing through its team's
+/// units until its body overlaps none or it stands, as Zero Hour's exit path may path through
+/// units (04-capabilities/navigation.md, A new unit leaves its exit); and the container that walks
+/// that let it out, if one did, which the two pass through until their bodies part
+/// (04-capabilities/navigation.md, A container stands still for the riders it lets out). The
+/// capability that puts it out sets it, and `navigation` clears it: navigation's state, kept here,
+/// as `Destination` is, so a capability sets it with no dependency on navigation.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Leaving(bool);
+pub struct Leaving {
+    out: bool,
+    from: Option<StableId>,
+}
 
 impl Leaving {
-    pub const fn get(self) -> bool {
-        self.0
+    /// Whether it walks out through its team's units.
+    pub const fn walks_out(self) -> bool {
+        self.out
     }
 
-    /// Sets whether the walker of `leaving` leaves its producer.
-    pub fn set(leaving: &mut Mut<'_, Self>, value: bool) {
-        leaving.set_if_neq(Self(value));
+    /// The container that walks that let it out, while their bodies overlap.
+    pub const fn container(self) -> Option<StableId> {
+        self.from
+    }
+
+    /// Sets the walker of `leaving` to walk out, of the container `from` that walks, if one let
+    /// it out.
+    pub fn leave(leaving: &mut Mut<'_, Self>, from: Option<StableId>) {
+        leaving.set_if_neq(Self { out: true, from });
+    }
+
+    /// Ends the walk out of the walker of `leaving`, which `out` says it still walks, and its pass
+    /// through its container, which `parted` says it parted from.
+    pub fn end(leaving: &mut Mut<'_, Self>, out: bool, parted: bool) {
+        let Self { from, .. } = **leaving;
+        leaving.set_if_neq(Self {
+            out: leaving.out && out,
+            from: from.filter(|_| !parted),
+        });
     }
 }
 
@@ -33,7 +54,7 @@ impl SimComponent for Leaving {
     const NAME: &'static str = "units.leaving";
     type Host = UnitEntity;
 
-    // Either value holds on any unit that walks.
+    // Any value holds on any unit that walks.
     fn check(&self, _: &World, _: Entity) -> bool {
         true
     }

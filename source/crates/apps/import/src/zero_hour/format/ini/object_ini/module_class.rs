@@ -21,6 +21,10 @@ pub(crate) enum ModuleClass {
     Topple,
     Poisoned,
     Flammable,
+    /// A `FireSpreadUpdate`, whose object's burning sets the closest flammable object aflame.
+    FireSpread,
+    /// A `FireWeaponCollide`, whose weapon its object fires at what touches it.
+    FireCollide,
     FireWeapon,
     /// A `FireWeaponWhenDeadBehavior`, whose weapon its object fires as it dies.
     DeathWeapon,
@@ -215,6 +219,8 @@ impl ModuleClass {
         ("toppleupdate", Self::Topple),
         ("poisonedbehavior", Self::Poisoned),
         ("flammableupdate", Self::Flammable),
+        ("firespreadupdate", Self::FireSpread),
+        ("fireweaponcollide", Self::FireCollide),
         ("fireweaponupdate", Self::FireWeapon),
         ("fireweaponwhendeadbehavior", Self::DeathWeapon),
         ("ejectpilotdie", Self::EjectPilot),

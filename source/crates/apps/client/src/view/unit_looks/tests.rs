@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use campfire_client_files::{
     ActionDoor, BarrelFlash, ClientUnit, ClientUnits, ClientUnitsFields, ClipRounds, DoorDrive,
-    FireBarrel, FireBone, LookVariation, ModelScale, NodeUpgrade,
+    FireBarrel, FireBone, LookVariation, ModelScale, NodeUpgrade, StateBone,
 };
 use campfire_codec::Toml;
 use campfire_declarations::ByIdBuilder;
@@ -12,6 +12,7 @@ use campfire_values::{Names, PackagePath};
 
 use super::*;
 use crate::view::unit_looks::state_barrels::{BarrelAt, FlashAt};
+use crate::view::unit_looks::system_at::ModelNode;
 
 #[test]
 fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
@@ -675,6 +676,7 @@ fn a_draw_stands_still_under_a_stilling_mark_unless_its_look_plays_it_on() {
         rest: 0,
         transitions: Box::new([]),
         marked,
+        system_bones: SystemBones::Placed,
     };
     let (stilled, played) = (draw(MarkedClips::Stilled), draw(MarkedClips::Played));
     assert!(stilled.stands(true));
@@ -719,6 +721,26 @@ fn a_states_barrels_are_places_in_the_scene_of_their_model() {
     let still = ModelSource::still(PackageIndex::MODE);
     let models = LookModel::all(still, &[file("tank.glb"), file("gun.glb")], &mut scenes);
     let barrels = StateBarrels::all(&bones, &models, &mut scenes);
+    // Its systems: a smoke at the gun's `vent`, of the effects' second system; a smoke of a model
+    // it does not show, at its unit; and a system the effects lack, which runs not.
+    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let state_system = |system: &str, bone: Option<(u8, &str)>| StateSystem {
+        system: name(system),
+        bone: bone.map(|(model, node)| StateBone {
+            model,
+            node: node.to_owned(),
+        }),
+    };
+    let systems = [
+        state_system("smoke", Some((1, "vent"))),
+        state_system("smoke", Some((2, "vent"))),
+        state_system("lost", None),
+    ];
+    let ids = BTreeMap::from([
+        (name("fire"), SystemId::nth(0)),
+        (name("smoke"), SystemId::nth(1)),
+    ]);
+    let systems = SystemAt::all(&systems, &models, &ids, &mut scenes);
     let gun = models[1].scene;
     let place = |name: &str| scenes.place(gun, name);
     assert_eq!(scenes.names(models[0].scene).len(), 0);
@@ -728,7 +750,25 @@ fn a_states_barrels_are_places_in_the_scene_of_their_model() {
             .iter()
             .map(|name| &**name)
             .collect::<Vec<_>>(),
-        ["muzzle", "muzzle.flash"]
+        ["muzzle", "muzzle.flash", "vent"]
+    );
+    let vent = ModelNode {
+        model: 1,
+        node: place("vent").unwrap(),
+    };
+    let smoke = SystemId::nth(1);
+    assert_eq!(
+        *systems,
+        [
+            SystemAt {
+                system: smoke,
+                bone: Some(vent),
+            },
+            SystemAt {
+                system: smoke,
+                bone: None,
+            },
+        ]
     );
     let flash = FlashAt {
         node: place("muzzle.flash").unwrap(),

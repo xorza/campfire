@@ -121,6 +121,7 @@ fn a_damaged_unit_calls_its_idle_allies_within_the_radius_that_may_hit_its_aggre
             amount,
             DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
         );
     }

@@ -12,6 +12,7 @@ use crate::keys_file::Key;
 use crate::panel_place::{PanelButton, PanelCommand, PanelPlace};
 use crate::state_animation::{AnimationMode, SpeedRange, StartFrame};
 use crate::state_set::StateSet;
+use crate::state_system::{StateBone, StateSystem, SystemBones};
 use crate::tread_look::{TrackLook, TreadLook};
 use crate::wreck::{Wreck, WreckLaunch, WreckSink};
 
@@ -25,8 +26,8 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
                 { model = "client/models/avhumflag.glb", top = 3.25 },
                 { model = "client/models/avhumfx.glb" },
             ] },
-            { sets = [["damaged"], ["damaged", "night"], { names = ["damaged"], untested = 2 }], models = [{ model = "client/models/avhummer_d.glb" }], fire_bones = [{ slot = 0, model = 0, barrels = [{ bone = "MuzzleFX01", flash = { node = "avhummer_d.muzzlefx01", ms = 100 } }, {}] }] },
-        ] }]
+            { sets = [["damaged"], ["damaged", "night"], { names = ["damaged"], untested = 2 }], models = [{ model = "client/models/avhummer_d.glb" }], fire_bones = [{ slot = 0, model = 0, barrels = [{ bone = "MuzzleFX01", flash = { node = "avhummer_d.muzzlefx01", ms = 100 } }, {}] }], systems = [{ system = "smoldering_smoke", bone = { model = 0, node = "Smoke01" } }, { system = "sparks" }] },
+        ], system_bones = "followed" }]
         death = { start = ["fx_humvee_death"], end = ["fx_humvee_blast"] }
 
         [units.crusader]
@@ -107,6 +108,30 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         }]
     );
     assert_eq!(states[0].fire_bones, []);
+    // Its smoke at the damaged model's node, its sparks at its unit, following their nodes.
+    assert_eq!(
+        states[1].systems,
+        [
+            StateSystem {
+                system: name("smoldering_smoke"),
+                bone: Some(StateBone {
+                    model: 0,
+                    node: "Smoke01".to_owned(),
+                }),
+            },
+            StateSystem {
+                system: name("sparks"),
+                bone: None,
+            },
+        ]
+    );
+    assert_eq!(states[0].systems, []);
+    let draws = &units.units["humvee"].draws;
+    assert_eq!(draws[0].system_bones(), SystemBones::Followed);
+    assert_eq!(
+        units.units["lamp"].draws[0].system_bones(),
+        SystemBones::Placed
+    );
     let humvee_death = DeathLook {
         start: vec![name("fx_humvee_death")],
         end: vec![name("fx_humvee_blast")],
@@ -284,13 +309,23 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         (&shell.end, &shell.trail),
         (&Some(name("fx_shell_hit")), &Some(name("smoke_trail")))
     );
+    // A draw writes how its systems stand only when they follow their nodes; a state, its
+    // systems and the node of each.
     let written = Toml::write(&units);
     assert_eq!(
         [
-            "slot =", "node =", "start =", "middle =", "hit =", "end =", "trail ="
+            "slot =",
+            "node =",
+            "start =",
+            "middle =",
+            "hit =",
+            "end =",
+            "trail =",
+            "system =",
+            "system_bones =",
         ]
         .map(|field| written.matches(field).count()),
-        [1, 1, 2, 1, 0, 3, 1]
+        [1, 2, 2, 1, 0, 3, 1, 2, 1]
     );
     // A state's sets, its own and its aliases', the last of two untested conditions.
     let damaged = DeclaredName::new("damaged").unwrap();

@@ -38,6 +38,11 @@ impl AsideDepth {
         }
     }
 
+    /// Whether the walk is a step aside.
+    pub(crate) const fn steps_aside(self) -> bool {
+        self.0.is_some()
+    }
+
     /// Whether a walk of this depth clears its way of the units it may move.
     pub(crate) const fn clears(self) -> bool {
         self.get() < Self::MOST

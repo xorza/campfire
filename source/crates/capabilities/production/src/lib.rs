@@ -255,9 +255,11 @@ pub enum ProductionSystems {
     Finish,
     /// Each player's supply and power are counted again, and the emptied nodes go.
     Supply,
-    /// After the actions run and before units move: each builder and repairer shows whether it
-    /// holds an order, for what moves idle units aside as they move, and each unit its maker
-    /// drives goes.
+    /// After the inputs and before units think: each worker shows the order the tick's inputs
+    /// gave it, for the idle scan.
+    Ordered,
+    /// After the actions run and before units move: each worker shows the order it holds, for
+    /// what moves idle units aside as they move, and each unit its maker drives goes.
     Work,
     /// After the Mode stage's spawns and before vision: each leader stands at its spawns' centre.
     Lead,
@@ -283,6 +285,7 @@ impl ModuleSystems for ProductionSystems {
             // After the stealth's pass, as both write the units' status tags.
             Self::Finish => SetPlace::stage(SimSystems::Mode).after(VisionSystems::Hide),
             Self::Supply => SetPlace::at(UnitsSystems::End),
+            Self::Ordered => SetPlace::gap(SimEdgeSystems::After(SimSystems::Inputs)),
             // After the stats refreshed, as the drive reads its drivers' tags.
             Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)).after(
                 StatsSystems::Refresh(SimEdgeSystems::After(SimSystems::Act)),
@@ -370,6 +373,7 @@ impl Module for Production {
         d.component::<Node>();
         d.component::<Gatherer>();
         d.timed::<Gatherer>();
+        d.server_part::<Gatherer, AtWork>();
         d.extend::<UnitTypes>(Self::tag_types);
         d.book::<ById<UnitType, ProducerSpec>>(ProducerSpec::book);
         d.book::<ById<UnitType, SpawnSpec>>(SpawnSpec::book);
@@ -419,6 +423,7 @@ impl Module for Production {
         d.book::<ById<UnitType, Docker>>(DockSpec::dockers);
         d.component::<Docker>();
         d.timed::<Docker>();
+        d.server_part::<Docker, AtWork>();
         d.part::<BodyUnit, TrainQueue>(|at| {
             at.of_type::<ProducerSpec>().map(|_| TrainQueue::default())
         });
@@ -558,6 +563,7 @@ impl Module for Production {
         {
             cx.server(ProductionSystems::Work, Drives::drive);
         }
+        cx.server(ProductionSystems::Ordered, Builder::show_work);
         cx.server(ProductionSystems::Work, Builder::show_work);
         cx.server(
             ProductionSystems::Search,

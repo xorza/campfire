@@ -41,6 +41,7 @@ impl ModifierEnds {
                             id: instance.id,
                             source: instance.source,
                             rank: instance.rank,
+                            side: instance.side,
                         });
                     }
                 });

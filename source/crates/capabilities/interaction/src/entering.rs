@@ -45,6 +45,11 @@ impl Riders {
     /// rider's player and team (04-capabilities/interaction.md, A free building takes its riders'
     /// side).
     pub(crate) fn enter(world: &mut World, rider: Entity, container: Entity) -> bool {
+        // The rider walked on into its container until now, and stands whether it enters or not
+        // (04-capabilities/interaction.md, A rider walks on into its container).
+        if let Some(mut destination) = world.get_mut::<Destination>(rider) {
+            Destination::route_to(&mut destination, None);
+        }
         let Some(room) = Self::admits(world, rider, container) else {
             return false;
         };
@@ -111,9 +116,6 @@ impl Riders {
         let points = Self::spec(world, container).map_or(&[][..], |spec| spec.fire.points());
         let place = ContainerFrame::of_unit(world, container).rider_at(points, point);
         let mut unit = world.entity_mut(rider);
-        if let Some(mut destination) = unit.get_mut::<Destination>() {
-            Destination::route_to(&mut destination, None);
-        }
         *unit.get_mut::<Position>().expect("a rider stands") = Position::from(place);
         RiderParts {
             riding: Riding::new(container_id),

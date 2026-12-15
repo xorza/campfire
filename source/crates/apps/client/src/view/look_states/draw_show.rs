@@ -157,6 +157,17 @@ impl DrawShow {
         self.run = ClipRun::Moving;
     }
 
+    /// What it shows, a state or a transition; none before its first.
+    pub(crate) const fn showing(&self) -> Option<Showing> {
+        self.showing
+    }
+
+    /// Its model at the place `place` among the models of what it shows, a state's or a
+    /// transition's.
+    pub(crate) fn shown_model(&self, place: u8) -> Option<Entity> {
+        self.models.get(usize::from(place)).copied()
+    }
+
     /// Its model at the place `place` among the models of the state it shows; none during a
     /// transition, whose models are its own.
     pub(crate) fn state_model(&self, place: u8) -> Option<Entity> {
@@ -517,10 +528,6 @@ pub(crate) mod reach_in {
     use super::*;
 
     impl DrawShow {
-        pub(crate) const fn showing(&self) -> Option<Showing> {
-            self.showing
-        }
-
         pub(crate) const fn pending(&self) -> Option<usize> {
             self.pending
         }

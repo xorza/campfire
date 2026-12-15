@@ -40,8 +40,8 @@ fn order_of(game: &Match, unit: StableId) -> Option<RepairOrder> {
 #[test]
 fn a_builder_walks_to_a_hurt_building_and_repairs_a_share_a_second_alone_until_whole() {
     // Two builders at (−10, 0) and (10, 0), the first spawned first, repair the hall at the
-    // origin, whose box spans x −2 to 2. Each walks a meter a tick to the point of the box
-    // nearest it, until within the repair's 1 m of the box from its body of a half meter. The
+    // origin, whose box spans x −2 to 2. Each walks a meter a tick into the hall, toward its
+    // place, until within the repair's 1 m of the box from its body of a half meter. The
     // first holds the hall from the tick it comes within reach, the 7th after the order's; the
     // second, which stands mirrored across the hall a tick later, finds it held, and its order
     // ends, as one repairer heals a unit at a time. The hall regains 25 of its 100 life a second,
@@ -57,13 +57,17 @@ fn a_builder_walks_to_a_hurt_building_and_repairs_a_share_a_second_alone_until_w
         target: hall,
         holds: false,
     };
+    let into_hall = Destination::to_unit(hall, Vec3::ZERO);
     let mut ticks = 0;
     while order_of(&game, first) == Some(ordered) {
         assert_eq!(order_of(&game, second), Some(ordered));
-        assert!(game.part::<AtWork>(first).get());
+        assert_eq!(*game.part::<AtWork>(first), AtWork::Station);
         assert_eq!(game.part::<Life>(hall).current(), Num::int(50));
         game.step();
         ticks += 1;
+        if order_of(&game, first) == Some(ordered) {
+            assert_eq!(*game.part::<Destination>(first), into_hall);
+        }
         assert!(ticks <= 7, "the first builder arrives within 7 ticks");
     }
     assert_eq!(ticks, 7);
@@ -76,7 +80,7 @@ fn a_builder_walks_to_a_hurt_building_and_repairs_a_share_a_second_alone_until_w
     game.step();
     assert_eq!(order_of(&game, first), Some(holds));
     assert_eq!(order_of(&game, second), None);
-    assert!(!game.part::<AtWork>(second).get());
+    assert_eq!(*game.part::<AtWork>(second), AtWork::Free);
     let [at, other] = [first, second].map(|unit| game.part::<Position>(unit).get());
     assert_eq!(other, Vec3::new(-at.x, at.y, at.z));
     let reach = Distance::new(Num::ONE).unwrap();
@@ -99,7 +103,7 @@ fn a_builder_walks_to_a_hurt_building_and_repairs_a_share_a_second_alone_until_w
     assert_eq!(order_of(&game, first), Some(holds));
     game.step();
     assert_eq!(order_of(&game, first), None);
-    assert!(!game.part::<AtWork>(first).get());
+    assert_eq!(*game.part::<AtWork>(first), AtWork::Free);
     // The builder stands where it repaired.
     assert_eq!(game.part::<Position>(first).get(), at);
 }

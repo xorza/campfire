@@ -114,6 +114,7 @@ impl<'r> GunshipRun<'r> {
             dive: None,
             orbit: Some(Self::orbit(update, second)?),
             delay_ms_max: None,
+            open: None,
         };
         Ok(Self {
             run,

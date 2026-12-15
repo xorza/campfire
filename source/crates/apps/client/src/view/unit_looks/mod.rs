@@ -6,6 +6,7 @@ use bevy::ecs::resource::Resource;
 use campfire_client_files::{
     AnimationMode, AttackPhase, ClientModel, ConditionTest, DoorStage, LifeShare, LookDraw,
     LookShown, MarkedClips, ModelTop, SetMatch, SiteStage, StartFrame, StateAnimation, StateSet,
+    StateSystem, SystemBones,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::ById;
@@ -18,15 +19,18 @@ use tracing::error;
 use crate::view::client_data::ClientLoad;
 use crate::view::float_num::FloatNum;
 use crate::view::package_source::PackageAssets;
+use crate::view::system_id::SystemId;
 use crate::view::unit_looks::look_door::LookDoor;
 use crate::view::unit_looks::look_model::{LookModel, ModelSource, TurretNames};
 use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::state_barrels::StateBarrels;
+use crate::view::unit_looks::system_at::SystemAt;
 
 pub(crate) mod look_door;
 pub(crate) mod look_model;
 pub(crate) mod look_scenes;
 pub(crate) mod state_barrels;
+pub(crate) mod system_at;
 
 /// Each unit type's look, as its package's client data gives it, by type: none for a type of no
 /// look, drawn as the engine's own shapes are; and what each package's conditions test of a
@@ -71,14 +75,15 @@ pub(crate) struct LookDraws {
 }
 
 /// A draw's states, each its sets of conditions against its package's tests and the map; the one
-/// it draws for a unit of no condition of its own; its transitions; and what its clips do under
-/// a mark that stills them.
+/// it draws for a unit of no condition of its own; its transitions; what its clips do under a
+/// mark that stills them; and where its systems stand as its models move.
 #[derive(Debug)]
 pub(crate) struct DrawStates {
     states: Box<[StateModels]>,
     rest: usize,
     transitions: Box<[TransitionModels]>,
     marked: MarkedClips,
+    system_bones: SystemBones,
 }
 
 /// A state of a draw: its sets of conditions, what it shows, its key, which names it to a
@@ -106,13 +111,14 @@ pub(crate) struct TransitionModels {
     pub(crate) shown: Shown,
 }
 
-/// What a state or a transition shows: its models, its animation, and the meters its models rise
-/// by as its unit's site is built.
+/// What a state or a transition shows: its models, its animation, the meters its models rise by
+/// as its unit's site is built, and the particle systems it runs.
 #[derive(Debug)]
 pub(crate) struct Shown {
     pub(crate) models: Vec<LookModel>,
     pub(crate) animation: Option<StateClips>,
     pub(crate) rise: Option<f32>,
+    pub(crate) systems: Box<[SystemAt]>,
 }
 
 /// What a draw shows of its states and transitions: a state, or a transition, by its place.
@@ -223,9 +229,9 @@ impl UnitLooks {
 
     /// The looks of every type of `types`: the draws of the type's key in its package's units,
     /// and of each of its look's variations, each state's sets against its package's tests and
-    /// the map's conditions; a look whose variations are not as many as its type's is logged,
-    /// and each of its units draws its own (02-engine-core.md, A look varies by its unit's
-    /// variation).
+    /// the map's conditions, each state's systems by their ids in the mode's own effects; a look
+    /// whose variations are not as many as its type's is logged, and each of its units draws its
+    /// own (02-engine-core.md, A look varies by its unit's variation).
     pub(crate) fn of(types: LookTypes<'_>, data: &ClientLoad, scenes: &mut LookScenes) -> Self {
         let mut known = Vec::with_capacity(data.packages.len());
         let mut tests = Vec::with_capacity(data.packages.len());
@@ -241,6 +247,7 @@ impl UnitLooks {
             tests.push(package_tests);
             known.push(package_known);
         }
+        let mode_systems = data.effects.as_ref().map(SystemId::of_file);
         let looks = types
             .origins
             .iter()
@@ -248,13 +255,17 @@ impl UnitLooks {
                 let package = origin.package;
                 let unit = data.of(package).units.units().get(&*origin.name)?;
                 let known = &known[usize::from(package.get())];
+                // A look's systems are of its mode's own effects alone, as its effects' plays.
+                let systems = mode_systems
+                    .as_ref()
+                    .filter(|_| package == PackageIndex::MODE);
                 let mut load = |draws: &[LookDraw], turret: TurretNames<'_>| {
                     let source = ModelSource {
                         package,
                         turret,
                         known: Some(known),
                     };
-                    LookDraws::load(source, draws, known, scenes)
+                    LookDraws::load(source, draws, known, systems, scenes)
                 };
                 let of_type = types.variations.and_then(|book| book.get(unit_type));
                 let count = of_type.map_or(0, Variations::len);
@@ -382,17 +393,19 @@ impl UnitLooks {
 
 impl LookDraws {
     /// The draws of `draws`, a look of the package at `package` whose models turn the nodes of
-    /// `turret` by their unit's turret, each set against the package's conditions `known`.
+    /// `turret` by their unit's turret, each set against the package's conditions `known`, each
+    /// state's systems by their ids in `systems`, the mode's effects, and none for a look of none.
     fn load(
         source: ModelSource<'_>,
         draws: &[LookDraw],
         known: &BTreeMap<DeclaredName, Known>,
+        systems: Option<&BTreeMap<DeclaredName, SystemId>>,
         scenes: &mut LookScenes,
     ) -> Self {
         let mut top: Option<ModelTop> = None;
         let mut loaded = Vec::with_capacity(draws.len());
         for draw in draws {
-            let states = DrawStates::load(source, draw, known, scenes);
+            let states = DrawStates::load(source, draw, known, systems, scenes);
             if let Some(rest) = draw.states()[states.rest].top()
                 && top.is_none_or(|top| rest.get() > top.get())
             {
@@ -431,6 +444,7 @@ impl DrawStates {
         source: ModelSource<'_>,
         draw: &LookDraw,
         known: &BTreeMap<DeclaredName, Known>,
+        ids: Option<&BTreeMap<DeclaredName, SystemId>>,
         scenes: &mut LookScenes,
     ) -> Self {
         let package = source.package;
@@ -438,10 +452,17 @@ impl DrawStates {
         let shown = |scenes: &mut LookScenes,
                      models: &[ClientModel],
                      animation: Option<&StateAnimation>,
-                     rise: Option<Num>| Shown {
-            models: LookModel::all(source, models, scenes),
-            animation: animation.map(|animation| StateClips::of(package, animation)),
-            rise: rise.map(FloatNum::float),
+                     rise: Option<Num>,
+                     systems: &[StateSystem]| {
+            let models = LookModel::all(source, models, scenes);
+            Shown {
+                systems: ids.map_or_else(Box::default, |ids| {
+                    SystemAt::all(systems, &models, ids, scenes)
+                }),
+                models,
+                animation: animation.map(|animation| StateClips::of(package, animation)),
+                rise: rise.map(FloatNum::float),
+            }
         };
         let mut keys: Vec<DeclaredName> = Vec::new();
         let mut key = |name: &DeclaredName| {
@@ -458,7 +479,13 @@ impl DrawStates {
             .states()
             .iter()
             .map(|state| {
-                let shown = shown(scenes, &state.models, state.animation.as_ref(), state.rise);
+                let shown = shown(
+                    scenes,
+                    &state.models,
+                    state.animation.as_ref(),
+                    state.rise,
+                    &state.systems,
+                );
                 StateModels {
                     sets: state
                         .sets
@@ -483,8 +510,9 @@ impl DrawStates {
                         models,
                         animation,
                         rise,
+                        systems,
                     } = transition.shown();
-                    shown(scenes, models, animation.as_ref(), *rise)
+                    shown(scenes, models, animation.as_ref(), *rise, systems)
                 },
             })
             .collect();
@@ -494,7 +522,22 @@ impl DrawStates {
             rest,
             transitions,
             marked: draw.marked(),
+            system_bones: draw.system_bones(),
         }
+    }
+
+    /// Where its systems stand as its models move.
+    pub(crate) const fn system_bones(&self) -> SystemBones {
+        self.system_bones
+    }
+
+    /// Whether any of its states or transitions runs a system.
+    pub(crate) fn runs_systems(&self) -> bool {
+        let states = self.states.iter().map(|state| &state.shown);
+        let transitions = self.transitions.iter().map(|transition| &transition.shown);
+        states
+            .chain(transitions)
+            .any(|shown| !shown.systems.is_empty())
     }
 
     pub(crate) fn states(&self) -> &[StateModels] {

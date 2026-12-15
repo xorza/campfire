@@ -185,14 +185,14 @@ impl Routing {
         held.retain(|unit| {
             let asking = units
                 .get(unit.entity)
-                .is_ok_and(|(.., route, _, _, _)| route.asked().is_some());
+                .is_ok_and(|(.., route, _, _, _, _)| route.asked().is_some());
             if !asking {
                 index.forget(unit.entity);
             }
             asking
         });
         asks.read(held.iter().map(|&DueUnit { id, entity }| {
-            let (_, _, &at, route, body, team, progress) =
+            let (_, _, &at, route, body, team, progress, leaving) =
                 units.get(entity).expect("a walker that asks");
             // A stuck walker's route walls the friends hemmed in and the units of other teams, as
             // one of them may be what holds it (04-capabilities/navigation.md, A friend that
@@ -215,7 +215,7 @@ impl Routing {
                     team: team.copied(),
                     walls,
                     goal: route.goal().expect("a unit that asked a route has a goal"),
-                    into: route.unit(),
+                    ignores: route.unit().or_else(|| leaving?.container()),
                 },
             }
         }));
@@ -231,7 +231,7 @@ impl Routing {
             });
         asks.plan(search, &mut |member, waypoints, found| {
             let units = units.get_mut(member.entity);
-            let (.., mut route, _, _, _) = units.expect("a unit read this tick");
+            let (.., mut route, _, _, _, _) = units.expect("a unit read this tick");
             route.answer(member.position, waypoints, found);
             index.forget(member.entity);
         });

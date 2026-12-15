@@ -2,8 +2,8 @@ use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
 
 /// `Data\INI\Default\Object.ini` of the fixture install: a tank of two draw modules, one of
 /// which draws no model and one of which names two animations, a transition between two keys,
-/// its barrels' recoil, its animations that need no power, and an upgrade that shows its turret
-/// and hides its flash; and a tree.
+/// its barrels' recoil, its animations that need no power, its states' particle systems, which
+/// follow their bones, and an upgrade that shows its turret and hides its flash; and a tree.
 pub(crate) const DEFAULT_OBJECTS: &str = "; Objects the game loads first.\r
 Object Tank\r
   Draw = W3DTankDraw ModuleTag_01\r
@@ -11,6 +11,7 @@ Object Tank\r
   AnimationsRequirePower = No\r
   InitialRecoilSpeed = 120\r
   RecoilDamping = 0.5\r
+  ParticlesAttachedToAnimatedBones = Yes\r
 DefaultConditionState\r
   Model = TANK\r
   HideSubObject = Turret\r
@@ -24,9 +25,11 @@ DefaultConditionState\r
   TurretPitch = Barrel\r
   Animation = TANK.TANK_AIM\r
   TransitionKey = Rest\r
+  ParticleSysBone = Smoke01 SmokeTrail ; a system at its bone\r
 End\r
 ConditionState = REALLYDAMAGED\r
   Model = TANK_D\r
+  ParticleSysBone None Spark\r
   IdleAnimation = Ghost.Ghost_Walk\r
   Flags = ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT\r
 End\r
@@ -228,7 +231,7 @@ TriggeredBy = Upgrade_AmericaCompositeArmor\r
 End\r
 Object FortressWall\r
   KindOf = WALK_ON_TOP_OF_WALL IMMOBILE STRUCTURE\r
-  Body = HighlanderBody ModuleTag_05\r
+  Body = InactiveBody ModuleTag_05\r
 MaxHealth = 1000.0\r
   End\r
   Geometry = BOX\r

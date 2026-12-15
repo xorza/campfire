@@ -304,6 +304,7 @@ mod tests {
                 stacks: 1,
                 stack_life: None,
                 stack_end: None,
+                side: None,
                 interval: Some(Interval {
                     every: Ticks::new(2),
                     next: Tick::new(2),

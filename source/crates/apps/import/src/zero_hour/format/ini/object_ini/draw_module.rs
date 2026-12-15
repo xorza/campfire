@@ -32,6 +32,9 @@ pub(crate) struct DrawModule {
     /// `AnimationsRequirePower`, yes by default (`Drawable::getShouldAnimate`).
     pub(crate) animations_require_power: bool,
     pub(crate) recoil: IniRecoil,
+    /// Whether its states' particle systems follow their bones each frame,
+    /// `ParticlesAttachedToAnimatedBones` (`W3DModelDraw::updateBonesForClientParticleSystems`).
+    pub(crate) animated_bones: bool,
     /// The particle systems its treads throw as its object moves, as a `W3DTankDraw`, the
     /// `W3DOverlordTankDraw` that extends it and a `W3DTankTruckDraw` do, `TreadDebrisLeft` and
     /// `TreadDebrisRight`, `TrackDebrisDirtLeft` and `TrackDebrisDirtRight` when they name none;
@@ -93,11 +96,21 @@ pub(crate) struct DrawnState<'a> {
     pub(crate) look: &'a StateLook,
 }
 
-/// What a default state hides and shows, and the bones of its weapons, by slot.
+/// What a default state hides and shows, the bones of its weapons, by slot, and the particle
+/// systems it runs on its bones, in order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct StateLook {
     pub(crate) hide_show: Vec<HideShow>,
     pub(crate) weapons: [WeaponBones; WeaponSlot::ALL.len()],
+    pub(crate) systems: Vec<BoneSystem>,
+}
+
+/// A particle system a state runs, its `ParticleSysBone`: the bone it stands at, none for its
+/// object's origin, as `NONE` and a bone its model lacks place it, and the system, by its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BoneSystem {
+    pub(crate) bone: Option<String>,
+    pub(crate) system: String,
 }
 
 /// A sub-object a state hides or shows, by name.
@@ -144,6 +157,7 @@ impl DrawModule {
             rounds_shown: [false; WeaponSlot::ALL.len()],
             animations_require_power: true,
             recoil: IniRecoil::default(),
+            animated_bones: false,
             tread_dust: None,
             track_marks: None,
             stream: None,
@@ -154,6 +168,15 @@ impl DrawModule {
             ignored: ConditionSet::default(),
             transitions: Vec::new(),
         }
+    }
+
+    /// The particle systems its states and its transitions run on their bones, by their names, as
+    /// often as they name them.
+    pub(crate) fn bone_systems(&self) -> impl Iterator<Item = &str> {
+        let states = self.states.iter().map(|state| &state.look);
+        let transitions = self.transitions.iter().map(|transition| &transition.look);
+        let looks = [&self.look].into_iter().chain(states).chain(transitions);
+        looks.flat_map(|look| look.systems.iter().map(|system| system.system.as_str()))
     }
 
     /// The model and the look it draws on a map of `conditions`, those it ignores dropped: of
@@ -304,6 +327,17 @@ pub(super) fn state_field(
                 _ => &mut bones.launch,
             };
             *field = Some((*bone).to_owned()).filter(|bone| !bone.eq_ignore_ascii_case("none"));
+        }
+        // A state's line adds to those it copied of its default, as `parseParticleSysBone` pushes
+        // it.
+        "particlesysbone" => {
+            let (Some(bone), Some(system)) = (tokens.get(1), tokens.get(2)) else {
+                return Err(IniError::NoValue { line });
+            };
+            look.systems.push(BoneSystem {
+                bone: Some((*bone).to_owned()).filter(|bone| !bone.eq_ignore_ascii_case("none")),
+                system: (*system).to_owned(),
+            });
         }
         _ => {}
     }

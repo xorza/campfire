@@ -177,7 +177,7 @@ fn a_walker_reaches_a_goal_by_a_unit_that_stands_and_ends_short_of_one_inside_it
             .circle(Num::int(4))
             .walks(Num::QUARTER, None)
             .place(&mut game);
-        game.insert_parts(friend, AtWork::new(true));
+        game.insert_parts(friend, AtWork::Station);
         game.step();
         let walker = Navigation::walker_at(&mut game, (-4, 0, 0))
             .team(Team::new(0))
@@ -216,11 +216,13 @@ fn a_route_goes_round_a_block_of_idle_friends_and_through_it_when_walled_in() {
     // Boxes of 10 by 4 m at (0, ±4) wall the block in, from z = −2 to 2: the route goes through
     // it, row z = 0.25 a waypoint a cell, as a line across a priced cell is not smoothed, and the
     // friends step aside, each to a place clear of the walker's way that it reaches without
-    // passing the walker; the walker and each friend that steps aside walk through the idle
-    // friends they move aside, which step aside in turn, braking behind each until it clears,
-    // and the walker arrives in its tick 69, a tick later than with no limit on the steps aside:
-    // in a tick whose steps flood past the grid's 2,304 cells, the friends left step aside in
-    // the next (04-capabilities/navigation.md, One work limit for every route;
+    // passing the walker and that no friend walking unbraked steps aside to; the walker and each
+    // friend that steps aside walk through the idle friends they move aside, which step aside in
+    // turn, braking behind each until it clears, and the walker arrives in its tick 72, four
+    // ticks later than with no limit on the steps aside: in a tick whose steps flood past the
+    // grid's 2,304 cells, the friends left step aside in the next
+    // (04-capabilities/navigation.md, One work limit for every route;
+    // 04-capabilities/navigation.md, Friends step aside to places apart;
     // 04-capabilities/navigation.md, A route prices the
     // units on it; 04-capabilities/navigation.md, A walker brakes behind a unit that blocks it;
     // 04-capabilities/navigation.md, A friend yields to the nearest place clear of the way;
@@ -280,7 +282,7 @@ fn a_route_goes_round_a_block_of_idle_friends_and_through_it_when_walled_in() {
         .map(|column| quarters(2 * column - 7, 1))
         .chain([goal])
         .collect();
-    assert_eq!(run(true), (through, Some(69), goal));
+    assert_eq!(run(true), (through, Some(72), goal));
 }
 
 #[test]

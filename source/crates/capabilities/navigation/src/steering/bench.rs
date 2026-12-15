@@ -85,7 +85,7 @@ pub(crate) fn steering(c: &mut Criterion) {
                     stuck: false,
                     gathering: false,
                     goal,
-                    into: None,
+                    ignores: None,
                     depth: AsideDepth::default(),
                     crush: None,
                 };

@@ -368,6 +368,7 @@ impl ModifierBook {
             stacks: u32::from(!counts),
             stack_life,
             stack_end: first,
+            side: from.side,
             interval,
             shield: not_negative(spec.shield.as_ref()),
             stats: shares,

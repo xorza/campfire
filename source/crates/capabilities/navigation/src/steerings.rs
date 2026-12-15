@@ -10,7 +10,7 @@ use campfire_sim::{
     Unpredicted,
 };
 use campfire_units::{
-    AtWork, Body, Dead, Destination, FlightGoal, ForcedMove, Leaving, MoveStep, StatusTags,
+    AtWork, Body, Dead, Destination, Facing, FlightGoal, ForcedMove, Leaving, MoveStep, StatusTags,
     WalkGoal,
 };
 use campfire_values::{Motion, Relations, TagSet, Team, UnitTags, UnitType};
@@ -30,7 +30,7 @@ use crate::route::{Route, RouteAsk, RouteMut};
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{Passage, RoutePlanner, Short, Walkable, Window};
 use crate::stalled_walkers::StalledWalkers;
-use crate::steering::{Aside, Friends, MovedBy, Steered, Steering, TickBody};
+use crate::steering::{Aside, AsidePlace, Friends, MovedBy, Steered, Steering, TickBody};
 use crate::unit_navigation_data::UnitNavigationData;
 use crate::walker::Walker;
 use crate::zero_hour::zero_hour_drive::ZeroHourDrive;
@@ -85,6 +85,7 @@ type Steerers<'w, 's> = Query<
             &'static MoveStep,
             Option<&'static ZeroHourDrive>,
             &'static BrakedStep,
+            Option<&'static Facing>,
         ),
         &'static Body,
         RouteMut,
@@ -180,12 +181,12 @@ impl Steerings {
             ResMut<'_, StalledWalkers>,
         ),
         mut units: ParamSet<'_, '_, (SteerBodies<'_, '_>, Steerers<'_, '_>)>,
-        (mut steering, mut order, mut asides, mut passages, mut near): (
+        (mut steering, mut order, mut asides, mut passages, (mut near, mut places)): (
             Local<'_, Steering>,
             Local<'_, Ordered>,
             Local<'_, Vec<Aside>>,
             Local<'_, Vec<Vec3>>,
-            Local<'_, Vec<IndexedBody>>,
+            (Local<'_, Vec<IndexedBody>>, Local<'_, Vec<IndexedBody>>),
         ),
         (crushers, relations): (
             Res<'_, ById<UnitType, CrushSpec>>,
@@ -218,6 +219,33 @@ impl Steerings {
         );
         steering.read(crowd.moves, read);
         let mut walkers = units.p1();
+        // The places the friends that step aside walk to unbraked, which no other takes, as one
+        // braked behind a unit holds none it does not reach (04-capabilities/navigation.md,
+        // Friends step aside to places apart); a predicting client takes its steps aside from the
+        // server.
+        if !F::PREDICTS {
+            let places = walkers.iter().filter_map(
+                |(
+                    _,
+                    (&id, _, (team, _), ..),
+                    destination,
+                    (_, _, braked, _),
+                    body,
+                    _,
+                    (.., depth, _),
+                    ..,
+                )| {
+                    let place = destination
+                        .get()
+                        .filter(|_| depth.steps_aside() && braked.get().is_none())?;
+                    Some(AsidePlace {
+                        body: IndexedBody::of(id, place, body),
+                        team: *team?,
+                    })
+                },
+            );
+            steering.read_asides(places);
+        }
         let stuck_ticks = Progress::stuck_after(*rate);
         let ask_ticks = Progress::ask_after(*rate);
         let ordered = walkers
@@ -239,7 +267,7 @@ impl Steerings {
                 _,
                 (&id, &at, (team, unit_type), flies, _),
                 mut destination,
-                (step, drive, last),
+                (step, drive, last, facing),
                 body,
                 mut route,
                 progress,
@@ -283,7 +311,7 @@ impl Steerings {
                 stuck: stuck_for >= stuck_ticks,
                 gathering: tags.is_some_and(|tags| tags.passes()),
                 goal,
-                into: destination.unit(),
+                ignores: destination.unit().or_else(|| leaving.container()),
                 depth,
                 crush: unit_type
                     .and_then(|&unit_type| crushers.get(unit_type))
@@ -318,10 +346,31 @@ impl Steerings {
                 if asides.len() == before {
                     passages.truncate(start);
                 }
+                // A stuck walker moves the friend that stands that brakes it, off its way along its
+                // facing, as a mover turning on its arc meets one off its route, as Zero Hour's
+                // `processCollision` has a soldier that blocks a moving vehicle move away
+                // (04-capabilities/navigation.md, A stuck walker moves the friend that brakes it).
+                if let (true, Some(by), Some(&facing)) = (steered.stuck, last.by(), facing) {
+                    let reach = Steering::reach(&grid);
+                    let [x, z] = facing.way();
+                    let ahead = steered.position + Vec3::new(x * reach, Num::ZERO, z * reach);
+                    let start = passages.len();
+                    passages.extend([steered.position, ahead]);
+                    let passage = number(start)..number(passages.len());
+                    let before = asides.len();
+                    steering.asides(steered, (ahead, reach), &passage, &mut asides);
+                    if let Some(at) = asides[before..].iter().position(|aside| aside.id == by) {
+                        asides.swap(before, before + at);
+                        asides.truncate(before + 1);
+                    } else {
+                        asides.truncate(before);
+                        passages.truncate(start);
+                    }
+                }
             }
             // A walker that leaves its producer passes through its team's units, so it steers
             // round none of them (04-capabilities/navigation.md, A new unit leaves its exit).
-            let leaves = leaving.get();
+            let leaves = leaving.walks_out();
             if let Some(detour) = (!leaves)
                 .then(|| {
                     steering.steer(
@@ -379,6 +428,7 @@ impl Steerings {
                 radius: aside.radius,
             };
             let friend = IndexedBody::of(id, position.get(), body);
+            let ours = *team.expect("a friend that steps aside is of a team");
             // One that its stretch put on the way, but that the walker's route ahead passes, stays.
             if passage.clears(friend) {
                 continue;
@@ -390,6 +440,9 @@ impl Steerings {
                 cells.nearest_cell(position.get()),
                 Steering::YIELD_WINDOW,
             );
+            // It ends on no place another friend steps aside to (04-capabilities/navigation.md,
+            // Friends step aside to places apart).
+            steering.asides_near(&grid, friend, ours, aside.by, &mut places);
             // A friend that steps ahead of the walker keeps the walker's depth, so a column chains
             // as far as it reaches; one that steps aside goes a step deeper. Its search passes
             // through the idle friends it may move, and again past them as blockers when its place
@@ -405,7 +458,7 @@ impl Steerings {
                     short: Some(short),
                     ..Walkable::of(clearance, &statics)
                 };
-                budget.take(planner.yield_place(walkable, friend, aside.to, passage))
+                budget.take(planner.yield_place(walkable, friend, aside.to, passage, &places))
             };
             debug_assert!(aside.depth.clears(), "a walk too deep moves no friend");
             let from = position.get();
@@ -428,6 +481,13 @@ impl Steerings {
             // It asks its route as it takes its destination, as the routing does, so the moves
             // of this tick do not drop the destination of a walker with no route yet.
             Destination::route_to(&mut destination, Some(to));
+            steering.take(AsidePlace {
+                body: IndexedBody {
+                    position: to,
+                    ..friend
+                },
+                team: ours,
+            });
             let depth = if passage.leads_to(to) {
                 aside.depth.ahead(from)
             } else {

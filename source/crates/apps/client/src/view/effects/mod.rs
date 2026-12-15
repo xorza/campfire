@@ -30,6 +30,7 @@ use crate::view::effects::group_mesh::{
 use crate::view::effects::muzzle_flashes::MuzzleFlashes;
 use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::seen_deaths::SeenDeaths;
+use crate::view::effects::state_run::StateRun;
 use crate::view::effects::stream_run::StreamRun;
 use crate::view::effects::track_run::TrackRun;
 use crate::view::effects::tread_run::TreadRun;
@@ -60,6 +61,7 @@ mod orbit_beams;
 pub(crate) mod particle_quads;
 pub(crate) mod particle_run;
 pub(crate) mod seen_deaths;
+mod state_run;
 pub(crate) mod step_clock;
 pub(crate) mod stream_run;
 pub(crate) mod topple_plays;
@@ -133,6 +135,7 @@ impl Plugin for EffectsPlugin {
                     Self::fly,
                     Self::follow,
                     Self::drive,
+                    Self::run_states,
                     Self::step,
                     Self::draw,
                     Self::stand_orbits,
@@ -242,6 +245,7 @@ impl EffectsPlugin {
         commands.insert_resource(BeamRun::new(beam_meshes.len()));
         commands.insert_resource(BeamMeshes::new(beam_meshes, beam_textures));
         commands.insert_resource(DrawingFollows::default());
+        commands.insert_resource(StateRun::default());
         commands.insert_resource(DeathsUnderWay::default());
         commands.insert_resource(plays);
         commands.insert_resource(book);

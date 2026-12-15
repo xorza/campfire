@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use campfire_client_files::{
     AnimationMode, ClientModel, ClientUnit, ClipRounds, ConditionTest, FireBone, LookDraw,
     LookShown, LookState, LookTransition, LookVariant, LookVariation, MarkedClips, ModelScale,
-    ModelTop, NodeUpgrade, ObjectLook, SpeedRange, StartFrame, StateAnimation, StateClip,
-    StatePlay,
+    ModelTop, NodeUpgrade, ObjectLook, SpeedRange, StartFrame, StateAnimation, StateBone,
+    StateClip, StatePlay, StateSystem, SystemBones,
 };
 use campfire_combat::BarrelData;
 use campfire_common::DeclaredName;
@@ -36,6 +36,7 @@ use crate::zero_hour::looks::wreck_import::{WreckImport, WreckSources};
 use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_states::DroppedStates;
+use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::part_error::PartError;
 use crate::zero_hour::loss::state_drop_cause::StateDropCause;
@@ -123,12 +124,14 @@ struct ModuleModels<'a> {
 }
 
 /// The models a look draws on a map of some conditions, whether the package lacks a model it
-/// names, and the bones its weapon slots' fire effects play at.
+/// names, the bones its weapon slots' fire effects play at, and the particle systems it runs on
+/// its bones.
 #[derive(Debug)]
 struct LookModels {
     models: Vec<ClientModel>,
     skipped: bool,
     fire_bones: Vec<FireBone>,
+    systems: Vec<StateSystem>,
 }
 
 /// An object's `SubObjectsUpgrade`: the tag its modifier gives, and the sub-objects it shows,
@@ -310,11 +313,18 @@ impl LooksImport<'_, '_> {
                 rounds_shown: draw.rounds_shown,
                 recoil: BarrelRecoil::of(draw.recoil),
             };
+            // A structure's systems are not its carrier's (09-zero-hour.md, A state's systems are
+            // its ParticleSysBone lines).
             let LookModels {
                 models: looked,
                 fire_bones,
+                systems,
                 ..
             } = self.look_models([default.drawn], module)?;
+            if !systems.is_empty() {
+                let dropped = Dropped::of(&structure.name, EffectDropCause::CarriedSystem);
+                self.stores.losses.drop(dropped);
+            }
             let [mut carried] = <[ClientModel; 1]>::try_from(looked)
                 .expect("a state's one model the package holds");
             carried.top = None;
@@ -472,7 +482,7 @@ impl LooksImport<'_, '_> {
         // The states of the modules that draw nothing are one loss of their object, as two
         // modules of one count are no one loss.
         let mut undrawn = 0;
-        for (draw, default) in draws.iter().zip(defaults) {
+        for (at, (draw, default)) in draws.iter().zip(defaults).enumerate() {
             let module = module(draw);
             // The default state's models are looked up once, above.
             let mut default = Some(default);
@@ -514,9 +524,12 @@ impl LooksImport<'_, '_> {
                     key,
                     waits_for,
                     fire_bones: looked.fire_bones,
+                    systems: looked.systems,
                 });
             }
-            if states.iter().all(|state| state.models.is_empty()) {
+            // A module of no model but of systems draws them, as the fire wall's segments draw
+            // their fire alone.
+            if (states.iter()).all(|state| state.models.is_empty() && state.systems.is_empty()) {
                 undrawn += states.len();
                 continue;
             }
@@ -539,6 +552,7 @@ impl LooksImport<'_, '_> {
                     models: looked.models,
                     animation: self.state_animation(&transition.animation)?,
                     rise: rise(&transition.animation)?,
+                    systems: looked.systems,
                 };
                 transitions.push(
                     LookTransition::new(from, to, shown)
@@ -552,10 +566,19 @@ impl LooksImport<'_, '_> {
             } else {
                 MarkedClips::Played
             };
+            // Its systems follow their bones under `ParticlesAttachedToAnimatedBones` or an
+            // `AnimatedParticleSysBoneClientUpdate` (02-engine-core.md, A state runs systems at its
+            // bones).
+            let system_bones = if object.follows_bones(at) {
+                SystemBones::Followed
+            } else {
+                SystemBones::Placed
+            };
             look_draws.push(
                 LookDraw::new(states, ignore, transitions)
                     .expect("a module's states each of a set, its transitions of a pair once")
-                    .with_marked(marked),
+                    .with_marked(marked)
+                    .with_system_bones(system_bones),
             );
         }
         if undrawn > 0 {
@@ -766,12 +789,37 @@ impl LooksImport<'_, '_> {
             models: Vec::new(),
             skipped: false,
             fire_bones: Vec::new(),
+            systems: Vec::new(),
         };
         for DrawnState { model, look } in drawn {
-            let Some(model) = model else {
+            // A system of no bone, of no model or of a bone its model lacks stands at its unit, as
+            // `recalcBonesForClientParticleSystems` places it at its object's origin.
+            let mut bones = None;
+            let named = match model {
+                Some(model) => Some((model, self.model(model)?)),
+                None => None,
+            };
+            if let Some((_, NamedModel::Nodes { nodes, .. })) = named {
+                let place = u8::try_from(looked.models.len()).expect("a state's models fit a u8");
+                bones = Some((place, nodes));
+            }
+            for system in &look.systems {
+                let bone = system.bone.as_deref().and_then(|bone| {
+                    let (model, nodes) = bones?;
+                    Some(StateBone {
+                        model,
+                        node: nodes.pivot_name(bone)?.to_owned(),
+                    })
+                });
+                looked.systems.push(StateSystem {
+                    system: ImportName::latin(&system.system).declared()?,
+                    bone,
+                });
+            }
+            let Some((model, named)) = named else {
                 continue;
             };
-            match self.model(model)? {
+            match named {
                 NamedModel::Nodes { nodes, bounds } => {
                     // A slot's fire effect plays at its barrels of the first model that holds any.
                     let place =

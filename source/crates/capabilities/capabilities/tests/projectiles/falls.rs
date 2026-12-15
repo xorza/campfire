@@ -204,6 +204,7 @@ fn a_bomb_whose_death_lays_a_border_lays_it_on_the_ground_under_it() {
         }),
         inherits: None,
         inside: None,
+        open_within: None,
     };
     let lay = ActionData {
         on_resolve: vec![effect(Box::new(field), EffectTo::Source)],

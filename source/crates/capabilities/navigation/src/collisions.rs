@@ -96,7 +96,11 @@ impl Collisions {
             Local<'_, Vec<bool>>,
             Local<'_, Ordered>,
         ),
-        (mut sides, mut crushing): (Local<'_, Vec<CrushSide>>, Local<'_, Vec<bool>>),
+        (mut sides, mut crushing, mut beside): (
+            Local<'_, Vec<CrushSide>>,
+            Local<'_, Vec<bool>>,
+            Local<'_, Vec<bool>>,
+        ),
     ) {
         // The walkers go by stable id, their keys sorted and not the colliders, each several
         // times a key's size.
@@ -130,8 +134,10 @@ impl Collisions {
                     .filter(|_| gait == Gait::Drive)
                     .and_then(|&facing| Walking::way(facing)),
                 team: team.copied(),
-                leaving: leaving.get(),
-                into: destination.and_then(|destination| destination.unit()),
+                leaving: leaving.walks_out(),
+                ignores: destination
+                    .and_then(|destination| destination.unit())
+                    .or_else(|| leaving.container()),
                 going: facing
                     .filter(|_| Walking::walks(destination, tags, Motion::Own))
                     .and_then(|&facing| Walking::way(facing)),
@@ -183,17 +189,21 @@ impl Collisions {
         }
         // A walker that leaves its producer and overlaps none of its team has cleared them, and one
         // that stands has left, so collision parts it from them from the next tick
-        // (04-capabilities/navigation.md, A new unit leaves its exit).
+        // (04-capabilities/navigation.md, A new unit leaves its exit); a rider and the container
+        // that let it out part once their bodies no longer overlap
+        // (04-capabilities/navigation.md, A container stands still for the riders it lets out).
         Collider::passing_through(&colliders, contacts, &mut among);
-        for (collider, _) in colliders
-            .iter()
-            .zip(&*among)
-            .filter(|&(collider, &among)| collider.leaving && !(among && collider.walking))
-        {
+        Collider::beside_ignored(&colliders, &mut beside);
+        for ((collider, &among), &beside) in colliders.iter().zip(&*among).zip(&*beside) {
             let (_, _, _, _, (.., mut leaving), ..) = units
                 .get_mut(collider.entity)
                 .expect("a body read this tick");
-            Leaving::set(&mut leaving, false);
+            let container = leaving.container();
+            if !leaving.walks_out() && container.is_none() {
+                continue;
+            }
+            let parted = !(beside && collider.ignores == container);
+            Leaving::end(&mut leaving, among && collider.walking, parted);
         }
     }
 

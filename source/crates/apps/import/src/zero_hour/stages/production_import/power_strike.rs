@@ -2,7 +2,7 @@ use std::num::NonZeroU8;
 
 use campfire_abilities::CastData;
 use campfire_actions::ActionKeys;
-use campfire_airfields::{DropActionData, RunEdge, RunEnd};
+use campfire_airfields::{DropActionData, RunEdge, RunEnd, RunOpenData};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
@@ -34,9 +34,10 @@ pub(crate) struct PowerStrike {
 }
 
 /// A strike's run as data writes it, `run = { unit_type, edge, lead, formation, drops, dive,
-/// orbit, delay_ms_max }`: its transport's type, the point of the play area's edge it enters at,
-/// the side nearest its source left out, how far back of it, its formation, its drops, its dive,
-/// its orbit, each none for none, and the most a transport waits, none for none.
+/// orbit, delay_ms_max, open }`: its transport's type, the point of the play area's edge it enters
+/// at, the side nearest its source left out, how far back of it, its formation, its drops, its
+/// dive, its orbit, each none for none, the most a transport waits, none for none, and the ground
+/// its aim moves to, none for none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct StrikeRun {
     pub(crate) unit_type: DeclaredName,
@@ -52,6 +53,8 @@ pub(crate) struct StrikeRun {
     pub(crate) orbit: Option<StrikeOrbit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) delay_ms_max: Option<Number>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) open: Option<RunOpenData>,
 }
 
 /// A run's dive as data writes it: from how far off its target it dives to how far, and its
@@ -313,6 +316,7 @@ impl StrikeRun {
             dive: None,
             orbit: None,
             delay_ms_max: Some(ms(deliver.delay_max_ms)?).filter(|most| *most != Number::from(0)),
+            open: None,
         })
     }
 

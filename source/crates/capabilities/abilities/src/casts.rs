@@ -29,7 +29,7 @@ use campfire_sim::{DueUnit, Keyed, Ordered, Position, SimRng, SimTick, StableId,
 use campfire_stats::{PoolBook, StatsWorld, UnitPools, UnitPoolsReadOnly};
 use campfire_units::{
     Body, Casting, Dead, Due, ForcedMove, HostTraps, Life, NotCasting, Owner, PoolPayer, Walk,
-    WalkItem,
+    WalkGoal, WalkItem,
 };
 use campfire_values::{
     ActionId, Allegiance, DashDelivery, Motion, Rank, Relation, Relations, Team, UnitTags,
@@ -181,8 +181,11 @@ impl Casts {
             ) {
                 continue;
             }
+            // A blocked entry stops its rider, which walks on into its container once it begins
+            // (04-capabilities/interaction.md, A rider walks on into its container).
+            let walks_in = action.kind == ActionKind::Enter;
             if blocked {
-                if approached {
+                if approached || walks_in {
                     Self::walk(walk.as_mut(), None);
                 }
                 progress.interrupt(dues);
@@ -241,8 +244,17 @@ impl Casts {
                 }
                 continue;
             }
+            // A rider that walked to its container walks on into it through its entry's windup,
+            // to touch it, so it stands in no other walker's way as it boards
+            // (04-capabilities/interaction.md, A rider walks on into its container).
             if approached {
-                Self::walk(walk.as_mut(), None);
+                let walk_in = walks_in
+                    .then(|| checked.walk_in(position.get(), body, &targets))
+                    .flatten();
+                match (walk.as_mut(), walk_in) {
+                    (Some(walk), Some(WalkGoal::Into { unit, at })) => walk.to_unit(unit, at),
+                    (walk, _) => Self::walk(walk, None),
+                }
             }
             let windup = Self::windup(&checked, &rng, id);
             progress.begin(&checked, position.get(), now, windup, dues);

@@ -20,7 +20,8 @@ use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
 use campfire_units::{
     BodyUnit, Dead, DeclaredTags, FliesOff, FlightGoal, Layer, MapBook, MoveStep, OnWings,
-    OpenCellAsk, OpenCellRun, SpawnCallbacks, UnitGrid, UnitTracker, UnitsSystems, WallBook,
+    OpenCellAsk, OpenCellRun, OpenCellStand, SpawnCallbacks, UnitGrid, UnitTracker, UnitsSystems,
+    WallBook,
 };
 use campfire_values::{EngineTag, PathId, TagProperties, UnitType};
 
@@ -121,6 +122,8 @@ mod walker_book;
 mod walker_kinds;
 mod walker_on_path;
 mod walking;
+mod walled_cells;
+mod way_flood;
 mod wings;
 mod zero_hour;
 
@@ -146,7 +149,7 @@ pub use crate::mode_navigation_data::ModeNavigationData;
 pub use crate::move_effect_data::{MoveEffectData, MoveUnit};
 pub use crate::moves::Moves;
 pub use crate::navigation_book::NavigationBook;
-pub use crate::navigation_column::{NavigationColumn, RoomAsk, RoomSearch};
+pub use crate::navigation_column::{NavigationColumn, RoomAsk, RoomSearch, SpawningBody};
 pub use crate::navigation_effect::NavigationEffect;
 pub use crate::on_path::OnPath;
 pub use crate::party::{Party, PartyKey, PartyOrder};
@@ -467,8 +470,8 @@ impl Navigation {
     }
 
     /// The center of the cell nearest `ask.near` among those its type's walker may stand in, as
-    /// `open_cell` gives it; `None` for a type that does not walk. Its scan counts against the
-    /// tick's routes.
+    /// `open_cell` gives it, or `ask.near` itself in its own cell when it asks to be kept; `None`
+    /// for a type that does not walk. Its scan counts against the tick's routes.
     fn open_cell_of(
         In(ask): In<OpenCellAsk>,
         (walkers, statics): (Res<'_, ById<UnitType, Walker>>, Res<'_, BodyIndex>),
@@ -481,7 +484,14 @@ impl Navigation {
         let walker = *walkers.get(ask.unit_type)?;
         let (grid, planner, mut budget) = routes?;
         let scan = Self::scan_open_cell((&grid, &planner, &statics), walker, ask.near)?;
-        budget.take(scan)
+        let center = budget.take(scan)?;
+        let clearance = grid.serving(walker)?;
+        let cells = clearance.grid();
+        let own = cells.nearest_cell(center) == cells.nearest_cell(ask.near);
+        Some(match ask.stand {
+            OpenCellStand::Kept if own => ask.near,
+            OpenCellStand::Kept | OpenCellStand::Center => center,
+        })
     }
 
     /// The center of the cell nearest `point` among those `walker` may stand in, at `point`'s

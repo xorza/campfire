@@ -4,6 +4,7 @@ use campfire_actions::ActionSlots;
 use campfire_common::PlayerSlot;
 use campfire_declarations::{ById, ByIdBuilder};
 use campfire_names::Teams;
+use campfire_navigation::Walker;
 use campfire_production::TypeLimits;
 use campfire_units::{BodyForm, ScriptBook};
 use campfire_values::{Names, Relations, Team, UnitType};
@@ -29,6 +30,9 @@ pub struct ModeSpec {
     spawned: ById<UnitType, ()>,
     /// The bodies of the unit types, which a box's spawn tests its room by.
     bodies: ById<UnitType, BodyForm>,
+    /// The kind of walker of each unit type that walks: one that does not stands, and blocks the
+    /// pathing grid's cells as it spawns.
+    walkers: ById<UnitType, Walker>,
     /// The slots each unit type spawns with, which a grant to a new unit counts from.
     slots: ById<UnitType, ActionSlots>,
     /// The units the map places from the start.
@@ -61,6 +65,8 @@ pub struct SpecLoad<'a> {
     pub loadout_ranks: u8,
     pub scripts: &'a ScriptBook,
     pub bodies: &'a ById<UnitType, BodyForm>,
+    /// Each unit type's kind of walker, none in a match with no navigation.
+    pub walkers: Option<&'a ById<UnitType, Walker>>,
     pub slots: &'a ById<UnitType, ActionSlots>,
     /// Whether the mode gives a `[bounty]`, whose share each player holds.
     pub bounty: bool,
@@ -82,6 +88,7 @@ impl ModeSpec {
             loadout_ranks,
             scripts,
             bodies,
+            walkers,
             slots,
             bounty,
             limits,
@@ -106,6 +113,7 @@ impl ModeSpec {
             loadout_ranks,
             spawned: spawned.build(),
             bodies: bodies.clone(),
+            walkers: walkers.cloned().unwrap_or_default(),
             slots: slots.clone(),
             placed,
             bounty,
@@ -122,6 +130,11 @@ impl ModeSpec {
     /// The body of a unit of `unit_type`, when it has one.
     pub(crate) fn body(&self, unit_type: UnitType) -> Option<BodyForm> {
         self.bodies.get(unit_type).copied()
+    }
+
+    /// Whether a unit of `unit_type` walks.
+    pub(crate) fn walks(&self, unit_type: UnitType) -> bool {
+        self.walkers.get(unit_type).is_some()
     }
 
     /// Whether the mode spawns units of `unit_type`: a projectile or an area type it does not, as

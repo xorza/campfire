@@ -27,6 +27,8 @@ use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
+use crate::zero_hour::format::ini::object_ini::ini_fire_collide::IniFireCollide;
+use crate::zero_hour::format::ini::object_ini::ini_fire_spread::IniFireSpread;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
@@ -203,6 +205,10 @@ pub(super) enum ReadBlock {
     Poisoned,
     /// A `FlammableUpdate`, whose object flame sets aflame.
     Flammable,
+    /// A `FireSpreadUpdate`, whose object's burning spreads.
+    FireSpread,
+    /// A `FireWeaponCollide`, whose object fires at what touches it.
+    FireCollide,
     /// A `FireWeaponUpdate`, the object's last, whose weapon it fires at its place.
     FireWeapon,
     /// A `FireWeaponWhenDeadBehavior`, the object's last, whose weapon it fires as it dies.
@@ -327,6 +333,14 @@ impl OpenObject {
             ModuleClass::Flammable => {
                 self.object.flammable = Some(IniFlammable::default());
                 ReadBlock::Flammable
+            }
+            ModuleClass::FireSpread => {
+                self.object.fire_spread = Some(IniFireSpread::default());
+                ReadBlock::FireSpread
+            }
+            ModuleClass::FireCollide => {
+                self.object.fire_collides.push(IniFireCollide::default());
+                ReadBlock::FireCollide
             }
             ModuleClass::FireWeapon => {
                 self.object.fire_weapons.push(IniFireWeapon::default());
@@ -635,6 +649,8 @@ impl Reading {
             | ReadBlock::Topple
             | ReadBlock::Poisoned
             | ReadBlock::Flammable
+            | ReadBlock::FireSpread
+            | ReadBlock::FireCollide
             | ReadBlock::FireWeapon
             | ReadBlock::DeathWeapon
             | ReadBlock::EjectPilot
@@ -772,6 +788,9 @@ impl Reading {
                     }
                     "animationsrequirepower" if *kind == DrawKind::Family => {
                         module.animations_require_power = at.yes()?;
+                    }
+                    "particlesattachedtoanimatedbones" if *kind == DrawKind::Family => {
+                        module.animated_bones = at.yes()?;
                     }
                     "attachtoboneincontainer" if *kind == DrawKind::Family => {
                         module.container_bone = Some(at.value()?.to_ascii_lowercase());
@@ -1067,6 +1086,22 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
+            ReadBlock::FireSpread => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let spread = open.object.fire_spread.as_mut();
+                let spread = spread.expect("a fire spread's block opened its module");
+                if !spread.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::FireCollide => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let collide = open.object.fire_collides.last_mut();
+                let collide = collide.expect("a fire collide's block opened its module");
+                if !collide.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
             ReadBlock::FireWeapon => {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let module = open.object.fire_weapons.last_mut();
@@ -1350,6 +1385,15 @@ impl Reading {
                 }
                 if let Some(block) = open.object.fight.open(word, tokens) {
                     self.stack.push(ReadBlock::Fight(block));
+                    return Ok(());
+                }
+                if word == "clientupdate"
+                    && tokens.get(1).is_some_and(|class| {
+                        class.eq_ignore_ascii_case("AnimatedParticleSysBoneClientUpdate")
+                    })
+                {
+                    open.object.bone_update = true;
+                    self.stack.push(ReadBlock::Other);
                     return Ok(());
                 }
                 if open.object.voices.field(word, at)? {

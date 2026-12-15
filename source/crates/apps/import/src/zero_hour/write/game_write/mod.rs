@@ -27,6 +27,7 @@ use crate::zero_hour::client::sound_import::SoundImport;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::install::Install;
@@ -677,6 +678,10 @@ impl<'r> GameWrite<'r> {
         // (02-engine-core.md, A tread throws dust while it drives).
         let treads = game.objects.objects().flat_map(IniObject::draws);
         trails.extend(treads.flat_map(|draw| draw.tread_dust.iter().flatten().map(String::as_str)));
+        // And the systems a model's states run on its bones (02-engine-core.md, A state runs
+        // systems at its bones).
+        let bones = game.objects.objects().flat_map(IniObject::draws);
+        trails.extend(bones.flat_map(DrawModule::bone_systems));
         // Each sound a weapon, an effect or a look names, its files read once and written as each
         // converts (09-zero-hour.md, A sound is PCM, the music the game's MP3).
         let install = self.install;

@@ -3,7 +3,7 @@ use campfire_actions::{ActionKeys, ActionRange, ChannelData, RangeField, Targeti
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseActionData;
-use campfire_math::Distance;
+use campfire_math::{Distance, Num};
 use campfire_units::{Stick, Tether};
 use campfire_values::{Number, Ranked, TagFilterData, TextId};
 use serde::Serialize;
@@ -109,6 +109,9 @@ pub(crate) enum AbilityEffect {
     /// Its unit seen as it is seen, until its unit's attack target stands within `reveal_range`
     /// of it, when it gives one (04-capabilities/vision.md, A disguise is a look and a pass).
     Disguise { reveal_range: Option<Distance> },
+    /// Its unit's sweep of it: what its unit's scan takes within `reach` of it, scanning each
+    /// `scan_ms` (04-capabilities/control.md, A guard may sweep an area).
+    Sweep { reach: Num, scan_ms: u64 },
 }
 
 /// A case of a `First`: its effect at a unit whose tags pass `when`.
@@ -195,6 +198,10 @@ enum Effect<'a> {
     Disguise {
         #[serde(skip_serializing_if = "Option::is_none")]
         reveal_range: Option<Distance>,
+    },
+    Sweep {
+        reach: Num,
+        scan_ms: u64,
     },
 }
 
@@ -295,6 +302,10 @@ impl AbilityEffect {
             }
             Self::Disguise { reveal_range } => Effect::Disguise {
                 reveal_range: *reveal_range,
+            },
+            Self::Sweep { reach, scan_ms } => Effect::Sweep {
+                reach: *reach,
+                scan_ms: *scan_ms,
             },
         };
         vec![at(effect)]

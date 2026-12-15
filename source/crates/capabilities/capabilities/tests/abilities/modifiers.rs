@@ -909,12 +909,23 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
     // it holds 30 ticks, through tick 30. Applied again in tick 20, it keeps its clock, so it
     // comes in 45 too, which its renewed hold reaches. A source of no team acts for no one, so
     // its interval casts nothing. An instance of no source, as an upgrade's, casts from its
-    // carrier, which stings itself as the caster stung it.
-    for (sourced, again, teamless, expected) in [
-        (true, None, None, &[(15, 498), (30, 496)][..]),
-        (true, Some(20), None, &[(15, 498), (30, 496), (45, 494)]),
-        (true, None, Some(20), &[(15, 498)]),
-        (false, None, None, &[(15, 498), (30, 496)]),
+    // carrier, which stings itself as the caster stung it. A source gone in tick 20 leaves its
+    // side to its carrier, which stings itself in 30 for it (04-capabilities/stats.md, A gone
+    // source's side acts through the carrier); applied again in tick 20 from a source gone in
+    // 10, the sting has no side to act for, so only the instance of no source stings.
+    for (sourced, again, teamless, gone, expected) in [
+        (true, None, None, None, &[(15, 498), (30, 496)][..]),
+        (
+            true,
+            Some(20),
+            None,
+            None,
+            &[(15, 498), (30, 496), (45, 494)],
+        ),
+        (true, None, Some(20), None, &[(15, 498)]),
+        (false, None, None, None, &[(15, 498), (30, 496)]),
+        (true, None, None, Some(20), &[(15, 498), (30, 496)]),
+        (false, Some(20), None, Some(10), &[(15, 498), (30, 496)]),
     ] {
         let caster = Spawn::named(&game, "caster", Vec3::ZERO)
             .team(Team::new(0))
@@ -934,6 +945,10 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
                 let entity = game.unit_entity(caster);
                 game.entity_mut(entity).remove::<Team>();
             }
+            if gone == Some(tick) {
+                let entity = game.unit_entity(caster);
+                game.despawn(entity);
+            }
             game.step();
             let life = game.part::<Life>(target).current();
             if life != last {
@@ -946,7 +961,10 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
             .iter()
             .map(|&(tick, life)| (tick, Num::int(life)))
             .collect();
-        assert_eq!(changes, expected, "{sourced} {again:?} {teamless:?}");
+        assert_eq!(
+            changes, expected,
+            "{sourced} {again:?} {teamless:?} {gone:?}"
+        );
         assert!(Abilities::failed_calls(&mut game).is_empty());
     }
 }
@@ -998,6 +1016,7 @@ fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
         let given = ModifierEffectData {
             id: DeclaredName::new(modifier).unwrap(),
             duration_ms: None,
+            duration_ms_max: None,
         };
         let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
         let data = ActionData {
@@ -1228,6 +1247,7 @@ fn on_damage_taken(ctx, m, d) {
             kind: DamageKind::new(2),
             cause: DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
             action: None,
             depth: 0,
@@ -1274,6 +1294,7 @@ fn on_damage_taken(ctx, m, d) {
                 kind: DamageKind::new(kind),
                 cause: DamageCause::Effect {
                     death: DeathKind::FIRST,
+                    allegiance: None,
                 },
                 action: None,
                 depth: 0,
@@ -1287,4 +1308,58 @@ fn on_damage_taken(ctx, m, d) {
     // kills.
     assert_eq!(Stats::health(&game, carrier), 10);
     assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+/// A `modifier` of a least of 100 ms and a most of 400 ms holds a draw of whole ticks from 3 to
+/// 12, at 30 a second, of each caster's own sequence: each of 8 casters' marks, applied as the
+/// tick of their casts runs, ends 4 to 13 ticks after it starts, not all at one tick; a most
+/// below the least holds the least, 3 ticks (04-capabilities/stats.md, A modifier's time may be
+/// drawn).
+#[test]
+fn a_modifiers_time_is_drawn_from_its_least_to_its_most_by_each_caster() {
+    for (most, ends) in [(400, 4..=13), (50, 4..=4)] {
+        let mut game = abilities_match_with_modifiers("", &[("mark", ModifierData::default())]);
+        let given = ModifierEffectData {
+            id: DeclaredName::new("mark").unwrap(),
+            duration_ms: Some(int(100)),
+            duration_ms_max: Some(int(most)),
+        };
+        let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+        let data = ActionData {
+            on_resolve: vec![effect(Box::new(given), EffectTo::Reached)],
+            ..ActionData::of(all, CastData::default())
+        };
+        let action = Abilities::load_weapon(&mut game, "mark", &data);
+        let mark = Stats::modifier(&game, PackageIndex::MODE, "mark").unwrap();
+        let casts: Vec<_> = (1..=8)
+            .map(|x| {
+                let target = Spawn::named(&game, "combatant", (x, 0, 0)).place(&mut game);
+                (Abilities::caster(&mut game, action, 1), target)
+            })
+            .collect();
+        let t = game.resource::<SimTick>().start();
+        let aims: Vec<_> = casts
+            .iter()
+            .map(|&(caster, target)| (caster, ActionTarget::Unit(target)))
+            .collect();
+        Abilities::casts(&mut game, &aims);
+        let held: Vec<u64> = casts
+            .iter()
+            .map(|&(caster, target)| {
+                let modifiers = game.part::<Modifiers>(target);
+                let until = modifiers
+                    .get(mark, Some(caster))
+                    .unwrap()
+                    .instance
+                    .lifetime
+                    .until();
+                until.unwrap().get() - t.get()
+            })
+            .collect();
+        assert!(held.iter().all(|ticks| ends.contains(ticks)), "{held:?}");
+        if most == 400 {
+            assert!(held.iter().any(|&ticks| ticks != held[0]), "{held:?}");
+        }
+        assert_eq!(Abilities::failed_calls(&mut game), []);
+    }
 }

@@ -1,7 +1,7 @@
 use campfire_common::{Tick, Ticks};
 use campfire_math::Num;
 use campfire_sim::StableId;
-use campfire_values::{ActionId, ModifierId, Rank};
+use campfire_values::{ActionId, Allegiance, ModifierId, Rank};
 use serde::{Deserialize, Serialize};
 
 use crate::lifetime::Lifetime;
@@ -25,6 +25,10 @@ pub struct Instance {
     pub stacks: u32,
     /// How long each stack holds, when its stacks end one by one.
     pub(crate) stack_life: Option<Ticks>,
+    /// The allegiance its application acted for, its call's or its source's, which its actions
+    /// act for through its carrier once the match no longer holds its source; none of a hold or
+    /// from the mode (04-capabilities/stats.md, A gone source's side acts through the carrier).
+    pub side: Option<Allegiance>,
     /// How many stack ends, and stat shares, it has in its carrier's buffers.
     pub(super) ends: u16,
     pub(super) shares: u16,

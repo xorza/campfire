@@ -121,8 +121,7 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
         },
     ),
     // A type's idle scan names a filter of its targets at least, of the match's tags, and needs a
-    // weapon and no build or gather (04-capabilities/control.md, A unit that scans neither builds
-    // nor gathers).
+    // weapon.
     Flaw::of(
         UNITS,
         Edit::Set("units.tower.acquire", "{ scan_ms = 250, targets = [] }"),
@@ -190,27 +189,6 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
         MODE,
         |problem| rule(problem, &GuardError::OuterInside),
     ),
-    Flaw {
-        file: UNITS,
-        edit: Edit::Replace(
-            r#"slots = { weapon = ["tower_attack"] }"#,
-            r#"slots = { weapon = ["tower_attack", "mine"] }
-acquire = { scan_ms = 250, targets = ["enemies"] }"#,
-        ),
-        also: &[
-            (MANIFEST, PRODUCTION),
-            (UNITS, GOLD_MINE),
-            (
-                MODE_DATA,
-                Edit::Replace(
-                    "[actions.melee_creep_attack]",
-                    "[actions.mine]\nkind = \"gather\"\nrange = \"1\"\nwindup_ms = 1000\ntargeting = \"neutrals\"\nresource = \"gold\"\ntake = 5\n\n[actions.melee_creep_attack]",
-                ),
-            ),
-        ],
-        package: MODE,
-        refused: |problem| rule_at(problem, &unit_type("tower"), &AcquireError::Works),
-    },
     Flaw::of(
         UNITS,
         Edit::Set("units.melee_creep.collision.layer", r#""air""#),

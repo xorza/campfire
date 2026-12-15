@@ -2,7 +2,9 @@ use campfire_actions::{ActionSlots, ActionsColumn, SlotKind, SlotKindData};
 use campfire_common::PlayerSlot;
 use campfire_geometry::{GridReach, GridSearch};
 use campfire_math::{Num, Vec3};
-use campfire_navigation::{IndexedBody, NavigationColumn, PathEnd, RoomAsk, RoomSearch};
+use campfire_navigation::{
+    IndexedBody, NavigationColumn, PathEnd, RoomAsk, RoomSearch, SpawningBody,
+};
 use campfire_players::{PlayerResources, PlayerSlotHolder, PlayersCall};
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, ApiVersion, ArgCtx, CapabilityRefusal, Checked, Ctx,
@@ -691,7 +693,10 @@ impl ModeApi {
         }
         let id = ctx.write()?.take_id();
         if let Some(body) = body {
-            let spawning = IndexedBody::of(id, position, &body);
+            let spawning = SpawningBody {
+                body: IndexedBody::of(id, position, &body),
+                walks: book.walks(unit_type),
+            };
             ModeCall::of_mut(&mut *ctx.write()?).bodies.push(spawning);
         }
         let spawn = SpawnAt {
@@ -730,6 +735,7 @@ impl ModeApi {
             grid: GridSearch { position, reach },
             shape: Body::shape_of(body.as_ref()),
             layer: Body::layer_of(body.as_ref()),
+            walks: book.walks(unit_type),
         };
         let frame = ctx.frame();
         let call = ModeCall::of(&frame);

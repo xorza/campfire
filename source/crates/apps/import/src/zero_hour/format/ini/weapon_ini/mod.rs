@@ -65,6 +65,9 @@ pub(crate) struct IniWeapon {
     pub(crate) continuous_fire: ContinuousFire,
     pub(crate) upgrade: UpgradeBonus,
     pub(crate) min_range: f32,
+    /// Its `ContinueAttackRange`: how far about an attacked point, and about each victim after,
+    /// its object takes the next target, 0 by default (`AIUpdateInterface::privateAttackPosition`).
+    pub(crate) continue_range: f32,
     pub(crate) damage_type: DamageType,
     /// The death its damage kills by, its `DeathType`, `NORMAL` by default.
     pub(crate) death_type: DeathType,
@@ -217,6 +220,7 @@ impl Default for IniWeapon {
             continuous_fire: ContinuousFire::default(),
             upgrade: UpgradeBonus::default(),
             min_range: 0.0,
+            continue_range: 0.0,
             damage_type: DamageType::Explosion,
             death_type: DeathType::Normal,
             delay: ShotDelay::default(),
@@ -435,6 +439,7 @@ impl IniWeapon {
             "continuousfirecoast" => self.continuous_fire.coast_ms = at.int()?,
             "weaponbonus" => self.bonus(at)?,
             "minimumattackrange" => self.min_range = at.real()?,
+            "continueattackrange" => self.continue_range = at.real()?,
             "damagetype" => {
                 self.damage_type =
                     DamageType::of(at.value()?).ok_or(IniError::NotListed { line: at.number })?;

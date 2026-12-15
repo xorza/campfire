@@ -20,7 +20,7 @@ fn unit(id: StableId, (x, z): (Num, Num), way: Option<[i128; 2]>, pace: Num) -> 
         leaving: false,
         gathering: false,
         weight: Num::ONE,
-        into: None,
+        ignores: None,
         stepping: Stepping::NONE,
         crush: None,
         tags: TagSet::NONE,
@@ -39,7 +39,10 @@ fn step_past(walker: Blocker, others: &[Blocker]) -> Option<Num> {
         way: Direction::of([1, 0]).unwrap(),
         leg: None,
     };
-    blocking.brake(walker.id, &way, Num::int(2)).step
+    blocking
+        .brake(walker.id, &way, Num::int(2))
+        .step
+        .map(|braked| braked.step)
 }
 
 #[test]
@@ -136,13 +139,13 @@ fn a_unit_walked_into_passed_through_or_of_another_layer_blocks_nothing() {
         Num::ZERO,
     );
     assert_eq!(step_past(walker, &[ahead]), Some(Num::QUARTER));
-    let into = Blocker {
-        into: Some(ahead.id),
+    let ignores = Blocker {
+        ignores: Some(ahead.id),
         ..walker
     };
-    assert_eq!(step_past(into, &[ahead]), None);
+    assert_eq!(step_past(ignores, &[ahead]), None);
     let back = Blocker {
-        into: Some(walker.id),
+        ignores: Some(walker.id),
         ..ahead
     };
     assert_eq!(step_past(walker, &[back]), None);
@@ -246,8 +249,10 @@ fn a_crusher_that_walks_passes_through_the_units_its_crush_selects() {
 fn of_two_head_on_the_lighter_then_the_higher_id_steps_aside_by_the_two_radii() {
     // Two walkers touching head on, 1.25 m apart along x, each going at the other: each brakes to
     // a stop, and the one of the higher id steps aside, by 1.25 m; of weights 2 and 1, the lighter
-    // does, whatever its id. A unit that stands where the other was brakes the walker to a stop,
-    // and no one steps aside.
+    // does, whatever its id, and neither holds the other as one that stands would. A unit that
+    // stands where the other was brakes the walker to a stop and holds it, and no one steps aside.
+    // Of two units that brake it, only the one that brakes it to a stop and stands holds it: one
+    // that walks does not, nor one that stands half a meter farther, which brakes it to 0.5 m.
     let mut ids = IdAllocator::default();
     let (low, high) = (ids.allocate(), ids.allocate());
     let reach = Num::ONE + Num::QUARTER;
@@ -272,7 +277,7 @@ fn of_two_head_on_the_lighter_then_the_higher_id_steps_aside_by_the_two_radii() 
         })
     };
     let stop = |aside| Brake {
-        step: Some(Num::ZERO),
+        step: Some(Braked::to(Num::ZERO)),
         aside,
     };
     assert_eq!(brakes([1, 1]), [stop(None), stop(Some(reach))]);
@@ -288,5 +293,34 @@ fn of_two_head_on_the_lighter_then_the_higher_id_steps_aside_by_the_two_radii() 
         leg: None,
     };
     let brake = blocking.brake(low, &way, Num::int(2));
-    assert_eq!(brake, stop(None));
+    let held = Brake {
+        step: Some(Braked {
+            step: Num::ZERO,
+            by: Some(high),
+        }),
+        aside: None,
+    };
+    assert_eq!(brake, held);
+    let farther = ids.allocate();
+    blocking.read(
+        [
+            walker,
+            unit(farther, (reach + Num::HALF, Num::ZERO), None, Num::ZERO),
+            unit(high, (reach, Num::ZERO), Some([1, 0]), Num::ZERO),
+        ],
+        &Relations::default(),
+    );
+    assert_eq!(blocking.brake(low, &way, Num::int(2)), stop(None));
+    blocking.read(
+        [
+            walker,
+            unit(farther, (reach + Num::HALF, Num::ZERO), None, Num::ZERO),
+        ],
+        &Relations::default(),
+    );
+    let brake = Brake {
+        step: Some(Braked::to(Num::HALF)),
+        aside: None,
+    };
+    assert_eq!(blocking.brake(low, &way, Num::int(2)), brake);
 }

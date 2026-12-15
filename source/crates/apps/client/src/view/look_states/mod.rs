@@ -42,7 +42,7 @@ use crate::view::tag_marks::TagMarks;
 use crate::view::unit_looks::look_model::ModelSpawn;
 use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::state_barrels::BarrelAt;
-use crate::view::unit_looks::{LookDraws, UnitFacts, UnitLooks};
+use crate::view::unit_looks::{DrawStates, LookDraws, UnitFacts, UnitLooks};
 use crate::view::unit_models::DressSystems;
 use crate::view::unit_models::Replaces;
 use crate::view::unit_models::at_bone::AtBone;
@@ -275,6 +275,16 @@ impl LookStates {
                 model: show.state_model(bones.model),
             })
         })
+    }
+
+    /// Each of its draws, of its look in `looks`, with how it shows it; none for a type of no
+    /// look.
+    pub(crate) fn shows<'l>(
+        &'l self,
+        looks: &'l UnitLooks,
+    ) -> Option<impl Iterator<Item = (&'l DrawStates, &'l DrawShow)>> {
+        let draws = looks.draws(self.unit_type, self.variation)?.draws();
+        Some(draws.iter().zip(&self.draws))
     }
 
     /// The states of a unit of `unit_type` and `variation` that draws `draws`, none picked yet,

@@ -21,8 +21,8 @@ use campfire_sim::{MatchRate, Position, SimComponent, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    CellSplit, Destination, Ground, GroundPoint, HeightGrid, Life, MapBook, MapSpace, MoveStep,
-    SeenBy, StatusTags, UnitTypeCore, Units,
+    AtWork, CellSplit, Destination, Ground, GroundPoint, HeightGrid, Life, MapBook, MapSpace,
+    MoveStep, SeenBy, StatusTags, UnitTypeCore, Units,
 };
 use campfire_values::{Rank, Relation, RelationSet, Team, TeamSet, UnitType};
 use campfire_vision::Vision;
@@ -429,8 +429,12 @@ fn a_walking_turret_fires_on_what_its_scan_finds_and_its_unit_walks_on() {
 
 /// A unit with a destination is not idle, and a client's match scans for none, though an enemy
 /// stands within reach of its scanner in its turn, tick 0.
+/// A unit with a destination scans for none, and so does one at work, a build's or a repair's
+/// at its station or a gather's or a dock's on an errand, in its turns in ticks 0 and 3; freed,
+/// it takes the enemy at 1 m in its next, tick 6 (04-capabilities/control.md, A unit at work
+/// does not scan). A client's match scans for none.
 #[test]
-fn a_unit_with_a_destination_and_a_clients_match_scan_for_none() {
+fn a_unit_with_a_destination_or_at_work_and_a_clients_match_scan_for_none() {
     let mut walking = Scene::new(&["enemies"], None);
     let scanner = walking.scanner((0, 0, 0));
     walking.dummy((1, 0, 0), 1);
@@ -438,6 +442,23 @@ fn a_unit_with_a_destination_and_a_clients_match_scan_for_none() {
     walking.game.insert_parts(scanner, away);
     walking.tick();
     assert_eq!(walking.target(scanner), None);
+
+    for work in [AtWork::Station, AtWork::Errand] {
+        let mut working = Scene::new(&["enemies"], None);
+        let scanner = working.scanner((0, 0, 0));
+        let enemy = working.dummy((1, 0, 0), 1);
+        working.game.insert_parts(scanner, work);
+        for _ in 0..4 {
+            working.tick();
+        }
+        assert_eq!(working.target(scanner), None, "{work:?}");
+        working.game.insert_parts(scanner, AtWork::Free);
+        working.tick();
+        working.tick();
+        assert_eq!(working.target(scanner), None, "{work:?}");
+        working.tick();
+        assert_eq!(working.target(scanner), Some(enemy), "{work:?}");
+    }
 
     let mut game = Match::builder(&ORDERS).role(Role::Client).build();
     Combat::load_weapon_stats(&mut game);

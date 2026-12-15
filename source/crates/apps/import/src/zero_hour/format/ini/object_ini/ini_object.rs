@@ -1,8 +1,8 @@
 use campfire_client_files::ModelScale;
 
 use crate::zero_hour::format::game_frames;
-use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
-use crate::zero_hour::format::ini::object_ini::fight_data::{FightData, IniBody};
+use crate::zero_hour::format::ini::object_ini::draw_module::{DrawKind, DrawModule};
+use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, FightData, IniBody};
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
@@ -24,6 +24,8 @@ use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
+use crate::zero_hour::format::ini::object_ini::ini_fire_collide::IniFireCollide;
+use crate::zero_hour::format::ini::object_ini::ini_fire_spread::IniFireSpread;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
@@ -78,6 +80,9 @@ pub(crate) struct IniObject {
     /// The file that defines it, a reskin's own.
     pub(super) file: IniFile,
     pub(super) draws: Vec<DrawModule>,
+    /// Whether it has an `AnimatedParticleSysBoneClientUpdate`, which moves the systems of its
+    /// first model draw's states to their bones each frame.
+    pub(super) bone_update: bool,
     pub(super) kinds: ObjectKinds,
     pub(super) fence_width: f32,
     pub(super) scale: ModelScale,
@@ -197,6 +202,9 @@ pub(crate) struct IniObject {
     pub(super) collapse: Option<IniCollapse>,
     pub(super) poisoned: Option<IniPoisoned>,
     pub(super) flammable: Option<IniFlammable>,
+    pub(super) fire_spread: Option<IniFireSpread>,
+    /// Its `FireWeaponCollide`s, in the order it gives them.
+    pub(super) fire_collides: Vec<IniFireCollide>,
     /// Its `FireWeaponUpdate`s, in the order it gives them.
     pub(super) fire_weapons: Vec<IniFireWeapon>,
     pub(super) death_weapons: Vec<IniDeathWeapon>,
@@ -262,6 +270,7 @@ impl IniObject {
             name,
             file,
             draws: Vec::new(),
+            bone_update: false,
             kinds: ObjectKinds::default(),
             fence_width: 0.0,
             scale: ModelScale::ONE,
@@ -329,6 +338,8 @@ impl IniObject {
             collapse: None,
             poisoned: None,
             flammable: None,
+            fire_spread: None,
+            fire_collides: Vec::new(),
             fire_weapons: Vec::new(),
             death_weapons: Vec::new(),
             eject_pilots: Vec::new(),
@@ -443,16 +454,13 @@ impl IniObject {
         self.minefield.as_ref()
     }
 
-    /// Its body of life, its fight's, or of a charge its highlander body, as no damage takes a
-    /// charge below 1 and its time or its detonation alone kills it (04-capabilities/actions.md, A
-    /// charge is a unit stuck to its target).
+    /// Its body of life, its fight's, but an immortal body of an `UNATTACKABLE` object, which
+    /// the original's code calls no game object, its life there for its lifetime and its vision
+    /// alone (09-zero-hour.md, Life is the original's).
     pub(crate) fn living_body(&self) -> Option<&IniBody> {
-        let charge = || {
-            self.fight
-                .highlander_body()
-                .filter(|_| self.sticky.is_some())
-        };
-        self.fight.living_body().or_else(charge)
+        let body = self.fight.living_body()?;
+        let marker = body.kind == BodyKind::Immortal && self.kinds.holds(ObjectKind::Unattackable);
+        (!marker).then_some(body)
     }
 
     /// The voices it answers with.
@@ -495,13 +503,26 @@ impl IniObject {
         self.flammable
     }
 
-    /// How it falls once felled, of an object of a `ToppleUpdate` and of no life, with the slow
-    /// death its death by toppling most likely takes, as `slow_death` chooses one of a normal
-    /// death; none of no slow death of `TOPPLED` (09-zero-hour.md, `ToppleUpdate` topples a
-    /// unit of no life).
+    /// Its `FireSpreadUpdate`, of an object whose burning spreads.
+    pub(crate) const fn fire_spread(&self) -> Option<IniFireSpread> {
+        self.fire_spread
+    }
+
+    /// Its `FireWeaponCollide`s, in the order it gives them.
+    pub(crate) fn fire_collides(&self) -> &[IniFireCollide] {
+        &self.fire_collides
+    }
+
+    /// How it falls once felled, of an object of a `ToppleUpdate` and of no life or a highlander
+    /// or immortal body, with the slow death its death by toppling most likely takes, as `slow_death` chooses
+    /// one of a normal death; none of no slow death of `TOPPLED` (09-zero-hour.md, `ToppleUpdate`
+    /// topples a unit no crush kills).
     pub(crate) fn felled(&self) -> Option<IniFelled<'_>> {
         let topple = self.topple.as_ref()?;
-        if self.living_body().is_some() {
+        if self
+            .living_body()
+            .is_some_and(|body| !matches!(body.kind, BodyKind::Highlander | BodyKind::Immortal))
+        {
             return None;
         }
         let applies = self.deaths.iter().filter(|death| {
@@ -998,5 +1019,18 @@ impl IniObject {
     /// The asset scale every drawable of it takes: its `Scale`.
     pub(crate) const fn scale(&self) -> ModelScale {
         self.scale
+    }
+
+    /// Whether the systems of the states of its draw at `at` follow their bones each frame: of a
+    /// draw of `ParticlesAttachedToAnimatedBones`, or of its first model draw under an
+    /// `AnimatedParticleSysBoneClientUpdate`, which moves the first draw module's alone
+    /// (`AnimatedParticleSysBoneClientUpdate::clientUpdate`).
+    pub(crate) fn follows_bones(&self, at: usize) -> bool {
+        let draw = &self.draws[at];
+        let first = self
+            .draws
+            .iter()
+            .position(|draw| draw.kind == DrawKind::Family);
+        draw.animated_bones || (self.bone_update && first == Some(at))
     }
 }

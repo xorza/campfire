@@ -44,6 +44,12 @@ pub(crate) struct Steering {
     /// touches, and the buffer they are read into.
     walking: BodyGrid<Layer, StableId>,
     moving: Vec<Indexed<Layer, StableId>>,
+    /// The bodies of the units of a team that step aside, at the places they walk to, by layer
+    /// and team, which no other friend that steps aside takes, and the buffer they are read into.
+    asides: BodyGrid<AsideKey, StableId>,
+    aside_bodies: Vec<Indexed<AsideKey, StableId>>,
+    /// The places the friends that stepped aside this tick took, which no later one takes.
+    taken: Vec<Indexed<AsideKey, StableId>>,
     /// The units that block the walker that steers now.
     blockers: Vec<IndexedBody>,
     /// The widest bound of a unit that stands, which a search for the personal spaces round a
@@ -58,8 +64,8 @@ pub(crate) struct Steering {
 /// A walker that may steer this tick: its unit, where it stands, its team, if any, its gait and
 /// whether its route goes through its team's units, which say which idle friends it moves aside,
 /// its step, its kind, whether walkers keep it back, whether it gathers, which passes through the
-/// others that do, its route's goal, the unit its walk goes into, if any, which it passes through,
-/// how deep its walk is in a chain of steps aside, and the crush of its type, if any.
+/// others that do, its route's goal, the unit it passes through, if any, the one its walk goes into
+/// or the container that let it out, how deep its walk is in a chain of steps aside, and the crush of its type, if any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Steered {
     pub id: StableId,
@@ -72,7 +78,7 @@ pub(crate) struct Steered {
     pub(crate) stuck: bool,
     pub(crate) gathering: bool,
     pub(crate) goal: Vec3,
-    pub(crate) into: Option<StableId>,
+    pub(crate) ignores: Option<StableId>,
     pub(crate) depth: AsideDepth,
     pub(crate) crush: Option<Filter>,
 }
@@ -85,6 +91,34 @@ struct Idle {
     team: Team,
     gait: Gait,
     arrived: Option<Vec3>,
+}
+
+/// A unit of `team` that steps aside, its body at the place it walks to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AsidePlace {
+    pub(crate) body: IndexedBody,
+    pub(crate) team: Team,
+}
+
+impl AsidePlace {
+    /// It as the grid of the places keeps it.
+    const fn indexed(self) -> Indexed<AsideKey, StableId> {
+        Indexed {
+            id: self.body.id,
+            key: AsideKey {
+                layer: self.body.layer,
+                team: self.team,
+            },
+            body: Placed::new(self.body.position, self.body.shape),
+        }
+    }
+}
+
+/// The layer and the team of the place a unit of a team steps aside to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AsideKey {
+    layer: Layer,
+    team: Team,
 }
 
 /// A unit that would move an idle friend aside: its team, if any, its gait, and whether its team's
@@ -294,7 +328,7 @@ impl Steering {
         let standing = &self.standing;
         let idle = &self.idle;
         standing.near(walker.layer, at, stretch + walker.radius.get(), |body| {
-            if steered.into == Some(body.id) {
+            if steered.ignores == Some(body.id) {
                 return;
             }
             let clear = walker.radius.get() + body.shape.bound();
@@ -352,7 +386,7 @@ impl Steering {
         let off = at.ground_offset(goal).length_squared_bits();
         let mut packed = false;
         standing.near(walker.layer, at, walker.radius.get() + step, |body| {
-            if steered.into == Some(body.id) {
+            if steered.ignores == Some(body.id) {
                 return;
             }
             let crowd = idle
@@ -379,14 +413,14 @@ impl Steering {
             position: at,
             walker,
             step,
-            into,
+            ignores,
             ..
         } = steered;
         let standing = &self.standing;
         let own = walker.radius.get() + step;
         let mut crowded = false;
         standing.near(walker.layer, at, own + self.widest, |body| {
-            if into == Some(body.id) {
+            if ignores == Some(body.id) {
                 return;
             }
             let reach = own + body.shape.bound();
@@ -423,7 +457,7 @@ impl Steering {
             walker,
             stuck,
             gathering,
-            into,
+            ignores,
             ..
         } = steered;
         let standing = if gathering && !self.gatherers.is_empty() {
@@ -450,7 +484,7 @@ impl Steering {
                     .is_ok_and(|at| crusher.crushes(sides[at].1, relations))
         };
         let blocks = |body: &IndexedBody| {
-            into != Some(body.id)
+            ignores != Some(body.id)
                 && !(passes && movable(idle, moves, steered.moved_by(), body.id).is_some())
                 && !crushes(body.id)
         };
@@ -496,7 +530,7 @@ impl Steering {
                     let touching = other.body.position.within_ground(at, reach + step);
                     let passes = gathering && gatherers.binary_search(&other.id).is_ok();
                     if other.id == id
-                        || into == Some(other.id)
+                        || ignores == Some(other.id)
                         || !touching
                         || other.key != walker.layer
                         || passes
@@ -555,6 +589,55 @@ impl Steering {
                 blockers.push(*other);
             }
         });
+    }
+
+    /// Puts in `places` the places near `body`, a unit of `team` that steps aside for the walker
+    /// `by`, as far as its yield window and its body reach on `grid`, that the other units of its
+    /// team that step aside walk to, `by`'s apart, whose passage it clears, and that the friends
+    /// that stepped aside before it this tick took: the places it may not end on.
+    pub(crate) fn asides_near(
+        &self,
+        grid: &PathingGrid,
+        body: IndexedBody,
+        team: Team,
+        by: StableId,
+        places: &mut Vec<IndexedBody>,
+    ) {
+        let key = AsideKey {
+            layer: body.layer,
+            team,
+        };
+        let near = Self::cells(grid, Self::YIELD_WINDOW) + grid.cell() / 2 + body.shape.bound();
+        let of = |place: &Indexed<AsideKey, StableId>| IndexedBody {
+            id: place.id,
+            position: place.body.position,
+            shape: place.body.shape,
+            layer: place.key.layer,
+        };
+        places.clear();
+        self.asides.visit_near(body.position, near, |place| {
+            if place.key == key && place.id != body.id && place.id != by {
+                places.push(of(place));
+            }
+            ControlFlow::Continue(())
+        });
+        places.extend(self.taken.iter().filter(|place| place.key == key).map(of));
+    }
+
+    /// Reads this tick's `places`, those the units that step aside walk to unbraked, which no
+    /// other friend that steps aside takes.
+    pub(crate) fn read_asides(&mut self, places: impl IntoIterator<Item = AsidePlace>) {
+        self.taken.clear();
+        self.aside_bodies.clear();
+        self.aside_bodies
+            .extend(places.into_iter().map(AsidePlace::indexed));
+        self.asides.rebuild(self.aside_bodies.iter().copied());
+    }
+
+    /// Keeps `place`, that of a unit that steps aside this tick, which no friend that steps aside
+    /// later this tick takes.
+    pub(crate) fn take(&mut self, place: AsidePlace) {
+        self.taken.push(place.indexed());
     }
 
     /// The short route of the last detour.

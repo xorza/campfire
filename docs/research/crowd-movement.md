@@ -445,3 +445,192 @@ rule of a Zero Hour mover stuck by its block and with the rule turned off:
   play's Red Guard braked behind a firm rider stood from tick 402 to the play's limit with its
   destination: its brake let it 0.00026 m, its drive's speed was 0, and each tick it had to turn
   counted as the first of its block.
+
+## Two Crusaders ordered in one tick, measured, 2026-12-15
+
+The orders play's two Crusaders, walked from America's base start on Tournament Desert to their
+places 100 m apart, `[-400, 0]` and `[-300, 0]` from the middle of the two starts, by one order
+each in one tick, probed every 2 s:
+
+- **The second arrives first.** It reaches its place, (707.8, −1343.2), and stands idle while
+  the first, whose route was planned as the second still moved, so its search priced no unit
+  there, drives on toward its own.
+- **The first's route passes through it.** Its last stretch runs west along z ≈ −1335 through
+  the second's place; the second yields, takes a destination of (710.3, −1370.0), and stands idle
+  at (715, −1375), the center of its cell, 32.6 m from its place.
+- **The original moves it alike.** `AI_MOVE_OUT_OF_THE_WAY` is a temporary state of an idle unit,
+  which goes back to idle where its move ends; nothing takes it back to its place
+  (`AIUpdate.cpp:3214`). Walked one after the other, the first stands on its place before the
+  second's route is planned, which prices it, so neither moves the other.
+
+## A Red Guard that drops its entry into a Helix, measured, 2026-12-15
+
+The entry play's second Troop Crawler's 8 Red Guards, ordered into a Helix of 5 places that
+landed at (1014.8, −2033.6) on Tournament Desert, probed every tick:
+
+- **They board from about 41 m.** Each Guard boards from the corridor's end by (1035, −1995),
+  about 41 m from the Helix; the long route to it ends 8.6 m short of its center, at
+  (1015, −2025), the open cell nearest it.
+- **A Guard about to board stands one tick.** In the tick it comes within reach, a Guard's walk
+  ends and its order still approaches the Helix, with no destination; it boards the next.
+- **The Guard behind it ends its walk.** In that tick, Guard 239, 13 m behind it, takes a short
+  route to its route's end, the Guard that stands its blocker, which reaches no nearer than
+  (1025, −1985); the walker arrives short of the Helix there, 49.5 m from it, and drops its
+  entry with 3 Guards aboard, then steps aside to (1015, −1975). Five board in all, as 5 places
+  allow, the last in tick 354, and the play's boarding ends in tick 351 of its own.
+- **Three rules tried, each refused.**
+  - A short route kept, its walker waiting, whenever units that stand and are not idle alone keep
+    it from its end: Guard 239 boards in tick 264, but every play's work moves, and the bases
+    play's stalls rise from 273 to 1,446, the attack play's from 68 to 162.
+  - A short route ends a walk only once its walker is stuck: the entry play never ends the
+    bunker's boarding, and the skirmish play's fight ends with no result.
+  - A walker queues behind the units bound into its own unit, by their walk or their order's aim:
+    the Guards ordered into the Overlord's bunker, stalled far from it with their order under
+    way, queue behind one another, and the play never ends; held to those within the two bounds
+    and a step of the unit's body, the rule never takes, as the Guard that stands is 42 m from
+    the Helix's center.
+- **The original's rider never stands.** `AIEnterState::onEnter` turns its move's
+  `setAdjustsDestination` off, so the move removes the rider's goal from the pathfinder
+  (`removeGoal`), and a cell's unit is `UNIT_PRESENT_FIXED`, which another's path goes round,
+  only where the unit stands on its own goal (`PathfindCell::setPosUnit`, `setGoalUnit`): a
+  rider moves on, a passable mover to every route, until its collision with the container puts
+  it inside.
+- **A rider kept walking boards, and the bunker's Guards stall.** With an entry that, once its
+  rider comes within reach, keeps the rider walking into its container until the entry
+  resolves, and stops it then whether it boards or not, Guard 239 boards, and the Helix takes
+  235, 236, 239, 241 and 242. The three it leaves, 237, 238 and 240, ordered into the
+  Overlord's bunker at (800.8, −2118.3), take the way north round China's base that the three
+  left in the committed run take, by x ≈ 1020 to 1040, where China's dozers 183 and 195 stand,
+  moved there by the Guards' steps round the Helix. From tick 513 the two step aside for them
+  into each other's places: 183, from (995.8, −1962.8) to (1025, −1945), stands stuck from tick
+  528 and then takes (1022.9, −1982.9), which it reaches no nearer than (993.5, −1970.1); the
+  Guards stand stuck behind it. Guard 237 arrives short at (1039.0, −1947.8) in tick 660 and
+  drops its entry; 240 walks north to (1007.0, −1891.6), stuck behind dozer 196, then back south
+  and arrives short at (985, −2025) by tick 1200; 238 boards in tick 1452. The play never ends
+  the bunker's boarding. In the committed run the dozers stand idle at (995.0, −1995.0) and
+  (1005, −1945) and the Guards pass them north of z = −1930; the transport, tunnel and bike plays
+  hold, their route work within 0.1 %.
+- **A rider walked on to its container's place stands inside it.** With a windup longer than its
+  walk, a rider arrives at the container's center, its walk ends, and collision parts the two:
+  in the riding tests, a rider of 0.5 m that winds up 3 ticks from 1 m off a humvee of 0.5 m
+  reaches the humvee's center in tick 3, and the humvee moves from x = 2 to x = 1.8.
+
+## A Troop Crawler's riders that part, measured, 2026-12-15
+
+The entry play's second Troop Crawler, 214, at (1060.8, −1838.3) on Tournament Desert, lets its
+8 Red Guards out by its three exit paths, ends 27.7 m behind it and 12.5 m to each side, probed
+every 3 ticks:
+
+- **The crawler moves as they come out.** It stands 3.6 m east by tick 54, at (1064.4, −1838.6):
+  1.1 m by tick 9 with no destination, as Guard 235 stands by the end of the path behind it; a
+  step aside toward (1062.6, −1838.6) from tick 27, as Guard 238 comes out at that path's start,
+  inside the crawler's body; and 2.0 m more by tick 33. The first crawler, 213, moves alike.
+- **So the riders of one path walk to different ends.** Each end is placed in the crawler's frame
+  as its rider comes out: the path to the crawler's right ends at (1060.3, −1850.8) for Guard
+  236, at (1062.8, −1851.1) for 239 and at (1062.8, −1851.1) for 242, 2.5 m apart, and a walker
+  stops against the crowd at its goal only where an idle unit arrived at the same goal.
+- **Each later rider steps the earlier aside.** Guard 239 walks through 236, which steps to
+  (1064.9, −1873.4), then to (1065.2, −1882.9) as 242 comes; 240 moves 237 from (1065, −1825) to
+  (1065.5, −1807.9); 238 moves 235 from (1031.8, −1832.0) to (1020.4, −1831.3). By tick 60 the 8
+  stand over x 1020 to 1068 and z −1883 to −1808.
+- **The original keeps its transport still and its riders apart.** `OpenContain::exitObjectViaDoor`
+  takes an idle vehicle container off the pathfind map as it puts a rider out
+  (`removeUnitFromPathfindMap`), gives the rider a second with no collision
+  (`setIgnoreCollisionTime`), and moves the path's end to a free cell for the rider
+  (`adjustToPossibleDestination`), which it holds as the rider's goal (`updateGoal`), so no two
+  riders share an end and the next rider's route goes round the cells the earlier hold.
+- **A container its riders pass through stands still.** With each rider and the crawler passing
+  through each other until their bodies part, crawler 214 stands at (1060.8, −1838.3) through
+  tick 90, and by tick 54 the 7 riders out stand or walk within x 1030 to 1064 and z −1854 to
+  −1824, Guards 237 and 240 to one end, (1059.1, −1825.6), not over x 1020 to 1068 and z −1883
+  to −1808. The entry play's first crawler boards in 1 tick, not 9, the Helix in tick 373, not 285,
+  and the bunker in tick 759, not 794.
+
+## Friends that step aside into each other's places, measured, 2026-12-15
+
+The entry play on Tournament Desert with a rider that walks on into its container
+([A Red Guard that drops its entry into a Helix](#a-red-guard-that-drops-its-entry-into-a-helix-measured-2026-12-15)),
+China's dozers of 19.7 m on the way of the three Red Guards bound for the Overlord's bunker,
+logged at each step aside:
+
+- **Two dozers step aside into each other in one tick.** In tick 512, Guard 238 moves dozer 183
+  from (995, −1965), whose search takes (1025, −1945), and Guard 240 moves dozer 195 from
+  (1025, −1935) to (1005, −1925): the two places are 28.3 m apart, under the two radii of 39.4 m.
+  Each brakes the other on its way there, and the Guards stand stuck behind them.
+- **The original keeps an ally off a goal.** `Pathfinder::checkDestination`, which
+  `getMoveAwayFromPath` asks of each cell it floods, refuses a cell whose goal unit is an ally
+  ("Don't usurp your allies goals"), and one a unit stands fixed on that it cannot crush; a cell
+  a unit only moves through holds no goal, and passes.
+- **The walkers' bodies kept clear.** A place that overlaps no walker's body where it stands
+  ends the jam, the Helix's boarding in tick 484 and the bunker's in tick 779, but the first
+  Troop Crawler steps 33.1 m, from (961.9, −1838.3) to (995, −1845), for Guard 227, as the
+  riders coming out through its body hold every place near it; its boarding takes 21 ticks, not 9.
+- **Only the places taken in the tick kept clear.** The play never ends the bunker's boarding;
+  its route work rises from 3.7 to 5.5 million. With a rider walked on only until it touches its
+  container, the bunker's boarding ends in tick 1,198: dozers 183 and 195 brake each other from
+  tick 540 and stand idle apart, at (998.4, −1945.3) and (1065, −1905), from tick 900. The
+  walled pass of the test of a route through a block of idle friends keeps its walker's tick 69.
+- **Every goal of the team kept clear.** The entry play ends, the Helix's boarding in tick 554 and
+  the bunker's in tick 842. The sets play's Red Guards, walked to one point for their horde,
+  stand apart and fire every 30 ticks, not the horde's 20. In the bases play, dozer 155, moved
+  by supply truck 167, steps toward (1005, −405), and dozer 143, at (990.3, −425.0) inside that
+  place, finds none clear of it when 155 moves it, each time 155 asks; trucks 167, 168 and 227
+  stall 1,694 of the play's 1,817 times. With the goal of the walker a friend steps aside for
+  left to that walker's passage, the bases play still stalls 694 times, 603 of them the three
+  trucks', which stand from tick 1,950 by (1022.9, −399.0).
+- **Every place friends step aside to kept clear.** With the place of the friend that asks
+  left to its passage, and a rider walked on only until it touches its container, the entry
+  play ends the Helix's boarding in tick 285, not 351, with 5 riders, and the bunker's in tick
+  794, not 765, with 3; the sets play's horde fires every 20 ticks. In the walled pass, friend
+  4, braked behind friend 5, which finds no place, holds the place friend 3 needs, which finds
+  none either, and the walker arrives in its tick 126, not 69. The bases play ends in tick
+  24,822, not 18,699, team 1 the winner, with 1,302 stalls, not 263.
+- **The places friends step aside to kept clear until their bodies reach over them.** The
+  Helix's boarding ends in tick 349 and the bunker's in tick 989; the walled pass keeps tick 69;
+  the bases play ends in tick 17,420, team 0 the winner, with 680 stalls.
+- **The places friends walk to unbraked kept clear.** The entry play ends the Helix's boarding
+  in tick 285 and the bunker's in tick 794, as with every place; the sets play's horde fires
+  every 20 ticks; the walled pass's walker arrives in its tick 72, and in its tick 68 with no
+  limit on the steps aside. The bases play ends in tick 8,898, not 18,699, team 0 the winner,
+  with 548 stalls, not 263, 448 of them supply trucks 167, 227 and 168's: from tick 5,091 truck
+  168 stands at (1018.8, −403.6) and asks dozer 143, at (987.6, −425.5), to step aside, which
+  finds no place clear of its way, no friend's place held near it. The attack play ends in tick
+  14,749, not 14,740, with 57 stalls, not 68; the turret's turn ends in tick 247, not 233, and
+  the garrison's in tick 875, not 946.
+
+## A supply truck braked by an idle hacker, measured, 2026-12-15
+
+The Zero Hour check's bases play with a container its riders pass through, its trucks' stalls and
+brakes logged:
+
+- **A truck faces an idle hacker as it turns.** Supply truck 168, bound for (711.0, −119.5),
+  drives from (934.7, −304.6) in tick 4,500 to (922.4, −289.4) in tick 4,530 and to
+  (927.8, −283.1) by tick 4,560, on its arc round toward the waypoint (867.7, −230.3). Hacker 162
+  stands idle at (955, −275), 28.3 m off, in the 33.69° cone of the truck's way, and brakes it to
+  a step of 6·10⁻⁸ m each tick, to the match's end in tick 14,365.
+- **No step aside moves the hacker.** It stands off the stretch of the truck's route, so the
+  truck asks it no step aside, and asks the same route again every 31 ticks; supply truck 227
+  stalls by the same place from tick 4,826, braked by the hacker to 0.86 m. The two stall 547 of
+  the play's 794 times.
+- **The original moves the soldier.** `AIUpdateInterface::processCollision` has a moving unit
+  that `blockedBy` another tell it to move away (`aiMoveAwayFromUnit`) when the other is a soldier
+  and it is none, unless the soldier is busy; of two of one kind, it moves none, as its
+  `MOVE_AROUND` is turned off ("It just causes more problems than it fixes"), and one that need
+  not rotate and is blocked by one that stands is blocked and stuck.
+- **Every idle friend the stuck walker faces, moved.** A stuck walker that asks aside each idle
+  friend on the stretch its facing points along, as far as its reach, moves 208 friends in the
+  orders play, from tick 6, when crusader 166 moves 170, 161 and 177 of its own squad; the
+  crusader on guard then stands among the rebels it fights at (914, −1465), its life falls from
+  480 to 138 by tick 6,600, and it dies before the guard's return.
+- **The friend that brakes it to any step, moved.** A stuck walker that asks aside the friend that
+  stands and holds it to the shortest step, whatever its length, lets the bases play's trucks
+  through, but the entry play's bunker Red Guards board in tick 842, not 759.
+- **The friend that brakes it to a stop, moved.** A stuck walker that asks aside only the friend
+  that stands and brakes it to a stop, touching, its step at most a bit, moves hacker 162 from
+  (965, −335) to (965, −345) by tick 4,500; truck 227 docks at the supply by tick 4,680 and 168 by
+  4,770, and the two shuttle on. The bases play ends in tick 15,694, won by team 0, with 326
+  stalls, not 794; the entry play's ticks hold, and the repair play's repair ends in tick 1,278,
+  not 1,465. In a test, a car of 2 m whose pivot stands 0.4 m behind its center, turning toward a
+  goal 135° off its facing, braked to a stop by an idle friend 26.57° to that side, arrives in
+  tick 75 with the friend moved, and in tick 161 without.
+

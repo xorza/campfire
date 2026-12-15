@@ -6,7 +6,7 @@ use campfire_math::{Num, Vec3};
 use campfire_sim::{EntityIndex, IdAllocator, Position, SimTick, SimWorld, StableId};
 use campfire_units::{
     Body, Dead, Facing, ForcedMove, ForcedStep, GroundPoint, Leader, Leaving, LivingSpawns,
-    MapBook, MoveStep, OpenCellAsk, OpenCellRun, Owner, SpawnAt, Spawner, Walk,
+    MapBook, MoveStep, OpenCellAsk, OpenCellRun, OpenCellStand, Owner, SpawnAt, Spawner, Walk,
 };
 use campfire_values::{ActionId, Allegiance, Team, UnitType};
 
@@ -173,7 +173,7 @@ impl TrainExit {
     /// unit leaves its exit).
     pub(crate) fn send_on(world: &mut World, entity: Entity, unit: Entity, exit: ExitSpawn) {
         if let Some(mut leaving) = world.get_mut::<Leaving>(unit) {
-            Leaving::set(&mut leaving, true);
+            Leaving::leave(&mut leaving, None);
         }
         // A unit made inside its producer drives out through it at its step, and then walks
         // its route (04-capabilities/production.md, A trained unit drives out of its producer).
@@ -328,7 +328,14 @@ impl TrainPoints {
     fn open_cell(world: &mut World, unit_type: UnitType, near: Vec3) -> Option<Vec3> {
         let &OpenCellRun(run) = world.get_resource::<OpenCellRun>()?;
         world
-            .run_system_with(run, OpenCellAsk { unit_type, near })
+            .run_system_with(
+                run,
+                OpenCellAsk {
+                    unit_type,
+                    near,
+                    stand: OpenCellStand::Center,
+                },
+            )
             .expect("the open cell's search runs on any world")
     }
 }

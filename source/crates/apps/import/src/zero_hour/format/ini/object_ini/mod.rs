@@ -37,6 +37,8 @@ pub(crate) mod ini_eject_pilot;
 pub(crate) mod ini_emp;
 pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
+pub(crate) mod ini_fire_collide;
+pub(crate) mod ini_fire_spread;
 pub(crate) mod ini_fire_weapon;
 pub(crate) mod ini_flammable;
 pub(crate) mod ini_grant_stealth;

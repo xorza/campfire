@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroI32, NonZeroU8};
 
 use campfire_actions::{ActionKeys, Targeting};
-use campfire_airfields::RunEdge;
+use campfire_airfields::{RunEdge, RunOpenData};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_values::Number;
@@ -37,6 +37,14 @@ use crate::zero_hour::types::import_names::{PlannedType, ProductionNames};
 #[derive(Debug)]
 pub(crate) struct StrikeList<'r> {
     runs: Vec<PlannedRun<'r>>,
+}
+
+/// Where a strike's list is made and aimed: the play area's edge its runs enter at, and how far
+/// their aim moves to ground their riders may stand on at most, none for none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StrikeAim {
+    pub(crate) edge: RunEdge,
+    pub(crate) open_within: Option<Num>,
 }
 
 /// A run of a strike's list as its conversion plans it: the run, its drop's id, its transport's
@@ -100,15 +108,15 @@ pub(crate) struct StrikeMade {
 }
 
 impl<'r> StrikeList<'r> {
-    /// The list `list` of `rules`, made at the play area's `edge`, each nugget a run of a
-    /// transport that flies on wings and drops one payload, as `PlannedRun::of` converts it, its
+    /// The list `list` of `rules`, made and aimed at `aim`, each nugget a run of a transport that
+    /// flies on wings and drops one payload, as `PlannedRun::of` converts it, its
     /// drop's id `drop_<list>` and its strafe's `strafe_<list>`, `drop<n>_<list>` and
     /// `strafe<n>_<list>` for its `n`th nugget past the first. The cause as an error for a list
     /// it does not convert.
     pub(crate) fn plan(
         rules: &'r ZeroHourRules,
         list: &str,
-        edge: RunEdge,
+        aim: StrikeAim,
     ) -> Result<Self, PowerDropCause> {
         let nuggets = rules.creation_lists.lists().get(list);
         let nuggets = nuggets.filter(|nuggets| !nuggets.is_empty());
@@ -129,7 +137,7 @@ impl<'r> StrikeList<'r> {
                 drop: id("drop")?,
                 strafe: id("strafe")?,
             };
-            PlannedRun::of(rules, deliver, actions, edge)
+            PlannedRun::of(rules, deliver, actions, aim)
         });
         Ok(Self {
             runs: runs.collect::<Result<_, _>>()?,
@@ -248,7 +256,7 @@ impl<'r> StrikeList<'r> {
 }
 
 impl<'r> PlannedRun<'r> {
-    /// The run of `deliver`, of `rules`, made at the play area's `edge`, whose drop action is
+    /// The run of `deliver`, of `rules`, made and aimed at `aim`, whose drop action is
     /// `drop`: of one payload, of bombs as `PlannedPayload::bomb` plans them, or in a parachute as
     /// `PlannedPayload::parachute` does, a drop for each item; or of visible items alone, as
     /// `PlannedPayload::missile` plans them; and its dive, as `PlannedRun::dive` plans it. Its
@@ -259,7 +267,7 @@ impl<'r> PlannedRun<'r> {
         rules: &'r ZeroHourRules,
         deliver: &IniDeliverPayload,
         actions: RunActions,
-        edge: RunEdge,
+        aim: StrikeAim,
     ) -> Result<Self, PowerDropCause> {
         let RunActions { drop, strafe } = actions;
         let transport = deliver.transport.as_deref();
@@ -292,6 +300,19 @@ impl<'r> PlannedRun<'r> {
             }
             _ => return Err(PowerDropCause::Payload),
         };
+        // A run's aim moves to ground its riders may stand on, so a run of none keeps it
+        // (09-zero-hour.md, A power's aim moves to passable ground).
+        let open = match (&planned, aim.open_within) {
+            (PlannedPayload::Parachute { rider, .. }, Some(within)) => Some(RunOpenData {
+                within,
+                unit_type: rider.name().declared().clone(),
+            }),
+            (_, Some(_)) => {
+                losses.push(PowerDropCause::OpenAim);
+                None
+            }
+            (_, None) => None,
+        };
         let flier = PlannedType::of(transport, rules).map_err(|_| PowerDropCause::Transport)?;
         if !flier.imported().flies_on_wings() {
             return Err(PowerDropCause::Transport);
@@ -301,7 +322,8 @@ impl<'r> PlannedRun<'r> {
             door_ms,
             drop: drop.clone(),
         };
-        let mut run = StrikeRun::of(deliver, count, transport, edge)?;
+        let mut run = StrikeRun::of(deliver, count, transport, aim.edge)?;
+        run.open = open;
         let shot = planned_dive.and_then(|planned| {
             run.dive = Some(planned.dive);
             planned.shot

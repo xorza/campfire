@@ -14,11 +14,12 @@ use campfire_script::{
 };
 use campfire_sim::{EntityIndex, SimTick, SimWorld, StableId};
 use campfire_stats::{
-    CarriedMut, ModifierBook, ModifierClocks, ModifierEvents, ModifierHooks, Stats, StatsWorld,
-    UnitStats,
+    Applier, CarriedMut, ModifierBook, ModifierClocks, ModifierEvents, ModifierHooks, Stats,
+    StatsWorld, UnitStats,
 };
 use campfire_units::{
     BreakTicks, DamageHit, DamageHits, DeathRecord, Deaths, Fallen, Life, StatId, TagEffect,
+    UnitsWorld,
 };
 use campfire_values::{ActionId, Block, DamageKind, DeathKind, NameId, UnitTags, UnitType};
 
@@ -37,6 +38,7 @@ use crate::recent_attackers::RecentAttackers;
 use crate::response_limits::{HeardDamage, ResponseLimits};
 use crate::second_life::SecondLife;
 use crate::type_struck::TypeStruck;
+use crate::undying::Undying;
 use crate::weapon::Weapon;
 use crate::weighers::{Weigh, Weighers};
 
@@ -416,6 +418,17 @@ impl DamagePass {
             let life = world.get::<Life>(entity).expect("a unit that takes damage");
             left = life.current() - Num::EPSILON;
         }
+        // An undying unit takes no damage past its floor but of a lethal kind
+        // (04-capabilities/combat.md, A type may be undying).
+        let undying = world.get::<UnitType>(entity).and_then(|&unit_type| {
+            world
+                .get_resource::<ById<UnitType, Undying>>()?
+                .get(unit_type)
+        });
+        if let Some(undying) = undying {
+            let life = world.get::<Life>(entity).expect("a unit that takes damage");
+            left = undying.bound(damage.kind, life.current(), left);
+        }
         // A write marks the life changed, so damage that takes nothing writes nothing.
         let taken = if left > Num::ZERO && living(world) {
             let mut life = world
@@ -448,10 +461,13 @@ impl DamagePass {
             if let Some(TypeStruck(own)) = own {
                 Stats::apply(world, damage.target, own, None);
             }
+            // From its source, gone or not, for the side it was dealt for; an upkeep for its
+            // living source's.
+            let side = (damage.cause.side()).or_else(|| world.allegiance_of(source?));
             let heard = HeardDamage {
                 kind: damage.kind,
                 taken,
-                source,
+                from: Applier::own(damage.source, side),
             };
             ResponseLimits::answer(world, entity, damage.target, heard, now);
         }

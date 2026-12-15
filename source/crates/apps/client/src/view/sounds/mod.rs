@@ -333,7 +333,7 @@ impl SoundsPlugin {
             ask(voice);
         }
         for (unit_type, place, owner, &team, leaving, made_at) in &made {
-            let trained = leaving.is_some_and(|leaving| leaving.get()) || made_at;
+            let trained = leaving.is_some_and(|leaving| leaving.walks_out()) || made_at;
             if !trained || Some(owner.player_slot()) != own_slot {
                 continue;
             }

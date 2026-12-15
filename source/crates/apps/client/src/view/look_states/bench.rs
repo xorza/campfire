@@ -16,6 +16,7 @@ use campfire_app_threads::OneThreadPlugins;
 use campfire_client_files::ClientUnits;
 use campfire_codec::Toml;
 use campfire_common::Tick;
+use campfire_host::ShownTick;
 use campfire_measure::{Kind, Scale};
 use campfire_names::MatchNames;
 use campfire_sim::{MatchRate, Position, SimTick};
@@ -90,6 +91,7 @@ pub(crate) fn pick_play(c: &mut Criterion) {
     world.init_resource::<Time>();
     world.init_resource::<Time<Fixed>>();
     world.insert_resource(SimTick::new(Tick::new(0)));
+    world.init_resource::<ShownTick>();
     // Each clip of 4 frames, at 30 a second, its animation loaded.
     for file in ["walk.glb", "fire.glb"] {
         let path = AssetPath::from(format!("package://0/{file}"));

@@ -150,3 +150,56 @@ fn a_mover_that_gathers_speed_slowly_is_not_stuck() {
     game.step();
     assert_eq!(game.part::<Progress>(id).stuck_ticks(), stuck + 1);
 }
+
+#[test]
+fn a_stuck_mover_moves_the_friend_that_brakes_it_off_its_route() {
+    // A car of four wheels and 2 m at the origin facing x, its pivot 0.4 m behind its center,
+    // turning 5° a tick, drives to (−20, 20), 135° off its facing, so it turns toward +z on its
+    // arc. An idle friend of a meter stands at (2.8, 1.4), 26.57° to that side of its facing,
+    // within the 33.69° in which a unit brakes it, and stays there as it turns. The car brakes to
+    // a stop against it by tick 8 and stands stuck; it moves the friend off its way along its
+    // facing, follows it as it goes, and drives on to its goal, at tick 75; with the friend left
+    // where it stood, it arrived at tick 161 (04-capabilities/navigation.md, A stuck walker moves
+    // the friend that brakes it).
+    let mut game = walk_match();
+    Navigation::load_open_pathing(
+        &mut game,
+        Num::ONE,
+        [-28, -12],
+        [12, 28],
+        [ground(Num::ONE), ground(Num::int(2))],
+    );
+    let car = Units::load_type(&mut game, TypeScope::Mode, "car", &UnitTypeCore::default());
+    let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
+    let braking = ONE_HALF * (hz * hz);
+    let mut locomotor = ZeroHourLocomotor::of(LocomotorAppearance::FourWheels, braking);
+    locomotor.pivot = -Num::int(2) / 5;
+    Navigation::load_locomotor(&mut game, car, locomotor);
+    let body = BodyForm::new(BodyShape::circle(Num::int(2)).unwrap(), Layer::FIRST);
+    let goal = Vec3::from((-20, 0, 20));
+    let id = Spawn::of(car, (0, 0, 0))
+        .parts((
+            body.at(Num::ZERO),
+            Navigation::walker(MoveStep::new(Num::ONE).unwrap()),
+            TurnStep::new(Num::int(5)).unwrap(),
+            AccelStep::new(ONE_HALF).unwrap(),
+            ZeroHourDrive::default(),
+        ))
+        .place(&mut game);
+    *game.part_mut::<Destination>(id) = Destination::to(Some(goal));
+    let at = Vec3::new(Num::int(14) / 5, Num::ZERO, Num::int(7) / 5);
+    let friend = Navigation::walker_at(&mut game, at)
+        .circle(Num::ONE)
+        .walks(Num::QUARTER, None)
+        .place(&mut game);
+    let mut arrived = None;
+    for tick in 1..=200 {
+        game.step();
+        if arrived.is_none() && game.part::<Destination>(id).get().is_none() {
+            arrived = Some(tick);
+        }
+    }
+    assert_eq!(arrived, Some(75));
+    assert_eq!(game.part::<Position>(id).get(), goal);
+    assert_ne!(game.part::<Position>(friend).get(), at);
+}

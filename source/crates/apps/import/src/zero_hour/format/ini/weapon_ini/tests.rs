@@ -37,6 +37,7 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
             continuous_fire: ContinuousFire::default(),
             upgrade: UpgradeBonus::default(),
             min_range: 0.0,
+            continue_range: 0.0,
             damage_type: DamageType::SmallArms,
             death_type: DeathType::Normal,
             delay: ShotDelay::Fixed(100),

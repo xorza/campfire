@@ -98,10 +98,7 @@ impl IndexedBody {
     /// Calls `mark` with each row's run of the cells of `grid` whose centers come closer than
     /// `reach` to the body, as a walker of that radius may not stand in them. Rows in order.
     pub(crate) fn spans_closer(&self, grid: &Grid, reach: Num, mark: impl FnMut(Range<usize>)) {
-        match &self.shape {
-            Shape::Circle(radius) => grid.spans_closer(self.position, reach + radius.get(), mark),
-            Shape::Box(body) => grid.box_spans_closer(self.position, body, reach, mark),
-        }
+        grid.body_spans_closer(Placed::new(self.position, self.shape), reach, mark);
     }
 }
 

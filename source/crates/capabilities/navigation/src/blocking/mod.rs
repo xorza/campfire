@@ -7,6 +7,7 @@ use campfire_sim::StableId;
 use campfire_units::Layer;
 use campfire_values::{Relations, TagSet, Team};
 
+use crate::braked_step::Braked;
 use crate::crush_spec::CrushSide;
 use crate::gait::Stepping;
 
@@ -24,8 +25,8 @@ pub(crate) struct Blocking {
 /// A unit as a walker's brake reads it: its body where it stands, its team, if any, the way it
 /// walks this tick, none for one that stands, the step it is to take that way, as the brake of the
 /// tick before let it or its speed is, whether it leaves its producer or gathers, as such a unit
-/// passes through some others, its weight, the unit its walk goes into, if any, which it
-/// passes through, its stepping, as two walkers that step another way pass each other, and the
+/// passes through some others, its weight, the unit it passes through, if any, the one its walk
+/// goes into or the container that let it out, its stepping, as two walkers that step another way pass each other, and the
 /// crush of its type and its tags, as a crusher drives through what it crushes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Blocker {
@@ -39,7 +40,7 @@ pub(crate) struct Blocker {
     pub(crate) leaving: bool,
     pub(crate) gathering: bool,
     pub(crate) weight: Num,
-    pub(crate) into: Option<StableId>,
+    pub(crate) ignores: Option<StableId>,
     pub(crate) stepping: Stepping,
     pub(crate) crush: Option<Filter>,
     pub(crate) tags: TagSet,
@@ -57,7 +58,7 @@ pub(crate) struct Going {
 /// when it steps aside for one that blocks it head on, how far: the two radii.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Brake {
-    pub(crate) step: Option<Num>,
+    pub(crate) step: Option<Braked>,
     pub(crate) aside: Option<Num>,
 }
 
@@ -143,8 +144,8 @@ impl Blocking {
                 let unit = self.units[indexed.id as usize];
                 if unit.id == walker.id
                     || indexed.key != walker.layer
-                    || walker.into == Some(unit.id)
-                    || unit.into == Some(walker.id)
+                    || walker.ignores == Some(unit.id)
+                    || unit.ignores == Some(walker.id)
                     || self.passes(&walker, &unit)
                     || (unit.way.is_some() && walker.stepping.crosses(unit.stepping))
                 {
@@ -173,7 +174,13 @@ impl Blocking {
                 });
                 let allowed = (touch + ahead).clamp(0, full);
                 let allowed = Num::from_bits(i64::try_from(allowed).expect("within a step"));
-                brake.step = Some(brake.step.map_or(allowed, |step| step.min(allowed)));
+                if brake.step.is_none_or(|braked| allowed < braked.step) {
+                    let stands = unit.way.is_none() && allowed <= Braked::TOUCH;
+                    brake.step = Some(Braked {
+                        step: allowed,
+                        by: stands.then_some(unit.id),
+                    });
+                }
                 let yields = unit.weight > walker.weight
                     || (unit.weight == walker.weight && unit.id < walker.id);
                 if allowed == Num::ZERO && yields && Self::head_on(&walker, &unit) {

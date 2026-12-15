@@ -277,8 +277,16 @@ blocks = ["target"]
 [tags.can_attack]
 
 # Shrubbery, of `KindOf = SHRUBBERY`, which a projectile of `ProjectileCollidesWith = SHRUBBERY`
-# meets.
+# meets, and which no attack or order targets, as every tree is `IGNORED_IN_GUI`, so no player
+# picks one, while a splash still reaches it.
 [tags.shrubbery]
+blocks = ["target"]
+
+# An object of `KindOf = UNATTACKABLE`, as a parachute, a nuclear missile or a pyramid, which no
+# attack or order targets, as `getAbleToAttackSpecificObject` refuses it, while a splash still
+# reaches it.
+[tags.unattackable]
+blocks = ["target"]
 
 # A small and a ballistic missile, of `KindOf = SMALL_MISSILE` and `BALLISTIC_MISSILE`, which a
 # weapon that shoots missiles down names.
@@ -293,6 +301,10 @@ blocks = ["target"]
 # modifiers give them.
 [tags.aflame]
 [tags.burned]
+
+# A unit of a `FlammableUpdate`, which a fire's spread lights while it is neither aflame nor
+# burned.
+[tags.flammable]
 
 [tags.trainable]
 

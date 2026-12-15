@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "fc93679d09d367fd194afd549bcd72128e84505057cb50fe36bdd39d4aa76c6a"
-rules = "25fca3b5a9011747affa9f45c586d248ab0a7b8e550d05325c1b4d7fad356745"
+game = "f5fcae68fe00c00fc1dfb32009ab1af10233e52b6a18a651243c63a6af896ad4"
+rules = "615df8587c9bfe7c15fb8dee972be9c45a0c024ed1ba2838fb5c2d57d39ba044"
 
 [map]
 heights = [270, 340]
@@ -41,14 +41,14 @@ dropped = [0, 0, 0, 0, 0]
 
 [looks]
 varied = 945
-empty = 192
-states = 18574
+empty = 182
+states = 18584
 untested = 155
 night = 15
 snowy = 17
 animations = 2719
 dropped_animations = [47, 0, 1]
-dropped_states = [330, 24, 0]
+dropped_states = [317, 24, 0]
 
 [ranger]
 stands = ["airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_ida", "airngr_skl.airngr_idb"]
@@ -61,12 +61,12 @@ trains = 245
 builds = 181
 sells = 188
 dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 0]
-casts = 225
-powers_dropped = [11, 5, 0, 0, 0, 1, 0, 17, 3, 1, 1, 1, 3, 1, 7, 1, 0, 3, 3, 2, 0, 0, 0, 0, 0, 0, 1, 2, 0, 27, 0, 1, 0, 0, 0, 9, 0, 0, 0, 1, 3, 3, 0, 1, 3, 0, 2, 0, 2, 0, 3, 0, 0, 0, 0, 0, 1, 0, 0, 2]
+casts = 239
+powers_dropped = [11, 5, 0, 0, 0, 1, 0, 17, 0, 3, 1, 1, 1, 3, 1, 7, 1, 0, 3, 3, 2, 0, 0, 0, 0, 0, 0, 1, 2, 0, 27, 0, 1, 0, 0, 0, 9, 0, 0, 0, 1, 3, 3, 0, 1, 3, 0, 2, 0, 2, 0, 3, 0, 0, 0, 0, 0, 1, 0, 0, 2]
 
 [upgraded]
 researches = 72
-entries = 1652
+entries = 1659
 dropped = [0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0]
 
 [supplied]
@@ -108,23 +108,23 @@ pointed = 9
 dropped = [2, 0, 0, 0, 0, 0, 0]
 
 [effects]
-systems = 563
+systems = 778
 lists = 398
-textures = 46
+textures = 62
 fires = 184
 hits = 3
 trails = 24
 ends = 81
 deaths = 953
 bones = 2117
-dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 1, 11, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0]
+dropped = [35, 0, 8, 2, 75, 0, 18, 65, 139, 46, 5, 0, 1, 11, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 715
-keys = 715
+icons = 729
+keys = 729
 cursors = 37
 panels = 559
-places = 2983
+places = 2997
 commands = 8
 dropped = [1, 3, 2, 0, 0, 4, 2, 0, 0, 0]
 
@@ -139,11 +139,11 @@ playlists = 13
 dropped = [3, 8, 0, 3, 35, 0, 7, 12, 181, 0]
 
 [fought]
-weapons = 297
-dropped = [0, 0, 9, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 2, 12, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+weapons = 298
+dropped = [0, 0, 9, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 2, 12, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38
-unliving = 33
+unliving = 15
 wounded = 0
 second_lives = 4
 preferring = 18
@@ -151,7 +151,7 @@ unpreferred = 12
 retaliating = 310
 pulsing = 30
 exclusive = 4
-flammable = 739
+flammable = 748
 unflammable = 0
 assisting = 4
 unassisting = 1
@@ -185,12 +185,12 @@ shot_down = 320
 [jet]
 trained = 1260
 took_off = 142
-over = 305
+over = 306
 hit = 108
-home = 235
-parked = 490
+home = 240
+parked = 457
 reloaded = 240
-target_life = 4716
+target_life = 4800
 
 [science]
 queued_before = 0
@@ -200,9 +200,9 @@ paladin = 818
 [combat]
 cannon = 33
 missiles = 4
-rockets = 330
-back = [133, 138]
-turret = 250
+rockets = 331
+back = [132, 138]
+turret = 247
 arrived = 576
 
 [orders]
@@ -210,34 +210,34 @@ scatter = 97
 waypoints = 428
 shots = [15, 75]
 formation = [138, 113]
-guard = [210, 2661, 2777]
+guard = [210, 2602, 2718]
 
 [transport]
-loaded = 972
+loaded = 1198
 flown = 95
 landed = 81
-boarded = 846
-fired = 5
-fell = 128
+boarded = 1440
+fired = 30
+fell = 98
 evacuated = 9
 
 [entry]
 out = 57
-crawler = 9
-helix = 351
-bunker = 765
+crawler = 1
+helix = 373
+bunker = 759
 
 [repair]
-repaired = 682
+repaired = 1278
 regenerated = 841
-docked = 524
-healed_inside = 518
-healed_beside = 434
+docked = 973
+healed_inside = 431
+healed_beside = 545
 
 [garrison]
-garrisoned = 946
-outranged = 1289
-left = 940
+garrisoned = 875
+outranged = 1601
+left = 1182
 
 [defense]
 built = [777, 1009]
@@ -295,46 +295,46 @@ left = 628
 [drone]
 launched = 151
 followed = 1
-mended = 662
+mended = 665
 fought = 548
-downed = 192
+downed = 224
 
 [cannon]
-waited = 2795
+waited = 3032
 struck = 76
-dealt = "3277.5"
+dealt = "3350"
 killed = 0
 
 [nuke]
-waited = 769
-struck = 126
-dealt = "3110.000042617321014404296875"
-killed = 23
+waited = 677
+struck = 143
+dealt = "2800.0000417232513427734375"
+killed = 25
 
 [scud_storm]
 waited = 0
 struck = 325
-dealt = "2130.95002114772796630859375"
-killed = 23
+dealt = "2134.25001800060272216796875"
+killed = 22
 
 [bot]
 built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 18107
-standing = [0, 25]
-ranks = [3, 5]
-perks = [4, 8]
-think_ops = 19480
-stalls = 144
+ended = 15694
+standing = [14, 0]
+ranks = [5, 4]
+perks = [8, 5]
+think_ops = 19374
+stalls = 326
 
 [base.result]
-Won = 1
+Won = 0
 
 [[base.drops]]
 unread = 0
-untaken = 15
+untaken = 18
 
 [base.drops.unsent]
 no_avatar = 0
@@ -375,7 +375,7 @@ no_sale = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 15
+perk_refused = 18
 
 [[base.drops]]
 unread = 0
@@ -385,7 +385,7 @@ untaken = 31
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 9
+no_target = 6
 no_place = 0
 no_stack = 0
 
@@ -423,17 +423,17 @@ no_perk = 0
 perk_refused = 31
 
 [base.sight]
-seen = [950, 1650]
+seen = [1073, 989]
 explored = [0, 0]
 words = 91
 
 [attack]
-ended = 14740
-standing = [9, 0]
+ended = 14755
+standing = [5, 0]
 ranks = [1, 1]
 perks = [2, 2]
 think_ops = 9671
-stalls = 68
+stalls = 53
 
 [attack.result]
 Won = 0
@@ -529,7 +529,7 @@ no_perk = 0
 perk_refused = 6
 
 [attack.sight]
-seen = [1547, 76]
+seen = [1532, 89]
 explored = [0, 0]
 words = 91
 
@@ -574,12 +574,12 @@ ai = 0
 bot = 0
 
 [work.helicopter.routes]
-work = 2548319
+work = 2547268
 searches = 1258
 cells = 21599
 
 [work.jet]
-pairs = 11
+pairs = 0
 
 [work.jet.scripts]
 action = 0
@@ -589,9 +589,9 @@ ai = 0
 bot = 0
 
 [work.jet.routes]
-work = 98777
-searches = 238
-cells = 868
+work = 67990
+searches = 237
+cells = 748
 
 [work.science]
 pairs = 0
@@ -684,7 +684,7 @@ searches = 98
 cells = 504
 
 [work.shield]
-pairs = 30618
+pairs = 41642
 
 [work.shield.scripts]
 action = 0
@@ -694,12 +694,12 @@ ai = 0
 bot = 0
 
 [work.shield.routes]
-work = 10300462
-searches = 2921
-cells = 339114
+work = 10591436
+searches = 2973
+cells = 332040
 
 [work.combat]
-pairs = 297170
+pairs = 306584
 
 [work.combat.scripts]
 action = 0
@@ -709,12 +709,12 @@ ai = 0
 bot = 0
 
 [work.combat.routes]
-work = 5464167
-searches = 3071
-cells = 45281
+work = 5458251
+searches = 3089
+cells = 47010
 
 [work.orders]
-pairs = 370288
+pairs = 432877
 
 [work.orders.scripts]
 action = 0
@@ -724,12 +724,12 @@ ai = 0
 bot = 0
 
 [work.orders.routes]
-work = 6824724
-searches = 3873
-cells = 56357
+work = 7637344
+searches = 4316
+cells = 65079
 
 [work.transport]
-pairs = 21750
+pairs = 30917
 
 [work.transport.scripts]
 action = 0
@@ -739,12 +739,12 @@ ai = 0
 bot = 0
 
 [work.transport.routes]
-work = 9047053
-searches = 2679
-cells = 287743
+work = 12874563
+searches = 3580
+cells = 391108
 
 [work.entry]
-pairs = 21971
+pairs = 18926
 
 [work.entry.scripts]
 action = 0
@@ -754,12 +754,12 @@ ai = 0
 bot = 0
 
 [work.entry.routes]
-work = 3731704
-searches = 2025
-cells = 155545
+work = 4726161
+searches = 2095
+cells = 213594
 
 [work.repair]
-pairs = 351607
+pairs = 393430
 
 [work.repair.scripts]
 action = 0
@@ -769,12 +769,12 @@ ai = 0
 bot = 0
 
 [work.repair.routes]
-work = 7342073
-searches = 3753
-cells = 134963
+work = 7446058
+searches = 4999
+cells = 140821
 
 [work.garrison]
-pairs = 213574
+pairs = 251593
 
 [work.garrison.scripts]
 action = 0
@@ -784,12 +784,12 @@ ai = 0
 bot = 0
 
 [work.garrison.routes]
-work = 3990265
-searches = 2186
-cells = 34257
+work = 4286885
+searches = 2436
+cells = 37065
 
 [work.sets]
-pairs = 15900
+pairs = 11878
 
 [work.sets.scripts]
 action = 0
@@ -799,12 +799,12 @@ ai = 0
 bot = 0
 
 [work.sets.routes]
-work = 2541854
-searches = 1070
-cells = 78308
+work = 3572715
+searches = 1190
+cells = 157517
 
 [work.salvage]
-pairs = 107288
+pairs = 103577
 
 [work.salvage.scripts]
 action = 0
@@ -814,12 +814,12 @@ ai = 0
 bot = 0
 
 [work.salvage.routes]
-work = 2190135
-searches = 1116
-cells = 18050
+work = 2043881
+searches = 1049
+cells = 16721
 
 [work.stealth]
-pairs = 139289
+pairs = 144520
 
 [work.stealth.scripts]
 action = 0
@@ -829,12 +829,12 @@ ai = 0
 bot = 0
 
 [work.stealth.routes]
-work = 2581737
-searches = 1361
-cells = 20131
+work = 2582655
+searches = 1376
+cells = 20265
 
 [work.capture]
-pairs = 21078
+pairs = 24065
 
 [work.capture.scripts]
 action = 0
@@ -844,12 +844,12 @@ ai = 0
 bot = 0
 
 [work.capture.routes]
-work = 10660522
-searches = 2839
-cells = 340052
+work = 10657943
+searches = 2842
+cells = 331875
 
 [work.steal]
-pairs = 13765
+pairs = 15271
 
 [work.steal.scripts]
 action = 0
@@ -859,12 +859,12 @@ ai = 0
 bot = 0
 
 [work.steal.routes]
-work = 9198298
-searches = 2422
-cells = 281899
+work = 9249555
+searches = 2374
+cells = 273826
 
 [work.cash-hack]
-pairs = 12195
+pairs = 13293
 
 [work.cash-hack.scripts]
 action = 0
@@ -874,12 +874,12 @@ ai = 0
 bot = 0
 
 [work.cash-hack.routes]
-work = 8611836
-searches = 2240
-cells = 279162
+work = 8498649
+searches = 2153
+cells = 270780
 
 [work.cash-bounty]
-pairs = 87209
+pairs = 93815
 
 [work.cash-bounty.scripts]
 action = 0
@@ -889,12 +889,12 @@ ai = 0
 bot = 0
 
 [work.cash-bounty.routes]
-work = 5824703
-searches = 1225
-cells = 39068
+work = 6133738
+searches = 1326
+cells = 38914
 
 [work.spy]
-pairs = 63606
+pairs = 71976
 
 [work.spy.scripts]
 action = 0
@@ -904,12 +904,12 @@ ai = 0
 bot = 0
 
 [work.spy.routes]
-work = 31473502
-searches = 8161
-cells = 819811
+work = 31476865
+searches = 8101
+cells = 809262
 
 [work.avenger]
-pairs = 873
+pairs = 651
 
 [work.avenger.scripts]
 action = 0
@@ -919,12 +919,12 @@ ai = 0
 bot = 0
 
 [work.avenger.routes]
-work = 13438
-searches = 150
-cells = 223
+work = 7220
+searches = 123
+cells = 124
 
 [work.tunnel]
-pairs = 3187
+pairs = 3120
 
 [work.tunnel.scripts]
 action = 0
@@ -934,12 +934,12 @@ ai = 0
 bot = 0
 
 [work.tunnel.routes]
-work = 2500491
-searches = 597
-cells = 14085
+work = 2504855
+searches = 602
+cells = 14122
 
 [work.worker]
-pairs = 103273
+pairs = 102315
 
 [work.worker.scripts]
 action = 0
@@ -949,12 +949,12 @@ ai = 0
 bot = 0
 
 [work.worker.routes]
-work = 6316066
-searches = 1460
-cells = 32182
+work = 6302496
+searches = 1478
+cells = 32294
 
 [work.bike]
-pairs = 21782
+pairs = 21948
 
 [work.bike.scripts]
 action = 0
@@ -964,12 +964,12 @@ ai = 0
 bot = 0
 
 [work.bike.routes]
-work = 892912
-searches = 448
-cells = 7931
+work = 883126
+searches = 465
+cells = 7939
 
 [work.hijack]
-pairs = 39049
+pairs = 44208
 
 [work.hijack.scripts]
 action = 0
@@ -979,12 +979,12 @@ ai = 0
 bot = 0
 
 [work.hijack.routes]
-work = 3644859
-searches = 1751
-cells = 25814
+work = 3653649
+searches = 1780
+cells = 26110
 
 [work.pilot]
-pairs = 1668
+pairs = 7120
 
 [work.pilot.scripts]
 action = 0
@@ -994,12 +994,12 @@ ai = 0
 bot = 0
 
 [work.pilot.routes]
-work = 20172
-searches = 480
-cells = 973
+work = 32835
+searches = 551
+cells = 1525
 
 [work.deploy]
-pairs = 10248
+pairs = 10710
 
 [work.deploy.scripts]
 action = 0
@@ -1009,9 +1009,9 @@ ai = 0
 bot = 0
 
 [work.deploy.routes]
-work = 5399014
-searches = 1604
-cells = 218079
+work = 5273668
+searches = 1510
+cells = 209869
 
 [work.plan]
 pairs = 3327
@@ -1024,12 +1024,12 @@ ai = 0
 bot = 0
 
 [work.plan.routes]
-work = 2461160
+work = 2460674
 searches = 670
 cells = 77604
 
 [work.drop-zone]
-pairs = 46221
+pairs = 52078
 
 [work.drop-zone.scripts]
 action = 0
@@ -1039,12 +1039,12 @@ ai = 0
 bot = 0
 
 [work.drop-zone.routes]
-work = 23239344
-searches = 6044
-cells = 632628
+work = 23253574
+searches = 5984
+cells = 624080
 
 [work.drone]
-pairs = 10771
+pairs = 9030
 
 [work.drone.scripts]
 action = 0
@@ -1054,12 +1054,12 @@ ai = 0
 bot = 0
 
 [work.drone.routes]
-work = 54674
-searches = 2152
-cells = 855
+work = 60749
+searches = 2090
+cells = 1320
 
 [work.demolitions]
-pairs = 300599
+pairs = 312532
 
 [work.demolitions.scripts]
 action = 0
@@ -1069,12 +1069,12 @@ ai = 0
 bot = 0
 
 [work.demolitions.routes]
-work = 5481218
-searches = 3137
-cells = 41508
+work = 5607333
+searches = 3193
+cells = 41430
 
 [work.mines]
-pairs = 1927
+pairs = 8621
 
 [work.mines.scripts]
 action = 0
@@ -1084,12 +1084,12 @@ ai = 0
 bot = 0
 
 [work.mines.routes]
-work = 26981
-searches = 191
-cells = 4091
+work = 38612
+searches = 240
+cells = 4356
 
 [work.line]
-pairs = 75423
+pairs = 85434
 
 [work.line.scripts]
 action = 0
@@ -1099,12 +1099,12 @@ ai = 0
 bot = 0
 
 [work.line.routes]
-work = 2280948
-searches = 1401
-cells = 17356
+work = 1900344
+searches = 1335
+cells = 16619
 
 [work.crush]
-pairs = 147536
+pairs = 155618
 
 [work.crush.scripts]
 action = 0
@@ -1114,12 +1114,12 @@ ai = 0
 bot = 0
 
 [work.crush.routes]
-work = 2595421
-searches = 1438
-cells = 19948
+work = 2589609
+searches = 1474
+cells = 20196
 
 [work.toxin]
-pairs = 283639
+pairs = 305471
 
 [work.toxin.scripts]
 action = 0
@@ -1129,12 +1129,12 @@ ai = 0
 bot = 0
 
 [work.toxin.routes]
-work = 5274551
-searches = 3299
-cells = 43747
+work = 5705492
+searches = 3283
+cells = 45635
 
 [work.cannon]
-pairs = 157722
+pairs = 199927
 
 [work.cannon.scripts]
 action = 0
@@ -1144,12 +1144,12 @@ ai = 0
 bot = 0
 
 [work.cannon.routes]
-work = 35173228
-searches = 9155
-cells = 909146
+work = 35932929
+searches = 9513
+cells = 911084
 
 [work.nuke]
-pairs = 178072
+pairs = 237270
 
 [work.nuke.scripts]
 action = 0
@@ -1159,12 +1159,12 @@ ai = 0
 bot = 0
 
 [work.nuke.routes]
-work = 156423
-searches = 1718
-cells = 11879
+work = 1279780
+searches = 3713
+cells = 161821
 
 [work.scud-storm]
-pairs = 575636
+pairs = 575963
 
 [work.scud-storm.scripts]
 action = 0
@@ -1174,9 +1174,9 @@ ai = 0
 bot = 0
 
 [work.scud-storm.routes]
-work = 28312591
-searches = 7004
-cells = 142051
+work = 28408874
+searches = 7194
+cells = 148605
 
 [work.frenzy]
 pairs = 767
@@ -1189,7 +1189,7 @@ ai = 0
 bot = 0
 
 [work.frenzy.routes]
-work = 19175
+work = 19167
 searches = 14
 cells = 409
 
@@ -1204,7 +1204,7 @@ ai = 0
 bot = 0
 
 [work.scrambler.routes]
-work = 556776
+work = 556772
 searches = 90
 cells = 4360
 
@@ -1219,7 +1219,7 @@ ai = 0
 bot = 0
 
 [work.ambush.routes]
-work = 23267
+work = 23295
 searches = 4
 cells = 186
 
@@ -1234,7 +1234,7 @@ ai = 0
 bot = 0
 
 [work.spy-drone.routes]
-work = 12058
+work = 12055
 searches = 4
 cells = 99
 
@@ -1249,7 +1249,7 @@ ai = 0
 bot = 0
 
 [work.sneak-attack.routes]
-work = 1044011
+work = 1044007
 searches = 165
 cells = 7843
 
@@ -1264,7 +1264,7 @@ ai = 0
 bot = 0
 
 [work.cluster-mines.routes]
-work = 19175
+work = 19167
 searches = 14
 cells = 409
 
@@ -1279,12 +1279,12 @@ ai = 0
 bot = 0
 
 [work.leaflet-drop.routes]
-work = 4359459
+work = 4358602
 searches = 1166
 cells = 202781
 
 [work.emp-pulse]
-pairs = 8359
+pairs = 9132
 
 [work.emp-pulse.scripts]
 action = 0
@@ -1294,7 +1294,7 @@ ai = 0
 bot = 0
 
 [work.emp-pulse.routes]
-work = 69430
+work = 69409
 searches = 339
 cells = 5353
 
@@ -1314,34 +1314,34 @@ searches = 120
 cells = 0
 
 [work.base]
-pairs = 959232
+pairs = 904549
 
 [work.base.scripts]
 action = 0
 modifier = 0
 mode = 3395
 ai = 0
-bot = 1816072
+bot = 1573013
 
 [work.base.routes]
-work = 182407532
-searches = 88006
-cells = 7209154
+work = 139722092
+searches = 72292
+cells = 9954908
 
 [work.attack]
-pairs = 339621
+pairs = 307556
 
 [work.attack.scripts]
 action = 0
 modifier = 0
 mode = 470
 ai = 0
-bot = 384449
+bot = 386148
 
 [work.attack.routes]
-work = 89548591
-searches = 22897
-cells = 4327908
+work = 88774001
+searches = 22193
+cells = 4369810
 
 [work.drive]
 pairs = 17

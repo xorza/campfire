@@ -203,6 +203,8 @@ pub(crate) struct RulesNames {
     pub(crate) fake_building: DeclaredName,
     /// The tag of shrubbery, of `KindOf = SHRUBBERY`.
     pub(crate) shrubbery: DeclaredName,
+    /// The tag of an object no attack targets, of `KindOf = UNATTACKABLE`.
+    pub(crate) unattackable: DeclaredName,
     /// The engine's tag of a projectile, which a filter selects only when it names it, and the
     /// tags of a small and of a ballistic missile, of `KindOf = SMALL_MISSILE` and
     /// `BALLISTIC_MISSILE`, which a weapon that shoots missiles down names.
@@ -244,6 +246,11 @@ pub(crate) struct RulesNames {
     /// `FlammableUpdate`.
     pub(crate) aflame: DeclaredName,
     pub(crate) burned: DeclaredName,
+    /// The tag of a unit of a `FlammableUpdate`, and the filter of those a spread lights, neither
+    /// aflame nor burned, as `PartitionFilterFlammable` allows an object that would ignite
+    /// (09-zero-hour.md, A fire spreads by a timer).
+    pub(crate) flammable: DeclaredName,
+    pub(crate) ignitable: FilterData,
     pub(crate) trainable: DeclaredName,
     /// The tag of a unit that gives its player a radar, which the minimap shows by
     /// (02-engine-core.md, A minimap by a radar tag).
@@ -322,6 +329,9 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, A weapon's anti flags are its targets).
     pub(crate) enemies_in_air: FilterData,
     pub(crate) enemies_on_ground: FilterData,
+    /// Every unit not in the air, which a burning body touches (09-zero-hour.md, A burning
+    /// object burns what touches it).
+    pub(crate) grounded: FilterData,
     /// The enemies an anti-mine weapon reaches off the ground: a mine and a demo trap, which
     /// `getVictimAntiMask` gives the anti-mine bit (09-zero-hour.md, An anti-mine weapon
     /// reaches mines).
@@ -381,7 +391,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 47] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 48] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -400,6 +410,7 @@ impl RulesNames {
             (ObjectKind::WeaponSalvager, &self.weapon_salvager),
             (ObjectKind::ArmorSalvager, &self.armor_salvager),
             (ObjectKind::Shrubbery, &self.shrubbery),
+            (ObjectKind::Unattackable, &self.unattackable),
             (ObjectKind::Capturable, &self.capturable),
             (ObjectKind::ImmuneToCapture, &self.immune_to_capture),
             (ObjectKind::CashGenerator, &self.cash_generator),
@@ -541,6 +552,7 @@ impl Default for RulesNames {
             weapon_salvager: name("weapon_salvager"),
             armor_salvager: name("armor_salvager"),
             shrubbery: shrubbery.clone(),
+            unattackable: name("unattackable"),
             capturable: name("capturable"),
             immune_to_capture: name("immune_to_capture"),
             captured: [
@@ -626,6 +638,9 @@ impl Default for RulesNames {
             poisonable: name("poisonable"),
             aflame: name("aflame"),
             burned: name("burned"),
+            flammable: name("flammable"),
+            ignitable: FilterData::parse("all:flammable:!aflame:!burned")
+                .expect("a filter the import gives"),
             trainable: name("trainable"),
             infantry: name("infantry"),
             vehicle: name("vehicle"),
@@ -643,6 +658,7 @@ impl Default for RulesNames {
             enemies: filter(RelationSet::Enemies, None),
             enemies_in_air: filter(RelationSet::Enemies, Some((&air_target, false))),
             enemies_on_ground: filter(RelationSet::Enemies, Some((&air_target, true))),
+            grounded: filter(RelationSet::All, Some((&air_target, true))),
             air_target: air_target.clone(),
             allies: filter(RelationSet::Allies, None),
             allied_units: filter(RelationSet::Allies, Some((&structure, true))),
@@ -722,6 +738,7 @@ mod tests {
             (&names.enemies, "enemies"),
             (&names.enemies_in_air, "enemies:air_target"),
             (&names.enemies_on_ground, "enemies:!air_target"),
+            (&names.grounded, "all:!air_target"),
             (&names.allies, "allies"),
             (&names.allied_units, "allies:!structure"),
             (&names.no_structures, "all:!structure"),
@@ -731,6 +748,7 @@ mod tests {
             (&names.allied_ground_vehicles, "allies:vehicle:!aircraft"),
             (&names.walls, "all:wall"),
             (&names.shrubs, "all:shrubbery"),
+            (&names.ignitable, "all:flammable:!aflame:!burned"),
         ] {
             assert_eq!(*filter, FilterData::parse(text).unwrap(), "{text}");
         }

@@ -39,9 +39,12 @@ pub enum EffectRule {
     /// placement's checks.
     #[error("spawns a unit type with a box body, which only a placement places")]
     SpawnBox,
-    /// A spawn's most life with no least, from which its draw starts.
-    #[error("a spawn's `duration_ms_max` with no `duration_ms`")]
-    SpawnMaxAlone,
+    /// A `nearest`'s reach at or below 0, or past the world's bound.
+    #[error("a `nearest`'s reach at or below 0 or past the world's bound")]
+    NearestReach,
+    /// A spawn's or a modifier's most time with no least, from which its draw starts.
+    #[error("a `duration_ms_max` with no `duration_ms`")]
+    MaxAlone,
     /// A spawn's death at its life's end with no life to end.
     #[error("a spawn's `dies` with no `duration_ms`")]
     SpawnDiesAlone,
@@ -64,6 +67,10 @@ pub enum EffectRule {
     /// A clearance of a radius below 0.
     #[error("a spawn's `clear` of a radius below 0")]
     SpawnClearRadius,
+    /// A reach to open ground of 0 or less, or of units stuck to a host or inside a container,
+    /// which stand where those place them.
+    #[error("a spawn's `open_within` of 0 or less, or of units stuck or inside")]
+    SpawnOpen,
     /// A spawn inside a container that ties its unit, gives it a life, a level or a border, which
     /// its container's riding holds no place for.
     #[error(

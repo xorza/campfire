@@ -1,11 +1,13 @@
 use crate::zero_hour::format::ini::ini_text::IniLine;
 
-/// An object status a module names, of `ObjectStatusMaskType`'s names: `UNDER_CONSTRUCTION`, a
-/// rider's `STATUS_RIDER1` to `STATUS_RIDER8`, which `RiderChangeContain` sets on its container
-/// as its rider rides, or another the import does not read.
+/// An object status a module names, of `ObjectStatusMaskType`'s names: `UNDER_CONSTRUCTION`,
+/// `AFLAME`, which `FlammableUpdate` sets as its object burns, a rider's `STATUS_RIDER1` to
+/// `STATUS_RIDER8`, which `RiderChangeContain` sets on its container as its rider rides, or
+/// another the import does not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ObjectStatus {
     UnderConstruction,
+    Aflame,
     Rider(u8),
     Unread,
 }
@@ -28,6 +30,9 @@ impl ObjectStatus {
         }
         if upper == "UNDER_CONSTRUCTION" {
             return Some(Self::UnderConstruction);
+        }
+        if upper == "AFLAME" {
+            return Some(Self::Aflame);
         }
         let rider = upper.strip_prefix("STATUS_RIDER");
         let rider = rider.and_then(|index| index.parse::<u8>().ok());
@@ -69,7 +74,9 @@ impl IniStatusTest {
         let rider = |test: &Self| {
             (test.required.iter()).find_map(|&status| match status {
                 ObjectStatus::Rider(index) => Some(index),
-                ObjectStatus::UnderConstruction | ObjectStatus::Unread => None,
+                ObjectStatus::UnderConstruction | ObjectStatus::Aflame | ObjectStatus::Unread => {
+                    None
+                }
             })
         };
         let riders = rider(self).zip(rider(other));

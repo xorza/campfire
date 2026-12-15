@@ -6,7 +6,7 @@ use campfire_actions::{
 };
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookError, Listed};
-use campfire_math::{Num, Rounding, SinCos, Vec3};
+use campfire_math::{Distance, Num, Rounding, SinCos, Vec3};
 use campfire_navigation::FlightData;
 use campfire_script::{ApiBuilder, ApiVersion, CallError, Frame, ScriptCall, Status, View};
 use campfire_sim::Capability;
@@ -23,12 +23,14 @@ use crate::run_dive::{DivePlan, RunStrafe};
 use crate::run_drops::RunDrops;
 use crate::run_edge::RunEdge;
 use crate::run_end::RunEnd;
+use crate::run_open_data::{RunOpen, RunOpenData};
 use crate::run_orbit::{FirePlan, OrbitPlan, SecondPlan};
 
-/// `run = { unit_type, edge, lead, formation, drops, dive, orbit, delay_ms_max }`: aircraft of the
-/// type `unit_type` of the action's package, a winged flier, fly in from the play area's `edge`,
-/// the side nearest the acting unit by default, `lead` meters back, toward the point the list
-/// reached or the unit it applies to, in their `formation`, each after a wait of whole ticks drawn
+/// `run = { unit_type, edge, lead, formation, drops, dive, orbit, delay_ms_max, open }`: aircraft
+/// of the type `unit_type` of the action's package, a winged flier, fly in from the play area's
+/// `edge`, the side nearest the acting unit by default, `lead` meters back, toward the point the
+/// list reached or the unit it applies to, moved to `open` ground, if any, in their `formation`,
+/// each after a wait of whole ticks drawn
 /// from none to `delay_ms_max`, as `DelayDeliveryMax` disables each transport, deliver their
 /// `drops`, `dive` at where they drop, or `orbit` the point, and fly on off the map, as Zero
 /// Hour's `DeliverPayloadNugget` makes its transports
@@ -52,6 +54,8 @@ pub struct RunEffectData {
     pub orbit: Option<OrbitData>,
     #[serde(default)]
     pub delay_ms_max: Option<Number>,
+    #[serde(default)]
+    pub open: Option<RunOpenData>,
 }
 
 /// A listed run, its names resolved.
@@ -65,6 +69,7 @@ struct RunEffectSpec {
     dive: Option<DiveSpec>,
     orbit: Option<OrbitSpec>,
     delay: Option<Amount>,
+    open: Option<RunOpen>,
 }
 
 /// A listed run's orbit, its durations and its second's action resolved.
@@ -177,8 +182,9 @@ impl ListedEffect for RunEffectData {
     /// its lead, its spacing, its scatter, its drops' reaches, its dive's start, end and strafe's
     /// length, and its orbit's radius, reach, sight, clearance, speed and spread lie from 0 to the
     /// world's bound, its convergence and its orbit's lead from 0 to 1, and its dive's end below
-    /// its start; an orbit is of a run of no drops and no dive; and its drops', its strafe's and
-    /// its orbit's second's actions are of the package, of the `drop` kind.
+    /// its start; an orbit is of a run of no drops and no dive; its drops', its strafe's and its
+    /// orbit's second's actions are of the package, of the `drop` kind; and its open ground's type
+    /// is of the package, and its reach above 0, within the world's bound.
     fn rule(&self, cx: &dyn EffectRuleCx) -> Result<(), BookError> {
         let flying = cx.package_type(&self.unit_type);
         let Some(flying) = flying.filter(|unit| !unit.delivers()) else {
@@ -247,6 +253,14 @@ impl ListedEffect for RunEffectData {
             .is_some_and(|dive| dive.end >= dive.start)
         {
             return Err(cx.at().rule(RunError::Dive));
+        }
+        if let Some(open) = &self.open {
+            if cx.package_type(&open.unit_type).is_none() {
+                return Err(cx.unknown(UnitType::NAMES, &open.unit_type));
+            }
+            if open.within <= Num::ZERO || open.within > Vec3::BOUND {
+                return Err(cx.at().rule(RunError::Open));
+            }
         }
         let drops = self.drops.iter().map(|drops| &drops.action);
         let strafe = self.dive.iter().filter_map(|dive| dive.strafe.as_ref());
@@ -343,6 +357,17 @@ impl ListedEffect for RunEffectData {
             dive,
             orbit,
             delay: cx.amount_if(self.delay_ms_max.as_ref())?,
+            open: match &self.open {
+                Some(open) => Some(RunOpen {
+                    unit_type: cx.names().try_named::<UnitType>((
+                        TypeScope::of_package(cx.names().package()),
+                        open.unit_type.as_str(),
+                    ))?,
+                    within: Distance::new(open.within)
+                        .expect("the rule refuses a reach of 0 or less"),
+                }),
+                None => None,
+            },
         }))
     }
 }
@@ -459,6 +484,7 @@ impl ListedSpec for RunEffectSpec {
             dive,
             orbit,
             draws,
+            open: self.open,
         });
         Ok(())
     }

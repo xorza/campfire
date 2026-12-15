@@ -123,13 +123,16 @@ impl Repairs {
 
     /// Runs each repairer's order, in Act, by stable id: one whose target its repair no more takes,
     /// as it came whole, died, or sold, stands and ends it; out of its reach of the target's body,
-    /// it walks to the body's point nearest it, unless it arrived short of that point, which ends
-    /// it; within its reach, it stands and holds the target, unless another repairer holds it,
-    /// which ends it, as Zero Hour's `attemptHealingFromSoleBenefactor` refuses a second dozer
-    /// (04-capabilities/production.md, One repairer at a time). The holds of the tick before stand
-    /// as the run starts, so the repairer that came first keeps its target, and of two that come in
-    /// one tick the lower stable id takes it. A repairer whose order ended, or that died, leaves
-    /// the index, which then holds only the repairers of an order, for `heal`.
+    /// it walks into the target, as a cast walks into its unit, so a side of the body its walker
+    /// cannot reach takes it to the reached cell nearest the target's place, unless it arrived
+    /// short of that place, which ends it; within its reach, it stands and holds the target,
+    /// unless another repairer holds it, which ends it, as Zero Hour's
+    /// `attemptHealingFromSoleBenefactor` refuses a second dozer (04-capabilities/production.md,
+    /// One repairer at a time; 04-capabilities/production.md, Repair is a builder's own). The
+    /// holds of the tick before stand as the run starts, so the repairer that came first keeps its
+    /// target, and of two that come in one tick the lower stable id takes it. A repairer whose
+    /// order ended, or that died, leaves the index, which then holds only the repairers of an
+    /// order, for `heal`.
     pub(crate) fn run(
         (repairing, map): (Repairing<'_, '_>, Res<'_, MapBook>),
         mut repairers: Walkers<'_, '_>,
@@ -173,13 +176,10 @@ impl Repairs {
             let builder = Placed::new(from.get(), Body::shape_of(body));
             if !map.metric().reaches(builder, aim.spec.reach, aim.placed) {
                 release(&mut held);
-                let to = aim
-                    .placed
-                    .shape
-                    .nearest_point(aim.placed.position, from.get());
+                let to = aim.placed.position;
                 match &mut walk {
                     Some(walk) if !walk.gives_up(to) => {
-                        walk.to(Some(to));
+                        walk.to_unit(order.target, to);
                         if order.holds {
                             repairer.set(
                                 Some(RepairOrder {

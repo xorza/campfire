@@ -114,7 +114,7 @@ impl<'a> ActivityParts<'a> {
             Activity::Fighting
         } else if underway.is_some() {
             Activity::Acting
-        } else if self.at_work.is_some_and(|at_work| at_work.get()) {
+        } else if self.at_work.is_some_and(|at_work| at_work.stationed()) {
             Activity::Working
         } else if walks {
             Activity::Walking

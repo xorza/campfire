@@ -429,6 +429,7 @@ fn a_kill_gives_its_killer_the_victims_experience_and_an_allys_kill_gives_none()
             100_000,
             DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
         );
         fixed.step();
@@ -478,6 +479,7 @@ fn a_share_s_filters_leave_a_death_out_and_two_shares_each_give() {
             100_000,
             DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
         );
         fixed.step();
@@ -608,6 +610,7 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
         100_000,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     fixed.step();

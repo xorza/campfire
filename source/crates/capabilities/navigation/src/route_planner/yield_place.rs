@@ -1,3 +1,4 @@
+use campfire_geometry::Placed;
 use campfire_math::Vec3;
 
 use crate::body_index::IndexedBody;
@@ -8,18 +9,21 @@ impl RoutePlanner {
     /// Where `body`, a unit of `walkable`, steps aside to so that it clears `passage`, as Zero
     /// Hour's `getMoveAwayFromPath` floods outward from the ally for the first free cell off the
     /// path (04-capabilities/navigation.md, A friend yields to the nearest place clear of the
-    /// way): `to`, its step off the walker's way, when no static body blocks it there and it
-    /// clears the passage there, as the units it steps into step aside in turn; else the center
-    /// of the cell of the short route's window nearest the unit by a route's steps that it may
-    /// stand in, past the short route's blockers and the walker, and clears the passage from, at
-    /// its height, ties to the lower total, then estimate, then number; `None` with no such cell.
-    /// Its caller counts its work against the tick's.
+    /// way): `to`, its step off the walker's way, when no static body blocks it there, it clears
+    /// the passage there and its body there overlaps none of `asides`, as the units it steps into
+    /// step aside in turn; else the center of the cell of the short route's window nearest the
+    /// unit by a route's steps that it may stand in, past the short route's blockers and the
+    /// walker, and from which it clears the passage and overlaps none of `asides`, at its height,
+    /// ties to the lower total, then estimate, then number; `None` with no such cell
+    /// (04-capabilities/navigation.md, Friends step aside to places apart). Its caller counts its
+    /// work against the tick's.
     pub(crate) fn yield_place(
         &mut self,
         walkable: Walkable<'_>,
         body: IndexedBody,
         to: Vec3,
         passage: Passage<'_>,
+        asides: &[IndexedBody],
     ) -> Scan<Option<Vec3>> {
         let window = walkable
             .short
@@ -27,11 +31,18 @@ impl RoutePlanner {
             .window;
         let mut work = 1;
         let at = |position| IndexedBody { position, ..body };
+        let free = |position| {
+            let placed = Placed::new(position, body.shape);
+            asides.iter().all(|place| !place.overlaps(placed))
+        };
         let open = Walkable {
             short: None,
             ..walkable
         };
-        if !open.blocks_counting(Segment::new(to, to), &mut work) && passage.clears(at(to)) {
+        if !open.blocks_counting(Segment::new(to, to), &mut work)
+            && passage.clears(at(to))
+            && free(to)
+        {
             return Scan {
                 found: Some(to),
                 work,
@@ -68,7 +79,10 @@ impl RoutePlanner {
             work += 1;
             let center = grid.center(cell, body.position.y);
             let [column, row] = Self::place(grid, cell);
-            if Self::passable(&self.overlay, walkable, column, row) && passage.clears(at(center)) {
+            if Self::passable(&self.overlay, walkable, column, row)
+                && passage.clears(at(center))
+                && free(center)
+            {
                 place = Some(center);
                 break;
             }

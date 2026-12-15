@@ -6,14 +6,14 @@ use campfire_actions::{ActionData, ActionTarget, EffectTo, SpawnEffectData, Targ
 use campfire_actions::{ActionRange, AttackAim};
 use campfire_airfields::{
     DiveData, DropActionData, DropsData, FormationData, OrbitData, OrbitFireData, Run, RunEdge,
-    RunEffectData, RunEnd, SecondData, StrafeData,
+    RunEffectData, RunEnd, RunOpenData, SecondData, StrafeData,
 };
 use campfire_combat::internals::TestWeapon;
 use campfire_combat::{Combat, Rate, WeaponDamage};
-use campfire_geometry::Bounds;
+use campfire_geometry::{Bounds, Polygon};
 use campfire_math::SinCos;
 use campfire_names::{Filter, MatchNames};
-use campfire_navigation::{FlightData, Navigation, WingsData};
+use campfire_navigation::{FlightData, Navigation, Walker, WingsData};
 use campfire_orders::{OrderDropCause, OrdersDirective};
 use campfire_projectiles::{
     FreeFallData, ProjectileData, ProjectileDeliveryData, ProjectileFlightData, ProjectileHits,
@@ -21,7 +21,7 @@ use campfire_projectiles::{
 };
 use campfire_script::ScriptLimits;
 use campfire_sim::{MatchRate, Position};
-use campfire_units::{Deaths, Facing, FliesOff, GroundPoint, Life, MapBook};
+use campfire_units::{Deaths, Facing, FliesOff, GroundPoint, Life, MapBook, Wall};
 use campfire_values::{RelationSet, Scalar};
 
 use super::*;
@@ -63,6 +63,7 @@ fn hawks(converge: Num, drops: Option<DropsData>) -> RunEffectData {
         dive: None,
         orbit: None,
         delay_ms_max: None,
+        open: None,
     }
 }
 
@@ -135,6 +136,7 @@ fn cast_armed_run(
         clear: None,
         inherits: None,
         inside: None,
+        open_within: None,
     };
     let bomb = ActionData {
         section: Box::new(DropActionData::default()),
@@ -377,6 +379,64 @@ fn a_run_drops_within_reach_after_its_doors_every_interval_at_its_targets_then_v
         assert_eq!(game.resource::<Deaths>().iter().count(), 0);
         assert_eq!(Abilities::failed_calls(&mut game), []);
     }
+}
+
+#[test]
+fn a_run_aimed_at_a_wall_drops_on_the_open_ground_nearest_within_its_reach() {
+    // Cells of 2 m from (−31, −31), a wall over z from −24 to −18, and craters that walk, of a
+    // quarter meter: cells from z = −25 to −17, which the wall reaches into, are blocked, and the
+    // nearest open centers to the aim (0, −20) are (0, −16), 4 m off, and (0, −26), 6 m off. A lone
+    // hawk of one bomb within 30 m drops in tick 24 (04-capabilities/airfields.md, A run's aim may
+    // move to open ground).
+    let dropped_at = |open: Option<(i64, &str)>| {
+        let run = RunEffectData {
+            formation: FormationData::default(),
+            drops: Some(DropsData {
+                action: DeclaredName::new("bomb").unwrap(),
+                count: Number::Value(Scalar::Int(1)),
+                every_ms: Number::Value(Scalar::Int(500)),
+                door_ms: None,
+                reach: Num::int(30),
+                early: Num::ZERO,
+                tries: None,
+                ends: RunEnd::FliesOff,
+            }),
+            open: open.map(|(within, unit_type)| RunOpenData {
+                within: Num::int(within),
+                unit_type: DeclaredName::new(unit_type).unwrap(),
+            }),
+            ..hawks(Num::ZERO, None)
+        };
+        let mut game = cast_armed_run(run, AIM, &RUNS, |game| {
+            let crater = game
+                .resource::<MatchNames>()
+                .named((TypeScope::Mode, "crater"));
+            let crater: UnitType = crater.unwrap();
+            let walker = Walker {
+                layer: Layer::FIRST,
+                radius: Distance::new(Num::from_bits(Num::ONE.to_bits() / 4)).unwrap(),
+            };
+            let area = [[-10, -24], [10, -24], [10, -18], [-10, -18]];
+            let wall = Wall {
+                layer: Layer::FIRST,
+                area: Polygon::new(area.map(|at| at.map(Num::int))).unwrap(),
+            };
+            Navigation::load_walled(game, Num::int(2), [-31, -31], [31, 31], [walker], &[wall]);
+            Units::give_type(game, crater, walker);
+        });
+        for _ in 1..=30 {
+            game.step();
+        }
+        assert_eq!(Abilities::failed_calls(&mut game), []);
+        craters(&mut game)
+    };
+    let at = |x: i64, z: i64| vec![[Num::int(x), Num::int(z)]];
+    // Within 5 m it drops at the nearest open center; within 3 m, short of it, of no reach, or
+    // for a hawk, which does not walk, at its aim in the wall.
+    assert_eq!(dropped_at(Some((5, "crater"))), at(0, -16));
+    assert_eq!(dropped_at(Some((3, "crater"))), at(0, -20));
+    assert_eq!(dropped_at(None), at(0, -20));
+    assert_eq!(dropped_at(Some((5, "hawk"))), at(0, -20));
 }
 
 #[test]

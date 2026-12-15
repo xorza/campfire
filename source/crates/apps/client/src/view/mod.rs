@@ -54,6 +54,7 @@ pub(crate) mod shot_frame;
 pub(crate) mod shot_heading;
 pub(crate) mod shot_stand_ins;
 pub(crate) mod sounds;
+pub(crate) mod system_id;
 pub(crate) mod tag_marks;
 pub(crate) mod terrain_meshes;
 pub(crate) mod terrain_view;

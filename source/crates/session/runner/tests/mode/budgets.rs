@@ -143,6 +143,7 @@ fn on_level_up(ctx, unit, track, level) {
                 kind: DamageKind::new(0),
                 cause: DamageCause::Effect {
                     death: DeathKind::FIRST,
+                    allegiance: None,
                 },
                 action: None,
                 depth: 0,

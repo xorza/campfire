@@ -1047,6 +1047,7 @@ fn an_airfield_heals_the_jets_that_rest_at_it_and_kills_them_as_it_ends() {
             9,
             DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
         );
         *game.part_mut::<Destination>(second) = Destination::to(Some(Vec3::from((80, 0, 0))));

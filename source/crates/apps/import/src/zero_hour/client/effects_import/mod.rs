@@ -5,7 +5,7 @@ use std::num::NonZeroU8;
 use bevy_math::{Quat, Vec3};
 use campfire_client_files::{
     ActionLook, AlphaKey, BeamLayer, BeamLook, BeamStrips, BeamTiles, Blend, ClientUnit, ColorKey,
-    EffectList, EffectsFields, EmissionVelocity, EmissionVolume, ListedSystem, OrbitLook,
+    EffectList, EffectsFields, EmissionVelocity, EmissionVolume, ListedSystem, LookDraw, OrbitLook,
     ParticleSystem, SlaveSystem, SoundEvent, Spread, StreamLook, TrackLook, TreadLook,
 };
 use campfire_common::DeclaredName;
@@ -317,6 +317,16 @@ impl EffectsImport {
                 }
             }
             look.tread = tread;
+            // A state's system the effects lack runs not, counted.
+            let variations = look.variations.iter_mut();
+            let draws = (look.draws.iter_mut()).chain(variations.flat_map(|v| &mut v.draws));
+            for systems in draws.flat_map(LookDraw::systems_mut) {
+                let before = systems.len();
+                systems.retain(|system| self.systems.contains_key(&system.system));
+                for _ in systems.len()..before {
+                    losses.drop(Dropped::of(name, EffectDropCause::NoSystem));
+                }
+            }
         }
         Ok(())
     }

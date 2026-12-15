@@ -144,6 +144,7 @@ fn an_unpack_of_no_time_attacks_at_once_and_a_restored_unpack_comes_due() {
     game.step();
     let cause = DamageCause::Effect {
         death: DeathKind::FIRST,
+        allegiance: None,
     };
     Combat::damage(&mut game, None, gunner, 100, cause);
     game.steps(3);

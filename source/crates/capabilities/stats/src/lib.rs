@@ -22,7 +22,7 @@ use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, MatchRate, SimEdgeSystems, SimSystems, SimWorld, StableId};
 use campfire_units::{
     BodyUnit, Dead, DeclaredTags, Due, Owner, PoolId, SpawnCallbacks, StatId, UnitGrid, UnitSteps,
-    UnitsSystems,
+    UnitsSystems, UnitsWorld,
 };
 use campfire_values::{ActionId, ModifierId, Rank, UnitType};
 
@@ -485,18 +485,20 @@ impl Module for Stats {
 }
 
 impl Stats {
-    /// Applies modifier `id` to unit `target` from `source`, by no action, for its own duration, as
-    /// a script's `add_modifier` of no duration applies one: what an object research gives its
-    /// producer (04-capabilities/production.md, Research is an action kind of production), and what
-    /// a damage gives its struck target (04-capabilities/combat.md, A struck unit holds a modifier
-    /// for a time).
+    /// Applies modifier `id` to unit `target` from `source`, for its side as it is now, as
+    /// `apply_by` applies it.
     pub fn apply(world: &mut World, target: StableId, id: ModifierId, source: Option<StableId>) {
-        let applier = Applier {
-            source,
-            action: None,
-            rank: Rank::FIRST,
-            hold: None,
-        };
+        let side = source.and_then(|source| world.allegiance_of(source));
+        Self::apply_by(world, target, id, Applier::own(source, side));
+    }
+
+    /// Applies modifier `id` to unit `target` by `applier`, for its own duration, as a script's
+    /// `add_modifier` of no duration applies one: what an object research gives its producer
+    /// (04-capabilities/production.md, Research is an action kind of production), and what a
+    /// damage gives its struck target, from its source, gone or not, for the side it was dealt
+    /// for (04-capabilities/combat.md, A struck unit holds a modifier for a time;
+    /// 04-capabilities/stats.md, A gone source's side acts through the carrier).
+    pub fn apply_by(world: &mut World, target: StableId, id: ModifierId, applier: Applier) {
         let add = StatsEffect::Add {
             target,
             id,
@@ -643,6 +645,7 @@ pub mod internals {
                 action: None,
                 rank: Rank::FIRST,
                 hold: None,
+                side: None,
             };
             purge.apply_world(world, applier);
         }

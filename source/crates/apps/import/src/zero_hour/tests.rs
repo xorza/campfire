@@ -11,7 +11,7 @@ use campfire_client_files::{
     ActionLook, AnimationMode, BarrelFlash, ClientModel, ClientUnit, ClientUnitsFields, ClipRounds,
     ConditionTest, FireBarrel, FireBone, Key, LookDraw, LookShown, LookState, LookTransition,
     LookVariation, ModelScale, ModelTop, NodeUpgrade, ObjectLook, PanelButton, PanelCommand,
-    PanelPlace, Press, StateAnimation, StateClip, StatePlay,
+    PanelPlace, Press, StateAnimation, StateBone, StateClip, StatePlay, StateSystem, SystemBones,
 };
 use campfire_client_files::{
     CameraFile, Chord, ClientUnits, HitMark, HudFile, IdleWorkers, KeyModifiers, KeysFile,
@@ -83,6 +83,7 @@ use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_states::DroppedStates;
+use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
 use crate::zero_hour::loss::skipped_model::SkippedModel;
 use crate::zero_hour::loss::state_drop_cause::StateDropCause;
@@ -965,7 +966,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
         Some(&shell_projectile(400))
     );
     // The weapons dropped, each by its cause, in the order the types are read: the crusader's
-    // railgun no file defines. The wall's highlander
+    // railgun no file defines. The wall's inactive
     // body gives no life; the dozer starts at 200 of its 250, which the engine starts full.
     let dropped: Vec<(&str, WeaponDropCause)> = imported
         .losses
@@ -1729,6 +1730,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
                             models: rounded(armored(hidden(), &[])),
                             animation: aim(AnimationMode::OnceBackwards),
                             rise: None,
+                            systems: Vec::new(),
                         },
                     )
                     .unwrap(),
@@ -2066,7 +2068,7 @@ fn a_portable_structures_model_is_drawn_at_its_carriers_bone_while_its_upgrades_
     // too: in the turret's model, `MUZZLEFX01` stands 1 up the `TURRET` pivot's `y`, which a half
     // turn about `z` at (1, 2, 3) takes to (1, 1, 3); drawn at the carrier's `TURRET`, the same
     // pose, it stands at (1, 2, 3) + (−1, −1, 3) = (0, 1, 6), its two half turns none, so along
-    // `x`: on glTF's axes (0, 6, −1).
+    // `x`: on glTF's axes (0, 6, −1). Its state's steam is not drawn with its carrier.
     let FixtureInstall {
         test_dir: _held,
         install,
@@ -2091,6 +2093,7 @@ Object Turret
       Model = Tank
       WeaponMuzzleFlash = PRIMARY MuzzleFX
       WeaponLaunchBone = PRIMARY MuzzleFX
+      ParticleSysBone = MuzzleFX01 Steam
     End
   End
 End
@@ -2179,4 +2182,79 @@ End
         _ => None,
     });
     assert_eq!(bound, [("Heavy", BoneDropCause::Bound)]);
+    // The turret's steam is not its carriers', counted once.
+    let systems = stores.losses.dropped(|loss| match loss {
+        ImportLoss::Effect(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(systems, [("Turret", EffectDropCause::CarriedSystem)]);
+}
+
+#[test]
+fn a_states_particle_systems_stand_at_their_bones_and_a_draw_of_systems_alone_stays() {
+    // The smoker's default state runs a smoke at its `Turret` bone, the model's pivot `TURRET`,
+    // as the converted model names it; a fire at a bone its model lacks, and sparks at `NONE`,
+    // each at its unit. Its damaged state copies them and adds steam at `MuzzleFX01`. Its
+    // `AnimatedParticleSysBoneClientUpdate` makes its first model draw's systems follow their
+    // bones. The wall's segment draws no model, only its fire at its origin, so its draw stays.
+    let FixtureInstall {
+        test_dir: _held,
+        install,
+    } = FixtureInstall::new();
+    let mut rules = ZeroHourRules::read(&install).unwrap();
+    let objects = "Object Smoker
+  Draw = W3DModelDraw ModuleTag_01
+    DefaultConditionState
+      Model = Tank
+      ParticleSysBone = Turret SmolderingSmoke
+      ParticleSysBone = Missing SmolderingFire
+      ParticleSysBone NONE Sparks ; at its origin
+    End
+    ConditionState = DAMAGED
+      ParticleSysBone = MuzzleFX01 Steam
+    End
+  End
+  ClientUpdate = AnimatedParticleSysBoneClientUpdate ModuleTag_02
+  End
+End
+Object Segment
+  Draw = W3DModelDraw ModuleTag_01
+    DefaultConditionState
+      Model = NONE
+      ParticleSysBone = None FireWallSegmentSystem
+    End
+  End
+End
+";
+    rules.set_objects(ObjectIni::of(&[objects]));
+    let mut stores = Stores::default();
+    let mut models = LooksImport::new(ModelAssets::new(&install), &mut stores);
+    let flags = LookFlags::of(&rules.game_data, &rules.names, &rules.objects).unwrap();
+    let looks = models
+        .units(&rules, &mut ImportNames::default(), &flags)
+        .unwrap();
+    let system = |system: &str, node: Option<&str>| StateSystem {
+        system: DeclaredName::new(system).unwrap(),
+        bone: node.map(|node| StateBone {
+            model: 0,
+            node: node.to_owned(),
+        }),
+    };
+    let defaults = [
+        system("smolderingsmoke", Some("turret")),
+        system("smolderingfire", None),
+        system("sparks", None),
+    ];
+    let smoker = &looks.units[&DeclaredName::new("smoker").unwrap()].draws[0];
+    let states = smoker.states();
+    assert_eq!(states[0].systems, defaults);
+    let steam = system("steam", Some("muzzlefx01"));
+    assert_eq!(states[1].systems, [defaults.as_slice(), &[steam]].concat());
+    assert_eq!(smoker.system_bones(), SystemBones::Followed);
+    let segment = &looks.units[&DeclaredName::new("segment").unwrap()].draws;
+    assert_eq!(segment.len(), 1);
+    let fire = system("firewallsegmentsystem", None);
+    assert_eq!(segment[0].states()[0].models, []);
+    assert_eq!(segment[0].states()[0].systems, [fire]);
+    assert_eq!(segment[0].system_bones(), SystemBones::Placed);
 }

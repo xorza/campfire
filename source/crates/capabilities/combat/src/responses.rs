@@ -1,6 +1,6 @@
 use std::slice;
 
-use campfire_common::Ticks;
+use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Num;
 use campfire_stats::{ModifierAppliers, ModifierBook, Way};
@@ -16,13 +16,15 @@ use crate::response_data::ResponseData;
 pub struct Responses(Box<[Response]>);
 
 /// A response: the damage kinds it answers, the life their damage takes before it answers, the
-/// ticks with no such damage after which that limit is whole again, and the modifiers it applies.
+/// ticks with no such damage after which that limit is whole again, the modifiers it applies, and
+/// those besides them whose holding stops it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
     pub kinds: Box<[DamageKind]>,
     pub limit: Num,
     pub window: Ticks,
     pub modifiers: Box<[ModifierId]>,
+    pub spent_by: Box<[ModifierId]>,
 }
 
 impl PerId<UnitType> for Responses {
@@ -86,17 +88,21 @@ impl Responses {
                     let named = kinds.and_then(|kinds| kinds.named(kind.as_str()));
                     named.ok_or_else(|| unknown(UnknownName::new(DamageKind::NAMES, kind)))
                 });
-                let modifiers = data.modifiers.iter().map(|modifier| {
-                    modifiers
-                        .names()
-                        .try_named((unit.package, modifier.as_str()))
-                        .map_err(unknown)
-                });
+                let named = |names: &[DeclaredName]| {
+                    let ids = names.iter().map(|modifier| {
+                        modifiers
+                            .names()
+                            .try_named((unit.package, modifier.as_str()))
+                            .map_err(unknown)
+                    });
+                    ids.collect::<Result<_, _>>()
+                };
                 Ok(Response {
                     kinds: kinds.collect::<Result<_, _>>()?,
                     limit: data.limit,
                     window: cx.rate().window(data.window_ms),
-                    modifiers: modifiers.collect::<Result<_, _>>()?,
+                    modifiers: named(&data.modifiers)?,
+                    spent_by: named(&data.spent_by)?,
                 })
             };
             let responses = data.responses.iter().map(response);

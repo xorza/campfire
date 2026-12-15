@@ -5,15 +5,15 @@ use bevy_ecs::world::World;
 use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_math::Num;
-use campfire_sim::{SimComponent, StableId};
+use campfire_sim::{SimComponent, SimWorld, StableId};
 use campfire_states::{NotSent, Replication};
-use campfire_stats::{Modifiers, Stats};
-use campfire_units::UnitEntity;
+use campfire_stats::{Applier, Modifiers, Stats};
+use campfire_units::{Dead, UnitEntity};
 use campfire_values::{DamageKind, UnitType};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
-use crate::responses::Responses;
+use crate::responses::{Response, Responses};
 
 /// What is left of each response's limit of its unit's type, in its type's order, and when a
 /// damage of its kinds last reached the unit (04-capabilities/combat.md, A type answers the
@@ -37,7 +37,7 @@ struct ResponseLimit {
 pub(crate) struct HeardDamage {
     pub(crate) kind: DamageKind,
     pub(crate) taken: Num,
-    pub(crate) source: Option<StableId>,
+    pub(crate) from: Applier,
 }
 
 impl ResponseLimits {
@@ -53,11 +53,12 @@ impl ResponseLimits {
     /// Answers `heard`, a damage that took life of `entity`, of `target`, and left it living, at
     /// `now`, by each response of its type of the damage's kind, in order: the limit is whole
     /// again when more than its window passed since the last such damage, which is now; then,
-    /// unless the unit holds one of the response's modifiers, the damage takes its life from the
-    /// limit, and at none or below the response applies its modifiers from the damage's source,
-    /// the limit left as it is, as Zero Hour's `FlammableUpdate::onDamage` ignites an object
-    /// neither aflame nor burned at its limit and refills it only past its expiration. A unit of
-    /// no responses does nothing.
+    /// unless the unit holds one of the response's modifiers or of those that spend it, as a
+    /// burned object answers flame no more (04-capabilities/combat.md, A response may be spent for
+    /// good), the damage takes its life from the limit, and at none or below the response applies
+    /// its modifiers from the damage's source, the limit left as it is, as Zero Hour's
+    /// `FlammableUpdate::onDamage` ignites an object neither aflame nor burned at its limit and
+    /// refills it only past its expiration. A unit of no responses does nothing.
     pub(crate) fn answer(
         world: &mut World,
         entity: Entity,
@@ -78,11 +79,7 @@ impl ResponseLimits {
                 if !response.kinds.contains(&heard.kind) {
                     continue;
                 }
-                let held = world.get::<Modifiers>(entity).is_some_and(|modifiers| {
-                    modifiers
-                        .stacked()
-                        .any(|id| response.modifiers.contains(&id))
-                });
+                let held = Self::held(world, entity, response);
                 let mut limits = world
                     .get_mut::<Self>(entity)
                     .expect("a unit of a type of responses holds their limits");
@@ -102,10 +99,52 @@ impl ResponseLimits {
                     continue;
                 }
                 for &modifier in &response.modifiers {
-                    Stats::apply(world, target, modifier, heard.source);
+                    Stats::apply_by(world, target, modifier, heard.from);
                 }
             }
         });
+    }
+
+    /// Sets off each response of the type of `unit` that answers `kind` as its
+    /// limit were spent, its limit left as it is: its modifiers apply by `from` unless the unit holds one
+    /// of them or of those that spend it, as Zero Hour's `FlammableUpdate::tryToIgnite` sets
+    /// aflame only an object neither aflame nor burned (04-capabilities/combat.md, A response may
+    /// be set off). A unit gone or dead, or of no responses, does nothing.
+    pub(crate) fn set_off(world: &mut World, unit: StableId, kind: DamageKind, from: Applier) {
+        let Some(entity) = world.entity_of(unit) else {
+            return;
+        };
+        if world.get::<Dead>(entity).is_some() {
+            return;
+        }
+        let Some(&unit_type) = world.get::<UnitType>(entity) else {
+            return;
+        };
+        let book = world.get_resource::<ById<UnitType, Responses>>();
+        if book.is_none_or(|book| book.get(unit_type).is_none()) {
+            return;
+        }
+        world.resource_scope(|world, book: Mut<'_, ById<UnitType, Responses>>| {
+            let responses = book.get(unit_type).expect("a type of responses");
+            for response in responses {
+                if !response.kinds.contains(&kind) || Self::held(world, entity, response) {
+                    continue;
+                }
+                for &modifier in &response.modifiers {
+                    Stats::apply_by(world, unit, modifier, from);
+                }
+            }
+        });
+    }
+
+    /// Whether `entity` holds one of `response`'s modifiers, or of those that spend it, which
+    /// stop it (04-capabilities/combat.md, A response may be spent for good).
+    fn held(world: &World, entity: Entity, response: &Response) -> bool {
+        world.get::<Modifiers>(entity).is_some_and(|modifiers| {
+            modifiers
+                .stacked()
+                .any(|id| response.modifiers.contains(&id) || response.spent_by.contains(&id))
+        })
     }
 }
 

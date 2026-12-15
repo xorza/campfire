@@ -1,4 +1,5 @@
 use std::ops::Range;
+use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
@@ -13,6 +14,7 @@ use crate::segment::Segment;
 use crate::terrain::WallGrid;
 use crate::walker::Walker;
 use crate::walker_kinds::WalkerKinds;
+use crate::walled_cells::WalledCells;
 
 /// The map's pathing grid: its bounds in square cells, and for each kind of walker the mode has,
 /// its clearance: the cells it cannot stand in, those the walls of its layer block and those whose
@@ -30,10 +32,10 @@ pub(crate) struct PathingGrid {
     words: usize,
     /// Each clearance's blocked cells, one bit a cell, clearance after clearance.
     blocked: Vec<u64>,
-    /// The cells of each clearance the walls block, which no body opens, in the same order; the
-    /// same cells column by column, so a segment's run of rows in a column is one or two words;
-    /// and whether the walls block any.
-    walled: Vec<u64>,
+    /// The cells of each clearance the walls block, which no body opens, in the same order, shared
+    /// with the searches for room that read them; the same cells column by column, so a segment's
+    /// run of rows in a column is one or two words; and whether the walls block any.
+    walled: Arc<[u64]>,
     walled_columns: Vec<u64>,
     walls: Vec<bool>,
     /// Each clearance's regions.
@@ -64,6 +66,7 @@ impl PathingGrid {
             Self::by_column(&grid, &walled[span.clone()], &mut walled_columns[span]);
         }
         let blocked = walled.clone();
+        let walled = Arc::from(walled);
         let regions = Self::regions_of(&grid, &blocked, words, walkers.len());
         let chunks = regions.first().map_or(0, Regions::chunks);
         Self {
@@ -156,6 +159,16 @@ impl PathingGrid {
     /// How many cells it holds.
     pub(crate) const fn cells(&self) -> usize {
         self.grid.cells()
+    }
+
+    /// The grid's cells and the cells its walls block each kind of walker from, sharing them.
+    pub(crate) fn walled_cells(&self) -> WalledCells {
+        WalledCells::new(self.grid, self.walkers.clone(), Arc::clone(&self.walled))
+    }
+
+    /// Whether `cells` holds this grid's walled cells, as `walled_cells` gave them.
+    pub(crate) fn shares_walls(&self, cells: &WalledCells) -> bool {
+        cells.shares(&self.walled)
     }
 
     /// The cells `walker` may stand in, when it is one of the mode's kinds of walker: for the

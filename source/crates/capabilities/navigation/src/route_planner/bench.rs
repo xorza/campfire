@@ -99,7 +99,7 @@ pub(crate) fn route_planner(c: &mut Criterion) {
                     radius: walled.walker.radius,
                 };
                 let to = at + Vec3::from((0, 0, 1));
-                let _ = black_box(planner.yield_place(short, yielding.friend, to, passage));
+                let _ = black_box(planner.yield_place(short, yielding.friend, to, passage, &[]));
             }
         });
     });

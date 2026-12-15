@@ -58,7 +58,7 @@ use crate::zero_hour::stages::production_import::power_spawn::{
 };
 use crate::zero_hour::stages::production_import::power_steal::PowerSteal;
 use crate::zero_hour::stages::production_import::power_strike::PowerStrike;
-use crate::zero_hour::stages::production_import::strike_list::StrikeList;
+use crate::zero_hour::stages::production_import::strike_list::{StrikeAim, StrikeList};
 use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
@@ -1039,6 +1039,7 @@ impl PowerImport {
         let cast = PowerCast::Spawn(PowerSpawn {
             own: spawned(own),
             levels,
+            open_within: at.module.open_within(),
         });
         let unit = NamedObject {
             name: typed.name.clone(),
@@ -1342,9 +1343,13 @@ impl PowerImport {
             perk.map_err(|_| PowerDropCause::LongName)
         };
         // Nothing is typed until every list converts, so a dropped strike leaves no type.
-        let own = StrikeList::plan(rules, list, edge)?;
+        let aim = StrikeAim {
+            edge,
+            open_within: at.module.open_within(),
+        };
+        let own = StrikeList::plan(rules, list, aim)?;
         let levels = at.module.upgrades.iter().map(|upgrade| {
-            let list = StrikeList::plan(rules, &upgrade.list, edge)?;
+            let list = StrikeList::plan(rules, &upgrade.list, aim)?;
             Ok((upgrade.science.as_str(), perk(&upgrade.science)?, list))
         });
         let levels = levels.collect::<Result<Vec<_>, PowerDropCause>>()?;

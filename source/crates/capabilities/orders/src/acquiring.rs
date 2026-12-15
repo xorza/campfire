@@ -10,7 +10,7 @@ use campfire_declarations::ById;
 use campfire_math::Num;
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_stats::UnitStats;
-use campfire_units::{Acting, Body, Dead, UnitsNear, Walk};
+use campfire_units::{Acting, AtWork, Body, Dead, UnitsNear, Walk};
 use campfire_values::{ActionId, TagSet, Team, UnitTags, UnitType};
 use campfire_vision::{ByVision, SeenTargets};
 
@@ -28,8 +28,8 @@ pub struct Acquiring;
 type Candidate = (u128, StableId);
 
 impl Acquiring {
-    /// Scans for each unit due this tick that stands idle, with no destination, nothing under way
-    /// and no attack target, its tags passing its type's requirement, or that attack-moves with
+    /// Scans for each unit due this tick that stands idle, with no destination, nothing under way,
+    /// no attack target and no work, its tags passing its type's requirement, or that attack-moves with
     /// nothing under way and no attack target: it
     /// takes as its attack target, from its scan, the nearest unit its team sees, center to center,
     /// that a filter of its type's targets selects and that a weapon of it that selects it reaches,
@@ -39,7 +39,8 @@ impl Acquiring {
     /// (`TurretAI::friend_checkForIdleMoodTarget`), and walks on; then it is due a period later,
     /// idle or not (04-capabilities/control.md, The scan is the server's;
     /// 04-capabilities/control.md, An army attack-moves; 04-capabilities/control.md, The scan
-    /// reaches by any weapon; 04-capabilities/combat.md, A turret has its own target).
+    /// reaches by any weapon; 04-capabilities/control.md, A unit at work does not scan;
+    /// 04-capabilities/combat.md, A turret has its own target).
     pub(super) fn scan(
         (tick, actions, book, mounts, bonuses): (
             Res<'_, SimTick>,
@@ -60,6 +61,7 @@ impl Acquiring {
                 (&Position, &Team, &UnitType, &NextScan),
                 (&ActionSlots, &mut ActionProgress),
                 (Option<Walk>, Option<&mut AttackMove>, Option<&Guard>),
+                Option<&AtWork>,
                 (Option<&Body>, Option<&UnitTags>, Option<&UnitStats>),
             ),
             (Without<Dead>, Acting),
@@ -79,6 +81,7 @@ impl Acquiring {
                 (&position, &team, &unit_type, &next),
                 (slots, mut progress),
                 (walk, attack_move, guard),
+                at_work,
                 (body, tags, stats),
             )) = units.get_mut(entity)
             else {
@@ -101,10 +104,12 @@ impl Acquiring {
             let walks = walk.as_ref().is_some_and(|walk| walk.goal().is_some());
             // A guard's scan takes the place of the idle scan.
             let guards = guard.is_some_and(|guard| guard.post().is_some());
+            let works = at_work.is_some_and(|at_work| at_work.ordered());
             let idle = progress.in_progress().is_none()
                 && progress.attack_target().is_none()
                 && (moves || !walks)
-                && !guards;
+                && !guards
+                && !works;
             let mounted = mounts
                 .as_ref()
                 .is_some_and(|mounts| mounts.get(unit_type).is_some());

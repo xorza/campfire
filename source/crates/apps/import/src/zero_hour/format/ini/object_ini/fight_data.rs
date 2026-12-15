@@ -172,16 +172,18 @@ pub(crate) struct IniBody {
 
 /// A body module, of those the import reads as life: `ActiveBody`, `StructureBody` and
 /// `HiveStructureBody`, a structure body whose damage to its spawns is a loss
-/// (09-zero-hour.md, A hive is a structure), and `UndeadBody`, which lives twice
-/// (04-capabilities/combat.md, A type may live twice), and a charge's `HighlanderBody`; the
-/// others, `ImmortalBody`, another `HighlanderBody` and `InactiveBody`, keep a unit alive by
-/// rules of their own (09-zero-hour.md, Life is the original's).
+/// (09-zero-hour.md, A hive is a structure), `UndeadBody`, which lives twice
+/// (04-capabilities/combat.md, A type may live twice), `HighlanderBody`, which no damage but an
+/// unresistable one kills, and `ImmortalBody`, which none kills (04-capabilities/combat.md, A type
+/// may be undying); the other, `InactiveBody`, has no health at all (09-zero-hour.md, Life is the
+/// original's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BodyKind {
     Active,
     Structure,
     Undead,
     Highlander,
+    Immortal,
     Other,
 }
 
@@ -360,22 +362,13 @@ impl FightData {
             || self.missile.is_some_and(|missile| missile.detonation_kills)
     }
 
-    /// Its body of life: an active, a structure or an undead one of more than 0 health; none
-    /// of another kind, which keeps its object alive by rules of its own (09-zero-hour.md, Life
-    /// is the original's).
+    /// Its body of life: an active, a structure, an undead or a highlander one of more than 0
+    /// health; none of another kind, which keeps its object alive by rules of its own
+    /// (09-zero-hour.md, Life is the original's).
     pub(super) fn living_body(&self) -> Option<&IniBody> {
         let body = self.body.as_ref()?;
-        let kind = matches!(
-            body.kind,
-            BodyKind::Active | BodyKind::Structure | BodyKind::Undead
-        );
+        let kind = !matches!(body.kind, BodyKind::Other);
         (kind && body.max > 0.0).then_some(body)
-    }
-
-    /// Its highlander body of more than 0 health, none for another.
-    pub(super) fn highlander_body(&self) -> Option<&IniBody> {
-        let body = self.body.as_ref()?;
-        (body.kind == BodyKind::Highlander && body.max > 0.0).then_some(body)
     }
 
     /// The block a line of an object's own block of `word` and `tokens` opens, of those combat
@@ -393,6 +386,7 @@ impl FightData {
                     Some("structurebody" | "hivestructurebody") => BodyKind::Structure,
                     Some("undeadbody") => BodyKind::Undead,
                     Some("highlanderbody") => BodyKind::Highlander,
+                    Some("immortalbody") => BodyKind::Immortal,
                     _ => BodyKind::Other,
                 };
                 // `UndeadBodyModuleData` starts its second life's most at 1.

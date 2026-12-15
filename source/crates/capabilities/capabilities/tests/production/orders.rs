@@ -403,7 +403,7 @@ fn a_trained_unit_leaves_through_its_team_at_once_and_reaches_its_crowded_rally_
             if tick <= 4 {
                 let leaves = grunts
                     .iter()
-                    .map(|grunt| game.part::<Leaving>(grunt.id).get());
+                    .map(|grunt| game.part::<Leaving>(grunt.id).walks_out());
                 leaving.push(leaves.collect::<Vec<_>>());
             }
             for (at, grunt) in grunts.iter().enumerate() {
@@ -413,7 +413,7 @@ fn a_trained_unit_leaves_through_its_team_at_once_and_reaches_its_crowded_rally_
             }
         }
         let leaves: Vec<bool> = (Shop::spawned(&mut game, shop.grunt).iter())
-            .map(|grunt| game.part::<Leaving>(grunt.id).get())
+            .map(|grunt| game.part::<Leaving>(grunt.id).walks_out())
             .collect();
         let exit = [crowd[0], crowd[1]].map(|id| game.part::<Position>(id).get());
         (leaving, arrived, leaves, exit, unparted)

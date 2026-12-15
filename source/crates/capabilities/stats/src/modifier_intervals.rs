@@ -11,7 +11,7 @@ use campfire_values::{ActionId, ModifierId, TagSet, UnitTags};
 use crate::carried_mut::CarriedMut;
 use crate::modifier_actions::ModifierActions;
 use crate::modifier_book::ModifierBook;
-use crate::modifier_cues;
+use crate::modifier_cues::{self, CastFor};
 use crate::modifier_dues::ModifierIndexes;
 use crate::modifier_events::ModifierEvents;
 use crate::modifier_handle::ModifierHandle;
@@ -115,10 +115,8 @@ impl ModifierIntervals {
     }
 
     /// Runs, of each instance `count_intervals` collected, in its order, its modifier's interval
-    /// action, from its source, or its carrier for an instance of no source, at its rank at its
-    /// carrier, then its `on_interval`. A caster the match no longer holds, or of no team, runs no
-    /// action, as it has no allegiance to act for (04-capabilities/stats.md, A modifier's interval
-    /// may cast an action).
+    /// action, as `modifier_cues::cast` casts it, at its carrier, then its `on_interval`
+    /// (04-capabilities/stats.md, A modifier's interval may cast an action).
     pub(crate) fn run_intervals(world: &mut World) {
         let due = world.resource_mut::<Due<IntervalDue>>().take();
         if let Some(hooks) = ModifierEvents::of(world).filter(|_| !due.is_empty()) {
@@ -148,14 +146,18 @@ impl ModifierIntervals {
         world.resource_mut::<Due<IntervalDue>>().give_back(due);
     }
 
-    /// The cast of `action` by the source of `due`, or its carrier for an instance of no source,
-    /// at the rank of its instance, for its allegiance; none for a caster the match no longer
-    /// holds or of no team, or an instance an earlier call of the tick ended.
+    /// The cast of `action` for the instance of `due`, as `modifier_cues::cast` casts it; none
+    /// for an instance an earlier call of the tick ended.
     fn cast(world: &World, action: ActionId, due: IntervalDue) -> Option<ActionCast> {
         let carrier = world.entity_of(due.carrier)?;
         let modifiers = world.get::<Modifiers>(carrier)?;
-        let rank = modifiers.get(due.id, due.source)?.instance.rank;
-        let caster = due.source.unwrap_or(due.carrier);
-        modifier_cues::cast(world, action, caster, rank)
+        let instance = modifiers.get(due.id, due.source)?.instance;
+        let of = CastFor {
+            carrier: due.carrier,
+            source: due.source,
+            rank: instance.rank,
+            side: instance.side,
+        };
+        modifier_cues::cast(world, action, of)
     }
 }

@@ -1,6 +1,8 @@
+use std::num::NonZeroUsize;
+
 use campfire_common::Ticks;
 use campfire_math::Num;
-use campfire_script::Frame;
+use campfire_script::{Frame, ScriptCall};
 use campfire_sim::MatchRate;
 use campfire_values::{Number, UnknownName};
 
@@ -49,5 +51,25 @@ impl Amount {
         let ms = u64::try_from(ms).expect("a duration's book holds it not negative");
         rate.duration(ms)
             .expect("a duration's book holds it within a u32 of milliseconds")
+    }
+
+    /// Its duration in `frame` at `rate`, or, with `most`, a draw of whole ticks from it to that
+    /// duration, of the acting unit's sequence, as a spawn draws its life; a most below it draws
+    /// it.
+    pub fn drawn_duration(self, most: Option<Self>, frame: &mut Frame, rate: MatchRate) -> Ticks {
+        let least = self.duration(frame, rate);
+        let Some(most) = most else {
+            return least;
+        };
+        let most = most.duration(frame, rate).max(least);
+        let span = usize::try_from(most.get() - least.get() + 1)
+            .ok()
+            .and_then(NonZeroUsize::new)
+            .expect("a u32 of milliseconds spans a usize of ticks, at least one");
+        let drawn = frame
+            .extension_mut::<ScriptCall>()
+            .expect("every match with lists draws")
+            .pick(span);
+        Ticks::new(least.get() + u64::try_from(drawn).expect("a usize fits a u64"))
     }
 }

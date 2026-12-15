@@ -187,6 +187,12 @@ impl Targets<'_, '_> {
         }
     }
 
+    /// The point the body `from` walks to so that its bound touches the bound of the body `to`,
+    /// along the line between them.
+    pub fn touching(&self, from: Placed, to: Placed) -> Vec3 {
+        self.away(from, to, Num::ZERO)
+    }
+
     /// The point the body `from` walks to straight away from the body `to`, so that their bounds
     /// lie `gap` apart, as Zero Hour's `computeApproachTarget` steps a unit back from a victim
     /// within its weapon's minimum range; along the first axis from bodies at one place.

@@ -68,7 +68,7 @@ const fn run(written: &'static str) -> Edit<'static> {
     Edit::Set("actions.air_strike.on_resolve", written)
 }
 
-const FLAWS: [Flaw; 13] = [
+const FLAWS: [Flaw; 15] = [
     // A run's type is one of its package that flies on wings; its lead, spacing, scatter and
     // reaches lie from 0 to the world's bound, its convergence from 0 to 1; and it drops an action
     // of its package of the `drop` kind (04-capabilities/airfields.md, A drop is an action cast at
@@ -146,6 +146,20 @@ const FLAWS: [Flaw; 13] = [
             let error = RunError::NotDrop(name("air_strike"));
             rule_at(problem, &entry("actions", "air_strike"), &error)
         },
+    ),
+    // A run's aim moves within a reach above 0, for a type of its package
+    // (04-capabilities/airfields.md, A run's aim may move to open ground).
+    Flaw::of(
+        MODE_DATA,
+        run(r#"[{ run = { unit_type = "hawk", open = { within = "0", unit_type = "hawk" } } }]"#),
+        MODE,
+        |problem| rule_at(problem, &entry("actions", "air_strike"), &RunError::Open),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        run(r#"[{ run = { unit_type = "hawk", open = { within = "1", unit_type = "nobody" } } }]"#),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, name, .. } if name == "nobody"),
     ),
     // A dive ends within its start, and strafes an action of the `drop` kind
     // (04-capabilities/airfields.md, A run may dive and strafe).

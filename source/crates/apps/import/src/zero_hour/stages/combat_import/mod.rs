@@ -71,6 +71,9 @@ pub(crate) mod converted_shots;
 pub(crate) mod converted_weapon;
 pub(crate) mod death_fire;
 pub(crate) mod ejection;
+mod fire_error;
+mod fire_spread;
+mod fire_touch;
 pub(crate) mod imported_weapon;
 pub(crate) mod object_fire;
 mod set_weapon;
@@ -83,8 +86,10 @@ pub(crate) mod weapon_poison;
 use crate::zero_hour::stages::combat_import::converted_weapon::{
     ConvertedWeapon, DamageBonus, FiredProjectile,
 };
+use crate::zero_hour::stages::combat_import::fire_error::FireError;
+use crate::zero_hour::stages::combat_import::fire_touch::{FireTouch, TouchShot};
 use crate::zero_hour::stages::combat_import::imported_weapon::{ImportedWeapon, WeaponSpawn};
-use crate::zero_hour::stages::combat_import::object_fire::{FireError, ObjectFire};
+use crate::zero_hour::stages::combat_import::object_fire::ObjectFire;
 use crate::zero_hour::stages::combat_import::set_weapon::SetWeapon;
 use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::combat_import::weapon_key::{CarriedWeapons, WeaponForm, WeaponKey};
@@ -108,8 +113,8 @@ use crate::zero_hour::stages::combat_import::weapon_key::{CarriedWeapons, Weapon
 #[derive(Debug, Default)]
 pub(crate) struct CombatImport {
     pub(crate) actions: BTreeMap<DeclaredName, ImportedWeapon>,
-    /// The actions of the poisons' and the burnings' intervals, by their ids.
-    pub(crate) intervals: BTreeMap<DeclaredName, TomlTable>,
+    /// The actions of the poisons' and the burnings' modifiers, by their ids.
+    pub(crate) modifier_actions: BTreeMap<DeclaredName, TomlTable>,
     /// The death actions of the types' death weapons, by their ids.
     pub(crate) deaths: BTreeMap<DeclaredName, TomlTable>,
     /// The upgrades the death weapons' tests name, and the tags their holders hold while they
@@ -252,19 +257,45 @@ impl CombatImport {
             }
             // A living type's burning (04-capabilities/combat.md, A type answers the damage it
             // takes).
-            if let Some(flammable) = object.flammable().filter(|_| typed.life().is_some()) {
-                match ObjectFire::of(flammable) {
-                    Ok(Some(fire)) => {
-                        let names = &rules.names;
-                        additions
-                            .type_mut(type_name)
-                            .responses
-                            .push(fire.response(names));
-                        import.burn(fire, names, modifiers)?;
+            let flammable = object.flammable().filter(|_| typed.life().is_some());
+            let fire = flammable.and_then(|flammable| {
+                ObjectFire::of(flammable, object.fire_spread())
+                    .map_err(|FireError| {
+                        losses.drop(ImportLoss::Unflammable(object.name.clone()));
+                    })
+                    .ok()
+                    .flatten()
+            });
+            if let Some(fire) = fire {
+                let names = &rules.names;
+                additions
+                    .type_mut(type_name)
+                    .responses
+                    .push(fire.response(names));
+                import.burn(fire, names, modifiers)?;
+            }
+            // What its burning fires at what touches it (09-zero-hour.md, A burning object burns
+            // what touches it).
+            for module in object.fire_collides() {
+                let Some(weapon) = module.weapon.as_deref() else {
+                    continue;
+                };
+                let touch = FireTouch::radius(module, fire.is_some(), object.geometry())
+                    .and_then(|radius| TouchShot::of(weapon, radius, rules));
+                let TouchShot { converted, touch } = match touch {
+                    Ok(shot) => shot,
+                    Err(cause) => {
+                        losses.drop(Dropped::of(weapon, cause));
+                        continue;
                     }
-                    Ok(None) => {}
-                    Err(FireError) => losses.drop(ImportLoss::Unflammable(object.name.clone())),
+                };
+                import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
+                let entry = touch.entry(&rules.names.aflame);
+                additions.type_mut(type_name).upgrades_mut().push(entry);
+                for (id, modifier) in touch.modifiers(&rules.names) {
+                    modifiers.insert(ModifierSource::Fire, id, modifier)?;
                 }
+                import.modifier_actions.extend([touch.action()]);
             }
             // A type's pulses, in its modules' order (04-capabilities/combat.md, A type may fire at
             // its place). A module of no weapon fires nothing. A cannon's beam widens over its
@@ -622,7 +653,8 @@ impl CombatImport {
                 if let Some(poison) = converted.poison {
                     let name = poison.modifier_id();
                     modifiers.insert(ModifierSource::Poison, name, poison.modifier())?;
-                    self.intervals.insert(poison.action_id(), poison.action());
+                    self.modifier_actions
+                        .insert(poison.action_id(), poison.action());
                 }
                 if let Some(designation) = converted.designation {
                     let name = designation.modifier_id();
@@ -665,9 +697,9 @@ impl CombatImport {
         Ok(())
     }
 
-    /// Keeps the burning of `fire` in `modifiers`, its interval's action among its own, and the
-    /// modifier that burns a unit out once `fire` burns one out; a burning given alike again is the
-    /// one burning.
+    /// Keeps the burning of `fire` in `modifiers`, its interval's action among its own, the
+    /// modifier that burns a unit out once `fire` burns one out, and its spread's timer and
+    /// actions; a burning given alike again is the one burning.
     fn burn(
         &mut self,
         fire: ObjectFire,
@@ -680,7 +712,11 @@ impl CombatImport {
             modifiers.insert(ModifierSource::Fire, names.burned.clone(), burned)?;
         }
         if let Some((id, table)) = fire.interval_action(names) {
-            self.intervals.insert(id, table);
+            self.modifier_actions.insert(id, table);
+        }
+        if let Some(spread) = fire.spread() {
+            modifiers.insert(ModifierSource::Fire, spread.timer_id(), spread.timer())?;
+            self.modifier_actions.extend(spread.actions(names));
         }
         Ok(())
     }
@@ -1487,6 +1523,7 @@ fn status_tags(
     let changes = changes.map_or(&[][..], |contain| &contain.changes);
     let tag = |status: ObjectStatus| match status {
         ObjectStatus::UnderConstruction => Some(names.constructing.clone()),
+        ObjectStatus::Aflame => Some(names.aflame.clone()),
         ObjectStatus::Rider(_) => (changes.iter())
             .find(|change| change.status == Some(status))
             .and_then(|change| change.weapon)

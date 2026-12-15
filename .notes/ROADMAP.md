@@ -116,10 +116,10 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - light pulses;
     - view shake;
     - terrain scorch;
-    - effects at bones, such as a damaged building's smoke and fire;
+    - the effects a unit's damage plays at its bones, `BoneFXUpdate`'s;
     - veterancy effects;
     - a death that plays by its death type.
-  - *Takes:* the losses *Particles and effects*, *Deaths* and *Wrecks*; `BoneFXDamage`, `BoneFXUpdate`, `TransitionDamageFX`, `AnimatedParticleSysBoneClientUpdate`, `InstantDeathBehavior`, `CreateObjectDie`, `DestroyDie`, `KeepObjectDie`, `UpgradeDie`, `DeletionUpdate`, `EnemyNearUpdate`, `BattleBusSlowDeathBehavior`.
+  - *Takes:* the losses *Particles and effects*, *Deaths* and *Wrecks*; `BoneFXDamage`, `BoneFXUpdate`, `TransitionDamageFX`, `InstantDeathBehavior`, `CreateObjectDie`, `DestroyDie`, `KeepObjectDie`, `UpgradeDie`, `DeletionUpdate`, `EnemyNearUpdate`, `BattleBusSlowDeathBehavior`.
 - **R28. The world drawn.**
   - *End:*
     - water with its waves;

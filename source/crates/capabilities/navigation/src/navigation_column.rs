@@ -13,7 +13,10 @@ use campfire_visibility::DataKind;
 
 use crate::body_index::IndexedBody;
 use crate::on_path::OnPath;
+use crate::pathing_grid::PathingGrid;
 use crate::search_flood::SearchFlood;
+use crate::walled_cells::WalledCells;
+use crate::way_flood::WayFlood;
 
 /// The parts of a unit navigation reads into its row: the path it is on, whether it walks, and
 /// its body, for its layer.
@@ -24,15 +27,19 @@ pub(crate) type RowReads = (
 );
 
 /// What navigation adds to the script view, a row each: the path each unit walks or stands on,
-/// whether it walks, as a unit with a step does, and the layer it moves on; and the map's walls,
-/// which a body tests its room against.
+/// whether it walks, as a unit with a step does, and the layer it moves on; the map's walls,
+/// which a body tests its room against; and the pathing grid's walled cells, which a search for
+/// room keeps a way through, none in a match with no pathing grid.
 #[derive(Debug, Default)]
 pub struct NavigationColumn {
     rows: KeptRows<Vec<NavigationRow>>,
     walls: WallBook,
+    cells: Option<WalledCells>,
     standing: RefCell<StandingBodies>,
-    /// What the last search for room found of its grid, kept for its buffers.
+    /// What the last search for room found of its grid and of the pathing grid's cells round it,
+    /// kept for their buffers.
     flood: RefCell<SearchFlood>,
+    way: RefCell<WayFlood>,
 }
 
 /// The bodies of the living units of the view that stand, by row, which a test of room indexes
@@ -55,12 +62,21 @@ pub struct RoomAsk {
 }
 
 /// A search for room for a body of `shape` on `layer` on the points of `grid`, each a gap of the
-/// grid clear of each other body and wall.
+/// grid clear of each other body and wall, of a unit that walks when `walks`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoomSearch {
     pub grid: GridSearch,
     pub shape: Shape,
     pub layer: Layer,
+    pub walks: bool,
+}
+
+/// A body a call spawns, and whether its unit walks: one that does not stands, and blocks the
+/// pathing grid's cells as it spawns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpawningBody {
+    pub body: IndexedBody,
+    pub walks: bool,
 }
 
 /// A unit's row of the navigation column.
@@ -85,6 +101,14 @@ impl ViewColumn for NavigationColumn {
         let walls = world.resource::<WallBook>();
         if !walls.same(&self.walls) {
             self.walls = walls.clone();
+        }
+        match world.get_resource::<PathingGrid>() {
+            Some(grid)
+                if self
+                    .cells
+                    .as_ref()
+                    .is_some_and(|cells| grid.shares_walls(cells)) => {}
+            grid => self.cells = grid.map(PathingGrid::walled_cells),
         }
         false
     }
@@ -130,7 +154,7 @@ impl NavigationColumn {
     /// layer that stand, and of `spawning`, the bodies the call already spawns; with no
     /// navigation, of the bounds and `spawning` alone (04-capabilities/navigation.md, Every body
     /// is tested for room).
-    pub fn room_for(view: &View, ask: RoomAsk, spawning: &[IndexedBody]) -> bool {
+    pub fn room_for(view: &View, ask: RoomAsk, spawning: &[SpawningBody]) -> bool {
         let RoomAsk {
             position,
             shape,
@@ -146,8 +170,8 @@ impl NavigationColumn {
         let placed = Placed::new(position, grown);
         let clear_of_spawning = spawning
             .iter()
-            .filter(|other| other.layer == layer)
-            .all(|other| !other.overlaps(placed));
+            .filter(|other| other.body.layer == layer)
+            .all(|other| !other.body.overlaps(placed));
         if !clear_of_spawning {
             return false;
         }
@@ -175,17 +199,23 @@ impl NavigationColumn {
     }
 
     /// The nearest point of `search`'s grid, by `order`, where its shape has room as `room_for`
-    /// tests it, with the grid's gap, against `view` and `spawning`, of those that connect, room by room a gap
-    /// apart, to the edge of the search, so no body the call spawned encloses it; of any room when
-    /// none connects; none when no point has room (04-capabilities/navigation.md, A script finds
-    /// room near a point; 04-capabilities/navigation.md, A room near a point connects).
+    /// tests it, with the grid's gap, against `view` and `spawning`: of those that connect, room by
+    /// room a gap apart, to the edge of the search, so no body the call spawned encloses it, and,
+    /// for a body that stands, leave each cell of the pathing grid round the search that the
+    /// widest walker of its layer reached still reached, as `WayFlood` floods them; of those that
+    /// connect when none keeps that way; of any room when none connects; none when no point has
+    /// room (04-capabilities/navigation.md, A script finds room near a point;
+    /// 04-capabilities/navigation.md, A room near a point connects; 04-capabilities/navigation.md,
+    /// A base keeps a way for its widest walker).
     pub fn room_near(
         view: &View,
         order: &GridOrder,
         search: RoomSearch,
-        spawning: &[IndexedBody],
+        spawning: &[SpawningBody],
     ) -> Option<Vec3> {
-        let RoomSearch { grid, shape, layer } = search;
+        let RoomSearch {
+            grid, shape, layer, ..
+        } = search;
         let room = |position| {
             let ask = RoomAsk {
                 position,
@@ -195,17 +225,86 @@ impl NavigationColumn {
             };
             Self::room_for(view, ask, spawning)
         };
-        // Out of its cell while it runs, as `room` reads the column too; a view with no
-        // navigation searches with a flood of the call's own.
+        // Out of their cells while they run, as `room` reads the column too; a view with no
+        // navigation searches with floods of the call's own.
         let mut flood = view
             .column(|column: &Self| column.flood.take())
             .unwrap_or_default();
+        let mut way = view
+            .column(|column: &Self| column.way.take())
+            .unwrap_or_default();
         flood.begin(grid);
+        let floods_way = view
+            .column(|column: &Self| column.begin_way(view, &mut way, search, spawning))
+            .unwrap_or(false);
+        let mut keeps_way = |position| !floods_way || way.keeps_way(Placed::new(position, shape));
         let found = grid
-            .nearest(order, |position| flood.connects(grid, position, room))
+            .nearest(order, |position| {
+                flood.connects(grid, position, room) && keeps_way(position)
+            })
+            .or_else(|| grid.nearest(order, |position| flood.connects(grid, position, room)))
             .or_else(|| grid.nearest(order, |position| flood.has_room(grid, position)));
-        let _ = view.column(|column: &Self| column.flood.replace(flood));
+        let _ = view.column(|column: &Self| {
+            column.flood.replace(flood);
+            column.way.replace(way);
+        });
         found
+    }
+
+    /// Begins `way`'s flood of the pathing grid for `search`, for the widest walker of its layer,
+    /// over the cells its body may block, with the walls, and the bodies of its layer that stand,
+    /// of the units `view` read and of `spawning`; whether it began, as it does for a body that
+    /// stands, in a match with a pathing grid and a kind of walker of its layer. A unit that walks,
+    /// or has no body, blocks no cell.
+    fn begin_way(
+        &self,
+        view: &View,
+        way: &mut WayFlood,
+        search: RoomSearch,
+        spawning: &[SpawningBody],
+    ) -> bool {
+        if search.walks || search.shape == Shape::POINT {
+            return false;
+        }
+        let Some(cells) = &self.cells else {
+            return false;
+        };
+        let Some(walker) = cells.widest(search.layer) else {
+            return false;
+        };
+        let grid = *cells.grid();
+        let center = search.grid.position;
+        let reach = search.grid.reach;
+        let steps = i128::from(reach.gap().to_bits()) * i128::from(reach.steps());
+        let extent = Num::saturating_from_bits(steps)
+            .saturating_add(search.shape.bound())
+            .saturating_add(walker.walker.radius.get());
+        way.begin(grid, walker, center, extent);
+        // The window reaches at most `side` from the center along each axis, its corner √2 ×
+        // `side`, and a body blocks a cell only within the walker's radius, which `extent` holds:
+        // a body past twice `side` blocks none of it.
+        let side = extent
+            .saturating_add(grid.cell())
+            .saturating_add(grid.cell());
+        let rows = self.rows.now();
+        let mut standing = self.standing.borrow_mut();
+        standing.build(view, rows);
+        standing
+            .grid
+            .visit_near(center, side.saturating_add(side), |entry| {
+                if rows[entry.key].layer == search.layer {
+                    way.block(entry.body);
+                }
+                ControlFlow::Continue(())
+            });
+        for spawned in spawning
+            .iter()
+            .filter(|spawned| !spawned.walks && spawned.body.layer == search.layer)
+        {
+            way.block(Placed::new(spawned.body.position, spawned.body.shape));
+        }
+        way.settle();
+        true
     }
 
     /// `unit.path`: the name of the path `unit` walks or stands on, `()` with none, or in a view

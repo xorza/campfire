@@ -1,3 +1,5 @@
+use campfire_math::Num;
+
 use crate::zero_hour::format::ini::creation_list_ini::{
     CreationListIni, CreationNugget, IniAttack,
 };
@@ -12,7 +14,8 @@ pub(crate) struct IniPowers {
 
 /// An `OCLSpecialPower`: its power's template, `SpecialPowerTemplate`, the creation list it makes,
 /// `OCL`, the list each science upgrades it to, `UpgradeOCL`, in their order, where it makes the
-/// list, `CreateLocation`, and whether its countdown starts paused, `StartsPaused`.
+/// list, `CreateLocation`, whether its countdown starts paused, `StartsPaused`, and whether it moves
+/// its aim to passable ground, `OCLAdjustPositionToPassable`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct IniOclPower {
     pub(crate) power: Option<String>,
@@ -20,6 +23,7 @@ pub(crate) struct IniOclPower {
     pub(crate) upgrades: Vec<UpgradeList>,
     pub(crate) location: CreateLocation,
     pub(crate) paused: bool,
+    pub(crate) passable: bool,
 }
 
 /// Where an `OCLSpecialPower` makes its list, `TheOCLCreateLocTypeNames`: at the play area's edge
@@ -45,6 +49,15 @@ pub(crate) struct UpgradeList {
 }
 
 impl IniOclPower {
+    /// How far `OCLAdjustPositionToPassable` moves a power's aim at most, `MAX_ADJUST_RADIUS`.
+    const MAX_ADJUST_RADIUS: Num = Num::int(500);
+
+    /// How far its aim moves to passable ground at most, none of no `OCLAdjustPositionToPassable`
+    /// (09-zero-hour.md, A power's aim moves to passable ground).
+    pub(crate) fn open_within(&self) -> Option<Num> {
+        self.passable.then_some(Self::MAX_ADJUST_RADIUS)
+    }
+
     /// The attack its list orders its building, of `lists`: of a list of one `Attack` nugget and
     /// no upgrade of it (09-zero-hour.md, The Scud Storm is an attack its power orders).
     pub(crate) fn attack<'r>(&self, lists: &'r CreationListIni) -> Option<&'r IniAttack> {
@@ -102,6 +115,7 @@ impl IniPowers {
                 };
             }
             "startspaused" => power.paused = at.yes()?,
+            "ocladjustpositiontopassable" => power.passable = at.yes()?,
             _ => {}
         }
         Ok(())

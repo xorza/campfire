@@ -31,9 +31,6 @@ pub enum AcquireError {
     /// The type has no weapon to attack what it finds.
     #[error("a type that scans has a weapon")]
     NoWeapon,
-    /// The type builds or gathers, whose loops stand it idle between their steps.
-    #[error("a type that scans neither builds nor gathers")]
-    Works,
 }
 
 /// Why the orders capability refused a script call: a script gave it a value it does not take.

@@ -10,10 +10,12 @@ use crate::repairer::RepairOrder;
 
 #[test]
 fn a_unit_works_while_its_build_waits_and_stands_idle_with_none() {
-    // A unit of no part stands idle; one walking walks; one at work, or one whose build
-    // waits at a blocked site with no walk, works, as a bot and a probe read it alike.
+    // A unit of no part stands idle; one walking walks; one at its station, or one whose build
+    // waits at a blocked site with no walk, works, as a bot and a probe read it alike; one on an
+    // errand walks while it walks.
     let walk = Destination::to(Some(Vec3::ZERO));
-    let at_work = AtWork::new(true);
+    let at_work = AtWork::Station;
+    let errand = AtWork::Errand;
     let order = BuildOrder {
         slot: 0,
         target: BuildTarget::Site(StableId::of_player(PlayerSlot::new(0))),
@@ -32,6 +34,18 @@ fn a_unit_works_while_its_build_waits_and_stands_idle_with_none() {
         ..ActivityParts::default()
     };
     assert_eq!(activity(working), Activity::Working);
+    let stationed_walk = ActivityParts {
+        destination: Some(&walk),
+        at_work: Some(&at_work),
+        ..ActivityParts::default()
+    };
+    assert_eq!(activity(stationed_walk), Activity::Working);
+    let on_errand = ActivityParts {
+        destination: Some(&walk),
+        at_work: Some(&errand),
+        ..ActivityParts::default()
+    };
+    assert_eq!(activity(on_errand), Activity::Walking);
     let waiting = ActivityParts {
         builder: Some(&builder),
         ..ActivityParts::default()

@@ -338,6 +338,7 @@ fn fan_of_frost() -> ActionData {
                 Box::new(ModifierEffectData {
                     id: DeclaredName::new("chilled").unwrap(),
                     duration_ms: None,
+                    duration_ms_max: None,
                 }),
                 EffectTo::Reached,
             ),

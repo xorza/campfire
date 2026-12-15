@@ -351,7 +351,8 @@ fn a_rider_in_reach_enters_out_of_the_world_and_keeps_its_parts() {
     let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
     let rider = rider(&mut game, "walking caster", 3, 0, 0);
     // Ordered in tick 0 from 3 m, it walks a meter a tick, in reach of 1 m by the end of tick 1,
-    // and its entry winds up from tick 2 for 3 ticks, to resolve in tick 5.
+    // and its entry winds up from tick 2 for 3 ticks, to resolve in tick 5. It stands once it
+    // boards (04-capabilities/interaction.md, A rider walks on into its container).
     order(
         &mut game,
         0,
@@ -363,6 +364,7 @@ fn a_rider_in_reach_enters_out_of_the_world_and_keeps_its_parts() {
     assert!(!holding(&game, humvee));
     game.step();
     assert_eq!(riders(&game, humvee), [rider]);
+    assert_eq!(game.part::<Destination>(rider).goal(), None);
     assert_eq!(game.part::<Riding>(rider).container(), humvee);
     assert!(holding(&game, humvee));
     // Out of the world, its team alone sees it, and it keeps its id, its life and its slots.
@@ -403,6 +405,7 @@ fn a_container_takes_no_rider_past_its_room_its_filter_its_size_its_side_or_its_
     enter(&mut game, 0, second, humvee);
     enter(&mut game, 0, third, humvee);
     assert_eq!(riders(&game, humvee), [first, second]);
+    assert_eq!(game.part::<Destination>(third).goal(), None);
     let other = container(&mut game, rides.humvee, 20, 0, Some(0));
     let enemy = rider(&mut game, "walking caster", 21, 0, 1);
     let sizeless = rider(&mut game, "combatant", 19, 0, 0);
@@ -802,9 +805,10 @@ fn riders_walk_into_an_idle_container_that_drives_which_stands_where_it_stood() 
     // of its routes (04-capabilities/navigation.md, A walker passes through the unit it walks
     // into). The first walks 2 m, a meter a tick from the tick of its order, to stand 2 m from the
     // humvee's center, its reach of 1 m from the humvee's body, at the end of tick 1; its entry
-    // winds up 3 ticks from tick 2 and resolves in tick 5. The second, 6 m from there, stands
-    // behind the first a tick as the first winds up at x = 0, and enters in tick 10; the third goes
-    // round the second as it winds up, and enters in tick 12.
+    // winds up 3 ticks from tick 2, as it walks on to touch the humvee, at x = 1, in tick 2 and
+    // stands there, and resolves in tick 5 (04-capabilities/interaction.md, A rider walks on into
+    // its container). The second, 6 m from there, goes round the first as it winds up, and
+    // enters in tick 10; the third goes round the second as it winds up, and enters in tick 12.
     for ringed in [false, true] {
         let (mut game, rides) = Rides::load();
         driving(&mut game, rides);
@@ -842,6 +846,11 @@ fn riders_walk_into_an_idle_container_that_drives_which_stands_where_it_stood() 
         let mut last = change(&game);
         for tick in 1..60 {
             game.step();
+            if !ringed && (2..5).contains(&tick) {
+                let first = units[0];
+                let stands = (ground(&game, first), game.part::<Destination>(first).goal());
+                assert_eq!(stands, ((2, 0), None), "tick {tick}");
+            }
             assert_eq!(ground(&game, humvee), (4, 0), "tick {tick}");
             for (at, &unit) in entered.iter_mut().zip(&units) {
                 if at.is_none() && game.try_part::<Riding>(unit).is_some() {
@@ -1006,7 +1015,7 @@ fn riders_leave_each_exit_time_apart_at_the_free_cell_nearest_their_container() 
     for &unit in &units {
         assert!(!is_out(&mut game, unit));
     }
-    assert!(game.part::<Leaving>(units[2]).get());
+    assert!(game.part::<Leaving>(units[2]).walks_out());
     // An exit of a unit that does not ride in it does nothing; the drained third dies as the
     // deaths of that tick find it, the tick after it came out.
     assert!(game.try_part::<Dead>(units[2]).is_none());
@@ -1044,13 +1053,14 @@ fn riders_that_come_out_in_their_containers_body_walk_each_to_its_place_behind_i
     assert_eq!(riders(&game, humvee), [units[1]]);
     let place = |z| Some(Vec3::new(-Num::int(5) / 2, Num::ZERO, z));
     assert_eq!(game.part::<Destination>(units[0]).get(), place(Num::ONE));
-    assert!(game.part::<Leaving>(units[0]).get());
+    assert_eq!(game.part::<Leaving>(units[0]).container(), Some(humvee));
     game.step();
     game.step();
     assert_eq!(game.part::<Destination>(units[1]).get(), place(Num::ZERO));
     // Each walks through the humvee, which stands where it stood, and stands out of it: the last
     // at its place, and the first by its own, which it steps aside from as the last passes it
-    // (04-capabilities/navigation.md, A new unit leaves its exit); no two bodies overlap.
+    // (04-capabilities/navigation.md, A container stands still for the riders it lets out); no
+    // two bodies overlap.
     let now = game.now().get();
     game.run_until(now + 30);
     let at = |unit| game.part::<Position>(unit).get();
@@ -1059,9 +1069,73 @@ fn riders_that_come_out_in_their_containers_body_walk_each_to_its_place_behind_i
     assert!(!at(units[0]).within(Vec3::ZERO, Num::int(5) / 2));
     assert!(!at(units[0]).within(at(units[1]), Num::ONE - Num::from_bits(1)));
     for unit in units {
-        assert!(!game.part::<Leaving>(unit).get());
+        assert_eq!(*game.part::<Leaving>(unit), Leaving::default());
     }
     assert_eq!(failed(&mut game), []);
+}
+
+/// A humvee at the origin facing 90°, of two exit paths of its frame, from (3, 0) to (6, 0) and
+/// from (0, 3) to (0, 6): turned from x towards −z, the first runs from (0, −3) to (0, −6) and the
+/// second from (3, 0) to (6, 0), of a circle of `radius`, if given; and its three riders, circles
+/// of half a meter, a walker of the grid, each placed beside it on the x axis and entered in turn.
+#[derive(Debug)]
+struct PathsOut {
+    humvee: StableId,
+    facing: Facing,
+    units: [StableId; 3],
+}
+
+impl PathsOut {
+    fn load(game: &mut Match, rides: Rides, radius: Option<i16>) -> Self {
+        grid(game, rides);
+        if let Some(radius) = radius {
+            let body = BodyShape::circle(Num::from(radius)).unwrap();
+            Units::give_type(game, rides.humvee, BodyForm::new(body, Layer::FIRST));
+        }
+        let point = |x: i64, z: i64| [Num::int(x), Num::int(z)];
+        let paths = [
+            ExitPathData {
+                start: point(3, 0),
+                end: point(6, 0),
+            },
+            ExitPathData {
+                start: point(0, 3),
+                end: point(0, 6),
+            },
+        ];
+        let mut specs = ByIdBuilder::default();
+        for (unit_type, spec) in game.resource::<ById<UnitType, EnterSpec>>() {
+            let paths = if unit_type == rides.humvee {
+                Box::new(paths)
+            } else {
+                spec.exit_paths.clone()
+            };
+            let spec = EnterSpec {
+                exit_paths: paths,
+                ..spec.clone()
+            };
+            specs.set(unit_type, spec);
+        }
+        specs.build().load_into(game);
+        let walking = Units::type_named(game, "walking caster").unwrap();
+        let circle = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), Layer::FIRST);
+        Units::give_type(game, walking, circle);
+        let humvee = container(game, rides.humvee, 0, 0, Some(0));
+        let facing = Facing::of(Num::int(90));
+        game.insert_parts(humvee, facing);
+        let x = radius.unwrap_or(0) + 1;
+        let units = [x, -x, x].map(|x| {
+            let unit = rider(game, "walking caster", x, 0, 0);
+            enter(game, 0, unit, humvee);
+            unit
+        });
+        assert_eq!(riders(game, humvee), units);
+        Self {
+            humvee,
+            facing,
+            units,
+        }
+    }
 }
 
 #[test]
@@ -1075,50 +1149,16 @@ fn riders_leave_by_their_containers_exit_paths_in_turn() {
         to: Option<Vec3>,
         faces: bool,
     }
-    // A humvee facing 90°, of two exit paths of its frame, from (3, 0) to (6, 0) and from (0, 3)
-    // to (0, 6): turned from x towards −z, the first runs from (0, −3) to (0, −6) and the second
-    // from (3, 0) to (6, 0). Three riders leave by the first, the second and the first again,
-    // each at the free cell nearest its path's start, the lower of those as near first, faced as
-    // the humvee, and walks to its end (04-capabilities/interaction.md, A rider leaves by its
-    // container's exit path). The riders are circles of half a meter, a walker of the grid.
+    // Three riders leave a humvee by its first exit path, its second and its first again, each at
+    // the free cell nearest its path's start, the lower of those as near first, faced as the
+    // humvee, and walks to its end (04-capabilities/interaction.md, A rider leaves by its
+    // container's exit path).
     let (mut game, rides) = Rides::load();
-    grid(&mut game, rides);
-    let point = |x: i64, z: i64| [Num::int(x), Num::int(z)];
-    let paths = [
-        ExitPathData {
-            start: point(3, 0),
-            end: point(6, 0),
-        },
-        ExitPathData {
-            start: point(0, 3),
-            end: point(0, 6),
-        },
-    ];
-    let mut specs = ByIdBuilder::default();
-    for (unit_type, spec) in game.resource::<ById<UnitType, EnterSpec>>() {
-        let paths = if unit_type == rides.humvee {
-            Box::new(paths)
-        } else {
-            spec.exit_paths.clone()
-        };
-        let spec = EnterSpec {
-            exit_paths: paths,
-            ..spec.clone()
-        };
-        specs.set(unit_type, spec);
-    }
-    specs.build().load_into(&mut game);
-    let walking = Units::type_named(&game, "walking caster").unwrap();
-    let circle = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), Layer::FIRST);
-    Units::give_type(&mut game, walking, circle);
-    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
-    let facing = Facing::of(Num::int(90));
-    game.insert_parts(humvee, facing);
-    let units = [1, -1, 0].map(|x| rider(&mut game, "walking caster", x, 0, 0));
-    for unit in units {
-        enter(&mut game, 0, unit, humvee);
-    }
-    assert_eq!(riders(&game, humvee), units);
+    let PathsOut {
+        humvee,
+        facing,
+        units,
+    } = PathsOut::load(&mut game, rides, None);
     // Each as it comes out, the humvee's 2 ticks apart: where it stands, where it walks to and
     // whether it faces as the humvee.
     let mut left: Vec<Out> = Vec::new();
@@ -1150,6 +1190,49 @@ fn riders_leave_by_their_containers_exit_paths_in_turn() {
         faces: true,
     };
     assert_eq!(left, [first(units[0]), second, first(units[2])]);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_container_stands_still_for_the_riders_it_lets_out_which_stand_in_its_body_until_it_leaves() {
+    // The humvee of the exit paths, of a body of 7 m, so each path's end, 6 m off, lies in it. Its
+    // riders come out in it and walk to their ends through it, the third to the end the first
+    // stands at, and stand there in its body, which neither moves aside for them nor parts from
+    // them: the first at (0, −6), the second at (6, 0), and the third short of the first, by
+    // (−1, −4.5), at the crowd of its goal. The first, walked on to (0, −10), passes through it
+    // out of its body, and parts from it from then on; the other two stand where they stood, still
+    // in its body (04-capabilities/navigation.md, A container stands still for the riders it lets
+    // out).
+    let (mut game, rides) = Rides::load();
+    let PathsOut { humvee, units, .. } = PathsOut::load(&mut game, rides, Some(7));
+    order(&mut game, 0, humvee, OrdersDirective::Evacuate);
+    let now = game.now().get();
+    game.run_until(now + 40);
+    let at = |game: &Match, unit| game.part::<Position>(unit).get();
+    assert_eq!(at(&game, humvee), Vec3::ZERO);
+    let stood = units.map(|unit| at(&game, unit));
+    assert_eq!(
+        units.map(|unit| ground(&game, unit)),
+        [(0, -12), (12, 0), (-2, -9)]
+    );
+    for unit in units {
+        assert_eq!(game.part::<Destination>(unit).get(), None);
+        assert_eq!(game.part::<Leaving>(unit).container(), Some(humvee));
+    }
+    let to = GroundPoint::new(Num::ZERO, Num::int(-10));
+    order(&mut game, 0, units[0], OrdersDirective::Move { to });
+    let now = game.now().get();
+    game.run_until(now + 30);
+    assert_eq!(at(&game, humvee), Vec3::ZERO);
+    assert_eq!(
+        at(&game, units[0]),
+        Vec3::new(Num::ZERO, Num::ZERO, Num::int(-10))
+    );
+    assert_eq!(*game.part::<Leaving>(units[0]), Leaving::default());
+    for at_of in [1, 2] {
+        assert_eq!(at(&game, units[at_of]), stood[at_of]);
+        assert_eq!(game.part::<Leaving>(units[at_of]).container(), Some(humvee));
+    }
     assert_eq!(failed(&mut game), []);
 }
 
@@ -1815,6 +1898,7 @@ fn a_spawn_inside_a_parachute_sinks_to_its_point_and_lets_its_rider_out_as_it_la
                 unit_type: DeclaredName::new("chute").unwrap(),
                 to_reached,
             }),
+            open_within: None,
         };
         let data = ActionData {
             on_resolve: vec![EffectData {

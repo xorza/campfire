@@ -16,7 +16,9 @@ use crate::server::snapshot_dir::SnapshotDir;
 /// copy, writes the snapshot durably into the session's `snapshots`, named by its fingerprint in
 /// hex, and gives the record back for the main thread's session to sign and log. It takes one delta
 /// at a time, and gives each back for the next; one made while another is on the thread waits in
-/// order, so the main thread never waits for the thread to send.
+/// order, so the main thread waits for the thread only once `MAX_QUEUED` wait, a disk that many
+/// boundaries behind (08-sessions.md, Four checkpoints wait for the thread, and a fifth waits for
+/// the disk).
 #[derive(Debug)]
 pub(crate) struct CheckpointThread {
     exchange: Exchange<CheckpointWork, Returned>,
@@ -62,6 +64,10 @@ struct CheckpointCopy {
 }
 
 impl CheckpointThread {
+    /// The most deltas that wait behind the one on the thread, each a copy of the state changed
+    /// since the last.
+    pub(crate) const MAX_QUEUED: usize = 4;
+
     /// Starts the thread of a session whose state types `registry` holds and whose whole state
     /// `base` holds, writing snapshots into `snapshots`. The base is the first delta sent.
     pub(crate) fn start(registry: StateRegistry, base: StateDelta, snapshots: SnapshotDir) -> Self {
@@ -92,12 +98,15 @@ impl CheckpointThread {
 
     /// Sends the state changed since the last delta, which `write` writes into a delta, the
     /// buffers of one given back; with the checkpoint `begun` at the boundary it is made at, when
-    /// one was. With a delta on the thread, it waits behind it.
+    /// one was. With a delta on the thread, it waits behind it; with `MAX_QUEUED` waiting, the
+    /// main thread first waits for the one on the thread, whose answer it gives back for the
+    /// caller to record.
+    #[must_use]
     pub(crate) fn send(
         &mut self,
         begun: Option<CheckpointBegun>,
         write: impl FnOnce(&mut StateDelta),
-    ) {
+    ) -> Option<Returned> {
         if !self.exchange.is_pending() {
             debug_assert!(
                 self.queued.is_empty(),
@@ -107,13 +116,20 @@ impl CheckpointThread {
                 job.begun = begun;
                 write(&mut job.delta);
             });
-            return;
+            return None;
         }
+        let made_room = if self.queued.len() == Self::MAX_QUEUED {
+            self.wait()
+        } else {
+            None
+        };
+        debug_assert!(self.queued.len() < Self::MAX_QUEUED, "the queue has room");
         let mut job = self.spares.pop().unwrap_or_default();
         job.begun = begun;
         write(&mut job.delta);
         self.queued.push_back(job);
         self.held_back.add(1);
+        made_room
     }
 
     /// What the delta on the thread came back as, once it did; the next queued one then goes.
@@ -191,14 +207,16 @@ mod tests {
         for x in 1..=2 {
             let id = world.resource_mut::<IdAllocator>().allocate();
             world.spawn((id, Position::from((x, 0, 0))));
-            thread.send(None, |delta| registry.changes(&mut world, delta));
+            let made_room = thread.send(None, |delta| registry.changes(&mut world, delta));
+            assert!(made_room.is_none());
         }
         let begun = CheckpointBegun {
             segment: 1,
             tick: Tick::new(3),
             carry: LogCarry::empty(),
         };
-        thread.send(Some(begun), |delta| registry.changes(&mut world, delta));
+        let made_room = thread.send(Some(begun), |delta| registry.changes(&mut world, delta));
+        assert!(made_room.is_none());
         assert_eq!(thread.queued.len(), 3);
         assert_eq!(thread.take_held_back(SampleWindow::Second), 3);
         assert_eq!(thread.take_held_back(SampleWindow::Second), 0);
@@ -218,5 +236,38 @@ mod tests {
         assert_eq!(taken.state_hash, registry.hash(&world));
         assert_eq!(taken.tick, Tick::new(3));
         assert!(thread.queued.is_empty() && !thread.is_pending());
+    }
+
+    #[test]
+    fn a_delta_past_the_queue_s_bound_waits_for_the_one_on_the_thread() {
+        // The base stays on the thread while `MAX_QUEUED` deltas queue behind it, none waiting;
+        // the next waits for the base, gives back its answer, and takes the place it leaves, as
+        // the first queued goes to the thread.
+        let registry = StateRegistry::default();
+        let mut world = World::new();
+        world.init_resource::<EntityIndex>();
+        let mut base = StateDelta::default();
+        registry.track(&mut world, &mut base);
+        let test_dir = TestDir::new();
+        let snapshots = SnapshotDir(test_dir.path("snapshots"));
+        let mut thread = CheckpointThread::start(registry.clone(), base, snapshots);
+        for _ in 0..CheckpointThread::MAX_QUEUED {
+            let made_room = thread.send(None, |delta| registry.changes(&mut world, delta));
+            assert!(made_room.is_none());
+        }
+        let made_room = thread.send(None, |delta| registry.changes(&mut world, delta));
+        assert!(
+            matches!(made_room, Some(Returned::Applied)),
+            "{made_room:?}"
+        );
+        assert_eq!(thread.queued.len(), CheckpointThread::MAX_QUEUED);
+        assert!(thread.is_pending());
+        let held_back = u64::try_from(CheckpointThread::MAX_QUEUED + 1).unwrap();
+        assert_eq!(thread.take_held_back(SampleWindow::Second), held_back);
+        let mut answers = 0;
+        while thread.wait().is_some() {
+            answers += 1;
+        }
+        assert_eq!(answers, CheckpointThread::MAX_QUEUED + 1);
     }
 }

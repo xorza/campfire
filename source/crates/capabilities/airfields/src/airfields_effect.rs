@@ -5,7 +5,7 @@ use campfire_math::{Num, Vec3};
 use campfire_navigation::FlightData;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{SimTick, StableId};
-use campfire_units::{MapBook, MoveStep};
+use campfire_units::{MapBook, MoveStep, OpenCellRun};
 use campfire_values::{Allegiance, UnitType};
 
 use crate::formation_data::FormationData;
@@ -15,6 +15,7 @@ use crate::run_dive::{DivePlan, RunDive};
 use crate::run_drops::RunDrops;
 use crate::run_edge::RunEdge;
 use crate::run_entries::{RunEntries, RunEntry};
+use crate::run_open_data::RunOpen;
 use crate::run_orbit::{OrbitPlan, RunOrbit};
 
 /// A change to the match's aircraft that a call queued.
@@ -22,9 +23,9 @@ use crate::run_orbit::{OrbitPlan, RunOrbit};
 pub(crate) enum AirfieldsEffect {
     /// A run of `unit_type`, from the play area's `edge`, `lead` meters back in `formation`, for
     /// `side`, from the acting unit's place `source` toward `target`, of `drops`, `dive` and
-    /// `orbit`, each
-    /// aircraft with its draw in the formation's order (04-capabilities/airfields.md, A run is an
-    /// effect of airfields).
+    /// `orbit`, each aircraft with its draw in the formation's order, `target` first moved to
+    /// `open` ground, if any (04-capabilities/airfields.md, A run is an effect of airfields;
+    /// 04-capabilities/airfields.md, A run's aim may move to open ground).
     Run {
         unit_type: UnitType,
         edge: RunEdge,
@@ -37,6 +38,7 @@ pub(crate) enum AirfieldsEffect {
         dive: Option<DivePlan>,
         orbit: Option<OrbitPlan>,
         draws: Vec<RunDraw>,
+        open: Option<RunOpen>,
     },
 }
 
@@ -74,7 +76,11 @@ impl Effect for AirfieldsEffect {
             dive,
             orbit,
             draws,
+            open,
         } = self;
+        let target = open.map_or(target, |open| {
+            OpenCellRun::kept_within(world, open.unit_type, target, open.within)
+        });
         let map = world.resource::<MapBook>();
         let bounds = map.bounds;
         let steps = world.resource::<ById<UnitType, MoveStep>>();

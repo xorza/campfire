@@ -72,6 +72,7 @@ mod listed_effect;
 mod lists_of;
 mod loaded_action;
 mod loadout_ranks;
+mod nearest_effect_data;
 mod payer;
 mod pipeline_field;
 mod planned_effect;
@@ -168,6 +169,7 @@ pub use crate::listed_effect::{EffectResolveCx, EffectRuleCx, ListedEffect, List
 pub use crate::lists_of::{ListsOf, ReachHook};
 pub use crate::loaded_action::LoadedAction;
 pub use crate::loadout_ranks::LoadoutRanks;
+pub use crate::nearest_effect_data::NearestEffectData;
 pub use crate::payer::Payer;
 pub use crate::pipeline_field::PipelineField;
 pub use crate::planned_effect::PlannedEffect;
@@ -332,6 +334,7 @@ impl Module for Actions {
         d.listed::<ReplaceEffectData>();
         d.listed::<EndTetheredEffectData>();
         d.listed::<FirstEffectData>();
+        d.listed::<NearestEffectData>();
         d.column::<ActionsColumn, RowReads>(ActionsColumn::fill_row);
         d.api(ActionsApi::register);
         d.book::<ById<UnitType, ActionSlots>>(ActionSlots::book);

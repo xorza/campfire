@@ -1,7 +1,9 @@
 use std::f32::consts::FRAC_PI_2;
 use std::fmt::Write;
 
-use campfire_client_files::{DeathFall, DeathLook, EffectsFile, FallStage, GroundDeath};
+use campfire_client_files::{
+    DeathFall, DeathLook, EffectsFile, FallStage, GroundDeath, StateSystem,
+};
 
 use super::*;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
@@ -801,8 +803,8 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     // first of its two `FINAL` lists, each the file holds; a look of no object, or an object of
     // no look, names none. Its tread throws the game's dirt, which the file lacks, and lays the
     // track marks of a texture an archive holds, which the import converts. The phase's other
-    // list, its weapon and its tread's systems are counted, once each; its hulk is the wrecks'
-    // import's. A jet's death plays at its start its `FXListDie`'s list alone, and its fall,
+    // list, its weapon and its tread's systems are counted, once each, as is the rock's state's
+    // system the file lacks; its hulk is the wrecks' import's. A jet's death plays at its start its `FXListDie`'s list alone, and its fall,
     // which the wrecks' import named, plays its own at its start, its hit and on the ground; its
     // slow death's own phase is counted.
     let tank = "Object Tank\n  Draw = W3DTankDraw D\n    TrackMarks = EXTnkTrack.tga\n  End\n  \
@@ -821,9 +823,16 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         .read(format!("{tank}{jet}{rock}").as_bytes())
         .unwrap();
     let objects = objects.finish();
+    // The rock's look's state runs the exhaust, which the file holds, and a system it lacks.
+    let state_system = |system: &str| StateSystem {
+        system: declared(system),
+        bone: None,
+    };
+    let mut smoking = LookDraw::still(Vec::new());
+    smoking.states_mut()[0].systems = vec![state_system("exhaust"), state_system("missing")];
     let units = BTreeMap::from([
         (declared("tank"), ClientUnit::new(Vec::new())),
-        (declared("rock"), ClientUnit::new(Vec::new())),
+        (declared("rock"), ClientUnit::new(vec![smoking])),
         (declared("jet"), ClientUnit::new(Vec::new())),
     ]);
     let mut looks = ImportedLooks {
@@ -896,9 +905,14 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         }
     );
     assert!(units[&declared("rock")].death.is_empty());
+    let states = units[&declared("rock")].draws[0].states();
+    assert_eq!(states[0].systems, [state_system("exhaust")]);
     let tank_losses = [EffectDropCause::DeathChoice, EffectDropCause::NoSystem]
         .map(|cause| dropped("Tank", cause));
-    let mut expected = vec![dropped("Jet", EffectDropCause::FallPhase)];
+    let mut expected = vec![
+        dropped("Jet", EffectDropCause::FallPhase),
+        dropped("Rock", EffectDropCause::NoSystem),
+    ];
     expected.extend(tank_losses);
     let mut seen = losses.losses()[before..].to_vec();
     seen.sort();

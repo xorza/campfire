@@ -1,6 +1,6 @@
 use campfire_actions::{
-    Amount, EffectData, EffectError, EffectResolveCx, EffectRuleCx, ListedAt, ListedEffect,
-    ListedEffects, ListedSpec,
+    Amount, EffectData, EffectError, EffectResolveCx, EffectRule, EffectRuleCx, ListedAt,
+    ListedEffect, ListedEffects, ListedSpec,
 };
 use campfire_common::DeclaredName;
 use campfire_common::Ticks;
@@ -18,19 +18,31 @@ use crate::stats_call::StatsCall;
 use crate::stats_column::StatsColumn;
 use crate::stats_effect::StatsEffect;
 
-/// `modifier = { id, duration_ms }`: a modifier of the action's package, from the acting unit.
+/// `modifier = { id, duration_ms, duration_ms_max }`: a modifier of the action's package, from the
+/// acting unit, for `duration_ms`, or a draw of whole ticks from it to `duration_ms_max`, of the
+/// acting unit's sequence, as a spawn draws its life (04-capabilities/stats.md, A modifier's time
+/// may be drawn).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModifierEffectData {
     pub id: DeclaredName,
     pub duration_ms: Option<Number>,
+    #[serde(default)]
+    pub duration_ms_max: Option<Number>,
 }
 
 /// A listed modifier, its names resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ModifierEffectSpec {
     id: ModifierId,
-    duration_ms: Option<Amount>,
+    duration: Option<ModifierTime>,
+}
+
+/// A listed modifier's time: its least and the most a draw reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ModifierTime {
+    least: Amount,
+    most: Option<Amount>,
 }
 
 impl Listed for ModifierEffectData {
@@ -89,11 +101,14 @@ impl ListedEffect for ModifierEffectData {
     }
 
     fn numbers(&self) -> Vec<&Number> {
-        self.duration_ms.iter().collect()
+        self.durations()
     }
 
     fn durations(&self) -> Vec<&Number> {
-        self.duration_ms.iter().collect()
+        self.duration_ms
+            .iter()
+            .chain(&self.duration_ms_max)
+            .collect()
     }
 
     fn counts(&self) -> Vec<&Number> {
@@ -112,23 +127,36 @@ impl ListedEffect for ModifierEffectData {
         false
     }
 
-    fn rule(&self, _: &dyn EffectRuleCx) -> Result<(), BookError> {
+    /// A most is of a modifier of a least.
+    fn rule(&self, cx: &dyn EffectRuleCx) -> Result<(), BookError> {
+        if self.duration_ms.is_none() && self.duration_ms_max.is_some() {
+            return Err(cx.fail(EffectRule::MaxAlone));
+        }
         Ok(())
     }
 
     fn resolve(&self, cx: &mut dyn EffectResolveCx) -> Result<Box<dyn ListedSpec>, EffectError> {
+        let duration = match &self.duration_ms {
+            Some(least) => Some(ModifierTime {
+                least: cx.amount(least)?,
+                most: cx.amount_if(self.duration_ms_max.as_ref())?,
+            }),
+            None => None,
+        };
         Ok(Box::new(ModifierEffectSpec {
             id: cx
                 .names()
                 .try_named::<ModifierId>((cx.names().package(), self.id.as_str()))?,
-            duration_ms: cx.amount_if(self.duration_ms.as_ref())?,
+            duration,
         }))
     }
 }
 
 impl ListedSpec for ModifierEffectSpec {
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let duration = self.duration_ms.map(|ms| ms.duration(frame, view.rate()));
+        let duration = self
+            .duration
+            .map(|time| time.least.drawn_duration(time.most, frame, view.rate()));
         frame.queue(StatsEffect::Add {
             target: at.unit(),
             id: self.id,

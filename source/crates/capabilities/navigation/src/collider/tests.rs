@@ -62,7 +62,7 @@ fn row(at: &[(Num, Num, bool)]) -> Vec<Staged> {
                 way: None,
                 team: None,
                 leaving: false,
-                into: None,
+                ignores: None,
                 going: None,
                 stepping: Stepping::NONE,
                 pinned: false,
@@ -328,7 +328,7 @@ fn two_gatherers_or_a_walker_and_the_unit_it_walks_into_pass_through_each_other(
             (Num::ZERO, Num::ZERO, true),
             (Num::ONE + half, Num::ZERO, true),
         ]);
-        pair[walker].into = Some(pair[1 - walker].id);
+        pair[walker].ignores = Some(pair[1 - walker].id);
         assert!(!pair[0].overlaps(&pair[1]) && !pair[0].near_walker(&pair[1]));
         resolve(&mut pair);
         assert_eq!(
@@ -342,7 +342,7 @@ fn two_gatherers_or_a_walker_and_the_unit_it_walks_into_pass_through_each_other(
         (Num::int(2) + quarter, Num::ZERO, true),
         (Num::int(10), Num::ZERO, true),
     ]);
-    three[0].into = Some(three[2].id);
+    three[0].ignores = Some(three[2].id);
     assert!(three[0].near_walker(&three[1]));
     // Two walkers that step 1.5 m apart, one facing 90° off the other's way, a dot of 0, pass
     // through each other (04-capabilities/navigation.md, Walkers that step pass those that step
@@ -486,7 +486,7 @@ fn a_walker_parts_from_a_body_that_stands_and_takes_the_whole_overlap() {
     let mut above = row(&[(Num::ZERO, Num::ZERO, true)])[0].collider;
     above.layer = Layer::new(1);
     let mut entering = row(&[(Num::ZERO, Num::ZERO, true)])[0].collider;
-    entering.into = Some(boxed.id);
+    entering.ignores = Some(boxed.id);
     for mut walker in [above, entering] {
         assert!(!walker.near_fixed(&boxed) && !walker.part(Other::Fixed(&boxed), Pass::Last));
         assert_eq!(walker.point.x, Num::ZERO);

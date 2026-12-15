@@ -37,6 +37,10 @@ pub enum PowerDropCause {
     /// Its delivery's `DropOffset` or `DropVariance`, which no run's drop holds: each bomb
     /// leaves from its transport's center.
     DropScatter,
+    /// Its aim's move to passable ground, `OCLAdjustPositionToPassable`, of a run whose drops carry
+    /// no riders, whose aim stays where it is cast (09-zero-hour.md, A power's aim moves to
+    /// passable ground).
+    OpenAim,
     /// Its delivery's transport starts below its locomotor's height or speed, of
     /// `StartAtPreferredHeight` or `StartAtMaxSpeed` of no: every run's aircraft starts at both.
     Start,

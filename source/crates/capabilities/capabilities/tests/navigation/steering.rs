@@ -190,7 +190,7 @@ fn an_idle_friend_on_a_walkers_way_steps_aside_before_it_stalls_and_an_enemy_or_
     let half = Num::HALF;
     let blocker_at = Vec3::new(half, Num::ZERO, Num::ZERO);
     let goal = Vec3::from((6, 0, 0));
-    let run = |team: u8, at_work: bool, gait: Gait| {
+    let run = |team: u8, at_work: AtWork, gait: Gait| {
         let mut game = walk_match();
         Navigation::load_open_pathing(&mut game, half, [-12, -12], [12, 12], [ground(half)]);
         let walker_type = Navigation::walker_type(&mut game);
@@ -211,7 +211,7 @@ fn an_idle_friend_on_a_walkers_way_steps_aside_before_it_stalls_and_an_enemy_or_
             .circle(half)
             .walks(Num::QUARTER, None)
             .place(&mut game);
-        game.insert_parts(blocker, AtWork::new(at_work));
+        game.insert_parts(blocker, at_work);
         let walker = Navigation::walker_at(&mut game, (-8, 0, 0))
             .team(Team::new(0))
             .circle(half)
@@ -237,13 +237,15 @@ fn an_idle_friend_on_a_walkers_way_steps_aside_before_it_stalls_and_an_enemy_or_
     };
     // Where the friend ends, in bits of 2⁻²⁴: on its place aside, the two radii off the walker's
     // way, at (0.5, −0.75), as no walker pushes it (04-capabilities/navigation.md, A unit outside
-    // the cone neither blocks nor pushes).
+    // the cone neither blocks nor pushes). A friend on an errand, as a gatherer between its steps,
+    // steps aside as a free one does: only a friend at its station holds.
     let ends = [
-        (Gait::Step, 60, [8388608, 0, -12582912]),
-        (Gait::Drive, 60, [8388608, 0, -12582912]),
+        (Gait::Step, AtWork::Free, 60, [8388608, 0, -12582912]),
+        (Gait::Drive, AtWork::Free, 60, [8388608, 0, -12582912]),
+        (Gait::Step, AtWork::Errand, 60, [8388608, 0, -12582912]),
     ];
-    for (gait, ended, at) in ends {
-        let ([walker, friend], (done, aside, stalls), short) = run(0, false, gait);
+    for (gait, work, ended, at) in ends {
+        let ([walker, friend], (done, aside, stalls), short) = run(0, work, gait);
         assert_eq!(
             (walker, done, aside, stalls, short),
             (goal, Some(ended), Some(31), 0, ArrivedShort::of(None)),
@@ -257,8 +259,20 @@ fn an_idle_friend_on_a_walkers_way_steps_aside_before_it_stalls_and_an_enemy_or_
     // as no overlap is left to part (04-capabilities/navigation.md, A walker brakes behind a unit
     // that blocks it).
     let held = [
-        (1, false, [[100663296, 0, 0], [8388608, 0, 0]], 202, 1),
-        (0, true, [[-7855862, 0, 4194304], [8388608, 0, 0]], 217, 6),
+        (
+            1,
+            AtWork::Free,
+            [[100663296, 0, 0], [8388608, 0, 0]],
+            202,
+            1,
+        ),
+        (
+            0,
+            AtWork::Station,
+            [[-7855862, 0, 4194304], [8388608, 0, 0]],
+            217,
+            6,
+        ),
     ];
     for (team, at_work, at, ended, asked) in held {
         let ([walker, blocker], (done, aside, stalls), short) = run(team, at_work, Gait::Step);

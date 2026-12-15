@@ -5,33 +5,42 @@ use bevy_ecs::system::RunSystemOnce;
 
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, AttackAim, AttackTarget,
-    EffectTo, EndTetheredEffectData, ProgressDues, ReplaceEffectData, SlotKind, SpawnBorder,
-    SpawnClearData, SpawnEffectData, Targeting, Targets, TetheredEnd, TimedSlots,
+    ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, Actions, AttackAim,
+    AttackTarget, EffectTo, EndTetheredEffectData, FirstCaseData, FirstEffectData,
+    NearestEffectData, ProgressDues, ReplaceEffectData, SlotKind, SpawnBorder, SpawnClearData,
+    SpawnEffectData, Targeting, Targets, TetheredEnd, TimedSlots,
 };
 use campfire_capabilities::Match;
 use campfire_capabilities::internals::*;
 use campfire_combat::internals::TestWeapon;
-use campfire_combat::{Combat, DisarmEffectData, KillEffectData, MineSpec, Mines, WeaponDamage};
+use campfire_combat::{
+    Combat, DisarmEffectData, KillEffectData, MineSpec, Mines, RespondEffectData, Response,
+    Responses, WeaponDamage,
+};
 use campfire_common::{DeclaredName, PlayerSlot, Ticks};
+use campfire_declarations::ById;
+use campfire_declarations::internals::BookLoad;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters};
 use campfire_script::ScriptLimits;
 use campfire_sim::Capability;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, SimWorld, StableId};
-use campfire_stats::Stats;
+use campfire_stats::{
+    ModifierActions, ModifierData, ModifierEffectData, Modifiers, StartActionData, Stats,
+};
 use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, Dead, Deaths, Disguise, Facing, Layer, Orphaned, Owner, StatusTags, Stick,
     Stuck, Tether, Tethered, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
-    Allegiance, DamageKind, FilterData, Rank, Relation, Team, TypeScope, UnitType, VisionShare,
+    Allegiance, DamageKind, FilterData, FilterTag, ModifierId, PackageIndex, Rank, Relation,
+    TagFilterData, Team, TypeScope, UnitType, VisionShare,
 };
 use campfire_vision::DisguiseEffectData;
 
-use crate::abilities::{abilities_match, effect, int};
+use crate::abilities::{abilities_match, abilities_match_with_modifiers, effect, int};
 
 /// A spawn of a unit of `unit_type`, stuck as `stick` says to the unit it applies to, tethered to
 /// the acting unit as `tethered` ends it, and dying 100 ms, 3 ticks, after it spawns under
@@ -56,6 +65,7 @@ fn spawn(
         clear: None,
         inherits: None,
         inside: None,
+        open_within: None,
     })
 }
 
@@ -532,6 +542,7 @@ fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit
             }),
             inherits: None,
             inside: None,
+            open_within: None,
         };
         let border = ActionData {
             on_resolve: vec![effect(Box::new(spawn), EffectTo::Reached)],
@@ -646,6 +657,207 @@ fn a_disarm_empties_a_mine_down_to_its_least_and_takes_any_other_unit_out_with_n
         assert!(game.entity_of(plain).is_none());
         assert_eq!(game.entity_of(mine).is_some(), least.is_some());
         assert_eq!(died(&game), []);
+    }
+}
+
+/// A `nearest` of a reach of 5 m at the unit a cast reached gives its list the nearest enemy of
+/// the caster but that unit, and a `respond` of `magic` there sets off its response to that kind,
+/// from the caster, its limit left whole: of the reached unit at 5 m, an ally at 6, an enemy at 8
+/// and one at 9, the one at 8 takes `aflame`. One that holds `burned`, which spends its response,
+/// takes nothing, as a `nearest` passes over no unit its filter selects
+/// (04-capabilities/actions.md, An effect may reach the nearest unit; 04-capabilities/combat.md,
+/// A response may be set off).
+#[test]
+fn a_respond_at_the_nearest_enemy_sets_off_its_response_unless_spent() {
+    for spent in [false, true] {
+        let modifiers = [
+            ("aflame", ModifierData::default()),
+            ("burned", ModifierData::default()),
+        ];
+        let mut game = abilities_match_with_modifiers("", &modifiers);
+        let [aflame, burned] = ["aflame", "burned"]
+            .map(|name| Stats::modifier(&game, PackageIndex::MODE, name).unwrap());
+        let response = Response {
+            kinds: Box::new([DamageKind::new(1)]),
+            limit: Num::int(20),
+            window: Ticks::new(60),
+            modifiers: Box::new([aflame]),
+            spent_by: Box::new([burned]),
+        };
+        let combatant = Units::type_named(&game, "combatant").unwrap();
+        Units::give_type(&mut game, combatant, Responses::from([response]));
+        let respond = RespondEffectData {
+            kind: DeclaredName::new("magic").unwrap(),
+        };
+        let nearest = NearestEffectData {
+            reach: Num::int(5),
+            affects: FilterData::parse("enemies").unwrap(),
+            then: vec![effect(Box::new(respond), EffectTo::Reached)],
+        };
+        let spread = ActionData {
+            on_resolve: vec![effect(Box::new(nearest), EffectTo::Reached)],
+            ..ActionData::of(
+                Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
+                CastData::default(),
+            )
+        };
+        let spread = Abilities::load_weapon(&mut game, "spread", &spread);
+        let place = |game: &mut Match, x, team| {
+            Spawn::named(game, "combatant", (x, 0, 0))
+                .team(Team::new(team))
+                .place(game)
+        };
+        let units = [(5, 1), (6, 0), (8, 1), (9, 1)].map(|(x, team)| place(&mut game, x, team));
+        let [reached, _, nearest, _] = units;
+        if spent {
+            Stats::apply(&mut game, nearest, burned, None);
+        }
+        let caster = Abilities::caster(&mut game, spread, 1);
+        Abilities::cast(&mut game, caster, ActionTarget::Unit(reached));
+        game.step();
+        let lit = units.map(|unit| {
+            let modifiers = game.try_part::<Modifiers>(unit);
+            modifiers.is_some_and(|modifiers| modifiers.get(aflame, Some(caster)).is_some())
+        });
+        assert_eq!(lit, [false, false, !spent, false]);
+        assert_eq!(Abilities::failed_calls(&mut game), []);
+    }
+}
+
+/// A burning that spreads, as the Zero Hour import composes it: `aflame`, of 400 ms, 12 ticks,
+/// starts a timer of 100 ms, 3 ticks, whose run-out, while its unit is aflame, sets off the
+/// `magic` response of the nearest unit neither aflame nor the one it applies to within 3 m and
+/// starts the timer again; the response applies `aflame` (09-zero-hour.md, A fire spreads by a
+/// timer).
+#[test]
+fn a_burning_lights_the_nearest_unit_each_time_its_timer_runs_out_while_it_burns() {
+    let tagged = |tag| vec![DeclaredName::new(tag).unwrap()];
+    let modifiers = [
+        (
+            "aflame",
+            ModifierData {
+                duration_ms: Some(int(400)),
+                start_action: DeclaredName::new("spread_start"),
+                tags: tagged("aflame"),
+                ..ModifierData::default()
+            },
+        ),
+        (
+            "timer",
+            ModifierData {
+                expire_action: DeclaredName::new("spread_try"),
+                ..ModifierData::default()
+            },
+        ),
+    ];
+    let mut game = abilities_match_with_modifiers("", &modifiers);
+    let [aflame, timer] =
+        ["aflame", "timer"].map(|name| Stats::modifier(&game, PackageIndex::MODE, name).unwrap());
+    let response = Response {
+        kinds: Box::new([DamageKind::new(1)]),
+        limit: Num::int(20),
+        window: Ticks::new(60),
+        modifiers: Box::new([aflame]),
+        spent_by: Box::new([]),
+    };
+    let combatant = Units::type_named(&game, "combatant").unwrap();
+    Units::give_type(&mut game, combatant, Responses::from([response]));
+    let start_timer = || {
+        let timer = ModifierEffectData {
+            id: DeclaredName::new("timer").unwrap(),
+            duration_ms: Some(int(100)),
+            duration_ms_max: None,
+        };
+        effect(Box::new(timer), EffectTo::Reached)
+    };
+    let respond = RespondEffectData {
+        kind: DeclaredName::new("magic").unwrap(),
+    };
+    let nearest = NearestEffectData {
+        reach: Num::int(3),
+        affects: FilterData::parse("all:!aflame").unwrap(),
+        then: vec![effect(Box::new(respond), EffectTo::Reached)],
+    };
+    let when = TagFilterData::new([FilterTag {
+        name: DeclaredName::new("aflame").unwrap(),
+        negated: false,
+    }]);
+    let try_spread = FirstEffectData(vec![FirstCaseData {
+        when: Some(when),
+        chance: None,
+        then: vec![effect(Box::new(nearest), EffectTo::Reached), start_timer()],
+    }]);
+    let load = |game: &mut Match, name, list| {
+        let data = ActionData {
+            section: Box::new(StartActionData::default()),
+            on_resolve: list,
+            ..ActionData::of(
+                Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
+                CastData::default(),
+            )
+        };
+        let action = Actions::load(game, PackageIndex::MODE, name, &data, None, 1).unwrap();
+        Actions::load_effect_lists(game, action, PackageIndex::MODE, &data);
+        action
+    };
+    let start = load(&mut game, "spread_start", vec![start_timer()]);
+    let try_spread = load(
+        &mut game,
+        "spread_try",
+        vec![effect(Box::new(try_spread), EffectTo::Reached)],
+    );
+    ById::<ModifierId, ModifierActions>::amend(&mut game, |_, book| {
+        let actions = |start, expire| ModifierActions {
+            interval: None,
+            start,
+            expire,
+        };
+        book.set(aflame, actions(Some(start), None));
+        book.set(timer, actions(None, Some(try_spread)));
+    });
+    // A row of units 2 m apart from 10 m, and one at 30 m, out of every reach. Each hop takes 4
+    // ticks: the start's cast in the tick after the burning's, and the timer's 3. The first
+    // unit, lit in tick 0, lights the second in tick 4, which lights the third in tick 8, past
+    // the first's reach; the one at 30 m is never lit. The first's 12 ticks of burning end as
+    // tick 13 starts, and its timer, due in tick 16, finds it out and stops; the second's try in
+    // tick 16 lights it again, as nothing burns it out. A burning whose source leaves the match
+    // as it lights the first spreads alike, each cast through its carrier for the source's side
+    // (04-capabilities/stats.md, A gone source's side acts through the carrier).
+    for (row, gone) in [(0, false), (100, true)] {
+        let units = [10, 12, 14, 30].map(|x| {
+            Spawn::named(&game, "combatant", (x, 0, row))
+                .team(Team::new(1))
+                .place(&mut game)
+        });
+        let caster = Spawn::named(&game, "caster", (0, 0, row)).place(&mut game);
+        Stats::apply(&mut game, units[0], aflame, Some(caster));
+        if gone {
+            let entity = game.unit_entity(caster);
+            game.despawn(entity);
+        }
+        let mut burning = Vec::new();
+        for _ in 0..18 {
+            game.step();
+            burning.push(units.map(|unit| {
+                let modifiers = game.try_part::<Modifiers>(unit);
+                modifiers.is_some_and(|modifiers| {
+                    (modifiers.iter()).any(|carried| carried.instance.id == aflame)
+                })
+            }));
+        }
+        let first_lit = |at: usize| burning.iter().position(|burning| burning[at]);
+        assert_eq!(
+            [0, 1, 2, 3].map(first_lit),
+            [Some(0), Some(4), Some(8), None],
+            "{gone}"
+        );
+        let first: Vec<bool> = burning.iter().map(|burning| burning[0]).collect();
+        assert_eq!(
+            first[12..],
+            [true, false, false, false, true, true],
+            "{gone}"
+        );
+        assert_eq!(Abilities::failed_calls(&mut game), []);
     }
 }
 

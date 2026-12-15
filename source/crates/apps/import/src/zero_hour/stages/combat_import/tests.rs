@@ -28,6 +28,7 @@ use campfire_math::Distance;
 use campfire_projectiles::{
     CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData, SteerDataBuilder,
 };
+use campfire_stats::UpgradeData;
 use campfire_values::AnyOf;
 use campfire_values::PackagePath;
 use campfire_values::Ranked;
@@ -45,6 +46,7 @@ use crate::zero_hour::format::ini::weapon_ini::AntiProjectiles;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::looks::object_flight::samples::shell_projectile;
+use crate::zero_hour::modifiers::imported_modifier::ImportedAura;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::samples::{declared, every_rate};
 use crate::zero_hour::stages::combat_import::imported_weapon::{
@@ -3225,19 +3227,30 @@ fn a_minefields_mines_are_its_types_mine_or_drop_by_their_cause() {
 
 #[test]
 fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
+    const HUT: &str = "aflame_5_500_5000_0_spread_33_33_12p5";
+    const TREE: &str = "aflame_0_0_3500_2500_spread_1000_2000_50";
     // A hut of the defaults, a limit of 20 that is whole again after 2,000 ms, 60 frames, burning
     // 5,000 ms and taking 5 each 500 ms, 15 frames; a tree of a limit of 2 and no window, burning
     // 3,500 ms, of no damage, burned after 2,500 ms; a shed burning and burned alike, of a damage
     // too; a rock that burns for no time; a ghost of no body; and a coal of a time no frame
-    // counts.
-    let flammable = |name: &str, body: bool, lines: &str| {
+    // counts. The tree's burning spreads within 50 each 1,000 to 2,000 ms, 30 to 60 frames; the
+    // hut's within 12.5 each 0 to 10 ms, a frame each at the least; the shed's spreads by its
+    // embers alone, of no range.
+    let flammable = |name: &str, body: bool, lines: &str, spread: Option<(&str, &str, &str)>| {
         let body = if body {
             "  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n"
         } else {
             ""
         };
+        let spread = spread.map_or_else(String::new, |(range, least, most)| {
+            format!(
+                "  Behavior = FireSpreadUpdate ModuleTag_03\n    OCLEmbers = OCL_BurningEmbers\n    \
+                 MinSpreadDelay = {least}\n    MaxSpreadDelay = {most}\n    \
+                 SpreadTryRange = {range}\n  End\n"
+            )
+        });
         format!(
-            "Object {name}\n{body}  Behavior = FlammableUpdate ModuleTag_02\n{lines}  End\nEnd\n"
+            "Object {name}\n{body}  Behavior = FlammableUpdate ModuleTag_02\n{lines}  End\n{spread}End\n"
         )
     };
     let objects = [
@@ -3245,22 +3258,25 @@ fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
             "Hut",
             true,
             "    AflameDuration = 5000\n    AflameDamageAmount = 5\n    AflameDamageDelay = 500\n",
+            Some(("12.5", "0", "10")),
         ),
         flammable(
             "Tree",
             true,
             "    FlameDamageLimit = 2\n    FlameDamageExpiration = 0\n    AflameDuration = 3500\n    \
              BurnedDelay = 2500\n",
+            Some(("50", "1000", "2000")),
         ),
         flammable(
             "Shed",
             true,
             "    AflameDuration = 5000\n    AflameDamageAmount = 3\n    AflameDamageDelay = 500\n    \
              BurnedDelay = 2500\n",
+            Some(("0", "1000", "2000")),
         ),
-        flammable("Rock", true, "    FlameDamageLimit = 5\n"),
-        flammable("Ghost", false, "    AflameDuration = 5000\n"),
-        flammable("Coal", true, "    AflameDuration = -1\n"),
+        flammable("Rock", true, "    FlameDamageLimit = 5\n", None),
+        flammable("Ghost", false, "    AflameDuration = 5000\n", None),
+        flammable("Coal", true, "    AflameDuration = -1\n", None),
     ];
     let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
     let rules = ZeroHourRules::of_objects(ObjectIni::of(&objects));
@@ -3287,14 +3303,16 @@ fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
         limit: Num::int(limit),
         window_ms,
         modifiers: modifiers.iter().map(|name| declared(name)).collect(),
+        spent_by: Vec::new(),
     };
-    assert_eq!(
-        responses("Hut"),
-        Some(vec![response(20, 2000, &["aflame_5_500_5000_0"])])
-    );
+    assert_eq!(responses("Hut"), Some(vec![response(20, 2000, &[HUT])]));
+    // The tree, which its burning's interval burns out, answers no more once burned.
     assert_eq!(
         responses("Tree"),
-        Some(vec![response(2, 0, &["aflame_0_0_3500_2500"])])
+        Some(vec![ResponseData {
+            spent_by: vec![declared("burned")],
+            ..response(2, 0, &[TREE])
+        }])
     );
     // The shed's burning casts its damage, so its burned comes at once.
     assert_eq!(
@@ -3310,31 +3328,44 @@ fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
     }
     // The hut's burning gives `aflame` for 5,000 ms, its interval of 500 casting `burn_5`; the
     // tree's, of no damage, casts `burn_out` once, 2,500 ms in.
+    // Each burning that spreads starts its spread's timer as it starts.
     let ms = |ms: i64| Some(Number::from(ms));
-    let aflame = |interval_ms: i64, action: &str| ImportedModifier {
+    let aflame = |interval_ms: i64, action: &str, spread: Option<&str>| ImportedModifier {
         duration_ms: ms(if action == "burn_out" { 3500 } else { 5000 }),
         interval_ms: ms(interval_ms),
         interval_action: Some(declared(action)),
+        start_action: spread.map(|spread| declared(&format!("{spread}_start"))),
         tags: vec![declared("aflame")],
         ..ImportedModifier::default()
     };
     let modifiers = &stores.modifiers;
-    assert_eq!(*modifiers.of("aflame_5_500_5000_0"), aflame(500, "burn_5"));
     assert_eq!(
-        *modifiers.of("aflame_0_0_3500_2500"),
-        aflame(2500, "burn_out")
+        *modifiers.of(HUT),
+        aflame(500, "burn_5", Some("spread_33_33_12p5"))
+    );
+    assert_eq!(
+        *modifiers.of(TREE),
+        aflame(2500, "burn_out", Some("spread_1000_2000_50"))
     );
     assert_eq!(
         *modifiers.of("aflame_3_500_5000_2500"),
-        aflame(500, "burn_3")
+        aflame(500, "burn_3", None)
     );
+    // A spread's timer runs its try as it runs out.
+    for spread in ["spread_33_33_12p5", "spread_1000_2000_50"] {
+        let timer = ImportedModifier {
+            expire_action: Some(declared(&format!("{spread}_try"))),
+            ..ImportedModifier::default()
+        };
+        assert_eq!(*modifiers.of(spread), timer, "{spread}");
+    }
     assert_eq!(
         *modifiers.of("burned"),
         ImportedModifier::tagged(&declared("burned"))
     );
     // `burn_5` deals 5 of `FLAME` at the burning unit, which kills by `BURNED`, and `burn_out`
     // burns it out.
-    let actions: Vec<(&str, String)> = (import.intervals.iter())
+    let actions: Vec<(&str, String)> = (import.modifier_actions.iter())
         .map(|(id, table)| (id.as_str(), Toml::write(table)))
         .collect();
     let at_unit = "kind = \"interval\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n";
@@ -3342,6 +3373,27 @@ fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
         format!(
             "{at_unit}[on_resolve.damage]\namount = {amount}\ndeath = \"burned\"\n\
              kind = \"flame\"\n"
+        )
+    };
+    // A spread's start sets its timer of a drawn time; its try, while its unit is aflame, sets
+    // off the flame response of the nearest unit of `flammable`, neither aflame nor burned, within
+    // its reach, and sets its timer again.
+    let at_start = "kind = \"start\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n";
+    let timer = |table: &str, least: &str, most: &str, name: &str| {
+        format!(
+            "[{table}.modifier]\nduration_ms = {least}\nduration_ms_max = {most}\n\
+             id = \"spread_{least}_{most}_{name}\"\n"
+        )
+    };
+    let start = |least, most, name| format!("{at_start}{}", timer("on_resolve", least, most, name));
+    let try_spread = |least, most, name, reach| {
+        format!(
+            "{at_start}[[on_resolve.first]]\nwhen = \"all:aflame\"\n\n[[on_resolve.first.then]]\n\n\
+             [on_resolve.first.then.nearest]\naffects = \"all:flammable:!aflame:!burned\"\n\
+             reach = \"{reach}\"\n\n[[on_resolve.first.then.nearest.then]]\n\n\
+             [on_resolve.first.then.nearest.then.respond]\nkind = \"flame\"\n\n\
+             [[on_resolve.first.then]]\n\n{}",
+            timer("on_resolve.first.then", least, most, name)
         )
     };
     assert_eq!(
@@ -3353,11 +3405,179 @@ fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
                 "burn_out",
                 format!("{at_unit}[on_resolve.modifier]\nid = \"burned\"\n")
             ),
+            ("spread_1000_2000_50_start", start("1000", "2000", "50")),
+            (
+                "spread_1000_2000_50_try",
+                try_spread("1000", "2000", "50", "50")
+            ),
+            ("spread_33_33_12p5_start", start("33", "33", "12p5")),
+            (
+                "spread_33_33_12p5_try",
+                try_spread("33", "33", "12p5", "12.5")
+            ),
         ]
     );
     assert_eq!(
         stores.losses.finish(),
         [ImportLoss::Unflammable("Coal".to_owned())]
+    );
+}
+
+#[test]
+fn a_burning_object_sets_off_its_touch_weapon_about_what_its_body_reaches_or_drops_it() {
+    // A tree of a cylinder of radius 6 burns and fires its scorch, a splash of 5 within 2, at
+    // what touches it while it burns: its aura of 6 about its center, sparing itself and what
+    // flies, gives what it reaches a modifier whose interval of one frame, 1,000 / 30 = 33.3 ms, 33 whole, sets off
+    // the scorch about it. A bush of the default sphere, of radius 1, touches the same scorch
+    // within 1. A crate fires once ever, a stump under no status, a rock never burns, a shed is a
+    // box, and a post's gun has no splash: each drops its weapon.
+    let object = |name: &str, flammable: bool, geometry: &str, collide: &str| {
+        let flammable = if flammable {
+            "  Behavior = FlammableUpdate ModuleTag_02
+    AflameDuration = 5000
+  End
+"
+        } else {
+            ""
+        };
+        format!(
+            "Object {name}
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+    \
+             InitialHealth = 100
+  End
+{flammable}  Behavior = FireWeaponCollide ModuleTag_03
+\
+             {collide}  End
+{geometry}End
+"
+        )
+    };
+    let cylinder = "  Geometry = CYLINDER\n  GeometryMajorRadius = 6.0\n  GeometryHeight = 9\n";
+    let scorch = "    CollideWeapon = Scorch\n    RequiredStatus = AFLAME\n";
+    let objects = [
+        object("Tree", true, cylinder, scorch),
+        object("Bush", true, "", scorch),
+        object(
+            "Crate",
+            true,
+            cylinder,
+            &format!("{scorch}    FireOnce = Yes\n"),
+        ),
+        object("Stump", true, cylinder, "    CollideWeapon = Scorch\n"),
+        object("Rock", false, cylinder, scorch),
+        object(
+            "Shed",
+            true,
+            "  Geometry = BOX\n  GeometryMajorRadius = 6.0\n  GeometryMinorRadius = 6.0\n",
+            scorch,
+        ),
+        object(
+            "Post",
+            true,
+            cylinder,
+            "    CollideWeapon = Gun\n    RequiredStatus = AFLAME\n",
+        ),
+    ]
+    .concat();
+    let weapons = "Weapon Scorch\n  PrimaryDamage = 5\n  PrimaryDamageRadius = 2\n  \
+        DamageType = FLAME\n  RadiusDamageAffects = ALLIES ENEMIES NEUTRALS\n  AttackRange = 100\n  \
+        ClipSize = 1\nEnd\n\
+        Weapon Gun\n  PrimaryDamage = 5\n  AttackRange = 15\n  DelayBetweenShots = 250\nEnd\n";
+    let mut files = ObjectFiles::default();
+    files.read(objects.as_bytes()).unwrap();
+    let mut ini = WeaponIni::default();
+    ini.read(weapons.as_bytes()).unwrap();
+    let mut rules = ZeroHourRules::of_objects(files.finish());
+    rules.weapons = ini;
+    let mut names = ImportNames::default();
+    let typed = ["Tree", "Bush", "Crate", "Stump", "Rock", "Shed", "Post"];
+    for object in typed {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
+    let upgrades = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores.additions.get(&name)?.upgrades.clone()
+    };
+    let entry = |modifier: &str| UpgradeData {
+        triggers: Vec::new(),
+        all: false,
+        sources: NonZeroU32::MIN,
+        conflicts: Vec::new(),
+        when: Some(TagFilterData::new([FilterTag {
+            name: declared("aflame"),
+            negated: false,
+        }])),
+        below: None,
+        stays: false,
+        modifier: declared(modifier),
+    };
+    assert_eq!(
+        upgrades("Tree").map(|upgrades| upgrades.0),
+        Some(vec![entry("weapon_scorch_touch_6")])
+    );
+    assert_eq!(
+        upgrades("Bush").map(|upgrades| upgrades.0),
+        Some(vec![entry("weapon_scorch_touch_1")])
+    );
+    for name in ["Crate", "Stump", "Rock", "Shed", "Post"] {
+        assert_eq!(upgrades(name), None, "{name}");
+    }
+    let aura = |radius: i64| ImportedModifier {
+        aura: Some(ImportedAura {
+            radius: Number::from(Num::int(radius)),
+            affects: FilterData::parse("all:!air_target").unwrap(),
+            spares_source: true,
+            modifier: declared("weapon_scorch_touch_scorched"),
+        }),
+        ..ImportedModifier::default()
+    };
+    let modifiers = &stores.modifiers;
+    assert_eq!(*modifiers.of("weapon_scorch_touch_6"), aura(6));
+    assert_eq!(*modifiers.of("weapon_scorch_touch_1"), aura(1));
+    assert_eq!(
+        *modifiers.of("weapon_scorch_touch_scorched"),
+        ImportedModifier {
+            interval_ms: Some(Number::from(33)),
+            interval_action: Some(declared("weapon_scorch_touch_scorch")),
+            ..ImportedModifier::default()
+        }
+    );
+    let scorch = import
+        .modifier_actions
+        .get(&declared("weapon_scorch_touch_scorch"));
+    assert_eq!(
+        scorch.map(Toml::write).as_deref(),
+        Some(
+            "kind = \"interval\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n\
+             [on_resolve.detonate]\nweapon = \"weapon_scorch_touch\"\n"
+        )
+    );
+    // The scorch splashes within 2 about what it touches, sparing the tree, of no `SELF`.
+    let attack = &import.actions[&declared("weapon_scorch_touch")].attack;
+    assert_eq!(
+        attack.splash,
+        SplashData::new(Num::int(2), RelationSet::All.into(), true)
+    );
+    assert_eq!(
+        stores.losses.finish(),
+        // Each loss once, by its types' order: the crate's, the stump's and the rock's alike.
+        [
+            ImportLoss::Weapon(Dropped::of("Scorch", WeaponDropCause::TouchStatus)),
+            ImportLoss::Weapon(Dropped::of("Gun", WeaponDropCause::TouchStrike)),
+            ImportLoss::Weapon(Dropped::of("Scorch", WeaponDropCause::TouchShape)),
+        ]
     );
 }
 

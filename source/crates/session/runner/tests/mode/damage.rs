@@ -74,6 +74,7 @@ fn the_3v3s_calc_damage_weighs_each_hit_exactly() {
         "true",
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     // An attack of 100 physical from no source, its roll 0: no bonus and no crit chance, 100 ×
@@ -137,6 +138,7 @@ fn armor_takes_its_share_of_a_kind_before_calc_damage_weighs_it() {
             kind,
             DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
         );
         Mode::tick_inputs(game, &[]);
@@ -279,6 +281,7 @@ fn calc_heal(ctx, h) {
             kind,
             DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
         );
     }

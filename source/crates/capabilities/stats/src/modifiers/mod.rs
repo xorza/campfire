@@ -5,6 +5,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_common::Tick;
 use campfire_math::Num;
+use campfire_names::MatchNames;
 use campfire_script::StateValue;
 use campfire_sim::{
     DueIndex, MatchRate, SimComponent, StableId, TimedKept, TimedProcess, TimedRuns,
@@ -507,6 +508,7 @@ impl Modifiers {
             aura_radius: new.aura_radius,
             stacks: new.stacks,
             stack_life: new.stack_life,
+            side: new.side,
             ends: run(usize::from(new.stack_end.is_some())),
             shares: run(stats.len()),
         };
@@ -662,7 +664,15 @@ impl SimComponent for Modifiers {
         let clocks = world
             .get::<ModifierClocks>(entity)
             .is_some_and(|clocks| clocks.len() == self.instances.len());
+        // Each side an instance keeps is one of the match, as a damage's attacker's is.
+        let names = world.get_resource::<MatchNames>();
+        let sides = (self.instances.iter()).all(|instance| {
+            instance
+                .side
+                .is_none_or(|side| names.is_some_and(|names| names.has_allegiance(side)))
+        });
         clocks
+            && sides
             && self
                 .iter()
                 .all(|carried| carried.fits(modifiers, params, rate))

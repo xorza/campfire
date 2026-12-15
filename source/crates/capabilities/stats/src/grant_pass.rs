@@ -70,6 +70,7 @@ impl GrantPass {
                         action,
                         rank,
                         hold: Some(hold),
+                        side: None,
                     };
                     let source = match from {
                         Some(_) => source

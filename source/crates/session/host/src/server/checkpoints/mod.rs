@@ -245,10 +245,16 @@ impl Checkpoints {
     }
 
     /// Sends the thread the state changed since the last delta, with the checkpoint `begun` at
-    /// the boundary before the next tick, when one is.
+    /// the boundary before the next tick, when one is; logs the record of the checkpoint the send
+    /// waited for, when the thread was that far behind, or reports its fault.
     fn send(world: &mut World, begun: Option<CheckpointBegun>) {
         world.resource_scope(|world, mut checkpoints: Mut<'_, Self>| {
-            checkpoints.thread.send(begun, |delta| world.changes(delta));
+            let made_room = checkpoints.thread.send(begun, |delta| world.changes(delta));
+            if let Err(error) = Self::record(&mut world.resource_mut::<Session>(), made_room) {
+                world
+                    .resource_mut::<WorkerFaults>()
+                    .report(Fault::Snapshot(error));
+            }
         });
     }
 

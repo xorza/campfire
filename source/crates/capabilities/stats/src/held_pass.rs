@@ -243,6 +243,7 @@ impl HeldPass {
                     action: entry.action,
                     rank: entry.rank,
                     hold: Some(Hold::Held),
+                    side: None,
                 };
                 let source = entry.source.and_then(|source| params.source(source));
                 let adding = Adding {

@@ -28,7 +28,8 @@ pub(super) struct WeaponKey<'a> {
 /// pulse, which it fires at its own place, a `FireWeaponUpdate`'s; as a death's, which it fires at
 /// its own place as it dies, a `FireWeaponWhenDeadBehavior`'s or a slow death's; as a defense,
 /// which it fires at what its scan tracks, a `PointDefenseLaserUpdate`'s; as a strike's
-/// payload, which its missile detonates where it ends, a `VisiblePayloadWeaponTemplate`; or as a
+/// payload, which its missile detonates where it ends, a `VisiblePayloadWeaponTemplate`; as a
+/// touch's, which it fires at each object that touches it, a `FireWeaponCollide`'s; or as a
 /// cleanup's, in its own sets under a test of its set conditions, which it fires at the hazards
 /// its scan finds alone, a `CleanupHazardUpdate`'s (09-zero-hour.md, An ambulance cleans what
 /// its scan finds).
@@ -45,6 +46,7 @@ pub(super) enum WeaponForm<'a> {
     Defense,
     Mine,
     Payload,
+    Touch,
     Cleanup {
         test: SetTest,
     },
@@ -122,6 +124,7 @@ impl<'a> WeaponKey<'a> {
             WeaponForm::Defense => Some("defense".to_owned()),
             WeaponForm::Mine => Some("mine".to_owned()),
             WeaponForm::Payload => Some("payload".to_owned()),
+            WeaponForm::Touch => Some("touch".to_owned()),
             WeaponForm::Cleanup { test } => {
                 let mut suffix = "if".to_owned();
                 test.push_codes(&mut suffix);
@@ -185,12 +188,13 @@ impl<'a> WeaponKey<'a> {
     }
 
     /// Whether its holder fires it once at each time it goes off, whatever its period, as
-    /// `createAndFireTempWeapon` fires a weapon: as it dies, as a mine of it goes off, or as a
-    /// missile detonates it.
+    /// `createAndFireTempWeapon` fires a weapon: as it dies, as a mine of it goes off, as a
+    /// missile detonates it, or as a touch fires it, which `FireWeaponCollide::onCollide` loads
+    /// again before each shot.
     pub(super) const fn fires_once(&self) -> bool {
         matches!(
             self.form,
-            WeaponForm::Death | WeaponForm::Mine | WeaponForm::Payload
+            WeaponForm::Death | WeaponForm::Mine | WeaponForm::Payload | WeaponForm::Touch
         )
     }
 
@@ -235,7 +239,8 @@ impl<'a> WeaponKey<'a> {
             | WeaponForm::Death
             | WeaponForm::Defense
             | WeaponForm::Mine
-            | WeaponForm::Payload => None,
+            | WeaponForm::Payload
+            | WeaponForm::Touch => None,
         }
     }
 

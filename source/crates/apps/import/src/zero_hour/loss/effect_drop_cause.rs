@@ -58,4 +58,7 @@ pub enum EffectDropCause {
     BeamLife,
     /// A beam curves in segments by its `ArcHeight`.
     BeamArc,
+    /// A carried structure's state runs particle systems, which the look of its carrier, which
+    /// draws its model, does not.
+    CarriedSystem,
 }

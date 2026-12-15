@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bevy_ecs::world::World;
 use campfire_geometry::GridOrder;
-use campfire_navigation::IndexedBody;
+use campfire_navigation::SpawningBody;
 use campfire_script::{
     CallError, CallExtension, CallParams, CallStart, Commit, Frame, ListPlace, ParamScope,
     ScriptRole, ScriptValue, StateValue,
@@ -41,7 +41,7 @@ pub(crate) struct ModeCall {
     pub(crate) choices: Choices,
     pub(crate) result: Option<MatchResult>,
     /// The bodies the batch's committed calls spawned, then the running call's.
-    pub(crate) bodies: Vec<IndexedBody>,
+    pub(crate) bodies: Vec<SpawningBody>,
     pub(crate) players: PlayerStates,
     /// How many of `bodies` the batch's committed calls spawned.
     committed: usize,

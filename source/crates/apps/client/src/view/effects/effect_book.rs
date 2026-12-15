@@ -5,6 +5,8 @@ use campfire_client_files::{Blend, EffectsFile, ListedSystem, ParticleSystem, So
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
 
+use crate::view::system_id::SystemId;
+
 /// An effects file as the client plays it (02-engine-core.md, Effects are a format of the engine):
 /// its step and its cap, each system by its id, the systems it names and the group it draws in
 /// resolved once, as the file loads, each sound by its id, and each list by its id, each entry's
@@ -51,10 +53,6 @@ pub(crate) struct DrawGroup {
     pub(crate) blend: Blend,
 }
 
-/// A system's place among a book's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct SystemId(u32);
-
 /// A sound's place among a book's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct SoundId(u32);
@@ -66,12 +64,7 @@ pub(crate) struct GroupId(u32);
 impl EffectBook {
     /// The book of `file`, whose load resolved each name it holds.
     pub(crate) fn new(file: &EffectsFile) -> Self {
-        let ids: BTreeMap<DeclaredName, SystemId> = file
-            .systems()
-            .keys()
-            .enumerate()
-            .map(|(at, name)| (name.clone(), SystemId::at(at)))
-            .collect();
+        let ids = SystemId::of_file(file);
         let id = |name: &DeclaredName| ids[name];
         let mut groups: Vec<DrawGroup> = Vec::new();
         let systems = file
@@ -195,16 +188,6 @@ impl EffectBook {
     /// Its draw groups, by their ids' order.
     pub(crate) fn groups(&self) -> &[DrawGroup] {
         &self.groups
-    }
-}
-
-impl SystemId {
-    fn at(at: usize) -> Self {
-        Self(u32::try_from(at).expect("a book's systems fit u32"))
-    }
-
-    pub(crate) fn index(self) -> usize {
-        usize::try_from(self.0).expect("a u32 fits usize")
     }
 }
 

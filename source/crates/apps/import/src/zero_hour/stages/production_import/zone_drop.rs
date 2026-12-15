@@ -16,7 +16,7 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::power_strike::StrikeRun;
-use crate::zero_hour::stages::production_import::strike_list::StrikeList;
+use crate::zero_hour::stages::production_import::strike_list::{StrikeAim, StrikeList};
 use crate::zero_hour::stages::production_import::{ImportedAction, MadeSection};
 use crate::zero_hour::types::import_names::NamedObject;
 
@@ -92,7 +92,11 @@ impl ZoneDrop {
         let modifier = ImportName::latin(&zone.object.name).id(&kind);
         let modifier = modifier.map_err(long)?;
         let delivery = ZoneDropCause::Delivery;
-        let planned = StrikeList::plan(cx.rules, list, RunEdge::NearSource).map_err(delivery)?;
+        let aim = StrikeAim {
+            edge: RunEdge::NearSource,
+            open_within: None,
+        };
+        let planned = StrikeList::plan(cx.rules, list, aim).map_err(delivery)?;
         let made = planned.typed((cx.names, &cx.rules.names), &mut cx.stores.additions);
         let made = made.map_err(delivery)?;
         // A zone's drop lands no area, so its list applies no modifier of its own.

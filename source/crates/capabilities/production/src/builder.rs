@@ -15,6 +15,8 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::Production;
+use crate::docker::Docker;
+use crate::gatherer::Gatherer;
 use crate::order_dues::{self, StandingOrder};
 use crate::repairer::Repairer;
 
@@ -45,21 +47,40 @@ impl Builder {
         dues.push(Self::due(&(), self));
     }
 
-    /// Shows in each builder's and repairer's `AtWork` whether it holds a build or a repair, once
-    /// an order changed, so what moves an idle unit aside leaves it (04-capabilities/navigation.md,
-    /// An idle friend steps aside).
+    /// Shows in each worker's `AtWork` the standing order it holds, once an order changed: a
+    /// build or a repair at its station, else a gather or a dock on an errand, so what moves an
+    /// idle unit aside and the idle scan leave it (04-capabilities/navigation.md, An idle friend
+    /// steps aside; 04-capabilities/control.md, A unit at work does not scan).
     pub(crate) fn show_work(
         mut workers: Query<
             '_,
             '_,
-            (Option<&Self>, Option<&Repairer>, &mut AtWork),
-            Or<(Changed<Self>, Changed<Repairer>)>,
+            (
+                (Option<&Self>, Option<&Repairer>),
+                (Option<&Gatherer>, Option<&Docker>),
+                &mut AtWork,
+            ),
+            Or<(
+                Changed<Self>,
+                Changed<Repairer>,
+                Changed<Gatherer>,
+                Changed<Docker>,
+            )>,
         >,
     ) {
-        for (builder, repairer, mut at_work) in &mut workers {
+        for ((builder, repairer), (gatherer, docker), mut at_work) in &mut workers {
             let builds = builder.is_some_and(|builder| builder.0.is_some());
             let repairs = repairer.is_some_and(|repairer| repairer.order().is_some());
-            at_work.set_if_neq(AtWork::new(builds || repairs));
+            let gathers = gatherer.is_some_and(|gatherer| gatherer.order().is_some());
+            let docks = docker.is_some_and(|docker| docker.order().is_some());
+            let work = if builds || repairs {
+                AtWork::Station
+            } else if gathers || docks {
+                AtWork::Errand
+            } else {
+                AtWork::Free
+            };
+            at_work.set_if_neq(work);
         }
     }
 

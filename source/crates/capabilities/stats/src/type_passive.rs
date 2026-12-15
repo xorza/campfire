@@ -66,6 +66,7 @@ impl TypePassive {
                 action: None,
                 rank: Rank::FIRST,
                 hold: Some(Hold::Type),
+                side: None,
             };
             let add = ModifierAdd {
                 target: id,

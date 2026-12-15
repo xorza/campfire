@@ -137,6 +137,7 @@ book combat ById<UnitType, Life>
 book combat ById<UnitType, OnDeath>
 book combat ArmorBook
 book combat ById<UnitType, SecondLife>
+book combat ById<UnitType, Undying>
 book combat ById<UnitType, Pulses>
 book combat ById<UnitType, MineSpec>
 book combat ById<UnitType, Responses>
@@ -263,7 +264,9 @@ server Player SeenCells
 server Player PlayerSupply
 server Player PlayerPower
 server Builder AtWork
+server Gatherer AtWork
 server Repairer AtWork
+server Docker AtWork
 engine_tag avatar
 engine_tag dead
 engine_tag orphaned

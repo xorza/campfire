@@ -432,6 +432,64 @@ fn take_input(ctx, player, name, value) {
 }
 
 #[test]
+fn a_search_for_room_keeps_a_way_for_the_widest_walker() {
+    // A hauler of 1.5 m walks, the ground's widest walker, and a U of crates of 2 by 2 m stands
+    // from x = 1 to 9 and z = −5 to 3, open at z = 3 from x = 3 to 7. Inside it a hauler stands
+    // only in the cells whose centers lie 1.5 m or more from each crate, the columns at x = 4.5
+    // and 5.5 from z = −1.5 up, which it reaches through the mouth
+    // (04-capabilities/navigation.md, A base keeps a way for its widest walker).
+    let script = r#"
+fn take_input(ctx, player, name, value) {
+    if value == "u" {
+        for x in [2, 4, 6, 8] {
+            ctx.spawn_unit("crate", "a", vector(x, 0, -4));
+        }
+        for z in [-2, 0, 2] {
+            ctx.spawn_unit("crate", "a", vector(2, 0, z));
+            ctx.spawn_unit("crate", "a", vector(8, 0, z));
+        }
+    } else if value == "crate" {
+        ctx.spawn_unit("crate", "a", ctx.room_near("crate", vector(5, 0, 1), 1, 4));
+    }
+}
+"#;
+    let mut set = mode_packages(&format!("{script}{PICKING}"));
+    set.edit(
+        UNITS,
+        Edit::Append(
+            "\n[units.hauler]\ntags = [\"hauler\"]\npools = [\"health\"]\n\
+         stats = { health = { base = 10 }, move_speed = { base = 10 } }\n\
+         combat = { on_death = \"stay\" }\ncollision = { radius = \"1.5\" }\n",
+        ),
+    );
+    let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
+    let probe = |game: &mut Match, value| {
+        Mode::tick_inputs(game, &[(0, input("phase", value))]);
+        let failures = Mode::failures(game);
+        assert!(failures.is_empty(), "{value} {failures:?}");
+    };
+    let crates = |game: &mut Match| {
+        let mut boxes = game.query_filtered::<(&Position, &Body), With<UnitType>>();
+        let at = boxes
+            .iter(game)
+            .filter(|(_, body)| body.half_edges().is_some());
+        let mut at: Vec<Vec3> = at.map(|(position, _)| position.get()).collect();
+        at.sort_unstable_by_key(|position| (position.x, position.z));
+        at
+    };
+    probe(&mut game, "u");
+    assert_eq!(crates(&mut game).len(), 10);
+    // The nearest room for a crate, (5, 1), its 4 m square grown by the gap touching both
+    // walls, blocks the cells from z = −0.5 to 2.5 and shuts the two at z = −1.5 in; so does
+    // (5, 2), the next with room by angle, which leaves those from −1.5 to −0.5. (5, 0) blocks
+    // those from −1.5 to 1.5, and every cell left is reached through the mouth.
+    probe(&mut game, "crate");
+    let placed = crates(&mut game);
+    assert_eq!(placed.len(), 11);
+    assert!(placed.contains(&Vec3::from((5, 0, 0))));
+}
+
+#[test]
 fn a_placed_unit_stands_at_its_height_and_faces_its_angle() {
     // The tower placed 3 m above the ground at (-8, 0), turned by -90°: it faces 270°, and every
     // unit the start spawns faces 0°.

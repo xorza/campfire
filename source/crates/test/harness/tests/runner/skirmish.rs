@@ -69,6 +69,7 @@ fn destroy(fixed: &mut FixedMatch, centers: &[StableId]) {
             10,
             DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
         );
     }
@@ -321,6 +322,7 @@ fn a_kill_pays_its_killers_player_its_share_of_the_victims_cost_rounded_up() {
         10,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     fixed.step();
@@ -336,6 +338,7 @@ fn a_kill_pays_its_killers_player_its_share_of_the_victims_cost_rounded_up() {
         10,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     fixed.step();
@@ -390,6 +393,7 @@ fn a_raised_bounty_share_pays_a_kill_and_a_lower_raise_keeps_it() {
             10,
             DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
         );
         fixed.step();
@@ -446,6 +450,7 @@ fn a_kill_of_a_site_under_construction_pays_no_bounty_by_the_victim_filter() {
             10,
             DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
         );
         fixed.step();

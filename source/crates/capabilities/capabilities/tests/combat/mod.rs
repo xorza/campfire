@@ -1486,6 +1486,7 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
         60,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     Combat::damage(
@@ -1495,6 +1496,7 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
         30,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     game.run_until(1);
@@ -1532,6 +1534,7 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
         10,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     Combat::damage(
@@ -1541,6 +1544,7 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
         10,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     game.run_until(3);
@@ -1634,6 +1638,7 @@ fn a_damage_that_takes_life_renews_the_struck_modifier_from_no_source() {
         10,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     game.run_until(3);
@@ -1678,6 +1683,7 @@ fn damage_after_the_pass_waits_for_the_next_and_a_life_at_zero_acts_no_more() {
             kind: DamageKind::new(0),
             cause: DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
             action: None,
             depth: 0,
@@ -1762,6 +1768,7 @@ fn a_damage_scale_scales_what_its_unit_takes_by_its_stat() {
                 .map(|(unit_type, x)| Spawn::of(unit_type, (x, 0, 0)).place(&mut game));
         let effect = DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         };
         Combat::damage(&mut game, None, guarded, 80, effect);
         Combat::damage(&mut game, None, exposed, 100, effect);
@@ -1851,6 +1858,7 @@ fn shields_absorb_soonest_end_first_and_vamps_heal_from_health_taken() {
         40,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     game.run_until(2);
@@ -1882,6 +1890,7 @@ fn shields_absorb_soonest_end_first_and_vamps_heal_from_health_taken() {
         12,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     Combat::damage(&mut game, Some(source), target, 20, ATTACK);

@@ -19,9 +19,9 @@ use campfire_sim::{
 use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
     Body, BreakTicks, Cargoes, Dead, Facing, FiringRider, FiringRiders, FlightGoal, LeaveCause,
-    Leaving, Life, MapBook, OpenCellAsk, OpenCellRun, OrderKind, Owner, RidersCalledOut,
-    SeeingRider, SpawnAt, StatusTags, StealthRider, TagBook, TimedDeath, UnitOrdered, UnitsWorld,
-    Walk, WorkingRider,
+    Leaving, Life, MapBook, MoveStep, OpenCellAsk, OpenCellRun, OpenCellStand, OrderKind, Owner,
+    RidersCalledOut, SeeingRider, SpawnAt, StatusTags, StealthRider, TagBook, TimedDeath,
+    UnitOrdered, UnitsWorld, Walk, WorkingRider,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -930,6 +930,11 @@ impl Containers {
                 });
             (position, way_out)
         };
+        // A container that walks stands still for the rider it lets out, which passes through it
+        // (04-capabilities/navigation.md, A container stands still for the riders it lets out).
+        let container = world
+            .get::<MoveStep>(entity)
+            .and_then(|_| world.get::<StableId>(entity).copied());
         let mut out = world.entity_mut(unit);
         if let (Some(facing), Some(mut faces)) =
             (facing.filter(|_| path.is_some()), out.get_mut::<Facing>())
@@ -945,7 +950,7 @@ impl Containers {
             life.set_changed();
         }
         if let Some(mut leaving) = out.get_mut::<Leaving>() {
-            Leaving::set(&mut leaving, true);
+            Leaving::leave(&mut leaving, container);
         }
         if worked {
             ProgressDues::change(world, rider, unit, ActionProgress::end);
@@ -977,7 +982,11 @@ impl Containers {
     /// teleport finds its cell; none in a match of no such search, or with no such cell.
     fn open_cell(world: &mut World, unit_type: UnitType, near: Vec3) -> Option<Vec3> {
         let &OpenCellRun(run) = world.get_resource::<OpenCellRun>()?;
-        let ask = OpenCellAsk { unit_type, near };
+        let ask = OpenCellAsk {
+            unit_type,
+            near,
+            stand: OpenCellStand::Center,
+        };
         world.run_system_with(run, ask).expect("the search runs")
     }
 

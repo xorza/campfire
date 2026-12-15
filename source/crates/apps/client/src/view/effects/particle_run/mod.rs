@@ -9,7 +9,8 @@ use campfire_client_files::{
 use campfire_common::PlayerSlot;
 use campfire_values::Team;
 
-use crate::view::effects::effect_book::{EffectBook, GroupId, ListId, SoundId, SystemId};
+use crate::view::effects::effect_book::{EffectBook, GroupId, ListId, SoundId};
+use crate::view::system_id::SystemId;
 use crate::view::view_dice::ViewDice;
 
 /// The particle systems alive and their particles, stepped in whole steps of the book's length

@@ -100,7 +100,10 @@ fn a_death_action_of_a_kind_detonates_as_its_unit_dies_of_it() {
             bomb,
             1000,
             "true",
-            DamageCause::Effect { death },
+            DamageCause::Effect {
+                death,
+                allegiance: None,
+            },
         );
         Mode::tick_inputs(game, &[]);
     };

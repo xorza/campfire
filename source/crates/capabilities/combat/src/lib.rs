@@ -106,6 +106,7 @@ mod pulses;
 mod recent_attack;
 mod recent_attackers;
 mod respawn;
+mod respond_effect_data;
 mod response_data;
 mod response_limits;
 mod responses;
@@ -126,6 +127,8 @@ mod turret;
 mod type_armor;
 mod type_struck;
 mod unanswered_deaths;
+mod undying;
+mod undying_data;
 mod unit_offset;
 mod volley;
 mod weapon;
@@ -172,7 +175,7 @@ pub use crate::disarm_effect_data::DisarmEffectData;
 pub use crate::dying::Dying;
 pub use crate::error::{
     CombatDataError, CombatRefusal, DeathError, DefenseError, DeployError, DetonateError,
-    MineError, PulseError, ResponseError,
+    MineError, PulseError, ResponseError, UndyingError,
 };
 pub use crate::heal::{Heal, HealCause};
 pub use crate::heal_effect_data::HealEffectData;
@@ -194,6 +197,7 @@ pub use crate::pulses::{Defense, Pulse, PulseAim, Pulses};
 pub use crate::recent_attack::RecentAttack;
 pub use crate::recent_attackers::RecentAttackers;
 pub use crate::respawn::Respawn;
+pub use crate::respond_effect_data::RespondEffectData;
 pub use crate::response_data::ResponseData;
 pub use crate::response_limits::ResponseLimits;
 pub use crate::responses::{Response, Responses};
@@ -212,6 +216,8 @@ pub use crate::turret::turret_data::{TurretData, TurretPatch, TurretPitchData};
 pub use crate::type_armor::{TaggedArmor, TypeArmor};
 pub use crate::type_struck::TypeStruck;
 pub use crate::unanswered_deaths::{DeathCall, OnUnitDeath, UnansweredDeaths};
+pub use crate::undying::Undying;
+pub use crate::undying_data::UndyingData;
 pub use crate::unit_offset::UnitOffset;
 pub use crate::weapon::{
     ClipRule, OuterRing, Pattern, PeriodAsk, Pitch, PreAttackRule, Rate, Scatter, Splash, Streak,
@@ -353,6 +359,7 @@ impl Module for Combat {
         d.part::<BodyUnit, TurretAim>(|at| at.of_type::<Turret>().map(TurretAim::rest));
         d.section::<BarrelsData>();
         d.section::<SecondLifeData>();
+        d.section::<UndyingData>();
         d.book::<ById<UnitType, Barrels>>(Barrels::book);
         d.component::<BarrelTurns>();
         // A unit with slots turns the barrels of its weapons on a server, which alone launches;
@@ -416,6 +423,7 @@ impl Module for Combat {
         d.listed::<AttackEffectData>();
         d.listed::<DetonateEffectData>();
         d.listed::<DisarmEffectData>();
+        d.listed::<RespondEffectData>();
         d.listed::<KillEffectData>();
         d.rule(DetonateEffectData::rule);
         d.listed::<HealEffectData>();
@@ -436,6 +444,7 @@ impl Module for Combat {
         d.book::<ById<UnitType, OnDeath>>(OnDeath::book);
         d.book::<ArmorBook>(ArmorBook::build);
         d.book::<ById<UnitType, SecondLife>>(SecondLife::book);
+        d.book::<ById<UnitType, Undying>>(Undying::book);
         d.component::<InSecondLife>();
         // A unit of a type of life takes it as it spawns, a projectile's too, so an attack
         // reaches it (04-capabilities/actions.md, A projectile type may have life).

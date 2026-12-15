@@ -10,7 +10,7 @@ use campfire_geometry::Shape;
 use campfire_math::{Num, Vec3};
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, Position, SimTick, SimWorld, StableId};
-use campfire_stats::UnitStats;
+use campfire_stats::{Applier, UnitStats};
 use campfire_units::{Body, Dead, Owner, Stuck, UnitsWorld};
 use campfire_values::{
     ActionId, Allegiance, DamageKind, DeathKind, ModifierId, Rank, TagSet, Team, UnitTags, UnitType,
@@ -25,6 +25,7 @@ use crate::held_hits::{HeldHits, HeldStrike};
 use crate::mines::Mines;
 use crate::pass_queue::PassEntry;
 use crate::respawn::Respawn;
+use crate::response_limits::ResponseLimits;
 use crate::splash_shot::SplashShot;
 use crate::swell::SwellShare;
 use crate::weapon::Weapon;
@@ -61,6 +62,9 @@ pub(crate) enum CombatEffect {
     /// or leaving with no death for none; any other leaving with no death
     /// (04-capabilities/combat.md, A disarm is an effect).
     Disarm { unit: StableId },
+    /// `unit`'s responses of `kind` set off, as their limits were spent
+    /// (04-capabilities/combat.md, A response may be set off).
+    Respond { unit: StableId, kind: DamageKind },
     /// `aim`, a unit or the ground, the acting unit's attack target, held while the acting unit
     /// holds `modifier`, for `shots` shots when given (04-capabilities/combat.md, An ability may
     /// give its unit a target).
@@ -109,9 +113,14 @@ impl Effect for CombatEffect {
                 death,
                 source: named,
             } => {
+                let allegiance = match named {
+                    Some(named) => world.allegiance_of(named),
+                    None => source.and_then(|_| frame.allegiance()),
+                };
+                let cause = DamageCause::Effect { death, allegiance };
                 let damage = Damage {
                     source: named.or(source),
-                    ..damage(unit, amount, kind, DamageCause::Effect { death })
+                    ..damage(unit, amount, kind, cause)
                 };
                 DamagePass::queue(world, PassEntry::Damage(damage));
             }
@@ -128,6 +137,10 @@ impl Effect for CombatEffect {
             }
             Self::Kill { unit } => world.drain_life(unit),
             Self::Disarm { unit } => Mines::disarm(world, unit, frame.now()),
+            Self::Respond { unit, kind } => {
+                let side = source.and_then(|_| frame.allegiance());
+                ResponseLimits::set_off(world, unit, kind, Applier::own(source, side));
+            }
             Self::Attack {
                 aim,
                 modifier,

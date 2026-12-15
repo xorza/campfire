@@ -2093,9 +2093,12 @@ fn a_fire_at_a_point_is_a_cast_that_attacks_it_under_its_slots_lock_while_its_we
     // anywhere, at once, whose resolve gives the dragon the point as its attack target under the
     // lock of its secondary slot, which it holds as a modifier of the lock's tag. Its upgraded
     // button needs its upgrade by its tag. A sprayer's weapon of the slot drops, of no delay
-    // between its shots, so its button drops; so do a button of the set that clears mines, one of
-    // a count of shots, and one of a slot no weapon set fills (09-zero-hour.md, A fire at a point
-    // is an attack its button orders; 09-zero-hour.md, A lock is a tag of a slot).
+    // between its shots, so its button drops; so do one of a count of shots, and one of a slot no
+    // weapon set fills (09-zero-hour.md, A fire at a point is an attack its button orders;
+    // 09-zero-hour.md, A lock is a tag of a slot). A dozer's button of the set that clears mines
+    // sweeps the point within its scoop's continue range, 100, scanning each frame, 33 ms; a
+    // clearer's, of no clearing set, and a shovel's, of a weapon of no continue range, drop
+    // (09-zero-hour.md, A clearing of mines is a sweep).
     const OBJECTS: &str = "\
         Object Dragon\n CommandSet = WallSet\n\
          WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Flame\n  Weapon = SECONDARY Wall\n\
@@ -2110,14 +2113,24 @@ fn a_fire_at_a_point_is_a_cast_that_attacks_it_under_its_slots_lock_while_its_we
          WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Flame\n  Weapon = SECONDARY Wall\n\
          End\nEnd\n\
         Object Unfilled\n CommandSet = WallSet\n\
-         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Flame\n End\nEnd\n";
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Flame\n End\nEnd\n\
+        Object Dozer\n CommandSet = DozerSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY None\n End\n\
+         WeaponSet\n  Conditions = MINE_CLEARING_DETAIL\n  Weapon = PRIMARY Scoop\n End\nEnd\n\
+        Object Shovel\n CommandSet = DozerSet\n\
+         WeaponSet\n  Conditions = MINE_CLEARING_DETAIL\n  Weapon = PRIMARY Spade\n End\nEnd\n";
     const WEAPONS: &str = "\
         Weapon Flame\n PrimaryDamage = 5\n AttackRange = 100\n DelayBetweenShots = 100\nEnd\n\
         Weapon Wall\n PrimaryDamage = 10\n AttackRange = 25\n DelayBetweenShots = 40\nEnd\n\
-        Weapon Spray\n PrimaryDamage = 10\n AttackRange = 25\nEnd\n";
+        Weapon Spray\n PrimaryDamage = 10\n AttackRange = 25\nEnd\n\
+        Weapon Scoop\n PrimaryDamage = 1\n AttackRange = 5\n DamageType = DISARM\n\
+         AntiGround = No\n AntiMine = Yes\n ContinueAttackRange = 100\nEnd\n\
+        Weapon Spade\n PrimaryDamage = 1\n AttackRange = 5\n DamageType = DISARM\n\
+         AntiGround = No\n AntiMine = Yes\nEnd\n";
     const SETS: &str = "CommandSet WallSet\n 1 = Command_Wall\n 2 = Command_UpWall\nEnd\n\
         CommandSet ClearSet\n 1 = Command_Clear\nEnd\n\
-        CommandSet CountSet\n 1 = Command_Count\nEnd\n";
+        CommandSet CountSet\n 1 = Command_Count\nEnd\n\
+        CommandSet DozerSet\n 1 = Command_Disarm\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Wall\n Command = FIRE_WEAPON\n WeaponSlot = SECONDARY\n\
          Options = NEED_TARGET_POS\nEnd\n\
@@ -2126,13 +2139,17 @@ fn a_fire_at_a_point_is_a_cast_that_attacks_it_under_its_slots_lock_while_its_we
         CommandButton Command_Clear\n Command = FIRE_WEAPON\n WeaponSlot = SECONDARY\n\
          Options = NEED_TARGET_POS USES_MINE_CLEARING_WEAPONSET\nEnd\n\
         CommandButton Command_Count\n Command = FIRE_WEAPON\n WeaponSlot = SECONDARY\n\
-         Options = NEED_TARGET_POS\n MaxShotsToFire = 1\nEnd\n";
+         Options = NEED_TARGET_POS\n MaxShotsToFire = 1\nEnd\n\
+        CommandButton Command_Disarm\n Command = FIRE_WEAPON\n WeaponSlot = PRIMARY\n\
+         Options = NEED_TARGET_POS USES_MINE_CLEARING_WEAPONSET\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.weapons.read(WEAPONS.as_bytes()).unwrap();
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Dragon", "Sprayer", "Clearer", "Counter", "Unfilled"] {
+    for object in [
+        "Dragon", "Sprayer", "Clearer", "Counter", "Unfilled", "Dozer", "Shovel",
+    ] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -2157,7 +2174,7 @@ fn a_fire_at_a_point_is_a_cast_that_attacks_it_under_its_slots_lock_while_its_we
     assert_eq!(commands, std::slice::from_ref(&id));
     let expected = ImportedAction {
         keys: wall.keys(None, Some(&action_message(&id))),
-        made: MadeSection::Ability(wall),
+        made: MadeSection::Ability(wall.clone()),
     };
     assert_eq!(produced.import.actions[&id], expected);
     let table = Toml::write(&produced.import.actions[&id].table());
@@ -2176,11 +2193,33 @@ fn a_fire_at_a_point_is_a_cast_that_attacks_it_under_its_slots_lock_while_its_we
         [
             ("Command_Clear", PowerDropCause::FireWeapon),
             ("Command_Count", PowerDropCause::FireWeapon),
+            ("Command_Disarm", PowerDropCause::FireWeapon),
             ("Command_Wall", PowerDropCause::FireWeapon),
             ("Command_UpWall", PowerDropCause::FireWeapon),
         ]
     );
-    for unit in ["sprayer", "clearer", "counter", "unfilled"] {
+    let sweep = AbilityCast {
+        effect: AbilityEffect::Sweep {
+            reach: Num::int(100),
+            scan_ms: 33,
+        },
+        ..wall
+    };
+    let id = declared("clear_mines_dozer");
+    let commands = produced
+        .stores
+        .additions
+        .commands(&TypeName::named("dozer"));
+    assert_eq!(commands, std::slice::from_ref(&id));
+    let expected = ImportedAction {
+        keys: sweep.keys(None, Some(&action_message(&id))),
+        made: MadeSection::Ability(sweep),
+    };
+    assert_eq!(produced.import.actions[&id], expected);
+    let table = Toml::write(&produced.import.actions[&id].table());
+    let line = "[[on_resolve]]\n\n[on_resolve.sweep]\nreach = \"100\"\nscan_ms = 33\n";
+    assert!(table.contains(line), "{line} of {table}");
+    for unit in ["sprayer", "clearer", "counter", "unfilled", "shovel"] {
         let commands = produced.stores.additions.commands(&TypeName::named(unit));
         assert!(commands.is_empty(), "{unit}");
     }
@@ -3091,7 +3130,8 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
         Object Center\n CommandSet = CenterSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Ambush\n\
           UpgradeOCL = SCIENCE_Ambush3 Ambush3\n  UpgradeOCL = SCIENCE_Ambush2 Ambush2\n\
-          OCL = Ambush1\n  CreateLocation = CREATE_AT_LOCATION\n End\n\
+          OCL = Ambush1\n  CreateLocation = CREATE_AT_LOCATION\n\
+          OCLAdjustPositionToPassable = Yes\n End\n\
          Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Drone\n  OCL = Drone\n\
           CreateLocation = CREATE_ABOVE_LOCATION\n End\n\
          Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Pair\n  OCL = Pair\n\
@@ -3161,7 +3201,8 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
         [ambush.clone(), drone.clone()]
     );
     // The rebels scatter from 20 to 30 out to 400 of the aim, by `findPositionAround`'s gap of
-    // 5; the level's count is the first case its caster's tags hold, then its own 4.
+    // 5, each on open ground within `MAX_ADJUST_RADIUS`, 500, as the power moves its aim to
+    // passable ground; the level's count is the first case its caster's tags hold, then its own 4.
     let scatter = SpawnScatter {
         near: [Num::int(20), Num::int(30)],
         far: Num::int(400),
@@ -3181,6 +3222,7 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
     let cast = PowerCast::Spawn(PowerSpawn {
         own: rebels(4),
         levels: vec![level(3, 16), level(2, 8)],
+        open_within: Some(Num::int(500)),
     });
     let reload = |reload_ms| PowerReload {
         reload_ms,
@@ -3209,6 +3251,11 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
         from += at + line.len();
     }
     assert!(resolve.contains(r#"near = ["20", "30"]"#), "{resolve}");
+    assert_eq!(
+        resolve.matches(r#"open_within = "500""#).count(),
+        3,
+        "{resolve}"
+    );
     // The demolitions center's own lists, of 2 of its own Rebels at the aim, are a cast of their
     // own, `power_ambush_2`, whose player keeps its cooldown under the first's.
     let demo_ambush = declared("power_ambush_2");
@@ -3225,6 +3272,7 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
             },
         },
         levels: Vec::new(),
+        open_within: None,
     });
     let keys = ActionKeys {
         cooldown_of: Some(ambush),
@@ -3246,6 +3294,7 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
             },
         },
         levels: Vec::new(),
+        open_within: None,
     });
     let expected = ImportedAction {
         keys: cast.keys(Some(names.when()), reload(90_000), "action-power-drone"),
@@ -3787,7 +3836,8 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     // dies, their scoot lost; Leaflet's container lands its leaflets' area as it dies, and
     // Pulse's bomb its spheroid's, each reach lost, and Shy's, which spares its player's
     // buildings, drops. Para's troopers ride parachutes to
-    // its point, their free fall lost; Drift's sink straight down, their drift lost. Hog, created
+    // its point, moved to ground they may stand on within 500 m, their free fall lost; Carpet's
+    // bombs keep its aim, its move lost; Drift's sink straight down, their drift lost. Hog, created
     // at the edge farthest from its target, fires 2 rockets a drop until its 6 bones, which set
     // off its missile's weapon where they end, and dives and strafes with its own gun; their
     // bones, their inherited velocity and its strafe's effect lost. A dud of no death weapon, a payload in a container of no parachute, a power
@@ -3813,9 +3863,11 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
           FactionTriggered = Yes\n  CreateAtEdge = Yes\n End\n\
          Behavior = OCLUpdate M7\n  OCL = Para\n  CreateAtEdge = Yes\n End\nEnd\n\
         Object Center\n CommandSet = CenterSet\n\
-         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Carpet\n  OCL = Carpet\n End\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Carpet\n  OCL = Carpet\n\
+          OCLAdjustPositionToPassable = Yes\n End\n\
          Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Cutter\n  OCL = Cutter\n End\n\
-         Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Para\n  OCL = Para\n End\n\
+         Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Para\n  OCL = Para\n\
+          OCLAdjustPositionToPassable = Yes\n End\n\
          Behavior = OCLSpecialPower M4\n  SpecialPowerTemplate = Above\n  OCL = Carpet\n\
           CreateLocation = CREATE_AT_EDGE_NEAR_TARGET\n End\n\
          Behavior = OCLSpecialPower M5\n  SpecialPowerTemplate = Levels\n  OCL = Carpet\n\
@@ -4069,7 +4121,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         stores.additions.commands(&TypeName::named("center")),
         [
             carpet.id.clone(),
-            para.id,
+            para.id.clone(),
             levels.id.clone(),
             daisy.id,
             drift.id,
@@ -4108,6 +4160,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         dive: None,
         orbit: None,
         delay_ms_max: Some(ms(3000)),
+        open: None,
     };
     let shared = PowerReload {
         reload_ms: 150_000,
@@ -4145,6 +4198,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         dive: None,
         orbit: None,
         delay_ms_max: None,
+        open: None,
     };
     let heavy = PowerLevel {
         tag: declared("science_carpet3"),
@@ -4372,6 +4426,10 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         assert!(table.contains(line), "{line} of {table}");
     }
     assert!(!table.contains("delivery"), "{table}");
+    // Para's run aims at ground its troopers may stand on within 500 m.
+    let table = Toml::write(&import.actions[&para.id].table());
+    let open = "[on_resolve.run.open]\nunit_type = \"trooper\"\nwithin = \"500\"";
+    assert!(table.contains(open), "{table}");
     // Hog's lone bomber enters at the corner farthest from its aim and drops 6 ÷ 2 = 3 times;
     // each drop fires 2 rockets of their own type, flying as a shell, toward the drop's point,
     // where each sets off the missile's weapon as an attack of its own. It dives from 500 m of
@@ -4537,6 +4595,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             ("Command_Pulse", PowerDropCause::DisableReach),
             ("Command_Shy", PowerDropCause::Bomb),
             ("Command_Carpet", PowerDropCause::DropScatter),
+            ("Command_Carpet", PowerDropCause::OpenAim),
             ("Command_Carpet", PowerDropCause::StructureHeight),
             ("Command_Cutter", PowerDropCause::Bomb),
             ("Command_Para", PowerDropCause::FreeFall),
@@ -4718,6 +4777,7 @@ fn a_gunship_power_is_a_cast_of_a_run_that_orbits_and_fires_its_howitzers_shell(
         dive: None,
         orbit: Some(orbit),
         delay_ms_max: None,
+        open: None,
     };
     let own = StrikeOrbit {
         radius: Num::int(250),

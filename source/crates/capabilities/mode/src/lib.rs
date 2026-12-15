@@ -17,7 +17,7 @@ use campfire_declarations::{
     Section, SetPlace,
 };
 use campfire_names::MatchNames;
-use campfire_navigation::{NavigationBook, OnPath, WalkerOnPath};
+use campfire_navigation::{NavigationBook, OnPath, Walker, WalkerOnPath};
 use campfire_players::{
     MatchEntity, Player, PlayerSlotHolder, Players, PlayersWorld, StartingPlayerSlot,
 };
@@ -409,6 +409,7 @@ impl Mode {
             loadout_ranks,
             scripts: world.resource::<ScriptBook>(),
             bodies: world.resource::<ById<UnitType, BodyForm>>(),
+            walkers: world.get_resource::<ById<UnitType, Walker>>(),
             slots: world.resource::<ById<UnitType, ActionSlots>>(),
             bounty: world.resource::<BountyBook>().bounty().is_some(),
             limits: Self::limits(world, &setup),

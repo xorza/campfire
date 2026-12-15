@@ -4,7 +4,7 @@ use campfire_common::{Tick, Ticks};
 use campfire_math::Num;
 use campfire_script::StateValue;
 use campfire_sim::{MatchRate, StableId};
-use campfire_values::{ActionId, ModifierId, Rank};
+use campfire_values::{ActionId, Allegiance, ModifierId, Rank};
 
 use crate::applier::Applier;
 use crate::instance::{StackEnd, StatShare};
@@ -60,6 +60,7 @@ pub struct NewInstance<S = Vec<StatShare>, T = Vec<StateValue>> {
     pub stack_life: Option<Ticks>,
     /// With a stack life, when its one stack ends.
     pub stack_end: Option<StackEnd>,
+    pub side: Option<Allegiance>,
     pub interval: Option<Interval>,
     pub shield: Option<Num>,
     pub stats: S,
@@ -90,6 +91,7 @@ where
             stacks,
             stack_life,
             stack_end,
+            side,
             interval,
             shield,
             stats,
@@ -106,6 +108,7 @@ where
                 stacks,
                 stack_life,
                 stack_end,
+                side,
                 interval,
                 shield,
                 stats: stats.into_iter().collect(),
@@ -141,6 +144,7 @@ pub(crate) mod internals {
                 stacks: 1,
                 stack_life: None,
                 stack_end: None,
+                side: None,
                 interval: None,
                 shield: None,
                 stats: Vec::new(),

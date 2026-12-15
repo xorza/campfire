@@ -145,6 +145,7 @@ pub(crate) mod internals {
     use campfire_math::Num;
     use campfire_names::MatchNames;
     use campfire_sim::StableId;
+    use campfire_units::UnitsWorld;
     use campfire_values::{DamageKind, DeathKind};
 
     use crate::Combat;
@@ -188,6 +189,7 @@ pub(crate) mod internals {
                     kind,
                     cause: DamageCause::Effect {
                         death: DeathKind::FIRST,
+                        allegiance: source.and_then(|source| world.allegiance_of(source)),
                     },
                     action: None,
                     depth: 0,

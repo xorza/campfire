@@ -15,6 +15,7 @@ use crate::panel_place::{PanelPlaces, PanelUpgrade};
 use crate::set_match::SetMatch;
 use crate::state_animation::{AnimationMode, StateAnimation};
 use crate::state_set::StateSet;
+use crate::state_system::{StateSystem, SystemBones};
 use crate::stream_look::StreamLook;
 use crate::topple_look::ToppleLook;
 use crate::tread_look::TreadLook;
@@ -241,6 +242,8 @@ pub struct LookDraw {
     transitions: Vec<LookTransition>,
     #[serde(skip_serializing_if = "MarkedClips::is_stilled")]
     marked: MarkedClips,
+    #[serde(skip_serializing_if = "SystemBones::is_placed")]
+    system_bones: SystemBones,
 }
 
 /// What a draw's clips do while its unit holds a tag whose mark stills them: stop, or play on, as
@@ -266,8 +269,8 @@ impl MarkedClips {
 
 /// A state of a draw: the sets of conditions it is drawn for, each a set its unit may hold;
 /// its models, its animation, and the meters its models rise by as its unit's site is built; its
-/// key, which names it to a transition; and the key of the state it lets finish its animation
-/// before it is drawn.
+/// key, which names it to a transition; the key of the state it lets finish its animation before
+/// it is drawn; and the particle systems it runs while it is drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LookState {
@@ -287,6 +290,8 @@ pub struct LookState {
     /// 02-engine-core.md, A shot shows its barrel's flash).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fire_bones: Vec<FireBone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub systems: Vec<StateSystem>,
 }
 
 /// The barrels of the weapon slot `slot` of the state's model at the place `model` among its
@@ -331,8 +336,8 @@ pub struct LookTransition {
     shown: LookShown,
 }
 
-/// What a transition shows: its models, its animation, played once, and the meters its models
-/// rise by as its unit's site is built.
+/// What a transition shows: its models, its animation, played once, the meters its models rise by
+/// as its unit's site is built, and the particle systems it runs while it is drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LookShown {
     pub models: Vec<ClientModel>,
@@ -340,6 +345,8 @@ pub struct LookShown {
     pub animation: Option<StateAnimation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rise: Option<Num>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub systems: Vec<StateSystem>,
 }
 
 impl ClientUnit {
@@ -470,6 +477,7 @@ impl LookDraw {
             ignore,
             transitions,
             marked: MarkedClips::Stilled,
+            system_bones: SystemBones::Placed,
         })
     }
 
@@ -480,6 +488,7 @@ impl LookDraw {
             ignore: _,
             transitions,
             marked: _,
+            system_bones: _,
         } = self;
         let states = states.iter().map(|state| {
             let LookState {
@@ -490,6 +499,7 @@ impl LookDraw {
                 key: _,
                 waits_for: _,
                 fire_bones: _,
+                systems: _,
             } = state;
             (models, animation)
         });
@@ -502,6 +512,7 @@ impl LookDraw {
                         models,
                         animation,
                         rise: _,
+                        systems: _,
                     },
             } = transition;
             (models, animation)
@@ -529,6 +540,7 @@ impl LookDraw {
             ignore: Vec::new(),
             transitions: Vec::new(),
             marked: MarkedClips::Stilled,
+            system_bones: SystemBones::Placed,
         }
     }
 
@@ -550,6 +562,26 @@ impl LookDraw {
 
     pub fn states_mut(&mut self) -> &mut [LookState] {
         &mut self.states
+    }
+
+    /// Where its systems stand as its models move.
+    pub const fn system_bones(&self) -> SystemBones {
+        self.system_bones
+    }
+
+    /// The draw whose systems stand as `system_bones` says.
+    #[must_use]
+    pub const fn with_system_bones(mut self, system_bones: SystemBones) -> Self {
+        self.system_bones = system_bones;
+        self
+    }
+
+    /// The systems of each of its states, then of each of its transitions.
+    pub fn systems_mut(&mut self) -> impl Iterator<Item = &mut Vec<StateSystem>> {
+        let states = self.states.iter_mut().map(|state| &mut state.systems);
+        let transitions =
+            (self.transitions.iter_mut()).map(|transition| &mut transition.shown.systems);
+        states.chain(transitions)
     }
 
     pub fn ignore(&self) -> &[DeclaredName] {
@@ -607,6 +639,7 @@ impl LookState {
             key: None,
             waits_for: None,
             fire_bones: Vec::new(),
+            systems: Vec::new(),
         }
     }
 
@@ -663,6 +696,8 @@ impl<'de> Deserialize<'de> for LookTransition {
             animation: Option<StateAnimation>,
             #[serde(default)]
             rise: Option<Num>,
+            #[serde(default)]
+            systems: Vec<StateSystem>,
         }
         let Fields {
             from,
@@ -670,11 +705,13 @@ impl<'de> Deserialize<'de> for LookTransition {
             models,
             animation,
             rise,
+            systems,
         } = Fields::deserialize(deserializer)?;
         let shown = LookShown {
             models,
             animation,
             rise,
+            systems,
         };
         Self::new(from, to, shown).ok_or_else(|| {
             D::Error::custom(
@@ -698,14 +735,18 @@ impl<'de> Deserialize<'de> for LookDraw {
             transitions: Vec<LookTransition>,
             #[serde(default)]
             marked: MarkedClips,
+            #[serde(default)]
+            system_bones: SystemBones,
         }
         let Fields {
             states,
             ignore,
             transitions,
             marked,
+            system_bones,
         } = Fields::deserialize(deserializer)?;
-        let draw = Self::new(states, ignore, transitions).map(|draw| draw.with_marked(marked));
+        let draw = Self::new(states, ignore, transitions)
+            .map(|draw| draw.with_marked(marked).with_system_bones(system_bones));
         draw.ok_or_else(|| {
             D::Error::custom(
                 "a draw has no state, a state of no set or that sinks, or a pair's transition twice",

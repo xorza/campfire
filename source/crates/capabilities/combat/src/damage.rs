@@ -28,11 +28,13 @@ pub struct Damage {
 
 /// What dealt a damage: an attack, with the roll it drew as its windup ended; an extra attack,
 /// from `ctx.attack_hit`, which draws none; an ability's or modifier's effect, with the kind of
-/// death it deals; or an upkeep: of a
+/// death it deals and its source's allegiance as it applied, of a source; or an upkeep: of a
 /// capability above combat, as an airfield's toll on a unit it cannot take in, or of a unit's
-/// own, as the share of its life a mine spends. An attack names
-/// the rank of its weapon's slot, at which the weapon's `on_hit` list reads its params, and its
-/// attacker's allegiance as it struck, which the list acts for once the attacker is gone.
+/// own, as the share of its life a mine spends. An attack names the rank of its weapon's slot, at
+/// which the weapon's `on_hit` list reads its params, and its attacker's allegiance as it struck,
+/// which the list acts for once the attacker is gone; a response the damage sets off acts for
+/// the allegiance of either once its source is gone (04-capabilities/stats.md, A gone source's
+/// side acts through the carrier).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DamageCause {
     Attack {
@@ -46,6 +48,7 @@ pub enum DamageCause {
     },
     Effect {
         death: DeathKind,
+        allegiance: Option<Allegiance>,
     },
     Upkeep,
 }
@@ -64,10 +67,10 @@ impl Damage {
     pub(crate) fn is_known(&self, world: &World) -> bool {
         let book = world.resource::<ActionBook>();
         let names = world.get_resource::<MatchNames>();
-        let allegiance = self.cause.weapon_hit().map(|hit| hit.allegiance);
+        let allegiance = self.cause.side();
         let deaths = world.resource::<CombatBook>().death_kinds;
         let death = match self.cause {
-            DamageCause::Effect { death } => death,
+            DamageCause::Effect { death, .. } => death,
             DamageCause::Attack { .. } | DamageCause::ExtraAttack { .. } | DamageCause::Upkeep => {
                 DeathKind::FIRST
             }
@@ -111,13 +114,25 @@ impl Damage {
                 .action
                 .and_then(|action| weapons.get(action))
                 .map_or(DeathKind::FIRST, |weapon| weapon.death),
-            DamageCause::Effect { death } => death,
+            DamageCause::Effect { death, .. } => death,
             DamageCause::Upkeep => DeathKind::FIRST,
         }
     }
 }
 
 impl DamageCause {
+    /// The allegiance its source dealt it for: an attack's attacker's as it struck, an effect's
+    /// source's as it applied, if it had one; `None` for an upkeep.
+    pub(crate) const fn side(self) -> Option<Allegiance> {
+        match self {
+            Self::Attack { allegiance, .. } | Self::ExtraAttack { allegiance, .. } => {
+                Some(allegiance)
+            }
+            Self::Effect { allegiance, .. } => allegiance,
+            Self::Upkeep => None,
+        }
+    }
+
     /// Whether an attack dealt it, an extra one included: `leech` heals by its `attack` stat
     /// from it, by its `other` stat from the rest.
     pub(crate) const fn is_attack(self) -> bool {

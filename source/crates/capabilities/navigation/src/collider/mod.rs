@@ -17,8 +17,10 @@ pub(crate) mod contact;
 /// loop, which passes through another; its weight against another walker it parts from, and, for
 /// a unit that drives, the way it faces, the one way it may be pushed; its team; whether it
 /// leaves its producer, passing through its team's units (04-capabilities/navigation.md, A new
-/// unit leaves its exit); the unit its walk goes into, if any, which it passes through, either way
-/// (04-capabilities/navigation.md, A walker passes through the unit it walks into); the way it
+/// unit leaves its exit); the unit it passes through, either way, if any: the one its walk goes
+/// into (04-capabilities/navigation.md, A walker passes through the unit it walks into), else the
+/// container that let it out while their bodies overlap (04-capabilities/navigation.md, A
+/// container stands still for the riders it lets out); the way it
 /// faces as it walks this tick, none for one that stands; its facing where it steps, as two walkers
 /// that step another way pass through each other; and whether a static body parted it this tick,
 /// which pins it against the other walkers. A unit that cannot walk, such as a tower or a building,
@@ -36,7 +38,7 @@ pub(crate) struct Collider {
     pub(crate) way: Option<Direction<2>>,
     pub(crate) team: Option<Team>,
     pub(crate) leaving: bool,
-    pub(crate) into: Option<StableId>,
+    pub(crate) ignores: Option<StableId>,
     pub(crate) going: Option<Direction<2>>,
     pub(crate) stepping: Stepping,
     pub(crate) pinned: bool,
@@ -308,6 +310,24 @@ impl Collider {
         }
     }
 
+    /// Marks in `beside`, by place, each of `colliders`, sorted by stable id, whose body overlaps
+    /// that of the walker it passes through, on one layer.
+    pub(crate) fn beside_ignored(colliders: &[Self], beside: &mut Vec<bool>) {
+        debug_assert!(colliders.is_sorted_by_key(|collider| collider.id));
+        beside.clear();
+        beside.extend(colliders.iter().map(|one| {
+            let Some(other) = one
+                .ignores
+                .and_then(|id| colliders.binary_search_by_key(&id, |other| other.id).ok())
+                .map(|at| &colliders[at])
+            else {
+                return false;
+            };
+            one.layer == other.layer
+                && Overlap::of(one.point, other.point, one.radius + other.radius).is_some()
+        }));
+    }
+
     /// Whether its body and the walker `other`'s overlap on the ground plane, exactly: touching
     /// is not overlap. Two of other layers have no contact, nor two that both gather.
     pub(crate) fn overlaps(&self, other: &Self) -> bool {
@@ -336,15 +356,15 @@ impl Collider {
         let crossing = (self.walking && other.walking) && self.stepping.crosses(other.stepping);
         self.layer == other.layer
             && !(self.gathering && other.gathering)
-            && self.into != Some(other.id)
-            && other.into != Some(self.id)
+            && self.ignores != Some(other.id)
+            && other.ignores != Some(self.id)
             && !crossing
     }
 
     /// Whether it may part from `body`, which stands: they are of one layer, and it does not
     /// walk into the body.
     fn may_part_from(&self, body: &IndexedBody) -> bool {
-        self.layer == body.layer && self.into != Some(body.id)
+        self.layer == body.layer && self.ignores != Some(body.id)
     }
 
     /// How `other` lies from `self`, two walkers, when the two overlap and may part, in bits of a

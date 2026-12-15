@@ -1,4 +1,4 @@
-use campfire_actions::{ActionBook, ActionKind, ActionSlots};
+use campfire_actions::{ActionBook, ActionSlots};
 use campfire_common::Ticks;
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_names::{Filter, Filters};
@@ -23,8 +23,7 @@ pub struct Acquire {
 impl Acquire {
     /// The scan of each unit type that stands and declares one, its filters resolved against the
     /// match's tags; an error for a period too long to count, no filter, a tag the match lacks, or
-    /// a type with no weapon or one that builds or gathers
-    /// (04-capabilities/control.md, A unit that scans neither builds nor gathers).
+    /// a type with no weapon.
     pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let tags = cx.fact::<UnitTypes>()?.tags();
         let actions = cx.book::<ActionBook>()?;
@@ -43,15 +42,6 @@ impl Acquire {
             let held = slots.get(unit.unit_type);
             if held.is_none_or(|held| !held.holds_weapon(actions)) {
                 return Err(rule(AcquireError::NoWeapon));
-            }
-            let works = held.is_some_and(|held| {
-                held.indexed().any(|(at, _)| {
-                    let kind = held.kind_in(actions, at);
-                    matches!(kind, Some(ActionKind::Build | ActionKind::Gather))
-                })
-            });
-            if works {
-                return Err(rule(AcquireError::Works));
             }
             let unknown = |name| unit.at().unknown(name);
             let targets = Filters::resolve(&data.targets, tags).map_err(unknown)?;

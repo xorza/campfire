@@ -11,7 +11,7 @@ use campfire_navigation::{FlightData, Navigation, Walker};
 use campfire_orders::OrdersDirective;
 use campfire_players::PlayerResources;
 use campfire_sim::{EntityIndex, MatchRate, Position};
-use campfire_units::{GroundPoint, MapBook, StatId};
+use campfire_units::{AtWork, GroundPoint, MapBook, StatId};
 use campfire_values::{Block, RelationSet};
 
 use super::*;
@@ -220,7 +220,9 @@ fn a_worker_brings_its_loads_in_trip_by_trip_and_stops_as_its_node_runs_out() {
     // delivers, 5 gold, and walks back to 3; tick 7 to 4, tick 8 takes the mineral again: a
     // trip of 7 ticks. Tick 13 delivers 10; tick 18 takes the last 2, and the mineral despawns
     // as the tick ends; tick 20 delivers 12, and the worker, with no mineral within 4 m of its
-    // mineral's place, stops.
+    // mineral's place, stops. While its order holds, it is on an errand, which the idle scan
+    // passes by, and free once it stops (04-capabilities/control.md, A unit at work does not
+    // scan).
     let Mining {
         mut game,
         shop,
@@ -242,6 +244,10 @@ fn a_worker_brings_its_loads_in_trip_by_trip_and_stops_as_its_node_runs_out() {
         ));
         if tick == 1 {
             assert_eq!(Production::gather_step(&game, unlearned), None);
+            assert_eq!(*game.part::<AtWork>(unlearned), AtWork::Free);
+        }
+        if tick < 20 {
+            assert_eq!(*game.part::<AtWork>(worker), AtWork::Errand, "{tick}");
         }
     }
     let at = |tick: usize| seen[tick - 1];
@@ -253,6 +259,7 @@ fn a_worker_brings_its_loads_in_trip_by_trip_and_stops_as_its_node_runs_out() {
     assert_eq!([at(19), at(20)], [(10, None), (12, None)]);
     assert_eq!(Production::gather_step(&game, worker), None);
     assert_eq!(game.part::<Gatherer>(worker).load(), None);
+    assert_eq!(*game.part::<AtWork>(worker), AtWork::Free);
     // The loop's rule of a node, as a bot's search runs it: a worker's gather, learned or not,
     // takes a mineral with gold left, and neither an empty one nor a unit that is no node.
     let full = mine.mineral(&mut game, halves(10, 12), 12);

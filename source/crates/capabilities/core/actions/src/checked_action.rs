@@ -1,6 +1,6 @@
 use campfire_geometry::{Placed, Shape};
 use campfire_math::{Num, Vec3};
-use campfire_units::Body;
+use campfire_units::{Body, WalkGoal};
 use campfire_values::{ActionId, Rank};
 
 use crate::action::{Action, Aim};
@@ -94,6 +94,25 @@ impl CheckedAction<'_> {
             _ => return RangeFit::Within,
         };
         to.map_or(RangeFit::Far, |to| targets.reach(from, &self.values, to))
+    }
+
+    /// Where a unit at `from` with `body` walks on into its target unit, a container it enters:
+    /// the place its body touches the living unit's, along the line between them, as Zero Hour's
+    /// rider moves until its collision with the container puts it inside; none for a target that
+    /// is no living unit.
+    pub fn walk_in(
+        &self,
+        from: Vec3,
+        body: Option<&Body>,
+        targets: &Targets<'_, '_>,
+    ) -> Option<WalkGoal> {
+        let ActionTarget::Unit(target) = self.target else {
+            return None;
+        };
+        let unit = targets.target(target)?;
+        let from = Placed::new(from, Body::shape_of(body));
+        let at = targets.touching(from, Placed::new(unit.position, unit.shape));
+        Some(WalkGoal::Into { unit: target, at })
     }
 
     /// Where a unit at `from` with `body` walks to bring its target, which lies `reach` from it,

@@ -121,6 +121,7 @@ impl Effect for StatsEffect {
             action: frame.action(),
             rank: frame.rank(),
             hold: None,
+            side: frame.acting().and_then(|_| frame.allegiance()),
         };
         self.apply_world(world, applier);
     }

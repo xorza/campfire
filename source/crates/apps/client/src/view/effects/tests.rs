@@ -8,7 +8,7 @@ use bevy::camera::Camera3d;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::hierarchy::Children;
 use bevy::ecs::query::With;
-use bevy::math::{Quat, Vec3};
+use bevy::math::{Affine3A, Quat, Vec3};
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::MeshMaterial3d;
 use bevy::render::storage::ShaderBuffer;
@@ -126,7 +126,8 @@ fn effects() -> EffectsFile {
 /// plays a blast as it starts and as it ends and sinks it 2 m/s at once, and which falls once
 /// felled at 0.0625 rad/s² for each m/s of its feller's speed to lie at 1 rad; and a shell that
 /// trails the smoke and ends in a blast, and draws a beam of the zap's texture from 100 m above it
-/// as it swells.
+/// as it swells; and a depot that smokes from its chimney and its root, and flares once fallen,
+/// and smokes from its chimney again by a draw whose systems follow their nodes.
 const UNITS: &str = r#"
     [units.tank]
     weapons = [["cannon"]]
@@ -140,6 +141,16 @@ const UNITS: &str = r#"
     end = "blast"
     trail = "smoke"
     orbit = { strips = { texture = "beam.png", layers = [{ width = "4", color = ["1", "1", "1"] }], tiles = { along = "1" }, scroll = "0" }, height = "100" }
+    [units.depot]
+    draws = [
+        { states = [
+            { sets = [[]], models = [{ model = "depot.glb" }], systems = [{ system = "smoke", bone = { model = 0, node = "chimney" } }, { system = "smoke" }] },
+            { sets = [["fallen"]], models = [], systems = [{ system = "flare" }] },
+        ] },
+        { states = [{ sets = [[]], models = [{ model = "depot.glb" }], systems = [{ system = "smoke", bone = { model = 0, node = "chimney" } }] }], system_bones = "followed" },
+    ]
+    [conditions]
+    fallen = { test = "dead" }
     [actions.cannon]
     fire = "burst"
     [actions.zap]
@@ -155,6 +166,7 @@ struct Stage {
     app: App,
     tank: UnitType,
     shell: UnitType,
+    depot: UnitType,
     cannon: ActionId,
     zap: ActionId,
     ids: IdAllocator,
@@ -177,14 +189,14 @@ impl Stage {
         ));
         let mut data = ClientLoad::of_looks([Toml::parse::<ClientUnits>(UNITS).unwrap()]);
         data.effects = effects;
-        let origins: TypeOriginBook = ["tank", "shell"]
+        let origins: TypeOriginBook = ["tank", "shell", "depot"]
             .map(|name| TypeOrigin {
                 package: PackageIndex::MODE,
                 name: name.into(),
             })
             .into_iter()
             .collect();
-        let [tank, shell] = [0, 1].map(|at| origins.iter().nth(at).unwrap().0);
+        let [tank, shell, depot] = [0, 1, 2].map(|at| origins.iter().nth(at).unwrap().0);
         let mut actions = Names::<ActionId>::default();
         let cannon = actions.add((PackageIndex::MODE, "cannon"));
         let zap = actions.add((PackageIndex::MODE, "zap"));
@@ -234,6 +246,7 @@ impl Stage {
             app,
             tank,
             shell,
+            depot,
             cannon,
             zap,
             ids: IdAllocator::default(),
@@ -297,6 +310,19 @@ impl Stage {
     fn particles(&self) -> Vec<Vec3> {
         let run = self.app.world().resource::<ParticleRun>();
         run.particles().map(|particle| particle.position).collect()
+    }
+
+    /// Where each system a state runs stands, in the order of its drawings and their draws.
+    fn states(&self) -> Vec<Affine3A> {
+        let world = self.app.world();
+        world
+            .resource::<StateRun>()
+            .placed(world.resource::<ParticleRun>())
+    }
+
+    /// The drawings whose states run systems.
+    fn state_drawings(&self) -> usize {
+        self.app.world().resource::<StateRun>().drawings()
     }
 
     /// The systems that follow a drawing on its object, and the projectiles in flight.
@@ -562,4 +588,92 @@ fn a_felled_drawing_falls_away_from_its_feller_and_stands_again_as_it_lives_agai
     stage.app.world_mut().entity_mut(unit).remove::<Dead>();
     stage.frame();
     assert_eq!(stage.app.world().get::<DyingDrawing>(root), None);
+}
+
+#[test]
+fn a_state_runs_its_systems_at_its_bones_while_it_is_shown_and_seen() {
+    let mut stage = Stage::new(Some(effects()));
+    let id = stage.ids.allocate();
+    let parts = (id, BodyUnit, Position::from((0, 0, 0)), Team::new(0));
+    let world = stage.app.world_mut();
+    let unit = world.spawn((parts, stage.depot, Unpredicted)).id();
+    stage.frame();
+    let world = stage.app.world_mut();
+    let root = world.get::<Drawing>(unit).unwrap().root();
+    let models: Vec<Entity> = world.get::<Children>(root).unwrap().to_vec();
+    assert_eq!(models.len(), 2);
+    let scene = world.get::<LookNodes>(models[0]).unwrap().scene;
+    // Until their models are dressed, none of their states' systems starts.
+    stage.frame();
+    assert_eq!(stage.particles(), []);
+    assert_eq!(stage.state_drawings(), 1);
+    // Dressed, the chimney at (0, 3, 1), turned a quarter about y, tilted about its x and scaled:
+    // the first draw's smoke starts there, turned by the quarter alone, as a bone's heading turns
+    // its system, and its other at its root; the second's at the chimney as it stands, unscaled.
+    // Each emits a particle a step.
+    let world = stage.app.world_mut();
+    let turned = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    let tilted = turned * Quat::from_rotation_x(0.5);
+    let chimney = Vec3::new(0.0, 3.0, 1.0);
+    let node = GlobalTransform::from(Transform {
+        translation: chimney,
+        rotation: tilted,
+        scale: Vec3::splat(2.0),
+    });
+    let node = world.spawn(node).id();
+    let scenes = world.resource::<LookScenes>();
+    let names = scenes.names(scene).len();
+    let place = scenes.place(scene, "chimney").unwrap();
+    for &model in &models {
+        let dressed = Dressed::naming(names, &mut [(place, node)]);
+        world.entity_mut(model).insert(dressed);
+    }
+    stage.frame();
+    assert_eq!(stage.particles(), [chimney, Vec3::ZERO, chimney]);
+    let placements = stage.states();
+    assert_eq!(placements.len(), 3);
+    assert!(
+        placements[0]
+            .matrix3
+            .abs_diff_eq(Affine3A::from_quat(turned).matrix3, 1e-6)
+    );
+    assert_eq!(Vec3::from(placements[0].translation), chimney);
+    assert_eq!(placements[1], Affine3A::IDENTITY);
+    let followed = Affine3A::from_rotation_translation(tilted, chimney);
+    assert!(placements[2].abs_diff_eq(followed, 1e-6));
+    // Hidden, as a container's rider is, they stop; seen again, they go on.
+    stage
+        .app
+        .world_mut()
+        .entity_mut(root)
+        .insert(Visibility::Hidden);
+    stage.frame();
+    assert_eq!(stage.particles().len(), 3);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(root)
+        .insert(Visibility::Inherited);
+    stage.frame();
+    assert_eq!(stage.particles().len(), 6);
+    // Fallen, the first draw shows its other state: its smokes stop and its flare starts at its
+    // root, its one particle beside the second draw's smoke's, of the system emitted first; the
+    // second draw shows its state on.
+    stage.app.world_mut().entity_mut(unit).insert(Dead);
+    stage.frame();
+    assert_eq!(stage.particles()[6..], [chimney, Vec3::ZERO]);
+    let placements = stage.states();
+    assert_eq!(placements[0], Affine3A::IDENTITY);
+    assert!(placements[1].abs_diff_eq(followed, 1e-6));
+    stage.frame();
+    assert_eq!(stage.particles().len(), 9);
+    // Its drawing gone, it is let go, and its systems with it.
+    stage.app.world_mut().entity_mut(unit).despawn();
+    stage.frame();
+    stage.frame();
+    assert_eq!(stage.state_drawings(), 0);
+    assert_eq!(stage.states(), []);
+    let count = stage.particles().len();
+    stage.frame();
+    assert_eq!(stage.particles().len(), count);
 }

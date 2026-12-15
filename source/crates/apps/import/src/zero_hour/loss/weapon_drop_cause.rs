@@ -75,6 +75,16 @@ pub enum WeaponDropCause {
     /// Its holder fires it at its own place, and it has no radius, fires a projectile, or refills
     /// its clip at home, so as a pulse it strikes no unit.
     PulseStrike,
+    /// Its holder fires it at what touches it, a `FireWeaponCollide`'s, under a status test other
+    /// than `AFLAME` alone, or once ever, or the holder never burns, so no burning holds it.
+    TouchStatus,
+    /// Its holder fires it at what touches it, and is a box, whose touch no circle about its
+    /// center says.
+    TouchShape,
+    /// Its holder fires it at what touches it, and it has no radius, fires a projectile, goes off
+    /// at its holder's place, refills its clip at home, or takes an upgrade's bonus, so its shot
+    /// is no detonation about the unit it touches.
+    TouchStrike,
     /// Its holder fires it as it dies, and has no life to die of.
     DeathHolder,
     /// Its holder fires it at its own place as it dies, and it has no radius, fires a projectile,

@@ -744,6 +744,7 @@ fn a_leader_stands_at_its_spawns_centre_passes_them_its_orders_and_dies_with_the
         10,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     game.step();

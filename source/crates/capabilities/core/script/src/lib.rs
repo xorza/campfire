@@ -87,6 +87,7 @@ pub use crate::scripts::view::View;
 pub use crate::scripts::view::kept_rows::{AnyKeptRows, ColumnRows, KeptRows, RunMove};
 pub use crate::scripts::view::listing::Listing;
 pub use crate::scripts::view::living_unit::LivingUnit;
+pub use crate::scripts::view::near_query::NearQuery;
 pub use crate::scripts::view::row_fill::RowFill;
 pub use crate::scripts::view::row_reads::RowReads;
 pub use crate::scripts::view::unit::{Unit, UnitAt};

@@ -223,6 +223,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             topple: None,
             mover: None,
             second_life: None,
+            undying: None,
             flight: None,
             sortie: None,
             acquire: None,
@@ -247,6 +248,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             topple: None,
             mover: None,
             second_life: None,
+            undying: None,
             flight: None,
             sortie: None,
             acquire: None,
@@ -529,6 +531,12 @@ Object Field
     MaxHealth = 100
   End
 End
+Object Pyramid
+  KindOf = UNATTACKABLE
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
 Object Bunker
   KindOf = VEHICLE FS_FACTORY
   Body = ActiveBody ModuleTag_01
@@ -648,6 +656,12 @@ Object Ghost
     MaxHealth = 100
   End
 End
+Object Marker
+  KindOf = UNATTACKABLE
+  Body = ImmortalBody ModuleTag_04
+    MaxHealth = 100
+  End
+End
 Object Hollow
   Body = ActiveBody ModuleTag_05
   End
@@ -728,6 +742,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             topple: None,
             mover: None,
             second_life: None,
+            undying: None,
             flight: None,
             sortie: None,
             acquire: None,
@@ -764,8 +779,8 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     // A worker, a hero and a pilot select all passes over take the tags the selection's keys
     // take by, beside their infantry's; a trainable salvager the tags a salvage crate tests;
     // infantry whose spawns are its weapons and an aircraft hardened against an EMP the tags an
-    // EMP tests, a hazard the tag a cleanup scans for, and a faction's kind of no structure no
-    // faction structure's.
+    // EMP tests, a hazard the tag a cleanup scans for, an unattackable object the tag no attack
+    // targets, and a faction's kind of no structure no faction structure's.
     for (name, tags) in [
         ("Worker", vec!["infantry", "dozer", "harvester"]),
         (
@@ -777,6 +792,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         ("Stinger", vec!["infantry", "spawns_are_the_weapons"]),
         ("Hardened", vec!["vehicle", "aircraft", "emp_hardened"]),
         ("Field", vec!["cleanup_hazard"]),
+        ("Pyramid", vec!["unattackable"]),
         ("Bunker", vec!["vehicle"]),
     ] {
         assert_eq!(of(name), lives(100, None, tags), "{name}");
@@ -824,16 +840,16 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         })
     );
     assert_eq!(of("Display").into_unit().income, None);
-    // An immortal body, and a body of no most life, give no life, no combat, and no bounty,
-    // whatever their cost.
-    for name in ["Ghost", "Hollow"] {
-        let typed = of(name).into_unit();
-        assert_eq!(
-            (typed.pools, typed.combat, typed.bounty),
-            (None, None, None),
-            "{name}"
-        );
-    }
+    // A body of no most life gives no life, no combat, and no bounty, whatever its cost; an
+    // immortal body gives its life, 100, but to an unattackable marker, which has none.
+    let hollow = of("Hollow").into_unit();
+    assert_eq!(
+        (hollow.pools, hollow.combat, hollow.bounty),
+        (None, None, None)
+    );
+    assert_eq!(of("Ghost").into_unit().life, Some(Num::int(100)));
+    let marker = of("Marker").into_unit();
+    assert_eq!((marker.life, marker.undying), (None, None));
     // A type's death actions join its `combat`, beside its armor, or alone of a type of none.
     let deaths = TypeAdditions {
         deaths: vec![declared("crate_a"), declared("crate_b")],
@@ -950,15 +966,16 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     let scans = |name: &str| of(name).acquire(&hiding);
     assert_eq!(
         scans("Gunner"),
-        scan(266, Some(vec![hostiles.clone()]), Some(shown))
+        scan(266, Some(vec![hostiles.clone()]), Some(shown.clone()))
     );
     assert_eq!(scans("Idle"), scan(2000, None, None));
     // A gunner that does not hide writes no requirement.
     let shown_gunner = of("Gunner").acquire(&TypeAdditions::default());
     assert_eq!(shown_gunner, scan(266, Some(vec![hostiles]), None));
     assert_eq!(scans("Fixed"), None);
-    // A dozer scans for nothing, as its scan would take it from its builds.
-    assert_eq!(scans("Digger"), None);
+    // A dozer scans as any type of `AutoAcquireEnemiesWhenIdle` does, each 2,000 ms by default,
+    // as its work holds it from scanning (09-zero-hour.md, A clearer's idle scan).
+    assert_eq!(scans("Digger"), scan(2000, None, Some(shown)));
     // A cleanup scans for the hazards each second, 30 frames, hidden or not, though its type
     // scans for no enemy (09-zero-hour.md, An ambulance cleans what its scan finds).
     let hazards = FilterData::parse("enemies:cleanup_hazard").unwrap();
@@ -1204,6 +1221,30 @@ Object Tree
     DestructionDelay = 3000
   End
 End
+Object Highlander
+  Body = HighlanderBody ModuleTag_02
+    MaxHealth = 50.0
+  End
+  Behavior = ToppleUpdate ModuleTag_03
+  End
+  Behavior = FlammableUpdate ModuleTag_05
+  End
+  Behavior = SlowDeathBehavior ModuleTag_04
+    DeathTypes = NONE +TOPPLED
+    DestructionDelay = 20000
+  End
+End
+Object Immortal
+  Body = ImmortalBody ModuleTag_02
+    MaxHealth = 30.0
+  End
+  Behavior = ToppleUpdate ModuleTag_03
+  End
+  Behavior = SlowDeathBehavior ModuleTag_04
+    DeathTypes = NONE +TOPPLED
+    DestructionDelay = 20000
+  End
+End
 Object Lamp
   Body = ActiveBody ModuleTag_02
     MaxHealth = 100.0
@@ -1275,13 +1316,39 @@ End
     assert_eq!(tags("Dozer"), vec![declared("set_mine_clearing_detail")]);
     assert_eq!(tags("Squished"), levels(&[1, 2, 3, 4]));
     assert_eq!(tags("Statue"), levels(&[]));
+    // A highlander tree of a `FlammableUpdate` is `flammable`, which a fire's spread lights
+    // (09-zero-hour.md, A fire spreads by a timer).
+    assert_eq!(tags("Highlander"), vec![declared("flammable")]);
     assert_eq!(tags("Wall"), levels(&[]));
     assert_eq!(of("Standing").unwrap().into_unit().crush, None);
     assert_eq!(of("Train"), Err(TypeError::CrushLevel));
     // A tree of no life lies by its slow death of `TOPPLED`, 20,000 ms, not its normal death's
-    // 3,000; a lamp of life, and a post of no slow death of `TOPPLED`, topple not.
+    // 3,000, and so does a highlander's, whose 50 health no damage takes below 1 but an
+    // unresistable one, and an immortal's, whose 30 none takes below 1; a lamp of another life,
+    // and a post of no slow death of `TOPPLED`, topple not.
     let topple = |name: &str| of(name).unwrap().into_unit().topple;
     assert_eq!(topple("Tree"), Some(ToppleData { keep_ms: 20_000 }));
+    assert_eq!(topple("Highlander"), Some(ToppleData { keep_ms: 20_000 }));
+    let highlander = of("Highlander").unwrap().into_unit();
+    assert_eq!(highlander.life, Some(Num::int(50)));
+    assert_eq!(
+        highlander.undying,
+        Some(UndyingData {
+            floor: Num::ONE,
+            lethal: vec![declared("unresistable")],
+        })
+    );
+    assert_eq!(topple("Immortal"), Some(ToppleData { keep_ms: 20_000 }));
+    let immortal = of("Immortal").unwrap().into_unit();
+    assert_eq!(immortal.life, Some(Num::int(30)));
+    assert_eq!(
+        immortal.undying,
+        Some(UndyingData {
+            floor: Num::ONE,
+            lethal: Vec::new(),
+        })
+    );
+    assert_eq!(of("Lamp").unwrap().into_unit().undying, None);
     assert_eq!(topple("Lamp"), None);
     assert_eq!(topple("Post"), None);
     assert_eq!(topple("Ranger"), None);

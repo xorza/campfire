@@ -3,7 +3,7 @@ use campfire_math::Num;
 use super::*;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
-    DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
+    BoneSystem, DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
 };
 use crate::zero_hour::format::ini::object_ini::fight_data::{
     IniGarrisonKill, IniJet, IniShell, IniTurret, IniTurretPitch,
@@ -171,6 +171,11 @@ fn objects_give_their_default_models_and_looks_with_reskins_copied_as_read() {
         name: name.to_owned(),
         hide,
     };
+    // Its smoke at `Smoke01`, of a line whose comment is no token.
+    let smoke = BoneSystem {
+        bone: Some("Smoke01".to_owned()),
+        system: "SmokeTrail".to_owned(),
+    };
     let tank_look = StateLook {
         hide_show: vec![
             change("Turret", true),
@@ -189,6 +194,7 @@ fn objects_give_their_default_models_and_looks_with_reskins_copied_as_read() {
             },
             WeaponBones::default(),
         ],
+        systems: vec![smoke.clone()],
     };
     let tank_draw = DrawModule {
         turret: Some("Turret".to_owned()),
@@ -204,6 +210,16 @@ fn objects_give_their_default_models_and_looks_with_reskins_copied_as_read() {
     };
     let tank = [tank_draw, DrawModule::new(DrawKind::Other)];
     assert_eq!(draws_of(&ini, "Tank"), tank);
+    // Its really damaged state runs its default's smoke and its own spark at its origin, a line of
+    // no `=` and a bone `None`; its systems follow their bones, its other module's do not.
+    let draws = ini.named("Tank").unwrap().draws();
+    let spark = BoneSystem {
+        bone: None,
+        system: "Spark".to_owned(),
+    };
+    assert_eq!(draws[0].states[0].look.systems, [smoke, spark]);
+    let animated: Vec<bool> = draws.iter().map(|draw| draw.animated_bones).collect();
+    assert_eq!(animated, [true, false]);
     // A reskin of no draw module keeps its base's; one of its own keeps none of them, and its
     // `ShowSubObject = None` empties the list before `Hatch`.
     assert_eq!(draws_of(&ini, "TankCamo"), tank);

@@ -204,6 +204,18 @@ pub enum ResponseError {
     Negative,
 }
 
+/// Why a unit type's `undying` breaks a rule of combat (04-capabilities/combat.md, A type may be
+/// undying).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum UndyingError {
+    /// A floor not above 0, which would leave a unit dead.
+    #[error("an `undying` floor is above 0")]
+    Floor,
+    /// An `undying` beside a `second_life`, whose first death the floor would never reach.
+    #[error("a type of `undying` does not live twice")]
+    SecondLife,
+}
+
 /// Why the combat capability refused a script call: a script gave it a value it does not take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll)]
 pub enum CombatRefusal {

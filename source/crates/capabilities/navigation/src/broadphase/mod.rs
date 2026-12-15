@@ -256,7 +256,7 @@ pub(crate) mod internals {
                 way: None,
                 team: None,
                 leaving: false,
-                into: None,
+                ignores: None,
                 going: None,
                 stepping: Stepping::NONE,
                 pinned: false,

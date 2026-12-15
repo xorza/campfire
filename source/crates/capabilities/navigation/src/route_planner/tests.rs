@@ -626,3 +626,57 @@ fn a_spiral_visits_each_cell_once_in_zero_hours_order() {
     let found = planner.spiral_open_where(walkable, start, (6, &mut work), accepts);
     assert_eq!((found, work), (None, 6));
 }
+
+#[test]
+fn a_friend_steps_aside_to_no_place_another_friend_steps_aside_to() {
+    // An open field of 1 m cells, 9 by 5. A friend of 0.25 m at (4.5, 2.5) steps off the way of a
+    // walker of 0.25 m from (0.5, 2.5) to (8.5, 2.5), its center 0.5 m off it to clear it, to
+    // (4.5, 3.25) when no place another friend of 0.25 m steps aside to comes within the two
+    // radii, 0.5 m, of that point (04-capabilities/navigation.md, Friends step aside to places
+    // apart). A place on (4.5, 3.5) holds it, 0.25 m off: the flood from the friend's cell takes
+    // the nearest cell clear of the way, (4.5, 1.5), 10 a straight step, the lower number of the
+    // two, row 1 before row 3. A place there too holds both: the next, a diagonal step of 14, is
+    // (3.5, 1.5), 1 m from it. A place 0.5 m off, touching, leaves `to` free.
+    let Walled { grid, statics } = walled(&["........."; 5]);
+    let clearance = grid.clearance(walker());
+    let cells = clearance.grid();
+    let mut planner = RoutePlanner::new(cells);
+    let mut ids = IdAllocator::default();
+    let mut body = |position| IndexedBody {
+        id: ids.allocate(),
+        position,
+        shape: Shape::Circle(Radius::new(Num::QUARTER).unwrap()),
+        layer: Layer::FIRST,
+    };
+    let friend = body(quarters(18, 10));
+    let [over_to, below, touching] =
+        [quarters(18, 14), quarters(18, 6), quarters(18, 15)].map(body);
+    let points = [quarters(2, 10), quarters(34, 10)];
+    let passage = Passage {
+        points: &points,
+        radius: walker().radius,
+    };
+    let window = Window::around(cells, cells.nearest_cell(friend.position), 16);
+    let walkable = Walkable {
+        clearance,
+        statics: &statics,
+        short: Some(Short {
+            window,
+            blockers: &[],
+        }),
+        crowd: None,
+    };
+    let to = quarters(18, 13);
+    let cases = [
+        (vec![], to),
+        (vec![touching], to),
+        (vec![over_to], quarters(18, 6)),
+        (vec![over_to, below], quarters(14, 6)),
+    ];
+    for (goals, place) in cases {
+        let found = planner
+            .yield_place(walkable, friend, to, passage, &goals)
+            .found;
+        assert_eq!(found, Some(place), "{goals:?}");
+    }
+}

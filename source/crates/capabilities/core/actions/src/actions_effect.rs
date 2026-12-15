@@ -4,12 +4,12 @@ use bevy_ecs::query::Without;
 use bevy_ecs::world::World;
 use campfire_common::Ticks;
 use campfire_declarations::Scratch;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_units::{
-    Cargo, Cargoes, Dead, Facing, Lifespan, SpawnAt, SpawnLevel, Spawner, Stuck, Tethered,
-    TimedDeath, TrackLevel, TrackLevels, UnitsWorld, Walk,
+    Cargo, Cargoes, Dead, Facing, Lifespan, OpenCellRun, SpawnAt, SpawnLevel, Spawner, Stuck,
+    Tethered, TimedDeath, TrackLevel, TrackLevels, UnitsWorld, Walk,
 };
 use campfire_values::{TrackId, UnitType};
 
@@ -20,13 +20,15 @@ use crate::tethered_end::TetheredEnd;
 pub(crate) enum ActionsEffect {
     /// A unit a listed `spawn` makes, `at` its place, of the acting unit's team and player, with
     /// a timed life of `life` when it has one, stuck to the unit `stuck` and tethered to the unit
-    /// `tethered` when it is, and at its maker's level on a track when it `inherits` it.
+    /// `tethered` when it is, at its maker's level on a track when it `inherits` it, and at the
+    /// open cell nearest its place within `open` of it when it walks and one is.
     Spawn {
         at: SpawnAt,
         life: Option<SpawnEnd>,
         stuck: Option<Stuck>,
         tethered: Option<Tethered>,
         inherits: Option<Inherits>,
+        open: Option<Distance>,
     },
     /// A unit a listed `spawn` makes inside a new container, `at` its place: the container spawns
     /// there as `container` says, the unit inside it as its rider, and walks to `to` when it is
@@ -97,12 +99,17 @@ impl Effect for ActionsEffect {
         let now = frame.now();
         match self {
             Self::Spawn {
-                at,
+                mut at,
                 life,
                 stuck,
                 tethered,
                 inherits,
+                open,
             } => {
+                if let Some(within) = open {
+                    at.position =
+                        OpenCellRun::kept_within(world, at.unit_type, at.position, within);
+                }
                 let level = inherits.and_then(|inherits| inherits.level(world));
                 let ties = Ties {
                     stuck,

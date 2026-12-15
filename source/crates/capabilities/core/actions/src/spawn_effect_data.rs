@@ -27,7 +27,7 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 use crate::spawn_scatter::SpawnScatter;
 
 /// `spawn = { unit_type, count, scatter, team, duration_ms, duration_ms_max, dies, stick, tethered,
-/// border, clear, inherits, inside }`: `count` units, one by default, each scattered under
+/// border, clear, inherits, inside, open_within }`: `count` units, one by default, each scattered under
 /// `scatter` (04-capabilities/actions.md, A spawn may count and scatter); a
 /// unit of the type `unit_type` of the action's package, of no box body, where the effect applies,
 /// or at the point the list reached, on the mode's team `team` with no player when that is given,
@@ -45,7 +45,9 @@ use crate::spawn_scatter::SpawnScatter;
 /// a unit stands that it must stay clear of (04-capabilities/actions.md, A minefield is a border of
 /// spawns). Under `inherits` it spawns at the acting unit's level on that track at least
 /// (04-capabilities/actions.md, A spawn may take its maker's level). Under `inside` it rides in a
-/// new container (04-capabilities/interaction.md, A parachute is a flying container).
+/// new container (04-capabilities/interaction.md, A parachute is a flying container). Under
+/// `open_within` each unit of a type that walks stands at the open cell nearest its place within
+/// that many meters of it (04-capabilities/actions.md, A spawn may stand on open ground).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
@@ -71,6 +73,8 @@ pub struct SpawnEffectData {
     pub inherits: Option<DeclaredName>,
     #[serde(default)]
     pub inside: Option<SpawnInsideData>,
+    #[serde(default)]
+    pub open_within: Option<Num>,
 }
 
 /// `inside = { unit_type, to_reached }`: the spawn's unit rides inside a new unit of the container
@@ -144,6 +148,7 @@ struct SpawnEffectSpec {
     clear: Option<SpawnClear>,
     inherits: Option<TrackId>,
     inside: Option<SpawnInside>,
+    open: Option<Distance>,
 }
 
 /// A spawn's life: its least, the most a draw reaches, and whether its end is a death.
@@ -165,23 +170,9 @@ impl SpawnLife {
         }
     }
 
-    /// Its ticks in `frame` at `rate`: its least, or a draw of whole ticks from it to its most,
-    /// of the acting unit's sequence; a most below the least draws the least.
+    /// Its ticks in `frame` at `rate`: its least, or a draw of whole ticks from it to its most.
     fn ticks(self, frame: &mut Frame, rate: MatchRate) -> Ticks {
-        let least = self.least.duration(frame, rate);
-        let Some(most) = self.most else {
-            return least;
-        };
-        let most = most.duration(frame, rate).max(least);
-        let span = usize::try_from(most.get() - least.get() + 1)
-            .ok()
-            .and_then(NonZeroUsize::new)
-            .expect("a u32 of milliseconds spans a usize of ticks, at least one");
-        let drawn = frame
-            .extension_mut::<ScriptCall>()
-            .expect("every match with lists draws")
-            .pick(span);
-        Ticks::new(least.get() + u64::try_from(drawn).expect("a usize fits a u64"))
+        self.least.drawn_duration(self.most, frame, rate)
     }
 }
 
@@ -294,7 +285,7 @@ impl ListedEffect for SpawnEffectData {
             return Err(cx.fail(EffectRule::SpawnBox));
         }
         if self.duration_ms.is_none() && self.duration_ms_max.is_some() {
-            return Err(cx.fail(EffectRule::SpawnMaxAlone));
+            return Err(cx.fail(EffectRule::MaxAlone));
         }
         if self.duration_ms.is_none() && self.dies {
             return Err(cx.fail(EffectRule::SpawnDiesAlone));
@@ -327,6 +318,12 @@ impl ListedEffect for SpawnEffectData {
             .is_some_and(|clear| clear.radius < Num::ZERO)
         {
             return Err(cx.fail(EffectRule::SpawnClearRadius));
+        }
+        if let Some(within) = self.open_within {
+            let tied = self.stick.is_some() || self.inside.is_some();
+            if within <= Num::ZERO || tied {
+                return Err(cx.fail(EffectRule::SpawnOpen));
+            }
         }
         if let Some(inside) = &self.inside {
             let container = cx.package_type(&inside.unit_type);
@@ -396,6 +393,9 @@ impl ListedEffect for SpawnEffectData {
                     })
                 })
                 .transpose()?,
+            open: self.open_within.map(|within| {
+                Distance::new(within).expect("the rule refuses a reach of 0 or less")
+            }),
         }))
     }
 }
@@ -489,6 +489,7 @@ impl ListedSpec for SpawnEffectSpec {
                 stuck,
                 tethered,
                 inherits,
+                open: self.open,
             });
         };
         match (self.border, self.scatter) {

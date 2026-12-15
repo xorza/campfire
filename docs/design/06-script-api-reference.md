@@ -315,6 +315,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `turret` | combat | since 1.0 |
 | `barrels` | combat | since 1.0 |
 | `second_life` | combat | since 1.0 |
+| `undying` | combat | since 1.0 |
 | `navigation` | navigation | since 1.0 |
 | `crush` | navigation | since 1.0 |
 | `topple` | navigation | since 1.0 |
@@ -420,6 +421,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `replace` | core | since 1.0 |
 | `end_tethered` | core | since 1.0 |
 | `first` | core | since 1.0 |
+| `nearest` | core | since 1.0 |
 | `to` | core | since 1.0 |
 | `loot` | core | planned |
 | `noise` | core | planned |
@@ -432,6 +434,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `attack` | combat | since 1.0 |
 | `detonate` | combat | since 1.0 |
 | `disarm` | combat | since 1.0 |
+| `respond` | combat | since 1.0 |
 | `kill` | combat | since 1.0 |
 | `heal` | combat | since 1.0 |
 | `move` | navigation | since 1.0 |

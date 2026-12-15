@@ -89,6 +89,7 @@ fn a_default_look_hides_flagged_parts_muzzle_flashes_and_its_hidden_sub_objects(
             bones(Some("Fire"), "Flash"),
             bones(None, "SOLO"),
         ],
+        systems: Vec::new(),
     };
     assert_eq!(
         nodes.hidden(&flashes),
@@ -106,6 +107,7 @@ fn a_default_look_hides_flagged_parts_muzzle_flashes_and_its_hidden_sub_objects(
             WeaponBones::default(),
             WeaponBones::default(),
         ],
+        systems: Vec::new(),
     };
     assert_eq!(
         nodes.hidden(&shown),

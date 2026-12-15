@@ -661,7 +661,15 @@ impl AbilityImport {
         named: NamedButton<'_>,
     ) -> Option<MadePower<'r>> {
         let button = named.button;
-        let made = if button.options.point {
+        let made = if button.options.point && button.options.clears_mines {
+            Self::convert_clearing(cx.rules, producer, button.slot).and_then(|cast| {
+                let id = producer.name.id("clear_mines");
+                let id = id.map_err(|_| PowerDropCause::LongName)?;
+                let when = needed.when(&mut cx.stores.additions, &producer.name, button);
+                let when = when.map_err(|_| PowerDropCause::LongName)?;
+                Ok(self.made(cx.rules, id, when, named, cast))
+            })
+        } else if button.options.point {
             Self::convert_point_fire(cx.rules, producer, button).and_then(|(slot, cast)| {
                 let id = producer.name.id(Self::fire_kind(slot));
                 let id = id.map_err(|_| PowerDropCause::LongName)?;
@@ -698,7 +706,7 @@ impl AbilityImport {
     /// lock until an order comes, which the producer chases into its weapon's range, as
     /// `AIUpdateInterface::aiAttackPosition` attacks it (09-zero-hour.md, A fire at a point is an
     /// attack its button orders); why it drops the button else: a slot no lock of the producer's
-    /// holds, of a weapon that drops, of the set that clears mines, or a count of shots.
+    /// holds, of a weapon that drops, or a count of shots.
     fn convert_point_fire(
         rules: &ZeroHourRules,
         producer: &NamedObject<'_>,
@@ -706,7 +714,7 @@ impl AbilityImport {
     ) -> Result<(WeaponSlot, AbilityCast), PowerDropCause> {
         let slot = button.slot.ok_or(PowerDropCause::FireWeapon)?;
         let held = CombatImport::fired_lock(producer.object, rules) == Some(slot);
-        if !held || button.options.clears_mines || button.shots.is_some() {
+        if !held || button.shots.is_some() {
             return Err(PowerDropCause::FireWeapon);
         }
         let cast = AbilityCast {
@@ -722,6 +730,44 @@ impl AbilityImport {
             kind: AbilityKind::Cast,
         };
         Ok((slot, cast))
+    }
+
+    /// The cast of `producer`'s clearing of mines about a point by `rules`, of the weapon of `slot`
+    /// its set of `MINE_CLEARING_DETAIL` names: anywhere, at once, a sweep of the point within the
+    /// weapon's `ContinueAttackRange`, scanning each frame, as `privateAttackPosition` attacks
+    /// the mine nearest the point and `AIAttackState` the next as each dies (09-zero-hour.md, A
+    /// clearing of mines is a sweep); why it drops its button else: a slot no clearing set fills,
+    /// or a weapon of no continue range, which clears nothing past its one shot at the point.
+    fn convert_clearing(
+        rules: &ZeroHourRules,
+        producer: &NamedObject<'_>,
+        slot: Option<WeaponSlot>,
+    ) -> Result<AbilityCast, PowerDropCause> {
+        let slot = slot.ok_or(PowerDropCause::FireWeapon)?.index();
+        let sets = producer.object.fight().weapon_sets.iter();
+        let mut clearing =
+            sets.filter(|set| set.conditions.holds(SetCondition::MineClearingDetail));
+        let weapon = clearing.find_map(|set| set.weapons[slot].as_deref());
+        let weapon = weapon.and_then(|weapon| rules.weapons.get(weapon));
+        let weapon = weapon.ok_or(PowerDropCause::FireWeapon)?;
+        if weapon.continue_range <= 0.0 {
+            return Err(PowerDropCause::FireWeapon);
+        }
+        let reach = game_float::to_num(weapon.continue_range);
+        let reach = reach.map_err(|_| PowerDropCause::AbilityNumber)?;
+        Ok(AbilityCast {
+            targeting: Targeting::Point,
+            range: ActionRange::Global,
+            windup_ms: 0,
+            reload_ms: 0,
+            persists: None,
+            effect: AbilityEffect::Sweep {
+                reach,
+                scan_ms: game_time::frames_ms(1),
+            },
+            spending: Spending::Kept,
+            kind: AbilityKind::Cast,
+        })
     }
 
     /// The cast of `producer`'s weapon of `slot` by `rules`, which every weapon set of it that

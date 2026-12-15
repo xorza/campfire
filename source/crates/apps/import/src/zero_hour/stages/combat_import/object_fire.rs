@@ -10,17 +10,20 @@ use serde::Serialize;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathType;
+use crate::zero_hour::format::ini::object_ini::ini_fire_spread::IniFireSpread;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::stages::combat_import::fire_error::FireError;
+use crate::zero_hour::stages::combat_import::fire_spread::FireSpread;
 use crate::zero_hour::types::damage_effect::DamageEffect;
 
 /// How an object of a `FlammableUpdate` burns, its times in milliseconds of whole frames: the
 /// `FLAME` and `PARTICLE_BEAM` that ignite it, and the time with none after which that limit is
-/// whole again; how long it burns, the damage it takes as it burns, and when it is burned, which it
-/// stays (04-capabilities/combat.md, A type answers the damage it takes;
-/// 09-zero-hour.md, Aflame is a modifier, burned a tag).
+/// whole again; how long it burns, the damage it takes as it burns, when it is burned, which it
+/// stays, and how its burning spreads (04-capabilities/combat.md, A type answers the damage it
+/// takes; 09-zero-hour.md, Aflame is a modifier, burned a tag).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ObjectFire {
     limit: Num,
@@ -28,6 +31,7 @@ pub(crate) struct ObjectFire {
     duration_ms: u64,
     damage: Option<FireDamage>,
     burned_ms: Option<u64>,
+    spread: Option<FireSpread>,
 }
 
 /// The `FLAME` a burning object takes, above 0, each `every_ms`, above 0.
@@ -36,11 +40,6 @@ struct FireDamage {
     amount: i32,
     every_ms: u64,
 }
-
-/// Why an object's `FlammableUpdate` does not convert: a limit or a time of no number the engine
-/// holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FireError;
 
 /// `modifier = { id }`, as data writes it.
 #[derive(Debug, Serialize)]
@@ -54,11 +53,14 @@ struct ModifierRef<'a> {
 }
 
 impl ObjectFire {
-    /// How the object of `flammable` burns; none for one that burns for no time, which
-    /// `FlammableUpdate::update` puts out as it ignites, so it is never burned either. A damage
-    /// or a delay of 0 deals none, and a burned delay past the burning never comes, as the update
-    /// sleeps once its object is out.
-    pub(crate) fn of(flammable: IniFlammable) -> Result<Option<Self>, FireError> {
+    /// How the object of `flammable` and `spread` burns; none for one that burns for no time,
+    /// which `FlammableUpdate::update` puts out as it ignites, so it is never burned either, nor
+    /// spreads. A damage or a delay of 0 deals none, and a burned delay past the burning never
+    /// comes, as the update sleeps once its object is out.
+    pub(crate) fn of(
+        flammable: IniFlammable,
+        spread: Option<IniFireSpread>,
+    ) -> Result<Option<Self>, FireError> {
         let ms = |ms: f32| game_time::of_duration(ms).map_err(|_| FireError);
         let duration_ms = ms(flammable.duration_ms)?;
         if duration_ms == 0 {
@@ -66,7 +68,7 @@ impl ObjectFire {
         }
         let every_ms = ms(flammable.damage_ms)?;
         let burned_ms = ms(flammable.burned_ms)?;
-        Ok(Some(Self {
+        let fire = Self {
             limit: game_float::to_num(flammable.limit).map_err(|_| FireError)?,
             window_ms: ms(flammable.window_ms)?,
             duration_ms,
@@ -75,12 +77,16 @@ impl ObjectFire {
                 every_ms,
             }),
             burned_ms: (burned_ms > 0 && burned_ms <= duration_ms).then_some(burned_ms),
-        }))
+            spread: spread.map(FireSpread::of).transpose()?.flatten(),
+        };
+        DeclaredName::new(&fire.aflame_name()).ok_or(FireError)?;
+        Ok(Some(fire))
     }
 
     /// Its response: `FLAME` and `PARTICLE_BEAM` past its limit apply its burning, and, to an
     /// object of both a damage and a burned delay, `burned` at once, as its burning's interval
-    /// casts its damage alone.
+    /// casts its damage alone; an object its interval burns out answers no more once `burned`
+    /// (04-capabilities/combat.md, A response may be spent for good).
     pub(crate) fn response(self, names: &RulesNames) -> ResponseData {
         let burned_at_once = self.damage.is_some() && self.burned_ms.is_some();
         ResponseData {
@@ -94,25 +100,42 @@ impl ObjectFire {
             .into_iter()
             .flatten()
             .collect(),
+            spent_by: (self.burns_out() && !burned_at_once)
+                .then(|| names.burned.clone())
+                .into_iter()
+                .collect(),
         }
     }
 
-    /// The id of its burning, `aflame_<damage>_<every_ms>_<duration_ms>_<burned_ms>`, 0 for none.
+    /// The id of its burning.
     pub(crate) fn aflame_id(self) -> DeclaredName {
+        DeclaredName::new(&self.aflame_name()).expect("its conversion checked its name")
+    }
+
+    /// The name of its burning, `aflame_<damage>_<every_ms>_<duration_ms>_<burned_ms>`, 0 for
+    /// none, then `_` and its spread's name, if it spreads.
+    fn aflame_name(self) -> String {
         let (amount, every_ms) = self
             .damage
             .map_or((0, 0), |damage| (damage.amount, damage.every_ms));
         let burned_ms = self.burned_ms.unwrap_or(0);
-        let name = format!(
-            "aflame_{amount}_{every_ms}_{duration_ms}_{burned_ms}",
+        let spread = self
+            .spread
+            .map_or_else(String::new, |spread| format!("_{}", spread.name()));
+        format!(
+            "aflame_{amount}_{every_ms}_{duration_ms}_{burned_ms}{spread}",
             duration_ms = self.duration_ms
-        );
-        DeclaredName::new(&name).expect("a short name")
+        )
+    }
+
+    /// How its burning spreads, if it does.
+    pub(crate) const fn spread(self) -> Option<FireSpread> {
+        self.spread
     }
 
     /// Its burning: the tag `aflame` for its duration, whose interval casts its damage, or, for an
     /// object of no damage, `burned` once its burned delay passed, as `FlammableUpdate::update`
-    /// burns an object then.
+    /// burns an object then, and whose start starts its spread.
     pub(crate) fn aflame(self, names: &RulesNames) -> ImportedModifier {
         let ms = |ms: u64| Number::from(i64::try_from(ms).expect("a time of an `Int` of frames"));
         let interval = match (self.damage, self.burned_ms) {
@@ -124,6 +147,7 @@ impl ObjectFire {
             duration_ms: Some(ms(self.duration_ms)),
             interval_ms: interval.as_ref().map(|&(every_ms, _)| ms(every_ms)),
             interval_action: interval.map(|(_, action)| action),
+            start_action: self.spread.map(FireSpread::start_id),
             tags: vec![names.aflame.clone()],
             ..ImportedModifier::default()
         }

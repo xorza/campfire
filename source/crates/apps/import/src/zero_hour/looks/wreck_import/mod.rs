@@ -471,8 +471,8 @@ impl<'a> WreckImport<'a> {
     /// acceleration, of each metre a second of its feller's speed, its percents of a frame's
     /// speed made a second's; it lies at π/2 − π/64 and stills once it bounces at under 0.01
     /// radians a frame (`ANGULAR_LIMIT`, `VELOCITY_BOUNCE_LIMIT`); then it sinks as its slow
-    /// death of `TOPPLED`, if that sinks (09-zero-hour.md, `ToppleUpdate` topples a unit of
-    /// no life).
+    /// death of `TOPPLED`, if that sinks (09-zero-hour.md, `ToppleUpdate` topples a unit no
+    /// crush kills).
     fn topple(object: &IniObject) -> Result<Option<ToppleLook>, EffectDropCause> {
         let Some(IniFelled { topple, death }) = object.felled() else {
             return Ok(None);

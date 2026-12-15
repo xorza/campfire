@@ -1,4 +1,4 @@
-data_version 168
+data_version 172
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -16,11 +16,11 @@ combat.clip_shots f656f3bbf2815bd4
 combat.decay c7e7ff63db8ef8ec
 combat.defense_shots c0a280882e9c1229
 combat.deployment 9f3ba0b654253fe1
-combat.held_hits c712a66d42216e0b
+combat.held_hits bd86682192f42516
 combat.in_second_life 38f27f78ec03c9db
 combat.kept 38f27f78ec03c9db
 combat.mines ab112cfe19512f7a
-combat.next_damage 055c3b2206955a85
+combat.next_damage 855f57badaf7cf7e
 combat.pulse_times a4a7cc2a336c02bf
 combat.recent_attackers 2d636b06899c6163
 combat.respawn b5032795d09dab8f
@@ -52,7 +52,7 @@ mode.victory_holders 0a042fbbe0f1bd88
 navigation.altitude 56d74ab1b4bb0bc5
 navigation.arrived_at bfab885d353d14c5
 navigation.aside_depth cf0ec24e2894148c
-navigation.braked_step 7c4e14ac4dd68012
+navigation.braked_step d473b70c17087a56
 navigation.held_place 79c5cb1de4352fb0
 navigation.hemmed 9145db63be51cb42
 navigation.on_path daf5e41f0755038d
@@ -116,9 +116,9 @@ sim.position fade50b9f1588dc0
 sim.tick 3328d301c5649b40
 stats.level ad5ac71447c2fd50
 stats.modifier_clocks 5af3c8c15034127c
-stats.modifier_expiries 0b4f8706c97b2e3a
+stats.modifier_expiries d885c93ec2edeffb
 stats.modifier_starts 1660e34130547468
-stats.modifiers fc8bbe7dcf322fe7
+stats.modifiers 88e83d7c648483b6
 stats.player_modifiers a8df3177805e52f3
 stats.pools 7afa89e615deaaca
 units.accel_step 963d57f3ef8c2a5e
@@ -136,7 +136,7 @@ units.flies_off 38f27f78ec03c9db
 units.flight_goal a1d214da0907d266
 units.forced_move 05adc431e89d58f8
 units.leader 38f27f78ec03c9db
-units.leaving 631977ddad03a1fb
+units.leaving 9716525491d61f74
 units.life 1465bdd26b9c182e
 units.lifespan 0db406d8bacb40e8
 units.living_spawns 6f3024d2b20a5ad7

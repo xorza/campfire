@@ -5,7 +5,9 @@ use campfire_math::{Flat, FloorRoot, I64x4, Num, Rounding, Vec3};
 use crate::body_box::BodyBox;
 use crate::bounds::Bounds;
 use crate::halves;
+use crate::placed::Placed;
 use crate::polygon::Polygon;
+use crate::shape::Shape;
 
 #[cfg(feature = "internals")]
 pub(crate) mod bench;
@@ -201,6 +203,15 @@ impl Grid {
     /// `position` on the ground plane, exactly: a center at `radius` is not closer. Rows in order.
     pub fn spans_closer(&self, position: Vec3, radius: Num, mark: impl FnMut(Range<usize>)) {
         self.spans(position, radius, DiscEdge::Out, mark);
+    }
+
+    /// Calls `mark` with each row's run of the cells whose centers come closer than `reach` to
+    /// `body`, exactly, as a walker of that radius may not stand in them. Rows in order.
+    pub fn body_spans_closer(&self, body: Placed, reach: Num, mark: impl FnMut(Range<usize>)) {
+        match &body.shape {
+            Shape::Circle(radius) => self.spans_closer(body.position, reach + radius.get(), mark),
+            Shape::Box(shape) => self.box_spans_closer(body.position, shape, reach, mark),
+        }
     }
 
     /// Calls `change` with each run of the cells of `was` that `is` lacks, `Lost`, and of `is`

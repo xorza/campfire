@@ -729,7 +729,47 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
                 &entry("actions", "tower_attack"),
                 &ActionProblem::Effect {
                     list: ListHook::OnHit,
-                    rule: EffectRule::SpawnMaxAlone,
+                    rule: EffectRule::MaxAlone,
+                },
+            )
+        },
+    ),
+    // A modifier's drawn time runs from its least, `duration_ms` (04-capabilities/stats.md, A
+    // modifier's time may be drawn).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ modifier = { id = "health_potion", duration_ms_max = 3000 } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::MaxAlone,
+                },
+            )
+        },
+    ),
+    // A `nearest` reaches some way, within the world (04-capabilities/actions.md, An effect may
+    // reach the nearest unit).
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ nearest = { reach = 0, affects = "all", then = [] } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::NearestReach,
                 },
             )
         },
@@ -857,6 +897,42 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
         ),
         MODE,
         |problem| matches!(problem, LoadProblem::Unknown { name, .. } if name == "enemies:unheard"),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", open_within = "0" } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnOpen,
+                },
+            )
+        },
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "actions.tower_attack.on_hit",
+            r#"[{ spawn = { unit_type = "melee_creep", stick = "rider", open_within = "5" } }]"#,
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &entry("actions", "tower_attack"),
+                &ActionProblem::Effect {
+                    list: ListHook::OnHit,
+                    rule: EffectRule::SpawnOpen,
+                },
+            )
+        },
     ),
     // A resource's amounts and the levels an `xp` gives are whole counts, from 0, of an int
     // param or none, and the lists of a `first`'s cases keep each rule their effects hold; an

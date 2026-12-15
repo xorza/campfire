@@ -12,12 +12,14 @@ use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::stages::production_import::power_level::{self, PowerLevel};
 
 /// A cast that spawns units of its player at the point it is cast at: of its own level, or of the
-/// first of `levels` whose tag its caster holds (09-zero-hour.md, A unit power is a spawn at the
-/// aim).
+/// first of `levels` whose tag its caster holds, each on open ground within `open_within` of its
+/// place when it is given (09-zero-hour.md, A unit power is a spawn at the aim; 09-zero-hour.md, A
+/// power's aim moves to passable ground).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PowerSpawn {
     pub(crate) own: SpawnedUnits,
     pub(crate) levels: Vec<PowerLevel<SpawnedUnits>>,
+    pub(crate) open_within: Option<Num>,
 }
 
 /// The units of the type `unit_type` a spawn makes, as `shape` lays them.
@@ -78,20 +80,21 @@ impl SpawnShape {
 }
 
 impl SpawnedUnits {
-    /// The spawn as a list writes it, `[{ spawn = … }]`.
-    fn list(&self) -> TomlValue {
+    /// The spawn as a list writes it, `[{ spawn = … }]`, on open ground within `open_within`.
+    fn list(&self, open_within: Option<Num>) -> TomlValue {
         let SpawnShape { count, scatter } = self.shape;
         TomlValue::of(&[Spawn {
             spawn: SpawnTable {
                 unit_type: &self.unit_type,
                 count: (count.get() > 1).then_some(count),
                 scatter,
+                open_within,
             },
         }])
     }
 }
 
-/// A listed spawn, `{ spawn = { unit_type, count, scatter } }`.
+/// A listed spawn, `{ spawn = { unit_type, count, scatter, open_within } }`.
 #[derive(Debug, Serialize)]
 struct Spawn<'a> {
     spawn: SpawnTable<'a>,
@@ -104,14 +107,16 @@ struct SpawnTable<'a> {
     count: Option<NonZeroU16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     scatter: Option<SpawnScatter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    open_within: Option<Num>,
 }
 
 impl PowerSpawn {
     /// Its `on_resolve`: its own spawn, or the first case of its levels that holds.
     pub(crate) fn on_resolve(&self) -> TomlValue {
         let levels: Vec<_> = (self.levels.iter())
-            .map(|level| (&level.tag, level.then.list()))
+            .map(|level| (&level.tag, level.then.list(self.open_within)))
             .collect();
-        power_level::on_resolve(&self.own.list(), &levels)
+        power_level::on_resolve(&self.own.list(self.open_within), &levels)
     }
 }

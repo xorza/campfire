@@ -16,7 +16,9 @@ use campfire_combat::{
     Pulses, SplashData,
 };
 use campfire_common::{DeclaredName, Tick, Ticks};
+use campfire_geometry::Polygon;
 use campfire_math::{Distance, Num, Vec3};
+use campfire_navigation::{Navigation, Walker};
 use campfire_projectiles::{ProjectileData, ProjectileFlightData, Projectiles, StraightData};
 use campfire_script::internals::FailedCall;
 use campfire_script::{ApiError, FailureKind, ScriptLimits};
@@ -24,7 +26,7 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimWorld, StableId};
 use campfire_stats::{ModifierData, StatBook, StatRule, StatValue, Stats, StatsData};
 use campfire_units::internals::Spawn;
-use campfire_units::{Body, Life, UnitTypeCore, Units, UnitsWorld};
+use campfire_units::{Body, Layer, Life, UnitTypeCore, Units, UnitsWorld, Wall};
 use campfire_values::{
     Block, DamageKind, FilterData, Number, PackageIndex, Rank, Ranked, Speed, Stat, Team,
     TypeScope, UnitType,
@@ -330,6 +332,7 @@ fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
         clear: None,
         inherits: None,
         inside: None,
+        open_within: None,
     });
     let blast = launch("blast", vec![effect(spawn, EffectTo::Reached)], Vec::new());
     let cannon = ActionData {
@@ -398,6 +401,7 @@ fn a_weapons_end_spawns_where_its_shot_ends() {
             clear: None,
             inherits: None,
             inside: None,
+            open_within: None,
         });
         let mut cannon = ActionData {
             on_end: vec![effect(spawn, EffectTo::Reached)],
@@ -479,6 +483,99 @@ fn a_weapons_end_spawns_where_its_shot_ends() {
     assert_eq!(ended_of(Shot::Pulse), Vec3::ZERO);
 }
 
+/// A spawn on open ground stands at its point when a walker of its type may stand in its cell,
+/// else at the center of the nearest cell it may stand in within its reach, else at its point
+/// (04-capabilities/actions.md, A spawn may stand on open ground).
+#[test]
+fn a_spawn_on_open_ground_moves_off_a_wall_within_its_reach() {
+    // Cells of 1 m from (−10, −10) to (10, 10), a wall over x from −2 to 2, and troopers of a
+    // quarter meter, which may stand in a cell whose center lies 0.25 m or more off the wall:
+    // columns from x = −2 to 2 are blocked, and the nearest open centers to (1.25, 0.75), in the
+    // wall, are (2.5, 0.5), 1.25 m off on x and 0.25 on z, √1.625 ≈ 1.27 m away, and (−2.5, 0.5),
+    // 3.76 m away.
+    let spawned_at = |aim: (Num, Num), open_within: Option<i64>| {
+        let declared = [
+            Capability::Stats,
+            Capability::Combat,
+            Capability::Abilities,
+            Capability::Navigation,
+        ];
+        let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
+        let trooper = Units::load_type(
+            &mut game,
+            TypeScope::Mode,
+            "trooper",
+            &UnitTypeCore::default(),
+        );
+        let walker = Walker {
+            layer: Layer::FIRST,
+            radius: Distance::new(Num::from_bits(Num::ONE.to_bits() / 4)).unwrap(),
+        };
+        let wall = Wall {
+            layer: Layer::FIRST,
+            area: Polygon::new([[-2, -10], [2, -10], [2, 10], [-2, 10]].map(|at| at.map(Num::int)))
+                .unwrap(),
+        };
+        Navigation::load_walled(&mut game, Num::ONE, [-10, -10], [10, 10], [walker], &[wall]);
+        Units::give_type(&mut game, trooper, walker);
+        let spawn: Box<dyn ListedEffect> = Box::new(SpawnEffectData {
+            count: None,
+            scatter: None,
+            unit_type: DeclaredName::new("trooper").unwrap(),
+            team: None,
+            duration_ms: None,
+            duration_ms_max: None,
+            dies: false,
+            stick: None,
+            tethered: None,
+            border: None,
+            clear: None,
+            inherits: None,
+            inside: None,
+            open_within: open_within.map(Num::int),
+        });
+        let drop = ActionData {
+            on_resolve: vec![effect(spawn, EffectTo::Reached)],
+            ..ActionData::of(Targeting::Point, CastData::default())
+        };
+        let drop = Abilities::load_weapon(&mut game, "drop", &drop);
+        let caster = Spawn::named(&game, "caster", (8, 0, 8))
+            .parts(Abilities::caster_parts(drop, 1))
+            .place(&mut game);
+        game.step();
+        let (x, z) = aim;
+        Abilities::cast(
+            &mut game,
+            caster,
+            ActionTarget::Point(Vec3::new(x, Num::ZERO, z)),
+        );
+        game.step();
+        assert_eq!(Abilities::failed_calls(&mut game), []);
+        let mut troopers = game.query::<(&UnitType, &Position)>();
+        let spawned: Vec<Vec3> = troopers
+            .iter(&game)
+            .filter(|&(&unit_type, _)| unit_type == trooper)
+            .map(|(_, position)| position.get())
+            .collect();
+        assert_eq!(spawned.len(), 1);
+        spawned[0]
+    };
+    let quarters = |x: i64, z: i64| {
+        let quarter = Num::from_bits(Num::ONE.to_bits() / 4);
+        (quarter * Num::int(x), quarter * Num::int(z))
+    };
+    let at = |(x, z): (Num, Num)| Vec3::new(x, Num::ZERO, z);
+    let in_wall = quarters(5, 3);
+    // Within 5 m, it stands at the nearest open center; within 1 m, short of it, and with no
+    // reach, at its point in the wall.
+    assert_eq!(spawned_at(in_wall, Some(5)), at(quarters(10, 2)));
+    assert_eq!(spawned_at(in_wall, Some(1)), at(in_wall));
+    assert_eq!(spawned_at(in_wall, None), at(in_wall));
+    // At (5.25, 0.75), whose cell is open, it stands at its point, not its cell's center.
+    let open = quarters(21, 3);
+    assert_eq!(spawned_at(open, Some(5)), at(open));
+}
+
 /// A spawn of a count makes its units at its point, or, scattered, each at the first point of its
 /// rings free of bodies (04-capabilities/actions.md, A spawn may count and scatter): the bolt ends
 /// on its target 4 m out in tick 4, and three fighters spawn there; scattered on rings 1 apart from
@@ -501,6 +598,7 @@ fn a_spawn_makes_its_count_at_its_point_or_scattered_clear_of_bodies() {
             clear: None,
             inherits: None,
             inside: None,
+            open_within: None,
         });
         let cannon = ActionData {
             on_end: vec![effect(spawn, EffectTo::Reached)],

@@ -19,7 +19,7 @@ use crate::arrived_at::ArrivedAt;
 use crate::aside_depth::AsideDepth;
 use crate::blocking::{Blocker, Blocking, Brake, Going};
 use crate::body_index::BodyIndex;
-use crate::braked_step::BrakedStep;
+use crate::braked_step::{Braked, BrakedStep};
 use crate::crowd_book::CrowdBook;
 use crate::crush_spec::CrushSpec;
 use crate::hemmed::Hemmed;
@@ -162,10 +162,10 @@ impl Walking {
                     team: team.copied(),
                     way,
                     pace,
-                    leaving: leaving.get(),
+                    leaving: leaving.walks_out(),
                     gathering: tags.is_some_and(|tags| tags.passes()),
                     weight: data.weight,
-                    into: destination.unit(),
+                    ignores: destination.unit().or_else(|| leaving.container()),
                     stepping: crowd.crossing.stepping(data.gait, *facing),
                     crush: crushers.get(unit_type).map(|crush| crush.crushes),
                     tags: tags.map_or(TagSet::NONE, |tags| tags.tags),
@@ -228,14 +228,14 @@ impl Walking {
                 }
             }
             let braked = brake.and_then(|(brake, _)| brake.step);
-            let allowed = braked.map_or(full, |braked| braked.min(full));
+            let allowed = braked.map_or(full, |braked| braked.step.min(full));
             let at = match model {
                 MovementModel::Step => {
                     if let Some(way) = route.read().way() {
                         let turned = facing.toward(way, turn.copied());
                         facing.set_if_neq(turned.facing);
                         if !turned.faces {
-                            BrakedStep::set(&mut last, Some(Num::ZERO));
+                            BrakedStep::set(&mut last, Some(Braked::to(Num::ZERO)));
                             continue;
                         }
                     }
@@ -350,7 +350,7 @@ impl Walking {
     ) -> bool {
         progress.is_some_and(|progress| {
             progress.in_progress().is_some() || progress.attack_target().is_some()
-        }) || at_work.is_some_and(|at_work| at_work.get())
+        }) || at_work.is_some_and(|at_work| at_work.stationed())
             || tags.is_some_and(|tags| tags.blocks(Motion::Own, Block::Move))
             || hemmed
     }

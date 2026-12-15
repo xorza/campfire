@@ -430,7 +430,8 @@ impl ModeImport<'_> {
         let entries = contains.entry_tables();
         let crates = crates.actions.iter().map(|(id, table)| (id, table.clone()));
         let crush = crush.actions.iter().map(|(id, table)| (id, table.clone()));
-        let intervals = (combat.intervals.iter()).map(|(id, table)| (id, table.clone()));
+        let modifier_actions =
+            (combat.modifier_actions.iter()).map(|(id, table)| (id, table.clone()));
         let deaths = (combat.deaths.iter()).map(|(id, table)| (id, table.clone()));
         let starts = (upgrades.starts.iter()).map(|(id, table)| (id, table.clone()));
         let releases = (drones.deaths.iter()).map(|(id, table)| (id, table.clone()));
@@ -442,7 +443,7 @@ impl ModeImport<'_> {
                 .chain(entries)
                 .chain(crates)
                 .chain(crush)
-                .chain(intervals)
+                .chain(modifier_actions)
                 .chain(deaths)
                 .chain(starts)
                 .chain(releases),

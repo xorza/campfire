@@ -106,7 +106,7 @@ pub use crate::map::layer::Layer;
 pub use crate::map::map_book::{BoundsData, MapBook, MetricData, PlayData};
 pub use crate::map::map_point::MapPoint;
 pub use crate::map::map_space::MapSpace;
-pub use crate::map::open_cell_run::{OpenCellAsk, OpenCellRun};
+pub use crate::map::open_cell_run::{OpenCellAsk, OpenCellRun, OpenCellStand};
 pub use crate::map::wall::Wall;
 pub use crate::map::wall_book::WallBook;
 pub use crate::script::hit_handle::HitHandle;

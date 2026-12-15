@@ -8,7 +8,7 @@ use bevy_ecs::world::World;
 use campfire_capabilities::internals::StatsFixtures;
 use campfire_capabilities::{Match, Release};
 use campfire_codec::Binary;
-use campfire_combat::{Combat, DamageCause, InSecondLife, SecondLife};
+use campfire_combat::{Combat, DamageCause, InSecondLife, SecondLife, Undying};
 use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::Scratch;
@@ -763,6 +763,7 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
             150,
             DamageCause::Effect {
                 death: DeathKind::FIRST,
+                allegiance: None,
             },
         );
     }
@@ -784,6 +785,7 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
         150,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     game.step();
@@ -800,6 +802,7 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
         10,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     game.step();
@@ -817,6 +820,7 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
         150,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     Combat::damage(
@@ -826,10 +830,47 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
         100,
         DamageCause::Effect {
             death: DeathKind::FIRST,
+            allegiance: None,
         },
     );
     game.step();
     assert!(game.get::<Dead>(twice).is_some());
+}
+
+#[test]
+fn an_undying_type_keeps_its_floor_but_against_its_lethal_kinds() {
+    // Two types of health 100, its life, each of a floor of 1, the second's killed through it by
+    // the damage kind the tests deal.
+    let lives = stats(&[(stat("health"), Num::int(100), Num::ZERO)]);
+    let mut game = stat_match(&[lives.clone(), lives]);
+    PoolBook::amend(&mut game, |_, book| book.set_life(Some(HEALTH)));
+    for (unit_type, lethal) in [(0, vec![]), (1, vec![DamageKind::new(0)])] {
+        let undying = Undying {
+            floor: Num::ONE,
+            lethal: lethal.into(),
+        };
+        Units::give_type(&mut game, UnitType::new(unit_type), undying);
+    }
+    let [kept, killed] = [0, 1].map(|unit_type| unit(&mut game, unit_type));
+    game.step();
+    let deal = |game: &mut Match, unit, amount| {
+        let target = *game.get::<StableId>(unit).unwrap();
+        let cause = DamageCause::Effect {
+            death: DeathKind::FIRST,
+            allegiance: None,
+        };
+        Combat::damage(game, None, target, amount, cause);
+        game.step();
+        game.get::<Life>(unit).unwrap().current()
+    };
+    // 30 of 100 leaves 70; 150 then takes the first to its floor, 1, and kills the second; 10
+    // more takes nothing of the first.
+    assert_eq!(deal(&mut game, kept, 30), Num::int(70));
+    assert_eq!(deal(&mut game, kept, 150), Num::ONE);
+    deal(&mut game, killed, 150);
+    assert!(game.get::<Dead>(killed).is_some());
+    assert_eq!(deal(&mut game, kept, 10), Num::ONE);
+    assert!(game.get::<Dead>(kept).is_none());
 }
 
 #[test]

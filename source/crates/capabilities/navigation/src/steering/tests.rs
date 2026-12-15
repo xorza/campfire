@@ -69,7 +69,7 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
         stuck: false,
         gathering: false,
         goal,
-        into: None,
+        ignores: None,
         depth: AsideDepth::default(),
         crush: None,
     };
@@ -159,7 +159,7 @@ fn a_walker_that_gathers_steers_round_no_unit_that_gathers() {
             stuck: false,
             gathering,
             goal,
-            into: None,
+            ignores: None,
             depth: AsideDepth::default(),
             crush: None,
         };
@@ -240,7 +240,7 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
             stuck: false,
             gathering: false,
             goal,
-            into: None,
+            ignores: None,
             depth,
             crush: None,
         };
@@ -309,7 +309,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
         stuck: false,
         gathering: false,
         goal: eighths(64, 0),
-        into: None,
+        ignores: None,
         depth: AsideDepth::default(),
         crush: None,
     };
@@ -381,13 +381,13 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
     // A walk into the friend on the way at (3, 0) passes through it, so it stays, and the friend
     // ahead to the left still steps aside (04-capabilities/navigation.md, A walker passes through
     // the unit it walks into).
-    let into = Steered {
-        into: Some(bodies[1].body.id),
+    let ignores = Steered {
+        ignores: Some(bodies[1].body.id),
         ..steered
     };
     steering.read(Moves::Team, bodies);
     let mut moved = Vec::new();
-    steering.asides(into, stretch, &(3..5), &mut moved);
+    steering.asides(ignores, stretch, &(3..5), &mut moved);
     assert_eq!(moved, [aside(0, eighths(7, 8), own)]);
 }
 
@@ -432,16 +432,65 @@ fn a_goal_a_standing_unit_crowds_lies_within_the_two_radii_and_the_step_as_the_w
         stuck: true,
         gathering: false,
         goal: eighths(10, 0),
-        into: None,
+        ignores: None,
         depth: AsideDepth::default(),
         crush: None,
     };
     assert!(steering.crowded(steered(-10), eighths(0, 10)));
     assert!(!steering.crowded(steered(-10), eighths(0, 11)));
     assert!(!steering.crowded(steered(-11), eighths(0, 10)));
-    let into = Steered {
-        into: Some(unit),
+    let ignores = Steered {
+        ignores: Some(unit),
         ..steered(-10)
     };
-    assert!(!steering.crowded(into, eighths(0, 10)));
+    assert!(!steering.crowded(ignores, eighths(0, 10)));
+}
+
+#[test]
+fn a_friend_that_steps_aside_keeps_off_the_places_its_team_steps_aside_to() {
+    // Cells of 1 m, so a yield window reaches 16 m each way. A friend of 0.5 m of team 0 at the
+    // origin steps aside. Of the places friends of 0.5 m step aside to, those of team 0 at (1, 0)
+    // and at (16, 0), its window's edge, hold places it may not end on; one of team 1 at (1, 0)
+    // and one of team 0 at (18, 0), past the window, its half cell and the two bounds, do not, nor
+    // that of the walker it steps aside for, whose passage it clears instead: the friend steps
+    // aside once for the friend of team 0 that steps to (1, 0) and once for another. A place taken
+    // this tick by a friend of team 0 at (2, 0) holds one, and one of team 1 none
+    // (04-capabilities/navigation.md, Friends step aside to places apart).
+    let half = Num::HALF;
+    let bounds = Bounds::new([Num::int(-32); 2], [Num::int(32); 2]);
+    let cells = Grid::new(Num::ONE, bounds.unwrap()).unwrap();
+    let walker = Walker {
+        layer: Layer::FIRST,
+        radius: Distance::new(half).unwrap(),
+    };
+    let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());
+    let mut ids = IdAllocator::default();
+    let mut place = |team: u8, x: i64| AsidePlace {
+        body: IndexedBody {
+            id: ids.allocate(),
+            position: eighths(8 * x, 0),
+            shape: Shape::Circle(Radius::new(half).unwrap()),
+            layer: Layer::FIRST,
+        },
+        team: Team::new(team),
+    };
+    let friend = place(0, 0).body;
+    let places = [place(0, 1), place(0, 16), place(1, 1), place(0, 18)];
+    let [ours, theirs] = [place(0, 2), place(1, 2)];
+    let mut steering = Steering::default();
+    steering.read_asides(places);
+    steering.take(ours);
+    steering.take(theirs);
+    let mut held = Vec::new();
+    for (by, expected) in [
+        (
+            places[2].body.id,
+            vec![places[0].body, places[1].body, ours.body],
+        ),
+        (places[0].body.id, vec![places[1].body, ours.body]),
+    ] {
+        steering.asides_near(&grid, friend, Team::new(0), by, &mut held);
+        held.sort_by_key(|place| place.id);
+        assert_eq!(held, expected);
+    }
 }
